@@ -1,89 +1,105 @@
-# mscal 文件包
+# mscal — Multi-Sensor Calibration Workbench
 
-這是一組用來初始化新專案 `mscal` 的基底文件。
+`mscal` is a new product: a visual, extensible, validate-first calibration
+workbench for IMUs, cameras, and (later) LiDARs. It is **not** a Kalibr
+rewrite. The Kalibr fork at `/home/point001/lemongrass/kalibr` is a
+read-only reference for algorithm patterns, testdata, and historical
+prototypes only.
 
-建議放置位置：
+Phase 1 ships a single-sensor calibration workbench:
+
+- IMU Allan-variance / noise calibration
+- Camera intrinsics (checkerboard, AprilGrid, ArUco, ChArUco)
+- ImGui / GLFW / OpenGL GUI workbench
+- CLI: `mscal-cli inspect-dataset | imu-calibrate | camera-calibrate`
+
+See [`docs/05_roadmap.md`](docs/05_roadmap.md) for later phases.
+
+## Repository layout
 
 ```text
-/home/point001/lemongrass/mscal/
+core/        canonical types, schemas, pipelines (no third-party in public API)
+adapters/    file/dataset adapters (IMU CSV, image filesystem)
+targets/     target geometry models (checkerboard, aprilgrid, aruco, charuco)
+backends/    pluggable solvers and detectors (capability-gated)
+apps/
+  mscal_cli/ command-line entry point
+  mscal_gui/ ImGui workbench (built only with -DMSCAL_WITH_GUI=ON)
+gui/         shared GUI widgets, view models, renderers
+tests/       unit, integration, e2e
+examples/    minimal fixtures and example requests
+schema/      canonical YAML schemas (versioned)
+cmake/       toolchain helpers, Capabilities.cmake, FindApriltag.cmake
+scripts/     boundary-check and developer scripts
+docs/        product and architecture documentation
 ```
 
-建議 repo 佈局：
+## Building
 
-```text
-mscal/
-  README.md
-  docs/
-  prompts/
-```
+`mscal` uses CMake + vcpkg manifest mode by default. The presets are:
 
-這組文件的目的不是開始實作，而是先固定專案方向，避免新的 agent / Cursor session 又把專案帶回「繼續重構 Kalibr」的方向。
+- `desktop-dev` — local development. GUI ON, AprilGrid ON, Debug build.
+- `headless-ci` — CI. GUI OFF, AprilGrid ON, Release, `-Werror`.
+- `no-aprilgrid` — capability-off proof. GUI OFF, AprilGrid OFF.
+- `system-deps` — advanced override that bypasses vcpkg and uses
+  `find_package` only. Not exercised by CI in Phase 1.
 
-## 核心決策
-
-- `mscal` 是新產品，不是 Kalibr rewrite。
-- `/home/point001/lemongrass/kalibr` 是 reference / backend source / testdata source，預設 read-only。
-- Phase 1 先做單一感測器率定與 GUI：
-  - IMU Allan variance / noise calibration
-  - Camera target-based intrinsics
-  - Dataset inspection
-  - ImGui / GLFW / OpenGL GUI
-- Phase 2 才開始 pairwise extrinsics：
-  - Camera-IMU
-  - LiDAR-IMU
-  - Camera-LiDAR
-- Phase 3 才做 full-rig orchestration / joint optimization。
-
-## 建議閱讀順序
-
-1. `docs/01_product_charter.md`
-2. `docs/02_architecture_principles.md`
-3. `docs/03_reference_kalibr_boundary.md`
-4. `docs/04_backend_policy.md`
-5. `docs/05_roadmap.md`
-6. `docs/06_phase1_requirements.md`
-7. `docs/07_imu_calibration_design.md`
-8. `docs/08_camera_intrinsics_design.md`
-9. `docs/09_gui_direction.md`
-10. `docs/10_data_formats.md`
-11. `docs/11_testing_strategy.md`
-12. `docs/12_licensing_policy.md`
-13. `docs/13_initial_repo_layout.md`
-14. `docs/14_version_control_policy.md`
-15. `prompts/cursor_plan_mode_prompt.md`
-
-## 建議使用方式
-
-先建立新資料夾：
+Set `VCPKG_ROOT` to your vcpkg checkout, then:
 
 ```bash
-cd /home/point001/lemongrass
-mkdir -p mscal
-cd mscal
-git init
+export VCPKG_ROOT=/path/to/vcpkg
+
+cmake --preset headless-ci
+cmake --build --preset headless-ci
+ctest --preset headless-ci
 ```
 
-把此文件包內容放入 `mscal/`，然後在 Cursor Plan Mode 中貼上：
+For GUI development:
 
-```text
-prompts/cursor_plan_mode_prompt.md
+```bash
+cmake --preset desktop-dev
+cmake --build --preset desktop-dev
 ```
 
-並要求 agent 先產出架構計畫，不要直接寫程式。
+To prove the AprilGrid capability gating works:
 
-
-## 版本控制要求
-
-請務必閱讀：
-
-```text
-docs/14_version_control_policy.md
+```bash
+cmake --preset no-aprilgrid
+cmake --build --preset no-aprilgrid
+ctest --preset no-aprilgrid
 ```
 
-Agent / Cursor 不會可靠地自動建立 branch 或 commit。每個 wave prompt 都應明確要求：
+## Capability flags
 
-- 開始前檢查 `git status`
-- 建立 dedicated branch
-- 完成且測試通過後 commit
-- 不修改舊 Kalibr repo
-- 不提交 build artifacts 或大型資料集
+All flags live in [`cmake/Capabilities.cmake`](cmake/Capabilities.cmake) and
+are surfaced into C++ code via the generated header
+`mscal/capabilities.hpp`.
+
+- `MSCAL_WITH_GUI`           — build the ImGui workbench.
+- `MSCAL_WITH_APRILGRID`     — build the AprilRobotics-based AprilGrid detector.
+- `MSCAL_WITH_CERES`         — enable Ceres-based optional backends (Phase 2+).
+- `MSCAL_WITH_KALIBR_BRIDGE` — enable the optional Kalibr bridge backend (Phase 4).
+- `MSCAL_USE_SYSTEM_DEPS`    — bypass vcpkg and use `find_package` only.
+
+Capability-off requests must fail loudly (e.g. `aprilgrid_detector_unavailable`).
+Silent fallback is forbidden.
+
+## Public-header boundary
+
+`mscal_core` is permissive-license friendly and must not pull in
+OpenCV, Ceres, AprilTag, ImGui, GLFW, ROS, PCL, Kalibr, ASLAM, or
+Sophus headers in its public API. The script
+[`scripts/check_core_includes.py`](scripts/check_core_includes.py) is
+wired as a `ctest` test and fails the build on any violation.
+
+## License
+
+See [`LICENSE`](LICENSE). License is **provisional** during Phase 1; the
+project commits to a permissive Apache-2.0 / MIT family choice and will
+finalize before any external release.
+
+## Documentation
+
+Start with [`docs/01_product_charter.md`](docs/01_product_charter.md), then
+follow the numbered docs through [`docs/13_initial_repo_layout.md`](docs/13_initial_repo_layout.md).
+Architecture decisions are recorded under [`docs/adr/`](docs/adr/).
