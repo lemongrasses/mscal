@@ -15,10 +15,7 @@
       "name": "opencv4",
       "default-features": false,
       "features": [
-        "core",
         "calib3d",
-        "features2d",
-        "imgproc",
         "jpeg",
         "png"
       ]
