@@ -1,0 +1,41 @@
+# Build outputs
+build/
+build-*/
+cmake-build-*/
+out/
+reports/
+install/
+
+# Logs and temp
+*.log
+*.tmp
+.cache/
+
+# Editor / IDE
+.vscode/
+.idea/
+.clangd/
+compile_commands.json
+.DS_Store
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+.venv/
+
+# vcpkg
+vcpkg_installed/
+.vcpkg/
+
+# Large datasets and external testdata (only small fixtures live under tests/fixtures)
+testdata/external/
+datasets/
+*.bag
+*.bag.active
+*.mcap
+*.pcap
+*.db3
+
+# Generated headers (created at configure time)
+mscal_capabilities.hpp
