@@ -18,6 +18,7 @@
 #include "mscal/core/expected.hpp"
 #include "mscal/core/status.hpp"
 #include "mscal/reports/artifact_index.hpp"
+#include "mscal/reports/diagnostics.hpp"
 
 namespace mscal::io {
 
@@ -51,6 +52,15 @@ Expected<std::string>             save_camera_intrinsics_request_to_string(
 Status                            save_camera_intrinsics_request_to_file(
     const CameraIntrinsicsRequest& req,
     const std::string&             path);
+
+// ---- Diagnostics -----------------------------------------------------------
+//
+// M1 ships the writer side only (CLI inspect-dataset produces these).
+// A loader will land alongside the milestone that needs to read them.
+
+Expected<std::string> save_diagnostics_to_string(const Diagnostics& diag);
+Status                save_diagnostics_to_file  (const Diagnostics& diag,
+                                                 const std::string& path);
 
 // ---- Polymorphic CalibrationRequest dispatch -------------------------------
 //

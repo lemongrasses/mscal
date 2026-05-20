@@ -16,6 +16,7 @@ set_target_properties(mscal_cli PROPERTIES
 target_link_libraries(mscal_cli
   PRIVATE
     mscal::core
+    mscal::adapters::imu_csv
     mscal::capabilities
     mscal::options
     CLI11::CLI11

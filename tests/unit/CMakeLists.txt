@@ -6,8 +6,9 @@
 #-----------------------------------------------------------------------------
 
 function(mscal_add_unit_test name source)
+  set(extra_libs ${ARGN})
   add_executable(${name} ${source})
-  target_link_libraries(${name} PRIVATE mscal_core mscal::options)
+  target_link_libraries(${name} PRIVATE mscal_core mscal::options ${extra_libs})
   target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_compile_features(${name} PRIVATE cxx_std_20)
   add_test(NAME ${name} COMMAND ${name})
@@ -21,3 +22,5 @@ mscal_add_unit_test(unit_sensors      test_sensors.cpp)
 mscal_add_unit_test(unit_targets      test_targets.cpp)
 mscal_add_unit_test(unit_calibration  test_calibration.cpp)
 mscal_add_unit_test(unit_yaml_io      test_yaml_io.cpp)
+mscal_add_unit_test(unit_imu_csv      test_imu_csv.cpp
+                    mscal::adapters::imu_csv)

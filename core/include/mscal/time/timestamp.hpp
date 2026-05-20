@@ -31,15 +31,21 @@ class Timestamp {
   }
 
   static Timestamp from_value(double value, TimeUnit unit) noexcept {
+    // For large timestamps (e.g. 13-digit posix milliseconds), multiplying
+    // by 1e6/1e3 in double precision overflows the 53-bit mantissa and
+    // loses microsecond resolution. Split into integer + fractional parts
+    // and apply the scale in int64 arithmetic.
+    auto scale_split = [](double v, std::int64_t mul) noexcept -> std::int64_t {
+      const double whole = (v >= 0.0) ? std::floor(v) : std::ceil(v);
+      const double frac  = v - whole;
+      return static_cast<std::int64_t>(whole) * mul +
+             static_cast<std::int64_t>(frac * static_cast<double>(mul));
+    };
     switch (unit) {
-      case TimeUnit::Seconds:
-        return Timestamp{static_cast<std::int64_t>(value * 1.0e9)};
-      case TimeUnit::Milliseconds:
-        return Timestamp{static_cast<std::int64_t>(value * 1.0e6)};
-      case TimeUnit::Microseconds:
-        return Timestamp{static_cast<std::int64_t>(value * 1.0e3)};
-      case TimeUnit::Nanoseconds:
-        return Timestamp{static_cast<std::int64_t>(value)};
+      case TimeUnit::Seconds:      return Timestamp{scale_split(value, 1000000000LL)};
+      case TimeUnit::Milliseconds: return Timestamp{scale_split(value,    1000000LL)};
+      case TimeUnit::Microseconds: return Timestamp{scale_split(value,       1000LL)};
+      case TimeUnit::Nanoseconds:  return Timestamp{static_cast<std::int64_t>(value)};
     }
     return Timestamp{};
   }

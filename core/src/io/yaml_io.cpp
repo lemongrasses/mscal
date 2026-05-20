@@ -473,4 +473,84 @@ Status save_calibration_request_to_file(const CalibrationRequest& req,
   return write_file(path, txt.value());
 }
 
+// ---- Diagnostics ------------------------------------------------------------
+
+namespace {
+
+YAML::Node imu_diagnostics_to_yaml(const ImuDiagnostics& d) {
+  YAML::Node n;
+  n["input_path"]                = d.input_path;
+  YAML::Node sensor;
+  sensor["kind"] = std::string{sensor_kind_name(d.sensor_id.kind())};
+  sensor["id"]   = d.sensor_id.id();
+  n["sensor"] = sensor;
+  n["sample_count"]              = d.sample_count;
+  n["duration_s"]                = d.duration_s;
+  n["sample_rate_hz"]            = d.sample_rate_hz;
+  n["median_dt_s"]               = d.median_dt_s;
+  n["max_gap_s"]                 = d.max_gap_s;
+  n["gap_threshold_s"]           = d.gap_threshold_s;
+  n["gap_count"]                 = d.gap_count;
+  n["timestamp_monotonic"]       = d.timestamp_monotonic;
+  n["non_monotonic_count"]       = d.non_monotonic_count;
+  n["duplicate_timestamp_count"] = d.duplicate_timestamp_count;
+  n["inferred_time_unit"]        = std::string{time_unit_name(d.inferred_time_unit)};
+  n["gyro_norm_min"]             = d.gyro_norm_min;
+  n["gyro_norm_mean"]            = d.gyro_norm_mean;
+  n["gyro_norm_max"]             = d.gyro_norm_max;
+  n["gyro_norm_std"]             = d.gyro_norm_std;
+  n["accel_norm_min"]            = d.accel_norm_min;
+  n["accel_norm_mean"]           = d.accel_norm_mean;
+  n["accel_norm_max"]            = d.accel_norm_max;
+  n["accel_norm_std"]            = d.accel_norm_std;
+  n["static_segment_count"]      = d.static_segment_count;
+
+  YAML::Node warns{YAML::NodeType::Sequence};
+  for (const auto& w : d.warnings) warns.push_back(w);
+  n["warnings"] = warns;
+
+  YAML::Node rej{YAML::NodeType::Sequence};
+  for (const auto& r : d.rejection_reasons) rej.push_back(r);
+  n["rejection_reasons"] = rej;
+  return n;
+}
+
+YAML::Node camera_diagnostics_to_yaml(const CameraDiagnostics& d) {
+  YAML::Node n;
+  n["frames_total"]       = d.frames_total;
+  n["frames_detected"]    = d.frames_detected;
+  n["frames_rejected"]    = d.frames_rejected;
+  n["observations_total"] = d.observations_total;
+  n["target_type"]        = d.target_type;
+  n["detector_name"]      = d.detector_name;
+  YAML::Node warns{YAML::NodeType::Sequence};
+  for (const auto& w : d.warnings) warns.push_back(w);
+  n["warnings"] = warns;
+  return n;
+}
+
+}  // namespace
+
+Expected<std::string> save_diagnostics_to_string(const Diagnostics& d) {
+  YAML::Node root;
+  root["schema"] = d.schema;
+  root["run_id"] = d.run_id;
+  root["has_imu"]    = d.has_imu;
+  root["has_camera"] = d.has_camera;
+  if (d.has_imu)    root["imu"]    = imu_diagnostics_to_yaml(d.imu);
+  if (d.has_camera) root["camera"] = camera_diagnostics_to_yaml(d.camera);
+
+  YAML::Node notes{YAML::NodeType::Sequence};
+  for (const auto& nt : d.notes) notes.push_back(nt);
+  root["notes"] = notes;
+
+  return emit(root);
+}
+
+Status save_diagnostics_to_file(const Diagnostics& d, const std::string& path) {
+  auto txt = save_diagnostics_to_string(d);
+  if (!txt.ok()) return txt.error();
+  return write_file(path, txt.value());
+}
+
 }  // namespace mscal::io

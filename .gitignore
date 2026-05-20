@@ -3,8 +3,11 @@ build/
 build-*/
 cmake-build-*/
 out/
-reports/
 install/
+# Runtime calibration output dirs (do NOT match source tree paths). Anchor
+# to the repo root with a leading slash so this does not ignore
+# core/include/mscal/reports/ headers.
+/reports/
 
 # Logs and temp
 *.log

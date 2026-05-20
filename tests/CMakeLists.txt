@@ -41,3 +41,19 @@ if(NOT BUILD_TESTING)
 endif()
 
 add_subdirectory(unit)
+
+# E2E tests are CTest-driven Python scripts that exec the built CLI
+# binary against fixtures under tests/fixtures/.
+if(TARGET mscal_cli)
+  add_test(
+    NAME e2e_inspect_dataset_imu
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_inspect_dataset_imu.py
+      $<TARGET_FILE:mscal_cli>
+      ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/imu/simple_static_imu.csv
+  )
+  set_tests_properties(e2e_inspect_dataset_imu PROPERTIES
+    LABELS "e2e;cli;imu"
+  )
+endif()
