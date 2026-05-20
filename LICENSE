@@ -1,0 +1,41 @@
+mscal — Multi-Sensor Calibration Workbench
+
+Copyright (c) 2026 mscal contributors
+
+LICENSE STATUS: PROVISIONAL
+
+This file is a placeholder. The mscal project commits from day one to a
+permissive license in the Apache-2.0 / MIT family. The final selection
+(Apache-2.0 is preferred for its explicit patent grant; MIT is the
+acceptable fallback) MUST be made and this file MUST be replaced with the
+chosen license text BEFORE any external release or distribution.
+
+Until the final license is selected, the following rules apply to all
+contributors and to all code in this repository:
+
+1. No GPL, AGPL, or other copyleft code may enter the public link path of
+   mscal_core or any always-on backend target. Such code may only live
+   behind an optional, capability-gated backend that is OFF by default and
+   that is excluded from any distributed binary by default.
+
+2. The set of currently allowed dependency licenses (verified per
+   docs/12_licensing_policy.md) includes:
+     - Apache-2.0
+     - MIT
+     - BSD-2-Clause
+     - BSD-3-Clause
+     - zlib
+     - MPL-2.0 (file-level, library use only; Eigen is the canonical case)
+     - BSL-1.0
+
+3. Any addition of a new dependency requires an entry in the dependency
+   table in docs/12_licensing_policy.md and an updated ADR if the
+   classification is non-obvious.
+
+4. The Kalibr ETH apriltag2 implementation is explicitly excluded from the
+   Phase 1 native code path; AprilGrid detection is provided by the
+   AprilRobotics/apriltag library (BSD-2), isolated to the
+   backends/apriltag_detector/ target.
+
+Contact the mscal maintainers before relying on this placeholder for
+any external use.

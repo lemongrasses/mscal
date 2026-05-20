@@ -1,0 +1,59 @@
+{
+  "$schema": "https://raw.githubusercontent.com/microsoft/vcpkg-tool/main/docs/vcpkg.schema.json",
+  "name": "mscal",
+  "version-string": "0.0.0",
+  "description": "mscal — Multi-Sensor Calibration Workbench (Phase 1 scaffold)",
+  "homepage": "https://github.com/lemongrass/mscal",
+  "license": null,
+  "dependencies": [
+    { "name": "eigen3" },
+    { "name": "yaml-cpp" },
+    { "name": "fmt" },
+    { "name": "spdlog" },
+    { "name": "cli11" },
+    {
+      "name": "opencv4",
+      "default-features": false,
+      "features": [
+        "core",
+        "calib3d",
+        "features2d",
+        "imgproc",
+        "jpeg",
+        "png"
+      ]
+    },
+    {
+      "name": "gtest"
+    }
+  ],
+  "features": {
+    "gui": {
+      "description": "Build the mscal GUI (GLFW + ImGui + OpenGL3 + ImPlot).",
+      "dependencies": [
+        "glfw3",
+        {
+          "name": "imgui",
+          "features": [
+            "docking-experimental",
+            "glfw-binding",
+            "opengl3-binding"
+          ]
+        },
+        "implot"
+      ]
+    },
+    "aprilgrid": {
+      "description": "Build the AprilGrid detector backend (AprilRobotics/apriltag, BSD-2).",
+      "dependencies": [
+        "apriltag"
+      ]
+    },
+    "ceres": {
+      "description": "Build optional native Ceres-based backends.",
+      "dependencies": [
+        "ceres"
+      ]
+    }
+  }
+}
