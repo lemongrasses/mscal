@@ -1,0 +1,49 @@
+# mscal.imu_noise.v1
+#
+# Result document produced by `mscal-cli imu-calibrate`. Mirrors the
+# fields of mscal::ImuNoiseResult: per-axis noise density, random walk,
+# bias instability for gyro x/y/z and accel x/y/z.
+
+schema: mscal.imu_noise.v1
+
+sensor:
+  id: imu0
+  kind: imu
+
+sample_rate_hz: 200.0
+
+gyro:
+  x:
+    noise_density: 0.000123       # rad / s / sqrt(Hz)
+    random_walk:   0.000004       # rad / s^2 / sqrt(Hz)
+    bias_instability: 1.2e-5      # rad / s
+    fit_residual: 0.018
+  y:
+    noise_density: 0.000125
+    random_walk:   0.000004
+    bias_instability: 1.1e-5
+    fit_residual: 0.020
+  z:
+    noise_density: 0.000119
+    random_walk:   0.000005
+    bias_instability: 1.3e-5
+    fit_residual: 0.022
+
+accel:
+  x:
+    noise_density: 0.0012         # m / s^1.5
+    random_walk:   2.5e-5         # m / s^2.5
+    bias_instability: 0.00015     # m / s^2
+    fit_residual: 0.030
+  y:
+    noise_density: 0.0011
+    random_walk:   2.4e-5
+    bias_instability: 0.00014
+    fit_residual: 0.029
+  z:
+    noise_density: 0.0013
+    random_walk:   2.7e-5
+    bias_instability: 0.00017
+    fit_residual: 0.034
+
+warnings: []

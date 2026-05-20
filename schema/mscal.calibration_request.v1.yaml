@@ -1,0 +1,60 @@
+# mscal.calibration_request.v1
+#
+# Two concrete variants are supported in Phase 1:
+#   - imu_noise           (Allan-variance noise calibration)
+#   - camera_intrinsics   (target-based intrinsics)
+#
+# Both variants share the top-level envelope: schema + calibration_type +
+# mode + quality_profile + out_dir. The remaining fields are
+# variant-specific.
+
+# -------------------------------------------------------------------------
+# Variant 1: imu_noise
+# -------------------------------------------------------------------------
+schema: mscal.calibration_request.v1
+calibration_type: imu_noise
+mode: offline                      # offline | online (online is Phase 4)
+
+imu:
+  id: imu0                          # sensor identifier
+  csv: ./data/imu.csv               # path to IMU CSV (relative or absolute)
+
+allan:
+  min_tau_s: 0.01                   # minimum cluster time (seconds)
+  max_tau_s: 1000.0                 # maximum cluster time (seconds)
+  tau_points_per_decade: 50         # log-spacing density
+  use_overlapping: true             # overlapping Allan deviation
+
+quality_profile: relaxed_sample_validation
+out_dir: ./out/imu0_noise
+
+# -------------------------------------------------------------------------
+# Variant 2: camera_intrinsics  (see camera_intrinsics_request.example
+#                                section below for a complete second
+#                                document; in real files only one variant
+#                                appears per document)
+# -------------------------------------------------------------------------
+---
+schema: mscal.calibration_request.v1
+calibration_type: camera_intrinsics
+mode: offline
+
+camera:
+  id: cam0
+  image_dir: ./data/cam0
+  image_timestamps_csv: ./data/cam0/data.csv    # optional
+  model: pinhole_radtan                          # pinhole_radtan | pinhole_equidistant
+
+target:
+  type: aprilgrid                                # checkerboard | aprilgrid | aruco_grid | charuco
+  tag_family: tag36h11
+  tag_rows: 6
+  tag_cols: 6
+  tag_size_m: 0.066
+  tag_spacing: 0.303
+  min_detected_tags: 8
+
+quality_gate:
+  profile: relaxed_sample_validation
+
+out_dir: ./out/cam0_intrinsics

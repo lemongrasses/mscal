@@ -59,7 +59,7 @@ jobs:
 
       - name: Static boundary check (no build needed)
         run: |
-          python3 scripts/check_core_includes.py --root .
+          python3 scripts/check_core_includes.py --root . --strict
 
       - name: Configure (${{ matrix.preset }})
         run: |

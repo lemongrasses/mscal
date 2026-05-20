@@ -1,0 +1,23 @@
+#-----------------------------------------------------------------------------
+# tests/unit/CMakeLists.txt — Wave 0b core type + YAML I/O unit tests.
+#
+# Every test is a standalone executable linking mscal_core. Failure is
+# reported via non-zero exit; PASS / FAIL banners go to stdout / stderr.
+#-----------------------------------------------------------------------------
+
+function(mscal_add_unit_test name source)
+  add_executable(${name} ${source})
+  target_link_libraries(${name} PRIVATE mscal_core mscal::options)
+  target_include_directories(${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_compile_features(${name} PRIVATE cxx_std_20)
+  add_test(NAME ${name} COMMAND ${name})
+  set_tests_properties(${name} PROPERTIES LABELS "unit;core")
+endfunction()
+
+mscal_add_unit_test(unit_core_status  test_core_status.cpp)
+mscal_add_unit_test(unit_time         test_time.cpp)
+mscal_add_unit_test(unit_geometry     test_geometry.cpp)
+mscal_add_unit_test(unit_sensors      test_sensors.cpp)
+mscal_add_unit_test(unit_targets      test_targets.cpp)
+mscal_add_unit_test(unit_calibration  test_calibration.cpp)
+mscal_add_unit_test(unit_yaml_io      test_yaml_io.cpp)

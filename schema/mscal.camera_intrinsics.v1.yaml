@@ -1,0 +1,32 @@
+# mscal.camera_intrinsics.v1
+#
+# Result document produced by `mscal-cli camera-calibrate`. Mirrors the
+# fields of mscal::CameraIntrinsicsResult.
+
+schema: mscal.camera_intrinsics.v1
+
+camera:
+  id: cam0
+  kind: camera
+
+model: pinhole_radtan                  # pinhole_radtan | pinhole_equidistant
+
+image_size:
+  width: 1280
+  height: 1024
+
+intrinsics:
+  fx: 612.345678
+  fy: 612.901234
+  cx: 640.500000
+  cy: 512.500000
+
+distortion:
+  type: radtan                          # radtan | equidistant | none
+  coefficients: [-0.123, 0.045, -0.0011, 0.0007, 0.0]
+
+quality:
+  reprojection_rmse_px: 0.187
+  frames_used: 38
+
+warnings: []

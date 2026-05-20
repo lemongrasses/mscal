@@ -1,0 +1,29 @@
+# mscal.quality_report.v1
+#
+# Per-run quality summary written as quality.yaml. metrics is an
+# open-ended map (key -> double) so new metrics can be added without
+# breaking older readers. target_detection holds free-form k/v from the
+# detector.
+
+schema: mscal.quality_report.v1
+
+status: passed_with_warnings        # unknown | passed | passed_with_warnings | failed
+profile: relaxed_sample_validation
+
+metrics:
+  reprojection_rmse_px: 0.187
+  coverage_score: 0.81
+  observability_score: 0.74
+  failed_detection_ratio: 0.05
+
+warnings:
+  - "left image corners under-sampled (<3 frames in 4 corner cells)"
+
+rejections: []
+
+target_detection:
+  target_type: aprilgrid
+  detector: aprilgrid_apriltag
+  frames_total: "40"
+  frames_detected: "38"
+  frames_rejected: "2"

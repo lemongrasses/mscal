@@ -80,9 +80,18 @@ are surfaced into C++ code via the generated header
 - `MSCAL_WITH_CERES`         — enable Ceres-based optional backends (Phase 2+).
 - `MSCAL_WITH_KALIBR_BRIDGE` — enable the optional Kalibr bridge backend (Phase 4).
 - `MSCAL_USE_SYSTEM_DEPS`    — bypass vcpkg and use `find_package` only.
+- `MSCAL_BUILD_APPS`         — build `mscal-cli` (and `mscal-gui` when GUI=ON).
+  Default `ON`. Turn off for partial sanity builds that lack CLI11 / ImGui.
 
 Capability-off requests must fail loudly (e.g. `aprilgrid_detector_unavailable`).
 Silent fallback is forbidden.
+
+## Canonical schemas
+
+All YAML formats `mscal_core` reads or writes have a canonical example
+under [`schema/`](schema/). The `schema:` field in every output document
+points at one of these files, e.g. `mscal.calibration_request.v1`. Bumping
+the suffix is the only allowed way to break a schema; an ADR is required.
 
 ## Public-header boundary
 
