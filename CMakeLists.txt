@@ -47,17 +47,23 @@ include(CTest)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/CompileOptions.cmake)
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/Capabilities.cmake)
 
-# Wave 0a subdirectories. Each subdir adds empty placeholder libraries; real
-# feature code arrives in Wave 0b and the milestone branches.
+option(MSCAL_BUILD_APPS
+  "Build the mscal-cli and (when MSCAL_WITH_GUI=ON) mscal-gui apps." ON)
+
 add_subdirectory(core)
 add_subdirectory(adapters)
 add_subdirectory(targets)
 add_subdirectory(backends)
-add_subdirectory(apps/mscal_cli)
+
+if(MSCAL_BUILD_APPS)
+  add_subdirectory(apps/mscal_cli)
+endif()
 
 if(MSCAL_WITH_GUI)
   add_subdirectory(gui)
-  add_subdirectory(apps/mscal_gui)
+  if(MSCAL_BUILD_APPS)
+    add_subdirectory(apps/mscal_gui)
+  endif()
 endif()
 
 if(BUILD_TESTING)
@@ -73,6 +79,7 @@ message(STATUS "  Version              : ${PROJECT_VERSION}")
 message(STATUS "  C++ standard         : ${CMAKE_CXX_STANDARD}")
 message(STATUS "  Build type           : ${CMAKE_BUILD_TYPE}")
 message(STATUS "  MSCAL_USE_SYSTEM_DEPS: ${MSCAL_USE_SYSTEM_DEPS}")
+message(STATUS "  MSCAL_BUILD_APPS     : ${MSCAL_BUILD_APPS}")
 message(STATUS "  MSCAL_WITH_GUI       : ${MSCAL_WITH_GUI}")
 message(STATUS "  MSCAL_WITH_APRILGRID : ${MSCAL_WITH_APRILGRID}")
 message(STATUS "  MSCAL_WITH_CERES     : ${MSCAL_WITH_CERES}")

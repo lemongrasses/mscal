@@ -98,18 +98,27 @@ def main() -> int:
     parser.add_argument(
         "--target", default=DEFAULT_TARGET_DIR,
         help="Directory to scan, relative to root (default: %(default)s).")
+    parser.add_argument(
+        "--strict", action="store_true",
+        help="Fail if zero headers were scanned (Wave 0b+ requirement).")
     args = parser.parse_args()
 
     scan_root = os.path.join(args.root, args.target)
     if not os.path.isdir(scan_root):
-        # Wave 0a tolerance: if core/include/mscal doesn't exist yet, there is
-        # nothing to check. This lets the test pass on a freshly-cloned tree
-        # before Wave 0b lands the headers.
+        if args.strict:
+            print("[boundary] FAIL --strict: target directory {} does not exist."
+                  .format(scan_root), file=sys.stderr)
+            return 1
+        # Pre-Wave 0b tolerance: nothing to scan yet.
         print("[boundary] target directory {} does not exist; nothing to scan."
               .format(scan_root))
         return 0
 
     headers = sorted(find_headers(scan_root))
+    if args.strict and not headers:
+        print("[boundary] FAIL --strict: zero headers found under {}."
+              .format(args.target), file=sys.stderr)
+        return 1
     total_violations = 0
     for header in headers:
         violations = check_file(header)
