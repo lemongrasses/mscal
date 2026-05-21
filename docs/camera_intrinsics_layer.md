@@ -33,7 +33,24 @@ written to `target_observations.yaml` by `detect-targets-debug`:
 - Target-frame object points (`object_points_target`)
 - Corner ids (`target_point_ids`, row-major for checkerboards)
 
-This wave does **not** read observation YAML from disk.
+### Target observations YAML reader (M4c)
+
+`read_target_observations_yaml()` / `read_target_observations_yaml_from_string()`
+parse **`mscal.target_observations.v1`** (from `detect-targets-debug`) into
+`TargetObservationsYamlDocument`, then `make_camera_intrinsics_request()` builds
+`CameraIntrinsicsCalibrationRequest`.
+
+| Detail | Behavior |
+|--------|----------|
+| Schema | `mscal.target_observations.v1` only |
+| Targets | Checkerboard only (M4c) |
+| Failed frames | `success: false` observations skipped |
+| Image size | **Required** caller args (`image_width`, `image_height`) — not in YAML |
+| yaml-cpp | Private to `target_observations_reader.cpp` only |
+
+Convenience: `read_camera_intrinsics_request_from_target_observations_yaml(path, w, h)`.
+
+Still **no** `camera-calibrate` CLI, **no** `result.yaml`, **no** quality report.
 
 ## Validation (M4a)
 
@@ -94,8 +111,8 @@ recover ground-truth intrinsics within tolerance.
 
 | Milestone | Deliverable |
 |-----------|-------------|
-| M4c | Read `target_observations.yaml` from disk |
-| Later | `camera-calibrate` CLI, `result.yaml`, quality gates, reprojection metrics |
+| M4d | Write `result.yaml` / quality artifacts |
+| Later | `camera-calibrate` CLI, quality gates, reprojection metrics |
 | Later | Fisheye model, additional solvers |
 
 Output will align with `mscal.camera_intrinsics.v1` (`mscal::CameraIntrinsicsResult` in core).
@@ -103,8 +120,7 @@ Output will align with `mscal.camera_intrinsics.v1` (`mscal::CameraIntrinsicsRes
 ## Boundaries
 
 - OpenCV stays in `backends/opencv_intrinsics` only (not in `calibration/camera_intrinsics` headers)
-- No yaml-cpp in intrinsics solver modules
-- No `target_observations.yaml` disk I/O in M4b
+- yaml-cpp only in `target_observations_reader.cpp` (not in public headers)
 - `mscal_core` public headers remain free of OpenCV / Ceres / AprilTag
 
 ## Related docs

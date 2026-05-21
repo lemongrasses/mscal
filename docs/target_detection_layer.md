@@ -129,6 +129,14 @@ dataset load (empty folder).
 
 Does **not** calibrate intrinsics or compute reprojection error.
 
+## Reading observations for calibration (M4c)
+
+`calibration/camera_intrinsics` provides
+`read_target_observations_yaml()` for **`mscal.target_observations.v1`** files
+written by `detect-targets-debug`. Checkerboard only in M4c; image width/height
+are caller-supplied (not stored in the YAML). See
+[`docs/camera_intrinsics_layer.md`](camera_intrinsics_layer.md).
+
 ## Boundaries
 
 - **No image decoding** in the registry module itself.

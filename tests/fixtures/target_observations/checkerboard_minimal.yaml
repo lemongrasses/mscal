@@ -1,0 +1,54 @@
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: opencv_checkerboard
+target_type: checkerboard
+
+target_config:
+  checkerboard_rows: 7
+  checkerboard_cols: 10
+  square_size: 0.04
+
+frame_count: 1
+successful_frame_count: 1
+failed_frame_count: 0
+
+observations:
+  - frame_index: 0
+    frame_path: /fixtures/synthetic/frame_0000.bmp
+    timestamp_ns: 1000000
+    target_type: checkerboard
+    success: true
+    corner_count: 4
+    corners:
+      - id: 0
+        row: 0
+        col: 0
+        image_x: 120.5
+        image_y: 98.2
+        object_x: 0.0
+        object_y: 0.0
+        object_z: 0.0
+      - id: 1
+        row: 0
+        col: 1
+        image_x: 160.0
+        image_y: 98.0
+        object_x: 0.04
+        object_y: 0.0
+        object_z: 0.0
+      - id: 10
+        row: 1
+        col: 0
+        image_x: 120.0
+        image_y: 138.0
+        object_x: 0.0
+        object_y: 0.04
+        object_z: 0.0
+      - id: 11
+        row: 1
+        col: 1
+        image_x: 160.5
+        image_y: 138.5
+        object_x: 0.04
+        object_y: 0.04
+        object_z: 0.0

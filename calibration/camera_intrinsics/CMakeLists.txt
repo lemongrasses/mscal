@@ -1,12 +1,19 @@
-# calibration/camera_intrinsics — camera intrinsics solver skeleton (M4a).
+# calibration/camera_intrinsics — camera intrinsics solver API + YAML reader (M4a+).
 #
-# Defines request/result types, validation, and solver registry. No OpenCV
-# dependency in this wave; future backends/opencv_intrinsics will implement
-# ICameraIntrinsicsSolver.
+# Defines request/result types, validation, solver registry, and
+# target_observations.yaml reader. No OpenCV dependency.
+
+find_package(yaml-cpp CONFIG REQUIRED)
+if(TARGET yaml-cpp::yaml-cpp)
+  set(MSCAL_YAML_CPP_TARGET yaml-cpp::yaml-cpp)
+else()
+  set(MSCAL_YAML_CPP_TARGET yaml-cpp)
+endif()
 
 add_library(mscal_camera_intrinsics STATIC
   src/camera_intrinsics_validation.cpp
   src/camera_intrinsics_solver_registry.cpp
+  src/target_observations_reader.cpp
 )
 add_library(mscal::calibration::camera_intrinsics ALIAS mscal_camera_intrinsics)
 
@@ -18,5 +25,7 @@ target_include_directories(mscal_camera_intrinsics
 target_compile_features(mscal_camera_intrinsics PUBLIC cxx_std_20)
 
 target_link_libraries(mscal_camera_intrinsics
-  PUBLIC mscal::core
+  PUBLIC  mscal::core
+  PRIVATE mscal::options
+          ${MSCAL_YAML_CPP_TARGET}
 )

@@ -224,8 +224,9 @@ Camera intrinsics calibration uses a solver registry in
 `calibration/camera_intrinsics` — see
 [`docs/camera_intrinsics_layer.md`](docs/camera_intrinsics_layer.md). The OpenCV
 `opencv_pinhole` backend (`backends/opencv_intrinsics`) implements
-`cv::calibrateCamera` on in-memory observations; `camera-calibrate` CLI is not
-wired yet.
+`cv::calibrateCamera` on in-memory observations. `target_observations.yaml`
+(M3i export) can be read via `calibration/camera_intrinsics` (image size passed
+explicitly). `camera-calibrate` CLI and `result.yaml` output are not wired yet.
 
 ## Public-header boundary
 
