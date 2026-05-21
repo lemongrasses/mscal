@@ -92,8 +92,36 @@ int64 nanoseconds in `CameraFrame::t`.
 **Without sidecar:** placeholder `Timestamp::from_nanoseconds(frame_index)` and
 warning `timestamps_not_provided` (M3b behavior preserved).
 
-**Not in this wave:** camera diagnostics, target detection, calibration, pixel
-decode, recursive subdirectories.
+**Not in this wave:** target detection, calibration, pixel decode, recursive
+subdirectories.
+
+### Dataset diagnostics (M3d)
+
+Format-neutral summaries live in `adapters/common`:
+
+| API | Role |
+|-----|------|
+| `CameraDatasetDiagnostics` | Flat diagnostic record (frames, timestamps, extensions, gaps) |
+| `build_camera_diagnostics()` | Computes diagnostics from `CameraDataset` + `CameraAdapterMetadata` |
+
+The builder does **not** read image folders directly — it operates on the
+canonical dataset any adapter produces.
+
+**Placeholder timestamps** (`timestamps_not_provided` / no `sidecar_csv`):
+- `timestamps_provided=false`, `timestamps_placeholder=true`
+- Warning `timestamps_are_placeholder`
+- `duration_s`, `median_dt_s`, `mean_dt_s`, `sample_rate_hz`, `max_gap_s`, and
+  `gap_count` are **not** reported as real acquisition timing (left at zero)
+
+**Real timestamps** (`timestamp_source=sidecar_csv`):
+- Duration and dt statistics from consecutive frames in **dataset order**
+  (same order as image filename sort from `image_folder`)
+- `sample_rate_hz = 1 / median_dt_s` when `median_dt_s > 0`
+- Gap policy: `gap_threshold_s = 2.0 × median_dt_s`; `gap_count` counts
+  consecutive intervals with `dt > gap_threshold_s`
+
+**Not yet:** YAML export, `inspect-dataset --images` CLI (planned M3e), image
+decode, dimension checks, target detection, calibration.
 
 ## Planned concrete adapters
 
