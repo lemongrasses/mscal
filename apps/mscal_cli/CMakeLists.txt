@@ -9,7 +9,7 @@
 
 find_package(CLI11 CONFIG REQUIRED)
 
-add_executable(mscal_cli main.cpp detect_targets_debug.cpp)
+add_executable(mscal_cli main.cpp camera_calibrate.cpp detect_targets_debug.cpp)
 set_target_properties(mscal_cli PROPERTIES
   OUTPUT_NAME "mscal-cli"
 )
@@ -22,6 +22,8 @@ target_link_libraries(mscal_cli
     mscal::adapters::imu_csv
     mscal::backend::allan_variance
     mscal::backend::opencv_detectors
+    mscal::backend::opencv_intrinsics
+    mscal::calibration::camera_intrinsics
     mscal::calibration::imu_calibration
     mscal::capabilities
     mscal::options

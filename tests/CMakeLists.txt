@@ -132,4 +132,15 @@ if(TARGET mscal_cli)
   set_tests_properties(e2e_imu_calibrate PROPERTIES
     LABELS "e2e;cli;imu;calibrate"
   )
+
+  add_test(
+    NAME e2e_camera_calibrate
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_camera_calibrate.py
+      $<TARGET_FILE:mscal_cli>
+  )
+  set_tests_properties(e2e_camera_calibrate PROPERTIES
+    LABELS "e2e;cli;camera;calibrate"
+  )
 endif()

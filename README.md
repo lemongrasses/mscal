@@ -227,7 +227,14 @@ Camera intrinsics calibration uses a solver registry in
 `cv::calibrateCamera` on in-memory observations. `target_observations.yaml`
 (M3i export) can be read via `calibration/camera_intrinsics` (image size passed
 explicitly). Solver results can be written to `result.yaml`
-(`mscal.camera_intrinsics.v1`). `camera-calibrate` CLI is not wired yet.
+(`mscal.camera_intrinsics.v1`).
+
+```bash
+mscal-cli camera-calibrate --observations target_observations.yaml \
+  --image-width 640 --image-height 480 --sensor-id cam0 --out out/
+```
+
+Writes `result.yaml` and `artifacts.yaml` only (no detection, no `quality.yaml`).
 
 ## Public-header boundary
 

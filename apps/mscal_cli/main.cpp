@@ -53,6 +53,7 @@
 #include <mscal/sensors/sensor_id.hpp>
 #include <mscal/time/time_unit.hpp>
 
+#include "camera_calibrate.hpp"
 #include "detect_targets_debug.hpp"
 
 namespace {
@@ -86,12 +87,6 @@ ExitCode exit_code_for(mscal::ErrorCode c) {
     case ErrorCode::AprilgridDetectorUnavailable: return ExitCode::BackendUnavailable;
     default:                                     return ExitCode::Internal;
   }
-}
-
-int not_implemented(const char* subcommand) {
-  std::cerr << "mscal-cli " << subcommand
-            << ": not implemented yet.\n";
-  return static_cast<int>(ExitCode::Internal);
 }
 
 // Build the registry with the adapters this binary knows about. Today
@@ -848,25 +843,40 @@ int main(int argc, char** argv) {
         dbg_cb_cols, dbg_square_size, dbg_detector, dbg_out));
   });
 
-  // -- camera-calibrate (not implemented yet) --------------------------------
+  // -- camera-calibrate (M4e minimal: observations YAML → intrinsics) -------
   auto* camera = app.add_subcommand(
       "camera-calibrate",
-      "Run target detection + intrinsics on an image dataset.");
-  std::string cam_request;
-  std::string cam_images;
-  std::string cam_target;
-  std::string cam_model = "pinhole_radtan";
-  std::string cam_camera_id = "cam0";
-  camera->add_option("--request", cam_request,
-                     "Path to mscal.calibration_request.v1.yaml (preferred)");
-  camera->add_option("--images", cam_images, "Path to image directory");
-  camera->add_option("--target", cam_target, "Path to target config YAML");
-  camera->add_option("--model", cam_model,
-                     "Camera model (pinhole_radtan|pinhole_equidistant)")
+      "Calibrate camera intrinsics from target_observations.yaml.");
+  std::string cam_observations;
+  int         cam_image_width  = 0;
+  int         cam_image_height = 0;
+  std::string cam_out;
+  std::string cam_solver      = "opencv_pinhole";
+  std::string cam_camera_model = "pinhole";
+  std::string cam_sensor_id;
+  camera->add_option("--observations", cam_observations,
+                     "Path to mscal.target_observations.v1.yaml")
+      ->required();
+  camera->add_option("--image-width", cam_image_width,
+                     "Image width in pixels")
+      ->required();
+  camera->add_option("--image-height", cam_image_height,
+                     "Image height in pixels")
+      ->required();
+  camera->add_option("--out", cam_out, "Output directory")->required();
+  camera->add_option("--solver", cam_solver,
+                     "Intrinsics solver backend (opencv_pinhole)")
       ->capture_default_str();
-  camera->add_option("--camera-id", cam_camera_id, "Camera identifier")
+  camera->add_option("--camera-model", cam_camera_model,
+                     "Camera model passed to solver (pinhole)")
       ->capture_default_str();
-  camera->callback([&]() { std::exit(not_implemented("camera-calibrate")); });
+  camera->add_option("--sensor-id", cam_sensor_id,
+                     "Expected camera id (must match observations YAML if set)");
+  camera->callback([&]() {
+    std::exit(mscal::cli::run_camera_calibrate(
+        cam_observations, cam_image_width, cam_image_height, cam_out, cam_solver,
+        cam_camera_model, cam_sensor_id));
+  });
 
   try {
     app.parse(argc, argv);

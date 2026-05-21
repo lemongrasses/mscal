@@ -50,7 +50,34 @@ parse **`mscal.target_observations.v1`** (from `detect-targets-debug`) into
 
 Convenience: `read_camera_intrinsics_request_from_target_observations_yaml(path, w, h)`.
 
-Still **no** `camera-calibrate` CLI and **no** separate `quality.yaml` report.
+Still **no** separate `quality.yaml` report or reprojection report YAML.
+
+### camera-calibrate CLI (M4e)
+
+Minimal production path: existing `target_observations.yaml` → `opencv_pinhole` →
+`result.yaml` + `artifacts.yaml`.
+
+```bash
+mscal-cli camera-calibrate \
+  --observations <target_observations.yaml> \
+  --image-width 640 \
+  --image-height 480 \
+  [--sensor-id cam0] \
+  [--solver opencv_pinhole] \
+  [--camera-model pinhole] \
+  --out <out_dir>
+```
+
+| Behavior | Detail |
+|----------|--------|
+| Input | `mscal.target_observations.v1` only (no image folder, no detection) |
+| Image size | Required CLI args (not read from YAML) |
+| `--sensor-id` | Optional; if set, must match observations YAML or exit 1 |
+| Output | Exactly `result.yaml` and `artifacts.yaml` |
+| Defaults | `--solver opencv_pinhole`, `--camera-model pinhole` |
+
+Exit codes: 0 ok; 1 user/args/sensor mismatch; 2 observations read/parse;
+3 validation/solver/result failure; 4 backend unavailable.
 
 ### Result YAML writer (M4d)
 
@@ -129,8 +156,8 @@ recover ground-truth intrinsics within tolerance.
 
 | Milestone | Deliverable |
 |-----------|-------------|
-| M4e | `camera-calibrate` minimal CLI |
-| Later | `quality.yaml`, reprojection report, quality gates |
+| M4f | `quality.yaml` / quality gates |
+| Later | Full pipeline (detect + calibrate), reprojection report |
 | Later | Fisheye model, additional solvers |
 
 Output will align with `mscal.camera_intrinsics.v1` (`mscal::CameraIntrinsicsResult` in core).
