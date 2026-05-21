@@ -12,6 +12,7 @@
 #include "mscal/calibration/camera_intrinsics/camera_intrinsics_result.hpp"
 #include "mscal/core/expected.hpp"
 #include "mscal/core/status.hpp"
+#include "mscal/reports/quality_report.hpp"
 #include "mscal/sensors/sensor_id.hpp"
 
 namespace mscal::calibration::camera_intrinsics {
@@ -41,8 +42,8 @@ struct CameraCalibrationQualityReport {
   std::string calibration_type{"camera_intrinsics"};
   std::string solver_name;
   std::string camera_model;
-  std::string profile;
-  std::string status;  // pass | warning | fail
+  std::string   profile;
+  QualityStatus status{QualityStatus::Unknown};
 
   int         image_width{0};
   int         image_height{0};

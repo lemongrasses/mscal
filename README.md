@@ -124,7 +124,7 @@ Writes exactly these six files under `--out`:
 | File | Role |
 |------|------|
 | `result.yaml` | `mscal.imu_noise.v1` noise coefficients + Allan metadata |
-| `quality.yaml` | `mscal.quality_report.v1` pass/warn/fail + metrics |
+| `quality.yaml` | `mscal.quality_report.v1` passed/passed_with_warnings/failed + metrics |
 | `diagnostics.yaml` | `mscal.diagnostics.v1` dataset integrity (M1b) |
 | `allan_curve.csv` | Full Allan deviation curves (NaN tail rows preserved) |
 | `allan_noise_summary.csv` | Per-axis N/K/B table + conversions |
@@ -235,7 +235,10 @@ mscal-cli camera-calibrate --observations target_observations.yaml \
 ```
 
 Writes `result.yaml`, `quality.yaml` (`--profile default|relaxed`), and
-`artifacts.yaml` (no detection, no reprojection report).
+`artifacts.yaml` (no detection, no reprojection report). Quality uses
+`mscal.quality_report.v1` with canonical status `passed` |
+`passed_with_warnings` | `failed`. Exit 0 when quality is passed or
+passed_with_warnings; exit 3 on failed quality (artifacts still written).
 
 ## Public-header boundary
 

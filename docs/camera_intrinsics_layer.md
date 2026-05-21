@@ -83,16 +83,17 @@ mscal-cli camera-calibrate \
 |-------|---------|---------|
 | `result.success` | required | required |
 | fx, fy > 0; finite intrinsics/distortion/RMS | required | required |
-| cx ∈ [0, width], cy ∈ [0, height] | fail if outside | warning if outside |
+| cx ∈ [0, width], cy ∈ [0, height] | failed if outside | passed_with_warnings if outside |
 | RMS ≤ | 2.0 px | 10.0 px |
 | view_count ≥ | 5 | 1 |
 | observation_count ≥ | 100 | 4 |
 
-Exit codes: 0 calibration + quality pass/warning; 1 user/args/sensor/profile;
-2 observations read/parse; 3 solver/validation/quality **fail** (artifacts still
-written when calibration succeeds); 4 backend unavailable.
+Exit codes: 0 calibration + quality `passed` / `passed_with_warnings`; 1
+user/args/sensor/profile; 2 observations read/parse; 3 solver/validation/quality
+`failed` (artifacts still written when calibration succeeds); 4 backend unavailable.
 
-`quality.yaml` schema: `mscal.quality_report.v1` with `status`: `pass` | `warning` | `fail`.
+`quality.yaml` schema: `mscal.quality_report.v1` with canonical `status`:
+`passed` | `passed_with_warnings` | `failed` (same as IMU calibration).
 
 ### Result YAML writer (M4d)
 

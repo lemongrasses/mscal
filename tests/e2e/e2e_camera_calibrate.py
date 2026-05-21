@@ -57,7 +57,7 @@ def verify_quality(quality_text):
         print("[fail] quality schema mismatch", file=sys.stderr)
         return False
     status = grep(quality_text, "status")
-    if status not in ("pass", "warning", "fail"):
+    if status not in ("passed", "passed_with_warnings", "failed"):
         print("[fail] quality status: " + str(status), file=sys.stderr)
         return False
     if grep(quality_text, "calibration_type") != "camera_intrinsics":
@@ -119,8 +119,9 @@ def main():
             qtext = f.read()
             if not verify_quality(qtext):
                 return 1
-            if grep(qtext, "status") not in ("pass", "warning"):
-                print("[fail] expected pass/warning quality status", file=sys.stderr)
+            if grep(qtext, "status") not in ("passed", "passed_with_warnings"):
+                print("[fail] expected passed/passed_with_warnings quality status",
+                      file=sys.stderr)
                 return 1
         with open(os.path.join(out, "artifacts.yaml")) as f:
             if not verify_artifacts(out, f.read()):
@@ -263,8 +264,8 @@ def main():
         if not assert_exact_output_dir(out):
             return 1
         with open(os.path.join(out, "quality.yaml")) as f:
-            if grep(f.read(), "status") != "fail":
-                print("[fail] expected quality status fail", file=sys.stderr)
+            if grep(f.read(), "status") != "failed":
+                print("[fail] expected quality status failed", file=sys.stderr)
                 return 1
         with open(os.path.join(out, "artifacts.yaml")) as f:
             if not verify_artifacts(out, f.read()):

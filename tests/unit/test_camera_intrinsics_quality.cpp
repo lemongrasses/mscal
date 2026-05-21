@@ -1,4 +1,4 @@
-// Unit tests for M4f camera intrinsics quality evaluation and YAML writer.
+// Unit tests for camera intrinsics quality evaluation and YAML writer (M4f/M4g).
 
 #include "check_macros.hpp"
 
@@ -9,8 +9,10 @@
 #include "mscal/calibration/camera_intrinsics/camera_intrinsics_quality.hpp"
 #include "mscal/calibration/camera_intrinsics/camera_intrinsics_result.hpp"
 #include "mscal/core/error_codes.hpp"
+#include "mscal/reports/quality_report.hpp"
 #include "mscal/sensors/sensor_id.hpp"
 
+using mscal::QualityStatus;
 using mscal::SensorId;
 using mscal::SensorKind;
 using mscal::calibration::camera_intrinsics::CameraCalibrationQualityProfile;
@@ -45,13 +47,27 @@ bool contains(const std::string& haystack, const std::string& needle) {
   return haystack.find(needle) != std::string::npos;
 }
 
+bool quality_status_line_is(const std::string& yaml, const std::string& status) {
+  const std::string needle = "status: " + status;
+  const auto pos = yaml.find(needle);
+  if (pos == std::string::npos) {
+    return false;
+  }
+  const auto after = pos + needle.size();
+  if (after >= yaml.size()) {
+    return true;
+  }
+  const char c = yaml[after];
+  return c == '\n' || c == '\r';
+}
+
 }  // namespace
 
 int main() {
   {
     auto q = evaluate_camera_intrinsics_quality(make_valid_result(),
                                               CameraCalibrationQualityProfile::Default);
-    MSCAL_CHECK(q.status == std::string{"pass"});
+    MSCAL_CHECK(q.status == QualityStatus::Passed);
     MSCAL_CHECK(camera_calibration_quality_passed(q));
     MSCAL_CHECK(q.checks.result_success_ok);
     MSCAL_CHECK(q.checks.minimum_view_count_ok);
@@ -61,7 +77,7 @@ int main() {
   {
     auto q = evaluate_camera_intrinsics_quality(make_valid_result(),
                                               CameraCalibrationQualityProfile::Relaxed);
-    MSCAL_CHECK(q.status == std::string{"pass"});
+    MSCAL_CHECK(q.status == QualityStatus::Passed);
     MSCAL_CHECK(q.profile == std::string{"relaxed"});
   }
 
@@ -70,7 +86,8 @@ int main() {
     r.fx = std::numeric_limits<double>::quiet_NaN();
     auto q = evaluate_camera_intrinsics_quality(r,
                                               CameraCalibrationQualityProfile::Default);
-    MSCAL_CHECK(q.status == std::string{"fail"});
+    MSCAL_CHECK(q.status == QualityStatus::Failed);
+    MSCAL_CHECK(!camera_calibration_quality_passed(q));
     MSCAL_CHECK(!q.checks.intrinsics_finite_ok);
   }
 
@@ -79,7 +96,7 @@ int main() {
     r.fx = -1.0;
     auto q = evaluate_camera_intrinsics_quality(r,
                                               CameraCalibrationQualityProfile::Default);
-    MSCAL_CHECK(q.status == std::string{"fail"});
+    MSCAL_CHECK(q.status == QualityStatus::Failed);
     MSCAL_CHECK(!q.checks.focal_length_positive_ok);
   }
 
@@ -89,7 +106,7 @@ int main() {
     auto q = evaluate_camera_intrinsics_quality(r,
                                               CameraCalibrationQualityProfile::Default);
     MSCAL_CHECK(!q.checks.distortion_finite_ok);
-    MSCAL_CHECK(q.status == std::string{"fail"});
+    MSCAL_CHECK(q.status == QualityStatus::Failed);
   }
 
   {
@@ -98,7 +115,7 @@ int main() {
     auto q = evaluate_camera_intrinsics_quality(r,
                                               CameraCalibrationQualityProfile::Default);
     MSCAL_CHECK(!q.checks.rms_reprojection_error_ok);
-    MSCAL_CHECK(q.status == std::string{"fail"});
+    MSCAL_CHECK(q.status == QualityStatus::Failed);
   }
 
   {
@@ -107,7 +124,7 @@ int main() {
     auto q = evaluate_camera_intrinsics_quality(r,
                                               CameraCalibrationQualityProfile::Default);
     MSCAL_CHECK(!q.checks.rms_reprojection_error_ok);
-    MSCAL_CHECK(q.status == std::string{"fail"});
+    MSCAL_CHECK(q.status == QualityStatus::Failed);
   }
 
   {
@@ -116,7 +133,7 @@ int main() {
     auto q = evaluate_camera_intrinsics_quality(r,
                                               CameraCalibrationQualityProfile::Relaxed);
     MSCAL_CHECK(q.checks.rms_reprojection_error_ok);
-    MSCAL_CHECK(q.status == std::string{"pass"});
+    MSCAL_CHECK(q.status == QualityStatus::Passed);
   }
 
   {
@@ -125,7 +142,7 @@ int main() {
     auto q = evaluate_camera_intrinsics_quality(r,
                                               CameraCalibrationQualityProfile::Default);
     MSCAL_CHECK(!q.checks.minimum_view_count_ok);
-    MSCAL_CHECK(q.status == std::string{"fail"});
+    MSCAL_CHECK(q.status == QualityStatus::Failed);
   }
 
   {
@@ -135,7 +152,7 @@ int main() {
     auto q = evaluate_camera_intrinsics_quality(r,
                                               CameraCalibrationQualityProfile::Relaxed);
     MSCAL_CHECK(q.checks.minimum_view_count_ok);
-    MSCAL_CHECK(q.status == std::string{"pass"});
+    MSCAL_CHECK(q.status == QualityStatus::Passed);
   }
 
   {
@@ -144,7 +161,7 @@ int main() {
     auto q = evaluate_camera_intrinsics_quality(r,
                                               CameraCalibrationQualityProfile::Default);
     MSCAL_CHECK(!q.checks.minimum_observation_count_ok);
-    MSCAL_CHECK(q.status == std::string{"fail"});
+    MSCAL_CHECK(q.status == QualityStatus::Failed);
   }
 
   {
@@ -153,7 +170,7 @@ int main() {
     auto q = evaluate_camera_intrinsics_quality(r,
                                               CameraCalibrationQualityProfile::Default);
     MSCAL_CHECK(!q.checks.principal_point_in_image_ok);
-    MSCAL_CHECK(q.status == std::string{"fail"});
+    MSCAL_CHECK(q.status == QualityStatus::Failed);
   }
 
   {
@@ -162,7 +179,7 @@ int main() {
     auto q = evaluate_camera_intrinsics_quality(r,
                                               CameraCalibrationQualityProfile::Relaxed);
     MSCAL_CHECK(!q.checks.principal_point_in_image_ok);
-    MSCAL_CHECK(q.status == std::string{"warning"});
+    MSCAL_CHECK(q.status == QualityStatus::PassedWithWarnings);
     MSCAL_CHECK(camera_calibration_quality_passed(q));
   }
 
@@ -173,9 +190,20 @@ int main() {
     auto q = evaluate_camera_intrinsics_quality(r,
                                               CameraCalibrationQualityProfile::Default);
     MSCAL_CHECK(!q.checks.result_success_ok);
-    MSCAL_CHECK(q.status == std::string{"fail"});
+    MSCAL_CHECK(q.status == QualityStatus::Failed);
     MSCAL_CHECK(contains(q.rejection_reasons[0], "solver rejected") ||
                 q.rejection_reasons.size() >= 2);
+  }
+
+  {
+    MSCAL_CHECK(camera_calibration_quality_passed(
+        evaluate_camera_intrinsics_quality(make_valid_result(),
+                                           CameraCalibrationQualityProfile::Default)));
+    auto r_fail = make_valid_result();
+    r_fail.view_count = 1;
+    MSCAL_CHECK(!camera_calibration_quality_passed(
+        evaluate_camera_intrinsics_quality(r_fail,
+                                           CameraCalibrationQualityProfile::Default)));
   }
 
   {
@@ -187,10 +215,23 @@ int main() {
     MSCAL_CHECK(contains(yaml, "schema: mscal.quality_report.v1"));
     MSCAL_CHECK(contains(yaml, "calibration_type: camera_intrinsics"));
     MSCAL_CHECK(contains(yaml, "profile: default"));
-    MSCAL_CHECK(contains(yaml, "status: pass"));
+    MSCAL_CHECK(quality_status_line_is(yaml, "passed"));
+    MSCAL_CHECK(!quality_status_line_is(yaml, "pass"));
+    MSCAL_CHECK(!quality_status_line_is(yaml, "warning"));
+    MSCAL_CHECK(!quality_status_line_is(yaml, "fail"));
     MSCAL_CHECK(contains(yaml, "result_success_ok: true"));
     MSCAL_CHECK(contains(yaml, "minimum_view_count_ok: true"));
     MSCAL_CHECK(contains(yaml, "rejection_reasons:"));
+  }
+
+  {
+    auto r = make_valid_result();
+    r.cx = 700.0;
+    auto q = evaluate_camera_intrinsics_quality(r,
+                                              CameraCalibrationQualityProfile::Relaxed);
+    auto txt = save_camera_intrinsics_quality_to_string(q);
+    MSCAL_CHECK(txt.ok());
+    MSCAL_CHECK(quality_status_line_is(txt.value(), "passed_with_warnings"));
   }
 
   {

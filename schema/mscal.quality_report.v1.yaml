@@ -1,8 +1,8 @@
 # mscal.quality_report.v1
 #
 # Per-run quality summary written as quality.yaml.
-# IMU runs use status passed|passed_with_warnings|failed and a metrics map.
-# Camera intrinsics runs (camera-calibrate) use the extended layout below.
+# Canonical status (IMU and camera): passed | passed_with_warnings | failed
+# IMU runs use the metrics map layout; camera intrinsics use the extended layout below.
 
 schema: mscal.quality_report.v1
 
@@ -12,7 +12,7 @@ calibration_type: camera_intrinsics
 solver_name: opencv_pinhole
 camera_model: pinhole
 profile: default
-status: pass
+status: passed
 
 input_metrics:
   image_width: 640

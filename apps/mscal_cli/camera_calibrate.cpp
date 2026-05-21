@@ -16,6 +16,7 @@
 #include <mscal/core/status.hpp>
 #include <mscal/io/yaml_io.hpp>
 #include <mscal/reports/artifact_index.hpp>
+#include <mscal/reports/quality_report.hpp>
 
 namespace mscal::cli {
 namespace {
@@ -195,7 +196,8 @@ int run_camera_calibrate(const std::string& observations_path,
   std::cout << "camera-calibrate\n"
             << "  observations        : " << observations_path << "\n"
             << "  profile             : " << quality.profile << "\n"
-            << "  quality_status      : " << quality.status << "\n"
+            << "  quality_status      : "
+            << quality_status_name(quality.status) << "\n"
             << "  sensor              : " << result.sensor_id.to_string()
             << "\n"
             << "  solver              : " << result.solver_name << "\n"

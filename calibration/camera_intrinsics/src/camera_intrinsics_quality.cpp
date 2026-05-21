@@ -7,13 +7,16 @@
 #include <sstream>
 
 #include "mscal/core/error_codes.hpp"
+#include "mscal/reports/quality_report.hpp"
 
 namespace mscal::calibration::camera_intrinsics {
 namespace {
 
 using ::mscal::ErrorCode;
 using ::mscal::Expected;
+using ::mscal::QualityStatus;
 using ::mscal::Status;
+using ::mscal::quality_status_name;
 
 bool is_finite(double v) {
   return std::isfinite(v);
@@ -62,14 +65,14 @@ Status write_file(const std::filesystem::path& path, const std::string& contents
 void add_rejection(CameraCalibrationQualityReport& report,
                    const std::string&              reason) {
   report.rejection_reasons.push_back(reason);
-  report.status = "fail";
+  report.status = QualityStatus::Failed;
 }
 
 void add_warning(CameraCalibrationQualityReport& report,
                  const std::string&              msg) {
   report.warnings.push_back(msg);
-  if (report.status == "pass") {
-    report.status = "warning";
+  if (report.status == QualityStatus::Passed) {
+    report.status = QualityStatus::PassedWithWarnings;
   }
 }
 
@@ -101,7 +104,8 @@ Expected<CameraCalibrationQualityProfile> parse_camera_calibration_quality_profi
 
 bool camera_calibration_quality_passed(
     const CameraCalibrationQualityReport& report) noexcept {
-  return report.status == "pass" || report.status == "warning";
+  return report.status == QualityStatus::Passed ||
+         report.status == QualityStatus::PassedWithWarnings;
 }
 
 CameraCalibrationQualityReport evaluate_camera_intrinsics_quality(
@@ -114,7 +118,7 @@ CameraCalibrationQualityReport evaluate_camera_intrinsics_quality(
   report.solver_name  = result.solver_name;
   report.camera_model = result.camera_model;
   report.profile      = camera_calibration_quality_profile_name(profile);
-  report.status       = "pass";
+  report.status       = QualityStatus::Passed;
 
   report.image_width  = result.image_width;
   report.image_height = result.image_height;
@@ -220,8 +224,8 @@ CameraCalibrationQualityReport evaluate_camera_intrinsics_quality(
                       std::to_string(lim.min_observations));
   }
 
-  if (report.status != "fail" && !report.warnings.empty()) {
-    report.status = "warning";
+  if (report.status != QualityStatus::Failed && !report.warnings.empty()) {
+    report.status = QualityStatus::PassedWithWarnings;
   }
 
   return report;
@@ -236,7 +240,7 @@ Expected<std::string> save_camera_intrinsics_quality_to_string(
   root["solver_name"]       = report.solver_name;
   root["camera_model"]      = report.camera_model;
   root["profile"]           = report.profile;
-  root["status"]            = report.status;
+  root["status"]            = quality_status_name(report.status);
 
   YAML::Node input_metrics;
   input_metrics["image_width"]        = report.image_width;
