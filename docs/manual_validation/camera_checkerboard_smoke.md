@@ -69,8 +69,16 @@ use placeholder timestamps unless a future CLI option adds sidecar support.
 - Avoid motion blur, heavy overexposure, and strong reflections.
 - **All inner corners** must be visible in each accepted frame.
 - Use **inner-corner** rows/cols, **not** square counts. If the board is
-  described as “10×9 squares”, CLI args are usually **9×8 inner corners**
-  (see [`runs/camera_checkerboard_smoke_001.md`](runs/camera_checkerboard_smoke_001.md)).
+  described in **square** counts, convert before passing CLI flags:
+
+  ```text
+  inner_cols = square_cols - 1
+  inner_rows = square_rows - 1
+  ```
+
+  Example: a **10×9 square** board → `--checkerboard-cols 9 --checkerboard-rows 8`.
+  See [`runs/camera_checkerboard_smoke_001_m4l.md`](runs/camera_checkerboard_smoke_001_m4l.md)
+  for the official smoke_001 run.
 
 ## Prerequisites
 
