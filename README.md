@@ -26,6 +26,7 @@ adapters/    file/dataset adapters
   image_filesystem/  image-dir adapter (later milestone)
 targets/     target geometry models (checkerboard, aprilgrid, aruco, charuco)
 backends/    pluggable solvers and detectors (capability-gated)
+calibration/ production calibration orchestration (e.g. IMU Allan workflow)
 apps/
   mscal_cli/ command-line entry point
   mscal_gui/ ImGui workbench (built only with -DMSCAL_WITH_GUI=ON)
@@ -106,7 +107,26 @@ fits. The algorithm tracks `references/matlab/imu_allan/AllanVar.m` and
 [`docs/imu_allan_algorithm.md`](docs/imu_allan_algorithm.md) for the
 algorithmic contract.
 
-Debug command (does not replace the future `imu-calibrate`):
+Production calibration (M2b):
+
+```bash
+mscal-cli imu-calibrate \
+  --imu data.csv \
+  --imu-format auto \
+  --sensor-id imu0 \
+  --run-id my-run \
+  --profile relaxed \
+  --out out/
+```
+
+Writes `result.yaml` (`mscal.imu_noise.v1`), `quality.yaml`,
+`diagnostics.yaml`, `allan_curve.csv`, `allan_noise_summary.csv`, and
+`artifacts.yaml`. Input gyro must be **rad/s**, accel **m/s²**. Quality
+profiles: `default` (production gates) and `relaxed` (short fixtures /
+tests). Exit code `3` means the quality gate failed after artifacts were
+written.
+
+Debug command (curve dump only, no `result.yaml` / quality gate):
 
 ```bash
 mscal-cli imu-allan-debug --imu data.csv --sensor-id imu0 --out out/

@@ -15,10 +15,12 @@
 #include <string>
 
 #include "mscal/calibration/request.hpp"
+#include "mscal/calibration/result.hpp"
 #include "mscal/core/expected.hpp"
 #include "mscal/core/status.hpp"
 #include "mscal/reports/artifact_index.hpp"
 #include "mscal/reports/diagnostics.hpp"
+#include "mscal/reports/quality_report.hpp"
 
 namespace mscal::io {
 
@@ -61,6 +63,18 @@ Status                            save_camera_intrinsics_request_to_file(
 Expected<std::string> save_diagnostics_to_string(const Diagnostics& diag);
 Status                save_diagnostics_to_file  (const Diagnostics& diag,
                                                  const std::string& path);
+
+// ---- ImuNoiseResult (M2b) --------------------------------------------------
+
+Expected<std::string> save_imu_noise_result_to_string(const ImuNoiseResult& result);
+Status                save_imu_noise_result_to_file  (const ImuNoiseResult& result,
+                                                      const std::string&     path);
+
+// ---- QualityReport (M2b) ---------------------------------------------------
+
+Expected<std::string> save_quality_report_to_string(const QualityReport& report);
+Status                save_quality_report_to_file  (const QualityReport& report,
+                                                    const std::string&   path);
 
 // ---- Polymorphic CalibrationRequest dispatch -------------------------------
 //

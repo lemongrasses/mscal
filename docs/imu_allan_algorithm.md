@@ -161,8 +161,8 @@ All coefficients in `ImuAllanResult` are in canonical SI units:
 | B           | rad/s              | m/s^2              |
 | tauB        | s                  | s                  |
 
-The `imu-allan-debug` CLI (M2a) and the future `imu-calibrate` (M2b)
-emit a `*_converted` column alongside each raw coefficient, matching
+The `imu-allan-debug` CLI (M2a) and the production `imu-calibrate` CLI
+(M2b) emit converted coefficients alongside each raw value, matching
 the `ErrorModel.m` table column conventions:
 
 | Conversion         | Formula                              | Reported unit      |
@@ -204,9 +204,10 @@ do not depend on them by accident:
   closest to the target slope, exactly as `AllanVar.m` does. We do
   not run a least-squares fit across a range of points. A LS variant
   may land in M2b behind a non-default option.
-- **No quality gating in this wave.** M2a never converts coefficients
-  into pass/fail decisions; that is the M2b production scope
-  (`imu-calibrate`).
+- **Quality gating lives in `imu-calibrate` (M2b).** The Allan backend
+  itself never fails a calibration run; `calibration/imu_calibration`
+  evaluates `default` / `relaxed` profiles and maps failures to CLI
+  exit code `3`.
 
 ## MATLAB golden parity (M2a1)
 
@@ -240,5 +241,7 @@ Observed max errors on the committed golden (well inside tolerance): ADEV rel
 - C++ public API: [`backends/allan_variance/include/mscal/backend/allan_variance/`](../backends/allan_variance/include/mscal/backend/allan_variance)
 - Unit tests: [`tests/unit/test_allan_variance.cpp`](../tests/unit/test_allan_variance.cpp)
 - E2E debug surface: [`tests/e2e/e2e_imu_allan_debug.py`](../tests/e2e/e2e_imu_allan_debug.py)
+- E2E production CLI: [`tests/e2e/e2e_imu_calibrate.py`](../tests/e2e/e2e_imu_calibrate.py)
+- Production orchestration: [`calibration/imu_calibration/`](../calibration/imu_calibration/)
 - MATLAB parity harness: [`tests/e2e/e2e_imu_allan_matlab_parity.py`](../tests/e2e/e2e_imu_allan_matlab_parity.py)
 - Parity fixture contract: [`tests/fixtures/imu_allan/README.md`](../tests/fixtures/imu_allan/README.md)

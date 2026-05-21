@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 #include <string>
 #include <variant>
 #include <vector>
@@ -17,16 +18,46 @@
 namespace mscal {
 
 struct ImuNoiseAxisFit {
+  // Raw Allan coefficients in canonical SI units (see docs/imu_allan_algorithm.md).
+  // noise_density     = N (ARW / VRW)
+  // random_walk       = K (ARRW / ACRW)
+  // bias_instability  = B
   double noise_density{0.0};
   double random_walk{0.0};
   double bias_instability{0.0};
+  double bias_instability_tau_s{0.0};
   double fit_residual{0.0};
+
+  // ErrorModel.m table conversions (deg/sqrt(h), deg/h, mGal, ...).
+  double noise_density_converted{0.0};
+  double random_walk_converted{0.0};
+  double bias_instability_converted{0.0};
+
+  std::size_t random_walk_fit_index{
+      std::numeric_limits<std::size_t>::max()};
+  std::size_t rate_random_walk_fit_index{
+      std::numeric_limits<std::size_t>::max()};
+  std::size_t bias_fit_index{std::numeric_limits<std::size_t>::max()};
+
+  bool random_walk_ok{false};
+  bool rate_random_walk_ok{false};
+  bool bias_instability_ok{false};
 };
 
 struct ImuNoiseResult {
   std::string  schema{"mscal.imu_noise.v1"};
+  std::string  run_id;
   SensorId     sensor_id{SensorKind::Imu, "imu0"};
+  std::string  input_path;
+  std::int64_t sample_count{0};
   double       sample_rate_hz{0.0};
+  double       duration_s{0.0};
+
+  // Allan computation provenance (M2b production path).
+  std::string  allan_method{"matlab_compatible_overlapping"};
+  bool         allan_integrated_signal{true};
+  bool         allan_mean_dt_t0{true};
+  std::size_t  allan_max_num_m{100};
 
   ImuNoiseAxisFit gyro_x{};
   ImuNoiseAxisFit gyro_y{};

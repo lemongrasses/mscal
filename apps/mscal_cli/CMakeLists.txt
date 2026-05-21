@@ -20,6 +20,7 @@ target_link_libraries(mscal_cli
     mscal::adapters::common
     mscal::adapters::imu_csv
     mscal::backend::allan_variance
+    mscal::calibration::imu_calibration
     mscal::capabilities
     mscal::options
     CLI11::CLI11

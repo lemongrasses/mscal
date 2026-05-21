@@ -54,6 +54,7 @@ add_subdirectory(core)
 add_subdirectory(adapters)
 add_subdirectory(targets)
 add_subdirectory(backends)
+add_subdirectory(calibration)
 
 if(MSCAL_BUILD_APPS)
   add_subdirectory(apps/mscal_cli)

@@ -97,4 +97,16 @@ if(TARGET mscal_cli)
   set_tests_properties(e2e_imu_allan_matlab_parity PROPERTIES
     LABELS "e2e;cli;imu;allan;parity"
   )
+
+  add_test(
+    NAME e2e_imu_calibrate
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_imu_calibrate.py
+      $<TARGET_FILE:mscal_cli>
+      ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/imu_allan/matlab_reference_input.csv
+  )
+  set_tests_properties(e2e_imu_calibrate PROPERTIES
+    LABELS "e2e;cli;imu;calibrate"
+  )
 endif()

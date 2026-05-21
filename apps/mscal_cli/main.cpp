@@ -17,11 +17,13 @@
 //   4  backend unavailable (e.g. aprilgrid_detector_unavailable)
 //   5  internal / not implemented
 
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
+#include <sstream>
 #include <string>
 
 #include <CLI/CLI.hpp>
@@ -35,10 +37,13 @@
 #include <mscal/backend/allan_variance/allan_options.hpp>
 #include <mscal/backend/allan_variance/allan_result.hpp>
 #include <mscal/backend/allan_variance/imu_allan.hpp>
+#include <mscal/calibration/imu_calibration/imu_calibration_options.hpp>
+#include <mscal/calibration/imu_calibration/imu_calibration_runner.hpp>
 #include <mscal/capabilities.hpp>
 #include <mscal/io/yaml_io.hpp>
 #include <mscal/reports/artifact_index.hpp>
 #include <mscal/reports/diagnostics.hpp>
+#include <mscal/reports/quality_report.hpp>
 #include <mscal/sensors/sensor_id.hpp>
 #include <mscal/time/time_unit.hpp>
 
@@ -380,6 +385,108 @@ int run_imu_allan_debug(const std::string& imu_path,
   return static_cast<int>(ExitCode::Ok);
 }
 
+std::string generate_run_id() {
+  const auto now = std::chrono::system_clock::now().time_since_epoch().count();
+  std::ostringstream oss;
+  oss << "run-" << std::hex << static_cast<unsigned long long>(now & 0xffffff);
+  return oss.str();
+}
+
+// imu-calibrate: production Allan-variance calibration (M2b).
+int run_imu_calibrate(const std::string& imu_path,
+                      const std::string& imu_format,
+                      const std::string& sensor_id_str,
+                      const std::string& out_dir,
+                      const std::string& run_id_in,
+                      const std::string& profile_str,
+                      std::size_t allan_max_num_m) {
+  namespace fs     = std::filesystem;
+  namespace common = mscal::adapters::common;
+  namespace ic     = mscal::calibration::imu_calibration;
+
+  if (imu_path.empty()) {
+    std::cerr << "imu-calibrate: --imu is required.\n";
+    return static_cast<int>(ExitCode::UserError);
+  }
+  if (out_dir.empty()) {
+    std::cerr << "imu-calibrate: --out is required.\n";
+    return static_cast<int>(ExitCode::UserError);
+  }
+  if (!fs::exists(imu_path)) {
+    std::cerr << "imu-calibrate: IMU input not found: " << imu_path << "\n";
+    return static_cast<int>(ExitCode::DatasetError);
+  }
+
+  std::error_code ec;
+  fs::create_directories(out_dir, ec);
+  if (ec) {
+    std::cerr << "imu-calibrate: cannot create --out '" << out_dir
+              << "': " << ec.message() << "\n";
+    return static_cast<int>(ExitCode::UserError);
+  }
+
+  auto registry = make_default_imu_registry();
+  common::ImuDataSourceConfig src;
+  src.input_path       = imu_path;
+  src.sensor_id        = sensor_id_str;
+  src.requested_format = imu_format.empty() ? std::string{"auto"} : imu_format;
+  auto loaded = common::load_imu_dataset(registry, src);
+  if (!loaded.ok()) {
+    std::cerr << "imu-calibrate: " << loaded.error().message() << "\n";
+    const auto code = loaded.code();
+    if (code == mscal::ErrorCode::InvalidArgument) {
+      std::cerr << "imu-calibrate: supported --imu-format values: auto, csv\n";
+    }
+    return static_cast<int>(exit_code_for(code));
+  }
+
+  const auto& dataset  = loaded.value().dataset;
+  auto imu_diag        = common::build_imu_diagnostics(dataset, loaded.value().metadata);
+
+  ic::ImuCalibrationOptions opt;
+  opt.run_id          = run_id_in.empty() ? generate_run_id() : run_id_in;
+  opt.input_path      = imu_path;
+  opt.sensor_id       = sensor_id_str;
+  opt.profile         = ic::parse_quality_profile(profile_str);
+  opt.allan_max_num_m = allan_max_num_m;
+
+  auto computed = ic::run_imu_calibration(dataset, imu_diag, opt);
+  if (!computed.ok()) {
+    std::cerr << "imu-calibrate: " << computed.error().message() << "\n";
+    return static_cast<int>(exit_code_for(computed.code()));
+  }
+
+  auto output = computed.value();
+  if (auto s = ic::write_imu_calibration_artifacts(out_dir, output); !s.ok()) {
+    std::cerr << "imu-calibrate: " << s.message() << "\n";
+    return static_cast<int>(exit_code_for(s.code()));
+  }
+
+  if (output.quality.status == mscal::QualityStatus::Failed) {
+    std::cerr << "imu-calibrate: quality gate failed (profile="
+              << profile_str << ").\n";
+    for (const auto& r : output.quality.rejections) {
+      std::cerr << "  [" << r.code << "] " << r.reason << "\n";
+    }
+    return static_cast<int>(ExitCode::QualityGateFailure);
+  }
+
+  std::cout
+      << "imu-calibrate\n"
+      << "  input               : " << imu_path << "\n"
+      << "  run_id              : " << output.result.run_id << "\n"
+      << "  sensor              : " << dataset.sensor_id.to_string() << "\n"
+      << "  sample_count        : " << output.result.sample_count << "\n"
+      << "  sample_rate_hz      : " << output.result.sample_rate_hz << "\n"
+      << "  quality             : "
+      << mscal::quality_status_name(output.quality.status) << "\n"
+      << "  artifacts           : result.yaml, quality.yaml, diagnostics.yaml,\n"
+      << "                        allan_curve.csv, allan_noise_summary.csv,\n"
+      << "                        artifacts.yaml\n"
+      << "  out_dir             : " << out_dir << "\n";
+  return static_cast<int>(ExitCode::Ok);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -453,25 +560,36 @@ int main(int argc, char** argv) {
                                   allan_sensor_id, allan_out));
   });
 
-  // -- imu-calibrate (not implemented until M2b) ----------------------------
+  // -- imu-calibrate (M2b production) ---------------------------------------
   auto* imu = app.add_subcommand(
       "imu-calibrate",
-      "Compute Allan deviation and fit noise model from an IMU CSV.");
-  std::string imu_input;
+      "Compute Allan deviation and fit IMU noise model (MATLAB-compatible).");
+  std::string imu_path;
+  std::string imu_format = "auto";
   std::string imu_sensor_id = "imu0";
-  double imu_min_tau = 0.01;
-  double imu_max_tau = 1000.0;
-  std::string imu_quality_profile = "relaxed_sample_validation";
-  imu->add_option("--input", imu_input, "Path to IMU CSV")->required();
+  std::string imu_out;
+  std::string imu_run_id;
+  std::string imu_profile = "default";
+  std::size_t imu_allan_max_num_m = 100;
+  imu->add_option("--imu", imu_path, "Path to IMU dataset")->required();
+  imu->add_option("--imu-format", imu_format,
+                  "IMU adapter (auto|csv). Default: auto.")
+      ->capture_default_str();
   imu->add_option("--sensor-id", imu_sensor_id, "Sensor identifier")
       ->capture_default_str();
-  imu->add_option("--allan-min-tau", imu_min_tau, "Minimum Allan tau (s)")
+  imu->add_option("--out", imu_out, "Output directory")->required();
+  imu->add_option("--run-id", imu_run_id,
+                  "Run identifier (auto-generated when omitted)");
+  imu->add_option("--profile", imu_profile,
+                  "Quality profile (default|relaxed). Default: default.")
       ->capture_default_str();
-  imu->add_option("--allan-max-tau", imu_max_tau, "Maximum Allan tau (s)")
+  imu->add_option("--allan-max-num-m", imu_allan_max_num_m,
+                  "Allan cluster-size density (MATLAB maxNumM). Default: 100.")
       ->capture_default_str();
-  imu->add_option("--quality-profile", imu_quality_profile, "Quality gate profile")
-      ->capture_default_str();
-  imu->callback([&]() { std::exit(not_implemented("imu-calibrate")); });
+  imu->callback([&]() {
+    std::exit(run_imu_calibrate(imu_path, imu_format, imu_sensor_id, imu_out,
+                                imu_run_id, imu_profile, imu_allan_max_num_m));
+  });
 
   // -- camera-calibrate (not implemented yet) --------------------------------
   auto* camera = app.add_subcommand(

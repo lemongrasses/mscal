@@ -529,7 +529,109 @@ YAML::Node camera_diagnostics_to_yaml(const CameraDiagnostics& d) {
   return n;
 }
 
+YAML::Node imu_noise_axis_fit_to_yaml(const ImuNoiseAxisFit& f) {
+  YAML::Node n;
+  n["noise_density"]              = f.noise_density;
+  n["random_walk"]                = f.random_walk;
+  n["bias_instability"]           = f.bias_instability;
+  n["bias_instability_tau_s"]    = f.bias_instability_tau_s;
+  n["fit_residual"]               = f.fit_residual;
+  n["noise_density_converted"]    = f.noise_density_converted;
+  n["random_walk_converted"]      = f.random_walk_converted;
+  n["bias_instability_converted"] = f.bias_instability_converted;
+  n["random_walk_fit_index"]      = f.random_walk_fit_index;
+  n["rate_random_walk_fit_index"] = f.rate_random_walk_fit_index;
+  n["bias_fit_index"]             = f.bias_fit_index;
+  n["random_walk_ok"]             = f.random_walk_ok;
+  n["rate_random_walk_ok"]        = f.rate_random_walk_ok;
+  n["bias_instability_ok"]        = f.bias_instability_ok;
+  return n;
+}
+
+YAML::Node imu_noise_result_to_yaml(const ImuNoiseResult& r) {
+  YAML::Node root;
+  root["schema"] = r.schema;
+  root["run_id"] = r.run_id;
+  YAML::Node sensor;
+  sensor["kind"] = std::string{sensor_kind_name(r.sensor_id.kind())};
+  sensor["id"]   = r.sensor_id.id();
+  root["sensor"] = sensor;
+  root["input_path"]    = r.input_path;
+  root["sample_count"]  = r.sample_count;
+  root["sample_rate_hz"] = r.sample_rate_hz;
+  root["duration_s"]    = r.duration_s;
+  YAML::Node allan;
+  allan["method"]             = r.allan_method;
+  allan["integrated_signal"]  = r.allan_integrated_signal;
+  allan["mean_dt_t0"]         = r.allan_mean_dt_t0;
+  allan["max_num_m"]          = r.allan_max_num_m;
+  root["allan"] = allan;
+  YAML::Node gyro;
+  gyro["x"] = imu_noise_axis_fit_to_yaml(r.gyro_x);
+  gyro["y"] = imu_noise_axis_fit_to_yaml(r.gyro_y);
+  gyro["z"] = imu_noise_axis_fit_to_yaml(r.gyro_z);
+  root["gyro"] = gyro;
+  YAML::Node accel;
+  accel["x"] = imu_noise_axis_fit_to_yaml(r.accel_x);
+  accel["y"] = imu_noise_axis_fit_to_yaml(r.accel_y);
+  accel["z"] = imu_noise_axis_fit_to_yaml(r.accel_z);
+  root["accel"] = accel;
+  YAML::Node warns{YAML::NodeType::Sequence};
+  for (const auto& w : r.warnings) warns.push_back(w);
+  root["warnings"] = warns;
+  return root;
+}
+
+YAML::Node quality_report_to_yaml(const QualityReport& q) {
+  YAML::Node root;
+  root["schema"]  = q.schema;
+  root["status"]  = quality_status_name(q.status);
+  root["profile"] = q.profile;
+  YAML::Node metrics;
+  for (const auto& [k, v] : q.metrics) metrics[k] = v;
+  root["metrics"] = metrics;
+  YAML::Node warns{YAML::NodeType::Sequence};
+  for (const auto& w : q.warnings) warns.push_back(w);
+  root["warnings"] = warns;
+  YAML::Node rej{YAML::NodeType::Sequence};
+  for (const auto& r : q.rejections) {
+    YAML::Node item;
+    item["code"]   = r.code;
+    item["reason"] = r.reason;
+    rej.push_back(item);
+  }
+  root["rejections"] = rej;
+  if (!q.target_detection.empty()) {
+    YAML::Node td;
+    for (const auto& [k, v] : q.target_detection) td[k] = v;
+    root["target_detection"] = td;
+  }
+  return root;
+}
+
 }  // namespace
+
+Expected<std::string> save_imu_noise_result_to_string(const ImuNoiseResult& result) {
+  return emit(imu_noise_result_to_yaml(result));
+}
+
+Status save_imu_noise_result_to_file(const ImuNoiseResult& result,
+                                     const std::string&    path) {
+  auto txt = save_imu_noise_result_to_string(result);
+  if (!txt.ok()) return txt.error();
+  return write_file(path, txt.value());
+}
+
+Expected<std::string> save_quality_report_to_string(const QualityReport& report) {
+  return emit(quality_report_to_yaml(report));
+}
+
+Status save_quality_report_to_file(const QualityReport& report,
+                                   const std::string&   path) {
+  auto txt = save_quality_report_to_string(report);
+  if (!txt.ok()) return txt.error();
+  return write_file(path, txt.value());
+}
 
 Expected<std::string> save_diagnostics_to_string(const Diagnostics& d) {
   YAML::Node root;
