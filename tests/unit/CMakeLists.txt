@@ -38,3 +38,5 @@ mscal_add_unit_test(unit_camera_image_folder test_camera_image_folder.cpp
 mscal_add_unit_test(unit_camera_diagnostics test_camera_diagnostics.cpp
                     mscal::adapters::camera_image_folder
                     mscal::adapters::common)
+mscal_add_unit_test(unit_target_detector_common test_target_detector_common.cpp
+                    mscal::backend::target_detection)

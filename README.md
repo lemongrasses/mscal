@@ -205,6 +205,11 @@ options (`auto`, `csv` today). Camera image inspect supports `auto` and
 See [`docs/adr/0003_dataset_adapter_layer.md`](docs/adr/0003_dataset_adapter_layer.md)
 for the layering decisions.
 
+Target detection (checkerboard, AprilGrid, ArUco, ChArUco) uses a separate
+backend registry in `backends/target_detection` — see
+[`docs/target_detection_layer.md`](docs/target_detection_layer.md). No real
+detector is wired in the CLI yet.
+
 ## Public-header boundary
 
 `mscal_core` is permissive-license friendly and must not pull in

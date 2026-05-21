@@ -9,6 +9,7 @@
 #-----------------------------------------------------------------------------
 
 add_subdirectory(allan_variance)
+add_subdirectory(target_detection)
 add_subdirectory(opencv_intrinsics)
 add_subdirectory(opencv_detectors)
 
