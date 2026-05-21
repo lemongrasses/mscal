@@ -159,6 +159,12 @@ Check `target_detection_summary.yaml` for `successful_frame_count` and
 `failed_frames`. If most frames fail, fix board geometry or image quality before
 calibrating.
 
+After calibration, inspect `reprojection_report.yaml` for per-view outliers. If a
+small set of views dominates `max_error_px` or per-view RMSE, review those frames
+before trusting intrinsics for production—even when `quality.yaml` status is
+`passed`. Future tooling may support explicit view exclusion; see
+[M4o filtering review](runs/camera_checkerboard_smoke_001_view_filtering_review.md).
+
 ## Step 3: Calibrate intrinsics
 
 ```bash
