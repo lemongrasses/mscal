@@ -166,12 +166,16 @@ MATLAB golden parity fixtures live under `tests/fixtures/imu_allan/`
 
 ## Dataset adapter layer
 
-IMU datasets enter `mscal` through a small adapter layer. CSV is the first
-concrete adapter; future formats (rosbag1, rosbag2, custom delimited text,
-custom binary packet logs, vendor-specific IMU logs, Kalibr-style exports)
-plug in as additional libraries under `adapters/` without changing
-`mscal_core` public headers, the calibration solver APIs, the diagnostics
-consumers, or the GUI logic.
+IMU and camera datasets enter `mscal` through small adapter layers in
+`adapters/common`. CSV is the first concrete IMU adapter; the camera
+adapter **interface** is in place (M3a) but no production image loader is
+registered yet — see [`docs/camera_adapter_layer.md`](docs/camera_adapter_layer.md).
+
+Future IMU formats (rosbag1, rosbag2, custom delimited text, binary packet
+logs, vendor-specific IMU logs, Kalibr-style exports) and camera formats
+(`image_folder`, video, rosbag) plug in as additional libraries under
+`adapters/` without changing `mscal_core` public headers, the calibration
+solver APIs, the diagnostics consumers, or the GUI logic.
 
 The CLI exposes the abstraction as `--imu-format auto|csv`:
 

@@ -31,3 +31,5 @@ mscal_add_unit_test(unit_allan_variance test_allan_variance.cpp
                     mscal::backend::allan_variance)
 mscal_add_unit_test(unit_imu_calibration test_imu_calibration.cpp
                     mscal::calibration::imu_calibration)
+mscal_add_unit_test(unit_camera_adapter_common test_camera_adapter_common.cpp
+                    mscal::adapters::common)
