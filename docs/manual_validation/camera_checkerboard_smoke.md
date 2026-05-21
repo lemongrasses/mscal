@@ -68,7 +68,9 @@ use placeholder timestamps unless a future CLI option adds sidecar support.
 - **Near/far** distance variation and some **in-plane rotation**.
 - Avoid motion blur, heavy overexposure, and strong reflections.
 - **All inner corners** must be visible in each accepted frame.
-- Use **inner-corner** rows/cols, **not** square counts.
+- Use **inner-corner** rows/cols, **not** square counts. If the board is
+  described as “10×9 squares”, CLI args are usually **9×8 inner corners**
+  (see [`runs/camera_checkerboard_smoke_001.md`](runs/camera_checkerboard_smoke_001.md)).
 
 ## Prerequisites
 
