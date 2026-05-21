@@ -207,7 +207,25 @@ do not depend on them by accident:
 - **Quality gating lives in `imu-calibrate` (M2b).** The Allan backend
   itself never fails a calibration run; `calibration/imu_calibration`
   evaluates `default` / `relaxed` profiles and maps failures to CLI
-  exit code `3`.
+  exit code `3`. Timestamp problems caught inside the Allan path
+  (duplicate / non-monotonic samples) return exit code `2` before the
+  quality gate runs.
+
+### Production CLI (`imu-calibrate`)
+
+`imu-calibrate` writes six artifacts under `--out` (see README). The
+`allan_curve.csv` file is a verbatim dump of backend curves: when
+`L - 2*m = 0` at the largest cluster size, ADEV is **NaN** and must remain
+so. Quality metrics count `*_nan_adev_tail_count` separately from finite
+points; NaN rows must not crash checks.
+
+Coefficient fields in `result.yaml` always include `*_ok` booleans. When a
+fit fails, raw values are zero and conversions are derived from those zeros
+— **do not treat coefficients as valid unless the corresponding `*_ok` flag
+is true.**
+
+Exit codes: `0` success; `1` user/unsupported format; `2` dataset/Allan
+input error; `3` quality gate failure (artifacts still written).
 
 ## MATLAB golden parity (M2a1)
 

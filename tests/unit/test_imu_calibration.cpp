@@ -157,6 +157,11 @@ int main() {
   MSCAL_CHECK(yaml_txt.value().named.count("result") == 1);
   MSCAL_CHECK(yaml_txt.value().named.count("allan_curve") == 1);
   MSCAL_CHECK(yaml_txt.value().named.count("allan_noise_summary") == 1);
+  for (const auto& [key, rel] : yaml_txt.value().named) {
+    const std::string path = out_dir + "/" + rel;
+    MSCAL_CHECK(std::filesystem::is_regular_file(path));
+    (void)key;
+  }
 
   std::ifstream curve(out_dir + "/allan_curve.csv");
   MSCAL_CHECK(curve.good());

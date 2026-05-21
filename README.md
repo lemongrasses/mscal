@@ -119,12 +119,37 @@ mscal-cli imu-calibrate \
   --out out/
 ```
 
-Writes `result.yaml` (`mscal.imu_noise.v1`), `quality.yaml`,
-`diagnostics.yaml`, `allan_curve.csv`, `allan_noise_summary.csv`, and
-`artifacts.yaml`. Input gyro must be **rad/s**, accel **m/s²**. Quality
-profiles: `default` (production gates) and `relaxed` (short fixtures /
-tests). Exit code `3` means the quality gate failed after artifacts were
-written.
+Writes exactly these six files under `--out`:
+
+| File | Role |
+|------|------|
+| `result.yaml` | `mscal.imu_noise.v1` noise coefficients + Allan metadata |
+| `quality.yaml` | `mscal.quality_report.v1` pass/warn/fail + metrics |
+| `diagnostics.yaml` | `mscal.diagnostics.v1` dataset integrity (M1b) |
+| `allan_curve.csv` | Full Allan deviation curves (NaN tail rows preserved) |
+| `allan_noise_summary.csv` | Per-axis N/K/B table + conversions |
+| `artifacts.yaml` | `mscal.artifacts.v1` index of the five artifacts above |
+
+Input gyro must be **rad/s**, accel **m/s²** (canonical SI; adapters convert
+at load time). Quality profiles:
+
+- **`default`** — production gates (minimum duration/sample count, fits required).
+- **`relaxed`** — short fixtures and CI; still rejects duplicate or non-monotonic timestamps.
+
+**Exit codes** for `imu-calibrate`:
+
+| Code | Meaning |
+|------|---------|
+| 0 | Success (quality passed or passed with warnings) |
+| 1 | User error (bad args, unsupported `--imu-format`) |
+| 2 | Dataset / parse / Allan input error (e.g. duplicate timestamps) |
+| 3 | Quality gate failed (artifacts are still written) |
+
+**Known limitations:** no resampling; uniform sampling via mean-dt `t0`; no
+outlier removal; MATLAB local-slope N/K/B fits; long static recordings
+recommended for real calibration. In MATLAB-compatible mode the largest
+cluster size may yield **NaN** ADEV in `allan_curve.csv` — this is expected.
+Check `*_ok` flags in `result.yaml` before using coefficients when a fit fails.
 
 Debug command (curve dump only, no `result.yaml` / quality gate):
 
