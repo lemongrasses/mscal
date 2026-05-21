@@ -56,4 +56,16 @@ if(TARGET mscal_cli)
   set_tests_properties(e2e_inspect_dataset_imu PROPERTIES
     LABELS "e2e;cli;imu"
   )
+
+  add_test(
+    NAME e2e_inspect_dataset_imu_formats
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_inspect_dataset_imu_formats.py
+      $<TARGET_FILE:mscal_cli>
+      ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/imu/simple_static_imu.csv
+  )
+  set_tests_properties(e2e_inspect_dataset_imu_formats PROPERTIES
+    LABELS "e2e;cli;imu;adapter"
+  )
 endif()

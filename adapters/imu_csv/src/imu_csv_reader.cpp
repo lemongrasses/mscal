@@ -1,27 +1,39 @@
 // Implementation of the IMU CSV adapter.
 //
-// The parser is intentionally simple: a tiny CSV split, header alias
-// resolution, and a single forward pass that builds samples and gathers
-// dt statistics and gyro/accel norm statistics in flight. yaml-cpp is
-// NOT used here; the diagnostics struct is YAML-serialized by yaml_io
-// in core/src/io/yaml_io.cpp.
+// The parser produces a canonical mscal::ImuDataset paired with the
+// format-neutral ImuAdapterMetadata. Format-neutral diagnostics
+// (sample_count, dt stats, norm stats, gap detection) are computed by
+// adapters/common::build_imu_diagnostics() so every IMU adapter shares
+// the same diagnostics pipeline.
+//
+// CSV-specific warnings — the line-numbered "non-monotonic timestamp"
+// and "duplicate timestamp" notes — are emitted by this file and stored
+// in metadata.warnings, then propagated into diagnostics.warnings by the
+// builder. That keeps the line-number provenance attached to the
+// concrete adapter while still letting the diagnostics builder be
+// format-neutral.
 
 #include "mscal/adapters/imu_csv/imu_csv_reader.hpp"
 
 #include <algorithm>
 #include <array>
 #include <cctype>
-#include <charconv>
+#include <cerrno>
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <fstream>
+#include <istream>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "mscal/adapters/common/imu_diagnostics_builder.hpp"
 #include "mscal/core/error_codes.hpp"
 #include "mscal/core/status.hpp"
 #include "mscal/geometry/vec.hpp"
@@ -29,6 +41,8 @@
 
 namespace mscal::adapters::imu_csv {
 namespace {
+
+namespace common = ::mscal::adapters::common;
 
 // ---------------------------------------------------------------------------
 // String helpers.
@@ -42,7 +56,10 @@ std::string trim(std::string_view s) {
 }
 
 std::string to_lower(std::string s) {
-  for (auto& c : s) c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+  for (auto& c : s) {
+    c = static_cast<char>(
+        std::tolower(static_cast<unsigned char>(c)));
+  }
   return s;
 }
 
@@ -66,8 +83,6 @@ std::vector<std::string> split_csv(std::string_view line) {
 }
 
 bool parse_double(const std::string& s, double& out) {
-  // std::from_chars on double is not universally supported on older GCC.
-  // Use strtod which is fine for our deterministic CSV input.
   if (s.empty()) return false;
   const char* c   = s.c_str();
   char*       end = nullptr;
@@ -102,16 +117,17 @@ ColRole role_of(const std::string& name_lc) {
 }
 
 struct HeaderLayout {
-  // Index per role (-1 = not present).
   int idx_t = -1, idx_wx = -1, idx_wy = -1, idx_wz = -1;
   int idx_ax = -1, idx_ay = -1, idx_az = -1;
-  // Original timestamp header label (lowercased) — used by inference.
   std::string timestamp_header_lc;
 };
 
-Expected<HeaderLayout> resolve_header(const std::vector<std::string>& cols,
-                                      const std::string& path,
-                                      int line_no) {
+::mscal::Expected<HeaderLayout> resolve_header(
+    const std::vector<std::string>& cols,
+    const std::string& path,
+    int line_no) {
+  using ::mscal::ErrorCode;
+  using ::mscal::Status;
   HeaderLayout h;
   for (std::size_t i = 0; i < cols.size(); ++i) {
     const std::string lc = to_lower(cols[i]);
@@ -133,9 +149,6 @@ Expected<HeaderLayout> resolve_header(const std::vector<std::string>& cols,
       case ColRole::Ay: h.idx_ay = static_cast<int>(i); break;
       case ColRole::Az: h.idx_az = static_cast<int>(i); break;
       case ColRole::Unknown:
-        // Permitted: extra unknown columns are ignored after a warning.
-        // Doing so keeps the parser tolerant of well-known optional
-        // sidecar columns (e.g. "seq").
         break;
     }
   }
@@ -168,20 +181,13 @@ Expected<HeaderLayout> resolve_header(const std::vector<std::string>& cols,
 
 // ---------------------------------------------------------------------------
 // Time-unit inference.
-//
-// Rules (in order):
-//   1. options.force_time_unit, if set.
-//   2. header label override: "timestamp_ns" -> ns, "time_s" -> seconds.
-//   3. magnitude heuristic on median of |raw timestamps|.
-//        |t| >= 1e17  -> ns
-//        |t| >= 1e14  -> us
-//        |t| >= 1e11  -> ms
-//        otherwise    -> s   (covers relative-from-zero datasets too)
 // ---------------------------------------------------------------------------
 
-TimeUnit infer_time_unit(const std::vector<double>& raw,
-                         const std::string& header_lc,
-                         const std::optional<TimeUnit>& forced) {
+::mscal::TimeUnit infer_time_unit(
+    const std::vector<double>& raw,
+    const std::string& header_lc,
+    const std::optional<::mscal::TimeUnit>& forced) {
+  using ::mscal::TimeUnit;
   if (forced) return *forced;
   if (header_lc == "timestamp_ns") return TimeUnit::Nanoseconds;
   if (header_lc == "time_s")       return TimeUnit::Seconds;
@@ -203,53 +209,32 @@ TimeUnit infer_time_unit(const std::vector<double>& raw,
 }
 
 // ---------------------------------------------------------------------------
-// Diagnostics math.
+// Main parser body. Produces canonical ImuDataset + ImuAdapterMetadata.
+// Format-neutral diagnostics are computed downstream.
 // ---------------------------------------------------------------------------
 
-void update_norm_stats(const Vec3& v,
-                       double& min_norm, double& max_norm,
-                       double& sum, double& sum_sq, std::int64_t& n) {
-  const double nv = v.norm();
-  if (n == 0 || nv < min_norm) min_norm = nv;
-  if (n == 0 || nv > max_norm) max_norm = nv;
-  sum    += nv;
-  sum_sq += nv * nv;
-  ++n;
-}
+::mscal::Expected<common::ImuDatasetLoad> parse_csv_stream(
+    std::istream&            in,
+    const std::string&       path,
+    const ::mscal::SensorId& sensor_id,
+    const ImuCsvOptions&     opts) {
+  using ::mscal::ErrorCode;
+  using ::mscal::ImuSample;
+  using ::mscal::Status;
+  using ::mscal::Timestamp;
+  using ::mscal::Vec3;
 
-void finalize_norm_stats(std::int64_t n, double sum, double sum_sq,
-                         double& mean, double& std_dev) {
-  if (n <= 0) {
-    mean = 0.0; std_dev = 0.0; return;
-  }
-  mean = sum / static_cast<double>(n);
-  const double var = std::max(0.0, (sum_sq / static_cast<double>(n)) - mean * mean);
-  std_dev = std::sqrt(var);
-}
-
-// ---------------------------------------------------------------------------
-// Main parser body. Operates on a stream so file and string callers share it.
-// ---------------------------------------------------------------------------
-
-Expected<ImuCsvLoadResult> load_from_stream(std::istream&        in,
-                                            const std::string&   path,
-                                            const SensorId&      sensor_id,
-                                            const ImuCsvOptions& opts) {
-  ImuCsvLoadResult out;
-  out.dataset.sensor_id      = sensor_id;
-  out.diagnostics.input_path = path;
-  out.diagnostics.sensor_id  = sensor_id;
-  out.diagnostics.timestamp_monotonic = true;
+  common::ImuDatasetLoad out;
+  out.dataset.sensor_id   = sensor_id;
+  out.metadata.adapter_name    = "csv";
+  out.metadata.detected_format = "csv";
+  out.metadata.input_path      = path;
 
   std::string line;
   int line_no = 0;
   HeaderLayout layout;
   bool header_parsed = false;
 
-  // Two passes over the rows happen logically: first we read raw
-  // timestamps (to choose a unit), then we re-scale and compute deltas.
-  // To keep memory bounded, we read all rows into a small structure
-  // first. For Phase 1 datasets (~minutes of IMU at ~200Hz this is fine).
   std::vector<double> raw_t;
   std::vector<Vec3>   gyro;
   std::vector<Vec3>   accel;
@@ -258,7 +243,6 @@ Expected<ImuCsvLoadResult> load_from_stream(std::istream&        in,
   while (std::getline(in, line)) {
     ++line_no;
     if (is_blank(line)) continue;
-    // strip trailing CR (handles CRLF on whatever platform produced the file).
     while (!line.empty() && (line.back() == '\r')) line.pop_back();
     if (!line.empty() && line.front() == '#') continue;
 
@@ -326,11 +310,10 @@ Expected<ImuCsvLoadResult> load_from_stream(std::istream&        in,
         path + ": IMU CSV has a header but no data rows");
   }
 
-  const TimeUnit unit = infer_time_unit(raw_t, layout.timestamp_header_lc,
-                                        opts.force_time_unit);
-  out.diagnostics.inferred_time_unit = unit;
+  const ::mscal::TimeUnit unit =
+      infer_time_unit(raw_t, layout.timestamp_header_lc, opts.force_time_unit);
+  out.metadata.timestamp_unit_inferred = common::time_unit_label(unit);
 
-  // Convert to canonical ns and copy into the dataset.
   out.dataset.samples.reserve(raw_t.size());
   for (std::size_t i = 0; i < raw_t.size(); ++i) {
     ImuSample s;
@@ -340,126 +323,212 @@ Expected<ImuCsvLoadResult> load_from_stream(std::istream&        in,
     out.dataset.samples.push_back(s);
   }
 
-  // ---- Diagnostics: timing -------------------------------------------------
-  const std::int64_t n = static_cast<std::int64_t>(out.dataset.samples.size());
-  out.diagnostics.sample_count = n;
+  // ImuMetadata back-fill so the dataset is self-describing without
+  // having to inspect the adapter metadata.
+  out.dataset.metadata.source_path         = path;
+  out.dataset.metadata.inferred_time_unit  = unit;
+  out.dataset.metadata.row_count           =
+      static_cast<std::int64_t>(out.dataset.samples.size());
 
-  // All timing arithmetic happens in int64 nanoseconds. The seconds()
-  // conversion is only applied to small differences so we never lose
-  // precision when timestamps come from a wide-epoch source (e.g. 13-digit
-  // posix milliseconds).
-  const std::int64_t first_ns = out.dataset.samples.front().t.nanoseconds();
-  const std::int64_t last_ns  = out.dataset.samples.back().t.nanoseconds();
-  out.diagnostics.duration_s =
-      static_cast<double>(last_ns - first_ns) * 1.0e-9;
-
-  std::vector<double> dts;
-  dts.reserve(out.dataset.samples.size() > 0 ? out.dataset.samples.size() - 1 : 0);
-  std::int64_t non_mono = 0;
-  std::int64_t dups     = 0;
-  double max_pos_dt     = 0.0;
+  // CSV-specific warnings: per-row line-numbered notes for duplicates and
+  // non-monotonic timestamps. These are stored in metadata.warnings; the
+  // format-neutral diagnostics builder will copy them into the
+  // ImuDiagnostics.warnings field so consumers see them in one place.
   for (std::size_t i = 1; i < out.dataset.samples.size(); ++i) {
-    const std::int64_t dt_ns = out.dataset.samples[i].t.nanoseconds() -
-                               out.dataset.samples[i - 1].t.nanoseconds();
-    const double dt = static_cast<double>(dt_ns) * 1.0e-9;
+    const std::int64_t dt_ns =
+        out.dataset.samples[i].t.nanoseconds() -
+        out.dataset.samples[i - 1].t.nanoseconds();
     if (dt_ns < 0) {
-      ++non_mono;
-      out.diagnostics.warnings.push_back(
+      const double dt = static_cast<double>(dt_ns) * 1.0e-9;
+      out.metadata.warnings.push_back(
           path + ":" + std::to_string(src_line[i]) +
           ": non-monotonic timestamp (dt=" + std::to_string(dt) + "s)");
     } else if (dt_ns == 0) {
-      ++dups;
-      out.diagnostics.warnings.push_back(
+      out.metadata.warnings.push_back(
           path + ":" + std::to_string(src_line[i]) +
           ": duplicate timestamp");
-    } else {
-      dts.push_back(dt);
-      if (dt > max_pos_dt) max_pos_dt = dt;
     }
-  }
-  out.diagnostics.non_monotonic_count       = non_mono;
-  out.diagnostics.duplicate_timestamp_count = dups;
-  out.diagnostics.timestamp_monotonic       = (non_mono == 0);
-  out.diagnostics.max_gap_s                 = max_pos_dt;
-
-  double median_dt = 0.0;
-  if (!dts.empty()) {
-    const std::size_t mid = dts.size() / 2;
-    std::nth_element(dts.begin(),
-                     dts.begin() + static_cast<std::ptrdiff_t>(mid),
-                     dts.end());
-    median_dt = dts[mid];
-  }
-  out.diagnostics.median_dt_s = median_dt;
-  out.diagnostics.sample_rate_hz =
-      (median_dt > 0.0) ? (1.0 / median_dt) : 0.0;
-
-  const double gap_threshold = (median_dt > 0.0)
-                                   ? opts.gap_threshold_factor * median_dt
-                                   : 0.0;
-  out.diagnostics.gap_threshold_s = gap_threshold;
-  std::int64_t gap_count = 0;
-  if (gap_threshold > 0.0) {
-    for (double dt : dts) if (dt > gap_threshold) ++gap_count;
-  }
-  out.diagnostics.gap_count = gap_count;
-
-  // ---- Diagnostics: norm statistics ----------------------------------------
-  double g_min = 0.0, g_max = 0.0, g_sum = 0.0, g_sq = 0.0;
-  double a_min = 0.0, a_max = 0.0, a_sum = 0.0, a_sq = 0.0;
-  std::int64_t gn = 0, an = 0;
-  for (const auto& s : out.dataset.samples) {
-    update_norm_stats(s.gyro_rad_s,  g_min, g_max, g_sum, g_sq, gn);
-    update_norm_stats(s.accel_m_s2,  a_min, a_max, a_sum, a_sq, an);
-  }
-  out.diagnostics.gyro_norm_min  = g_min;
-  out.diagnostics.gyro_norm_max  = g_max;
-  finalize_norm_stats(gn, g_sum, g_sq,
-                      out.diagnostics.gyro_norm_mean,
-                      out.diagnostics.gyro_norm_std);
-  out.diagnostics.accel_norm_min = a_min;
-  out.diagnostics.accel_norm_max = a_max;
-  finalize_norm_stats(an, a_sum, a_sq,
-                      out.diagnostics.accel_norm_mean,
-                      out.diagnostics.accel_norm_std);
-
-  // ---- ImuMetadata back-fill so the dataset is self-describing -------------
-  out.dataset.metadata.source_path             = path;
-  out.dataset.metadata.inferred_time_unit      = unit;
-  out.dataset.metadata.inferred_sample_rate_hz = out.diagnostics.sample_rate_hz;
-  out.dataset.metadata.row_count               = n;
-
-  if (out.diagnostics.duration_s <= 0.0) {
-    out.diagnostics.warnings.push_back(
-        path + ": non-positive total duration (" +
-        std::to_string(out.diagnostics.duration_s) + " s)");
   }
 
   return out;
 }
 
+// Compute the median dt so we can populate ImuMetadata.inferred_sample_rate_hz
+// without re-running the full diagnostics builder. We need this because the
+// legacy CSV API exposed inferred_sample_rate_hz, and tests check it.
+double compute_median_dt_s(
+    const std::vector<::mscal::ImuSample>& samples) {
+  if (samples.size() < 2) return 0.0;
+  std::vector<double> dts;
+  dts.reserve(samples.size() - 1);
+  for (std::size_t i = 1; i < samples.size(); ++i) {
+    const std::int64_t dt_ns =
+        samples[i].t.nanoseconds() - samples[i - 1].t.nanoseconds();
+    if (dt_ns > 0) dts.push_back(static_cast<double>(dt_ns) * 1.0e-9);
+  }
+  if (dts.empty()) return 0.0;
+  const std::size_t mid = dts.size() / 2;
+  std::nth_element(dts.begin(),
+                   dts.begin() + static_cast<std::ptrdiff_t>(mid),
+                   dts.end());
+  return dts[mid];
+}
+
 }  // namespace
 
 // ---------------------------------------------------------------------------
+// Public entry points.
+// ---------------------------------------------------------------------------
 
-Expected<ImuCsvLoadResult> load_imu_csv(const std::string&  path,
-                                        const SensorId&     sensor_id,
-                                        const ImuCsvOptions& opts) {
-  std::ifstream in{path};
-  if (!in) {
-    return Status::fail(ErrorCode::IoError,
-                        "cannot open IMU CSV: " + path);
-  }
-  return load_from_stream(in, path, sensor_id, opts);
+::mscal::Expected<common::ImuDatasetLoad>
+load_imu_csv_dataset_from_string(
+    const std::string&       csv_text,
+    const std::string&       diagnostic_path,
+    const ::mscal::SensorId& sensor_id,
+    const ImuCsvOptions&     opts) {
+  std::istringstream in{csv_text};
+  auto result = parse_csv_stream(in, diagnostic_path, sensor_id, opts);
+  if (!result.ok()) return result.error();
+  auto& load = result.value();
+  const double median_dt = compute_median_dt_s(load.dataset.samples);
+  load.dataset.metadata.inferred_sample_rate_hz =
+      (median_dt > 0.0) ? (1.0 / median_dt) : 0.0;
+  return load;
 }
 
-Expected<ImuCsvLoadResult> load_imu_csv_from_string(
-    const std::string&  csv_text,
-    const std::string&  diagnostic_path,
-    const SensorId&     sensor_id,
-    const ImuCsvOptions& opts) {
-  std::istringstream in{csv_text};
-  return load_from_stream(in, diagnostic_path, sensor_id, opts);
+::mscal::Expected<ImuCsvLoadResult> load_imu_csv_from_string(
+    const std::string&       csv_text,
+    const std::string&       diagnostic_path,
+    const ::mscal::SensorId& sensor_id,
+    const ImuCsvOptions&     opts) {
+  auto loaded =
+      load_imu_csv_dataset_from_string(csv_text, diagnostic_path,
+                                       sensor_id, opts);
+  if (!loaded.ok()) return loaded.error();
+
+  ImuCsvLoadResult out;
+  out.dataset = std::move(loaded.value().dataset);
+  out.diagnostics = common::build_imu_diagnostics(
+      out.dataset, loaded.value().metadata, opts.gap_threshold_factor);
+  return out;
+}
+
+::mscal::Expected<ImuCsvLoadResult> load_imu_csv(
+    const std::string&       path,
+    const ::mscal::SensorId& sensor_id,
+    const ImuCsvOptions&     opts) {
+  std::ifstream in{path};
+  if (!in) {
+    return ::mscal::Status::fail(::mscal::ErrorCode::IoError,
+                                 "cannot open IMU CSV: " + path);
+  }
+  std::ostringstream buf;
+  buf << in.rdbuf();
+  return load_imu_csv_from_string(buf.str(), path, sensor_id, opts);
+}
+
+// ---------------------------------------------------------------------------
+// ImuCsvReader (IImuDatasetReader implementation).
+// ---------------------------------------------------------------------------
+
+::mscal::Expected<common::ImuDatasetLoad> ImuCsvReader::read(
+    const common::ImuDataSourceConfig& config) {
+  using ::mscal::ErrorCode;
+  using ::mscal::SensorId;
+  using ::mscal::SensorKind;
+  using ::mscal::Status;
+
+  const SensorId sid{SensorKind::Imu, config.sensor_id};
+
+  ImuCsvOptions opts = opts_;
+  if (opts.gap_threshold_factor <= 0.0) {
+    opts.gap_threshold_factor = config.gap_threshold_factor;
+  }
+  if (opts.max_rows == 0 && config.max_rows > 0) {
+    opts.max_rows = config.max_rows;
+  }
+  if (!opts.force_time_unit && config.timestamp_unit_override) {
+    opts.force_time_unit =
+        common::parse_time_unit_label(*config.timestamp_unit_override);
+  }
+
+  std::ifstream in{config.input_path};
+  if (!in) {
+    return Status::fail(ErrorCode::IoError,
+        "cannot open IMU CSV: " + config.input_path.string());
+  }
+  std::ostringstream buf;
+  buf << in.rdbuf();
+  return load_imu_csv_dataset_from_string(buf.str(),
+                                          config.input_path.string(),
+                                          sid, opts);
+}
+
+// ---------------------------------------------------------------------------
+// Sniffer + registration.
+// ---------------------------------------------------------------------------
+
+bool sniff_imu_csv(const std::filesystem::path& path) noexcept {
+  std::error_code ec;
+  if (!std::filesystem::exists(path, ec)) return false;
+  // Cheap path: extension hint. .csv files are always considered
+  // plausibly CSV without opening them.
+  std::string ext;
+  for (char c : path.extension().string()) {
+    ext.push_back(static_cast<char>(
+        std::tolower(static_cast<unsigned char>(c))));
+  }
+  if (ext == ".csv" || ext == ".tsv" || ext == ".txt") return true;
+
+  // Fallback: open and look for an IMU CSV-looking header in the first
+  // non-comment, non-blank line. Adapter sniffers MUST NOT raise on a
+  // bad open; treat any I/O failure as "not me".
+  std::ifstream in{path};
+  if (!in) return false;
+  std::string line;
+  int lines_scanned = 0;
+  while (std::getline(in, line) && lines_scanned < 10) {
+    ++lines_scanned;
+    while (!line.empty() && (line.back() == '\r')) line.pop_back();
+    if (line.empty()) continue;
+    bool blank = true;
+    for (char c : line) {
+      if (!std::isspace(static_cast<unsigned char>(c))) { blank = false; break; }
+    }
+    if (blank) continue;
+    if (!line.empty() && line.front() == '#') continue;
+    // First real line — does it look like an IMU CSV header?
+    if (line.find(',') == std::string::npos) return false;
+    std::string lc;
+    lc.reserve(line.size());
+    for (char c : line) {
+      lc.push_back(static_cast<char>(
+          std::tolower(static_cast<unsigned char>(c))));
+    }
+    const bool has_time = lc.find("timestamp") != std::string::npos ||
+                          lc.find("time")      != std::string::npos ||
+                          lc.find(",t,")       != std::string::npos ||
+                          lc.rfind("t,", 0) == 0;
+    const bool has_axis = (lc.find("wx") != std::string::npos ||
+                           lc.find("gyro_x") != std::string::npos) &&
+                          (lc.find("ax") != std::string::npos ||
+                           lc.find("accel_x") != std::string::npos);
+    return has_time && has_axis;
+  }
+  return false;
+}
+
+void register_imu_csv_adapter(common::ImuAdapterRegistry& registry) {
+  common::ImuAdapterRegistry::Entry e;
+  e.name        = "csv";
+  e.description = "IMU CSV (M1 columns: t,wx,wy,wz,ax,ay,az)";
+  e.factory     = []() -> std::unique_ptr<common::IImuDatasetReader> {
+    return std::make_unique<ImuCsvReader>();
+  };
+  e.sniff       = [](const std::filesystem::path& p) {
+    return sniff_imu_csv(p);
+  };
+  registry.register_adapter(std::move(e));
 }
 
 }  // namespace mscal::adapters::imu_csv

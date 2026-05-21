@@ -19,7 +19,11 @@ See [`docs/05_roadmap.md`](docs/05_roadmap.md) for later phases.
 
 ```text
 core/        canonical types, schemas, pipelines (no third-party in public API)
-adapters/    file/dataset adapters (IMU CSV, image filesystem)
+adapters/    file/dataset adapters
+  common/    format-neutral IMU adapter abstraction (registry, interface,
+             diagnostics builder); see docs/adr/0003_dataset_adapter_layer.md
+  imu_csv/   first concrete IMU adapter (CSV)
+  image_filesystem/  image-dir adapter (later milestone)
 targets/     target geometry models (checkerboard, aprilgrid, aruco, charuco)
 backends/    pluggable solvers and detectors (capability-gated)
 apps/
@@ -92,6 +96,29 @@ All YAML formats `mscal_core` reads or writes have a canonical example
 under [`schema/`](schema/). The `schema:` field in every output document
 points at one of these files, e.g. `mscal.calibration_request.v1`. Bumping
 the suffix is the only allowed way to break a schema; an ADR is required.
+
+## Dataset adapter layer
+
+IMU datasets enter `mscal` through a small adapter layer. CSV is the first
+concrete adapter; future formats (rosbag1, rosbag2, custom delimited text,
+custom binary packet logs, vendor-specific IMU logs, Kalibr-style exports)
+plug in as additional libraries under `adapters/` without changing
+`mscal_core` public headers, the calibration solver APIs, the diagnostics
+consumers, or the GUI logic.
+
+The CLI exposes the abstraction as `--imu-format auto|csv`:
+
+```bash
+mscal-cli inspect-dataset --imu data.csv --sensor-id imu0 --out out/
+mscal-cli inspect-dataset --imu data.csv --imu-format auto --sensor-id imu0 --out out/
+mscal-cli inspect-dataset --imu data.csv --imu-format csv  --sensor-id imu0 --out out/
+```
+
+Unsupported formats fail with a clear message listing the supported
+options (`auto`, `csv` today) rather than silently falling back to CSV.
+
+See [`docs/adr/0003_dataset_adapter_layer.md`](docs/adr/0003_dataset_adapter_layer.md)
+for the layering decisions.
 
 ## Public-header boundary
 

@@ -1,9 +1,10 @@
 #-----------------------------------------------------------------------------
 # apps/mscal_cli/CMakeLists.txt — mscal-cli executable.
 #
-# Wave 0a: minimal CLI11-based entry point that registers all three Phase 1
-# subcommands and returns exit code 5 (internal/not-implemented). Real
-# pipelines arrive in M2 / M4 / M5+.
+# Phase 1 M1b: the CLI links the format-neutral adapter library
+# (adapters/common) and any concrete adapters it wants to expose. For
+# this wave only the CSV adapter is registered; future formats add a
+# new library here and a register_xxx_adapter() call in main.cpp.
 #-----------------------------------------------------------------------------
 
 find_package(CLI11 CONFIG REQUIRED)
@@ -16,6 +17,7 @@ set_target_properties(mscal_cli PROPERTIES
 target_link_libraries(mscal_cli
   PRIVATE
     mscal::core
+    mscal::adapters::common
     mscal::adapters::imu_csv
     mscal::capabilities
     mscal::options

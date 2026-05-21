@@ -24,3 +24,6 @@ mscal_add_unit_test(unit_calibration  test_calibration.cpp)
 mscal_add_unit_test(unit_yaml_io      test_yaml_io.cpp)
 mscal_add_unit_test(unit_imu_csv      test_imu_csv.cpp
                     mscal::adapters::imu_csv)
+mscal_add_unit_test(unit_adapter_common test_adapter_common.cpp
+                    mscal::adapters::common
+                    mscal::adapters::imu_csv)

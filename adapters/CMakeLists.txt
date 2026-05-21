@@ -1,3 +1,6 @@
-# Wave 0a: aggregator for dataset adapters. Real adapters arrive in M2 / M4.
+# Phase 1 M1b: adapters/common is the shared, format-neutral abstraction
+# every IMU adapter funnels through. It must be added before any concrete
+# IMU adapter so the latter can link mscal::adapters::common.
+add_subdirectory(common)
 add_subdirectory(imu_csv)
 add_subdirectory(image_filesystem)
