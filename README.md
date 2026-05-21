@@ -234,7 +234,8 @@ mscal-cli camera-calibrate --observations target_observations.yaml \
   --image-width 640 --image-height 480 --sensor-id cam0 --out out/
 ```
 
-Writes `result.yaml` and `artifacts.yaml` only (no detection, no `quality.yaml`).
+Writes `result.yaml`, `quality.yaml` (`--profile default|relaxed`), and
+`artifacts.yaml` (no detection, no reprojection report).
 
 ## Public-header boundary
 

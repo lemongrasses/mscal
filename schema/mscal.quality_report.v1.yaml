@@ -1,29 +1,49 @@
 # mscal.quality_report.v1
 #
-# Per-run quality summary written as quality.yaml. metrics is an
-# open-ended map (key -> double) so new metrics can be added without
-# breaking older readers. target_detection holds free-form k/v from the
-# detector.
+# Per-run quality summary written as quality.yaml.
+# IMU runs use status passed|passed_with_warnings|failed and a metrics map.
+# Camera intrinsics runs (camera-calibrate) use the extended layout below.
 
 schema: mscal.quality_report.v1
 
-status: passed_with_warnings        # unknown | passed | passed_with_warnings | failed
-profile: relaxed_sample_validation
+# --- Camera intrinsics example (M4f) ---
+sensor_id: camera:cam0
+calibration_type: camera_intrinsics
+solver_name: opencv_pinhole
+camera_model: pinhole
+profile: default
+status: pass
 
-metrics:
-  reprojection_rmse_px: 0.187
-  coverage_score: 0.81
-  observability_score: 0.74
-  failed_detection_ratio: 0.05
+input_metrics:
+  image_width: 640
+  image_height: 480
+  observation_count: 560
+  view_count: 8
 
-warnings:
-  - "left image corners under-sampled (<3 frames in 4 corner cells)"
+result_metrics:
+  success: true
+  rms_reprojection_error: 0.25
+  fx: 500.0
+  fy: 505.0
+  cx: 320.0
+  cy: 240.0
+  distortion_coefficient_count: 5
 
-rejections: []
+checks:
+  result_success_ok: true
+  intrinsics_finite_ok: true
+  principal_point_in_image_ok: true
+  focal_length_positive_ok: true
+  distortion_finite_ok: true
+  rms_reprojection_error_ok: true
+  minimum_view_count_ok: true
+  minimum_observation_count_ok: true
 
-target_detection:
-  target_type: aprilgrid
-  detector: aprilgrid_apriltag
-  frames_total: "40"
-  frames_detected: "38"
-  frames_rejected: "2"
+warnings: []
+rejection_reasons: []
+
+# --- IMU example (legacy metrics map) ---
+# status: passed_with_warnings
+# profile: relaxed_sample_validation
+# metrics:
+#   reprojection_rmse_px: 0.187

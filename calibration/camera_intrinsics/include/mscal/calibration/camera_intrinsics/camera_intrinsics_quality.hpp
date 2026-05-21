@@ -1,0 +1,79 @@
+// camera_intrinsics_quality — quality gates for camera calibration (M4f).
+//
+// YAML serialization is confined to camera_intrinsics_quality.cpp.
+
+#pragma once
+
+#include <filesystem>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "mscal/calibration/camera_intrinsics/camera_intrinsics_result.hpp"
+#include "mscal/core/expected.hpp"
+#include "mscal/core/status.hpp"
+#include "mscal/sensors/sensor_id.hpp"
+
+namespace mscal::calibration::camera_intrinsics {
+
+enum class CameraCalibrationQualityProfile { Default, Relaxed };
+
+constexpr const char* camera_calibration_quality_profile_name(
+    CameraCalibrationQualityProfile profile) noexcept;
+
+Expected<CameraCalibrationQualityProfile> parse_camera_calibration_quality_profile(
+    std::string_view name);
+
+struct CameraCalibrationQualityChecks {
+  bool result_success_ok{false};
+  bool intrinsics_finite_ok{false};
+  bool principal_point_in_image_ok{false};
+  bool focal_length_positive_ok{false};
+  bool distortion_finite_ok{false};
+  bool rms_reprojection_error_ok{false};
+  bool minimum_view_count_ok{false};
+  bool minimum_observation_count_ok{false};
+};
+
+struct CameraCalibrationQualityReport {
+  std::string schema{"mscal.quality_report.v1"};
+  SensorId    sensor_id{SensorKind::Camera, ""};
+  std::string calibration_type{"camera_intrinsics"};
+  std::string solver_name;
+  std::string camera_model;
+  std::string profile;
+  std::string status;  // pass | warning | fail
+
+  int         image_width{0};
+  int         image_height{0};
+  std::size_t observation_count{0};
+  std::size_t view_count{0};
+
+  bool   result_success{false};
+  double rms_reprojection_error{0.0};
+  double fx{0.0};
+  double fy{0.0};
+  double cx{0.0};
+  double cy{0.0};
+  std::size_t distortion_coefficient_count{0};
+
+  CameraCalibrationQualityChecks checks{};
+  std::vector<std::string> warnings;
+  std::vector<std::string> rejection_reasons;
+};
+
+bool camera_calibration_quality_passed(
+    const CameraCalibrationQualityReport& report) noexcept;
+
+CameraCalibrationQualityReport evaluate_camera_intrinsics_quality(
+    const CameraIntrinsicsCalibrationResult& result,
+    CameraCalibrationQualityProfile          profile);
+
+::mscal::Expected<std::string> save_camera_intrinsics_quality_to_string(
+    const CameraCalibrationQualityReport& report);
+
+Status save_camera_intrinsics_quality_to_file(
+    const CameraCalibrationQualityReport& report,
+    const std::filesystem::path&          path);
+
+}  // namespace mscal::calibration::camera_intrinsics

@@ -851,8 +851,9 @@ int main(int argc, char** argv) {
   int         cam_image_width  = 0;
   int         cam_image_height = 0;
   std::string cam_out;
-  std::string cam_solver      = "opencv_pinhole";
+  std::string cam_solver       = "opencv_pinhole";
   std::string cam_camera_model = "pinhole";
+  std::string cam_profile      = "default";
   std::string cam_sensor_id;
   camera->add_option("--observations", cam_observations,
                      "Path to mscal.target_observations.v1.yaml")
@@ -870,12 +871,15 @@ int main(int argc, char** argv) {
   camera->add_option("--camera-model", cam_camera_model,
                      "Camera model passed to solver (pinhole)")
       ->capture_default_str();
+  camera->add_option("--profile", cam_profile,
+                     "Quality gate profile (default|relaxed)")
+      ->capture_default_str();
   camera->add_option("--sensor-id", cam_sensor_id,
                      "Expected camera id (must match observations YAML if set)");
   camera->callback([&]() {
     std::exit(mscal::cli::run_camera_calibrate(
         cam_observations, cam_image_width, cam_image_height, cam_out, cam_solver,
-        cam_camera_model, cam_sensor_id));
+        cam_camera_model, cam_profile, cam_sensor_id));
   });
 
   try {

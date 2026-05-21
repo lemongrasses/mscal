@@ -6,6 +6,7 @@ No OpenCV dependency; run once and commit the YAML output.
 """
 
 import math
+import os
 from pathlib import Path
 
 
@@ -66,7 +67,7 @@ def project_board(board, rvec, tvec, fx, fy, cx, cy):
     return image
 
 
-def emit_yaml(path):
+def emit_yaml(path, num_views):
     rows, cols = 7, 10
     square = 0.04
     fx, fy, cx, cy = 500.0, 505.0, 320.0, 240.0
@@ -105,13 +106,14 @@ def emit_yaml(path):
         f"  checkerboard_rows: {rows}",
         f"  checkerboard_cols: {cols}",
         f"  square_size: {square}",
-        f"frame_count: {len(rotations)}",
-        f"successful_frame_count: {len(rotations)}",
+        f"frame_count: {num_views}",
+        f"successful_frame_count: {num_views}",
         "failed_frame_count: 0",
         "observations:",
     ]
 
-    for i, (rvec, tvec) in enumerate(zip(rotations, translations)):
+    pairs = list(zip(rotations, translations))[:num_views]
+    for i, (rvec, tvec) in enumerate(pairs):
         image = project_board(board, rvec, tvec, fx, fy, cx, cy)
         lines.append(f"  - frame_index: {i}")
         lines.append(f"    frame_path: /fixtures/synthetic/frame_{i:04d}.bmp")
@@ -135,9 +137,14 @@ def emit_yaml(path):
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def main() -> None:
-    out = Path(__file__).resolve().parent / "checkerboard_calibration_synthetic.yaml"
-    emit_yaml(out)
+def main():
+    num_views = int(os.environ.get("NUM_VIEWS", "8"))
+    parent = Path(__file__).resolve().parent
+    if num_views == 3:
+        out = parent / "checkerboard_calibration_three_views.yaml"
+    else:
+        out = parent / "checkerboard_calibration_synthetic.yaml"
+    emit_yaml(out, num_views)
     print("wrote", out)
 
 

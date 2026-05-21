@@ -57,3 +57,6 @@ target_compile_definitions(unit_target_observations_reader PRIVATE
 mscal_add_unit_test(unit_camera_intrinsics_result_yaml
                     test_camera_intrinsics_result_yaml.cpp
                     mscal::calibration::camera_intrinsics)
+mscal_add_unit_test(unit_camera_intrinsics_quality
+                    test_camera_intrinsics_quality.cpp
+                    mscal::calibration::camera_intrinsics)

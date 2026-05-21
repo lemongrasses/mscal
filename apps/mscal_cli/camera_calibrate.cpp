@@ -1,4 +1,4 @@
-// camera-calibrate — target_observations.yaml → opencv_pinhole → result.yaml (M4e).
+// camera-calibrate — target_observations.yaml → opencv_pinhole → result + quality (M4e/M4f).
 
 #include "camera_calibrate.hpp"
 
@@ -7,6 +7,7 @@
 #include <string>
 
 #include <mscal/backend/opencv_intrinsics/opencv_camera_intrinsics_solver.hpp>
+#include <mscal/calibration/camera_intrinsics/camera_intrinsics_quality.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_intrinsics_result_yaml.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_intrinsics_solver_registry.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_intrinsics_validation.hpp>
@@ -76,6 +77,7 @@ int run_camera_calibrate(const std::string& observations_path,
                          const std::string& out_dir,
                          const std::string& solver_name,
                          const std::string& camera_model,
+                         const std::string& profile_name,
                          const std::string& sensor_id_cli) {
   if (observations_path.empty()) {
     std::cerr << "camera-calibrate: --observations is required.\n";
@@ -90,6 +92,13 @@ int run_camera_calibrate(const std::string& observations_path,
                  "positive.\n";
     return static_cast<int>(ExitCode::UserError);
   }
+
+  auto profile_parsed = ci::parse_camera_calibration_quality_profile(profile_name);
+  if (!profile_parsed.ok()) {
+    std::cerr << "camera-calibrate: " << profile_parsed.error().message() << "\n";
+    return static_cast<int>(ExitCode::UserError);
+  }
+
   if (!fs::exists(observations_path)) {
     std::cerr << "camera-calibrate: observations file not found: "
               << observations_path << "\n";
@@ -152,7 +161,10 @@ int run_camera_calibrate(const std::string& observations_path,
     return static_cast<int>(ExitCode::QualityGateFailure);
   }
 
-  const auto result_path = (fs::path{out_dir} / "result.yaml").string();
+  const auto result_path  = (fs::path{out_dir} / "result.yaml").string();
+  const auto quality_path = (fs::path{out_dir} / "quality.yaml").string();
+  const auto art_path     = (fs::path{out_dir} / "artifacts.yaml").string();
+
   if (auto s = ci::save_camera_intrinsics_result_to_file(result, result_path);
       !s.ok()) {
     std::cerr << "camera-calibrate: failed to write " << result_path << ": "
@@ -160,10 +172,20 @@ int run_camera_calibrate(const std::string& observations_path,
     return static_cast<int>(exit_code_for(s.code()));
   }
 
+  const auto quality = ci::evaluate_camera_intrinsics_quality(
+      result, profile_parsed.value());
+
+  if (auto s = ci::save_camera_intrinsics_quality_to_file(quality, quality_path);
+      !s.ok()) {
+    std::cerr << "camera-calibrate: failed to write " << quality_path << ": "
+              << s.message() << "\n";
+    return static_cast<int>(exit_code_for(s.code()));
+  }
+
   ArtifactIndex artifacts;
   artifacts.out_dir = out_dir;
-  artifacts.named["result"] = "result.yaml";
-  const auto art_path = (fs::path{out_dir} / "artifacts.yaml").string();
+  artifacts.named["result"]  = "result.yaml";
+  artifacts.named["quality"] = "quality.yaml";
   if (auto s = io::save_artifact_index_to_file(artifacts, art_path); !s.ok()) {
     std::cerr << "camera-calibrate: failed to write " << art_path << ": "
               << s.message() << "\n";
@@ -172,6 +194,8 @@ int run_camera_calibrate(const std::string& observations_path,
 
   std::cout << "camera-calibrate\n"
             << "  observations        : " << observations_path << "\n"
+            << "  profile             : " << quality.profile << "\n"
+            << "  quality_status      : " << quality.status << "\n"
             << "  sensor              : " << result.sensor_id.to_string()
             << "\n"
             << "  solver              : " << result.solver_name << "\n"
@@ -183,7 +207,17 @@ int run_camera_calibrate(const std::string& observations_path,
             << "  rms_reprojection_px : " << result.rms_reprojection_error
             << "\n"
             << "  result              : " << result_path << "\n"
+            << "  quality             : " << quality_path << "\n"
             << "  artifacts           : " << art_path << "\n";
+
+  if (!ci::camera_calibration_quality_passed(quality)) {
+    std::cerr << "camera-calibrate: quality gate failed (profile="
+              << quality.profile << ").\n";
+    for (const auto& r : quality.rejection_reasons) {
+      std::cerr << "  " << r << "\n";
+    }
+    return static_cast<int>(ExitCode::QualityGateFailure);
+  }
 
   return static_cast<int>(ExitCode::Ok);
 }

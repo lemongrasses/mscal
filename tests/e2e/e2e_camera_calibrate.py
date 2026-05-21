@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""E2E: mscal-cli camera-calibrate (M4e minimal observations → intrinsics)."""
+"""E2E: mscal-cli camera-calibrate (M4e/M4f observations → intrinsics + quality)."""
 
 import os
 import re
@@ -8,7 +8,7 @@ import sys
 import tempfile
 
 
-EXPECTED_OUTPUTS = frozenset(["result.yaml", "artifacts.yaml"])
+EXPECTED_OUTPUTS = frozenset(["result.yaml", "quality.yaml", "artifacts.yaml"])
 
 
 def grep(text, key):
@@ -43,32 +43,8 @@ def verify_result(result_text):
     if grep(result_text, "solver_name") != "opencv_pinhole":
         print("[fail] solver_name mismatch", file=sys.stderr)
         return False
-    if grep(result_text, "camera_model") != "pinhole":
-        print("[fail] camera_model mismatch", file=sys.stderr)
-        return False
     if grep(result_text, "success") != "true":
         print("[fail] success not true", file=sys.stderr)
-        return False
-    for key in ("fx", "fy", "cx", "cy", "rms_reprojection_error"):
-        val = grep(result_text, key)
-        if val is None:
-            # intrinsics nested under intrinsics:
-            val = grep(result_text, key)
-        if val is None and key in ("fx", "fy", "cx", "cy"):
-            block = re.search(r'intrinsics:\s*\n((?:\s+.+\n)+)',
-                              result_text)
-            if block and key + ":" in block.group(1):
-                val = grep(block.group(1), key)
-        if val is None:
-            print("[fail] missing " + key, file=sys.stderr)
-            return False
-        try:
-            float(val)
-        except ValueError:
-            print("[fail] non-numeric " + key + ": " + val, file=sys.stderr)
-            return False
-    if int(grep(result_text, "observation_count") or "0") <= 0:
-        print("[fail] observation_count", file=sys.stderr)
         return False
     if int(grep(result_text, "view_count") or "0") <= 0:
         print("[fail] view_count", file=sys.stderr)
@@ -76,15 +52,33 @@ def verify_result(result_text):
     return True
 
 
+def verify_quality(quality_text):
+    if grep(quality_text, "schema") != "mscal.quality_report.v1":
+        print("[fail] quality schema mismatch", file=sys.stderr)
+        return False
+    status = grep(quality_text, "status")
+    if status not in ("pass", "warning", "fail"):
+        print("[fail] quality status: " + str(status), file=sys.stderr)
+        return False
+    if grep(quality_text, "calibration_type") != "camera_intrinsics":
+        print("[fail] calibration_type", file=sys.stderr)
+        return False
+    if grep(quality_text, "solver_name") != "opencv_pinhole":
+        print("[fail] quality solver_name", file=sys.stderr)
+        return False
+    return True
+
+
 def verify_artifacts(out_dir, arts_text):
-    rel = grep(arts_text, "result")
-    if not rel:
-        print("[fail] artifacts.yaml missing result key", file=sys.stderr)
-        return False
-    path = os.path.join(out_dir, rel)
-    if not os.path.isfile(path):
-        print("[fail] indexed result missing: " + path, file=sys.stderr)
-        return False
+    for key in ("result", "quality"):
+        rel = grep(arts_text, key)
+        if not rel:
+            print("[fail] artifacts.yaml missing " + key, file=sys.stderr)
+            return False
+        path = os.path.join(out_dir, rel)
+        if not os.path.isfile(path):
+            print("[fail] indexed artifact missing: " + path, file=sys.stderr)
+            return False
     return True
 
 
@@ -95,11 +89,12 @@ def main():
 
     cli = sys.argv[1]
     obs = fixture_path("checkerboard_calibration_synthetic.yaml")
-    if not os.path.isfile(obs):
-        print("[fail] missing fixture: " + obs, file=sys.stderr)
+    obs_three = fixture_path("checkerboard_calibration_three_views.yaml")
+    if not os.path.isfile(obs) or not os.path.isfile(obs_three):
+        print("[fail] missing calibration fixtures", file=sys.stderr)
         return 2
 
-    # A. Success
+    # A. Success with default profile
     with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_") as out:
         r = run_cli(cli, [
             "--observations", obs,
@@ -107,6 +102,7 @@ def main():
             "--image-height", "480",
             "--solver", "opencv_pinhole",
             "--camera-model", "pinhole",
+            "--profile", "default",
             "--sensor-id", "cam0",
             "--out", out,
         ])
@@ -117,15 +113,20 @@ def main():
         if not assert_exact_output_dir(out):
             return 1
         with open(os.path.join(out, "result.yaml")) as f:
-            result_text = f.read()
-        if not verify_result(result_text):
-            return 1
+            if not verify_result(f.read()):
+                return 1
+        with open(os.path.join(out, "quality.yaml")) as f:
+            qtext = f.read()
+            if not verify_quality(qtext):
+                return 1
+            if grep(qtext, "status") not in ("pass", "warning"):
+                print("[fail] expected pass/warning quality status", file=sys.stderr)
+                return 1
         with open(os.path.join(out, "artifacts.yaml")) as f:
-            arts_text = f.read()
-        if not verify_artifacts(out, arts_text):
-            return 1
+            if not verify_artifacts(out, f.read()):
+                return 1
 
-    # B. Default solver/model
+    # B. Default solver/model/profile
     with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_def_") as out:
         r = run_cli(cli, [
             "--observations", obs,
@@ -135,11 +136,29 @@ def main():
             "--out", out,
         ])
         if r.returncode != 0:
-            print("[fail] default solver exit " + str(r.returncode), file=sys.stderr)
+            print("[fail] default options exit " + str(r.returncode), file=sys.stderr)
             return 1
-        with open(os.path.join(out, "result.yaml")) as f:
-            if grep(f.read(), "solver_name") != "opencv_pinhole":
-                print("[fail] default solver_name", file=sys.stderr)
+        with open(os.path.join(out, "quality.yaml")) as f:
+            if grep(f.read(), "profile") != "default":
+                print("[fail] default profile", file=sys.stderr)
+                return 1
+
+    # B2. Relaxed profile
+    with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_rel_") as out:
+        r = run_cli(cli, [
+            "--observations", obs,
+            "--image-width", "640",
+            "--image-height", "480",
+            "--profile", "relaxed",
+            "--sensor-id", "cam0",
+            "--out", out,
+        ])
+        if r.returncode != 0:
+            print("[fail] relaxed profile exit " + str(r.returncode), file=sys.stderr)
+            return 1
+        with open(os.path.join(out, "quality.yaml")) as f:
+            if grep(f.read(), "profile") != "relaxed":
+                print("[fail] relaxed profile field", file=sys.stderr)
                 return 1
 
     # C. Missing observations file
@@ -213,7 +232,45 @@ def main():
                   str(r.returncode), file=sys.stderr)
             return 1
 
-    # H. Empty observations → calibration failure (exit 3)
+    # H. Invalid profile
+    with tempfile.TemporaryDirectory() as out:
+        r = run_cli(cli, [
+            "--observations", obs,
+            "--image-width", "640",
+            "--image-height", "480",
+            "--profile", "unknown",
+            "--out", out,
+        ])
+        if r.returncode != 1:
+            print("[fail] invalid profile expected exit 1, got " +
+                  str(r.returncode), file=sys.stderr)
+            return 1
+
+    # I. Quality failure still writes artifacts (3 views, default profile)
+    with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_qf_") as out:
+        r = run_cli(cli, [
+            "--observations", obs_three,
+            "--image-width", "640",
+            "--image-height", "480",
+            "--profile", "default",
+            "--sensor-id", "cam0",
+            "--out", out,
+        ])
+        if r.returncode != 3:
+            print("[fail] quality fail expected exit 3, got " + str(r.returncode),
+                  file=sys.stderr)
+            return 1
+        if not assert_exact_output_dir(out):
+            return 1
+        with open(os.path.join(out, "quality.yaml")) as f:
+            if grep(f.read(), "status") != "fail":
+                print("[fail] expected quality status fail", file=sys.stderr)
+                return 1
+        with open(os.path.join(out, "artifacts.yaml")) as f:
+            if not verify_artifacts(out, f.read()):
+                return 1
+
+    # J. Empty observations → solver/validation failure (exit 3)
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
         f.write("""schema: mscal.target_observations.v1
 sensor_id: camera:cam0

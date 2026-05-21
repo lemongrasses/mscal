@@ -1,0 +1,1713 @@
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: synthetic_fixture
+target_type: checkerboard
+target_config:
+  checkerboard_rows: 7
+  checkerboard_cols: 10
+  square_size: 0.04
+frame_count: 3
+successful_frame_count: 3
+failed_frame_count: 0
+observations:
+  - frame_index: 0
+    frame_path: /fixtures/synthetic/frame_0000.bmp
+    timestamp_ns: 1000000
+    target_type: checkerboard
+    success: true
+    corner_count: 70
+    corners:
+      - id: 0
+        row: 0
+        col: 0
+        image_x: 320.000000
+        image_y: 240.000000
+        object_x: 0.000000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 1
+        row: 0
+        col: 1
+        image_x: 364.618234
+        image_y: 240.113109
+        object_x: 0.040000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 2
+        row: 0
+        col: 2
+        image_x: 410.042327
+        image_y: 240.228260
+        object_x: 0.080000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 3
+        row: 0
+        col: 3
+        image_x: 456.294309
+        image_y: 240.345511
+        object_x: 0.120000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 4
+        row: 0
+        col: 4
+        image_x: 503.397021
+        image_y: 240.464917
+        object_x: 0.160000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 5
+        row: 0
+        col: 5
+        image_x: 551.374154
+        image_y: 240.586541
+        object_x: 0.200000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 6
+        row: 0
+        col: 6
+        image_x: 600.250284
+        image_y: 240.710444
+        object_x: 0.240000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 7
+        row: 0
+        col: 7
+        image_x: 650.050919
+        image_y: 240.836690
+        object_x: 0.280000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 8
+        row: 0
+        col: 8
+        image_x: 700.802541
+        image_y: 240.965347
+        object_x: 0.320000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 9
+        row: 0
+        col: 9
+        image_x: 752.532651
+        image_y: 241.096484
+        object_x: 0.360000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 10
+        row: 1
+        col: 0
+        image_x: 320.110505
+        image_y: 284.634872
+        object_x: 0.000000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 11
+        row: 1
+        col: 1
+        image_x: 364.530952
+        image_y: 285.145169
+        object_x: 0.040000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 12
+        row: 1
+        col: 2
+        image_x: 409.750079
+        image_y: 285.664641
+        object_x: 0.080000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 13
+        row: 1
+        col: 3
+        image_x: 455.789621
+        image_y: 286.193538
+        object_x: 0.120000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 14
+        row: 1
+        col: 4
+        image_x: 502.672110
+        image_y: 286.732119
+        object_x: 0.160000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 15
+        row: 1
+        col: 5
+        image_x: 550.420910
+        image_y: 287.280652
+        object_x: 0.200000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 16
+        row: 1
+        col: 6
+        image_x: 599.060258
+        image_y: 287.839415
+        object_x: 0.240000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 17
+        row: 1
+        col: 7
+        image_x: 648.615302
+        image_y: 288.408697
+        object_x: 0.280000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 18
+        row: 1
+        col: 8
+        image_x: 699.112146
+        image_y: 288.988799
+        object_x: 0.320000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 19
+        row: 1
+        col: 9
+        image_x: 750.577896
+        image_y: 289.580032
+        object_x: 0.360000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 20
+        row: 2
+        col: 0
+        image_x: 320.220039
+        image_y: 328.877297
+        object_x: 0.000000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 21
+        row: 2
+        col: 1
+        image_x: 364.444444
+        image_y: 329.777778
+        object_x: 0.040000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 22
+        row: 2
+        col: 2
+        image_x: 409.460446
+        image_y: 330.694377
+        object_x: 0.080000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 23
+        row: 2
+        col: 3
+        image_x: 455.289491
+        image_y: 331.627531
+        object_x: 0.120000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 24
+        row: 2
+        col: 4
+        image_x: 501.953804
+        image_y: 332.577692
+        object_x: 0.160000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 25
+        row: 2
+        col: 5
+        image_x: 549.476433
+        image_y: 333.545331
+        object_x: 0.200000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 26
+        row: 2
+        col: 6
+        image_x: 597.881278
+        image_y: 334.530932
+        object_x: 0.240000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 27
+        row: 2
+        col: 7
+        image_x: 647.193135
+        image_y: 335.535002
+        object_x: 0.280000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 28
+        row: 2
+        col: 8
+        image_x: 697.437738
+        image_y: 336.558064
+        object_x: 0.320000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 29
+        row: 2
+        col: 9
+        image_x: 748.641806
+        image_y: 337.600662
+        object_x: 0.360000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 30
+        row: 3
+        col: 0
+        image_x: 320.328614
+        image_y: 372.732428
+        object_x: 0.000000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 31
+        row: 3
+        col: 1
+        image_x: 364.358701
+        image_y: 374.016226
+        object_x: 0.040000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 32
+        row: 3
+        col: 2
+        image_x: 409.173395
+        image_y: 375.322902
+        object_x: 0.080000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 33
+        row: 3
+        col: 3
+        image_x: 454.793857
+        image_y: 376.653072
+        object_x: 0.120000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 34
+        row: 3
+        col: 4
+        image_x: 501.242015
+        image_y: 378.007375
+        object_x: 0.160000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 35
+        row: 3
+        col: 5
+        image_x: 548.540603
+        image_y: 379.386475
+        object_x: 0.200000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 36
+        row: 3
+        col: 6
+        image_x: 596.713190
+        image_y: 380.791058
+        object_x: 0.240000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 37
+        row: 3
+        col: 7
+        image_x: 645.784230
+        image_y: 382.221837
+        object_x: 0.280000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 38
+        row: 3
+        col: 8
+        image_x: 695.779092
+        image_y: 383.679553
+        object_x: 0.320000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 39
+        row: 3
+        col: 9
+        image_x: 746.724113
+        image_y: 385.164973
+        object_x: 0.360000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 40
+        row: 4
+        col: 0
+        image_x: 320.436242
+        image_y: 416.205328
+        object_x: 0.000000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 41
+        row: 4
+        col: 1
+        image_x: 364.273711
+        image_y: 417.865713
+        object_x: 0.040000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 42
+        row: 4
+        col: 2
+        image_x: 408.888889
+        image_y: 419.555556
+        object_x: 0.080000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 43
+        row: 4
+        col: 3
+        image_x: 454.302658
+        image_y: 421.275645
+        object_x: 0.120000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 44
+        row: 4
+        col: 4
+        image_x: 500.536654
+        image_y: 423.026802
+        object_x: 0.160000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 45
+        row: 4
+        col: 5
+        image_x: 547.613300
+        image_y: 424.809874
+        object_x: 0.200000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 46
+        row: 4
+        col: 6
+        image_x: 595.555846
+        image_y: 426.625744
+        object_x: 0.240000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 47
+        row: 4
+        col: 7
+        image_x: 644.388402
+        image_y: 428.475323
+        object_x: 0.280000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 48
+        row: 4
+        col: 8
+        image_x: 694.135985
+        image_y: 430.359560
+        object_x: 0.320000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 49
+        row: 4
+        col: 9
+        image_x: 744.824557
+        image_y: 432.279438
+        object_x: 0.360000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 50
+        row: 5
+        col: 0
+        image_x: 320.542937
+        image_y: 459.300973
+        object_x: 0.000000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 51
+        row: 5
+        col: 1
+        image_x: 364.189465
+        image_y: 461.331346
+        object_x: 0.040000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 52
+        row: 5
+        col: 2
+        image_x: 408.606896
+        image_y: 463.397581
+        object_x: 0.080000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 53
+        row: 5
+        col: 3
+        image_x: 453.815837
+        image_y: 465.500636
+        object_x: 0.120000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 54
+        row: 5
+        col: 4
+        image_x: 499.837634
+        image_y: 467.641503
+        object_x: 0.160000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 55
+        row: 5
+        col: 5
+        image_x: 546.694410
+        image_y: 469.821213
+        object_x: 0.200000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 56
+        row: 5
+        col: 6
+        image_x: 594.409096
+        image_y: 472.040831
+        object_x: 0.240000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 57
+        row: 5
+        col: 7
+        image_x: 643.005471
+        image_y: 474.301464
+        object_x: 0.280000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 58
+        row: 5
+        col: 8
+        image_x: 692.508201
+        image_y: 476.604260
+        object_x: 0.320000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 59
+        row: 5
+        col: 9
+        image_x: 742.942881
+        image_y: 478.950408
+        object_x: 0.360000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 60
+        row: 6
+        col: 0
+        image_x: 320.648710
+        image_y: 502.024252
+        object_x: 0.000000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 61
+        row: 6
+        col: 1
+        image_x: 364.105953
+        image_y: 504.418143
+        object_x: 0.040000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 62
+        row: 6
+        col: 2
+        image_x: 408.327382
+        image_y: 506.854130
+        object_x: 0.080000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 63
+        row: 6
+        col: 3
+        image_x: 453.333333
+        image_y: 509.333333
+        object_x: 0.120000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 64
+        row: 6
+        col: 4
+        image_x: 499.144870
+        image_y: 511.856913
+        object_x: 0.160000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 65
+        row: 6
+        col: 5
+        image_x: 545.783818
+        image_y: 514.426072
+        object_x: 0.200000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 66
+        row: 6
+        col: 6
+        image_x: 593.272796
+        image_y: 517.042056
+        object_x: 0.240000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 67
+        row: 6
+        col: 7
+        image_x: 641.635258
+        image_y: 519.706157
+        object_x: 0.280000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 68
+        row: 6
+        col: 8
+        image_x: 690.895526
+        image_y: 522.419714
+        object_x: 0.320000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 69
+        row: 6
+        col: 9
+        image_x: 741.078836
+        image_y: 525.184118
+        object_x: 0.360000
+        object_y: 0.240000
+        object_z: 0.0
+  - frame_index: 1
+    frame_path: /fixtures/synthetic/frame_0001.bmp
+    timestamp_ns: 2000000
+    target_type: checkerboard
+    success: true
+    corner_count: 70
+    corners:
+      - id: 0
+        row: 0
+        col: 0
+        image_x: 360.000000
+        image_y: 219.800000
+        object_x: 0.000000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 1
+        row: 0
+        col: 1
+        image_x: 399.319347
+        image_y: 221.338977
+        object_x: 0.040000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 2
+        row: 0
+        col: 2
+        image_x: 438.128909
+        image_y: 222.858000
+        object_x: 0.080000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 3
+        row: 0
+        col: 3
+        image_x: 476.438536
+        image_y: 224.357456
+        object_x: 0.120000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 4
+        row: 0
+        col: 4
+        image_x: 514.257827
+        image_y: 225.837720
+        object_x: 0.160000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 5
+        row: 0
+        col: 5
+        image_x: 551.596135
+        image_y: 227.299158
+        object_x: 0.200000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 6
+        row: 0
+        col: 6
+        image_x: 588.462579
+        image_y: 228.742127
+        object_x: 0.240000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 7
+        row: 0
+        col: 7
+        image_x: 624.866047
+        image_y: 230.166975
+        object_x: 0.280000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 8
+        row: 0
+        col: 8
+        image_x: 660.815206
+        image_y: 231.574042
+        object_x: 0.320000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 9
+        row: 0
+        col: 9
+        image_x: 696.318507
+        image_y: 232.963657
+        object_x: 0.360000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 10
+        row: 1
+        col: 0
+        image_x: 357.857089
+        image_y: 259.691584
+        object_x: 0.000000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 11
+        row: 1
+        col: 1
+        image_x: 396.825098
+        image_y: 260.958396
+        object_x: 0.040000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 12
+        row: 1
+        col: 2
+        image_x: 435.292540
+        image_y: 262.208934
+        object_x: 0.080000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 13
+        row: 1
+        col: 3
+        image_x: 473.268998
+        image_y: 263.443511
+        object_x: 0.120000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 14
+        row: 1
+        col: 4
+        image_x: 510.763812
+        image_y: 264.662430
+        object_x: 0.160000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 15
+        row: 1
+        col: 5
+        image_x: 547.786088
+        image_y: 265.865987
+        object_x: 0.200000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 16
+        row: 1
+        col: 6
+        image_x: 584.344703
+        image_y: 267.054471
+        object_x: 0.240000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 17
+        row: 1
+        col: 7
+        image_x: 620.448313
+        image_y: 268.228164
+        object_x: 0.280000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 18
+        row: 1
+        col: 8
+        image_x: 656.105359
+        image_y: 269.387339
+        object_x: 0.320000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 19
+        row: 1
+        col: 9
+        image_x: 691.324076
+        image_y: 270.532264
+        object_x: 0.360000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 20
+        row: 2
+        col: 0
+        image_x: 355.753871
+        image_y: 298.844245
+        object_x: 0.000000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 21
+        row: 2
+        col: 1
+        image_x: 394.376755
+        image_y: 299.848633
+        object_x: 0.040000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 22
+        row: 2
+        col: 2
+        image_x: 432.508041
+        image_y: 300.840236
+        object_x: 0.080000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 23
+        row: 2
+        col: 3
+        image_x: 470.157056
+        image_y: 301.819298
+        object_x: 0.120000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 24
+        row: 2
+        col: 4
+        image_x: 507.332891
+        image_y: 302.786055
+        object_x: 0.160000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 25
+        row: 2
+        col: 5
+        image_x: 544.044412
+        image_y: 303.740737
+        object_x: 0.200000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 26
+        row: 2
+        col: 6
+        image_x: 580.300263
+        image_y: 304.683570
+        object_x: 0.240000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 27
+        row: 2
+        col: 7
+        image_x: 616.108876
+        image_y: 305.614772
+        object_x: 0.280000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 28
+        row: 2
+        col: 8
+        image_x: 651.478475
+        image_y: 306.534558
+        object_x: 0.320000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 29
+        row: 2
+        col: 9
+        image_x: 686.417085
+        image_y: 307.443136
+        object_x: 0.360000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 30
+        row: 3
+        col: 0
+        image_x: 353.689255
+        image_y: 337.278326
+        object_x: 0.000000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 31
+        row: 3
+        col: 1
+        image_x: 391.973062
+        image_y: 338.029635
+        object_x: 0.040000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 32
+        row: 3
+        col: 2
+        image_x: 429.774002
+        image_y: 338.771469
+        object_x: 0.080000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 33
+        row: 3
+        col: 3
+        image_x: 467.101155
+        image_y: 339.504005
+        object_x: 0.120000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 34
+        row: 3
+        col: 4
+        image_x: 503.963371
+        image_y: 340.227416
+        object_x: 0.160000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 35
+        row: 3
+        col: 5
+        image_x: 540.369283
+        image_y: 340.941872
+        object_x: 0.200000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 36
+        row: 3
+        col: 6
+        image_x: 576.327313
+        image_y: 341.647539
+        object_x: 0.240000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 37
+        row: 3
+        col: 7
+        image_x: 611.845674
+        image_y: 342.344578
+        object_x: 0.280000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 38
+        row: 3
+        col: 8
+        image_x: 646.932382
+        image_y: 343.033145
+        object_x: 0.320000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 39
+        row: 3
+        col: 9
+        image_x: 681.595258
+        image_y: 343.713395
+        object_x: 0.360000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 40
+        row: 4
+        col: 0
+        image_x: 351.662186
+        image_y: 375.013428
+        object_x: 0.000000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 41
+        row: 4
+        col: 1
+        image_x: 389.612808
+        image_y: 375.520629
+        object_x: 0.040000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 42
+        row: 4
+        col: 2
+        image_x: 427.089065
+        image_y: 376.021491
+        object_x: 0.080000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 43
+        row: 4
+        col: 3
+        image_x: 464.099794
+        image_y: 376.516131
+        object_x: 0.120000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 44
+        row: 4
+        col: 4
+        image_x: 500.653616
+        image_y: 377.004665
+        object_x: 0.160000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 45
+        row: 4
+        col: 5
+        image_x: 536.758941
+        image_y: 377.487205
+        object_x: 0.200000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 46
+        row: 4
+        col: 6
+        image_x: 572.423973
+        image_y: 377.963860
+        object_x: 0.240000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 47
+        row: 4
+        col: 7
+        image_x: 607.656716
+        image_y: 378.434738
+        object_x: 0.280000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 48
+        row: 4
+        col: 8
+        image_x: 642.464982
+        image_y: 378.899942
+        object_x: 0.320000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 49
+        row: 4
+        col: 9
+        image_x: 676.856397
+        image_y: 379.359576
+        object_x: 0.360000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 50
+        row: 5
+        col: 0
+        image_x: 349.671650
+        image_y: 412.068447
+        object_x: 0.000000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 51
+        row: 5
+        col: 1
+        image_x: 387.294827
+        image_y: 412.340152
+        object_x: 0.040000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 52
+        row: 5
+        col: 2
+        image_x: 424.451917
+        image_y: 412.608490
+        object_x: 0.080000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 53
+        row: 5
+        col: 3
+        image_x: 461.151526
+        image_y: 412.873525
+        object_x: 0.120000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 54
+        row: 5
+        col: 4
+        image_x: 497.402052
+        image_y: 413.135316
+        object_x: 0.160000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 55
+        row: 5
+        col: 5
+        image_x: 533.211688
+        image_y: 413.393924
+        object_x: 0.200000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 56
+        row: 5
+        col: 6
+        image_x: 568.588429
+        image_y: 413.649405
+        object_x: 0.240000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 57
+        row: 5
+        col: 7
+        image_x: 603.540077
+        image_y: 413.901816
+        object_x: 0.280000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 58
+        row: 5
+        col: 8
+        image_x: 638.074249
+        image_y: 414.151213
+        object_x: 0.320000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 59
+        row: 5
+        col: 9
+        image_x: 672.198379
+        image_y: 414.397648
+        object_x: 0.360000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 60
+        row: 6
+        col: 0
+        image_x: 347.716669
+        image_y: 448.461606
+        object_x: 0.000000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 61
+        row: 6
+        col: 1
+        image_x: 385.017994
+        image_y: 448.506082
+        object_x: 0.040000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 62
+        row: 6
+        col: 2
+        image_x: 421.861294
+        image_y: 448.550012
+        object_x: 0.080000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 63
+        row: 6
+        col: 3
+        image_x: 458.254955
+        image_y: 448.593406
+        object_x: 0.120000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 64
+        row: 6
+        col: 4
+        image_x: 494.207157
+        image_y: 448.636273
+        object_x: 0.160000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 65
+        row: 6
+        col: 5
+        image_x: 529.725885
+        image_y: 448.678624
+        object_x: 0.200000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 66
+        row: 6
+        col: 6
+        image_x: 564.818932
+        image_y: 448.720467
+        object_x: 0.240000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 67
+        row: 6
+        col: 7
+        image_x: 599.493903
+        image_y: 448.761812
+        object_x: 0.280000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 68
+        row: 6
+        col: 8
+        image_x: 633.758226
+        image_y: 448.802667
+        object_x: 0.320000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 69
+        row: 6
+        col: 9
+        image_x: 667.619153
+        image_y: 448.843041
+        object_x: 0.360000
+        object_y: 0.240000
+        object_z: 0.0
+  - frame_index: 2
+    frame_path: /fixtures/synthetic/frame_0002.bmp
+    timestamp_ns: 3000000
+    target_type: checkerboard
+    success: true
+    corner_count: 70
+    corners:
+      - id: 0
+        row: 0
+        col: 0
+        image_x: 292.727273
+        image_y: 285.909091
+        object_x: 0.000000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 1
+        row: 0
+        col: 1
+        image_x: 328.807673
+        image_y: 285.112283
+        object_x: 0.040000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 2
+        row: 0
+        col: 2
+        image_x: 365.630092
+        image_y: 284.299089
+        object_x: 0.080000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 3
+        row: 0
+        col: 3
+        image_x: 403.217659
+        image_y: 283.468997
+        object_x: 0.120000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 4
+        row: 0
+        col: 4
+        image_x: 441.594473
+        image_y: 282.621475
+        object_x: 0.160000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 5
+        row: 0
+        col: 5
+        image_x: 480.785656
+        image_y: 281.755969
+        object_x: 0.200000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 6
+        row: 0
+        col: 6
+        image_x: 520.817407
+        image_y: 280.871899
+        object_x: 0.240000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 7
+        row: 0
+        col: 7
+        image_x: 561.717063
+        image_y: 279.968662
+        object_x: 0.280000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 8
+        row: 0
+        col: 8
+        image_x: 603.513158
+        image_y: 279.045628
+        object_x: 0.320000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 9
+        row: 0
+        col: 9
+        image_x: 646.235490
+        image_y: 278.102138
+        object_x: 0.360000
+        object_y: 0.000000
+        object_z: 0.0
+      - id: 10
+        row: 1
+        col: 0
+        image_x: 293.542363
+        image_y: 322.926944
+        object_x: 0.000000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 11
+        row: 1
+        col: 1
+        image_x: 329.795808
+        image_y: 322.504994
+        object_x: 0.040000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 12
+        row: 1
+        col: 2
+        image_x: 366.798269
+        image_y: 322.074327
+        object_x: 0.080000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 13
+        row: 1
+        col: 3
+        image_x: 404.573202
+        image_y: 321.634669
+        object_x: 0.120000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 14
+        row: 1
+        col: 4
+        image_x: 443.145051
+        image_y: 321.185735
+        object_x: 0.160000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 15
+        row: 1
+        col: 5
+        image_x: 482.539305
+        image_y: 320.727230
+        object_x: 0.200000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 16
+        row: 1
+        col: 6
+        image_x: 522.782547
+        image_y: 320.258843
+        object_x: 0.240000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 17
+        row: 1
+        col: 7
+        image_x: 563.902522
+        image_y: 319.780252
+        object_x: 0.280000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 18
+        row: 1
+        col: 8
+        image_x: 605.928197
+        image_y: 319.291120
+        object_x: 0.320000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 19
+        row: 1
+        col: 9
+        image_x: 648.889827
+        image_y: 318.791094
+        object_x: 0.360000
+        object_y: 0.040000
+        object_z: 0.0
+      - id: 20
+        row: 2
+        col: 0
+        image_x: 294.364854
+        image_y: 360.280875
+        object_x: 0.000000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 21
+        row: 2
+        col: 1
+        image_x: 330.793006
+        image_y: 360.240673
+        object_x: 0.040000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 22
+        row: 2
+        col: 2
+        image_x: 367.977271
+        image_y: 360.199636
+        object_x: 0.080000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 23
+        row: 2
+        col: 3
+        image_x: 405.941438
+        image_y: 360.157739
+        object_x: 0.120000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 24
+        row: 2
+        col: 4
+        image_x: 444.710304
+        image_y: 360.114954
+        object_x: 0.160000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 25
+        row: 2
+        col: 5
+        image_x: 484.309727
+        image_y: 360.071252
+        object_x: 0.200000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 26
+        row: 2
+        col: 6
+        image_x: 524.766687
+        image_y: 360.026604
+        object_x: 0.240000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 27
+        row: 2
+        col: 7
+        image_x: 566.109343
+        image_y: 359.980978
+        object_x: 0.280000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 28
+        row: 2
+        col: 8
+        image_x: 608.367103
+        image_y: 359.934343
+        object_x: 0.320000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 29
+        row: 2
+        col: 9
+        image_x: 651.570689
+        image_y: 359.886664
+        object_x: 0.360000
+        object_y: 0.080000
+        object_z: 0.0
+      - id: 30
+        row: 3
+        col: 0
+        image_x: 295.194846
+        image_y: 397.975480
+        object_x: 0.000000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 31
+        row: 3
+        col: 1
+        image_x: 331.799392
+        image_y: 398.324059
+        object_x: 0.040000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 32
+        row: 3
+        col: 2
+        image_x: 369.167250
+        image_y: 398.679906
+        object_x: 0.080000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 33
+        row: 3
+        col: 3
+        image_x: 407.322548
+        image_y: 399.043253
+        object_x: 0.120000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 34
+        row: 3
+        col: 4
+        image_x: 446.290440
+        image_y: 399.414337
+        object_x: 0.160000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 35
+        row: 3
+        col: 5
+        image_x: 486.097165
+        image_y: 399.793410
+        object_x: 0.200000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 36
+        row: 3
+        col: 6
+        image_x: 526.770104
+        image_y: 400.180731
+        object_x: 0.240000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 37
+        row: 3
+        col: 7
+        image_x: 568.337840
+        image_y: 400.576573
+        object_x: 0.280000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 38
+        row: 3
+        col: 8
+        image_x: 610.830231
+        image_y: 400.981221
+        object_x: 0.320000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 39
+        row: 3
+        col: 9
+        image_x: 654.278476
+        image_y: 401.394971
+        object_x: 0.360000
+        object_y: 0.120000
+        object_z: 0.0
+      - id: 40
+        row: 4
+        col: 0
+        image_x: 296.032443
+        image_y: 436.015442
+        object_x: 0.000000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 41
+        row: 4
+        col: 1
+        image_x: 332.815095
+        image_y: 436.759980
+        object_x: 0.040000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 42
+        row: 4
+        col: 2
+        image_x: 370.368360
+        image_y: 437.520117
+        object_x: 0.080000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 43
+        row: 4
+        col: 3
+        image_x: 408.716712
+        image_y: 438.296348
+        object_x: 0.120000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 44
+        row: 4
+        col: 4
+        image_x: 447.885673
+        image_y: 439.089189
+        object_x: 0.160000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 45
+        row: 4
+        col: 5
+        image_x: 487.901865
+        image_y: 439.899180
+        object_x: 0.200000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 46
+        row: 4
+        col: 6
+        image_x: 528.793080
+        image_y: 440.726882
+        object_x: 0.240000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 47
+        row: 4
+        col: 7
+        image_x: 570.588334
+        image_y: 441.572884
+        object_x: 0.280000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 48
+        row: 4
+        col: 8
+        image_x: 613.317944
+        image_y: 442.437799
+        object_x: 0.320000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 49
+        row: 4
+        col: 9
+        image_x: 657.013596
+        image_y: 443.322267
+        object_x: 0.360000
+        object_y: 0.160000
+        object_z: 0.0
+      - id: 50
+        row: 5
+        col: 0
+        image_x: 296.877748
+        image_y: 474.405528
+        object_x: 0.000000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 51
+        row: 5
+        col: 1
+        image_x: 333.840243
+        image_y: 475.553355
+        object_x: 0.040000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 52
+        row: 5
+        col: 2
+        image_x: 371.580758
+        image_y: 476.725343
+        object_x: 0.080000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 53
+        row: 5
+        col: 3
+        image_x: 410.124119
+        image_y: 477.922263
+        object_x: 0.120000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 54
+        row: 5
+        col: 4
+        image_x: 449.496219
+        image_y: 479.144918
+        object_x: 0.160000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 55
+        row: 5
+        col: 5
+        image_x: 489.724079
+        image_y: 480.394147
+        object_x: 0.200000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 56
+        row: 5
+        col: 6
+        image_x: 530.835903
+        image_y: 481.670827
+        object_x: 0.240000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 57
+        row: 5
+        col: 7
+        image_x: 572.861153
+        image_y: 482.975873
+        object_x: 0.280000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 58
+        row: 5
+        col: 8
+        image_x: 615.830613
+        image_y: 484.310240
+        object_x: 0.320000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 59
+        row: 5
+        col: 9
+        image_x: 659.776464
+        image_y: 485.674927
+        object_x: 0.360000
+        object_y: 0.200000
+        object_z: 0.0
+      - id: 60
+        row: 6
+        col: 0
+        image_x: 297.730870
+        image_y: 513.150595
+        object_x: 0.000000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 61
+        row: 6
+        col: 1
+        image_x: 334.874970
+        image_y: 514.709194
+        object_x: 0.040000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 62
+        row: 6
+        col: 2
+        image_x: 372.804604
+        image_y: 516.300754
+        object_x: 0.080000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 63
+        row: 6
+        col: 3
+        image_x: 411.544956
+        image_y: 517.926333
+        object_x: 0.120000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 64
+        row: 6
+        col: 4
+        image_x: 451.122302
+        image_y: 519.587033
+        object_x: 0.160000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 65
+        row: 6
+        col: 5
+        image_x: 491.564061
+        image_y: 521.284004
+        object_x: 0.200000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 66
+        row: 6
+        col: 6
+        image_x: 532.898867
+        image_y: 523.018449
+        object_x: 0.240000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 67
+        row: 6
+        col: 7
+        image_x: 575.156631
+        image_y: 524.791621
+        object_x: 0.280000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 68
+        row: 6
+        col: 8
+        image_x: 618.368613
+        image_y: 526.604833
+        object_x: 0.320000
+        object_y: 0.240000
+        object_z: 0.0
+      - id: 69
+        row: 6
+        col: 9
+        image_x: 662.567505
+        image_y: 528.459457
+        object_x: 0.360000
+        object_y: 0.240000
+        object_z: 0.0

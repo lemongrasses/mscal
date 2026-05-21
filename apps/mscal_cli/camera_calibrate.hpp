@@ -10,6 +10,7 @@ int run_camera_calibrate(const std::string& observations_path,
                          const std::string& out_dir,
                          const std::string& solver_name,
                          const std::string& camera_model,
+                         const std::string& profile_name,
                          const std::string& sensor_id_cli);
 
 }  // namespace mscal::cli

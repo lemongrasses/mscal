@@ -52,10 +52,10 @@ Convenience: `read_camera_intrinsics_request_from_target_observations_yaml(path,
 
 Still **no** separate `quality.yaml` report or reprojection report YAML.
 
-### camera-calibrate CLI (M4e)
+### camera-calibrate CLI (M4e/M4f)
 
-Minimal production path: existing `target_observations.yaml` → `opencv_pinhole` →
-`result.yaml` + `artifacts.yaml`.
+Production path: existing `target_observations.yaml` → `opencv_pinhole` →
+`result.yaml` + `quality.yaml` + `artifacts.yaml`.
 
 ```bash
 mscal-cli camera-calibrate \
@@ -65,6 +65,7 @@ mscal-cli camera-calibrate \
   [--sensor-id cam0] \
   [--solver opencv_pinhole] \
   [--camera-model pinhole] \
+  [--profile default|relaxed] \
   --out <out_dir>
 ```
 
@@ -73,11 +74,25 @@ mscal-cli camera-calibrate \
 | Input | `mscal.target_observations.v1` only (no image folder, no detection) |
 | Image size | Required CLI args (not read from YAML) |
 | `--sensor-id` | Optional; if set, must match observations YAML or exit 1 |
-| Output | Exactly `result.yaml` and `artifacts.yaml` |
-| Defaults | `--solver opencv_pinhole`, `--camera-model pinhole` |
+| Output | Exactly `result.yaml`, `quality.yaml`, `artifacts.yaml` |
+| Defaults | `--solver opencv_pinhole`, `--camera-model pinhole`, `--profile default` |
 
-Exit codes: 0 ok; 1 user/args/sensor mismatch; 2 observations read/parse;
-3 validation/solver/result failure; 4 backend unavailable.
+**Quality profiles** (`evaluate_camera_intrinsics_quality()`):
+
+| Check | default | relaxed |
+|-------|---------|---------|
+| `result.success` | required | required |
+| fx, fy > 0; finite intrinsics/distortion/RMS | required | required |
+| cx ∈ [0, width], cy ∈ [0, height] | fail if outside | warning if outside |
+| RMS ≤ | 2.0 px | 10.0 px |
+| view_count ≥ | 5 | 1 |
+| observation_count ≥ | 100 | 4 |
+
+Exit codes: 0 calibration + quality pass/warning; 1 user/args/sensor/profile;
+2 observations read/parse; 3 solver/validation/quality **fail** (artifacts still
+written when calibration succeeds); 4 backend unavailable.
+
+`quality.yaml` schema: `mscal.quality_report.v1` with `status`: `pass` | `warning` | `fail`.
 
 ### Result YAML writer (M4d)
 
@@ -156,8 +171,8 @@ recover ground-truth intrinsics within tolerance.
 
 | Milestone | Deliverable |
 |-----------|-------------|
-| M4f | `quality.yaml` / quality gates |
-| Later | Full pipeline (detect + calibrate), reprojection report |
+| M4g | CLI polish, reprojection report |
+| Later | Full pipeline (detect + calibrate in one command) |
 | Later | Fisheye model, additional solvers |
 
 Output will align with `mscal.camera_intrinsics.v1` (`mscal::CameraIntrinsicsResult` in core).
@@ -165,8 +180,9 @@ Output will align with `mscal.camera_intrinsics.v1` (`mscal::CameraIntrinsicsRes
 ## Boundaries
 
 - OpenCV stays in `backends/opencv_intrinsics` only (not in `calibration/camera_intrinsics` headers)
-- yaml-cpp only in `target_observations_reader.cpp` and
-  `camera_intrinsics_result_yaml.cpp` (not in public headers)
+- yaml-cpp only in `target_observations_reader.cpp`,
+  `camera_intrinsics_result_yaml.cpp`, and `camera_intrinsics_quality.cpp`
+  (not in public headers)
 - `mscal_core` public headers remain free of OpenCV / Ceres / AprilTag
 
 ## Related docs
