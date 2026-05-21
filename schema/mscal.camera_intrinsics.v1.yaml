@@ -1,9 +1,14 @@
 # mscal.camera_intrinsics.v1
 #
-# Result document produced by `mscal-cli camera-calibrate`. Mirrors the
-# fields of mscal::CameraIntrinsicsResult.
+# Result document produced by camera intrinsics calibration (camera-calibrate CLI
+# in a later milestone). Written by calibration/camera_intrinsics result YAML
+# writer from CameraIntrinsicsCalibrationResult.
 
 schema: mscal.camera_intrinsics.v1
+sensor_id: camera:cam0
+solver_name: opencv_pinhole
+camera_model: pinhole
+success: true
 
 camera:
   id: cam0
@@ -29,4 +34,9 @@ quality:
   reprojection_rmse_px: 0.187
   frames_used: 38
 
+rms_reprojection_error: 0.187
+observation_count: 2660
+view_count: 38
+
 warnings: []
+rejection_reasons: []

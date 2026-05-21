@@ -50,7 +50,25 @@ parse **`mscal.target_observations.v1`** (from `detect-targets-debug`) into
 
 Convenience: `read_camera_intrinsics_request_from_target_observations_yaml(path, w, h)`.
 
-Still **no** `camera-calibrate` CLI, **no** `result.yaml`, **no** quality report.
+Still **no** `camera-calibrate` CLI and **no** separate `quality.yaml` report.
+
+### Result YAML writer (M4d)
+
+`save_camera_intrinsics_result_to_string()` / `save_camera_intrinsics_result_to_file()`
+write **`result.yaml`** with schema **`mscal.camera_intrinsics.v1`** (see
+[`schema/mscal.camera_intrinsics.v1.yaml`](../schema/mscal.camera_intrinsics.v1.yaml)).
+
+| Field group | Content |
+|-------------|---------|
+| Identity | `sensor_id`, `solver_name`, `camera_model`, `camera`, `success` |
+| Intrinsics | `intrinsics.fx/fy/cx/cy`, `image_size` |
+| Distortion | `distortion.type` (`radtan` for pinhole), `coefficients[]` |
+| Quality | `quality.reprojection_rmse_px`, `quality.frames_used` (= view count) |
+| Counts | `observation_count`, `view_count`, `rms_reprojection_error` |
+| Diagnostics | `warnings`, `rejection_reasons` |
+
+Non-finite numeric values are rejected before emit. `success: false` requires
+non-empty `rejection_reasons`. yaml-cpp is private to `camera_intrinsics_result_yaml.cpp`.
 
 ## Validation (M4a)
 
@@ -111,8 +129,8 @@ recover ground-truth intrinsics within tolerance.
 
 | Milestone | Deliverable |
 |-----------|-------------|
-| M4d | Write `result.yaml` / quality artifacts |
-| Later | `camera-calibrate` CLI, quality gates, reprojection metrics |
+| M4e | `camera-calibrate` minimal CLI |
+| Later | `quality.yaml`, reprojection report, quality gates |
 | Later | Fisheye model, additional solvers |
 
 Output will align with `mscal.camera_intrinsics.v1` (`mscal::CameraIntrinsicsResult` in core).
@@ -120,7 +138,8 @@ Output will align with `mscal.camera_intrinsics.v1` (`mscal::CameraIntrinsicsRes
 ## Boundaries
 
 - OpenCV stays in `backends/opencv_intrinsics` only (not in `calibration/camera_intrinsics` headers)
-- yaml-cpp only in `target_observations_reader.cpp` (not in public headers)
+- yaml-cpp only in `target_observations_reader.cpp` and
+  `camera_intrinsics_result_yaml.cpp` (not in public headers)
 - `mscal_core` public headers remain free of OpenCV / Ceres / AprilTag
 
 ## Related docs

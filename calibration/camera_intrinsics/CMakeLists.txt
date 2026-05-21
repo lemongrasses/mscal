@@ -14,6 +14,7 @@ add_library(mscal_camera_intrinsics STATIC
   src/camera_intrinsics_validation.cpp
   src/camera_intrinsics_solver_registry.cpp
   src/target_observations_reader.cpp
+  src/camera_intrinsics_result_yaml.cpp
 )
 add_library(mscal::calibration::camera_intrinsics ALIAS mscal_camera_intrinsics)
 
