@@ -10,6 +10,7 @@ run_id: 2026-05-20T10-31-19_imu0
 
 has_imu: true
 has_camera: false
+has_camera_dataset: false
 
 imu:
   sample_count: 240000

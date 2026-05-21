@@ -41,8 +41,8 @@ buffers. Loading pixels is an adapter or detector concern in later waves.
 ## Registration
 
 As with IMU adapters, registration is **explicit** — no static
-auto-registry. The production CLI does **not** register `image_folder`
-until a later wave wires `inspect-dataset --images`. Unit tests call
+auto-registry. `mscal-cli` registers `image_folder` for
+`inspect-dataset --images`. Unit tests also call
 `register_camera_image_folder_adapter(registry)` directly.
 
 ## `image_folder` adapter (M3b)
@@ -120,8 +120,28 @@ canonical dataset any adapter produces.
 - Gap policy: `gap_threshold_s = 2.0 × median_dt_s`; `gap_count` counts
   consecutive intervals with `dt > gap_threshold_s`
 
-**Not yet:** YAML export, `inspect-dataset --images` CLI (planned M3e), image
-decode, dimension checks, target detection, calibration.
+### CLI: `inspect-dataset --images` (M3e)
+
+```bash
+mscal-cli inspect-dataset --images <dir> [--image-format auto|image_folder] \
+  [--timestamp-source none|sidecar_csv] [--timestamp-file <csv>] \
+  --sensor-id cam0 --out <out_dir>
+```
+
+| Option | Default / notes |
+|--------|-----------------|
+| `--image-format` | `auto` (sniffs directory → `image_folder` today) |
+| `--timestamp-source` | omitted → placeholder timestamps (`none`) |
+| `--timestamp-file` | if set without `--timestamp-source`, **`sidecar_csv` is inferred** |
+
+**Outputs:** `diagnostics.yaml` (`mscal.diagnostics.v1`, `has_camera_dataset`,
+`camera_dataset` block) and `artifacts.yaml` (`mscal.artifacts.v1`). No target
+observations, calibration results, or quality reports.
+
+**Mutual exclusion:** `--imu` and `--images` cannot be combined in one run.
+
+**Not yet:** image decode, dimension checks, target detection, calibration,
+`camera-calibrate`.
 
 ## Planned concrete adapters
 

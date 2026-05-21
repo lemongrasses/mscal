@@ -169,7 +169,8 @@ MATLAB golden parity fixtures live under `tests/fixtures/imu_allan/`
 IMU and camera datasets enter `mscal` through small adapter layers in
 `adapters/common`. CSV is the first concrete IMU adapter. The camera
 `image_folder` adapter (`adapters/camera_image_folder`) indexes image path
-references only (no pixel decode); it is not wired in the CLI yet — see
+references only (no pixel decode). The CLI can inspect image directories via
+`inspect-dataset --images` — see
 [`docs/camera_adapter_layer.md`](docs/camera_adapter_layer.md).
 
 Future IMU formats (rosbag1, rosbag2, custom delimited text, binary packet
@@ -184,10 +185,22 @@ The CLI exposes the abstraction as `--imu-format auto|csv`:
 mscal-cli inspect-dataset --imu data.csv --sensor-id imu0 --out out/
 mscal-cli inspect-dataset --imu data.csv --imu-format auto --sensor-id imu0 --out out/
 mscal-cli inspect-dataset --imu data.csv --imu-format csv  --sensor-id imu0 --out out/
+
+# Camera image directory (image_folder; no pixel decode)
+mscal-cli inspect-dataset --images frames/ --image-format image_folder \
+  --sensor-id cam0 --out out/
+mscal-cli inspect-dataset --images frames/ --image-format auto --sensor-id cam0 --out out/
+
+# Optional sidecar timestamps (filename,t); infers sidecar_csv if --timestamp-file
+# is set without --timestamp-source
+mscal-cli inspect-dataset --images frames/ --timestamp-source sidecar_csv \
+  --timestamp-file timestamps.csv --sensor-id cam0 --out out/
 ```
 
-Unsupported formats fail with a clear message listing the supported
-options (`auto`, `csv` today) rather than silently falling back to CSV.
+IMU unsupported formats fail with a clear message listing the supported
+options (`auto`, `csv` today). Camera image inspect supports `auto` and
+`image_folder` only. Provide `--imu` or `--images`, not both. Outputs are
+`diagnostics.yaml` and `artifacts.yaml` only (no target detection or calibration).
 
 See [`docs/adr/0003_dataset_adapter_layer.md`](docs/adr/0003_dataset_adapter_layer.md)
 for the layering decisions.

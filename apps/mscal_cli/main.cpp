@@ -28,6 +28,12 @@
 
 #include <CLI/CLI.hpp>
 
+#include <mscal/adapters/camera_image_folder/camera_image_folder_reader.hpp>
+#include <mscal/adapters/common/camera_adapter_registry.hpp>
+#include <mscal/adapters/common/camera_data_source_config.hpp>
+#include <mscal/adapters/common/camera_dataset_reader.hpp>
+#include <mscal/adapters/common/camera_diagnostics_builder.hpp>
+#include <mscal/adapters/common/camera_diagnostics_yaml.hpp>
 #include <mscal/adapters/common/imu_adapter_registry.hpp>
 #include <mscal/adapters/common/imu_data_source_config.hpp>
 #include <mscal/adapters/common/imu_dataset.hpp>
@@ -69,7 +75,8 @@ ExitCode exit_code_for(mscal::ErrorCode c) {
     case ErrorCode::ImuCsvHeaderInvalid:
     case ErrorCode::ImuCsvRowInvalid:
     case ErrorCode::ImuTimestampNonMonotonic:
-    case ErrorCode::ImuSampleRateUnstable:       return ExitCode::DatasetError;
+    case ErrorCode::ImuSampleRateUnstable:
+    case ErrorCode::ParseError:                  return ExitCode::DatasetError;
     case ErrorCode::QualityGateFailure:          return ExitCode::QualityGateFailure;
     case ErrorCode::BackendUnavailable:
     case ErrorCode::CapabilityMissing:
@@ -93,6 +100,185 @@ mscal::adapters::common::ImuAdapterRegistry make_default_imu_registry() {
   mscal::adapters::common::ImuAdapterRegistry registry;
   mscal::adapters::imu_csv::register_imu_csv_adapter(registry);
   return registry;
+}
+
+mscal::adapters::common::CameraAdapterRegistry make_default_camera_registry() {
+  mscal::adapters::common::CameraAdapterRegistry registry;
+  mscal::adapters::camera_image_folder::register_camera_image_folder_adapter(
+      registry);
+  return registry;
+}
+
+// Map CLI --timestamp-source / --timestamp-file to adapter config.
+// When --timestamp-file is set without --timestamp-source, infer sidecar_csv.
+bool apply_camera_timestamp_options(
+    const std::string& timestamp_source_cli,
+    const std::string& timestamp_file_cli,
+    mscal::adapters::common::CameraDataSourceConfig& config,
+    std::string& err) {
+  namespace common = mscal::adapters::common;
+  const bool has_source = !timestamp_source_cli.empty();
+  const bool has_file   = !timestamp_file_cli.empty();
+
+  if (has_source) {
+    const std::string src = timestamp_source_cli;
+    if (src != "none" && src != "sidecar_csv") {
+      err = "inspect-dataset: unsupported --timestamp-source '" + src +
+            "'. Supported: none, sidecar_csv.";
+      return false;
+    }
+    if (src == "none") {
+      if (has_file) {
+        err = "inspect-dataset: --timestamp-file cannot be used with "
+              "--timestamp-source none.";
+        return false;
+      }
+      config.timestamp_source = std::nullopt;
+      config.timestamp_file   = std::nullopt;
+      return true;
+    }
+    config.timestamp_source = std::string{"sidecar_csv"};
+    if (!has_file) {
+      err = "inspect-dataset: --timestamp-source sidecar_csv requires "
+            "--timestamp-file.";
+      return false;
+    }
+    config.timestamp_file = timestamp_file_cli;
+    return true;
+  }
+
+  if (has_file) {
+    config.timestamp_source = std::string{"sidecar_csv"};
+    config.timestamp_file   = timestamp_file_cli;
+    return true;
+  }
+
+  config.timestamp_source = std::nullopt;
+  config.timestamp_file   = std::nullopt;
+  return true;
+}
+
+bool validate_camera_image_format(
+    const std::string& image_format,
+    const mscal::adapters::common::CameraAdapterRegistry& registry,
+    std::string& err) {
+  const std::string fmt =
+      image_format.empty() ? std::string{"auto"} : image_format;
+  if (fmt == "auto") return true;
+  if (registry.has_adapter(fmt)) return true;
+  err = "inspect-dataset: unsupported --image-format '" + image_format +
+        "'. Supported formats: " +
+        [&registry]() {
+          std::string out;
+          for (const auto& f : registry.supported_formats()) {
+            if (!out.empty()) out += ", ";
+            out += f;
+          }
+          return out;
+        }() +
+        ".";
+  return false;
+}
+
+// inspect-dataset --images: load via camera adapter registry, write
+// diagnostics.yaml + artifacts.yaml, print a one-screen summary.
+int run_inspect_dataset_images(
+    const std::string& images_path,
+    const std::string& image_format,
+    const std::string& timestamp_source,
+    const std::string& timestamp_file,
+    const std::string& sensor_id_str,
+    const std::string& out_dir) {
+  namespace fs     = std::filesystem;
+  namespace common = mscal::adapters::common;
+
+  if (images_path.empty()) {
+    std::cerr << "inspect-dataset: --images is required for image inspection.\n";
+    return static_cast<int>(ExitCode::UserError);
+  }
+  if (out_dir.empty()) {
+    std::cerr << "inspect-dataset: --out is required.\n";
+    return static_cast<int>(ExitCode::UserError);
+  }
+
+  std::error_code ec;
+  fs::create_directories(out_dir, ec);
+  if (ec) {
+    std::cerr << "inspect-dataset: cannot create --out '" << out_dir
+              << "': " << ec.message() << "\n";
+    return static_cast<int>(ExitCode::UserError);
+  }
+
+  auto registry = make_default_camera_registry();
+  std::string err;
+  if (!validate_camera_image_format(image_format, registry, err)) {
+    std::cerr << err << "\n";
+    return static_cast<int>(ExitCode::UserError);
+  }
+
+  common::CameraDataSourceConfig config;
+  config.input_path       = images_path;
+  config.sensor_id        = sensor_id_str;
+  config.requested_format = image_format.empty() ? std::string{"auto"}
+                                                 : image_format;
+  if (!apply_camera_timestamp_options(timestamp_source, timestamp_file, config,
+                                      err)) {
+    std::cerr << err << "\n";
+    return static_cast<int>(ExitCode::UserError);
+  }
+
+  auto loaded = common::load_camera_dataset(registry, config);
+  if (!loaded.ok()) {
+    std::cerr << "inspect-dataset: " << loaded.error().message() << "\n";
+    return static_cast<int>(exit_code_for(loaded.error().code()));
+  }
+
+  const auto& load = loaded.value();
+  auto cam_diag =
+      common::build_camera_diagnostics(load, load.metadata);
+
+  const auto diag_path = (fs::path{out_dir} / "diagnostics.yaml").string();
+  if (auto s = common::save_camera_inspect_diagnostics_to_file(cam_diag,
+                                                               diag_path);
+      !s.ok()) {
+    std::cerr << "inspect-dataset: failed to write " << diag_path << ": "
+              << s.message() << "\n";
+    return static_cast<int>(exit_code_for(s.code()));
+  }
+
+  mscal::ArtifactIndex artifacts;
+  artifacts.run_id               = "";
+  artifacts.out_dir              = out_dir;
+  artifacts.named["diagnostics"] = "diagnostics.yaml";
+
+  const auto artifacts_path = (fs::path{out_dir} / "artifacts.yaml").string();
+  if (auto s = mscal::io::save_artifact_index_to_file(artifacts, artifacts_path);
+      !s.ok()) {
+    std::cerr << "inspect-dataset: failed to write " << artifacts_path
+              << ": " << s.message() << "\n";
+    return static_cast<int>(exit_code_for(s.code()));
+  }
+
+  const auto& d = cam_diag;
+  std::cout << "inspect-dataset (images)\n"
+            << "  input               : " << d.input_path << "\n"
+            << "  sensor              : " << d.sensor_id.to_string() << "\n"
+            << "  format              : " << d.detected_format << "\n"
+            << "  frame_count         : " << d.frame_count << "\n"
+            << "  timestamps_provided : "
+            << (d.timestamps_provided ? "yes" : "no") << "\n";
+  if (d.timestamps_provided) {
+    std::cout << "  duration_s          : " << d.duration_s << "\n"
+              << "  sample_rate_hz      : " << d.sample_rate_hz << "\n";
+  } else {
+    std::cout << "  duration_s          : 0\n"
+              << "  sample_rate_hz      : 0\n";
+  }
+  std::cout << "  gap_count           : " << d.gap_count << "\n"
+            << "  warnings_count      : " << d.warnings.size() << "\n"
+            << "  out_dir             : " << out_dir << "\n";
+
+  return static_cast<int>(ExitCode::Ok);
 }
 
 // inspect-dataset --imu: load via adapter registry, write
@@ -502,10 +688,13 @@ int main(int argc, char** argv) {
   // -- inspect-dataset -------------------------------------------------------
   auto* inspect = app.add_subcommand(
       "inspect-dataset",
-      "Inspect an IMU dataset (M1) / image dir (later) and write diagnostics.yaml.");
+      "Inspect an IMU or image dataset and write diagnostics.yaml.");
   std::string inspect_imu;
   std::string inspect_imu_format = "auto";
   std::string inspect_images;
+  std::string inspect_image_format = "auto";
+  std::string inspect_timestamp_source;
+  std::string inspect_timestamp_file;
   std::string inspect_target;
   std::string inspect_sensor_id = "imu0";
   std::string inspect_out;
@@ -515,21 +704,45 @@ int main(int argc, char** argv) {
   inspect->add_option("--imu-format", inspect_imu_format,
                       "IMU adapter to use (auto|csv). Default: auto.")
       ->capture_default_str();
-  inspect->add_option("--images",     inspect_images,
-                      "Path to image directory (later milestone)");
+  inspect->add_option("--images", inspect_images,
+                      "Path to image directory (image_folder adapter)");
+  inspect->add_option("--image-format", inspect_image_format,
+                      "Camera adapter (auto|image_folder). Default: auto.")
+      ->capture_default_str();
+  inspect->add_option("--timestamp-source", inspect_timestamp_source,
+                      "Frame timestamp source (none|sidecar_csv). "
+                      "Default: none (placeholder timestamps).");
+  inspect->add_option("--timestamp-file", inspect_timestamp_file,
+                      "Sidecar CSV path (filename,t). With --timestamp-file "
+                      "and no --timestamp-source, sidecar_csv is inferred.");
   inspect->add_option("--target",     inspect_target,
                       "Path to target config YAML (later milestone)");
   inspect->add_option("--sensor-id",  inspect_sensor_id,
-                      "Sensor id for the IMU input")
+                      "Sensor id for the dataset input")
       ->capture_default_str();
   inspect->add_option("--out",        inspect_out, "Output directory");
   inspect->callback([&]() {
-    if (!inspect_images.empty() || !inspect_target.empty()) {
-      std::cerr << "inspect-dataset: --images / --target paths arrive in a later milestone.\n";
+    if (!inspect_target.empty()) {
+      std::cerr << "inspect-dataset: --target is not implemented yet.\n";
       std::exit(static_cast<int>(ExitCode::Internal));
     }
-    std::exit(run_inspect_dataset_imu(inspect_imu, inspect_imu_format,
-                                      inspect_sensor_id, inspect_out));
+    const bool has_imu    = !inspect_imu.empty();
+    const bool has_images = !inspect_images.empty();
+    if (has_imu && has_images) {
+      std::cerr << "inspect-dataset: provide --imu or --images, not both.\n";
+      std::exit(static_cast<int>(ExitCode::UserError));
+    }
+    if (has_images) {
+      std::exit(run_inspect_dataset_images(
+          inspect_images, inspect_image_format, inspect_timestamp_source,
+          inspect_timestamp_file, inspect_sensor_id, inspect_out));
+    }
+    if (has_imu) {
+      std::exit(run_inspect_dataset_imu(inspect_imu, inspect_imu_format,
+                                        inspect_sensor_id, inspect_out));
+    }
+    std::cerr << "inspect-dataset: provide --imu or --images.\n";
+    std::exit(static_cast<int>(ExitCode::UserError));
   });
 
   // -- imu-allan-debug (M2a, MATLAB-compatible) -----------------------------
