@@ -19,6 +19,8 @@
 
 #include <cstdio>
 #include <filesystem>
+#include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <string>
 
@@ -30,6 +32,9 @@
 #include <mscal/adapters/common/imu_dataset_reader.hpp>
 #include <mscal/adapters/common/imu_diagnostics_builder.hpp>
 #include <mscal/adapters/imu_csv/imu_csv_reader.hpp>
+#include <mscal/backend/allan_variance/allan_options.hpp>
+#include <mscal/backend/allan_variance/allan_result.hpp>
+#include <mscal/backend/allan_variance/imu_allan.hpp>
 #include <mscal/capabilities.hpp>
 #include <mscal/io/yaml_io.hpp>
 #include <mscal/reports/artifact_index.hpp>
@@ -185,6 +190,196 @@ int run_inspect_dataset_imu(const std::string& imu_path,
   return static_cast<int>(ExitCode::Ok);
 }
 
+// imu-allan-debug: run MATLAB-compatible Allan-variance analysis on an
+// IMU dataset and dump per-axis curves + noise summary. This is the M2a
+// debug surface that lets users (and the parity test harness) drive the
+// new backend without having to wait for the full imu-calibrate
+// pipeline in M2b.
+int run_imu_allan_debug(const std::string& imu_path,
+                        const std::string& imu_format,
+                        const std::string& sensor_id_str,
+                        const std::string& out_dir) {
+  namespace fs     = std::filesystem;
+  namespace common = mscal::adapters::common;
+  namespace av     = mscal::backend::allan_variance;
+
+  if (imu_path.empty()) {
+    std::cerr << "imu-allan-debug: --imu is required.\n";
+    return static_cast<int>(ExitCode::UserError);
+  }
+  if (out_dir.empty()) {
+    std::cerr << "imu-allan-debug: --out is required.\n";
+    return static_cast<int>(ExitCode::UserError);
+  }
+  if (!fs::exists(imu_path)) {
+    std::cerr << "imu-allan-debug: IMU input not found: " << imu_path << "\n";
+    return static_cast<int>(ExitCode::DatasetError);
+  }
+
+  std::error_code ec;
+  fs::create_directories(out_dir, ec);
+  if (ec) {
+    std::cerr << "imu-allan-debug: cannot create --out '" << out_dir
+              << "': " << ec.message() << "\n";
+    return static_cast<int>(ExitCode::UserError);
+  }
+
+  auto registry = make_default_imu_registry();
+  common::ImuDataSourceConfig src;
+  src.input_path       = imu_path;
+  src.sensor_id        = sensor_id_str;
+  src.requested_format = imu_format.empty() ? std::string{"auto"} : imu_format;
+  auto loaded = common::load_imu_dataset(registry, src);
+  if (!loaded.ok()) {
+    std::cerr << "imu-allan-debug: " << loaded.error().message() << "\n";
+    return static_cast<int>(exit_code_for(loaded.code()));
+  }
+  const auto& dataset = loaded.value().dataset;
+
+  av::AllanOptions opt;
+  auto allan = av::compute_imu_allan_matlab_compatible(dataset, opt);
+  if (!allan.ok()) {
+    std::cerr << "imu-allan-debug: " << allan.error().message() << "\n";
+    return static_cast<int>(exit_code_for(allan.code()));
+  }
+  const auto& a = allan.value();
+
+  // --- allan_curve.csv -------------------------------------------------------
+  const auto curve_path = (fs::path{out_dir} / "allan_curve.csv").string();
+  {
+    std::ofstream f{curve_path};
+    if (!f) {
+      std::cerr << "imu-allan-debug: cannot write " << curve_path << "\n";
+      return static_cast<int>(ExitCode::DatasetError);
+    }
+    f << "tau_s,cluster_size_m,effective_sample_count,"
+         "gyro_x_adev_rad_per_s,gyro_y_adev_rad_per_s,gyro_z_adev_rad_per_s,"
+         "accel_x_adev_m_per_s2,accel_y_adev_m_per_s2,accel_z_adev_m_per_s2\n";
+    f << std::setprecision(17);
+    const std::size_t L = a.gyro_x.tau_s.size();
+    for (std::size_t i = 0; i < L; ++i) {
+      f << a.gyro_x.tau_s[i] << ","
+        << a.gyro_x.cluster_size_m[i] << ","
+        << a.gyro_x.effective_sample_count[i] << ","
+        << a.gyro_x.adev[i] << ","
+        << a.gyro_y.adev[i] << ","
+        << a.gyro_z.adev[i] << ","
+        << a.accel_x.adev[i] << ","
+        << a.accel_y.adev[i] << ","
+        << a.accel_z.adev[i] << "\n";
+    }
+  }
+
+  // --- allan_noise_summary.yaml ---------------------------------------------
+  const auto sum_path =
+      (fs::path{out_dir} / "allan_noise_summary.yaml").string();
+  {
+    std::ofstream f{sum_path};
+    if (!f) {
+      std::cerr << "imu-allan-debug: cannot write " << sum_path << "\n";
+      return static_cast<int>(ExitCode::DatasetError);
+    }
+    f << std::setprecision(17);
+    f << "schema: mscal.imu_allan_noise.v1\n";
+    f << "sensor_id: " << dataset.sensor_id.id() << "\n";
+    f << "sample_count: " << a.sample_count << "\n";
+    f << "sample_interval_s: " << a.sample_interval_s << "\n";
+    f << "sample_rate_hz: " << a.sample_rate_hz << "\n";
+    f << "matlab_compatible_overlapping: true\n";
+    auto emit = [&](const char* family, const char* axis,
+                    const av::AllanAxisNoise& n,
+                    bool is_gyro_family) {
+      // Conversions match ErrorModel.m table column conventions
+      // (see docs/imu_allan_algorithm.md §unit-conventions).
+      const double rad2deg = 180.0 / M_PI;
+      f << family << "_" << axis << ":\n";
+      f << "  N_raw: " << n.random_walk << "\n";
+      f << "  K_raw: " << n.rate_random_walk << "\n";
+      f << "  B_raw: " << n.bias_instability << "\n";
+      f << "  B_tau_s: " << n.bias_instability_tau_s << "\n";
+      f << "  B_tau_h: " << (n.bias_instability_tau_s / 3600.0) << "\n";
+      if (is_gyro_family) {
+        f << "  N_unit_raw: rad/s/sqrt(Hz)\n";
+        f << "  K_unit_raw: rad/s*sqrt(Hz)\n";
+        f << "  B_unit_raw: rad/s\n";
+        f << "  N_converted: " << (rad2deg * n.random_walk * 60.0)
+          << "  # deg/sqrt(h)\n";
+        f << "  K_converted: " << (rad2deg * n.rate_random_walk / 60.0)
+          << "  # deg/s*sqrt(h) per ErrorModel.m column convention\n";
+        f << "  B_converted: " << (rad2deg * n.bias_instability * 3600.0)
+          << "  # deg/h\n";
+      } else {
+        f << "  N_unit_raw: (m/s^2)/sqrt(Hz)\n";
+        f << "  K_unit_raw: (m/s^2)*sqrt(Hz)\n";
+        f << "  B_unit_raw: m/s^2\n";
+        f << "  N_converted: " << (n.random_walk * 60.0)
+          << "  # (m/s)/sqrt(h)\n";
+        f << "  K_converted: " << (n.rate_random_walk / 60.0)
+          << "  # (m/s^2)/sqrt(h) per ErrorModel.m column convention\n";
+        f << "  B_converted: " << (n.bias_instability * 100000.0)
+          << "  # mGal\n";
+      }
+      f << "  fit_ok: { N: "  << (n.random_walk_ok() ? "true" : "false")
+        << ", K: "             << (n.rate_random_walk_ok() ? "true" : "false")
+        << ", B: "             << (n.bias_ok() ? "true" : "false") << " }\n";
+    };
+    emit("gyro",  "x", a.gyro_x_noise,  true);
+    emit("gyro",  "y", a.gyro_y_noise,  true);
+    emit("gyro",  "z", a.gyro_z_noise,  true);
+    emit("accel", "x", a.accel_x_noise, false);
+    emit("accel", "y", a.accel_y_noise, false);
+    emit("accel", "z", a.accel_z_noise, false);
+    f << "warnings:\n";
+    if (a.warnings.empty()) {
+      f << "  []\n";
+    } else {
+      for (const auto& w : a.warnings) {
+        f << "  - " << w << "\n";
+      }
+    }
+  }
+
+  // --- diagnostics.yaml + artifacts.yaml ------------------------------------
+  auto imu_diag = common::build_imu_diagnostics(dataset, loaded.value().metadata);
+  mscal::Diagnostics diag_doc;
+  diag_doc.has_imu = true;
+  diag_doc.imu     = imu_diag;
+  const auto diag_path = (fs::path{out_dir} / "diagnostics.yaml").string();
+  if (auto s = mscal::io::save_diagnostics_to_file(diag_doc, diag_path); !s.ok()) {
+    std::cerr << "imu-allan-debug: failed to write " << diag_path
+              << ": " << s.message() << "\n";
+    return static_cast<int>(exit_code_for(s.code()));
+  }
+  mscal::ArtifactIndex artifacts;
+  artifacts.out_dir = out_dir;
+  artifacts.named["allan_curve"]         = "allan_curve.csv";
+  artifacts.named["allan_noise_summary"] = "allan_noise_summary.yaml";
+  artifacts.named["diagnostics"]         = "diagnostics.yaml";
+  const auto art_path =
+      (fs::path{out_dir} / "artifacts.yaml").string();
+  if (auto s = mscal::io::save_artifact_index_to_file(artifacts, art_path);
+      !s.ok()) {
+    std::cerr << "imu-allan-debug: failed to write " << art_path
+              << ": " << s.message() << "\n";
+    return static_cast<int>(exit_code_for(s.code()));
+  }
+
+  std::cout
+      << "imu-allan-debug\n"
+      << "  input               : " << imu_path << "\n"
+      << "  sensor              : " << dataset.sensor_id.to_string() << "\n"
+      << "  sample_count        : " << a.sample_count << "\n"
+      << "  sample_interval_s   : " << a.sample_interval_s << "\n"
+      << "  sample_rate_hz      : " << a.sample_rate_hz << "\n"
+      << "  cluster_sizes       : " << a.gyro_x.tau_s.size() << "\n"
+      << "  warnings            : " << a.warnings.size() << "\n"
+      << "  artifacts           : allan_curve.csv, "
+                                       "allan_noise_summary.yaml,\n"
+      << "                        diagnostics.yaml, artifacts.yaml\n"
+      << "  out_dir             : " << out_dir << "\n";
+  return static_cast<int>(ExitCode::Ok);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -230,7 +425,35 @@ int main(int argc, char** argv) {
                                       inspect_sensor_id, inspect_out));
   });
 
-  // -- imu-calibrate (not implemented until M2) ------------------------------
+  // -- imu-allan-debug (M2a, MATLAB-compatible) -----------------------------
+  //
+  // Debug command that exercises the new Allan-variance backend end to
+  // end. Intentionally separate from imu-calibrate, which remains the
+  // production entry point and will land in M2b once quality gates,
+  // run_id propagation, and full report generation are wired.
+  auto* allan = app.add_subcommand(
+      "imu-allan-debug",
+      "Run MATLAB-compatible Allan-variance on an IMU dataset and "
+      "dump curves + noise summary (M2a debug surface).");
+  std::string allan_imu;
+  std::string allan_imu_format = "auto";
+  std::string allan_sensor_id  = "imu0";
+  std::string allan_out;
+  allan->add_option("--imu",        allan_imu,
+                    "Path to IMU dataset");
+  allan->add_option("--imu-format", allan_imu_format,
+                    "IMU adapter to use (auto|csv). Default: auto.")
+      ->capture_default_str();
+  allan->add_option("--sensor-id",  allan_sensor_id,
+                    "Sensor id for the IMU input")
+      ->capture_default_str();
+  allan->add_option("--out",        allan_out, "Output directory");
+  allan->callback([&]() {
+    std::exit(run_imu_allan_debug(allan_imu, allan_imu_format,
+                                  allan_sensor_id, allan_out));
+  });
+
+  // -- imu-calibrate (not implemented until M2b) ----------------------------
   auto* imu = app.add_subcommand(
       "imu-calibrate",
       "Compute Allan deviation and fit noise model from an IMU CSV.");

@@ -68,4 +68,33 @@ if(TARGET mscal_cli)
   set_tests_properties(e2e_inspect_dataset_imu_formats PROPERTIES
     LABELS "e2e;cli;imu;adapter"
   )
+
+  # M2a: end-to-end Allan-variance debug subcommand. Uses the M1
+  # fixture; ten samples is enough to populate every output artifact
+  # even though it is too short for meaningful noise fitting.
+  add_test(
+    NAME e2e_imu_allan_debug
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_imu_allan_debug.py
+      $<TARGET_FILE:mscal_cli>
+      ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/imu/simple_static_imu.csv
+  )
+  set_tests_properties(e2e_imu_allan_debug PROPERTIES
+    LABELS "e2e;cli;imu;allan"
+  )
+
+  # M2a: MATLAB parity harness. Skips with exit 0 when the golden
+  # fixture files are absent (see tests/fixtures/imu_allan/README.md).
+  add_test(
+    NAME e2e_imu_allan_matlab_parity
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_imu_allan_matlab_parity.py
+      $<TARGET_FILE:mscal_cli>
+      ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/imu_allan
+  )
+  set_tests_properties(e2e_imu_allan_matlab_parity PROPERTIES
+    LABELS "e2e;cli;imu;allan;parity"
+  )
 endif()

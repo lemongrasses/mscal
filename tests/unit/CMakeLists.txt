@@ -27,3 +27,5 @@ mscal_add_unit_test(unit_imu_csv      test_imu_csv.cpp
 mscal_add_unit_test(unit_adapter_common test_adapter_common.cpp
                     mscal::adapters::common
                     mscal::adapters::imu_csv)
+mscal_add_unit_test(unit_allan_variance test_allan_variance.cpp
+                    mscal::backend::allan_variance)

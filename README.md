@@ -97,6 +97,27 @@ under [`schema/`](schema/). The `schema:` field in every output document
 points at one of these files, e.g. `mscal.calibration_request.v1`. Bumping
 the suffix is the only allowed way to break a schema; an ADR is required.
 
+## IMU Allan variance (MATLAB-compatible)
+
+Phase 1 M2a wires `mscal::backend::allan_variance` — a MATLAB-compatible
+overlapping Allan-deviation backend plus N / K / B noise-coefficient
+fits. The algorithm tracks `references/matlab/imu_allan/AllanVar.m` and
+`ErrorModel.m` line-for-line; see
+[`docs/imu_allan_algorithm.md`](docs/imu_allan_algorithm.md) for the
+algorithmic contract.
+
+Debug command (does not replace the future `imu-calibrate`):
+
+```bash
+mscal-cli imu-allan-debug --imu data.csv --sensor-id imu0 --out out/
+```
+
+Produces `allan_curve.csv`, `allan_noise_summary.yaml`,
+`diagnostics.yaml`, and `artifacts.yaml`. A MATLAB parity harness lives
+under `tests/e2e/e2e_imu_allan_matlab_parity.py` and is skipped (exit 0)
+until a golden output file is dropped under `tests/fixtures/imu_allan/`
+(see that directory's README).
+
 ## Dataset adapter layer
 
 IMU datasets enter `mscal` through a small adapter layer. CSV is the first
