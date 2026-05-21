@@ -57,11 +57,43 @@ Registration: `register_camera_image_folder_adapter(CameraAdapterRegistry&)`
 | Output | One `CameraFrame` per image; `ImageRef.path` only — **no pixel decode** |
 | Sorting | Lexicographic by filename |
 | Dimensions | Not read or validated |
-| Timestamps | Placeholder index-based ns + warning `timestamps_not_provided` |
 | Ignored files | Unsupported files skipped; warning when any were ignored |
 
-Timestamp sidecar CSV (`CameraDataSourceConfig::timestamp_file`) is
-**not** parsed yet — planned for M3c.
+### Timestamp sidecar (M3c)
+
+Configure via `CameraDataSourceConfig`:
+
+| Field | Values |
+|-------|--------|
+| `timestamp_source` | *(empty)* / `none` → placeholder timestamps; `sidecar_csv` → load `timestamp_file` |
+| `timestamp_file` | Path to sidecar CSV when `timestamp_source=sidecar_csv` |
+
+**Minimal sidecar format:**
+
+```csv
+filename,t
+image_0001.png,0.000000000
+image_0002.png,0.010000000
+```
+
+**Filename column aliases:** `filename`, `file`, `image`, `image_path`, `path`  
+**Timestamp column aliases:** `t`, `timestamp`, `time`, `time_s`, `timestamp_ns`
+
+**Unit inference:** `time_s` → seconds; `timestamp_ns` → nanoseconds; otherwise
+value-based median inference (same thresholds as IMU CSV). Output is canonical
+int64 nanoseconds in `CameraFrame::t`.
+
+**Matching policy:** basename first, then path relative to `input_path`
+(for sidecar entries like `subdir/frame.png`). No filename timestamp inference.
+
+**Frame order:** still sorted by image filename; timestamps must be
+**monotonic in that order** (not re-sorted by time).
+
+**Without sidecar:** placeholder `Timestamp::from_nanoseconds(frame_index)` and
+warning `timestamps_not_provided` (M3b behavior preserved).
+
+**Not in this wave:** camera diagnostics, target detection, calibration, pixel
+decode, recursive subdirectories.
 
 ## Planned concrete adapters
 
@@ -86,8 +118,8 @@ Target detection and calibration must not be folded into dataset loading.
 
 - `tests/unit/test_camera_adapter_common.cpp` — M3a registry + **test-only**
   `fake_camera` adapter.
-- `tests/unit/test_camera_image_folder.cpp` — M3b `image_folder` sniff/read
-  and registry resolution (runtime temp dirs with dummy image files).
+- `tests/unit/test_camera_image_folder.cpp` — M3b/M3c `image_folder` sniff/read,
+  timestamp sidecar, and registry resolution (runtime temp dirs).
 
 ## Related documents
 

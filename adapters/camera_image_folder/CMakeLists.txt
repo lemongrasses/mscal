@@ -4,6 +4,7 @@
 
 add_library(mscal_adapters_camera_image_folder STATIC
   src/camera_image_folder_reader.cpp
+  src/camera_timestamp_sidecar.cpp
 )
 add_library(mscal::adapters::camera_image_folder ALIAS
             mscal_adapters_camera_image_folder)

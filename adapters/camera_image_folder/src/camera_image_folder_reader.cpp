@@ -4,9 +4,12 @@
 #include <cctype>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
+#include "mscal/adapters/camera_image_folder/camera_timestamp_sidecar.hpp"
 #include "mscal/core/error_codes.hpp"
 #include "mscal/core/status.hpp"
 #include "mscal/sensors/camera_frame.hpp"
@@ -28,6 +31,13 @@ std::string to_lower(std::string s) {
     c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
   }
   return s;
+}
+
+std::string trim_copy(const std::string& s) {
+  std::size_t b = 0, e = s.size();
+  while (b < e && std::isspace(static_cast<unsigned char>(s[b]))) ++b;
+  while (e > b && std::isspace(static_cast<unsigned char>(s[e - 1]))) --e;
+  return s.substr(b, e - b);
 }
 
 bool is_supported_extension(const std::string& ext_lower) {
@@ -81,6 +91,21 @@ std::size_t count_ignored_files(const fs::path& dir) {
   return ignored;
 }
 
+void erase_matched_sidecar_keys(
+    std::unordered_set<std::string>& unmatched,
+    const fs::path&                  image_path,
+    const fs::path&                  image_dir) {
+  const auto erase_if = [&](const std::string& key) {
+    unmatched.erase(key);
+  };
+  erase_if(image_path.filename().string());
+  std::error_code ec;
+  const auto rel = fs::relative(image_path, image_dir, ec);
+  if (!ec && !rel.empty()) {
+    erase_if(rel.generic_string());
+  }
+}
+
 }  // namespace
 
 bool sniff_camera_image_folder(const fs::path& input_path) {
@@ -106,6 +131,7 @@ bool CameraImageFolderReader::sniff(const fs::path& input_path) const {
     const common::CameraDataSourceConfig& config) {
   using ::mscal::ErrorCode;
   using ::mscal::Status;
+  using ::mscal::Timestamp;
 
   const fs::path dir = config.input_path;
   std::error_code ec;
@@ -135,6 +161,32 @@ bool CameraImageFolderReader::sniff(const fs::path& input_path) const {
                         "image files (.png, .jpg, .jpeg, .bmp, .tif, .tiff)");
   }
 
+  const std::string ts_source =
+      config.timestamp_source
+          ? to_lower(trim_copy(*config.timestamp_source))
+          : std::string{};
+
+  if (!ts_source.empty() && ts_source != "none" && ts_source != "sidecar_csv") {
+    return Status::fail(ErrorCode::InvalidArgument,
+                        "image_folder: unsupported timestamp_source '" +
+                            *config.timestamp_source +
+                            "' (supported: none, sidecar_csv)");
+  }
+
+  const bool use_sidecar = (ts_source == "sidecar_csv");
+  std::optional<CameraTimestampSidecarTable> sidecar;
+
+  if (use_sidecar) {
+    if (!config.timestamp_file || config.timestamp_file->empty()) {
+      return Status::fail(ErrorCode::InvalidArgument,
+                          "image_folder: timestamp_source=sidecar_csv "
+                          "requires timestamp_file");
+    }
+    auto loaded = load_camera_timestamp_sidecar(*config.timestamp_file);
+    if (!loaded.ok()) return loaded.error();
+    sidecar = loaded.value();
+  }
+
   const std::size_t ignored = count_ignored_files(dir);
 
   common::CameraDataset ds;
@@ -144,11 +196,28 @@ bool CameraImageFolderReader::sniff(const fs::path& input_path) const {
   ds.metadata.input_path       = fs::absolute(dir, ec).string();
   if (ec) ds.metadata.input_path = dir.string();
   ds.metadata.frame_count      = static_cast<std::int64_t>(images.size());
-  ds.metadata.warnings.push_back(kTimestampWarning);
+
+  if (!use_sidecar) {
+    ds.metadata.warnings.push_back(kTimestampWarning);
+  } else {
+    ds.metadata.timestamp_source         = std::string{"sidecar_csv"};
+    ds.metadata.timestamp_file           = config.timestamp_file->string();
+    ds.metadata.timestamp_unit_inferred  = sidecar->timestamp_unit_inferred;
+    if (sidecar->unit_inferred_from_values) {
+      ds.metadata.warnings.push_back(
+          "timestamp unit inferred as " + sidecar->timestamp_unit_inferred);
+    }
+  }
+
   if (ignored > 0) {
     ds.metadata.warnings.push_back(
         "ignored " + std::to_string(ignored) +
         " unsupported file(s) in directory");
+  }
+
+  std::unordered_set<std::string> unmatched_sidecar;
+  if (use_sidecar) {
+    unmatched_sidecar = sidecar->sidecar_row_keys;
   }
 
   ds.frames.reserve(images.size());
@@ -158,12 +227,45 @@ bool CameraImageFolderReader::sniff(const fs::path& input_path) const {
 
     ::mscal::CameraFrame frame;
     frame.camera_id = ds.sensor_id;
-    frame.t         = ::mscal::Timestamp::from_nanoseconds(
-        static_cast<std::int64_t>(i));
     frame.image.path   = fs::absolute(img_path, ec).string();
     if (ec) frame.image.path = img_path.string();
     frame.image.format = format_from_extension(ext);
+
+    if (use_sidecar) {
+      Timestamp t;
+      if (!lookup_timestamp_in_sidecar(*sidecar, img_path, dir, t)) {
+        ds.metadata.rejection_reasons.push_back(
+            "missing timestamp for image: " + img_path.filename().string());
+        return Status::fail(
+            ErrorCode::DatasetError,
+            "image_folder: missing timestamp for accepted image '" +
+                img_path.filename().string() + "'");
+      }
+      frame.t = t;
+      erase_matched_sidecar_keys(unmatched_sidecar, img_path, dir);
+    } else {
+      frame.t = Timestamp::from_nanoseconds(static_cast<std::int64_t>(i));
+    }
+
     ds.frames.push_back(frame);
+  }
+
+  if (use_sidecar) {
+    if (!unmatched_sidecar.empty()) {
+      ds.metadata.warnings.push_back(
+          "ignored " + std::to_string(unmatched_sidecar.size()) +
+          " sidecar row(s) for unknown image files");
+    }
+
+    for (std::size_t i = 1; i < ds.frames.size(); ++i) {
+      if (ds.frames[i].t.nanoseconds() < ds.frames[i - 1].t.nanoseconds()) {
+        ds.metadata.rejection_reasons.push_back(
+            "non-monotonic timestamps in sorted frame order");
+        return Status::fail(ErrorCode::DatasetError,
+                            "image_folder: non-monotonic timestamp in "
+                            "sorted frame order");
+      }
+    }
   }
 
   return ds;
@@ -172,7 +274,9 @@ bool CameraImageFolderReader::sniff(const fs::path& input_path) const {
 void register_camera_image_folder_adapter(common::CameraAdapterRegistry& registry) {
   common::CameraAdapterRegistry::Entry e;
   e.name        = kFormatName;
-  e.description = "Camera image folder (.png, .jpg, .jpeg, .bmp, .tif, .tiff)";
+  e.description =
+      "Camera image folder (.png, .jpg, .jpeg, .bmp, .tif, .tiff; optional "
+      "timestamp sidecar CSV)";
   e.factory     = []() -> std::unique_ptr<common::ICameraDatasetReader> {
     return std::make_unique<CameraImageFolderReader>();
   };
