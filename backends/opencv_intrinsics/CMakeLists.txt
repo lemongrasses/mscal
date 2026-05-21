@@ -9,6 +9,7 @@ find_package(OpenCV CONFIG REQUIRED)
 
 add_library(mscal_backend_opencv_intrinsics STATIC
   src/opencv_camera_intrinsics_solver.cpp
+  src/opencv_camera_reprojection_report.cpp
 )
 add_library(mscal::backend::opencv_intrinsics ALIAS mscal_backend_opencv_intrinsics)
 

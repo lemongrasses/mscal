@@ -7,7 +7,9 @@
 #include <string>
 
 #include <mscal/backend/opencv_intrinsics/opencv_camera_intrinsics_solver.hpp>
+#include <mscal/backend/opencv_intrinsics/opencv_camera_reprojection_report.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_intrinsics_quality.hpp>
+#include <mscal/calibration/camera_intrinsics/camera_reprojection_report.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_intrinsics_result_yaml.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_intrinsics_solver_registry.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_intrinsics_validation.hpp>
@@ -23,6 +25,7 @@ namespace {
 
 namespace ci = mscal::calibration::camera_intrinsics;
 namespace fs = std::filesystem;
+namespace ocv = mscal::backend::opencv_intrinsics;
 
 enum class ExitCode : int {
   Ok                 = 0,
@@ -162,9 +165,12 @@ int run_camera_calibrate(const std::string& observations_path,
     return static_cast<int>(ExitCode::QualityGateFailure);
   }
 
-  const auto result_path  = (fs::path{out_dir} / "result.yaml").string();
-  const auto quality_path = (fs::path{out_dir} / "quality.yaml").string();
-  const auto art_path     = (fs::path{out_dir} / "artifacts.yaml").string();
+  const auto result_path = (fs::path{out_dir} / "result.yaml").string();
+  const auto quality_path =
+      (fs::path{out_dir} / "quality.yaml").string();
+  const auto reproj_path =
+      (fs::path{out_dir} / "reprojection_report.yaml").string();
+  const auto art_path = (fs::path{out_dir} / "artifacts.yaml").string();
 
   if (auto s = ci::save_camera_intrinsics_result_to_file(result, result_path);
       !s.ok()) {
@@ -183,14 +189,34 @@ int run_camera_calibrate(const std::string& observations_path,
     return static_cast<int>(exit_code_for(s.code()));
   }
 
+  bool reproj_written = false;
+  auto reproj = ocv::compute_camera_reprojection_report_opencv(req.value(), result);
+  if (!reproj.ok()) {
+    std::cerr << "camera-calibrate: " << reproj.error().message() << "\n";
+  } else if (auto s = ci::save_camera_reprojection_report_to_file(reproj.value(),
+                                                                  reproj_path);
+             !s.ok()) {
+    std::cerr << "camera-calibrate: failed to write " << reproj_path << ": "
+              << s.message() << "\n";
+  } else {
+    reproj_written = true;
+  }
+
   ArtifactIndex artifacts;
   artifacts.out_dir = out_dir;
   artifacts.named["result"]  = "result.yaml";
   artifacts.named["quality"] = "quality.yaml";
+  if (reproj_written) {
+    artifacts.named["reprojection_report"] = "reprojection_report.yaml";
+  }
   if (auto s = io::save_artifact_index_to_file(artifacts, art_path); !s.ok()) {
     std::cerr << "camera-calibrate: failed to write " << art_path << ": "
               << s.message() << "\n";
     return static_cast<int>(exit_code_for(s.code()));
+  }
+
+  if (!reproj.ok()) {
+    return static_cast<int>(ExitCode::QualityGateFailure);
   }
 
   std::cout << "camera-calibrate\n"
@@ -209,8 +235,11 @@ int run_camera_calibrate(const std::string& observations_path,
             << "  rms_reprojection_px : " << result.rms_reprojection_error
             << "\n"
             << "  result              : " << result_path << "\n"
-            << "  quality             : " << quality_path << "\n"
-            << "  artifacts           : " << art_path << "\n";
+            << "  quality             : " << quality_path << "\n";
+  if (reproj_written) {
+    std::cout << "  reprojection_report : " << reproj_path << "\n";
+  }
+  std::cout << "  artifacts           : " << art_path << "\n";
 
   if (!ci::camera_calibration_quality_passed(quality)) {
     std::cerr << "camera-calibrate: quality gate failed (profile="

@@ -50,12 +50,10 @@ parse **`mscal.target_observations.v1`** (from `detect-targets-debug`) into
 
 Convenience: `read_camera_intrinsics_request_from_target_observations_yaml(path, w, h)`.
 
-Still **no** separate `quality.yaml` report or reprojection report YAML.
-
-### camera-calibrate CLI (M4e/M4f)
+### camera-calibrate CLI (M4e–M4h)
 
 Production path: existing `target_observations.yaml` → `opencv_pinhole` →
-`result.yaml` + `quality.yaml` + `artifacts.yaml`.
+`result.yaml` + `quality.yaml` + `reprojection_report.yaml` + `artifacts.yaml`.
 
 ```bash
 mscal-cli camera-calibrate \
@@ -74,7 +72,7 @@ mscal-cli camera-calibrate \
 | Input | `mscal.target_observations.v1` only (no image folder, no detection) |
 | Image size | Required CLI args (not read from YAML) |
 | `--sensor-id` | Optional; if set, must match observations YAML or exit 1 |
-| Output | Exactly `result.yaml`, `quality.yaml`, `artifacts.yaml` |
+| Output | Exactly `result.yaml`, `quality.yaml`, `reprojection_report.yaml`, `artifacts.yaml` |
 | Defaults | `--solver opencv_pinhole`, `--camera-model pinhole`, `--profile default` |
 
 **Quality profiles** (`evaluate_camera_intrinsics_quality()`):
@@ -94,6 +92,13 @@ user/args/sensor/profile; 2 observations read/parse; 3 solver/validation/quality
 
 `quality.yaml` schema: `mscal.quality_report.v1` with canonical `status`:
 `passed` | `passed_with_warnings` | `failed` (same as IMU calibration).
+
+**Reprojection report** (`reprojection_report.yaml`, schema
+`mscal.camera_reprojection_report.v1`): diagnostic only — does not modify
+calibration result. Uses pinhole/radtan intrinsics from `result.yaml`, estimates
+per-view pose with OpenCV `solvePnP`, and reports aggregate plus per-view
+reprojection metrics (`rmse_px`, `mean_error_px`, `median_error_px`, etc.).
+Still no target detection and no image-folder loading in `camera-calibrate`.
 
 ### Result YAML writer (M4d)
 

@@ -234,8 +234,9 @@ mscal-cli camera-calibrate --observations target_observations.yaml \
   --image-width 640 --image-height 480 --sensor-id cam0 --out out/
 ```
 
-Writes `result.yaml`, `quality.yaml` (`--profile default|relaxed`), and
-`artifacts.yaml` (no detection, no reprojection report). Quality uses
+Writes `result.yaml`, `quality.yaml` (`--profile default|relaxed`),
+`reprojection_report.yaml` (diagnostic per-view reprojection metrics), and
+`artifacts.yaml` (no detection). Quality uses
 `mscal.quality_report.v1` with canonical status `passed` |
 `passed_with_warnings` | `failed`. Exit 0 when quality is passed or
 passed_with_warnings; exit 3 on failed quality (artifacts still written).

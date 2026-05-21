@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """E2E: mscal-cli camera-calibrate (M4e/M4f observations → intrinsics + quality)."""
 
+import math
 import os
 import re
 import subprocess
@@ -8,7 +9,12 @@ import sys
 import tempfile
 
 
-EXPECTED_OUTPUTS = frozenset(["result.yaml", "quality.yaml", "artifacts.yaml"])
+EXPECTED_OUTPUTS = frozenset([
+    "result.yaml",
+    "quality.yaml",
+    "reprojection_report.yaml",
+    "artifacts.yaml",
+])
 
 
 def grep(text, key):
@@ -69,8 +75,35 @@ def verify_quality(quality_text):
     return True
 
 
+def verify_reprojection(reproj_text):
+    if grep(reproj_text, "schema") != "mscal.camera_reprojection_report.v1":
+        print("[fail] reprojection schema mismatch", file=sys.stderr)
+        return False
+    rmse = grep(reproj_text, "rmse_px")
+    if rmse is None:
+        print("[fail] rmse_px missing", file=sys.stderr)
+        return False
+    try:
+        if not math.isfinite(float(rmse)):
+            print("[fail] rmse_px not finite", file=sys.stderr)
+            return False
+    except ValueError:
+        print("[fail] rmse_px not numeric", file=sys.stderr)
+        return False
+    if int(grep(reproj_text, "view_count") or "0") <= 0:
+        print("[fail] reprojection view_count", file=sys.stderr)
+        return False
+    if int(grep(reproj_text, "total_point_count") or "0") <= 0:
+        print("[fail] reprojection total_point_count", file=sys.stderr)
+        return False
+    if "views:" not in reproj_text:
+        print("[fail] reprojection views section missing", file=sys.stderr)
+        return False
+    return True
+
+
 def verify_artifacts(out_dir, arts_text):
-    for key in ("result", "quality"):
+    for key in ("result", "quality", "reprojection_report"):
         rel = grep(arts_text, key)
         if not rel:
             print("[fail] artifacts.yaml missing " + key, file=sys.stderr)
@@ -123,6 +156,9 @@ def main():
                 print("[fail] expected passed/passed_with_warnings quality status",
                       file=sys.stderr)
                 return 1
+        with open(os.path.join(out, "reprojection_report.yaml")) as f:
+            if not verify_reprojection(f.read()):
+                return 1
         with open(os.path.join(out, "artifacts.yaml")) as f:
             if not verify_artifacts(out, f.read()):
                 return 1
@@ -138,6 +174,8 @@ def main():
         ])
         if r.returncode != 0:
             print("[fail] default options exit " + str(r.returncode), file=sys.stderr)
+            return 1
+        if not assert_exact_output_dir(out):
             return 1
         with open(os.path.join(out, "quality.yaml")) as f:
             if grep(f.read(), "profile") != "default":
@@ -157,9 +195,17 @@ def main():
         if r.returncode != 0:
             print("[fail] relaxed profile exit " + str(r.returncode), file=sys.stderr)
             return 1
+        if not assert_exact_output_dir(out):
+            return 1
         with open(os.path.join(out, "quality.yaml")) as f:
             if grep(f.read(), "profile") != "relaxed":
                 print("[fail] relaxed profile field", file=sys.stderr)
+                return 1
+        with open(os.path.join(out, "reprojection_report.yaml")) as f:
+            if not verify_reprojection(f.read()):
+                return 1
+        with open(os.path.join(out, "artifacts.yaml")) as f:
+            if not verify_artifacts(out, f.read()):
                 return 1
 
     # C. Missing observations file
@@ -266,6 +312,9 @@ def main():
         with open(os.path.join(out, "quality.yaml")) as f:
             if grep(f.read(), "status") != "failed":
                 print("[fail] expected quality status failed", file=sys.stderr)
+                return 1
+        with open(os.path.join(out, "reprojection_report.yaml")) as f:
+            if not verify_reprojection(f.read()):
                 return 1
         with open(os.path.join(out, "artifacts.yaml")) as f:
             if not verify_artifacts(out, f.read()):

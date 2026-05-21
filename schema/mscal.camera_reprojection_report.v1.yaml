@@ -1,0 +1,34 @@
+# mscal.camera_reprojection_report.v1
+#
+# Diagnostic per-view reprojection metrics from camera-calibrate.
+# Does not modify calibration result; poses are estimated per view via solvePnP.
+
+schema: mscal.camera_reprojection_report.v1
+sensor_id: camera:cam0
+solver_name: opencv_pinhole
+camera_model: pinhole
+image_width: 640
+image_height: 480
+view_count: 8
+observation_count: 560
+total_point_count: 560
+
+rmse_px: 0.25
+mean_error_px: 0.20
+median_error_px: 0.18
+max_error_px: 0.45
+min_error_px: 0.01
+
+views:
+  - view_index: 0
+    frame_path: /fixtures/synthetic/frame_0000.bmp
+    timestamp_ns: 1000000
+    pose_ok: true
+    point_count: 70
+    rmse_px: 0.02
+    mean_error_px: 0.02
+    max_error_px: 0.05
+    warnings: []
+
+warnings: []
+rejection_reasons: []
