@@ -1,0 +1,32 @@
+# Template manifest for the second real-checkerboard smoke dataset (M4p).
+# Copy to your dataset root (outside the repo or ignored path) as dataset.yaml
+# and edit paths before use.
+#
+# Suggested dataset root:
+#   /home/point001/lemongrass/datasets/mscal/camera_checkerboard_smoke_002/
+#
+# Run (dry-run prints commands):
+#   python3 tools/run_camera_checkerboard_smoke.py --manifest /path/to/dataset.yaml
+#
+# Do not commit real images or generated work directories.
+
+dataset_type: camera_checkerboard_smoke
+
+sensor_id: cam0
+
+images: /home/point001/lemongrass/datasets/mscal/camera_checkerboard_smoke_002/images
+
+timestamp_source: none
+timestamp_file: ""
+
+checkerboard:
+  # Physical board: 10 columns x 9 rows of squares -> inner 9 x 8 corners.
+  inner_rows: 8
+  inner_cols: 9
+  square_size_m: 0.06
+
+image:
+  width: 1280
+  height: 720
+
+output_root: /tmp/mscal_camera_smoke/camera_checkerboard_smoke_002

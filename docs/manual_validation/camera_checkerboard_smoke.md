@@ -5,6 +5,10 @@ checkerboard image folder** stored **outside** the repository (or under a local
 ignored path). It does **not** use a one-shot command; detection and calibration
 remain separate CLI steps.
 
+**Recapturing data?** See [`camera_checkerboard_recapture_guidance.md`](camera_checkerboard_recapture_guidance.md)
+for lessons from smoke_001, capture checklist, and acceptance criteria for
+`camera_checkerboard_smoke_002`.
+
 ## Pipeline
 
 ```text
@@ -265,5 +269,6 @@ etc.).
 ## Next step
 
 After a successful manual run, record dataset path, board geometry, and exit
-codes in your lab notes. A follow-up milestone may add a tracked real-data
-smoke fixture under `tests/fixtures` (still small).
+codes in `docs/manual_validation/runs/`. For a second dataset, follow
+[`camera_checkerboard_recapture_guidance.md`](camera_checkerboard_recapture_guidance.md)
+and template [`examples/camera_checkerboard_dataset_smoke_002.yaml`](../../examples/camera_checkerboard_dataset_smoke_002.yaml).
