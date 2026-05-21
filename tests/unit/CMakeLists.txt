@@ -40,3 +40,6 @@ mscal_add_unit_test(unit_camera_diagnostics test_camera_diagnostics.cpp
                     mscal::adapters::common)
 mscal_add_unit_test(unit_target_detector_common test_target_detector_common.cpp
                     mscal::backend::target_detection)
+mscal_add_unit_test(unit_opencv_checkerboard_detector
+                    test_opencv_checkerboard_detector.cpp
+                    mscal::backend::opencv_detectors)

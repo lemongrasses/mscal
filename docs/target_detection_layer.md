@@ -45,11 +45,40 @@ Resolution:
 Duplicate names follow the adapter convention: **re-registering replaces** the
 previous entry.
 
-## Future detector backends (not in M3f)
+## `opencv_checkerboard` (M3g)
 
-| Target | Planned backend | Notes |
-|--------|-----------------|-------|
-| Checkerboard | OpenCV | `findChessboardCorners` in `backends/opencv_detectors` |
+Library: `backends/opencv_detectors`  
+Registration: `register_opencv_checkerboard_detector(registry)`
+
+| Behavior | Detail |
+|----------|--------|
+| Detector name | `opencv_checkerboard` |
+| Target | `TargetType::Checkerboard` only |
+| Input | `CameraFrame` / `ImageRef.path` — images loaded with `cv::imread` (grayscale) |
+| Detection | `cv::findChessboardCorners` + `cv::cornerSubPix` |
+| Output | `TargetDetectionResult` with `TargetObservation` corners (row-major ids) |
+| Calibration | **Not performed** — detection only |
+| CLI | **Not wired** in M3g |
+
+### CheckerboardConfig → OpenCV `patternSize`
+
+`CheckerboardConfig::rows` and `::cols` are **inner-corner** counts (see
+`docs/10_data_formats.md`). OpenCV expects `patternSize = cv::Size(cols, rows)` —
+width = corners per row (horizontal), height = corners per column (vertical).
+
+`object_points_target` uses a Z=0 grid with spacing `square_size_m`; corner ids
+are row-major `id = row * cols + col`.
+
+Per-frame decode or detection failures increment `failed_frame_count` and append
+to `failed_frames`; request-level errors (wrong target type, invalid config,
+empty frame list) return `InvalidArgument` / `TargetConfigInvalid` without
+processing frames.
+
+## Future detector backends
+
+| Target | Backend | Notes |
+|--------|---------|-------|
+| Checkerboard | **Implemented** (M3g) | `opencv_checkerboard` |
 | AprilGrid | AprilRobotics/apriltag | BSD-2; **default** for AprilGrid in Phase 1 |
 | ArUco / ChArUco | OpenCV | `aruco` module |
 
@@ -63,7 +92,8 @@ previous entry.
 - **No OpenCV / AprilTag** types in `mscal_core` public headers.
 - Detectors may use `ImageView` / internal `cv::Mat` inside backend `.cpp` files
   only (see ADR-0001 D7).
-- **No CLI wiring** in M3f; **no** `target_observations.yaml` export yet.
+- **No CLI wiring** yet; **no** `target_observations.yaml` export.
+- OpenCV is confined to `backends/opencv_detectors` (not in `mscal_core` public headers).
 
 ## Tests
 
