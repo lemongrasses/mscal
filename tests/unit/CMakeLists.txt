@@ -43,3 +43,6 @@ mscal_add_unit_test(unit_target_detector_common test_target_detector_common.cpp
 mscal_add_unit_test(unit_opencv_checkerboard_detector
                     test_opencv_checkerboard_detector.cpp
                     mscal::backend::opencv_detectors)
+mscal_add_unit_test(unit_camera_intrinsics_solver_common
+                    test_camera_intrinsics_solver_common.cpp
+                    mscal::calibration::camera_intrinsics)

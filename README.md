@@ -220,6 +220,11 @@ Inner-corner rows/cols match OpenCV `patternSize = (cols, rows)`. Outputs are
 `target_detection_summary.yaml`, `target_observations.yaml`, and `artifacts.yaml`
 (no calibration or intrinsics).
 
+Camera intrinsics calibration uses a solver registry in
+`calibration/camera_intrinsics` — see
+[`docs/camera_intrinsics_layer.md`](docs/camera_intrinsics_layer.md). No OpenCV
+solver or `camera-calibrate` CLI is wired yet.
+
 ## Public-header boundary
 
 `mscal_core` is permissive-license friendly and must not pull in
