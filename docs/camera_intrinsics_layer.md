@@ -1,4 +1,4 @@
-# Camera intrinsics calibration layer (M4a)
+# Camera intrinsics calibration layer (M4a–M4b)
 
 Camera intrinsic estimation is separate from image loading, target detection,
 observation export, and the future `camera-calibrate` CLI orchestration.
@@ -9,7 +9,7 @@ observation export, and the future `camera-calibrate` CLI orchestration.
 | `backends/target_detection` | Target detection (`TargetObservation`) |
 | `backends/opencv_detectors` | Checkerboard detector (M3g) |
 | `calibration/camera_intrinsics` | **Intrinsics solver API + validation** (M4a) |
-| `backends/opencv_intrinsics` (future) | OpenCV `calibrateCamera` implementation |
+| `backends/opencv_intrinsics` | OpenCV `calibrateCamera` solver (`opencv_pinhole`, M4b) |
 
 ## Library
 
@@ -60,25 +60,51 @@ Registration matches IMU/camera/target-detector registries:
 
 ## Fake solver (tests only)
 
-`fake_intrinsics_solver` in unit tests:
+`fake_intrinsics_solver` in `unit_camera_intrinsics_solver_common` (M4a skeleton tests):
 
 - Supports camera model `pinhole`
 - Returns deterministic fx/fy/cx/cy and zero distortion
 - `rms_reprojection_error = 0.25` (placeholder, not computed)
 
+## OpenCV solver (M4b)
+
+`backends/opencv_intrinsics` — `OpenCvCameraIntrinsicsSolver` registered as
+**`opencv_pinhole`** via `register_opencv_camera_intrinsics_solver()`.
+
+| Behavior | Detail |
+|----------|--------|
+| Input | In-memory `TargetObservation` vectors (same logical content as `target_observations.yaml`) |
+| Validation | `validate_camera_intrinsics_request()` before OpenCV |
+| OpenCV | `cv::calibrateCamera()` with default flags; pinhole only |
+| Models | `pinhole` supported; `fisheye` rejected (`CameraModelUnsupported`) |
+| Registration | Explicit only — unit tests register; **no CLI wiring** in M4b |
+| Exceptions | `cv::Exception` → `IntrinsicsBackendFailed` |
+
+Conversion: each non-empty observation → one view of `cv::Point3f` /
+`cv::Point2f` vectors; point order preserved; empty views skipped.
+
+Result mapping: `fx/fy/cx/cy` from `camera_matrix`; distortion from OpenCV
+vector; `rms_reprojection_error` = return value of `calibrateCamera()`.
+
+Unit tests (`unit_opencv_camera_intrinsics_solver`) project synthetic
+checkerboard corners with `cv::projectPoints` (8 views, zero noise) and
+recover ground-truth intrinsics within tolerance.
+
 ## Future work
 
 | Milestone | Deliverable |
 |-----------|-------------|
-| M4b | `opencv_intrinsics` solver implementing `ICameraIntrinsicsSolver` |
+| M4c | Read `target_observations.yaml` from disk |
 | Later | `camera-calibrate` CLI, `result.yaml`, quality gates, reprojection metrics |
+| Later | Fisheye model, additional solvers |
 
 Output will align with `mscal.camera_intrinsics.v1` (`mscal::CameraIntrinsicsResult` in core).
 
 ## Boundaries
 
-- OpenCV stays in future `backends/opencv_intrinsics` only
-- No yaml-cpp in this module
+- OpenCV stays in `backends/opencv_intrinsics` only (not in `calibration/camera_intrinsics` headers)
+- No yaml-cpp in intrinsics solver modules
+- No `target_observations.yaml` disk I/O in M4b
 - `mscal_core` public headers remain free of OpenCV / Ceres / AprilTag
 
 ## Related docs

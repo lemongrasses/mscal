@@ -222,8 +222,10 @@ Inner-corner rows/cols match OpenCV `patternSize = (cols, rows)`. Outputs are
 
 Camera intrinsics calibration uses a solver registry in
 `calibration/camera_intrinsics` — see
-[`docs/camera_intrinsics_layer.md`](docs/camera_intrinsics_layer.md). No OpenCV
-solver or `camera-calibrate` CLI is wired yet.
+[`docs/camera_intrinsics_layer.md`](docs/camera_intrinsics_layer.md). The OpenCV
+`opencv_pinhole` backend (`backends/opencv_intrinsics`) implements
+`cv::calibrateCamera` on in-memory observations; `camera-calibrate` CLI is not
+wired yet.
 
 ## Public-header boundary
 
