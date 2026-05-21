@@ -178,6 +178,11 @@ Exit **0** if quality is `passed` or `passed_with_warnings`; **3** if quality
 
 ## Interpreting `quality.yaml`
 
+A `status` of **passed** means default **quality gates** succeeded on the views that
+reached calibration. It does **not** mean the calibration is production-approved.
+Inspect `reprojection_report.yaml`, detection coverage (`successful_frame_count`),
+and weak views before using intrinsics as final sensor parameters.
+
 Canonical `status` values:
 
 - `passed` — all default-profile gates OK
