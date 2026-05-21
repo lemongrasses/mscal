@@ -109,13 +109,25 @@ mscal-cli detect-targets-debug \
 | `--detector` | `opencv_checkerboard` when omitted |
 | `--image-format` | `auto` → `image_folder` today |
 
-**Outputs:** `target_detection_summary.yaml` (`mscal.target_detection_debug.v1`)
-and `artifacts.yaml` only.
+**Outputs:**
+
+| File | Schema |
+|------|--------|
+| `target_detection_summary.yaml` | `mscal.target_detection_debug.v1` |
+| `target_observations.yaml` | `mscal.target_observations.v1` |
+| `artifacts.yaml` | `mscal.artifacts.v1` |
+
+`target_observations.yaml` lists **successful frames only**, with per-corner
+`image_x`/`image_y` and `object_x`/`object_y`/`object_z` (checkerboard Z=0 grid).
+Corner `row`/`col` derive from row-major `id`: `row = id / cols`, `col = id % cols`.
+Object spacing follows `square_size` and detector convention (`object_x = col *
+square_size`, `object_y = row * square_size`).
 
 **Exit codes:** `0` when at least one frame detects; `3` when every frame fails
-detection (summary still written); `1` user/args; `2` dataset load (empty folder).
+detection (summary + empty observations still written); `1` user/args; `2`
+dataset load (empty folder).
 
-Does **not** calibrate intrinsics or export full corner arrays.
+Does **not** calibrate intrinsics or compute reprojection error.
 
 ## Boundaries
 
@@ -123,7 +135,8 @@ Does **not** calibrate intrinsics or export full corner arrays.
 - **No OpenCV / AprilTag** types in `mscal_core` public headers.
 - Detectors may use `ImageView` / internal `cv::Mat` inside backend `.cpp` files
   only (see ADR-0001 D7).
-- **No** `target_observations.yaml` export yet.
+- Observation YAML writer: `save_target_observations_to_file()` in
+  `backends/target_detection` (yaml-cpp confined to `.cpp`).
 - OpenCV is confined to `backends/opencv_detectors` (not in `mscal_core` public headers).
 
 ## Tests

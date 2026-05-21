@@ -16,6 +16,7 @@
 #include <mscal/backend/opencv_detectors/checkerboard_detector.hpp>
 #include <mscal/backend/target_detection/target_detection_request.hpp>
 #include <mscal/backend/target_detection/target_detector_registry.hpp>
+#include <mscal/backend/target_detection/target_observation_yaml.hpp>
 #include <mscal/core/error_codes.hpp>
 #include <mscal/core/status.hpp>
 #include <mscal/io/yaml_io.hpp>
@@ -277,9 +278,20 @@ int run_detect_targets_debug(const std::string& images_path,
     return static_cast<int>(exit_code_for(s.code()));
   }
 
+  const auto observations_path =
+      (fs::path{out_dir} / "target_observations.yaml").string();
+  if (auto s = td::save_target_observations_to_file(
+          result, dataset.frames, board_cfg, observations_path);
+      !s.ok()) {
+    std::cerr << "detect-targets-debug: failed to write " << observations_path
+              << ": " << s.message() << "\n";
+    return static_cast<int>(exit_code_for(s.code()));
+  }
+
   ArtifactIndex artifacts;
   artifacts.out_dir = out_dir;
   artifacts.named["target_detection_summary"] = "target_detection_summary.yaml";
+  artifacts.named["target_observations"]      = "target_observations.yaml";
   const auto art_path = (fs::path{out_dir} / "artifacts.yaml").string();
   if (auto s = io::save_artifact_index_to_file(artifacts, art_path); !s.ok()) {
     std::cerr << "detect-targets-debug: failed to write " << art_path << ": "
@@ -301,6 +313,7 @@ int run_detect_targets_debug(const std::string& images_path,
             << "  successful       : " << result.successful_frame_count << "\n"
             << "  failed           : " << result.failed_frame_count << "\n"
             << "  observations     : " << observation_count << "\n"
+            << "  observations_yaml: " << observations_path << "\n"
             << "  out_dir          : " << out_dir << "\n";
 
   if (result.successful_frame_count == 0 && result.frame_count > 0) {

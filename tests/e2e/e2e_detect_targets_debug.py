@@ -101,12 +101,60 @@ def read_summary(out_dir):
         return f.read()
 
 
-def assert_only_summary_and_artifacts(out_dir):
+def read_observations(out_dir):
+    path = os.path.join(out_dir, 'target_observations.yaml')
+    with open(path, 'r', encoding='utf-8') as f:
+        return f.read()
+
+
+def assert_expected_output_files(out_dir):
     files = list_out_files(out_dir)
-    if files != ['artifacts.yaml', 'target_detection_summary.yaml']:
-        print('[fail] unexpected output files: ' + repr(files), file=sys.stderr)
+    expected = sorted([
+        'artifacts.yaml',
+        'target_detection_summary.yaml',
+        'target_observations.yaml',
+    ])
+    if files != expected:
+        print('[fail] unexpected output files: ' + repr(files),
+              file=sys.stderr)
         return False
     return True
+
+
+def assert_artifacts_index(arts_text):
+    for name in ('target_detection_summary.yaml', 'target_observations.yaml'):
+        if name not in arts_text:
+            print('[fail] artifacts missing ' + name, file=sys.stderr)
+            return False
+    return True
+
+
+def count_observations_blocks(text):
+    return len(re.findall(r'^\s*-\s*frame_index:', text, flags=re.MULTILINE))
+
+
+def corner_block(text, corner_id):
+    lines = text.splitlines()
+    for i, line in enumerate(lines):
+        if not re.match(r'\s*-\s*id:\s*' + str(corner_id) + r'\s*$', line):
+            continue
+        out = {}
+        for j in range(i + 1, min(i + 10, len(lines))):
+            if re.match(r'\s*-\s*id:\s*\d+', lines[j]):
+                break
+            m = re.match(r'\s+(\w+):\s*(\S+)', lines[j])
+            if m:
+                out[m.group(1)] = m.group(2)
+        return out
+    return None
+
+
+def is_finite_number(s):
+    try:
+        v = float(s)
+        return v == v and abs(v) != float('inf')
+    except ValueError:
+        return False
 
 
 def test_success_one_board(cli):
@@ -119,11 +167,11 @@ def test_success_one_board(cli):
         if proc.returncode != 0:
             print('[fail] A: exit %d' % proc.returncode, file=sys.stderr)
             return 1
-        if not assert_only_summary_and_artifacts(out):
+        if not assert_expected_output_files(out):
             return 1
         text = read_summary(out)
         if 'mscal.target_detection_debug.v1' not in text:
-            print('[fail] A: missing schema', file=sys.stderr)
+            print('[fail] A: missing summary schema', file=sys.stderr)
             return 1
         for key, val in (
             ('frame_count', '1'),
@@ -139,9 +187,39 @@ def test_success_one_board(cli):
                 print('[fail] A: %s got %r want %s' % (key, got, val),
                       file=sys.stderr)
                 return 1
+        obs_text = read_observations(out)
+        if 'mscal.target_observations.v1' not in obs_text:
+            print('[fail] A: missing observations schema', file=sys.stderr)
+            return 1
+        if count_observations_blocks(obs_text) != 1:
+            print('[fail] A: observations count', file=sys.stderr)
+            return 1
+        if grep(obs_text, 'corner_count') != '70':
+            print('[fail] A: corner_count', file=sys.stderr)
+            return 1
+        c0 = corner_block(obs_text, 0)
+        c69 = corner_block(obs_text, 69)
+        if not c0 or c0.get('row') != '0' or c0.get('col') != '0':
+            print('[fail] A: corner 0 row/col', file=sys.stderr)
+            return 1
+        if not c69 or c69.get('row') != '6' or c69.get('col') != '9':
+            print('[fail] A: corner 69 row/col', file=sys.stderr)
+            return 1
+        for c in (c0, c69):
+            if c.get('object_z') != '0':
+                print('[fail] A: object_z', file=sys.stderr)
+                return 1
+            if not is_finite_number(c.get('image_x', '')) or not is_finite_number(c.get('image_y', '')):
+                print('[fail] A: image coords', file=sys.stderr)
+                return 1
+        if float(c0.get('object_x', '-1')) != 0.0 or float(c0.get('object_y', '-1')) != 0.0:
+            print('[fail] A: corner 0 object point', file=sys.stderr)
+            return 1
+        if abs(float(c69.get('object_x')) - 9 * 0.04) > 1e-9 or abs(float(c69.get('object_y')) - 6 * 0.04) > 1e-9:
+            print('[fail] A: corner 69 object point', file=sys.stderr)
+            return 1
         arts = open(os.path.join(out, 'artifacts.yaml'), encoding='utf-8').read()
-        if 'target_detection_summary.yaml' not in arts:
-            print('[fail] A: artifacts missing summary ref', file=sys.stderr)
+        if not assert_artifacts_index(arts):
             return 1
     print('[ok] A success one checkerboard')
     return 0
@@ -170,6 +248,15 @@ def test_mixed(cli):
         if 'failed_frames' not in text or 'blank.bmp' not in text:
             print('[fail] B: failed_frames', file=sys.stderr)
             return 1
+        obs_text = read_observations(out)
+        if count_observations_blocks(obs_text) != 1:
+            print('[fail] B: observations count', file=sys.stderr)
+            return 1
+        if not assert_expected_output_files(out):
+            return 1
+        arts = open(os.path.join(out, 'artifacts.yaml'), encoding='utf-8').read()
+        if not assert_artifacts_index(arts):
+            return 1
     print('[ok] B mixed success and failure')
     return 0
 
@@ -189,6 +276,19 @@ def test_all_fail(cli):
         text = read_summary(out)
         if grep(text, 'failed_frame_count') != grep(text, 'frame_count'):
             print('[fail] C: failed_frame_count', file=sys.stderr)
+            return 1
+        obs_text = read_observations(out)
+        if count_observations_blocks(obs_text) != 0:
+            print('[fail] C: observations should be empty', file=sys.stderr)
+            return 1
+        if re.search(r'^\s*observations:\s*\[\s*\]\s*$', obs_text, re.MULTILINE) is None and \
+           'observations: []' not in obs_text.replace(' ', ''):
+            print('[fail] C: observations list not empty', file=sys.stderr)
+            return 1
+        if not assert_expected_output_files(out):
+            return 1
+        arts = open(os.path.join(out, 'artifacts.yaml'), encoding='utf-8').read()
+        if not assert_artifacts_index(arts):
             return 1
     print('[ok] C all frames fail exit 3')
     return 0
@@ -247,6 +347,30 @@ def test_empty_folder(cli):
     return 0
 
 
+def test_artifacts_round_trip(cli):
+    with tempfile.TemporaryDirectory(prefix='mscal_dbg_img_') as img, \
+         tempfile.TemporaryDirectory(prefix='mscal_dbg_out_') as out:
+        write_checkerboard_bmp(os.path.join(img, 'board.bmp'), 7, 10)
+        proc = run_cli(cli, base_args(img, out))
+        if proc.returncode != 0:
+            print('[fail] I: exit %d' % proc.returncode, file=sys.stderr)
+            return 1
+        if not assert_expected_output_files(out):
+            return 1
+        arts_path = os.path.join(out, 'artifacts.yaml')
+        with open(arts_path, encoding='utf-8') as f:
+            arts = f.read()
+        for rel in ('target_detection_summary.yaml', 'target_observations.yaml'):
+            if rel not in arts:
+                print('[fail] I: missing artifact entry ' + rel, file=sys.stderr)
+                return 1
+            if not os.path.isfile(os.path.join(out, rel)):
+                print('[fail] I: missing file ' + rel, file=sys.stderr)
+                return 1
+    print('[ok] I artifacts round-trip')
+    return 0
+
+
 def test_auto_format(cli):
     with tempfile.TemporaryDirectory(prefix='mscal_dbg_img_') as img, \
          tempfile.TemporaryDirectory(prefix='mscal_dbg_out_') as out:
@@ -283,6 +407,7 @@ def main():
         test_unsupported_target,
         test_invalid_config,
         test_empty_folder,
+        test_artifacts_round_trip,
         test_auto_format,
     ):
         rc |= fn(cli)

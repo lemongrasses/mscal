@@ -6,8 +6,16 @@
 # mscal_core canonical types.
 #-----------------------------------------------------------------------------
 
+find_package(yaml-cpp CONFIG REQUIRED)
+if(TARGET yaml-cpp::yaml-cpp)
+  set(MSCAL_YAML_CPP_TARGET yaml-cpp::yaml-cpp)
+else()
+  set(MSCAL_YAML_CPP_TARGET yaml-cpp)
+endif()
+
 add_library(mscal_backend_target_detection STATIC
   src/target_detector_registry.cpp
+  src/target_observation_yaml.cpp
 )
 add_library(mscal::backend::target_detection ALIAS mscal_backend_target_detection)
 
@@ -21,4 +29,5 @@ target_compile_features(mscal_backend_target_detection PUBLIC cxx_std_20)
 target_link_libraries(mscal_backend_target_detection
   PUBLIC  mscal::core
   PRIVATE mscal::options
+          ${MSCAL_YAML_CPP_TARGET}
 )

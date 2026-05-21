@@ -217,7 +217,8 @@ mscal-cli detect-targets-debug --images frames/ \
 ```
 
 Inner-corner rows/cols match OpenCV `patternSize = (cols, rows)`. Outputs are
-`target_detection_summary.yaml` and `artifacts.yaml` only (no calibration).
+`target_detection_summary.yaml`, `target_observations.yaml`, and `artifacts.yaml`
+(no calibration or intrinsics).
 
 ## Public-header boundary
 
