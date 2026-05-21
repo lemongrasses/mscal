@@ -55,6 +55,8 @@ ABS_TOL_NKB  = 1.0e-12
 def near(a, b, rel, abs_):
     if a is None or b is None:
         return False
+    if math.isnan(a) and math.isnan(b):
+        return True
     if not (math.isfinite(a) and math.isfinite(b)):
         return a == b
     if abs(a - b) <= abs_:
@@ -155,7 +157,19 @@ def main():
             ("accel_z_adev", "accel_z_adev_m_per_s2"),
         ]
         max_rel_err = 0.0
+        max_abs_adev = 0.0
         for i, (m_row, c_row) in enumerate(zip(matlab_curve, mscal_curve)):
+            try:
+                m_m = int(float(m_row["cluster_size_m"]))
+                c_m = int(float(c_row["cluster_size_m"]))
+            except (KeyError, ValueError):
+                print("[fail] missing cluster_size_m @ row %d" % i,
+                      file=sys.stderr)
+                return 1
+            if m_m != c_m:
+                print("[fail] row %d cluster_size_m: mscal=%d matlab=%d" %
+                      (i, c_m, m_m), file=sys.stderr)
+                return 1
             for matlab_key, mscal_key in adev_keys:
                 try:
                     m = float(m_row[matlab_key])
@@ -165,14 +179,16 @@ def main():
                           (matlab_key, i), file=sys.stderr)
                     return 1
                 if not near(m, c, REL_TOL_ADEV, ABS_TOL_ADEV):
-                    print("[fail] row %d %s: mscal=%g matlab=%g" %
-                          (i, mscal_key, c, m), file=sys.stderr)
+                    print("[fail] row %d %s (m=%d): mscal=%g matlab=%g" %
+                          (i, mscal_key, m_m, c, m), file=sys.stderr)
                     return 1
-                base = max(abs(m), abs(c))
-                if base > 0:
-                    rel = abs(m - c) / base
-                    if rel > max_rel_err:
-                        max_rel_err = rel
+                if math.isfinite(m) and math.isfinite(c):
+                    max_abs_adev = max(max_abs_adev, abs(m - c))
+                    base = max(abs(m), abs(c))
+                    if base > 0:
+                        rel = abs(m - c) / base
+                        if rel > max_rel_err:
+                            max_rel_err = rel
 
         # ---- Per-axis N / K / B parity --------------------------------------
         with open(os.path.join(out, "allan_noise_summary.yaml"),
@@ -181,6 +197,7 @@ def main():
         axes = ("gyro_x", "gyro_y", "gyro_z",
                 "accel_x", "accel_y", "accel_z")
         max_rel_nkb = 0.0
+        max_abs_nkb = 0.0
         for axis in axes:
             for kind in ("N", "K", "B"):
                 golden_col = axis + "_" + kind
@@ -198,15 +215,19 @@ def main():
                           (axis, kind, mscal_val, golden_val),
                           file=sys.stderr)
                     return 1
-                base = max(abs(mscal_val), abs(golden_val))
-                if base > 0:
-                    rel = abs(mscal_val - golden_val) / base
-                    if rel > max_rel_nkb:
-                        max_rel_nkb = rel
+                if math.isfinite(mscal_val) and math.isfinite(golden_val):
+                    max_abs_nkb = max(max_abs_nkb,
+                                      abs(mscal_val - golden_val))
+                    base = max(abs(mscal_val), abs(golden_val))
+                    if base > 0:
+                        rel = abs(mscal_val - golden_val) / base
+                        if rel > max_rel_nkb:
+                            max_rel_nkb = rel
 
         print("[pass] e2e_imu_allan_matlab_parity "
-              "(max adev rel err = %g, max N/K/B rel err = %g)" %
-              (max_rel_err, max_rel_nkb))
+              "(max adev rel err = %g, max adev abs err = %g, "
+              "max N/K/B rel err = %g, max N/K/B abs err = %g)" %
+              (max_rel_err, max_abs_adev, max_rel_nkb, max_abs_nkb))
     return 0
 
 

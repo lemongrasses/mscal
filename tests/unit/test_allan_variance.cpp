@@ -142,7 +142,9 @@ int main() {
     const auto curve = compute_overlapping_allan_deviation(x, 0.005, schedule);
     MSCAL_CHECK(!curve.empty());
     for (double v : curve.adev) {
-      MSCAL_CHECK(v < 1.0e-12);
+      if (std::isfinite(v)) {
+        MSCAL_CHECK(v < 1.0e-12);
+      }
     }
   }
 
@@ -203,9 +205,13 @@ int main() {
     }
     MSCAL_CHECK(differ);
     // Other gyro / accel axes (z input was all zeros) must produce a
-    // near-zero ADEV at every tau.
-    for (double v : r.value().gyro_y.adev)  MSCAL_CHECK(v < 1e-12);
-    for (double v : r.value().accel_y.adev) MSCAL_CHECK(v < 1e-12);
+    // near-zero ADEV at every finite tau (NaN tail rows match MATLAB).
+    for (double v : r.value().gyro_y.adev) {
+      if (std::isfinite(v)) MSCAL_CHECK(v < 1e-12);
+    }
+    for (double v : r.value().accel_y.adev) {
+      if (std::isfinite(v)) MSCAL_CHECK(v < 1e-12);
+    }
   }
 
   // ------------------------------------------------------------------------

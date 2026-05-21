@@ -208,6 +208,32 @@ do not depend on them by accident:
   into pass/fail decisions; that is the M2b production scope
   (`imu-calibrate`).
 
+## MATLAB golden parity (M2a1)
+
+End-to-end parity is locked by committed fixtures under
+[`tests/fixtures/imu_allan/`](../tests/fixtures/imu_allan/):
+
+| Artifact | Generator | Notes |
+|----------|-----------|-------|
+| `matlab_reference_input.csv` | `generate_matlab_reference_input.py` | 8192 × 100 Hz; analytic signals only |
+| `matlab_reference_allan_curve.csv` | `generate_matlab_allan_golden.m` | Calls `AllanVar.m`; **not** C++ |
+
+Regeneration commands (repository root):
+
+```bash
+python3 tests/fixtures/imu_allan/generate_matlab_reference_input.py
+matlab -batch "run('tests/fixtures/imu_allan/generate_matlab_allan_golden.m')"
+```
+
+`e2e_imu_allan_matlab_parity` compares C++ `imu-allan-debug` output against the
+golden CSV. Tolerances: ADEV relative ≤ 1e-3 / absolute ≤ 1e-12; N/K/B relative
+≤ 5e-3 / absolute ≤ 1e-12. Rows where MATLAB yields `NaN` ADEV (e.g. when
+`L - 2*m = 0` at the largest cluster size) must also be `NaN` in C++; the M2a1
+backend change emits those rows instead of dropping them.
+
+Observed max errors on the committed golden (well inside tolerance): ADEV rel
+~5e-12, N/K/B rel ~7e-12.
+
 ## Cross-references
 
 - Reference MATLAB: [`references/matlab/imu_allan/AllanVar.m`](../references/matlab/imu_allan/AllanVar.m), [`references/matlab/imu_allan/ErrorModel.m`](../references/matlab/imu_allan/ErrorModel.m)

@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <vector>
 
 namespace mscal::backend::allan_variance {
@@ -86,8 +87,20 @@ AllanAxisCurve compute_overlapping_allan_deviation(
     //                         - 2*theta(1+mi:L-mi)
     //                         + theta(1:L-2*mi)).^2)
     //         / (2 * tau.^2 * (L - 2*mi))
-    if (mi == 0)        continue;
-    if (2 * mi >= L)    continue;   // L - 2*mi <= 0 → divisor invalid
+    //
+    // AllanVar.m does not drop cluster sizes when L - 2*mi <= 0; the
+    // sum is empty and the division yields NaN in adev. Match that
+    // behavior so the tau grid length agrees with MATLAB golden parity.
+    const double tau = static_cast<double>(mi) * t0;
+    curve.tau_s.push_back(tau);
+    curve.cluster_size_m.push_back(mi);
+
+    if (mi == 0 || 2 * mi >= L) {
+      curve.adev.push_back(std::numeric_limits<double>::quiet_NaN());
+      curve.effective_sample_count.push_back(0);
+      continue;
+    }
+
     const std::size_t N_eff = L - 2 * mi;
     double sum_sq = 0.0;
     for (std::size_t k = 0; k < N_eff; ++k) {
@@ -96,12 +109,9 @@ AllanAxisCurve compute_overlapping_allan_deviation(
                      + theta[k];
       sum_sq += d * d;
     }
-    const double tau = static_cast<double>(mi) * t0;
     const double avar = sum_sq /
                         (2.0 * tau * tau * static_cast<double>(N_eff));
     const double adev = std::sqrt(avar);
-    curve.tau_s.push_back(tau);
-    curve.cluster_size_m.push_back(mi);
     curve.adev.push_back(adev);
     curve.effective_sample_count.push_back(N_eff);
   }
