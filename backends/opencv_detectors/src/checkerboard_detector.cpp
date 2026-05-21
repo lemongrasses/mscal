@@ -54,6 +54,62 @@ std::string frame_failure_label(const std::string& path,
   return path + ": " + reason;
 }
 
+bool option_is_true(const std::map<std::string, std::string>& options,
+                    const char*                           key) {
+  const auto it = options.find(key);
+  if (it == options.end()) return false;
+  const std::string v = it->second;
+  return v == "1" || v == "true" || v == "yes" || v == "on";
+}
+
+bool option_bool(const std::map<std::string, std::string>& options,
+                 const char*                           key,
+                 bool                                  default_value) {
+  const auto it = options.find(key);
+  if (it == options.end()) return default_value;
+  if (option_is_true(options, key)) return true;
+  const std::string v = it->second;
+  if (v == "0" || v == "false" || v == "no" || v == "off") return false;
+  return default_value;
+}
+
+::mscal::Expected<int> find_chessboard_corner_flags(
+    const std::map<std::string, std::string>& options) {
+  const auto profile_it = options.find("checkerboard_profile");
+  const std::string profile =
+      profile_it == options.end() ? std::string{"default"} : profile_it->second;
+
+  if (profile != "default" && profile != "robust") {
+    return Status::fail(
+        ErrorCode::InvalidArgument,
+        "opencv_checkerboard: unsupported checkerboard_profile '" + profile +
+            "' (expected default or robust)");
+  }
+
+  int flags = 0;
+  const bool use_robust_profile = profile == "robust";
+
+  const bool adaptive = option_bool(options, "adaptive_threshold", true);
+  const bool normalize  = option_bool(options, "normalize_image", true);
+  const bool fast_check = option_bool(options, "fast_check", false);
+
+  if (adaptive) flags |= cv::CALIB_CB_ADAPTIVE_THRESH;
+  if (normalize) flags |= cv::CALIB_CB_NORMALIZE_IMAGE;
+  if (fast_check) flags |= cv::CALIB_CB_FAST_CHECK;
+  if (use_robust_profile) {
+    flags |= cv::CALIB_CB_FILTER_QUADS;
+    flags |= cv::CALIB_CB_CLUSTERING;
+  }
+
+  return flags;
+}
+
+std::string profile_label(const std::map<std::string, std::string>& options) {
+  const auto it = options.find("checkerboard_profile");
+  if (it == options.end()) return "default";
+  return it->second;
+}
+
 TargetObservation make_observation(const TargetDetectionRequest& request,
                                    const CheckerboardConfig&           board,
                                    const CameraFrame&                  frame,
@@ -129,7 +185,11 @@ bool OpenCvCheckerboardDetector::supports_target(TargetType target_type) const {
   result.target_type   = TargetType::Checkerboard;
   result.frame_count   = request.frames.size();
 
-  const int flags = cv::CALIB_CB_ADAPTIVE_THRESH | cv::CALIB_CB_NORMALIZE_IMAGE;
+  auto flags_exp = find_chessboard_corner_flags(request.options);
+  if (!flags_exp.ok()) return flags_exp.error();
+  const int flags = flags_exp.value();
+  const std::string profile = profile_label(request.options);
+  result.warnings.push_back("checkerboard_profile=" + profile);
 
   for (const auto& frame : request.frames) {
     ++result.processed_frame_count;

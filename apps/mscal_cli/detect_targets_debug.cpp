@@ -168,6 +168,7 @@ int run_detect_targets_debug(const std::string& images_path,
                              int                checkerboard_cols,
                              double             square_size_m,
                              const std::string& detector_name,
+                             const std::string& checkerboard_profile,
                              const std::string& out_dir) {
   namespace fs     = std::filesystem;
   namespace common = adapters::common;
@@ -193,6 +194,12 @@ int run_detect_targets_debug(const std::string& images_path,
   }
   if (square_size_m <= 0.0) {
     std::cerr << "detect-targets-debug: --square-size must be > 0.\n";
+    return static_cast<int>(ExitCode::UserError);
+  }
+  if (!checkerboard_profile.empty() && checkerboard_profile != "default" &&
+      checkerboard_profile != "robust") {
+    std::cerr << "detect-targets-debug: unsupported --checkerboard-profile '"
+              << checkerboard_profile << "' (expected default or robust).\n";
     return static_cast<int>(ExitCode::UserError);
   }
 
@@ -258,6 +265,9 @@ int run_detect_targets_debug(const std::string& images_path,
   req.target     = board_cfg;
   req.frames     = dataset.frames;
   req.input_path = images_path;
+  if (!checkerboard_profile.empty()) {
+    req.options["checkerboard_profile"] = checkerboard_profile;
+  }
 
   auto detected = detector.value()->detect(req);
   if (!detected.ok()) {
@@ -309,6 +319,7 @@ int run_detect_targets_debug(const std::string& images_path,
             << "  sensor           : " << result.sensor_id.to_string() << "\n"
             << "  target           : checkerboard\n"
             << "  detector         : " << result.detector_name << "\n"
+            << "  checkerboard_profile : " << checkerboard_profile << "\n"
             << "  frames           : " << result.frame_count << "\n"
             << "  successful       : " << result.successful_frame_count << "\n"
             << "  failed           : " << result.failed_frame_count << "\n"

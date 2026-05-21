@@ -183,6 +183,46 @@ int main() {
     MSCAL_CHECK_EQ(r.code(), ErrorCode::InvalidArgument);
   }
 
+  // 8. Default profile detects synthetic checkerboard (unchanged behavior).
+  {
+    TargetDetectionRequest req = make_request({good_path});
+    req.options["checkerboard_profile"] = "default";
+    auto r = det.detect(req);
+    MSCAL_CHECK(r.ok());
+    MSCAL_CHECK_EQ(r.value().successful_frame_count, static_cast<std::size_t>(1));
+  }
+
+  // 9. Robust profile detects synthetic checkerboard.
+  {
+    TargetDetectionRequest req = make_request({good_path});
+    req.options["checkerboard_profile"] = "robust";
+    auto r = det.detect(req);
+    MSCAL_CHECK(r.ok());
+    MSCAL_CHECK_EQ(r.value().successful_frame_count, static_cast<std::size_t>(1));
+    MSCAL_CHECK(r.value().warnings[0].find("checkerboard_profile=robust") !=
+                std::string::npos);
+  }
+
+  // 10. Invalid checkerboard_profile.
+  {
+    TargetDetectionRequest req = make_request({good_path});
+    req.options["checkerboard_profile"] = "aggressive";
+    auto r = det.detect(req);
+    MSCAL_CHECK(!r.ok());
+    MSCAL_CHECK_EQ(r.code(), ErrorCode::InvalidArgument);
+    MSCAL_CHECK(r.error().message().find("checkerboard_profile") !=
+                std::string::npos);
+  }
+
+  // 11. Blank frame still fails under robust profile.
+  {
+    TargetDetectionRequest req = make_request({blank_path});
+    req.options["checkerboard_profile"] = "robust";
+    auto r = det.detect(req);
+    MSCAL_CHECK(r.ok());
+    MSCAL_CHECK_EQ(r.value().failed_frame_count, static_cast<std::size_t>(1));
+  }
+
   fs::remove_all(tmp, ec);
   MSCAL_TEST_REPORT("opencv_checkerboard_detector");
 }

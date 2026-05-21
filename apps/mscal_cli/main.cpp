@@ -812,7 +812,8 @@ int main(int argc, char** argv) {
   int         dbg_cb_rows      = 0;
   int         dbg_cb_cols      = 0;
   double      dbg_square_size  = 0.0;
-  std::string dbg_detector     = "opencv_checkerboard";
+  std::string dbg_detector            = "opencv_checkerboard";
+  std::string dbg_checkerboard_profile = "default";
   std::string dbg_out;
   detect_dbg->add_option("--images", dbg_images,
                          "Path to image directory")->required();
@@ -836,11 +837,17 @@ int main(int argc, char** argv) {
                          "Detector backend (opencv_checkerboard). "
                          "Default: opencv_checkerboard.")
       ->capture_default_str();
+  detect_dbg
+      ->add_option("--checkerboard-profile", dbg_checkerboard_profile,
+                   "Checkerboard findChessboardCorners profile "
+                   "(default|robust). Default: default.")
+      ->capture_default_str();
   detect_dbg->add_option("--out", dbg_out, "Output directory")->required();
   detect_dbg->callback([&]() {
     std::exit(mscal::cli::run_detect_targets_debug(
         dbg_images, dbg_image_format, dbg_sensor_id, dbg_target, dbg_cb_rows,
-        dbg_cb_cols, dbg_square_size, dbg_detector, dbg_out));
+        dbg_cb_cols, dbg_square_size, dbg_detector, dbg_checkerboard_profile,
+        dbg_out));
   });
 
   // -- camera-calibrate (M4e: observations YAML → intrinsics + reports) ------

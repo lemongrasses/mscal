@@ -56,6 +56,7 @@ Registration: `register_opencv_checkerboard_detector(registry)`
 | Target | `TargetType::Checkerboard` only |
 | Input | `CameraFrame` / `ImageRef.path` — images loaded with `cv::imread` (grayscale) |
 | Detection | `cv::findChessboardCorners` + `cv::cornerSubPix` |
+| Profiles | `request.options["checkerboard_profile"]`: `default` (adaptive thresh + normalize) or `robust` (+ filter quads + clustering). Optional per-flag overrides: `adaptive_threshold`, `normalize_image`, `fast_check` (`true`/`false`). Does not guarantee detection. |
 | Output | `TargetDetectionResult` with `TargetObservation` corners (row-major ids) |
 | Calibration | **Not performed** — detection only |
 | CLI | `detect-targets-debug` only (M3h); not in `camera-calibrate` |
@@ -101,12 +102,14 @@ mscal-cli detect-targets-debug \
   --checkerboard-cols <inner_cols> \
   --square-size <meters> \
   [--detector opencv_checkerboard] \
+  [--checkerboard-profile default|robust] \
   --out <out_dir>
 ```
 
 | Option | Default / notes |
 |--------|-----------------|
 | `--detector` | `opencv_checkerboard` when omitted |
+| `--checkerboard-profile` | `default` — same as pre-M4n behavior (`CALIB_CB_ADAPTIVE_THRESH` + `CALIB_CB_NORMALIZE_IMAGE`). `robust` adds `FILTER_QUADS` and `CLUSTERING` for harder frames; diagnostic only. |
 | `--image-format` | `auto` → `image_folder` today |
 
 **Outputs:**

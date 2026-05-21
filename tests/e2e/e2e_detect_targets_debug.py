@@ -389,6 +389,24 @@ def test_auto_format(cli):
     return 0
 
 
+def test_robust_profile(cli):
+    with tempfile.TemporaryDirectory(prefix='mscal_dbg_img_') as img, \
+         tempfile.TemporaryDirectory(prefix='mscal_dbg_out_') as out:
+        write_checkerboard_bmp(os.path.join(img, 'board.bmp'), 7, 10)
+        args = base_args(img, out) + ['--checkerboard-profile', 'robust']
+        proc = run_cli(cli, args)
+        if proc.returncode != 0:
+            print('[fail] J: exit %d' % proc.returncode, file=sys.stderr)
+            sys.stderr.write(proc.stderr)
+            return 1
+        text = read_summary(out)
+        if grep(text, 'successful_frame_count') != '1':
+            print('[fail] J: successful_frame_count', file=sys.stderr)
+            return 1
+    print('[ok] J robust checkerboard profile')
+    return 0
+
+
 def main():
     if len(sys.argv) != 2:
         print('usage: e2e_detect_targets_debug.py <mscal-cli>', file=sys.stderr)
@@ -409,6 +427,7 @@ def main():
         test_empty_folder,
         test_artifacts_round_trip,
         test_auto_format,
+        test_robust_profile,
     ):
         rc |= fn(cli)
     return rc

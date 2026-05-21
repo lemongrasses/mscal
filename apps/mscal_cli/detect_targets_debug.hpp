@@ -12,6 +12,7 @@ int run_detect_targets_debug(const std::string& images_path,
                              int                checkerboard_cols,
                              double             square_size_m,
                              const std::string& detector_name,
+                             const std::string& checkerboard_profile,
                              const std::string& out_dir);
 
 }  // namespace mscal::cli

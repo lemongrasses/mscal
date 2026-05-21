@@ -213,7 +213,8 @@ checkerboard backend (`opencv_checkerboard`) is available via the debug CLI:
 ```bash
 mscal-cli detect-targets-debug --images frames/ \
   --target checkerboard --checkerboard-rows 7 --checkerboard-cols 10 \
-  --square-size 0.04 --sensor-id cam0 --out out/
+  --square-size 0.04 --sensor-id cam0 \
+  [--checkerboard-profile default|robust] --out out/
 ```
 
 Inner-corner rows/cols match OpenCV `patternSize = (cols, rows)`. Outputs are

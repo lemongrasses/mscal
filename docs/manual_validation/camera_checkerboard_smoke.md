@@ -137,8 +137,17 @@ mscal-cli detect-targets-debug \
   --checkerboard-cols INNER_COLS \
   --square-size SQUARE_SIZE_M \
   --detector opencv_checkerboard \
+  [--checkerboard-profile default|robust] \
   --out "${WORK_DIR}/detection"
 ```
+
+Optional diagnostics: `python3 tools/inspect_checkerboard_images.py
+"${DATASET_ROOT}/images"` (OpenCV required; see M4n run note for example tags).
+
+Optional `--checkerboard-profile robust` enables stronger OpenCV
+`findChessboardCorners` flags (`FILTER_QUADS`, `CLUSTERING`) on top of the
+default adaptive-threshold + normalize path. It is **diagnostic only** and does
+not guarantee recovery of failed frames.
 
 **Outputs under `${WORK_DIR}/detection`:**
 
