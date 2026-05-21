@@ -160,6 +160,13 @@ python3 tools/run_camera_checkerboard_smoke.py \
   --manifest /home/point001/lemongrass/datasets/mscal/camera_checkerboard_smoke_002/dataset.yaml
 ```
 
+**smoke_002 outcome (2026-05-21):** 104/104 detections, RMSE ~0.54 px, max ~3.65 px —
+meets the targets below. See
+[`runs/camera_checkerboard_smoke_002.md`](runs/camera_checkerboard_smoke_002.md).
+
+Set `output_root` in `dataset.yaml` (non-empty) so `run_camera_checkerboard_smoke.py` can
+dry-run/execute; an empty `output_root` fails manifest validation.
+
 ## 11. Acceptance criteria for the next smoke run
 
 | Step | Criterion |
@@ -170,6 +177,7 @@ python3 tools/run_camera_checkerboard_smoke.py \
 | `quality.yaml` | `passed` or `passed_with_warnings` (default profile) |
 | `reprojection_report.yaml` | RMSE **preferably below** smoke_001 baseline (~1.18 px); **review `max_error_px`** even if quality passes |
 | Sanity (manual) | If you drop **2–3** worst views in a one-off YAML experiment, **fx/fy should not shift by tens of percent** (see M4o); large drift means poses or capture are still poor |
+| Max error review | **`quality: passed` does not imply low per-view max error** — always read `reprojection_report.yaml` (smoke_001 max 7.5 px while passed) |
 
 Record results in `docs/manual_validation/runs/camera_checkerboard_smoke_002.md` (text only; no images or `/tmp` YAML in git).
 
