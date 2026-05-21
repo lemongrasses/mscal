@@ -53,6 +53,8 @@
 #include <mscal/sensors/sensor_id.hpp>
 #include <mscal/time/time_unit.hpp>
 
+#include "detect_targets_debug.hpp"
+
 namespace {
 
 enum class ExitCode : int {
@@ -802,6 +804,48 @@ int main(int argc, char** argv) {
   imu->callback([&]() {
     std::exit(run_imu_calibrate(imu_path, imu_format, imu_sensor_id, imu_out,
                                 imu_run_id, imu_profile, imu_allan_max_num_m));
+  });
+
+  // -- detect-targets-debug (M3h checkerboard debug) ---------------------------
+  auto* detect_dbg = app.add_subcommand(
+      "detect-targets-debug",
+      "Run checkerboard target detection on an image folder (debug).");
+  std::string dbg_images;
+  std::string dbg_image_format = "auto";
+  std::string dbg_sensor_id    = "cam0";
+  std::string dbg_target       = "checkerboard";
+  int         dbg_cb_rows      = 0;
+  int         dbg_cb_cols      = 0;
+  double      dbg_square_size  = 0.0;
+  std::string dbg_detector     = "opencv_checkerboard";
+  std::string dbg_out;
+  detect_dbg->add_option("--images", dbg_images,
+                         "Path to image directory")->required();
+  detect_dbg->add_option("--image-format", dbg_image_format,
+                         "Camera adapter (auto|image_folder). Default: auto.")
+      ->capture_default_str();
+  detect_dbg->add_option("--sensor-id", dbg_sensor_id,
+                         "Camera sensor id")->capture_default_str();
+  detect_dbg->add_option("--target", dbg_target,
+                         "Target type (checkerboard only)")
+      ->capture_default_str();
+  detect_dbg->add_option("--checkerboard-rows", dbg_cb_rows,
+                         "Inner corner rows (OpenCV pattern height)")
+      ->required();
+  detect_dbg->add_option("--checkerboard-cols", dbg_cb_cols,
+                         "Inner corner columns (OpenCV pattern width)")
+      ->required();
+  detect_dbg->add_option("--square-size", dbg_square_size,
+                         "Checkerboard square size in meters")->required();
+  detect_dbg->add_option("--detector", dbg_detector,
+                         "Detector backend (opencv_checkerboard). "
+                         "Default: opencv_checkerboard.")
+      ->capture_default_str();
+  detect_dbg->add_option("--out", dbg_out, "Output directory")->required();
+  detect_dbg->callback([&]() {
+    std::exit(mscal::cli::run_detect_targets_debug(
+        dbg_images, dbg_image_format, dbg_sensor_id, dbg_target, dbg_cb_rows,
+        dbg_cb_cols, dbg_square_size, dbg_detector, dbg_out));
   });
 
   // -- camera-calibrate (not implemented yet) --------------------------------

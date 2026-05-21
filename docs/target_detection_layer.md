@@ -58,7 +58,7 @@ Registration: `register_opencv_checkerboard_detector(registry)`
 | Detection | `cv::findChessboardCorners` + `cv::cornerSubPix` |
 | Output | `TargetDetectionResult` with `TargetObservation` corners (row-major ids) |
 | Calibration | **Not performed** — detection only |
-| CLI | **Not wired** in M3g |
+| CLI | `detect-targets-debug` only (M3h); not in `camera-calibrate` |
 
 ### CheckerboardConfig → OpenCV `patternSize`
 
@@ -86,13 +86,44 @@ processing frames.
 (BSD-2). Kalibr ETH `apriltag2` may appear only as an optional reference bridge
 (`MSCAL_WITH_KALIBR_BRIDGE`), not as the default production detector.
 
+## CLI: `detect-targets-debug` (M3h)
+
+Developer command: load an image folder, run `opencv_checkerboard`, write debug
+summary artifacts (not final observation YAML).
+
+```bash
+mscal-cli detect-targets-debug \
+  --images <dir> \
+  [--image-format auto|image_folder] \
+  --sensor-id cam0 \
+  --target checkerboard \
+  --checkerboard-rows <inner_rows> \
+  --checkerboard-cols <inner_cols> \
+  --square-size <meters> \
+  [--detector opencv_checkerboard] \
+  --out <out_dir>
+```
+
+| Option | Default / notes |
+|--------|-----------------|
+| `--detector` | `opencv_checkerboard` when omitted |
+| `--image-format` | `auto` → `image_folder` today |
+
+**Outputs:** `target_detection_summary.yaml` (`mscal.target_detection_debug.v1`)
+and `artifacts.yaml` only.
+
+**Exit codes:** `0` when at least one frame detects; `3` when every frame fails
+detection (summary still written); `1` user/args; `2` dataset load (empty folder).
+
+Does **not** calibrate intrinsics or export full corner arrays.
+
 ## Boundaries
 
 - **No image decoding** in the registry module itself.
 - **No OpenCV / AprilTag** types in `mscal_core` public headers.
 - Detectors may use `ImageView` / internal `cv::Mat` inside backend `.cpp` files
   only (see ADR-0001 D7).
-- **No CLI wiring** yet; **no** `target_observations.yaml` export.
+- **No** `target_observations.yaml` export yet.
 - OpenCV is confined to `backends/opencv_detectors` (not in `mscal_core` public headers).
 
 ## Tests

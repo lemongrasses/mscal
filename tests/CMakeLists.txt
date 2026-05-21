@@ -99,6 +99,17 @@ if(TARGET mscal_cli)
   )
 
   add_test(
+    NAME e2e_detect_targets_debug
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_detect_targets_debug.py
+      $<TARGET_FILE:mscal_cli>
+  )
+  set_tests_properties(e2e_detect_targets_debug PROPERTIES
+    LABELS "e2e;cli;camera;target_detection"
+  )
+
+  add_test(
     NAME e2e_inspect_dataset_images
     COMMAND
       ${Python3_EXECUTABLE}

@@ -208,8 +208,16 @@ for the layering decisions.
 Target detection (checkerboard, AprilGrid, ArUco, ChArUco) uses a separate
 backend registry in `backends/target_detection` — see
 [`docs/target_detection_layer.md`](docs/target_detection_layer.md). The OpenCV
-checkerboard backend (`opencv_checkerboard`) is implemented in
-`backends/opencv_detectors` but not wired into the CLI yet.
+checkerboard backend (`opencv_checkerboard`) is available via the debug CLI:
+
+```bash
+mscal-cli detect-targets-debug --images frames/ \
+  --target checkerboard --checkerboard-rows 7 --checkerboard-cols 10 \
+  --square-size 0.04 --sensor-id cam0 --out out/
+```
+
+Inner-corner rows/cols match OpenCV `patternSize = (cols, rows)`. Outputs are
+`target_detection_summary.yaml` and `artifacts.yaml` only (no calibration).
 
 ## Public-header boundary
 
