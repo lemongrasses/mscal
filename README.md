@@ -246,7 +246,13 @@ quality passes or warns; **1** argument/user errors; **2** observations
 read/parse; **3** validation, solver, quality failed, or reprojection report
 failure (partial outputs may remain).
 
-**Planned next:** real-data smoke fixtures, one-shot image-folder calibration,
+**Manual real-data smoke test** (checkerboard images on disk, two-step pipeline):
+[`docs/manual_validation/camera_checkerboard_smoke.md`](docs/manual_validation/camera_checkerboard_smoke.md)
+and manifest template
+[`examples/camera_checkerboard_dataset.yaml`](examples/camera_checkerboard_dataset.yaml).
+Optional helper: `python3 tools/run_camera_checkerboard_smoke.py --manifest <yaml>`.
+
+**Planned next:** tracked small real-data fixture, one-shot image-folder calibration,
 fisheye, AprilGrid / ArUco / ChArUco.
 
 ## Public-header boundary

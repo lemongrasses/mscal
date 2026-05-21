@@ -34,6 +34,11 @@ vcpkg_installed/
 # Large datasets and external testdata (only small fixtures live under tests/fixtures)
 testdata/external/
 datasets/
+
+# Manual / smoke validation outputs (keep real images outside the repo)
+smoke_out/
+mscal_smoke_out/
+manual_validation_output/
 *.bag
 *.bag.active
 *.mcap

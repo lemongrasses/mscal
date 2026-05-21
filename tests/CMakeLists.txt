@@ -143,4 +143,14 @@ if(TARGET mscal_cli)
   set_tests_properties(e2e_camera_calibrate PROPERTIES
     LABELS "e2e;cli;camera;calibrate"
   )
+
+  add_test(
+    NAME e2e_run_camera_checkerboard_smoke
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_run_camera_checkerboard_smoke.py
+  )
+  set_tests_properties(e2e_run_camera_checkerboard_smoke PROPERTIES
+    LABELS "e2e;camera;manual_validation"
+  )
 endif()
