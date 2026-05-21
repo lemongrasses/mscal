@@ -1,9 +1,11 @@
 # Camera dataset adapter layer (M3a)
 
 Phase 1 M3a introduces a **format-neutral camera dataset adapter surface**
-in `adapters/common`, mirroring the IMU adapter layer from M1b. This wave
-adds **no production image loader**, no target detection, and no camera
-calibration.
+in `adapters/common`, mirroring the IMU adapter layer from M1b.
+
+Phase 1 M3b adds the first production camera adapter:
+`adapters/camera_image_folder` (`image_folder` format). It still does not
+decode pixels, run target detection, or perform camera calibration.
 
 ## Architecture
 
@@ -39,18 +41,36 @@ buffers. Loading pixels is an adapter or detector concern in later waves.
 ## Registration
 
 As with IMU adapters, registration is **explicit** — no static
-auto-registry. The production CLI does not register any camera adapter in
-M3a. Future waves add libraries such as `adapters/image_folder` and call
-`register_*_adapter(registry)` from `mscal_cli` when `--images` is wired.
+auto-registry. The production CLI does **not** register `image_folder`
+until a later wave wires `inspect-dataset --images`. Unit tests call
+`register_camera_image_folder_adapter(registry)` directly.
+
+## `image_folder` adapter (M3b)
+
+Library: `adapters/camera_image_folder`  
+Registration: `register_camera_image_folder_adapter(CameraAdapterRegistry&)`
+
+| Behavior | Detail |
+|----------|--------|
+| Input | Single directory path (non-recursive scan) |
+| Extensions | `.png`, `.jpg`, `.jpeg`, `.bmp`, `.tif`, `.tiff` (case-insensitive) |
+| Output | One `CameraFrame` per image; `ImageRef.path` only — **no pixel decode** |
+| Sorting | Lexicographic by filename |
+| Dimensions | Not read or validated |
+| Timestamps | Placeholder index-based ns + warning `timestamps_not_provided` |
+| Ignored files | Unsupported files skipped; warning when any were ignored |
+
+Timestamp sidecar CSV (`CameraDataSourceConfig::timestamp_file`) is
+**not** parsed yet — planned for M3c.
 
 ## Planned concrete adapters
 
-| Format | Purpose |
-|--------|---------|
-| `image_folder` | Sorted still images + optional timestamp CSV (M3b) |
-| `video_file` | Single video container |
-| `rosbag1` / `rosbag2` | ROS image topics |
-| Kalibr-style export | Imported calibration datasets |
+| Format | Status |
+|--------|--------|
+| `image_folder` | **Implemented** (M3b) |
+| `video_file` | Planned |
+| `rosbag1` / `rosbag2` | Planned |
+| Kalibr-style export | Planned |
 
 ## Separation of concerns
 
@@ -64,10 +84,10 @@ Target detection and calibration must not be folded into dataset loading.
 
 ## Testing
 
-`tests/unit/test_camera_adapter_common.cpp` registers a **test-only**
-`fake_camera` adapter (not linked in production). It exercises registry
-resolution, auto-sniff, and `CameraDataset` shape without reading real
-image pixels.
+- `tests/unit/test_camera_adapter_common.cpp` — M3a registry + **test-only**
+  `fake_camera` adapter.
+- `tests/unit/test_camera_image_folder.cpp` — M3b `image_folder` sniff/read
+  and registry resolution (runtime temp dirs with dummy image files).
 
 ## Related documents
 

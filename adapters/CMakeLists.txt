@@ -3,4 +3,5 @@
 # IMU adapter so the latter can link mscal::adapters::common.
 add_subdirectory(common)
 add_subdirectory(imu_csv)
+add_subdirectory(camera_image_folder)
 add_subdirectory(image_filesystem)
