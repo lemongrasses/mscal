@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""E2E: mscal-cli camera-calibrate (M4e/M4f observations → intrinsics + quality)."""
+"""E2E: mscal-cli camera-calibrate (observations → intrinsics + reports)."""
 
 import math
 import os
@@ -9,11 +9,23 @@ import sys
 import tempfile
 
 
-EXPECTED_OUTPUTS = frozenset([
+PRODUCTION_OUTPUTS = frozenset([
     "result.yaml",
     "quality.yaml",
     "reprojection_report.yaml",
     "artifacts.yaml",
+])
+
+CANONICAL_QUALITY_STATUS = frozenset([
+    "passed",
+    "passed_with_warnings",
+    "failed",
+])
+
+EXPECTED_ARTIFACT_KEYS = frozenset([
+    "result",
+    "quality",
+    "reprojection_report",
 ])
 
 
@@ -23,9 +35,18 @@ def grep(text, key):
     return m.group(1).strip() if m else None
 
 
+def artifact_keys(arts_text):
+    keys = set()
+    for line in arts_text.splitlines():
+        m = re.match(r'^\s{2}(\w+)\s*:\s*.+$', line)
+        if m:
+            keys.add(m.group(1))
+    return keys
+
+
 def run_cli(cli, args):
     return subprocess.run([cli, "camera-calibrate"] + args,
-                            capture_output=True, text=True)
+                          capture_output=True, text=True)
 
 
 def fixture_path(name):
@@ -35,10 +56,18 @@ def fixture_path(name):
 
 def assert_exact_output_dir(out_dir):
     names = set(os.listdir(out_dir))
-    if names != EXPECTED_OUTPUTS:
+    if names != PRODUCTION_OUTPUTS:
         print("[fail] unexpected output dir: " + ", ".join(sorted(names)),
               file=sys.stderr)
         return False
+    return True
+
+
+def assert_production_outputs_present(out_dir):
+    for name in PRODUCTION_OUTPUTS:
+        if not os.path.isfile(os.path.join(out_dir, name)):
+            print("[fail] missing production output: " + name, file=sys.stderr)
+            return False
     return True
 
 
@@ -63,7 +92,7 @@ def verify_quality(quality_text):
         print("[fail] quality schema mismatch", file=sys.stderr)
         return False
     status = grep(quality_text, "status")
-    if status not in ("passed", "passed_with_warnings", "failed"):
+    if status not in CANONICAL_QUALITY_STATUS:
         print("[fail] quality status: " + str(status), file=sys.stderr)
         return False
     if grep(quality_text, "calibration_type") != "camera_intrinsics":
@@ -102,8 +131,13 @@ def verify_reprojection(reproj_text):
     return True
 
 
-def verify_artifacts(out_dir, arts_text):
-    for key in ("result", "quality", "reprojection_report"):
+def verify_artifacts(out_dir, arts_text, expected_keys=EXPECTED_ARTIFACT_KEYS):
+    keys = artifact_keys(arts_text)
+    if keys != expected_keys:
+        print("[fail] artifacts keys " + str(sorted(keys)) +
+              " expected " + str(sorted(expected_keys)), file=sys.stderr)
+        return False
+    for key in expected_keys:
         rel = grep(arts_text, key)
         if not rel:
             print("[fail] artifacts.yaml missing " + key, file=sys.stderr)
@@ -127,7 +161,7 @@ def main():
         print("[fail] missing calibration fixtures", file=sys.stderr)
         return 2
 
-    # A. Success with default profile
+    # A. Success with default profile — four production files
     with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_") as out:
         r = run_cli(cli, [
             "--observations", obs,
@@ -163,8 +197,11 @@ def main():
             if not verify_artifacts(out, f.read()):
                 return 1
 
-    # B. Default solver/model/profile
-    with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_def_") as out:
+    # A2. Stale unrelated file is kept but not indexed
+    with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_stale_") as out:
+        stale = os.path.join(out, "old_notes.txt")
+        with open(stale, "w") as f:
+            f.write("leftover\n")
         r = run_cli(cli, [
             "--observations", obs,
             "--image-width", "640",
@@ -173,42 +210,50 @@ def main():
             "--out", out,
         ])
         if r.returncode != 0:
-            print("[fail] default options exit " + str(r.returncode), file=sys.stderr)
+            print("[fail] stale-dir case exit " + str(r.returncode), file=sys.stderr)
             return 1
-        if not assert_exact_output_dir(out):
+        if not os.path.isfile(stale):
+            print("[fail] stale unrelated file was removed", file=sys.stderr)
             return 1
-        with open(os.path.join(out, "quality.yaml")) as f:
-            if grep(f.read(), "profile") != "default":
-                print("[fail] default profile", file=sys.stderr)
-                return 1
-
-    # B2. Relaxed profile
-    with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_rel_") as out:
-        r = run_cli(cli, [
-            "--observations", obs,
-            "--image-width", "640",
-            "--image-height", "480",
-            "--profile", "relaxed",
-            "--sensor-id", "cam0",
-            "--out", out,
-        ])
-        if r.returncode != 0:
-            print("[fail] relaxed profile exit " + str(r.returncode), file=sys.stderr)
+        if not assert_production_outputs_present(out):
             return 1
-        if not assert_exact_output_dir(out):
-            return 1
-        with open(os.path.join(out, "quality.yaml")) as f:
-            if grep(f.read(), "profile") != "relaxed":
-                print("[fail] relaxed profile field", file=sys.stderr)
-                return 1
-        with open(os.path.join(out, "reprojection_report.yaml")) as f:
-            if not verify_reprojection(f.read()):
-                return 1
         with open(os.path.join(out, "artifacts.yaml")) as f:
             if not verify_artifacts(out, f.read()):
                 return 1
 
-    # C. Missing observations file
+    # A3. Overwrite existing production files in non-empty --out
+    with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_ovr_") as out:
+        for name in PRODUCTION_OUTPUTS:
+            with open(os.path.join(out, name), "w") as f:
+                f.write("stale: true\n")
+        r = run_cli(cli, [
+            "--observations", obs,
+            "--image-width", "640",
+            "--image-height", "480",
+            "--sensor-id", "cam0",
+            "--out", out,
+        ])
+        if r.returncode != 0:
+            print("[fail] overwrite case exit " + str(r.returncode), file=sys.stderr)
+            return 1
+        with open(os.path.join(out, "result.yaml")) as f:
+            if not verify_result(f.read()):
+                return 1
+
+    # B. CLI missing --observations (CLI11 required-option error)
+    r = run_cli(cli, [
+        "--image-width", "640",
+        "--image-height", "480",
+        "--out", tempfile.gettempdir(),
+    ])
+    if r.returncode == 0:
+        print("[fail] missing --observations should not exit 0", file=sys.stderr)
+        return 1
+    if "observations" not in (r.stderr + r.stdout).lower():
+        print("[fail] missing --observations message unclear", file=sys.stderr)
+        return 1
+
+    # C. Missing observations path on disk
     r = run_cli(cli, [
         "--observations", "/nonexistent/mscal_observations.yaml",
         "--image-width", "640",
@@ -218,6 +263,9 @@ def main():
     if r.returncode != 2:
         print("[fail] missing file expected exit 2, got " + str(r.returncode),
               file=sys.stderr)
+        return 1
+    if "(observations)" not in r.stderr:
+        print("[fail] missing file should mention observations phase", file=sys.stderr)
         return 1
 
     # D. Invalid image size
@@ -293,7 +341,7 @@ def main():
                   str(r.returncode), file=sys.stderr)
             return 1
 
-    # I. Quality failure still writes artifacts (3 views, default profile)
+    # I. Quality failure still writes all four files (exit 3)
     with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_qf_") as out:
         r = run_cli(cli, [
             "--observations", obs_three,
@@ -319,8 +367,11 @@ def main():
         with open(os.path.join(out, "artifacts.yaml")) as f:
             if not verify_artifacts(out, f.read()):
                 return 1
+        if "(quality)" not in r.stderr:
+            print("[fail] quality failure should mention quality phase", file=sys.stderr)
+            return 1
 
-    # J. Empty observations → solver/validation failure (exit 3)
+    # J. Empty observations → validation failure (exit 3)
     with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
         f.write("""schema: mscal.target_observations.v1
 sensor_id: camera:cam0
@@ -347,6 +398,26 @@ observations: []
                 return 1
     finally:
         os.unlink(empty_obs)
+
+    # K. Relaxed profile — same production outputs
+    with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_rel_") as out:
+        r = run_cli(cli, [
+            "--observations", obs,
+            "--image-width", "640",
+            "--image-height", "480",
+            "--profile", "relaxed",
+            "--sensor-id", "cam0",
+            "--out", out,
+        ])
+        if r.returncode != 0:
+            print("[fail] relaxed profile exit " + str(r.returncode), file=sys.stderr)
+            return 1
+        if not assert_exact_output_dir(out):
+            return 1
+        with open(os.path.join(out, "quality.yaml")) as f:
+            if grep(f.read(), "profile") != "relaxed":
+                print("[fail] relaxed profile field", file=sys.stderr)
+                return 1
 
     print("[pass] e2e_camera_calibrate")
     return 0

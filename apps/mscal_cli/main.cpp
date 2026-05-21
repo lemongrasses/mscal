@@ -843,10 +843,11 @@ int main(int argc, char** argv) {
         dbg_cb_cols, dbg_square_size, dbg_detector, dbg_out));
   });
 
-  // -- camera-calibrate (M4e minimal: observations YAML → intrinsics) -------
+  // -- camera-calibrate (M4e: observations YAML → intrinsics + reports) ------
   auto* camera = app.add_subcommand(
       "camera-calibrate",
-      "Calibrate camera intrinsics from target_observations.yaml.");
+      "Calibrate pinhole intrinsics from mscal.target_observations.v1.yaml. "
+      "Does not load image folders or run target detection.");
   std::string cam_observations;
   int         cam_image_width  = 0;
   int         cam_image_height = 0;
@@ -856,26 +857,33 @@ int main(int argc, char** argv) {
   std::string cam_profile      = "default";
   std::string cam_sensor_id;
   camera->add_option("--observations", cam_observations,
-                     "Path to mscal.target_observations.v1.yaml")
+                     "REQUIRED. Path to mscal.target_observations.v1.yaml "
+                     "(from detect-targets or an external export).")
       ->required();
   camera->add_option("--image-width", cam_image_width,
-                     "Image width in pixels")
+                     "REQUIRED. Image width in pixels (not read from YAML).")
       ->required();
   camera->add_option("--image-height", cam_image_height,
-                     "Image height in pixels")
+                     "REQUIRED. Image height in pixels (not read from YAML).")
       ->required();
-  camera->add_option("--out", cam_out, "Output directory")->required();
+  camera->add_option("--out", cam_out,
+                     "Output directory (created if missing). Writes "
+                     "result.yaml, quality.yaml, reprojection_report.yaml, "
+                     "and artifacts.yaml (overwrites those names if present).")
+      ->required();
   camera->add_option("--solver", cam_solver,
-                     "Intrinsics solver backend (opencv_pinhole)")
+                     "Intrinsics solver. Default: opencv_pinhole.")
       ->capture_default_str();
   camera->add_option("--camera-model", cam_camera_model,
-                     "Camera model passed to solver (pinhole)")
+                     "Camera model for the solver. Default: pinhole (radtan).")
       ->capture_default_str();
   camera->add_option("--profile", cam_profile,
-                     "Quality gate profile (default|relaxed)")
+                     "Quality gate profile: default | relaxed. "
+                     "Default: default.")
       ->capture_default_str();
   camera->add_option("--sensor-id", cam_sensor_id,
-                     "Expected camera id (must match observations YAML if set)");
+                     "Optional. If set, must match sensor_id in the "
+                     "observations YAML.");
   camera->callback([&]() {
     std::exit(mscal::cli::run_camera_calibrate(
         cam_observations, cam_image_width, cam_image_height, cam_out, cam_solver,

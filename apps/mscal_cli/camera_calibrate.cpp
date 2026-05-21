@@ -1,4 +1,4 @@
-// camera-calibrate — target_observations.yaml → opencv_pinhole → result + quality (M4e/M4f).
+// camera-calibrate — target_observations.yaml → intrinsics + quality + reprojection.
 
 #include "camera_calibrate.hpp"
 
@@ -27,6 +27,8 @@ namespace ci = mscal::calibration::camera_intrinsics;
 namespace fs = std::filesystem;
 namespace ocv = mscal::backend::opencv_intrinsics;
 
+constexpr const char* kCmd = "camera-calibrate";
+
 enum class ExitCode : int {
   Ok                 = 0,
   UserError          = 1,
@@ -35,6 +37,10 @@ enum class ExitCode : int {
   BackendUnavailable = 4,
   Internal           = 5,
 };
+
+void log_error(const char* phase, const std::string& message) {
+  std::cerr << kCmd << " (" << phase << "): " << message << "\n";
+}
 
 ExitCode exit_code_for(mscal::ErrorCode c) {
   using mscal::ErrorCode;
@@ -84,81 +90,78 @@ int run_camera_calibrate(const std::string& observations_path,
                          const std::string& profile_name,
                          const std::string& sensor_id_cli) {
   if (observations_path.empty()) {
-    std::cerr << "camera-calibrate: --observations is required.\n";
+    log_error("args", "--observations is required.");
     return static_cast<int>(ExitCode::UserError);
   }
   if (out_dir.empty()) {
-    std::cerr << "camera-calibrate: --out is required.\n";
+    log_error("args", "--out is required.");
     return static_cast<int>(ExitCode::UserError);
   }
   if (image_width <= 0 || image_height <= 0) {
-    std::cerr << "camera-calibrate: --image-width and --image-height must be "
-                 "positive.\n";
+    log_error("args", "--image-width and --image-height must be positive.");
     return static_cast<int>(ExitCode::UserError);
   }
 
   auto profile_parsed = ci::parse_camera_calibration_quality_profile(profile_name);
   if (!profile_parsed.ok()) {
-    std::cerr << "camera-calibrate: " << profile_parsed.error().message() << "\n";
+    log_error("args", profile_parsed.error().message());
     return static_cast<int>(ExitCode::UserError);
   }
 
   if (!fs::exists(observations_path)) {
-    std::cerr << "camera-calibrate: observations file not found: "
-              << observations_path << "\n";
+    log_error("observations", "file not found: " + observations_path);
     return static_cast<int>(ExitCode::DatasetError);
   }
 
   std::error_code ec;
   fs::create_directories(out_dir, ec);
   if (ec) {
-    std::cerr << "camera-calibrate: cannot create --out '" << out_dir
-              << "': " << ec.message() << "\n";
+    log_error("args", "cannot create --out '" + out_dir + "': " + ec.message());
     return static_cast<int>(ExitCode::UserError);
   }
 
   auto doc = ci::read_target_observations_yaml(observations_path);
   if (!doc.ok()) {
-    std::cerr << "camera-calibrate: " << doc.error().message() << "\n";
+    log_error("observations", doc.error().message());
     return static_cast<int>(exit_code_for(doc.error().code()));
   }
 
   if (!sensor_id_matches_cli(doc.value().sensor_id, sensor_id_cli)) {
-    std::cerr << "camera-calibrate: --sensor-id '" << sensor_id_cli
-              << "' does not match observations sensor_id '"
-              << doc.value().sensor_id.to_string() << "'.\n";
+    log_error("args",
+              "--sensor-id '" + sensor_id_cli + "' does not match observations "
+              "sensor_id '" + doc.value().sensor_id.to_string() + "'.");
     return static_cast<int>(ExitCode::UserError);
   }
 
   auto req = ci::make_camera_intrinsics_request(doc.value(), image_width,
                                                 image_height, camera_model);
   if (!req.ok()) {
-    std::cerr << "camera-calibrate: " << req.error().message() << "\n";
+    log_error("request", req.error().message());
     return static_cast<int>(exit_code_for(req.error().code()));
   }
 
   if (auto validated = ci::validate_camera_intrinsics_request(req.value());
       !validated.ok()) {
-    std::cerr << "camera-calibrate: " << validated.message() << "\n";
+    log_error("validation", validated.message());
     return static_cast<int>(ExitCode::QualityGateFailure);
   }
 
   auto registry = make_solver_registry();
   auto solver   = registry.resolve_solver(solver_name);
   if (!solver.ok()) {
-    std::cerr << "camera-calibrate: " << solver.error().message() << "\n";
+    log_error("solver", solver.error().message());
     return static_cast<int>(exit_code_for(solver.error().code()));
   }
 
   auto solved = solver.value()->solve(req.value());
   if (!solved.ok()) {
-    std::cerr << "camera-calibrate: " << solved.error().message() << "\n";
+    log_error("solver", solved.error().message());
     return static_cast<int>(exit_code_for(solved.error().code()));
   }
 
   const auto& result = solved.value();
   if (!result.success) {
-    std::cerr << "camera-calibrate: solver reported failure.\n";
+    log_error("solver", "solver reported failure.");
     for (const auto& r : result.rejection_reasons) {
       std::cerr << "  " << r << "\n";
     }
@@ -174,8 +177,7 @@ int run_camera_calibrate(const std::string& observations_path,
 
   if (auto s = ci::save_camera_intrinsics_result_to_file(result, result_path);
       !s.ok()) {
-    std::cerr << "camera-calibrate: failed to write " << result_path << ": "
-              << s.message() << "\n";
+    log_error("result", "failed to write " + result_path + ": " + s.message());
     return static_cast<int>(exit_code_for(s.code()));
   }
 
@@ -184,20 +186,20 @@ int run_camera_calibrate(const std::string& observations_path,
 
   if (auto s = ci::save_camera_intrinsics_quality_to_file(quality, quality_path);
       !s.ok()) {
-    std::cerr << "camera-calibrate: failed to write " << quality_path << ": "
-              << s.message() << "\n";
+    log_error("quality", "failed to write " + quality_path + ": " + s.message());
     return static_cast<int>(exit_code_for(s.code()));
   }
 
   bool reproj_written = false;
   auto reproj = ocv::compute_camera_reprojection_report_opencv(req.value(), result);
   if (!reproj.ok()) {
-    std::cerr << "camera-calibrate: " << reproj.error().message() << "\n";
+    log_error("reprojection",
+              "report generation failed: " + reproj.error().message());
   } else if (auto s = ci::save_camera_reprojection_report_to_file(reproj.value(),
                                                                   reproj_path);
              !s.ok()) {
-    std::cerr << "camera-calibrate: failed to write " << reproj_path << ": "
-              << s.message() << "\n";
+    log_error("reprojection",
+              "failed to write " + reproj_path + ": " + s.message());
   } else {
     reproj_written = true;
   }
@@ -210,8 +212,7 @@ int run_camera_calibrate(const std::string& observations_path,
     artifacts.named["reprojection_report"] = "reprojection_report.yaml";
   }
   if (auto s = io::save_artifact_index_to_file(artifacts, art_path); !s.ok()) {
-    std::cerr << "camera-calibrate: failed to write " << art_path << ": "
-              << s.message() << "\n";
+    log_error("artifacts", "failed to write " + art_path + ": " + s.message());
     return static_cast<int>(exit_code_for(s.code()));
   }
 
@@ -242,8 +243,8 @@ int run_camera_calibrate(const std::string& observations_path,
   std::cout << "  artifacts           : " << art_path << "\n";
 
   if (!ci::camera_calibration_quality_passed(quality)) {
-    std::cerr << "camera-calibrate: quality gate failed (profile="
-              << quality.profile << ").\n";
+    log_error("quality",
+              "gate failed (profile=" + quality.profile + ").");
     for (const auto& r : quality.rejection_reasons) {
       std::cerr << "  " << r << "\n";
     }

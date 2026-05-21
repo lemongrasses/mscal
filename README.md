@@ -234,12 +234,20 @@ mscal-cli camera-calibrate --observations target_observations.yaml \
   --image-width 640 --image-height 480 --sensor-id cam0 --out out/
 ```
 
-Writes `result.yaml`, `quality.yaml` (`--profile default|relaxed`),
-`reprojection_report.yaml` (diagnostic per-view reprojection metrics), and
-`artifacts.yaml` (no detection). Quality uses
-`mscal.quality_report.v1` with canonical status `passed` |
-`passed_with_warnings` | `failed`. Exit 0 when quality is passed or
-passed_with_warnings; exit 3 on failed quality (artifacts still written).
+`camera-calibrate` reads **`target_observations.yaml` only** — it does not load
+image folders or run target detection. Image width/height are required CLI
+arguments. Writes `result.yaml`, `quality.yaml` (`--profile default|relaxed`),
+`reprojection_report.yaml` (diagnostic; pinhole/radtan, solvePnP per view), and
+`artifacts.yaml`. Creates `--out` if needed; overwrites the four production
+filenames; unrelated files in `--out` are left untouched and not indexed.
+
+Quality status: `passed` | `passed_with_warnings` | `failed`. Exit **0** when
+quality passes or warns; **1** argument/user errors; **2** observations
+read/parse; **3** validation, solver, quality failed, or reprojection report
+failure (partial outputs may remain).
+
+**Planned next:** real-data smoke fixtures, one-shot image-folder calibration,
+fisheye, AprilGrid / ArUco / ChArUco.
 
 ## Public-header boundary
 

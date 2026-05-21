@@ -72,8 +72,14 @@ mscal-cli camera-calibrate \
 | Input | `mscal.target_observations.v1` only (no image folder, no detection) |
 | Image size | Required CLI args (not read from YAML) |
 | `--sensor-id` | Optional; if set, must match observations YAML or exit 1 |
-| Output | Exactly `result.yaml`, `quality.yaml`, `reprojection_report.yaml`, `artifacts.yaml` |
+| Output | `result.yaml`, `quality.yaml`, `reprojection_report.yaml`, `artifacts.yaml` |
 | Defaults | `--solver opencv_pinhole`, `--camera-model pinhole`, `--profile default` |
+
+**Output directory policy:** `--out` is created if missing. An existing empty or
+non-empty directory is allowed. The command overwrites its four production
+filenames when present and does not delete unrelated files. `artifacts.yaml`
+indexes only files produced by this run (`result`, `quality`, and
+`reprojection_report` when written).
 
 **Quality profiles** (`evaluate_camera_intrinsics_quality()`):
 
@@ -86,9 +92,19 @@ mscal-cli camera-calibrate \
 | view_count ≥ | 5 | 1 |
 | observation_count ≥ | 100 | 4 |
 
-Exit codes: 0 calibration + quality `passed` / `passed_with_warnings`; 1
-user/args/sensor/profile; 2 observations read/parse; 3 solver/validation/quality
-`failed` (artifacts still written when calibration succeeds); 4 backend unavailable.
+**Exit codes:**
+
+| Code | Meaning |
+|------|---------|
+| 0 | Calibration succeeded; quality `passed` or `passed_with_warnings` |
+| 1 | User/argument error (bad dimensions, profile, sensor-id mismatch, unknown solver) |
+| 2 | Observations file read/parse/schema error |
+| 3 | Request validation, solver failure, result/quality write failure, quality `failed`, or reprojection report failure (partial artifacts may be written) |
+| 4 | Backend unavailable |
+
+Quality `failed` still writes all four production files when calibration
+succeeds. Reprojection report failure writes `result.yaml` and `quality.yaml` and
+indexes only artifacts that exist.
 
 `quality.yaml` schema: `mscal.quality_report.v1` with canonical `status`:
 `passed` | `passed_with_warnings` | `failed` (same as IMU calibration).
@@ -175,13 +191,10 @@ recover ground-truth intrinsics within tolerance.
 
 ## Future work
 
-| Milestone | Deliverable |
-|-----------|-------------|
-| M4g | CLI polish, reprojection report |
-| Later | Full pipeline (detect + calibrate in one command) |
-| Later | Fisheye model, additional solvers |
-
-Output will align with `mscal.camera_intrinsics.v1` (`mscal::CameraIntrinsicsResult` in core).
+- One-shot image-folder → detect → calibrate pipeline (not in `camera-calibrate`)
+- Real-data checkerboard smoke fixtures
+- Fisheye intrinsics model
+- AprilGrid / ArUco / ChArUco targets and solvers
 
 ## Boundaries
 
