@@ -1,15 +1,19 @@
-/* mscal artifact viewer — read-only camera-calibrate bundle (M5a–M5c). */
+/* mscal artifact viewer — read-only camera + IMU bundles (M5a–M5d). */
 
 (function () {
   "use strict";
 
-  const SAMPLE_BASE = "/examples/artifacts/camera_calibrate_minimal/";
-  const API_LOAD_BUNDLE = "/api/load-camera-calibrate-bundle";
+  const SAMPLE_CAMERA_BASE = "/examples/artifacts/camera_calibrate_minimal/";
+  const SAMPLE_IMU_BASE = "/examples/artifacts/imu_calibrate_minimal/";
+  const API_LOAD_CAMERA = "/api/load-camera-calibrate-bundle";
+  const API_LOAD_BUNDLE = "/api/load-artifact-bundle";
 
   const state = {
     texts: {},
     parsed: {},
     errors: [],
+    bundleType: "unknown",
+    source: "",
   };
 
   const viewTableState = {
@@ -381,57 +385,258 @@
       .slice(0, n);
   }
 
-  function detectBundleType(artifacts, result, quality, reproj) {
+  function inferBundleType() {
+    const result = state.parsed.result;
+    const reproj = state.parsed.reproj;
+    const texts = state.texts;
+    if (result && result.schema === "mscal.imu_noise.v1") {
+      return "imu-calibrate";
+    }
+    if (texts.allan_curve || texts.allan_noise_summary) {
+      return "imu-calibrate";
+    }
     if (result && result.schema === "mscal.camera_intrinsics.v1") {
       return "camera-calibrate";
     }
-    if (quality && quality.calibration_type === "camera_intrinsics") {
+    if (state.parsed.quality && state.parsed.quality.calibration_type === "camera_intrinsics") {
       return "camera-calibrate";
     }
     if (reproj && reproj.schema === "mscal.camera_reprojection_report.v1") {
       return "camera-calibrate";
     }
-    if (artifacts && artifacts.schema === "mscal.artifacts.v1") {
-      return "camera-calibrate (index only)";
+    if (texts.reproj) {
+      return "camera-calibrate";
+    }
+    const named = (state.parsed.artifacts && state.parsed.artifacts.named) || {};
+    if (named.allan_curve || named.allan_noise_summary) {
+      return "imu-calibrate";
+    }
+    if (named.reprojection_report) {
+      return "camera-calibrate";
     }
     return "unknown";
+  }
+
+  function updateSectionVisibility() {
+    const t = state.bundleType;
+    document.querySelectorAll(".bundle-camera").forEach(function (el) {
+      el.classList.toggle("hidden", t !== "camera-calibrate");
+    });
+    document.querySelectorAll(".bundle-imu").forEach(function (el) {
+      el.classList.toggle("hidden", t !== "imu-calibrate");
+    });
+  }
+
+  function parseCsv(text) {
+    if (!text || !text.trim()) {
+      return { headers: [], rows: [] };
+    }
+    const lines = text.trim().split(/\r?\n/).filter(function (ln) {
+      return ln.trim().length > 0;
+    });
+    if (!lines.length) {
+      return { headers: [], rows: [] };
+    }
+    const headers = lines[0].split(",").map(function (c) {
+      return c.trim();
+    });
+    const rows = lines.slice(1).map(function (line) {
+      const cells = line.split(",");
+      const row = {};
+      headers.forEach(function (h, i) {
+        row[h] = (cells[i] || "").trim();
+      });
+      return row;
+    });
+    return { headers: headers, rows: rows };
+  }
+
+  function csvCellDisplay(v) {
+    const s = v === null || v === undefined ? "" : String(v);
+    if (!s || s.toLowerCase() === "nan") {
+      return "n/a";
+    }
+    return s;
+  }
+
+  function renderCsvTable(csv, emptyMsg) {
+    if (!csv.headers.length) {
+      return "<p>" + escapeHtml(emptyMsg || "No CSV data") + "</p>";
+    }
+    const head =
+      "<thead><tr>" +
+      csv.headers
+        .map(function (h) {
+          return "<th>" + escapeHtml(h) + "</th>";
+        })
+        .join("") +
+      "</tr></thead>";
+    const body = csv.rows
+      .map(function (row) {
+        return (
+          "<tr>" +
+          csv.headers
+            .map(function (h) {
+              return "<td>" + escapeHtml(csvCellDisplay(row[h])) + "</td>";
+            })
+            .join("") +
+          "</tr>"
+        );
+      })
+      .join("");
+    return (
+      '<div class="table-scroll"><table class="data">' +
+      head +
+      "<tbody>" +
+      body +
+      "</tbody></table></div>"
+    );
+  }
+
+  function renderRejections(rej) {
+    if (!rej || !rej.length) {
+      return "<p class=\"hint\">(none)</p>";
+    }
+    return (
+      "<ul class=\"compact\">" +
+      rej
+        .map(function (r) {
+          if (typeof r === "string") {
+            return "<li>" + escapeHtml(r) + "</li>";
+          }
+          return (
+            "<li>" +
+            escapeHtml((r.code || "rejection") + ": " + (r.reason || "")) +
+            "</li>"
+          );
+        })
+        .join("") +
+      "</ul>"
+    );
+  }
+
+  function renderMetricsTable(metrics) {
+    if (!metrics || typeof metrics !== "object") {
+      return "<p>Not available</p>";
+    }
+    const rows = Object.keys(metrics)
+      .sort()
+      .map(function (k) {
+        return (
+          "<tr><th>" +
+          escapeHtml(k) +
+          "</th><td>" +
+          escapeHtml(fmt(metrics[k])) +
+          "</td></tr>"
+        );
+      })
+      .join("");
+    return "<table class=\"data\">" + rows + "</table>";
+  }
+
+  function renderAxisNoiseBlock(block, title) {
+    if (!block || typeof block !== "object") {
+      return "<h3>" + escapeHtml(title) + "</h3><p>Not available</p>";
+    }
+    const axes = ["x", "y", "z"];
+    const coeffKeys = [
+      "noise_density",
+      "random_walk",
+      "bias_instability",
+      "bias_instability_tau_s",
+      "noise_density_converted",
+      "random_walk_converted",
+      "bias_instability_converted",
+      "random_walk_ok",
+      "rate_random_walk_ok",
+      "bias_instability_ok",
+    ];
+    let html = "<h3>" + escapeHtml(title) + "</h3>";
+    axes.forEach(function (ax) {
+      const fit = block[ax];
+      if (!fit) return;
+      html += "<h4>axis " + escapeHtml(ax) + "</h4>";
+      html += tableFromObject(fit, coeffKeys);
+    });
+    return html;
+  }
+
+  function artifactLoaded(key) {
+    if (key === "reprojection_report") {
+      return !!state.texts.reproj;
+    }
+    if (key === "allan_curve") {
+      return !!state.texts.allan_curve;
+    }
+    if (key === "allan_noise_summary") {
+      return !!state.texts.allan_noise_summary;
+    }
+    if (key === "diagnostics") {
+      return !!state.texts.diagnostics;
+    }
+    return !!state.texts[key];
   }
 
   function renderBundleSummary() {
     const a = state.parsed.artifacts;
     const named = (a && a.named) || {};
-    const expected = ["result", "quality", "reprojection_report"];
+    const t = state.bundleType;
+    let expected;
+    if (t === "imu-calibrate") {
+      expected = [
+        "result",
+        "quality",
+        "diagnostics",
+        "allan_curve",
+        "allan_noise_summary",
+      ];
+    } else if (t === "camera-calibrate") {
+      expected = ["result", "quality", "reprojection_report"];
+    } else {
+      expected = Object.keys(named).sort();
+      if (!expected.length) {
+        expected = ["result", "quality"];
+      }
+    }
     const rows = expected
       .map(function (key) {
         const rel = named[key] || "—";
-        const loaded = !!state.parsed[key === "reprojection_report" ? "reproj" : key];
         return (
           "<tr><th>" +
           escapeHtml(key) +
           "</th><td>" +
           escapeHtml(rel) +
           " " +
-          (loaded ? "✓ loaded" : "— not loaded") +
+          (artifactLoaded(key) ? "✓ loaded" : "— not loaded") +
           "</td></tr>"
         );
       })
       .join("");
-    const bundleType = detectBundleType(
-      state.parsed.artifacts,
-      state.parsed.result,
-      state.parsed.quality,
-      state.parsed.reproj
-    );
-    $("bundle-summary").innerHTML =
-      "<p><strong>Bundle type:</strong> " +
-      escapeHtml(bundleType) +
-      "</p>" +
-      (a
-        ? tableFromObject(a, ["schema", "run_id", "out_dir"])
-        : "<p>artifacts.yaml not loaded</p>") +
-      "<h3>Indexed artifacts</h3><table class=\"data\">" +
-      rows +
-      "</table>";
+
+    let html =
+      "<p><strong>Bundle type:</strong> " + escapeHtml(t) + "</p>";
+    if (state.source) {
+      html += "<p><strong>Source:</strong> " + escapeHtml(state.source) + "</p>";
+    }
+    if (t === "unknown") {
+      html +=
+        '<p class="hint">Unsupported or incomplete bundle. Load a camera-calibrate or imu-calibrate output directory.</p>';
+    }
+    html += a
+      ? tableFromObject(a, ["schema", "run_id", "out_dir"])
+      : "<p>artifacts.yaml not loaded</p>";
+    html += "<h3>Indexed artifacts</h3><table class=\"data\">" + rows + "</table>";
+    if (state.errors.length) {
+      html +=
+        "<h3>Parse warnings</h3><ul class=\"compact\">" +
+        state.errors
+          .map(function (e) {
+            return "<li>" + escapeHtml(e) + "</li>";
+          })
+          .join("") +
+        "</ul>";
+    }
+    $("bundle-summary").innerHTML = html;
   }
 
   function renderResult() {
@@ -543,6 +748,162 @@
     $("quality-summary").innerHTML = html;
   }
 
+  function renderImuResult() {
+    const r = state.parsed.result;
+    if (!r) {
+      $("imu-result-summary").innerHTML = "<p>Not available</p>";
+      return;
+    }
+    const sensor = r.sensor || {};
+    const allan = r.allan || {};
+    let html =
+      tableFromObject(r, [
+        "schema",
+        "run_id",
+        "input_path",
+        "sample_count",
+        "sample_rate_hz",
+        "duration_s",
+      ]) +
+      "<h3>Sensor</h3>" +
+      tableFromObject(sensor, ["kind", "id"]) +
+      "<h3>Allan metadata</h3>" +
+      tableFromObject(allan, [
+        "method",
+        "integrated_signal",
+        "mean_dt_t0",
+        "max_num_m",
+      ]) +
+      renderAxisNoiseBlock(r.gyro, "Gyro noise (N/K/B per axis)") +
+      renderAxisNoiseBlock(r.accel, "Accel noise (N/K/B per axis)") +
+      "<h3>Warnings</h3>" +
+      listOrNone(r.warnings);
+    $("imu-result-summary").innerHTML = html;
+  }
+
+  function renderImuQuality() {
+    const q = state.parsed.quality;
+    if (!q) {
+      $("imu-quality-summary").innerHTML = "<p>Not available</p>";
+      return;
+    }
+    $("imu-quality-summary").innerHTML =
+      "<p><strong>Status:</strong> " +
+      statusBadge(q.status) +
+      " &nbsp; <strong>Profile:</strong> " +
+      escapeHtml(q.profile || "—") +
+      "</p>" +
+      tableFromObject(q, ["schema"]) +
+      "<h3>Metrics</h3>" +
+      renderMetricsTable(q.metrics) +
+      "<h3>Warnings</h3>" +
+      listOrNone(q.warnings) +
+      "<h3>Rejections</h3>" +
+      renderRejections(q.rejections);
+  }
+
+  function renderImuDiagnostics() {
+    const d = state.parsed.diagnostics;
+    if (!d) {
+      $("imu-diagnostics-summary").innerHTML = "<p>Not available</p>";
+      return;
+    }
+    const imu = d.imu || {};
+    let html =
+      tableFromObject(d, ["schema", "run_id", "has_imu", "has_camera"]) +
+      "<h3>IMU dataset</h3>" +
+      tableFromObject(imu, [
+        "input_path",
+        "sample_count",
+        "duration_s",
+        "sample_rate_hz",
+        "median_dt_s",
+        "max_gap_s",
+        "gap_count",
+        "timestamp_monotonic",
+        "non_monotonic_count",
+        "duplicate_timestamp_count",
+        "inferred_time_unit",
+        "static_segment_count",
+      ]);
+    const sensor = imu.sensor || {};
+    if (sensor.kind || sensor.id) {
+      html += "<h3>Sensor</h3>" + tableFromObject(sensor, ["kind", "id"]);
+    }
+    html +=
+      "<h3>Norm stats</h3>" +
+      tableFromObject(imu, [
+        "gyro_norm_min",
+        "gyro_norm_mean",
+        "gyro_norm_max",
+        "gyro_norm_std",
+        "accel_norm_min",
+        "accel_norm_mean",
+        "accel_norm_max",
+        "accel_norm_std",
+      ]) +
+      "<h3>Warnings</h3>" +
+      listOrNone(imu.warnings) +
+      "<h3>Rejection reasons</h3>" +
+      listOrNone(imu.rejection_reasons);
+    if (d.notes && d.notes.length) {
+      html += "<h3>Notes</h3>" + listOrNone(d.notes);
+    }
+    $("imu-diagnostics-summary").innerHTML = html;
+  }
+
+  function renderImuAllanSummary() {
+    const csv = state.parsed.allan_noise_summary;
+    if (!csv || !csv.headers.length) {
+      $("imu-allan-summary").innerHTML = "<p>Not available</p>";
+      return;
+    }
+    $("imu-allan-summary").innerHTML =
+      "<p><strong>Rows:</strong> " +
+      csv.rows.length +
+      "</p>" +
+      renderCsvTable(csv, "Empty Allan noise summary");
+  }
+
+  function countNanTailInCurve(csv) {
+    if (!csv.headers.length) return 0;
+    const adevCols = csv.headers.filter(function (h) {
+      return h.indexOf("adev") >= 0;
+    });
+    let count = 0;
+    csv.rows.forEach(function (row) {
+      adevCols.forEach(function (col) {
+        const v = (row[col] || "").toLowerCase();
+        if (v === "nan" || v === "-nan") count += 1;
+      });
+    });
+    return count;
+  }
+
+  function renderImuAllanCurve() {
+    const csv = state.parsed.allan_curve;
+    if (!csv || !csv.headers.length) {
+      $("imu-allan-curve").innerHTML = "<p>Not available</p>";
+      return;
+    }
+    const preview = {
+      headers: csv.headers,
+      rows: csv.rows.slice(0, 10),
+    };
+    const nanTail = countNanTailInCurve(csv);
+    $("imu-allan-curve").innerHTML =
+      "<p><strong>Total rows:</strong> " +
+      csv.rows.length +
+      " &nbsp; <strong>Columns:</strong> " +
+      escapeHtml(csv.headers.join(", ")) +
+      (nanTail
+        ? " &nbsp; <strong>NaN ADEV cells:</strong> " + nanTail
+        : "") +
+      "</p>" +
+      "<p class=\"hint\">First 10 data rows (no chart in M5d).</p>" +
+      renderCsvTable(preview, "Empty Allan curve");
+  }
+
   function renderViewTable(views, title) {
     if (!views.length) return "<h3>" + title + "</h3><p>No views</p>";
     const rows = views
@@ -602,30 +963,52 @@
 
   function renderRaw() {
     const tree = {
+      bundle_type: state.bundleType,
       artifacts: state.parsed.artifacts || null,
       result: state.parsed.result || null,
       quality: state.parsed.quality || null,
       reprojection_report: state.parsed.reproj || null,
+      diagnostics: state.parsed.diagnostics || null,
+      allan_noise_summary_rows:
+        (state.parsed.allan_noise_summary &&
+          state.parsed.allan_noise_summary.rows) ||
+        null,
+      allan_curve_preview_rows:
+        (state.parsed.allan_curve &&
+          state.parsed.allan_curve.rows.slice(0, 5)) ||
+        null,
     };
     $("raw-tree").textContent = JSON.stringify(tree, null, 2);
-    $("raw-yaml").textContent = [
-      "=== artifacts.yaml ===",
-      state.texts.artifacts || "",
-      "\n=== result.yaml ===",
-      state.texts.result || "",
-      "\n=== quality.yaml ===",
-      state.texts.quality || "",
-      "\n=== reprojection_report.yaml ===",
-      state.texts.reproj || "",
-    ].join("\n");
+    const parts = [];
+    function add(name, text) {
+      if (text) parts.push("=== " + name + " ===\n" + text);
+    }
+    add("artifacts.yaml", state.texts.artifacts);
+    add("result.yaml", state.texts.result);
+    add("quality.yaml", state.texts.quality);
+    add("reprojection_report.yaml", state.texts.reproj);
+    add("diagnostics.yaml", state.texts.diagnostics);
+    add("allan_curve.csv", state.texts.allan_curve);
+    add("allan_noise_summary.csv", state.texts.allan_noise_summary);
+    $("raw-yaml").textContent = parts.join("\n\n");
   }
 
   function renderAll() {
+    state.bundleType = inferBundleType();
+    updateSectionVisibility();
     renderBundleSummary();
-    renderResult();
-    renderQuality();
-    renderReprojection();
-    renderReprojectionViewsTable();
+    if (state.bundleType === "camera-calibrate") {
+      renderResult();
+      renderQuality();
+      renderReprojection();
+      renderReprojectionViewsTable();
+    } else if (state.bundleType === "imu-calibrate") {
+      renderImuResult();
+      renderImuQuality();
+      renderImuDiagnostics();
+      renderImuAllanSummary();
+      renderImuAllanCurve();
+    }
     renderRaw();
     $("content").classList.remove("hidden");
   }
@@ -641,19 +1024,24 @@
     $("error-banner").textContent = "";
   }
 
-  function loadFromTexts(texts) {
-    state.texts = texts;
+  function loadFromTexts(texts, meta) {
+    state.texts = texts || {};
     state.parsed = {};
     state.errors = [];
+    state.source = (meta && meta.source) || "";
+    if (meta && meta.bundleType) {
+      state.bundleType = meta.bundleType;
+    }
 
-    const specs = [
+    const yamlSpecs = [
       ["artifacts", texts.artifacts, "artifacts.yaml"],
       ["result", texts.result, "result.yaml"],
       ["quality", texts.quality, "quality.yaml"],
       ["reproj", texts.reproj, "reprojection_report.yaml"],
+      ["diagnostics", texts.diagnostics, "diagnostics.yaml"],
     ];
 
-    specs.forEach(function (spec) {
+    yamlSpecs.forEach(function (spec) {
       const key = spec[0];
       const text = spec[1];
       const label = spec[2];
@@ -666,11 +1054,39 @@
       }
     });
 
-    if (state.errors.length) {
-      showError(state.errors.join("; "));
+    if (texts.allan_noise_summary) {
+      state.parsed.allan_noise_summary = parseCsv(texts.allan_noise_summary);
+    }
+    if (texts.allan_curve) {
+      state.parsed.allan_curve = parseCsv(texts.allan_curve);
+    }
+
+    if (!meta || !meta.bundleType) {
+      state.bundleType = inferBundleType();
+    }
+
+    const hasPayload =
+      texts.artifacts ||
+      texts.result ||
+      texts.quality ||
+      texts.reproj ||
+      texts.diagnostics ||
+      texts.allan_curve ||
+      texts.allan_noise_summary;
+    if (!hasPayload) {
+      showError("No artifact files loaded.");
       $("content").classList.add("hidden");
       return false;
     }
+
+    if (state.bundleType === "unknown") {
+      showError(
+        "Unsupported bundle type. Expected camera-calibrate or imu-calibrate outputs."
+      );
+      $("content").classList.add("hidden");
+      return false;
+    }
+
     clearError();
     renderAll();
     return true;
@@ -701,6 +1117,9 @@
       result: files["result.yaml"],
       quality: files["quality.yaml"],
       reproj: files["reprojection_report.yaml"],
+      diagnostics: files["diagnostics.yaml"],
+      allan_curve: files["allan_curve.csv"],
+      allan_noise_summary: files["allan_noise_summary.csv"],
     };
   }
 
@@ -734,9 +1153,17 @@
         return;
       }
       const texts = apiFilesToTexts(payload.files || {});
-      if (loadFromTexts(texts)) {
+      if (
+        loadFromTexts(texts, {
+          bundleType: payload.bundle_type,
+          source: payload.directory || dir,
+        })
+      ) {
         $("load-status").textContent =
-          "Loaded directory: " + (payload.directory || dir);
+          "Loaded " +
+          (payload.bundle_type || "bundle") +
+          ": " +
+          (payload.directory || dir);
         if (payload.warnings && payload.warnings.length) {
           $("load-status").textContent += " — " + payload.warnings.join("; ");
         }
@@ -747,23 +1174,59 @@
     }
   }
 
-  async function loadSampleBundle() {
-    $("load-status").textContent = "Loading sample…";
+  async function loadCameraSampleBundle() {
+    $("load-status").textContent = "Loading camera sample…";
     try {
       const texts = {
-        artifacts: await fetchText(SAMPLE_BASE + "artifacts.yaml"),
-        result: await fetchText(SAMPLE_BASE + "result.yaml"),
-        quality: await fetchText(SAMPLE_BASE + "quality.yaml"),
-        reproj: await fetchText(SAMPLE_BASE + "reprojection_report.yaml"),
+        artifacts: await fetchText(SAMPLE_CAMERA_BASE + "artifacts.yaml"),
+        result: await fetchText(SAMPLE_CAMERA_BASE + "result.yaml"),
+        quality: await fetchText(SAMPLE_CAMERA_BASE + "quality.yaml"),
+        reproj: await fetchText(SAMPLE_CAMERA_BASE + "reprojection_report.yaml"),
       };
-      if (loadFromTexts(texts)) {
+      if (
+        loadFromTexts(texts, {
+          bundleType: "camera-calibrate",
+          source: "examples/artifacts/camera_calibrate_minimal/",
+        })
+      ) {
         $("load-status").textContent =
-          "Loaded sample: examples/artifacts/camera_calibrate_minimal/";
+          "Loaded camera sample: examples/artifacts/camera_calibrate_minimal/";
       }
     } catch (e) {
       $("load-status").textContent = "";
       showError(
-        "Sample load failed. Serve from repo root: python3 tools/serve_mscal_viewer.py — " +
+        "Camera sample load failed. Serve from repo root: python3 tools/serve_mscal_viewer.py — " +
+          e.message
+      );
+    }
+  }
+
+  async function loadImuSampleBundle() {
+    $("load-status").textContent = "Loading IMU sample…";
+    try {
+      const texts = {
+        artifacts: await fetchText(SAMPLE_IMU_BASE + "artifacts.yaml"),
+        result: await fetchText(SAMPLE_IMU_BASE + "result.yaml"),
+        quality: await fetchText(SAMPLE_IMU_BASE + "quality.yaml"),
+        diagnostics: await fetchText(SAMPLE_IMU_BASE + "diagnostics.yaml"),
+        allan_curve: await fetchText(SAMPLE_IMU_BASE + "allan_curve.csv"),
+        allan_noise_summary: await fetchText(
+          SAMPLE_IMU_BASE + "allan_noise_summary.csv"
+        ),
+      };
+      if (
+        loadFromTexts(texts, {
+          bundleType: "imu-calibrate",
+          source: "examples/artifacts/imu_calibrate_minimal/",
+        })
+      ) {
+        $("load-status").textContent =
+          "Loaded IMU sample: examples/artifacts/imu_calibrate_minimal/";
+      }
+    } catch (e) {
+      $("load-status").textContent = "";
+      showError(
+        "IMU sample load failed. Serve from repo root: python3 tools/serve_mscal_viewer.py — " +
           e.message
       );
     }
@@ -790,13 +1253,14 @@
       showError("Select at least one YAML file.");
       return;
     }
-    if (loadFromTexts(texts)) {
+    if (loadFromTexts(texts, { source: "file picker" })) {
       $("load-status").textContent = "Loaded from file picker.";
     }
   }
 
   $("btn-load-directory").addEventListener("click", loadDirectoryBundle);
-  $("btn-load-sample").addEventListener("click", loadSampleBundle);
+  $("btn-load-sample-camera").addEventListener("click", loadCameraSampleBundle);
+  $("btn-load-sample-imu").addEventListener("click", loadImuSampleBundle);
   $("btn-clear-view-filters").addEventListener("click", clearViewFilters);
 
   ["filter-frame", "filter-max-error", "filter-rmse"].forEach(function (id) {

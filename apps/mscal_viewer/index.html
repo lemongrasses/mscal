@@ -9,25 +9,26 @@
 <body>
   <header class="page-header">
     <h1>mscal artifact viewer</h1>
-    <p class="subtitle">Read-only inspection of <code>camera-calibrate</code> CLI outputs (M5a skeleton).</p>
+    <p class="subtitle">Read-only inspection of <code>camera-calibrate</code> and <code>imu-calibrate</code> CLI outputs.</p>
   </header>
 
   <section class="panel controls">
     <h2>Load bundle by directory path</h2>
-    <p class="hint">Requires <code>python3 tools/serve_mscal_viewer.py</code> (local API). Paths must be under <code>examples/artifacts/</code> or <code>/tmp/mscal_camera_smoke/</code>.</p>
+    <p class="hint">Requires <code>python3 tools/serve_mscal_viewer.py</code> (local API). Paths must be under allowlisted roots (see docs).</p>
     <div class="control-row path-row">
       <input type="text" id="input-bundle-dir" class="path-input"
-             placeholder="/tmp/mscal_camera_smoke/.../calibration"
+             placeholder="/tmp/mscal_imu_smoke/... or camera calibration dir"
              value="examples/artifacts/camera_calibrate_minimal" />
       <button type="button" id="btn-load-directory">Load directory bundle</button>
     </div>
   </section>
 
   <section class="panel controls">
-    <h2>Load artifact bundle (files)</h2>
-    <p class="hint">Or select the four YAML files manually, or load the committed sample bundle.</p>
+    <h2>Load artifact bundle</h2>
+    <p class="hint">Load committed sample bundles, or select YAML files manually (camera YAML set).</p>
     <div class="control-row">
-      <button type="button" id="btn-load-sample">Load sample bundle</button>
+      <button type="button" id="btn-load-sample-camera">Load camera sample bundle</button>
+      <button type="button" id="btn-load-sample-imu">Load IMU sample bundle</button>
       <label class="file-label">
         <span>result.yaml</span>
         <input type="file" id="file-result" accept=".yaml,.yml" />
@@ -36,7 +37,7 @@
         <span>quality.yaml</span>
         <input type="file" id="file-quality" accept=".yaml,.yml" />
       </label>
-      <label class="file-label">
+      <label class="file-label bundle-camera-only">
         <span>reprojection_report.yaml</span>
         <input type="file" id="file-reproj" accept=".yaml,.yml" />
       </label>
@@ -56,22 +57,47 @@
       <div id="bundle-summary"></div>
     </section>
 
-    <section class="panel" id="section-result">
-      <h2>Calibration result</h2>
+    <section class="panel bundle-camera" id="section-result">
+      <h2>Calibration result (camera)</h2>
       <div id="result-summary"></div>
     </section>
 
-    <section class="panel" id="section-quality">
-      <h2>Quality</h2>
+    <section class="panel bundle-imu hidden" id="section-imu-result">
+      <h2>IMU calibration result</h2>
+      <div id="imu-result-summary"></div>
+    </section>
+
+    <section class="panel bundle-camera" id="section-quality">
+      <h2>Quality (camera)</h2>
       <div id="quality-summary"></div>
     </section>
 
-    <section class="panel" id="section-reprojection">
+    <section class="panel bundle-imu hidden" id="section-imu-quality">
+      <h2>IMU quality</h2>
+      <div id="imu-quality-summary"></div>
+    </section>
+
+    <section class="panel bundle-imu hidden" id="section-imu-diagnostics">
+      <h2>IMU diagnostics</h2>
+      <div id="imu-diagnostics-summary"></div>
+    </section>
+
+    <section class="panel bundle-imu hidden" id="section-imu-allan-summary">
+      <h2>Allan noise summary</h2>
+      <div id="imu-allan-summary"></div>
+    </section>
+
+    <section class="panel bundle-imu hidden" id="section-imu-allan-curve">
+      <h2>Allan curve (preview)</h2>
+      <div id="imu-allan-curve"></div>
+    </section>
+
+    <section class="panel bundle-camera" id="section-reprojection">
       <h2>Reprojection</h2>
       <div id="reprojection-summary"></div>
     </section>
 
-    <section class="panel" id="section-reprojection-views">
+    <section class="panel bundle-camera" id="section-reprojection-views">
       <h2>Reprojection views</h2>
       <p class="hint">
         Row highlighting is a <strong>visual aid only</strong> (max &gt; 3 px warning,
@@ -108,7 +134,7 @@
         <pre id="raw-tree" class="raw-block"></pre>
       </details>
       <details>
-        <summary>YAML text</summary>
+        <summary>Loaded text</summary>
         <pre id="raw-yaml" class="raw-block"></pre>
       </details>
     </section>

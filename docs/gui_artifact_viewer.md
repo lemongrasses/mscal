@@ -1,25 +1,26 @@
-# GUI artifact viewer (M5a / M5b / M5c)
+# GUI artifact viewer (M5a–M5d)
 
 Read-only web skeleton for inspecting **existing** mscal CLI outputs. It does
 **not** run `camera-calibrate`, `detect-targets-debug`, or `imu-calibrate`.
 
-## Architecture choice
+## Supported bundle types
+
+| Type | CLI | Production files |
+|------|-----|------------------|
+| **camera-calibrate** | `mscal-cli camera-calibrate` | `artifacts.yaml`, `result.yaml`, `quality.yaml`, `reprojection_report.yaml` |
+| **imu-calibrate** | `mscal-cli imu-calibrate` | `artifacts.yaml`, `result.yaml`, `quality.yaml`, `diagnostics.yaml`, `allan_curve.csv`, `allan_noise_summary.csv` |
+
+## Architecture
 
 | Item | Decision |
 |------|----------|
 | Location | `apps/mscal_viewer/` — static HTML + CSS + vanilla JS |
-| YAML parsing | Vendored `js-yaml` 4.1.0 (`apps/mscal_viewer/vendor/js-yaml.min.js`) |
-| Local server | `tools/serve_mscal_viewer.py` — static files + bundle-load API (M5b) |
-| C++ ImGui (`apps/mscal_gui`) | **Not used** — long-term native workbench per [`09_gui_direction.md`](09_gui_direction.md) |
-| Build | No CMake target; no `node_modules`; no npm build step |
-| CI | Python smoke test `e2e_mscal_viewer_skeleton` |
-
-Rationale: no existing web frontend in the repo. The viewer stays dependency-light,
-localhost-only, and does not touch `mscal_core` or calibration code.
+| YAML parsing | Vendored `js-yaml` 4.1.0 |
+| Local server | `tools/serve_mscal_viewer.py` |
+| CSV | Client-side comma parsing (no chart library) |
+| CI | `e2e_mscal_viewer_skeleton` |
 
 ## Run locally
-
-From the repository root:
 
 ```bash
 python3 tools/serve_mscal_viewer.py
@@ -27,115 +28,82 @@ python3 tools/serve_mscal_viewer.py
 
 Open: **http://127.0.0.1:8765/apps/mscal_viewer/**
 
-Binding is **127.0.0.1 only** (not a production web server).
+Binding is **127.0.0.1 only**.
 
-## Three ways to load a bundle
+## Loading methods
 
-| Method | When to use |
-|--------|-------------|
-| **1. Load directory bundle** | Preferred when using `serve_mscal_viewer.py`. Enter a path and click **Load directory bundle**. |
-| **2. Load sample bundle** | Quick demo of the committed synthetic bundle (HTTP fetch). |
-| **3. Four file pickers** | Offline or when you only have individual YAML files. |
+| Method | Notes |
+|--------|--------|
+| **Directory path** | Uses local API (auto-detects camera vs IMU) |
+| **Load camera / IMU sample** | Committed bundles under `examples/artifacts/` |
+| **File pickers** | Camera YAML set (partial manual load) |
 
-### Directory path loading (M5b)
-
-Works **only** through `python3 tools/serve_mscal_viewer.py`.
+### Directory API
 
 ```text
-GET /api/load-camera-calibrate-bundle?dir=<path>
+GET /api/load-artifact-bundle?dir=<path>     # auto-detect (M5d)
+GET /api/load-camera-calibrate-bundle?dir=   # camera only (M5b compat)
 ```
 
 **Examples:**
 
 ```text
 examples/artifacts/camera_calibrate_minimal
-/tmp/mscal_camera_smoke/camera_checkerboard_smoke_002_m4u/calibration
+examples/artifacts/imu_calibrate_minimal
+/tmp/mscal_camera_smoke/.../calibration
+/tmp/mscal_imu_smoke/...
 ```
 
 ### Allowlisted roots
 
 | Root | Purpose |
 |------|---------|
-| `<repo>/examples/artifacts/` | Committed sample bundles |
-| `/tmp/mscal_camera_smoke/` | Local smoke-test calibration outputs |
+| `<repo>/examples/artifacts/` | Committed samples |
+| `/tmp/mscal_camera_smoke/` | Camera smoke outputs |
+| `/tmp/mscal_imu_smoke/` | IMU smoke outputs |
+| `/tmp/mscal_cal_out/` | General calibration output |
 
-Path traversal and paths outside these roots are **rejected**.
+## Camera bundle UI (M5a–M5c)
 
-## Supported bundle type
+- Bundle summary, intrinsics result, quality (with reprojection metrics)
+- Reprojection global summary + top-5 views
+- **Reprojection views** — full sortable/filterable table (M5c)
+- Row highlighting is visual-only (does not change quality status)
 
-**`camera-calibrate`** production outputs (four YAML files).
+## IMU bundle UI (M5d)
 
-| File | Displayed content |
-|------|-------------------|
-| `artifacts.yaml` | Schema, run_id, out_dir, indexed artifact names |
-| `result.yaml` | Intrinsics, distortion, image size, RMS, view/observation counts |
-| `quality.yaml` | Status badge, profile, warnings, rejections, checks, `reprojection_metrics` |
-| `reprojection_report.yaml` | Global summary, top-5 views, **full per-view table (M5c)** |
+- **IMU calibration result** — schema, sensor, sample stats, Allan metadata, per-axis N/K/B (gyro + accel), fit flags
+- **IMU quality** — status badge, profile, metrics table, warnings, rejections
+- **IMU diagnostics** — sample count, duration, rate, timestamp health, norm stats
+- **Allan noise summary** — full `allan_noise_summary.csv` table
+- **Allan curve (preview)** — row/column summary, first 10 rows, NaN tail count (no plot yet)
 
-## Reprojection view table (M5c)
-
-Section **Reprojection views** lists every entry in `reprojection_report.yaml` → `views[]`.
-
-| Column | Notes |
-|--------|--------|
-| `#` | Row number in current sort/filter |
-| `view_index` | Sortable |
-| `frame_path` | Sortable; text filter (contains) |
-| `timestamp_ns` | `n/a` if missing |
-| `pose_ok` | Sortable; checkbox filter for failures only |
-| `point_count` | Sortable |
-| `rmse_px`, `mean_error_px`, `max_error_px` | Sortable; numeric min filters |
-| `warnings` | Count or short summary |
-
-**Sorting:** click a column header — first click ascending, same header toggles descending. Default: `max_error_px` descending (worst views first). Missing numeric values sort last. Raw parsed YAML is never mutated; sort uses a copy.
-
-**Filtering (AND):**
-
-- Frame path contains text
-- `max_error_px >=` threshold
-- `rmse_px >=` threshold
-- `pose_ok = false` only
-
-Shows **Showing X / Y views**. Invalid numeric filter text shows a small message and ignores that filter.
-
-**Row highlighting (visual aid only):**
-
-| Condition | Style |
-|-----------|--------|
-| `max_error_px > 3.0` | Warning background |
-| `max_error_px > 5.0` | Severe background |
-| `rmse_px > 2.0` | RMSE warning tint |
-
-Highlighting does **not** change `quality.yaml` status or checks.
+Camera-only sections are hidden when an IMU bundle is loaded, and vice versa.
 
 ## Intentionally not supported
 
 - Running calibration or detection from the browser
-- Image display, checkerboard overlays, per-point residual maps
-- IMU Allan artifact bundles
-- Charts and plots
-- Remote access, authentication, or upload
+- Allan deviation **charts** (planned M5e)
+- Image display, checkerboard overlays, per-point residuals
+- Remote access, authentication, upload
 
 ## Future roadmap
 
 | Milestone | Scope |
 |-----------|--------|
-| M5d | IMU artifact bundle |
-| Native GUI | Read-only panels in `mscal_gui` (ImGui) |
-| Later | Image overlay, plots, workflow runner |
+| M5e | Allan curve table/plot |
+| Native GUI | Read-only panels in `mscal_gui` |
+| Later | Image overlay, workflow runner |
 
 ## Sample data
 
 ```text
-examples/artifacts/camera_calibrate_minimal/
+examples/artifacts/camera_calibrate_minimal/   # 6 synthetic views
+examples/artifacts/imu_calibrate_minimal/    # 6-axis noise + Allan CSVs
 ```
-
-Synthetic **six** views (low/high max error, filterable path, `pose_ok: false`, warnings) — safe to commit.
 
 ## Testing
 
 ```bash
 ctest --preset headless-ci -R e2e_mscal_viewer_skeleton
 ```
-
-Manual: load sample or `/tmp/mscal_camera_smoke/.../calibration`; sort by max error; filter by frame path and thresholds.

@@ -1,0 +1,24 @@
+# Synthetic minimal imu-calibrate quality (M5d viewer sample).
+schema: mscal.quality_report.v1
+status: passed
+profile: relaxed
+metrics:
+  sample_count: 1200
+  duration_s: 6.0
+  sample_rate_hz: 200.0
+  duplicate_timestamp_count: 0
+  non_monotonic_count: 0
+  max_gap_s: 0.006
+  gap_count: 0
+  gyro_x_finite_adev_count: 8
+  gyro_x_nan_adev_tail_count: 1
+  gyro_x_random_walk_ok: 1
+  gyro_x_rate_random_walk_ok: 1
+  gyro_x_bias_instability_ok: 1
+  gyro_y_random_walk_ok: 1
+  gyro_z_random_walk_ok: 1
+  accel_x_random_walk_ok: 1
+  accel_y_random_walk_ok: 1
+  accel_z_random_walk_ok: 1
+warnings: []
+rejections: []

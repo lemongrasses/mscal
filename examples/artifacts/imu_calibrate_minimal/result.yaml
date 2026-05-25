@@ -1,0 +1,108 @@
+# Synthetic minimal imu-calibrate result (M5d viewer sample).
+schema: mscal.imu_noise.v1
+run_id: sample_imu_minimal
+sensor:
+  kind: imu
+  id: imu0
+input_path: examples/fixtures/imu_allan/matlab_reference_input.csv
+sample_count: 1200
+sample_rate_hz: 200.0
+duration_s: 6.0
+allan:
+  method: matlab_compatible_overlapping
+  integrated_signal: true
+  mean_dt_t0: true
+  max_num_m: 0
+gyro:
+  x:
+    noise_density: 0.000123
+    random_walk: 0.000004
+    bias_instability: 1.2e-5
+    bias_instability_tau_s: 3.0
+    fit_residual: 0.018
+    noise_density_converted: 0.0423
+    random_walk_converted: 0.0137
+    bias_instability_converted: 0.0247
+    random_walk_fit_index: 2
+    rate_random_walk_fit_index: 4
+    bias_fit_index: 6
+    random_walk_ok: true
+    rate_random_walk_ok: true
+    bias_instability_ok: true
+  y:
+    noise_density: 0.000125
+    random_walk: 0.000004
+    bias_instability: 1.1e-5
+    bias_instability_tau_s: 3.0
+    fit_residual: 0.020
+    noise_density_converted: 0.0430
+    random_walk_converted: 0.0137
+    bias_instability_converted: 0.0226
+    random_walk_fit_index: 2
+    rate_random_walk_fit_index: 4
+    bias_fit_index: 6
+    random_walk_ok: true
+    rate_random_walk_ok: true
+    bias_instability_ok: true
+  z:
+    noise_density: 0.000119
+    random_walk: 0.000005
+    bias_instability: 1.3e-5
+    bias_instability_tau_s: 3.0
+    fit_residual: 0.022
+    noise_density_converted: 0.0409
+    random_walk_converted: 0.0171
+    bias_instability_converted: 0.0268
+    random_walk_fit_index: 2
+    rate_random_walk_fit_index: 4
+    bias_fit_index: 6
+    random_walk_ok: true
+    rate_random_walk_ok: true
+    bias_instability_ok: true
+accel:
+  x:
+    noise_density: 0.0012
+    random_walk: 2.5e-5
+    bias_instability: 0.00015
+    bias_instability_tau_s: 3.0
+    fit_residual: 0.030
+    noise_density_converted: 0.072
+    random_walk_converted: 0.0015
+    bias_instability_converted: 15.0
+    random_walk_fit_index: 2
+    rate_random_walk_fit_index: 4
+    bias_fit_index: 6
+    random_walk_ok: true
+    rate_random_walk_ok: true
+    bias_instability_ok: true
+  y:
+    noise_density: 0.0011
+    random_walk: 2.4e-5
+    bias_instability: 0.00014
+    bias_instability_tau_s: 3.0
+    fit_residual: 0.029
+    noise_density_converted: 0.066
+    random_walk_converted: 0.0014
+    bias_instability_converted: 14.0
+    random_walk_fit_index: 2
+    rate_random_walk_fit_index: 4
+    bias_fit_index: 6
+    random_walk_ok: true
+    rate_random_walk_ok: true
+    bias_instability_ok: true
+  z:
+    noise_density: 0.0013
+    random_walk: 2.7e-5
+    bias_instability: 0.00017
+    bias_instability_tau_s: 3.0
+    fit_residual: 0.034
+    noise_density_converted: 0.078
+    random_walk_converted: 0.0016
+    bias_instability_converted: 17.0
+    random_walk_fit_index: 2
+    rate_random_walk_fit_index: 4
+    bias_fit_index: 6
+    random_walk_ok: true
+    rate_random_walk_ok: true
+    bias_instability_ok: true
+warnings: []

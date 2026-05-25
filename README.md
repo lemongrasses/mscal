@@ -67,23 +67,23 @@ cmake --preset desktop-dev
 cmake --build --preset desktop-dev
 ```
 
-### Artifact viewer (M5a–M5c, read-only)
+### Artifact viewer (M5a–M5d, read-only)
 
-Inspect existing `camera-calibrate` YAML outputs in a browser. Includes a sortable/filterable
-reprojection view table (M5c). Does **not** run calibration.
+Inspect existing `camera-calibrate` and `imu-calibrate` CLI outputs in a browser.
+Camera: reprojection view table (M5c). IMU: result, quality, diagnostics, Allan CSV tables (M5d).
+Does **not** run calibration.
 
 ```bash
 python3 tools/serve_mscal_viewer.py
 # open http://127.0.0.1:8765/apps/mscal_viewer/
-# enter: examples/artifacts/camera_calibrate_minimal
-# or:    /tmp/mscal_camera_smoke/<run>/calibration
+# samples: examples/artifacts/camera_calibrate_minimal
+#           examples/artifacts/imu_calibrate_minimal
 ```
 
-Directory loading uses a **localhost-only** API (`/api/load-camera-calibrate-bundle`);
-allowlisted roots: `examples/artifacts/`, `/tmp/mscal_camera_smoke/`.
+Directory loading: `/api/load-artifact-bundle` (auto-detect) or `/api/load-camera-calibrate-bundle`.
+Allowlisted roots include `examples/artifacts/`, `/tmp/mscal_camera_smoke/`, `/tmp/mscal_imu_smoke/`.
 
-See [`docs/gui_artifact_viewer.md`](docs/gui_artifact_viewer.md). Sample bundle:
-`examples/artifacts/camera_calibrate_minimal/`.
+See [`docs/gui_artifact_viewer.md`](docs/gui_artifact_viewer.md).
 
 To prove the AprilGrid capability gating works:
 

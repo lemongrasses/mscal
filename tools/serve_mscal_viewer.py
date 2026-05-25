@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Serve the mscal read-only artifact viewer (M5a/M5b).
+"""Serve the mscal read-only artifact viewer (M5a–M5d).
 
-Serves the repository root and exposes a local-only API to load
-camera-calibrate artifact bundles by directory path.
+Serves the repository root and exposes local-only APIs to load
+camera-calibrate and imu-calibrate artifact bundles by directory path.
 
   python3 tools/serve_mscal_viewer.py
   python3 tools/serve_mscal_viewer.py --port 8765
@@ -26,14 +26,29 @@ except ImportError:
     from urlparse import parse_qs, urlparse  # type: ignore
 
 
-BUNDLE_FILE_NAMES = (
+CAMERA_BUNDLE_FILE_NAMES = (
     "artifacts.yaml",
     "result.yaml",
     "quality.yaml",
     "reprojection_report.yaml",
 )
 
-API_PATH = "/api/load-camera-calibrate-bundle"
+IMU_BUNDLE_FILE_NAMES = (
+    "artifacts.yaml",
+    "result.yaml",
+    "quality.yaml",
+    "diagnostics.yaml",
+    "allan_curve.csv",
+    "allan_noise_summary.csv",
+)
+
+API_PATH_CAMERA = "/api/load-camera-calibrate-bundle"
+API_PATH_GENERIC = "/api/load-artifact-bundle"
+
+BUNDLE_FILES = {
+    "camera-calibrate": CAMERA_BUNDLE_FILE_NAMES,
+    "imu-calibrate": IMU_BUNDLE_FILE_NAMES,
+}
 
 
 def get_repo_root():
@@ -44,6 +59,8 @@ def get_allowlist_roots(repo_root):
     return [
         os.path.join(repo_root, "examples", "artifacts"),
         "/tmp/mscal_camera_smoke",
+        "/tmp/mscal_imu_smoke",
+        "/tmp/mscal_cal_out",
     ]
 
 
@@ -75,20 +92,60 @@ def resolve_bundle_directory(path_str, repo_root=None):
             break
     if not allowed:
         raise ValueError(
-            "path is outside allowlisted roots (examples/artifacts/ or "
-            "/tmp/mscal_camera_smoke/)"
+            "path is outside allowlisted roots (examples/artifacts/, "
+            "/tmp/mscal_camera_smoke/, /tmp/mscal_imu_smoke/, "
+            "/tmp/mscal_cal_out/)"
         )
     if not os.path.isdir(candidate):
         raise ValueError("not a directory: " + candidate)
     return candidate
 
 
-def load_camera_calibrate_bundle(directory):
-    """Read the four production YAML files from directory."""
+def detect_bundle_type(directory):
+    """Infer bundle type from distinctive production files."""
+    reproj = os.path.join(directory, "reprojection_report.yaml")
+    allan = os.path.join(directory, "allan_curve.csv")
+    if os.path.isfile(reproj):
+        return "camera-calibrate"
+    if os.path.isfile(allan):
+        return "imu-calibrate"
+
+    arts_path = os.path.join(directory, "artifacts.yaml")
+    if os.path.isfile(arts_path):
+        try:
+            with open(arts_path, encoding="utf-8") as handle:
+                text = handle.read()
+        except OSError:
+            text = ""
+        if "reprojection_report" in text:
+            return "camera-calibrate"
+        if "allan_curve" in text:
+            return "imu-calibrate"
+
+    raise ValueError(
+        "cannot detect bundle type (expected camera reprojection_report.yaml "
+        "or IMU allan_curve.csv)"
+    )
+
+
+def load_artifact_bundle(directory, bundle_type=None):
+    """Read production artifact files for the given bundle type."""
+    if bundle_type is None:
+        bundle_type = detect_bundle_type(directory)
+
+    if bundle_type not in BUNDLE_FILES:
+        return {
+            "ok": False,
+            "error": "unsupported bundle type: " + str(bundle_type),
+            "directory": directory,
+            "missing": [],
+            "warnings": [],
+        }
+
     missing = []
     warnings = []
     files = {}
-    for name in BUNDLE_FILE_NAMES:
+    for name in BUNDLE_FILES[bundle_type]:
         path = os.path.join(directory, name)
         if not os.path.isfile(path):
             missing.append(name)
@@ -100,6 +157,7 @@ def load_camera_calibrate_bundle(directory):
             return {
                 "ok": False,
                 "error": "failed to read " + name + ": " + str(exc),
+                "bundle_type": bundle_type,
                 "directory": directory,
                 "missing": missing,
                 "warnings": warnings,
@@ -109,6 +167,7 @@ def load_camera_calibrate_bundle(directory):
         return {
             "ok": False,
             "error": "missing required bundle files",
+            "bundle_type": bundle_type,
             "directory": directory,
             "missing": missing,
             "warnings": warnings,
@@ -116,7 +175,7 @@ def load_camera_calibrate_bundle(directory):
 
     return {
         "ok": True,
-        "bundle_type": "camera-calibrate",
+        "bundle_type": bundle_type,
         "directory": directory,
         "files": files,
         "missing": [],
@@ -124,7 +183,44 @@ def load_camera_calibrate_bundle(directory):
     }
 
 
-def build_api_payload(path_str, repo_root=None):
+def load_camera_calibrate_bundle(directory):
+    """Load a camera-calibrate bundle (M5b compatibility)."""
+    try:
+        detected = detect_bundle_type(directory)
+    except ValueError:
+        detected = "camera-calibrate"
+    if detected != "camera-calibrate":
+        return {
+            "ok": False,
+            "error": "directory is not a camera-calibrate bundle",
+            "bundle_type": detected,
+            "directory": directory,
+            "missing": [],
+            "warnings": [],
+        }
+    return load_artifact_bundle(directory, "camera-calibrate")
+
+
+def build_api_payload(path_str, repo_root=None, bundle_type=None):
+    """Generic bundle loader (auto-detect unless bundle_type set)."""
+    if repo_root is None:
+        repo_root = get_repo_root()
+    try:
+        directory = resolve_bundle_directory(path_str, repo_root)
+        if bundle_type:
+            return load_artifact_bundle(directory, bundle_type)
+        return load_artifact_bundle(directory)
+    except ValueError as exc:
+        return {
+            "ok": False,
+            "error": str(exc),
+            "directory": path_str,
+            "missing": [],
+            "warnings": [],
+        }
+
+
+def build_camera_api_payload(path_str, repo_root=None):
     if repo_root is None:
         repo_root = get_repo_root()
     try:
@@ -158,11 +254,14 @@ def make_handler(repo_root):
 
         def do_GET(self):
             parsed = urlparse(self.path)
-            if parsed.path == API_PATH:
+            if parsed.path in (API_PATH_CAMERA, API_PATH_GENERIC):
                 query = parse_qs(parsed.query)
                 dir_vals = query.get("dir", [])
                 dir_arg = dir_vals[0] if dir_vals else ""
-                payload = build_api_payload(dir_arg, repo_root)
+                if parsed.path == API_PATH_CAMERA:
+                    payload = build_camera_api_payload(dir_arg, repo_root)
+                else:
+                    payload = build_api_payload(dir_arg, repo_root)
                 code = 200 if payload.get("ok") else 400
                 _write_json(self, code, payload)
                 return
@@ -191,7 +290,12 @@ def main():
     print("mscal viewer: %s" % url)
     print("repo root: %s" % repo_root)
     print(
-        "API: http://%s:%d%s?dir=<path>" % (args.bind, args.port, API_PATH)
+        "API (generic): http://%s:%d%s?dir=<path>"
+        % (args.bind, args.port, API_PATH_GENERIC)
+    )
+    print(
+        "API (camera):  http://%s:%d%s?dir=<path>"
+        % (args.bind, args.port, API_PATH_CAMERA)
     )
     print("Allowlisted roots:")
     for root in get_allowlist_roots(repo_root):
