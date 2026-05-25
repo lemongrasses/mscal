@@ -29,9 +29,9 @@ backends/    pluggable solvers and detectors (capability-gated)
 calibration/ production calibration orchestration (e.g. IMU Allan workflow)
 apps/
   mscal_cli/ command-line entry point
-  mscal_gui/ ImGui workbench (built only with -DMSCAL_WITH_GUI=ON)
-  mscal_viewer/ read-only web artifact viewer skeleton (M5a; static HTML/JS)
-gui/         shared GUI widgets, view models, renderers
+  mscal_gui/ native ImGui workbench — long-term GUI (`mscal-gui`; MSCAL_WITH_GUI=ON)
+  mscal_viewer/ lightweight static web artifact viewer (M5a–M5e; not the main app)
+gui/         workbench shell, widgets, view models, renderers (GUI builds only)
 tests/       unit, integration, e2e
 examples/    minimal fixtures and example requests
 schema/      canonical YAML schemas (versioned)
@@ -60,14 +60,21 @@ cmake --build --preset headless-ci
 ctest --preset headless-ci
 ```
 
-For GUI development:
+For native GUI development (requires display + OpenGL):
 
 ```bash
 cmake --preset desktop-dev
 cmake --build --preset desktop-dev
+./build/desktop-dev/apps/mscal_gui/mscal-gui
 ```
 
-### Artifact viewer (M5a–M5d, read-only)
+See [`docs/native_gui_workbench.md`](docs/native_gui_workbench.md). M5f adds the
+workbench shell (menu, sessions panel, welcome summary, status bar). CI keeps
+`MSCAL_WITH_GUI=OFF` in `headless-ci`.
+
+### Artifact viewer (M5a–M5e, read-only web)
+
+Lightweight browser viewer — **not** the long-term GUI. Coexists with `mscal-gui`.
 
 Inspect existing `camera-calibrate` and `imu-calibrate` CLI outputs in a browser.
 Camera: reprojection view table (M5c). IMU: result, quality, diagnostics, Allan tables + log-log curve plot (M5e).

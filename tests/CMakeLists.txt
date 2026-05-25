@@ -165,3 +165,14 @@ add_test(
 set_tests_properties(e2e_mscal_viewer_skeleton PROPERTIES
   LABELS "e2e;gui"
 )
+
+# M5f: native GUI workbench skeleton (sources/docs only; no window).
+add_test(
+  NAME e2e_native_gui_skeleton
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_skeleton.py
+)
+set_tests_properties(e2e_native_gui_skeleton PROPERTIES
+  LABELS "e2e;gui"
+)

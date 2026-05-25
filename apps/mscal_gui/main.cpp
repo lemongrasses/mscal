@@ -1,10 +1,7 @@
-// mscal-gui — Wave 0a hello window.
+// mscal-gui — native mscal workbench (ImGui + GLFW + OpenGL3).
 //
-// Opens a single GLFW window, initializes ImGui with the GLFW + OpenGL3
-// backends, and renders an empty dockspace. No panels, no data, no calls
-// into mscal_core beyond reading the capabilities header.
-//
-// Real panels arrive in M8 (IMU + report) and M9 (camera).
+// M5f: menu bar, sessions panel, welcome summary, status bar (mock data).
+// Does not run calibration or load real artifacts yet.
 
 #include <cstdio>
 #include <cstdlib>
@@ -12,10 +9,11 @@
 #include <GLFW/glfw3.h>
 
 #include <imgui.h>
-#include <backends/imgui_impl_glfw.h>
-#include <backends/imgui_impl_opengl3.h>
+#include <imgui_impl_glfw.h>
+#include <imgui_impl_opengl3.h>
 
 #include <mscal/capabilities.hpp>
+#include "workbench/workbench_shell.hpp"
 
 namespace {
 
@@ -38,8 +36,8 @@ int main() {
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
   glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 
-  GLFWwindow* window = glfwCreateWindow(
-      1280, 800, "mscal-gui (Wave 0a scaffold)", nullptr, nullptr);
+  GLFWwindow* window =
+      glfwCreateWindow(1280, 800, "mscal Workbench", nullptr, nullptr);
   if (!window) {
     glfwTerminate();
     std::fprintf(stderr, "Failed to create GLFW window.\n");
@@ -62,6 +60,8 @@ int main() {
   ImGui_ImplGlfw_InitForOpenGL(window, true);
   ImGui_ImplOpenGL3_Init("#version 150");
 
+  mscal::gui::workbench::initialize();
+
   while (!glfwWindowShouldClose(window)) {
     glfwPollEvents();
 
@@ -69,21 +69,7 @@ int main() {
     ImGui_ImplGlfw_NewFrame();
     ImGui::NewFrame();
 
-#ifdef IMGUI_HAS_DOCK
-    ImGui::DockSpaceOverViewport(ImGui::GetMainViewport()->ID,
-                                 ImGui::GetMainViewport());
-#endif
-
-    if (ImGui::Begin("mscal")) {
-      ImGui::TextUnformatted("mscal-gui Wave 0a scaffold");
-      ImGui::Separator();
-      ImGui::Text("version              : %s", MSCAL_VERSION_STRING);
-      ImGui::Text("MSCAL_WITH_GUI       : %d", MSCAL_WITH_GUI);
-      ImGui::Text("MSCAL_WITH_APRILGRID : %d", MSCAL_WITH_APRILGRID);
-      ImGui::Text("MSCAL_WITH_CERES     : %d", MSCAL_WITH_CERES);
-      ImGui::Text("MSCAL_USE_SYSTEM_DEPS: %d", MSCAL_USE_SYSTEM_DEPS);
-    }
-    ImGui::End();
+    mscal::gui::workbench::render_frame();
 
     ImGui::Render();
     int display_w = 0;

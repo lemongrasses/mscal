@@ -1,7 +1,13 @@
 # GUI artifact viewer (M5a–M5e)
 
-Read-only web skeleton for inspecting **existing** mscal CLI outputs. It does
+Read-only **static web** tool for inspecting **existing** mscal CLI outputs. It does
 **not** run `camera-calibrate`, `detect-targets-debug`, or `imu-calibrate`.
+
+This is **not** the long-term mscal application. The native C++ workbench
+(`mscal-gui`, `apps/mscal_gui/`) is the intended main GUI — see
+[`native_gui_workbench.md`](native_gui_workbench.md). The JS viewer and native GUI
+**coexist**: use the viewer for quick browser-based YAML/CSV checks; use `mscal-gui`
+for the future integrated workbench.
 
 ## Supported bundle types
 
@@ -109,7 +115,7 @@ Read-only. Does not run `imu-calibrate`.
 | Milestone | Scope |
 |-----------|--------|
 | M5f | Artifact viewer polish, axis comparison plots |
-| Native GUI | Read-only panels in `mscal_gui` |
+| Native GUI | `mscal-gui` workbench ([`native_gui_workbench.md`](native_gui_workbench.md)) |
 | Later | Image overlay, workflow runner |
 
 ## Sample data
