@@ -68,9 +68,10 @@ cmake --build --preset desktop-dev
 ./build/desktop-dev/apps/mscal_gui/mscal-gui
 ```
 
-See [`docs/native_gui_workbench.md`](docs/native_gui_workbench.md). M5f adds the
-workbench shell (menu, sessions panel, welcome summary, status bar). CI keeps
-`MSCAL_WITH_GUI=OFF` in `headless-ci`.
+M5f adds the workbench shell (menu, sessions panel, welcome summary, status bar).
+M5g adds **read-only** loading of `camera-calibrate` and `imu-calibrate` artifact
+directories (summary only; no calibration execution). CI keeps `MSCAL_WITH_GUI=OFF`
+in `headless-ci`. Use `desktop-dev` to build and run `mscal-gui` locally.
 
 ### Artifact viewer (M5a–M5e, read-only web)
 

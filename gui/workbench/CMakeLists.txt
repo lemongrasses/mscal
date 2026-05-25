@@ -1,9 +1,16 @@
 # gui/workbench — native workbench shell (M5f+).
 
 find_package(imgui CONFIG REQUIRED)
+find_package(yaml-cpp CONFIG REQUIRED)
+if(TARGET yaml-cpp::yaml-cpp)
+  set(MSCAL_YAML_CPP_TARGET yaml-cpp::yaml-cpp)
+else()
+  set(MSCAL_YAML_CPP_TARGET yaml-cpp)
+endif()
 
 add_library(mscal_gui_workbench STATIC
   workbench_shell.cpp
+  artifact_bundle_loader.cpp
 )
 add_library(mscal::gui::workbench ALIAS mscal_gui_workbench)
 
@@ -18,4 +25,5 @@ target_link_libraries(mscal_gui_workbench
   PRIVATE
     mscal::options
     imgui::imgui
+    ${MSCAL_YAML_CPP_TARGET}
 )

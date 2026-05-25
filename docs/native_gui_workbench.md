@@ -7,26 +7,26 @@ The **native C++ workbench** (`apps/mscal_gui`, libraries under `gui/`) is the
 artifact review, plots, and image overlays.
 
 The **static web viewer** (`apps/mscal_viewer/`) is a **lightweight companion**
-for quick read-only inspection of committed or local artifact bundles. It does
-not replace the native GUI.
+for quick read-only inspection of committed or local artifact bundles. It offers
+richer tables and Allan curve views today; the native GUI is catching up as the
+official workbench.
 
 | Application | Technology | Purpose |
 |-------------|------------|---------|
 | `mscal-gui` | C++20, ImGui, GLFW, OpenGL3 | Long-term workbench |
 | `mscal_viewer` | HTML/CSS/JS + optional Python serve script | Fast artifact report viewer |
 
-They **coexist**. Key viewer features will eventually be reimplemented in the
-native GUI; the JS viewer remains useful for CI-friendly, dependency-free checks.
+They **coexist**. The native GUI does not replace the JS viewer in this phase.
 
-## Architecture (target)
+## Architecture
 
 ```text
 apps/mscal_gui/          executable (mscal-gui)
 gui/
-  workbench/           shell, layout, session chrome (M5f+)
+  workbench/           shell, artifact loader, layout (M5f/M5g)
   imgui_app/           GLFW / ImGui lifecycle (future)
   panels/              IMU, camera, report panels (future)
-  view_models/         read models from artifacts / core types
+  view_models/         read models from artifacts (future)
   widgets/             reusable controls
   renderers/           textures, plots, overlays
 
@@ -35,30 +35,58 @@ calibration/           solvers; no GUI
 apps/mscal_cli/        batch calibration
 ```
 
-GUI reads **view models** built from the same YAML/CSV artifacts the CLI writes.
-GUI must not embed solver internals.
+GUI-side models and loaders live under `gui/workbench/`. They use **yaml-cpp**
+privately and do not add GUI headers to `mscal_core`.
 
-## M5f scope (this wave)
+## M5g: Read-only artifact loading
 
-**Skeleton only:**
+Load an existing CLI output **directory** (text path + **Load** button, or
+**File → Open Artifact Directory...**).
+
+### Supported bundles
+
+| Type | Detection | Required files |
+|------|-----------|----------------|
+| **camera-calibrate** | `reprojection_report.yaml` present | `artifacts.yaml`, `result.yaml`, `quality.yaml`, `reprojection_report.yaml` |
+| **imu-calibrate** | `allan_curve.csv` + `allan_noise_summary.csv` | above + `diagnostics.yaml`, CSVs |
+
+Fallback: `artifacts.yaml` `named` keys (`reprojection_report` / `allan_curve`).
+
+### Summary displayed (read-only)
+
+**Camera:** status, sensor_id, fx/fy/cx/cy, RMS, reprojection RMSE/max, view/observation counts.
+
+**IMU:** status, sensor_id, sample_count, duration_s, sample_rate_hz, Allan CSV row counts.
+
+Missing optional fields show **n/a**. Missing required files produce clear errors.
+**Does not** run `camera-calibrate` or `imu-calibrate`.
+
+### Example paths
+
+```text
+examples/artifacts/camera_calibrate_minimal
+examples/artifacts/imu_calibrate_minimal
+/tmp/mscal_camera_smoke/<run>/calibration
+```
+
+Paths are resolved from the current working directory when relative.
+
+## M5f: Workbench shell
 
 - Window title: **mscal Workbench**
-- Menu bar: File, View, Help (placeholders)
-- Left panel: Sessions / Artifacts (mock tree)
-- Main panel: Welcome / Artifact Summary (mock text)
-- Status bar: **Ready**
-- No artifact loading, no calibration execution, no plots
+- Menu bar: File, View, Help
+- Left panel: Sessions / Artifacts (path + file list)
+- Main panel: Welcome / Artifact Summary
+- Status bar
 
 ## Future native features
 
-- Artifact directory loader (camera + IMU bundles)
-- Camera intrinsics / reprojection panels
-- IMU Allan tables and log-log plots
+- Dedicated camera / IMU detail panels and plots
 - Image and checkerboard overlays
-- Workflow runner (`camera-calibrate`, `imu-calibrate` from GUI)
-- Multi-sensor calibration sessions
+- Workflow runner from GUI
+- Multi-sensor sessions
 
-See also [`09_gui_direction.md`](09_gui_direction.md) for panel-level design.
+See [`09_gui_direction.md`](09_gui_direction.md).
 
 ## Build
 
@@ -75,17 +103,19 @@ cmake --build --preset desktop-dev -j$(nproc)
 
 Requires: display, OpenGL, vcpkg feature `gui` (GLFW, ImGui with docking + backends).
 
-CMake option: **`MSCAL_WITH_GUI`** (default ON in `Capabilities.cmake`, OFF in CI).
-When OFF, `apps/mscal_gui` and `gui/` are not configured.
+CMake option: **`MSCAL_WITH_GUI`** (OFF in `headless-ci`). When OFF, `mscal_gui` is not built.
 
 ## Testing
 
-CI does **not** launch a window. Lightweight checks:
+CI (headless):
 
-- `e2e_native_gui_skeleton` — source files, docs, CMake wiring
-- `core_include_boundary` — GUI headers stay out of `mscal_core`
+- `e2e_native_gui_skeleton` — sources, docs, loader symbols
+- `core_include_boundary` — no GUI in `mscal_core` public headers
+- 35 tests with GUI OFF (no `unit_artifact_bundle_loader`)
 
-Optional local smoke: run `mscal-gui` under `desktop-dev` and confirm layout.
+With **`desktop-dev`** (`MSCAL_WITH_GUI=ON`):
+
+- `unit_artifact_bundle_loader` loads committed sample bundles (no window)
 
 ## Related docs
 

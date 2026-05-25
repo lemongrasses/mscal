@@ -115,7 +115,9 @@ Read-only. Does not run `imu-calibrate`.
 | Milestone | Scope |
 |-----------|--------|
 | M5f | Artifact viewer polish, axis comparison plots |
-| Native GUI | `mscal-gui` workbench ([`native_gui_workbench.md`](native_gui_workbench.md)) |
+The native GUI is beginning to load artifact directories in read-only mode (M5g).
+For full tables, Allan curve UI, and directory API loading, `apps/mscal_viewer/`
+remains useful until native panels expand.
 | Later | Image overlay, workflow runner |
 
 ## Sample data

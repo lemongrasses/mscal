@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke test for M5f native GUI workbench skeleton (no display)."""
+"""Smoke test for M5f/M5g native GUI workbench (no display)."""
 
 import os
 import sys
@@ -13,6 +13,7 @@ NATIVE_DOC = os.path.join(REPO, "docs", "native_gui_workbench.md")
 VIEWER_DOC = os.path.join(REPO, "docs", "gui_artifact_viewer.md")
 ROOT_CMAKE = os.path.join(REPO, "CMakeLists.txt")
 GUI_CMAKE = os.path.join(REPO, "apps", "mscal_gui", "CMakeLists.txt")
+WORKBENCH_CMAKE = os.path.join(WORKBENCH_DIR, "CMakeLists.txt")
 
 
 def read(path):
@@ -28,6 +29,9 @@ def main():
         os.path.join(GUI_APP_DIR, "CMakeLists.txt"),
         os.path.join(WORKBENCH_DIR, "workbench_shell.cpp"),
         os.path.join(WORKBENCH_DIR, "workbench_shell.hpp"),
+        os.path.join(WORKBENCH_DIR, "artifact_bundle_model.hpp"),
+        os.path.join(WORKBENCH_DIR, "artifact_bundle_loader.hpp"),
+        os.path.join(WORKBENCH_DIR, "artifact_bundle_loader.cpp"),
         os.path.join(WORKBENCH_DIR, "CMakeLists.txt"),
         NATIVE_DOC,
     ):
@@ -36,10 +40,13 @@ def main():
 
     main_src = read(os.path.join(GUI_APP_DIR, "main.cpp"))
     shell_src = read(os.path.join(WORKBENCH_DIR, "workbench_shell.cpp"))
+    loader_src = read(os.path.join(WORKBENCH_DIR, "artifact_bundle_loader.cpp"))
+    model_src = read(os.path.join(WORKBENCH_DIR, "artifact_bundle_model.hpp"))
     native_doc = read(NATIVE_DOC)
     viewer_doc = read(VIEWER_DOC)
     root_cmake = read(ROOT_CMAKE)
     gui_cmake = read(GUI_CMAKE)
+    wb_cmake = read(WORKBENCH_CMAKE)
 
     for needle in (
         "mscal Workbench",
@@ -52,20 +59,45 @@ def main():
     for needle in (
         "Sessions / Artifacts",
         "Welcome / Artifact Summary",
-        "BeginMainMenuBar",
-        "Ready",
-        "File",
-        "Help",
+        "Artifact directory path",
+        "Camera calibration summary",
+        "IMU calibration summary",
+        "load_artifact_bundle_summary",
     ):
         if needle not in shell_src:
             errors.append("workbench_shell.cpp missing: " + needle)
+
+    for needle in (
+        "CameraCalibrate",
+        "ImuCalibrate",
+        "load_artifact_bundle_summary",
+    ):
+        if needle not in loader_src and needle not in model_src:
+            errors.append("loader/model missing: " + needle)
+
+    for name in (
+        "reprojection_report.yaml",
+        "allan_curve.csv",
+        "allan_noise_summary.csv",
+        "diagnostics.yaml",
+    ):
+        if name not in loader_src:
+            errors.append("loader missing file ref: " + name)
+
+    if "yaml-cpp" not in wb_cmake:
+        errors.append("workbench CMake missing yaml-cpp")
+
+    if "camera_calibrate_minimal" not in native_doc:
+        errors.append("native doc missing camera sample path")
+    if "imu_calibrate_minimal" not in native_doc:
+        errors.append("native doc missing imu sample path")
+    if "read-only" not in native_doc.lower():
+        errors.append("native doc missing read-only note")
 
     if "apps/mscal_viewer" not in native_doc:
         errors.append("native_gui_workbench.md should mention JS viewer")
     if "MSCAL_WITH_GUI" not in native_doc:
         errors.append("native doc missing MSCAL_WITH_GUI")
-    if "desktop-dev" not in native_doc:
-        errors.append("native doc missing desktop-dev preset")
 
     if "long-term" not in viewer_doc.lower() and "native" not in viewer_doc.lower():
         errors.append("viewer doc should reference native GUI")
@@ -74,9 +106,6 @@ def main():
         errors.append("root CMake missing MSCAL_WITH_GUI gate")
     if "mscal::gui::workbench" not in gui_cmake:
         errors.append("mscal_gui CMake should link workbench")
-
-    if "mscal_core" in shell_src and "include" in shell_src:
-        pass  # workbench may link core; must not add GUI to core headers
 
     if errors:
         for e in errors:

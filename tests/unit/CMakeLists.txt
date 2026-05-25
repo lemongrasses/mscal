@@ -63,3 +63,17 @@ mscal_add_unit_test(unit_camera_intrinsics_quality
 mscal_add_unit_test(unit_camera_reprojection_report
                     test_camera_reprojection_report.cpp
                     mscal::backend::opencv_intrinsics)
+
+if(MSCAL_WITH_GUI AND TARGET mscal_gui_workbench)
+  add_executable(unit_artifact_bundle_loader test_artifact_bundle_loader.cpp)
+  target_link_libraries(unit_artifact_bundle_loader PRIVATE
+    mscal::gui::workbench
+    mscal::options)
+  target_include_directories(unit_artifact_bundle_loader PRIVATE
+    ${CMAKE_SOURCE_DIR}/gui)
+  target_compile_features(unit_artifact_bundle_loader PRIVATE cxx_std_20)
+  add_test(NAME unit_artifact_bundle_loader
+           COMMAND unit_artifact_bundle_loader ${CMAKE_SOURCE_DIR})
+  set_tests_properties(unit_artifact_bundle_loader PROPERTIES
+    LABELS "unit;gui")
+endif()
