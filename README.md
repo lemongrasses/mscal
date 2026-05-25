@@ -67,14 +67,19 @@ cmake --preset desktop-dev
 cmake --build --preset desktop-dev
 ```
 
-### Artifact viewer (M5a, read-only)
+### Artifact viewer (M5a/M5b, read-only)
 
 Inspect existing `camera-calibrate` YAML outputs in a browser. Does **not** run calibration.
 
 ```bash
 python3 tools/serve_mscal_viewer.py
 # open http://127.0.0.1:8765/apps/mscal_viewer/
+# enter: examples/artifacts/camera_calibrate_minimal
+# or:    /tmp/mscal_camera_smoke/<run>/calibration
 ```
+
+Directory loading uses a **localhost-only** API (`/api/load-camera-calibrate-bundle`);
+allowlisted roots: `examples/artifacts/`, `/tmp/mscal_camera_smoke/`.
 
 See [`docs/gui_artifact_viewer.md`](docs/gui_artifact_viewer.md). Sample bundle:
 `examples/artifacts/camera_calibrate_minimal/`.

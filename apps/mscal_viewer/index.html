@@ -13,8 +13,19 @@
   </header>
 
   <section class="panel controls">
-    <h2>Load artifact bundle</h2>
-    <p class="hint">Select the four YAML files from a calibration output directory, or load the committed sample bundle.</p>
+    <h2>Load bundle by directory path</h2>
+    <p class="hint">Requires <code>python3 tools/serve_mscal_viewer.py</code> (local API). Paths must be under <code>examples/artifacts/</code> or <code>/tmp/mscal_camera_smoke/</code>.</p>
+    <div class="control-row path-row">
+      <input type="text" id="input-bundle-dir" class="path-input"
+             placeholder="/tmp/mscal_camera_smoke/.../calibration"
+             value="examples/artifacts/camera_calibrate_minimal" />
+      <button type="button" id="btn-load-directory">Load directory bundle</button>
+    </div>
+  </section>
+
+  <section class="panel controls">
+    <h2>Load artifact bundle (files)</h2>
+    <p class="hint">Or select the four YAML files manually, or load the committed sample bundle.</p>
     <div class="control-row">
       <button type="button" id="btn-load-sample">Load sample bundle</button>
       <label class="file-label">

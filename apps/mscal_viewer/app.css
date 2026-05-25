@@ -82,6 +82,20 @@ button:hover {
   max-width: 200px;
 }
 
+.path-row {
+  align-items: stretch;
+  width: 100%;
+}
+
+.path-input {
+  flex: 1 1 320px;
+  min-width: 200px;
+  padding: 0.45rem 0.6rem;
+  font-size: 0.9rem;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+}
+
 .status {
   margin: 0.75rem 0 0;
   font-size: 0.9rem;

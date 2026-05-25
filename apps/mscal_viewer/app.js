@@ -4,6 +4,7 @@
   "use strict";
 
   const SAMPLE_BASE = "/examples/artifacts/camera_calibrate_minimal/";
+  const API_LOAD_BUNDLE = "/api/load-camera-calibrate-bundle";
 
   const state = {
     texts: {},
@@ -411,6 +412,58 @@
     return r.text();
   }
 
+  function apiFilesToTexts(files) {
+    return {
+      artifacts: files["artifacts.yaml"],
+      result: files["result.yaml"],
+      quality: files["quality.yaml"],
+      reproj: files["reprojection_report.yaml"],
+    };
+  }
+
+  async function loadDirectoryBundle() {
+    const dir = ($("input-bundle-dir").value || "").trim();
+    if (!dir) {
+      showError("Enter a directory path.");
+      return;
+    }
+    $("load-status").textContent = "Loading directory bundle…";
+    try {
+      const url =
+        API_LOAD_BUNDLE + "?dir=" + encodeURIComponent(dir);
+      const r = await fetch(url);
+      let payload;
+      try {
+        payload = await r.json();
+      } catch (parseErr) {
+        throw new Error(
+          "Server did not return JSON. Use python3 tools/serve_mscal_viewer.py — " +
+            parseErr.message
+        );
+      }
+      if (!payload.ok) {
+        let msg = payload.error || "Failed to load bundle";
+        if (payload.missing && payload.missing.length) {
+          msg += " (missing: " + payload.missing.join(", ") + ")";
+        }
+        $("load-status").textContent = "";
+        showError(msg);
+        return;
+      }
+      const texts = apiFilesToTexts(payload.files || {});
+      if (loadFromTexts(texts)) {
+        $("load-status").textContent =
+          "Loaded directory: " + (payload.directory || dir);
+        if (payload.warnings && payload.warnings.length) {
+          $("load-status").textContent += " — " + payload.warnings.join("; ");
+        }
+      }
+    } catch (e) {
+      $("load-status").textContent = "";
+      showError(e.message || String(e));
+    }
+  }
+
   async function loadSampleBundle() {
     $("load-status").textContent = "Loading sample…";
     try {
@@ -459,6 +512,7 @@
     }
   }
 
+  $("btn-load-directory").addEventListener("click", loadDirectoryBundle);
   $("btn-load-sample").addEventListener("click", loadSampleBundle);
 
   ["file-result", "file-quality", "file-reproj", "file-artifacts"].forEach(
