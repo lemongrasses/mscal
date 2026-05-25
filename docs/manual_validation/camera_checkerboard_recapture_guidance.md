@@ -164,6 +164,12 @@ python3 tools/run_camera_checkerboard_smoke.py \
 meets the targets below. See
 [`runs/camera_checkerboard_smoke_002.md`](runs/camera_checkerboard_smoke_002.md).
 
+**External reference (M4r):** Compared to third-party OpenCV-style calibration on the
+same board geometry; mscal fx/fy are ~**8–9% higher** (~578 vs ~532 px), principal
+point within ~7 px. See
+[`runs/camera_checkerboard_smoke_002_external_reference_comparison.md`](runs/camera_checkerboard_smoke_002_external_reference_comparison.md).
+Production sign-off still requires workflow-equivalent comparison, not smoke metrics alone.
+
 Set `output_root` in `dataset.yaml` (non-empty) so `run_camera_checkerboard_smoke.py` can
 dry-run/execute; an empty `output_root` fails manifest validation.
 
