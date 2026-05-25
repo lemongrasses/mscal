@@ -10,7 +10,7 @@ Last updated: **2026-05-21** (M4s reference freeze).
 |------|-------|
 | Dataset | `camera_checkerboard_smoke_002` (104 × 1280×720, 8×9 inner, 0.06 m) |
 | Detection | 104/104 |
-| Quality | passed |
+| Quality | **passed** (M4u rerun with M4t reprojection gates; see [M4u note](runs/camera_checkerboard_smoke_002_m4u_quality_gates.md)) |
 | Reproj RMSE | ~0.54 px |
 
 Prior exploratory run: `camera_checkerboard_smoke_001` (detection gaps, higher errors).
@@ -60,7 +60,9 @@ as solver defects. See
 3. **Workflow-equivalent external compare** — only if same images, views, model, and flags are documented.
 
 Reprojection quality gates (M4t) are implemented in `evaluate_camera_intrinsics_quality`
-when a reprojection report is supplied by `camera-calibrate`.
+when a reprojection report is supplied by `camera-calibrate`. **M4u** reran smoke_002:
+status remains **`passed`** (4/104 views with max > 3.0 px → 3.85% ≤ 5% outlier limit;
+global max 3.65 px ≤ 5.0 px warning threshold).
 
 ## Regression baseline
 
