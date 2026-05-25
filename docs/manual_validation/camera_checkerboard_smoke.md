@@ -5,9 +5,15 @@ checkerboard image folder** stored **outside** the repository (or under a local
 ignored path). It does **not** use a one-shot command; detection and calibration
 remain separate CLI steps.
 
+**Phase 1 reference run:** [`camera_checkerboard_smoke_002`](runs/camera_checkerboard_smoke_002_reference_freeze.md)
+(104/104 detection, RMSE ~0.54 px). Status summary:
+[`camera_phase1_status.md`](camera_phase1_status.md).
+
 **Recapturing data?** See [`camera_checkerboard_recapture_guidance.md`](camera_checkerboard_recapture_guidance.md)
-for lessons from smoke_001, capture checklist, and acceptance criteria for
-`camera_checkerboard_smoke_002`.
+for lessons from smoke_001, capture checklist, and acceptance criteria for new datasets.
+
+**External tool comparisons** must use the **same image and view set** as mscal before
+drawing solver-level conclusions (smoke_002 external reference used a subset only).
 
 ## Pipeline
 
@@ -268,7 +274,6 @@ etc.).
 
 ## Next step
 
-After a successful manual run, record dataset path, board geometry, and exit
-codes in `docs/manual_validation/runs/`. For a second dataset, follow
-[`camera_checkerboard_recapture_guidance.md`](camera_checkerboard_recapture_guidance.md)
-and template [`examples/camera_checkerboard_dataset_smoke_002.yaml`](../../examples/camera_checkerboard_dataset_smoke_002.yaml).
+Phase 1 camera MVP review is **closed** with smoke_002 frozen. New datasets should
+follow recapture guidance and be recorded under `docs/manual_validation/runs/`.
+Engineering follow-ups: see [`camera_phase1_status.md`](camera_phase1_status.md).

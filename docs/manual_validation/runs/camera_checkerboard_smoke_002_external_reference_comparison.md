@@ -10,6 +10,34 @@
 
 No generated YAML or external reference files are committed to the repository.
 
+## Non-equivalent workflow (M4s clarification)
+
+**User clarification:** The external software calibration was **not** run on the
+same full image set as mscal smoke_002. It used **only a subset** of images.
+
+Therefore:
+
+- The observed **~8–9% focal-length difference** (mscal ~578 px vs external ~532 px)
+  must **not** be treated as a direct mscal solver discrepancy or bug.
+- This note is a **sanity check** (board geometry, ballpark intrinsics), not
+  workflow-equivalent validation.
+- **Do not** tune mscal solver flags or calibration code based on this comparison.
+
+A **workflow-equivalent** comparison would require all of the following to match:
+
+| Requirement |
+|-------------|
+| Same image set (same files on disk) |
+| Same accepted views after detection/filtering |
+| Same board geometry (inner rows/cols, square size) |
+| Same image resolution |
+| Same distortion model (e.g. pinhole radtan) |
+| Same calibration / OpenCV flags |
+| Documented outlier filtering policy |
+
+smoke_002 remains the **frozen Phase 1 reference** regardless; see
+[`camera_checkerboard_smoke_002_reference_freeze.md`](camera_checkerboard_smoke_002_reference_freeze.md).
+
 ## Task 1: External reference files
 
 | Path | Present locally |
@@ -135,35 +163,35 @@ smoke_002 is **far closer** to this external reference than smoke_001 (fx ~1546,
 
 ### Likely sources of remaining gap
 
-Without the external tool’s run log, differences may come from:
+The **primary** explanation is the **non-equivalent image subset** (confirmed).
+Additional factors may still apply if a future workflow-equivalent run is done:
 
-- **Image subset** (which of the 104 frames were used externally)
-- **View filtering / outlier rejection** in external software
-- **Solver flags** (OpenCV `calibrateCamera` options, initial guess, termination)
-- **Detection / corner refinement** differences
-- **Distortion parameterization** naming (p1/p2 order vs radtan vector — assumed aligned here)
+- View filtering / outlier rejection in external software
+- Solver flags (`calibrateCamera` options, termination)
+- Detection / corner refinement differences
 
 ### Phase 1 validation vs production signoff
 
 | Question | Answer |
 |----------|--------|
-| Good enough as **Phase 1 real-data validation**? | **Yes** — 104/104 detection, passed quality, low RMSE, plausible intrinsics in same ballpark as external |
-| Ready for **production signoff**? | **No** — ~9% focal-length gap and larger distortion magnitudes need **workflow-equivalent** comparison (same images, same views, documented external settings) |
-| Follow-up before signoff | Place reference YAML locally; document external tool name/version/flags; optional per-view or subset calibration |
+| Good enough as **Phase 1 real-data validation**? | **Yes** — smoke_002 metrics and full detection (frozen M4s) |
+| Does ~9% focal delta prove mscal error? | **No** — subset workflow; not solver-level evidence |
+| Ready for **production signoff**? | **No** — independent hardware validation still required |
+| External workflow alignment in Phase 1? | **Deferred** — not required to close MVP review |
 
-## Signoff decision (M4r)
+## Signoff decision (M4r + M4s)
 
 | Level | Decision |
 |-------|----------|
-| Phase 1 pipeline + dataset | **Accept** smoke_002 as primary real-data reference run |
-| Production intrinsics sign-off | **Hold** until external workflow equivalence is confirmed |
-| Immediate engineering follow-up | Reprojection **quality gates** (max / per-view warnings) + external workflow alignment when reference files and tool metadata are available |
+| Phase 1 pipeline + dataset | **Accept** — smoke_002 frozen as reference ([freeze note](camera_checkerboard_smoke_002_reference_freeze.md)) |
+| External numeric gap | **Informational only** — non-equivalent subset comparison |
+| Production intrinsics sign-off | **Hold** |
+| Next engineering (not external tuning) | Reprojection gates, GUI viewer, one-shot design |
 
-## Recommended next branch
+## Recommended next branch (post-freeze)
 
-1. **`wave/phase1-m4s-camera-external-workflow-alignment`** — once reference YAML and external tool settings (image list, filtering, OpenCV flags) are documented.
-2. **`wave/phase1-m4s-camera-quality-reprojection-gates`** — in parallel or if external workflow details are unavailable (warn on high max error while `passed`).
-3. Optional: **`wave/phase1-m4s-camera-real-data-reference-freeze`** — pin smoke_002 manifest + acceptance thresholds in docs after alignment.
+1. **`wave/phase1-m5a-gui-artifact-viewer-skeleton`** or **`wave/phase1-m4t-camera-quality-reprojection-gates`**
+2. Workflow-equivalent external compare — **optional**, only if full metadata and same image/view set become available
 
 ## Regression (M4r)
 
