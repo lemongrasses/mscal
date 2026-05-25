@@ -1,4 +1,4 @@
-# GUI artifact viewer (M5a–M5d)
+# GUI artifact viewer (M5a–M5e)
 
 Read-only web skeleton for inspecting **existing** mscal CLI outputs. It does
 **not** run `camera-calibrate`, `detect-targets-debug`, or `imu-calibrate`.
@@ -76,14 +76,31 @@ examples/artifacts/imu_calibrate_minimal
 - **IMU quality** — status badge, profile, metrics table, warnings, rejections
 - **IMU diagnostics** — sample count, duration, rate, timestamp health, norm stats
 - **Allan noise summary** — full `allan_noise_summary.csv` table
-- **Allan curve (preview)** — row/column summary, first 10 rows, NaN tail count (no plot yet)
+- **Allan curve table (M5e)** — summary metrics, paginated full table, axis/column filters, dependency-free log-log SVG plot
 
 Camera-only sections are hidden when an IMU bundle is loaded, and vice versa.
+
+## Allan curve table (M5e)
+
+From `allan_curve.csv` (columns: `tau_s`, `cluster_size_m`, `effective_sample_count`, six `*_adev_*` columns per project output).
+
+| Feature | Behavior |
+|---------|----------|
+| **Summary** | Row/column counts, finite vs NaN ADEV cells, tau min/max, detected axes |
+| **Pagination** | 25 rows per page; Previous / Next |
+| **Axis filter** | all, gyro_x/y/z, accel_x/y/z |
+| **Column filter** | all columns, or tau + meta + selected axis ADEV |
+| **NaN tail** | Shown as `n/a` (common on last tau row) |
+| **Log-log plot** | Inline SVG; x = log10(tau), y = log10(Allan deviation); skips non-finite points |
+
+Read-only. Does not run `imu-calibrate`.
+
+**Future:** axis comparison overlay, export filtered CSV, richer grid/interaction.
 
 ## Intentionally not supported
 
 - Running calibration or detection from the browser
-- Allan deviation **charts** (planned M5e)
+- External chart libraries (Chart.js, D3, npm)
 - Image display, checkerboard overlays, per-point residuals
 - Remote access, authentication, upload
 
@@ -91,7 +108,7 @@ Camera-only sections are hidden when an IMU bundle is loaded, and vice versa.
 
 | Milestone | Scope |
 |-----------|--------|
-| M5e | Allan curve table/plot |
+| M5f | Artifact viewer polish, axis comparison plots |
 | Native GUI | Read-only panels in `mscal_gui` |
 | Later | Image overlay, workflow runner |
 

@@ -80,7 +80,12 @@ def main():
         "IMU quality",
         "IMU diagnostics",
         "Allan noise summary",
-        "Allan curve (preview)",
+        "Allan curve table",
+        "allan-axis-filter",
+        "allan-column-filter",
+        "allan-page-prev",
+        "allan-page-next",
+        "imu-allan-curve-plot",
         "input-bundle-dir",
     ):
         if needle not in html:
@@ -96,6 +101,10 @@ def main():
         "renderImuResult",
         "renderImuDiagnostics",
         "parseCsv",
+        "computeAllanCurveSummary",
+        "renderAllanLogLogPlot",
+        "ALLAN_PAGE_SIZE",
+        "allan-axis-filter",
         "renderReprojectionViewsTable",
         "applyViewFilters",
     ):
@@ -113,6 +122,20 @@ def main():
     sample_imu_result = read(os.path.join(IMU_SAMPLE_DIR, "result.yaml"))
     if "mscal.imu_noise.v1" not in sample_imu_result:
         errors.append("imu sample result schema missing")
+
+    sample_curve = read(os.path.join(IMU_SAMPLE_DIR, "allan_curve.csv"))
+    curve_rows = max(0, sample_curve.count("\n") - 1)
+    if curve_rows < 20:
+        errors.append(
+            "imu allan_curve.csv needs >=20 data rows (found %d)" % curve_rows
+        )
+    if "tau_s" not in sample_curve or "gyro_x_adev_rad_per_s" not in sample_curve:
+        errors.append("imu allan_curve.csv missing expected columns")
+
+    if "Allan curve table" not in docs:
+        errors.append("docs missing Allan curve table section")
+    if "log-log" not in docs.lower() and "log log" not in docs.lower():
+        errors.append("docs missing log-log plot mention")
 
     sample_quality = read(os.path.join(CAMERA_SAMPLE_DIR, "quality.yaml"))
     if "status: passed" not in sample_quality:

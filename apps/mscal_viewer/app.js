@@ -1,4 +1,4 @@
-/* mscal artifact viewer — read-only camera + IMU bundles (M5a–M5d). */
+/* mscal artifact viewer — read-only camera + IMU bundles (M5a–M5e). */
 
 (function () {
   "use strict";
@@ -31,6 +31,31 @@
     maxSevere: 5.0,
     rmseWarn: 2.0,
   };
+
+  const ALLAN_PAGE_SIZE = 25;
+  const ALLAN_TAU_COLUMNS = ["tau_s", "tau", "cluster_time_s"];
+  const ALLAN_META_COLUMNS = [
+    "tau_s",
+    "cluster_size_m",
+    "effective_sample_count",
+  ];
+  const ALLAN_AXIS_ADEV = {
+    gyro_x: "gyro_x_adev_rad_per_s",
+    gyro_y: "gyro_y_adev_rad_per_s",
+    gyro_z: "gyro_z_adev_rad_per_s",
+    accel_x: "accel_x_adev_m_per_s2",
+    accel_y: "accel_y_adev_m_per_s2",
+    accel_z: "accel_z_adev_m_per_s2",
+  };
+
+  const allanCurveState = {
+    page: 0,
+    axisFilter: "all",
+    columnFilter: "all",
+    plotColumn: "",
+  };
+
+  let allanCurveListenersBound = false;
 
   const SORTABLE_COLUMNS = [
     { key: "view_index", label: "view_index", type: "number" },
@@ -865,43 +890,443 @@
       renderCsvTable(csv, "Empty Allan noise summary");
   }
 
-  function countNanTailInCurve(csv) {
-    if (!csv.headers.length) return 0;
-    const adevCols = csv.headers.filter(function (h) {
+  function parseCsvNumber(text) {
+    const s = (text === null || text === undefined ? "" : String(text)).trim();
+    if (!s || s.toLowerCase() === "nan" || s.toLowerCase() === "-nan") {
+      return null;
+    }
+    const n = Number(s);
+    return Number.isFinite(n) ? n : null;
+  }
+
+  function detectTauColumn(headers) {
+    for (let i = 0; i < ALLAN_TAU_COLUMNS.length; i++) {
+      if (headers.indexOf(ALLAN_TAU_COLUMNS[i]) >= 0) {
+        return ALLAN_TAU_COLUMNS[i];
+      }
+    }
+    return null;
+  }
+
+  function detectAdevColumns(headers) {
+    return headers.filter(function (h) {
       return h.indexOf("adev") >= 0;
     });
-    let count = 0;
+  }
+
+  function detectAllanAxes(headers) {
+    const axes = [];
+    Object.keys(ALLAN_AXIS_ADEV).forEach(function (axis) {
+      if (headers.indexOf(ALLAN_AXIS_ADEV[axis]) >= 0) {
+        axes.push(axis);
+      }
+    });
+    return axes;
+  }
+
+  function computeAllanCurveSummary(csv) {
+    const tauCol = detectTauColumn(csv.headers);
+    const adevCols = detectAdevColumns(csv.headers);
+    let finiteAdev = 0;
+    let nanAdev = 0;
+    let tauMin = null;
+    let tauMax = null;
+
     csv.rows.forEach(function (row) {
+      if (tauCol) {
+        const t = parseCsvNumber(row[tauCol]);
+        if (t !== null && t > 0) {
+          if (tauMin === null || t < tauMin) tauMin = t;
+          if (tauMax === null || t > tauMax) tauMax = t;
+        }
+      }
       adevCols.forEach(function (col) {
-        const v = (row[col] || "").toLowerCase();
-        if (v === "nan" || v === "-nan") count += 1;
+        const v = parseCsvNumber(row[col]);
+        if (v === null) {
+          nanAdev += 1;
+        } else if (v > 0) {
+          finiteAdev += 1;
+        }
       });
     });
-    return count;
+
+    return {
+      totalRows: csv.rows.length,
+      columnCount: csv.headers.length,
+      tauCol: tauCol,
+      tauMin: tauMin,
+      tauMax: tauMax,
+      finiteAdev: finiteAdev,
+      nanAdev: nanAdev,
+      axes: detectAllanAxes(csv.headers),
+      adevCols: adevCols,
+    };
+  }
+
+  function getAllanTableColumns(csv) {
+    const headers = csv.headers;
+    const axis = allanCurveState.axisFilter;
+    const mode = allanCurveState.columnFilter;
+
+    if (mode === "all") {
+      return headers.slice();
+    }
+
+    const cols = [];
+    const tauCol = detectTauColumn(headers);
+    if (tauCol) {
+      cols.push(tauCol);
+    }
+    ALLAN_META_COLUMNS.forEach(function (c) {
+      if (c !== tauCol && headers.indexOf(c) >= 0 && cols.indexOf(c) < 0) {
+        cols.push(c);
+      }
+    });
+    if (axis === "all") {
+      detectAdevColumns(headers).forEach(function (c) {
+        if (cols.indexOf(c) < 0) {
+          cols.push(c);
+        }
+      });
+    } else {
+      const adev = ALLAN_AXIS_ADEV[axis];
+      if (adev && headers.indexOf(adev) >= 0) {
+        cols.push(adev);
+      }
+    }
+    return cols.length ? cols : headers.slice();
+  }
+
+  function syncAllanPlotColumnOptions(csv, summary) {
+    const sel = $("allan-plot-column");
+    if (!sel) return;
+    const prev = allanCurveState.plotColumn;
+    const cols = summary.adevCols;
+    sel.innerHTML = cols
+      .map(function (c) {
+        return (
+          '<option value="' +
+          escapeHtml(c) +
+          '">' +
+          escapeHtml(c) +
+          "</option>"
+        );
+      })
+      .join("");
+    if (prev && cols.indexOf(prev) >= 0) {
+      sel.value = prev;
+    } else if (cols.length) {
+      const axis = allanCurveState.axisFilter;
+      if (axis !== "all" && ALLAN_AXIS_ADEV[axis]) {
+        sel.value = ALLAN_AXIS_ADEV[axis];
+      } else {
+        sel.value = cols[0];
+      }
+    }
+    allanCurveState.plotColumn = sel.value || "";
+  }
+
+  function renderAllanCurveSummaryBlock(summary) {
+    const rows = [
+      ["total rows", String(summary.totalRows)],
+      ["columns", String(summary.columnCount)],
+      ["finite ADEV values", String(summary.finiteAdev)],
+      ["NaN ADEV values", String(summary.nanAdev)],
+      ["tau min", summary.tauMin !== null ? fmt(summary.tauMin) : "n/a"],
+      ["tau max", summary.tauMax !== null ? fmt(summary.tauMax) : "n/a"],
+      ["tau column", summary.tauCol || "n/a"],
+      ["detected axes", summary.axes.length ? summary.axes.join(", ") : "n/a"],
+      [
+        "columns detected",
+        summary.adevCols.length ? summary.adevCols.join(", ") : "n/a",
+      ],
+    ];
+    const body = rows
+      .map(function (r) {
+        return (
+          "<tr><th>" +
+          escapeHtml(r[0]) +
+          "</th><td>" +
+          escapeHtml(r[1]) +
+          "</td></tr>"
+        );
+      })
+      .join("");
+    return "<table class=\"data\">" + body + "</table>";
+  }
+
+  function renderCsvTableSubset(csv, columns, rows, emptyMsg) {
+    if (!columns.length) {
+      return "<p>" + escapeHtml(emptyMsg || "No columns") + "</p>";
+    }
+    const head =
+      "<thead><tr>" +
+      columns
+        .map(function (h) {
+          return "<th>" + escapeHtml(h) + "</th>";
+        })
+        .join("") +
+      "</tr></thead>";
+    const body = rows
+      .map(function (row) {
+        return (
+          "<tr>" +
+          columns
+            .map(function (h) {
+              return "<td>" + escapeHtml(csvCellDisplay(row[h])) + "</td>";
+            })
+            .join("") +
+          "</tr>"
+        );
+      })
+      .join("");
+    return (
+      '<div class="table-scroll"><table class="data">' +
+      head +
+      "<tbody>" +
+      (body || "<tr><td colspan=\"" + columns.length + "\">(empty)</td></tr>") +
+      "</tbody></table></div>"
+    );
+  }
+
+  function renderAllanLogLogPlot(csv, column) {
+    const tauCol = detectTauColumn(csv.headers);
+    if (!tauCol || !column) {
+      return "<p class=\"hint\">Select a tau column and ADEV column to plot.</p>";
+    }
+    const points = [];
+    csv.rows.forEach(function (row) {
+      const tau = parseCsvNumber(row[tauCol]);
+      const adev = parseCsvNumber(row[column]);
+      if (tau !== null && tau > 0 && adev !== null && adev > 0) {
+        points.push({ tau: tau, adev: adev });
+      }
+    });
+    if (points.length < 2) {
+      return (
+        "<p class=\"hint\">Not enough finite points for log-log plot " +
+        "(need at least 2).</p>"
+      );
+    }
+
+    const logTau = points.map(function (p) {
+      return Math.log10(p.tau);
+    });
+    const logAdev = points.map(function (p) {
+      return Math.log10(p.adev);
+    });
+    let minLt = Math.min.apply(null, logTau);
+    let maxLt = Math.max.apply(null, logTau);
+    let minLa = Math.min.apply(null, logAdev);
+    let maxLa = Math.max.apply(null, logAdev);
+    const pad = 0.08;
+    const rangeLt = maxLt - minLt || 1;
+    const rangeLa = maxLa - minLa || 1;
+    minLt -= rangeLt * pad;
+    maxLt += rangeLt * pad;
+    minLa -= rangeLa * pad;
+    maxLa += rangeLa * pad;
+
+    const W = 480;
+    const H = 300;
+    const ml = 52;
+    const mr = 16;
+    const mt = 16;
+    const mb = 44;
+    const pw = W - ml - mr;
+    const ph = H - mt - mb;
+
+    function xMap(lt) {
+      return ml + ((lt - minLt) / (maxLt - minLt)) * pw;
+    }
+    function yMap(la) {
+      return mt + ph - ((la - minLa) / (maxLa - minLa)) * ph;
+    }
+
+    const poly = points
+      .map(function (p, i) {
+        return (
+          (i === 0 ? "M" : "L") +
+          xMap(Math.log10(p.tau)).toFixed(2) +
+          " " +
+          yMap(Math.log10(p.adev)).toFixed(2)
+        );
+      })
+      .join(" ");
+
+    return (
+      '<svg viewBox="0 0 ' +
+      W +
+      " " +
+      H +
+      '" width="' +
+      W +
+      '" height="' +
+      H +
+      '" role="img" aria-label="Allan deviation log-log plot">' +
+      '<rect x="' +
+      ml +
+      '" y="' +
+      mt +
+      '" width="' +
+      pw +
+      '" height="' +
+      ph +
+      '" fill="#fff" stroke="#d8dce3"/>' +
+      '<path fill="none" stroke="#2b6cb0" stroke-width="2" d="' +
+      poly +
+      '"/>' +
+      '<text x="' +
+      (ml + pw / 2) +
+      '" y="' +
+      (H - 10) +
+      '" text-anchor="middle" font-size="12" fill="#5c6370">tau (' +
+      escapeHtml(tauCol) +
+      ", log10)</text>" +
+      '<text x="14" y="' +
+      (mt + ph / 2) +
+      '" text-anchor="middle" font-size="12" fill="#5c6370" transform="rotate(-90 14 ' +
+      (mt + ph / 2) +
+      ')">Allan deviation (log10)</text>' +
+      '<text x="' +
+      ml +
+      '" y="' +
+      (mt - 4) +
+      '" font-size="10" fill="#5c6370">' +
+      escapeHtml(column) +
+      "</text>" +
+      "</svg>"
+    );
   }
 
   function renderImuAllanCurve() {
     const csv = state.parsed.allan_curve;
+    const summaryEl = $("imu-allan-curve-summary");
+    const tableEl = $("imu-allan-curve-table");
+    const plotEl = $("imu-allan-curve-plot");
+    const pageEl = $("imu-allan-curve-page-status");
+
     if (!csv || !csv.headers.length) {
-      $("imu-allan-curve").innerHTML = "<p>Not available</p>";
+      if (summaryEl) summaryEl.innerHTML = "";
+      if (tableEl) {
+        tableEl.innerHTML =
+          "<p class=\"hint\">No Allan curve data available</p>";
+      }
+      if (plotEl) plotEl.innerHTML = "";
+      if (pageEl) pageEl.textContent = "";
       return;
     }
-    const preview = {
-      headers: csv.headers,
-      rows: csv.rows.slice(0, 10),
-    };
-    const nanTail = countNanTailInCurve(csv);
-    $("imu-allan-curve").innerHTML =
-      "<p><strong>Total rows:</strong> " +
-      csv.rows.length +
-      " &nbsp; <strong>Columns:</strong> " +
-      escapeHtml(csv.headers.join(", ")) +
-      (nanTail
-        ? " &nbsp; <strong>NaN ADEV cells:</strong> " + nanTail
-        : "") +
-      "</p>" +
-      "<p class=\"hint\">First 10 data rows (no chart in M5d).</p>" +
-      renderCsvTable(preview, "Empty Allan curve");
+
+    const summary = computeAllanCurveSummary(csv);
+    syncAllanPlotColumnOptions(csv, summary);
+
+    if (summaryEl) {
+      summaryEl.innerHTML = renderAllanCurveSummaryBlock(summary);
+    }
+
+    const columns = getAllanTableColumns(csv);
+    const totalRows = csv.rows.length;
+    const pageSize = ALLAN_PAGE_SIZE;
+    const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
+    if (allanCurveState.page >= totalPages) {
+      allanCurveState.page = totalPages - 1;
+    }
+    if (allanCurveState.page < 0) {
+      allanCurveState.page = 0;
+    }
+    const start = allanCurveState.page * pageSize;
+    const pageRows = csv.rows.slice(start, start + pageSize);
+
+    if (pageEl) {
+      pageEl.textContent =
+        "Page " +
+        (allanCurveState.page + 1) +
+        " / " +
+        totalPages +
+        " — rows " +
+        (totalRows ? start + 1 : 0) +
+        "–" +
+        Math.min(start + pageRows.length, totalRows) +
+        " of " +
+        totalRows;
+    }
+
+    if (tableEl) {
+      tableEl.innerHTML =
+        totalRows === 0
+          ? "<p class=\"hint\">No Allan curve rows in CSV</p>"
+          : renderCsvTableSubset(csv, columns, pageRows, "Empty page");
+    }
+
+    if (plotEl) {
+      plotEl.innerHTML = renderAllanLogLogPlot(
+        csv,
+        allanCurveState.plotColumn
+      );
+    }
+
+    bindAllanCurveListeners();
+  }
+
+  function bindAllanCurveListeners() {
+    if (allanCurveListenersBound) return;
+    allanCurveListenersBound = true;
+
+    const axisSel = $("allan-axis-filter");
+    const colSel = $("allan-column-filter");
+    const plotSel = $("allan-plot-column");
+    const prevBtn = $("allan-page-prev");
+    const nextBtn = $("allan-page-next");
+
+    if (axisSel) {
+      axisSel.addEventListener("change", function () {
+        allanCurveState.axisFilter = axisSel.value;
+        allanCurveState.page = 0;
+        renderImuAllanCurve();
+      });
+    }
+    if (colSel) {
+      colSel.addEventListener("change", function () {
+        allanCurveState.columnFilter = colSel.value;
+        allanCurveState.page = 0;
+        renderImuAllanCurve();
+      });
+    }
+    if (plotSel) {
+      plotSel.addEventListener("change", function () {
+        allanCurveState.plotColumn = plotSel.value;
+        const plotEl = $("imu-allan-curve-plot");
+        const csv = state.parsed.allan_curve;
+        if (plotEl && csv) {
+          plotEl.innerHTML = renderAllanLogLogPlot(
+            csv,
+            allanCurveState.plotColumn
+          );
+        }
+      });
+    }
+    if (prevBtn) {
+      prevBtn.addEventListener("click", function () {
+        if (allanCurveState.page > 0) {
+          allanCurveState.page -= 1;
+          renderImuAllanCurve();
+        }
+      });
+    }
+    if (nextBtn) {
+      nextBtn.addEventListener("click", function () {
+        const csv = state.parsed.allan_curve;
+        if (!csv) return;
+        const totalPages = Math.max(
+          1,
+          Math.ceil(csv.rows.length / ALLAN_PAGE_SIZE)
+        );
+        if (allanCurveState.page < totalPages - 1) {
+          allanCurveState.page += 1;
+          renderImuAllanCurve();
+        }
+      });
+    }
   }
 
   function renderViewTable(views, title) {
@@ -973,10 +1398,9 @@
         (state.parsed.allan_noise_summary &&
           state.parsed.allan_noise_summary.rows) ||
         null,
-      allan_curve_preview_rows:
-        (state.parsed.allan_curve &&
-          state.parsed.allan_curve.rows.slice(0, 5)) ||
-        null,
+      allan_curve_row_count:
+        (state.parsed.allan_curve && state.parsed.allan_curve.rows.length) ||
+        0,
     };
     $("raw-tree").textContent = JSON.stringify(tree, null, 2);
     const parts = [];
@@ -1059,6 +1483,10 @@
     }
     if (texts.allan_curve) {
       state.parsed.allan_curve = parseCsv(texts.allan_curve);
+      allanCurveState.page = 0;
+      allanCurveState.axisFilter = "all";
+      allanCurveState.columnFilter = "all";
+      allanCurveState.plotColumn = "";
     }
 
     if (!meta || !meta.bundleType) {

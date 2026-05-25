@@ -70,7 +70,7 @@ cmake --build --preset desktop-dev
 ### Artifact viewer (M5a–M5d, read-only)
 
 Inspect existing `camera-calibrate` and `imu-calibrate` CLI outputs in a browser.
-Camera: reprojection view table (M5c). IMU: result, quality, diagnostics, Allan CSV tables (M5d).
+Camera: reprojection view table (M5c). IMU: result, quality, diagnostics, Allan tables + log-log curve plot (M5e).
 Does **not** run calibration.
 
 ```bash

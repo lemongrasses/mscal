@@ -88,8 +88,44 @@
     </section>
 
     <section class="panel bundle-imu hidden" id="section-imu-allan-curve">
-      <h2>Allan curve (preview)</h2>
-      <div id="imu-allan-curve"></div>
+      <h2>Allan curve table</h2>
+      <p class="hint">NaN ADEV tail rows display as <code>n/a</code> (typical at longest tau).</p>
+      <div id="imu-allan-curve-summary" class="allan-summary"></div>
+      <div class="allan-plot-panel">
+        <h3>Log-log preview (dependency-free SVG)</h3>
+        <label class="plot-select-label">
+          Plot ADEV column
+          <select id="allan-plot-column"></select>
+        </label>
+        <div id="imu-allan-curve-plot" class="allan-plot-wrap"></div>
+      </div>
+      <div class="view-filters allan-curve-filters">
+        <label>
+          Axis filter
+          <select id="allan-axis-filter">
+            <option value="all">all</option>
+            <option value="gyro_x">gyro_x</option>
+            <option value="gyro_y">gyro_y</option>
+            <option value="gyro_z">gyro_z</option>
+            <option value="accel_x">accel_x</option>
+            <option value="accel_y">accel_y</option>
+            <option value="accel_z">accel_z</option>
+          </select>
+        </label>
+        <label>
+          Columns
+          <select id="allan-column-filter">
+            <option value="all">all columns</option>
+            <option value="tau_axis">tau + selected axis</option>
+          </select>
+        </label>
+      </div>
+      <div class="pagination-row">
+        <button type="button" id="allan-page-prev" class="btn-secondary">Previous</button>
+        <span id="imu-allan-curve-page-status" class="view-count" role="status"></span>
+        <button type="button" id="allan-page-next" class="btn-secondary">Next</button>
+      </div>
+      <div id="imu-allan-curve-table"></div>
     </section>
 
     <section class="panel bundle-camera" id="section-reprojection">

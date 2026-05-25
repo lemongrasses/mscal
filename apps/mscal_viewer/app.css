@@ -284,3 +284,68 @@ table.views-table tbody tr.row-warn-rmse {
 table.views-table tbody tr.row-severe-max.row-warn-rmse {
   background: #feebc8;
 }
+
+.allan-summary table.data th {
+  width: 55%;
+}
+
+.allan-plot-panel {
+  margin: 1rem 0;
+  padding: 0.75rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.allan-plot-panel h3 {
+  margin: 0 0 0.5rem;
+  font-size: 1rem;
+}
+
+.plot-select-label {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.8rem;
+  color: var(--muted);
+  gap: 0.2rem;
+  margin-bottom: 0.5rem;
+}
+
+.plot-select-label select {
+  max-width: 360px;
+  padding: 0.35rem 0.5rem;
+  font-size: 0.85rem;
+}
+
+.allan-plot-wrap {
+  max-width: 520px;
+}
+
+.allan-plot-wrap svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: #fafbfc;
+}
+
+.allan-curve-filters {
+  margin-top: 0.5rem;
+}
+
+.allan-curve-filters select {
+  padding: 0.35rem 0.5rem;
+  font-size: 0.85rem;
+  min-width: 160px;
+}
+
+.pagination-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.pagination-row .view-count {
+  margin: 0;
+}
