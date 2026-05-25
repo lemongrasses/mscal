@@ -1,4 +1,4 @@
-/* mscal artifact viewer — read-only camera-calibrate bundle (M5a). */
+/* mscal artifact viewer — read-only camera-calibrate bundle (M5a–M5c). */
 
 (function () {
   "use strict";
@@ -11,6 +11,32 @@
     parsed: {},
     errors: [],
   };
+
+  const viewTableState = {
+    sortKey: "max_error_px",
+    sortDir: "desc",
+    filterFrame: "",
+    filterMaxErrorMin: "",
+    filterRmseMin: "",
+    filterPoseFailedOnly: false,
+    filterError: "",
+  };
+
+  const THRESHOLDS = {
+    maxWarn: 3.0,
+    maxSevere: 5.0,
+    rmseWarn: 2.0,
+  };
+
+  const SORTABLE_COLUMNS = [
+    { key: "view_index", label: "view_index", type: "number" },
+    { key: "frame_path", label: "frame_path", type: "string" },
+    { key: "point_count", label: "point_count", type: "number" },
+    { key: "rmse_px", label: "rmse_px", type: "number" },
+    { key: "mean_error_px", label: "mean_error_px", type: "number" },
+    { key: "max_error_px", label: "max_error_px", type: "number" },
+    { key: "pose_ok", label: "pose_ok", type: "bool" },
+  ];
 
   function $(id) {
     return document.getElementById(id);
@@ -87,6 +113,262 @@
       }).join("") +
       "</ul>"
     );
+  }
+
+  function fmtCell(v) {
+    if (v === null || v === undefined || v === "") return "n/a";
+    if (typeof v === "boolean") return v ? "true" : "false";
+    if (typeof v === "number") {
+      if (!Number.isFinite(v)) return "n/a";
+      return Math.abs(v) >= 100 ? v.toFixed(2) : v.toFixed(4);
+    }
+    return String(v);
+  }
+
+  function warningSummary(view) {
+    const w = view && view.warnings;
+    if (!w || !w.length) return "0";
+    if (w.length === 1) return "1: " + w[0];
+    return w.length + ": " + w[0] + "; …";
+  }
+
+  function rowHighlightClass(view) {
+    const classes = [];
+    const maxPx = view && view.max_error_px;
+    const rmsePx = view && view.rmse_px;
+    if (typeof maxPx === "number" && Number.isFinite(maxPx)) {
+      if (maxPx > THRESHOLDS.maxSevere) classes.push("row-severe-max");
+      else if (maxPx > THRESHOLDS.maxWarn) classes.push("row-warn-max");
+    }
+    if (typeof rmsePx === "number" && Number.isFinite(rmsePx)) {
+      if (rmsePx > THRESHOLDS.rmseWarn) classes.push("row-warn-rmse");
+    }
+    return classes.join(" ");
+  }
+
+  function parseFilterNumber(text) {
+    const t = (text || "").trim();
+    if (!t) return { ok: true, value: null };
+    const n = Number(t);
+    if (!Number.isFinite(n)) {
+      return { ok: false, error: "Invalid number: " + t };
+    }
+    return { ok: true, value: n };
+  }
+
+  function readViewFiltersFromDom() {
+    viewTableState.filterFrame = ($("filter-frame").value || "").trim();
+    viewTableState.filterMaxErrorMin = ($("filter-max-error").value || "").trim();
+    viewTableState.filterRmseMin = ($("filter-rmse").value || "").trim();
+    viewTableState.filterPoseFailedOnly = $("filter-pose-failed").checked;
+    viewTableState.filterError = "";
+
+    const maxF = parseFilterNumber(viewTableState.filterMaxErrorMin);
+    const rmseF = parseFilterNumber(viewTableState.filterRmseMin);
+    const msgs = [];
+    if (!maxF.ok) msgs.push(maxF.error);
+    if (!rmseF.ok) msgs.push(rmseF.error);
+    if (msgs.length) {
+      viewTableState.filterError = msgs.join("; ");
+    }
+    return { maxF: maxF, rmseF: rmseF };
+  }
+
+  function applyViewFilters(views) {
+    const parsed = readViewFiltersFromDom();
+    const frameNeedle = viewTableState.filterFrame.toLowerCase();
+    return views.filter(function (v) {
+      if (viewTableState.filterPoseFailedOnly && v.pose_ok !== false) {
+        return false;
+      }
+      if (frameNeedle) {
+        const fp = (v.frame_path || "").toLowerCase();
+        if (fp.indexOf(frameNeedle) < 0) return false;
+      }
+      if (parsed.maxF.ok && parsed.maxF.value !== null) {
+        const maxPx = v.max_error_px;
+        if (typeof maxPx !== "number" || !Number.isFinite(maxPx)) {
+          return false;
+        }
+        if (maxPx < parsed.maxF.value) return false;
+      }
+      if (parsed.rmseF.ok && parsed.rmseF.value !== null) {
+        const rmse = v.rmse_px;
+        if (typeof rmse !== "number" || !Number.isFinite(rmse)) {
+          return false;
+        }
+        if (rmse < parsed.rmseF.value) return false;
+      }
+      return true;
+    });
+  }
+
+  function sortValue(view, key, type) {
+    const v = view[key];
+    if (type === "bool") {
+      if (v === true) return 1;
+      if (v === false) return 0;
+      return null;
+    }
+    if (type === "number") {
+      if (typeof v === "number" && Number.isFinite(v)) return v;
+      return null;
+    }
+    if (v === null || v === undefined) return null;
+    return String(v).toLowerCase();
+  }
+
+  function compareViews(a, b) {
+    const col = SORTABLE_COLUMNS.find(function (c) {
+      return c.key === viewTableState.sortKey;
+    });
+    const type = col ? col.type : "number";
+    const dir = viewTableState.sortDir === "asc" ? 1 : -1;
+    const va = sortValue(a, viewTableState.sortKey, type);
+    const vb = sortValue(b, viewTableState.sortKey, type);
+
+    const aMissing = va === null;
+    const bMissing = vb === null;
+    if (aMissing && bMissing) return 0;
+    if (aMissing) return 1;
+    if (bMissing) return -1;
+
+    if (type === "string") {
+      if (va < vb) return -1 * dir;
+      if (va > vb) return 1 * dir;
+      return 0;
+    }
+    if (va < vb) return -1 * dir;
+    if (va > vb) return 1 * dir;
+    return 0;
+  }
+
+  function sortViews(views) {
+    return views.slice().sort(compareViews);
+  }
+
+  function sortIndicator(key) {
+    if (viewTableState.sortKey !== key) return "";
+    return viewTableState.sortDir === "asc" ? " ▲" : " ▼";
+  }
+
+  function onSortHeaderClick(key) {
+    if (viewTableState.sortKey === key) {
+      viewTableState.sortDir =
+        viewTableState.sortDir === "asc" ? "desc" : "asc";
+    } else {
+      viewTableState.sortKey = key;
+      viewTableState.sortDir = key === "frame_path" ? "asc" : "desc";
+    }
+    renderReprojectionViewsTable();
+  }
+
+  function clearViewFilters() {
+    $("filter-frame").value = "";
+    $("filter-max-error").value = "";
+    $("filter-rmse").value = "";
+    $("filter-pose-failed").checked = false;
+    viewTableState.filterError = "";
+    renderReprojectionViewsTable();
+  }
+
+  function renderReprojectionViewsTable() {
+    const rep = state.parsed.reproj;
+    const filtersEl = $("reprojection-view-filters");
+    const countEl = $("reprojection-view-count");
+    const tableEl = $("reprojection-views-table");
+    const validationEl = $("filter-validation");
+
+    if (!rep) {
+      filtersEl.classList.add("hidden");
+      countEl.textContent = "";
+      tableEl.innerHTML = "<p>Not available</p>";
+      return;
+    }
+
+    const allViews = rep.views || [];
+    if (!allViews.length) {
+      filtersEl.classList.add("hidden");
+      countEl.textContent = "";
+      tableEl.innerHTML =
+        "<p class=\"hint\">No reprojection views available</p>";
+      return;
+    }
+
+    filtersEl.classList.remove("hidden");
+    readViewFiltersFromDom();
+
+    if (viewTableState.filterError) {
+      validationEl.textContent = viewTableState.filterError;
+      validationEl.classList.remove("hidden");
+    } else {
+      validationEl.textContent = "";
+      validationEl.classList.add("hidden");
+    }
+
+    const filtered = applyViewFilters(allViews);
+    const sorted = sortViews(filtered);
+
+    countEl.textContent =
+      "Showing " + sorted.length + " / " + allViews.length + " views";
+
+    const headerCells = SORTABLE_COLUMNS.map(function (col) {
+      return (
+        '<th class="sortable" data-sort-key="' +
+        escapeHtml(col.key) +
+        '">' +
+        escapeHtml(col.label) +
+        sortIndicator(col.key) +
+        "</th>"
+      );
+    }).join("");
+
+    const rows = sorted
+      .map(function (v, i) {
+        const cls = rowHighlightClass(v);
+        return (
+          '<tr class="' +
+          escapeHtml(cls) +
+          '"><td>' +
+          (i + 1) +
+          "</td><td>" +
+          escapeHtml(fmtCell(v.view_index)) +
+          '</td><td class="path-cell" title="' +
+          escapeHtml(v.frame_path || "") +
+          '">' +
+          escapeHtml(v.frame_path || "n/a") +
+          "</td><td>" +
+          escapeHtml(fmtCell(v.timestamp_ns)) +
+          "</td><td>" +
+          escapeHtml(fmtCell(v.pose_ok)) +
+          "</td><td>" +
+          escapeHtml(fmtCell(v.point_count)) +
+          "</td><td>" +
+          escapeHtml(fmtCell(v.rmse_px)) +
+          "</td><td>" +
+          escapeHtml(fmtCell(v.mean_error_px)) +
+          "</td><td>" +
+          escapeHtml(fmtCell(v.max_error_px)) +
+          "</td><td>" +
+          escapeHtml(warningSummary(v)) +
+          "</td></tr>"
+        );
+      })
+      .join("");
+
+    tableEl.innerHTML =
+      '<div class="table-scroll"><table class="data views-table"><thead><tr>' +
+      "<th>#</th>" +
+      headerCells +
+      "<th>warnings</th></tr></thead><tbody>" +
+      rows +
+      "</tbody></table></div>";
+
+    tableEl.querySelectorAll("th.sortable").forEach(function (th) {
+      th.addEventListener("click", function () {
+        onSortHeaderClick(th.getAttribute("data-sort-key"));
+      });
+    });
   }
 
   function topViews(views, key, n) {
@@ -343,6 +625,7 @@
     renderResult();
     renderQuality();
     renderReprojection();
+    renderReprojectionViewsTable();
     renderRaw();
     $("content").classList.remove("hidden");
   }
@@ -514,6 +797,15 @@
 
   $("btn-load-directory").addEventListener("click", loadDirectoryBundle);
   $("btn-load-sample").addEventListener("click", loadSampleBundle);
+  $("btn-clear-view-filters").addEventListener("click", clearViewFilters);
+
+  ["filter-frame", "filter-max-error", "filter-rmse"].forEach(function (id) {
+    $(id).addEventListener("input", renderReprojectionViewsTable);
+  });
+  $("filter-pose-failed").addEventListener(
+    "change",
+    renderReprojectionViewsTable
+  );
 
   ["file-result", "file-quality", "file-reproj", "file-artifacts"].forEach(
     function (id) {

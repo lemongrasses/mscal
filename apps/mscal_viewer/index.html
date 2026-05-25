@@ -71,6 +71,36 @@
       <div id="reprojection-summary"></div>
     </section>
 
+    <section class="panel" id="section-reprojection-views">
+      <h2>Reprojection views</h2>
+      <p class="hint">
+        Row highlighting is a <strong>visual aid only</strong> (max &gt; 3 px warning,
+        max &gt; 5 px severe, RMSE &gt; 2 px warning). It does not change quality status.
+      </p>
+      <div id="reprojection-view-filters" class="view-filters hidden">
+        <label>
+          Frame path contains
+          <input type="text" id="filter-frame" placeholder="e.g. spot_filter_me" />
+        </label>
+        <label>
+          max_error_px ≥
+          <input type="text" id="filter-max-error" inputmode="decimal" placeholder="3" />
+        </label>
+        <label>
+          rmse_px ≥
+          <input type="text" id="filter-rmse" inputmode="decimal" placeholder="2" />
+        </label>
+        <label class="filter-check">
+          <input type="checkbox" id="filter-pose-failed" />
+          pose_ok = false only
+        </label>
+        <button type="button" id="btn-clear-view-filters" class="btn-secondary">Clear filters</button>
+        <p id="filter-validation" class="filter-validation hidden" role="alert"></p>
+      </div>
+      <p id="reprojection-view-count" class="view-count" role="status"></p>
+      <div id="reprojection-views-table"></div>
+    </section>
+
     <section class="panel" id="section-raw">
       <h2>Raw artifact preview</h2>
       <details>

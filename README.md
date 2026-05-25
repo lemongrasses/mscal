@@ -67,9 +67,10 @@ cmake --preset desktop-dev
 cmake --build --preset desktop-dev
 ```
 
-### Artifact viewer (M5a/M5b, read-only)
+### Artifact viewer (M5a–M5c, read-only)
 
-Inspect existing `camera-calibrate` YAML outputs in a browser. Does **not** run calibration.
+Inspect existing `camera-calibrate` YAML outputs in a browser. Includes a sortable/filterable
+reprojection view table (M5c). Does **not** run calibration.
 
 ```bash
 python3 tools/serve_mscal_viewer.py

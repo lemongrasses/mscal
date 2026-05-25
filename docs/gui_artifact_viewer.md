@@ -1,4 +1,4 @@
-# GUI artifact viewer (M5a / M5b)
+# GUI artifact viewer (M5a / M5b / M5c)
 
 Read-only web skeleton for inspecting **existing** mscal CLI outputs. It does
 **not** run `camera-calibrate`, `detect-targets-debug`, or `imu-calibrate`.
@@ -41,18 +41,9 @@ Binding is **127.0.0.1 only** (not a production web server).
 
 Works **only** through `python3 tools/serve_mscal_viewer.py`.
 
-The viewer calls:
-
 ```text
 GET /api/load-camera-calibrate-bundle?dir=<path>
 ```
-
-The server reads these files from the directory:
-
-- `artifacts.yaml`
-- `result.yaml`
-- `quality.yaml`
-- `reprojection_report.yaml`
 
 **Examples:**
 
@@ -63,15 +54,12 @@ examples/artifacts/camera_calibrate_minimal
 
 ### Allowlisted roots
 
-Paths are resolved and must lie under one of:
-
 | Root | Purpose |
 |------|---------|
 | `<repo>/examples/artifacts/` | Committed sample bundles |
 | `/tmp/mscal_camera_smoke/` | Local smoke-test calibration outputs |
 
-Path traversal and paths outside these roots are **rejected**. The API does not
-read arbitrary filesystem locations.
+Path traversal and paths outside these roots are **rejected**.
 
 ## Supported bundle type
 
@@ -82,7 +70,43 @@ read arbitrary filesystem locations.
 | `artifacts.yaml` | Schema, run_id, out_dir, indexed artifact names |
 | `result.yaml` | Intrinsics, distortion, image size, RMS, view/observation counts |
 | `quality.yaml` | Status badge, profile, warnings, rejections, checks, `reprojection_metrics` |
-| `reprojection_report.yaml` | Global RMSE/mean/median/max, top-5 views by max and by RMSE |
+| `reprojection_report.yaml` | Global summary, top-5 views, **full per-view table (M5c)** |
+
+## Reprojection view table (M5c)
+
+Section **Reprojection views** lists every entry in `reprojection_report.yaml` → `views[]`.
+
+| Column | Notes |
+|--------|--------|
+| `#` | Row number in current sort/filter |
+| `view_index` | Sortable |
+| `frame_path` | Sortable; text filter (contains) |
+| `timestamp_ns` | `n/a` if missing |
+| `pose_ok` | Sortable; checkbox filter for failures only |
+| `point_count` | Sortable |
+| `rmse_px`, `mean_error_px`, `max_error_px` | Sortable; numeric min filters |
+| `warnings` | Count or short summary |
+
+**Sorting:** click a column header — first click ascending, same header toggles descending. Default: `max_error_px` descending (worst views first). Missing numeric values sort last. Raw parsed YAML is never mutated; sort uses a copy.
+
+**Filtering (AND):**
+
+- Frame path contains text
+- `max_error_px >=` threshold
+- `rmse_px >=` threshold
+- `pose_ok = false` only
+
+Shows **Showing X / Y views**. Invalid numeric filter text shows a small message and ignores that filter.
+
+**Row highlighting (visual aid only):**
+
+| Condition | Style |
+|-----------|--------|
+| `max_error_px > 3.0` | Warning background |
+| `max_error_px > 5.0` | Severe background |
+| `rmse_px > 2.0` | RMSE warning tint |
+
+Highlighting does **not** change `quality.yaml` status or checks.
 
 ## Intentionally not supported
 
@@ -91,13 +115,11 @@ read arbitrary filesystem locations.
 - IMU Allan artifact bundles
 - Charts and plots
 - Remote access, authentication, or upload
-- Loading directories without the local Python server (use file pickers instead)
 
 ## Future roadmap
 
 | Milestone | Scope |
 |-----------|--------|
-| M5c | Full reprojection view table (sort/filter all views) |
 | M5d | IMU artifact bundle |
 | Native GUI | Read-only panels in `mscal_gui` (ImGui) |
 | Later | Image overlay, plots, workflow runner |
@@ -108,7 +130,7 @@ read arbitrary filesystem locations.
 examples/artifacts/camera_calibrate_minimal/
 ```
 
-Synthetic, three views — safe to commit.
+Synthetic **six** views (low/high max error, filterable path, `pose_ok: false`, warnings) — safe to commit.
 
 ## Testing
 
@@ -116,4 +138,4 @@ Synthetic, three views — safe to commit.
 ctest --preset headless-ci -R e2e_mscal_viewer_skeleton
 ```
 
-Manual: load `examples/artifacts/camera_calibrate_minimal` via directory path; if present, load a `/tmp/mscal_camera_smoke/.../calibration` output from a prior smoke run.
+Manual: load sample or `/tmp/mscal_camera_smoke/.../calibration`; sort by max error; filter by frame path and thresholds.

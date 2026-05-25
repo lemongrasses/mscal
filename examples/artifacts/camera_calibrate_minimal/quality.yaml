@@ -9,8 +9,8 @@ status: passed
 input_metrics:
   image_width: 1280
   image_height: 720
-  observation_count: 216
-  view_count: 3
+  observation_count: 432
+  view_count: 6
 result_metrics:
   success: true
   rms_reprojection_error: 0.535
@@ -24,11 +24,11 @@ reprojection_metrics:
   reprojection_mean_error_px: 0.447
   reprojection_median_error_px: 0.389
   reprojection_max_error_px: 3.648
-  reprojection_view_count: 3
-  reprojection_total_point_count: 216
-  worst_view_rmse_px: 1.397
-  worst_view_max_error_px: 3.648
-  views_over_max_error_threshold: 1
+  reprojection_view_count: 6
+  reprojection_total_point_count: 432
+  worst_view_rmse_px: 2.3
+  worst_view_max_error_px: 5.2
+  views_over_max_error_threshold: 2
   views_over_rmse_threshold: 0
 checks:
   result_success_ok: true

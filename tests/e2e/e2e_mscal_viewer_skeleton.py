@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke test for M5a/M5b static artifact viewer (no browser)."""
+"""Smoke test for M5a/M5b/M5c static artifact viewer (no browser)."""
 
 import os
 import sys
@@ -59,10 +59,13 @@ def main():
         "Artifact bundle summary",
         "Calibration result",
         "Reprojection",
+        "Reprojection views",
         "Load sample bundle",
         "Load bundle by directory path",
         "Load directory bundle",
         "input-bundle-dir",
+        "filter-frame",
+        "filter-max-error",
     ):
         if needle not in html:
             errors.append("index.html missing: " + needle)
@@ -73,9 +76,25 @@ def main():
         "jsyaml.load",
         "load-camera-calibrate-bundle",
         "loadDirectoryBundle",
+        "renderReprojectionViewsTable",
+        "applyViewFilters",
+        "sortViews",
+        "viewTableState",
+        "max_error_px",
+        "frame_path",
     ):
         if needle not in js:
             errors.append("app.js missing: " + needle)
+
+    if "M5c" not in docs and "reprojection view table" not in docs.lower():
+        errors.append("docs missing M5c reprojection table section")
+
+    sample_reproj = read(os.path.join(SAMPLE_DIR, "reprojection_report.yaml"))
+    view_blocks = sample_reproj.count("view_index:")
+    if view_blocks < 5:
+        errors.append(
+            "sample reprojection_report needs >=5 views (found %d)" % view_blocks
+        )
 
     if "serve_mscal_viewer.py" not in docs:
         errors.append("docs missing serve command")

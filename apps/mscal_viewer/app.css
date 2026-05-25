@@ -184,3 +184,103 @@ ul.compact {
 .check-true {
   color: var(--pass);
 }
+
+.btn-secondary {
+  background: #e2e8f0;
+  color: var(--text);
+}
+
+.btn-secondary:hover {
+  filter: brightness(0.98);
+}
+
+.view-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem 1rem;
+  align-items: flex-end;
+  margin-bottom: 0.75rem;
+}
+
+.view-filters label {
+  display: flex;
+  flex-direction: column;
+  font-size: 0.8rem;
+  color: var(--muted);
+  gap: 0.2rem;
+}
+
+.view-filters input[type="text"] {
+  padding: 0.35rem 0.5rem;
+  font-size: 0.85rem;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  min-width: 140px;
+}
+
+.filter-check {
+  flex-direction: row !important;
+  align-items: center;
+  gap: 0.35rem !important;
+  color: var(--text);
+  font-size: 0.85rem;
+}
+
+.filter-validation {
+  flex: 1 1 100%;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--warn);
+}
+
+.view-count {
+  margin: 0 0 0.5rem;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+table.views-table {
+  font-size: 0.82rem;
+}
+
+table.views-table th {
+  width: auto;
+  background: #edf2f7;
+  white-space: nowrap;
+}
+
+table.views-table th.sortable {
+  cursor: pointer;
+  user-select: none;
+}
+
+table.views-table th.sortable:hover {
+  background: #e2e8f0;
+}
+
+table.views-table td.path-cell {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+table.views-table tbody tr.row-warn-max {
+  background: #fffaf0;
+}
+
+table.views-table tbody tr.row-severe-max {
+  background: #fed7d7;
+}
+
+table.views-table tbody tr.row-warn-rmse {
+  background: #ebf8ff;
+}
+
+table.views-table tbody tr.row-severe-max.row-warn-rmse {
+  background: #feebc8;
+}

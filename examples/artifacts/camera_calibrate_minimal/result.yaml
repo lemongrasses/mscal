@@ -26,9 +26,9 @@ distortion:
     - -0.035
 quality:
   reprojection_rmse_px: 0.535
-  frames_used: 3
+  frames_used: 6
 rms_reprojection_error: 0.535
-observation_count: 216
-view_count: 3
+observation_count: 432
+view_count: 6
 warnings: []
 rejection_reasons: []
