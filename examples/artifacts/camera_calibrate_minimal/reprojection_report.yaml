@@ -1,0 +1,43 @@
+# Synthetic minimal reprojection report (M5a viewer sample).
+schema: mscal.camera_reprojection_report.v1
+sensor_id: camera:cam0
+solver_name: opencv_pinhole
+camera_model: pinhole
+image_width: 1280
+image_height: 720
+view_count: 3
+observation_count: 216
+total_point_count: 216
+rmse_px: 0.535
+mean_error_px: 0.447
+median_error_px: 0.389
+max_error_px: 3.648
+min_error_px: 0.01
+views:
+  - view_index: 0
+    frame_path: /data/sample/frame_a.png
+    timestamp_ns: 0
+    pose_ok: true
+    point_count: 72
+    rmse_px: 0.42
+    mean_error_px: 0.35
+    max_error_px: 1.2
+    warnings: []
+  - view_index: 1
+    frame_path: /data/sample/frame_b.png
+    timestamp_ns: 1
+    pose_ok: true
+    point_count: 72
+    rmse_px: 1.397
+    mean_error_px: 1.1
+    max_error_px: 3.648
+    warnings: []
+  - view_index: 2
+    frame_path: /data/sample/frame_c.png
+    timestamp_ns: 2
+    pose_ok: true
+    point_count: 72
+    rmse_px: 0.55
+    mean_error_px: 0.44
+    max_error_px: 2.1
+    warnings: []

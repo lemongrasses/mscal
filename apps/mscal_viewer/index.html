@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>mscal artifact viewer</title>
+  <link rel="stylesheet" href="app.css" />
+</head>
+<body>
+  <header class="page-header">
+    <h1>mscal artifact viewer</h1>
+    <p class="subtitle">Read-only inspection of <code>camera-calibrate</code> CLI outputs (M5a skeleton).</p>
+  </header>
+
+  <section class="panel controls">
+    <h2>Load artifact bundle</h2>
+    <p class="hint">Select the four YAML files from a calibration output directory, or load the committed sample bundle.</p>
+    <div class="control-row">
+      <button type="button" id="btn-load-sample">Load sample bundle</button>
+      <label class="file-label">
+        <span>result.yaml</span>
+        <input type="file" id="file-result" accept=".yaml,.yml" />
+      </label>
+      <label class="file-label">
+        <span>quality.yaml</span>
+        <input type="file" id="file-quality" accept=".yaml,.yml" />
+      </label>
+      <label class="file-label">
+        <span>reprojection_report.yaml</span>
+        <input type="file" id="file-reproj" accept=".yaml,.yml" />
+      </label>
+      <label class="file-label">
+        <span>artifacts.yaml</span>
+        <input type="file" id="file-artifacts" accept=".yaml,.yml" />
+      </label>
+    </div>
+    <p id="load-status" class="status" role="status"></p>
+  </section>
+
+  <div id="error-banner" class="error-banner hidden" role="alert"></div>
+
+  <main id="content" class="hidden">
+    <section class="panel" id="section-summary">
+      <h2>Artifact bundle summary</h2>
+      <div id="bundle-summary"></div>
+    </section>
+
+    <section class="panel" id="section-result">
+      <h2>Calibration result</h2>
+      <div id="result-summary"></div>
+    </section>
+
+    <section class="panel" id="section-quality">
+      <h2>Quality</h2>
+      <div id="quality-summary"></div>
+    </section>
+
+    <section class="panel" id="section-reprojection">
+      <h2>Reprojection</h2>
+      <div id="reprojection-summary"></div>
+    </section>
+
+    <section class="panel" id="section-raw">
+      <h2>Raw artifact preview</h2>
+      <details>
+        <summary>Parsed key tree</summary>
+        <pre id="raw-tree" class="raw-block"></pre>
+      </details>
+      <details>
+        <summary>YAML text</summary>
+        <pre id="raw-yaml" class="raw-block"></pre>
+      </details>
+    </section>
+  </main>
+
+  <footer class="page-footer">
+    <p>Does not run calibration. For local use: <code>python3 tools/serve_mscal_viewer.py</code></p>
+  </footer>
+
+  <script src="vendor/js-yaml.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

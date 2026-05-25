@@ -30,6 +30,7 @@ calibration/ production calibration orchestration (e.g. IMU Allan workflow)
 apps/
   mscal_cli/ command-line entry point
   mscal_gui/ ImGui workbench (built only with -DMSCAL_WITH_GUI=ON)
+  mscal_viewer/ read-only web artifact viewer skeleton (M5a; static HTML/JS)
 gui/         shared GUI widgets, view models, renderers
 tests/       unit, integration, e2e
 examples/    minimal fixtures and example requests
@@ -65,6 +66,18 @@ For GUI development:
 cmake --preset desktop-dev
 cmake --build --preset desktop-dev
 ```
+
+### Artifact viewer (M5a, read-only)
+
+Inspect existing `camera-calibrate` YAML outputs in a browser. Does **not** run calibration.
+
+```bash
+python3 tools/serve_mscal_viewer.py
+# open http://127.0.0.1:8765/apps/mscal_viewer/
+```
+
+See [`docs/gui_artifact_viewer.md`](docs/gui_artifact_viewer.md). Sample bundle:
+`examples/artifacts/camera_calibrate_minimal/`.
 
 To prove the AprilGrid capability gating works:
 
