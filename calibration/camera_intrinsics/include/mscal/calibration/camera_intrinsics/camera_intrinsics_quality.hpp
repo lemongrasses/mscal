@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "mscal/calibration/camera_intrinsics/camera_intrinsics_result.hpp"
+#include "mscal/calibration/camera_intrinsics/camera_reprojection_report.hpp"
 #include "mscal/core/expected.hpp"
 #include "mscal/core/status.hpp"
 #include "mscal/reports/quality_report.hpp"
@@ -34,6 +35,25 @@ struct CameraCalibrationQualityChecks {
   bool rms_reprojection_error_ok{false};
   bool minimum_view_count_ok{false};
   bool minimum_observation_count_ok{false};
+  bool reprojection_report_available_ok{false};
+  bool reprojection_rmse_ok{false};
+  bool reprojection_max_error_ok{false};
+  bool reprojection_worst_view_rmse_ok{false};
+  bool reprojection_outlier_view_count_ok{false};
+};
+
+struct CameraCalibrationReprojectionMetrics {
+  bool        populated{false};
+  double      reprojection_rmse_px{0.0};
+  double      reprojection_mean_error_px{0.0};
+  double      reprojection_median_error_px{0.0};
+  double      reprojection_max_error_px{0.0};
+  std::size_t reprojection_view_count{0};
+  std::size_t reprojection_total_point_count{0};
+  double      worst_view_rmse_px{0.0};
+  double      worst_view_max_error_px{0.0};
+  std::size_t views_over_max_error_threshold{0};
+  std::size_t views_over_rmse_threshold{0};
 };
 
 struct CameraCalibrationQualityReport {
@@ -58,9 +78,10 @@ struct CameraCalibrationQualityReport {
   double cy{0.0};
   std::size_t distortion_coefficient_count{0};
 
-  CameraCalibrationQualityChecks checks{};
-  std::vector<std::string> warnings;
-  std::vector<std::string> rejection_reasons;
+  CameraCalibrationReprojectionMetrics reprojection_metrics{};
+  CameraCalibrationQualityChecks     checks{};
+  std::vector<std::string>           warnings;
+  std::vector<std::string>           rejection_reasons;
 };
 
 bool camera_calibration_quality_passed(
@@ -68,7 +89,8 @@ bool camera_calibration_quality_passed(
 
 CameraCalibrationQualityReport evaluate_camera_intrinsics_quality(
     const CameraIntrinsicsCalibrationResult& result,
-    CameraCalibrationQualityProfile          profile);
+    CameraCalibrationQualityProfile          profile,
+    const CameraReprojectionReport*          reprojection_report = nullptr);
 
 ::mscal::Expected<std::string> save_camera_intrinsics_quality_to_string(
     const CameraCalibrationQualityReport& report);

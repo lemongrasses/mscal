@@ -75,6 +75,14 @@ Detection stage: `target_observations.yaml` (`mscal.target_observations.v1`),
 smoke_002 demonstrates the **intended Phase 1 workflow** on real data: inspect →
 detect → calibrate with quality and per-view reprojection diagnostics.
 
+## Quality gates (M4t)
+
+`camera-calibrate` quality reports may include **reprojection-aware** checks derived
+from `reprojection_report.yaml` (global RMSE, max error, worst-view RMSE, outlier
+view fraction). High per-view error can yield **`passed_with_warnings`** even when
+solver RMS gates pass. smoke_002 (max ~3.65 px) may warn on default per-view
+thresholds (~3.0 px); review both `quality.yaml` and `reprojection_report.yaml`.
+
 ## Caveats (explicit)
 
 - **Not production hardware sign-off** — no independent focal-length validation in mscal alone.

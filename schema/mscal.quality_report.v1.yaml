@@ -38,6 +38,23 @@ checks:
   rms_reprojection_error_ok: true
   minimum_view_count_ok: true
   minimum_observation_count_ok: true
+  reprojection_report_available_ok: true
+  reprojection_rmse_ok: true
+  reprojection_max_error_ok: true
+  reprojection_worst_view_rmse_ok: true
+  reprojection_outlier_view_count_ok: true
+
+reprojection_metrics:
+  reprojection_rmse_px: 0.42
+  reprojection_mean_error_px: 0.35
+  reprojection_median_error_px: 0.31
+  reprojection_max_error_px: 1.1
+  reprojection_view_count: 8
+  reprojection_total_point_count: 560
+  worst_view_rmse_px: 0.55
+  worst_view_max_error_px: 1.1
+  views_over_max_error_threshold: 0
+  views_over_rmse_threshold: 0
 
 warnings: []
 rejection_reasons: []

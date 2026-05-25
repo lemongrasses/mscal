@@ -26,7 +26,7 @@ Prior exploratory run: `camera_checkerboard_smoke_001` (detection gaps, higher e
 | `detect-targets-debug` | → `target_observations.yaml`; optional `checkerboard_profile` |
 | `camera-calibrate` | Observations → `opencv_pinhole` solver |
 | `result.yaml` | `mscal.camera_intrinsics.v1` |
-| `quality.yaml` | `passed` / `passed_with_warnings` / `failed` |
+| `quality.yaml` | `passed` / `passed_with_warnings` / `failed`; **reprojection-aware checks** (M4t) |
 | `reprojection_report.yaml` | Global + per-view metrics |
 | `artifacts.yaml` | Indexed outputs |
 | Manual validation docs | Smoke workflow, recapture guidance, run notes M4j–M4s |
@@ -56,9 +56,11 @@ as solver defects. See
 ## Recommended next engineering directions
 
 1. **GUI artifact viewer** — inspect `result` / `quality` / `reprojection_report` without hand-editing YAML.
-2. **Reprojection quality gates** — warn or fail on high `max_error_px` / per-view RMSE while RMS gate passes.
-3. **One-shot pipeline design** — document optional fused workflow; keep detect/calibrate split until requirements are clear.
-4. **Workflow-equivalent external compare** — only if same images, views, model, and flags are documented.
+2. **One-shot pipeline design** — document optional fused workflow; keep detect/calibrate split until requirements are clear.
+3. **Workflow-equivalent external compare** — only if same images, views, model, and flags are documented.
+
+Reprojection quality gates (M4t) are implemented in `evaluate_camera_intrinsics_quality`
+when a reprojection report is supplied by `camera-calibrate`.
 
 ## Regression baseline
 

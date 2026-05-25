@@ -175,14 +175,31 @@ int run_camera_calibrate(const std::string& observations_path,
       (fs::path{out_dir} / "reprojection_report.yaml").string();
   const auto art_path = (fs::path{out_dir} / "artifacts.yaml").string();
 
+  auto reproj = ocv::compute_camera_reprojection_report_opencv(req.value(), result);
+  const ci::CameraReprojectionReport* reproj_ptr = nullptr;
+  ci::CameraReprojectionReport         reproj_storage;
+  if (reproj.ok()) {
+    reproj_storage = reproj.value();
+    reproj_ptr     = &reproj_storage;
+  }
+
+  auto quality = ci::evaluate_camera_intrinsics_quality(
+      result, profile_parsed.value(), reproj_ptr);
+  if (!reproj.ok()) {
+    log_error("reprojection",
+              "report generation failed: " + reproj.error().message());
+    quality.warnings.push_back(
+        "reprojection report unavailable: " + reproj.error().message());
+    if (quality.status == QualityStatus::Passed) {
+      quality.status = QualityStatus::PassedWithWarnings;
+    }
+  }
+
   if (auto s = ci::save_camera_intrinsics_result_to_file(result, result_path);
       !s.ok()) {
     log_error("result", "failed to write " + result_path + ": " + s.message());
     return static_cast<int>(exit_code_for(s.code()));
   }
-
-  const auto quality = ci::evaluate_camera_intrinsics_quality(
-      result, profile_parsed.value());
 
   if (auto s = ci::save_camera_intrinsics_quality_to_file(quality, quality_path);
       !s.ok()) {
@@ -191,17 +208,15 @@ int run_camera_calibrate(const std::string& observations_path,
   }
 
   bool reproj_written = false;
-  auto reproj = ocv::compute_camera_reprojection_report_opencv(req.value(), result);
-  if (!reproj.ok()) {
-    log_error("reprojection",
-              "report generation failed: " + reproj.error().message());
-  } else if (auto s = ci::save_camera_reprojection_report_to_file(reproj.value(),
-                                                                  reproj_path);
-             !s.ok()) {
-    log_error("reprojection",
-              "failed to write " + reproj_path + ": " + s.message());
-  } else {
-    reproj_written = true;
+  if (reproj.ok()) {
+    if (auto s = ci::save_camera_reprojection_report_to_file(reproj_storage,
+                                                            reproj_path);
+        !s.ok()) {
+      log_error("reprojection",
+                "failed to write " + reproj_path + ": " + s.message());
+    } else {
+      reproj_written = true;
+    }
   }
 
   ArtifactIndex artifacts;

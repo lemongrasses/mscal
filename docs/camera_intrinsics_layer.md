@@ -92,6 +92,20 @@ indexes only files produced by this run (`result`, `quality`, and
 | view_count ≥ | 5 | 1 |
 | observation_count ≥ | 100 | 4 |
 
+When `camera-calibrate` supplies a reprojection report (M4t), additional
+`reprojection_metrics` and checks are written to `quality.yaml`:
+
+| Check / metric | default | relaxed |
+|----------------|---------|---------|
+| `reprojection_rmse_px` fail if > | 2.0 px | 10.0 px |
+| `reprojection_max_error_px` warn if > | 5.0 px (fail if > 15 px severe) | 10.0 px (fail if > 50 px) |
+| `worst_view_rmse_px` warn if > | 2.0 px | 5.0 px |
+| Outlier views (max > per-view thresh) warn if fraction > | 5% @ 3.0 px | 20% @ 5.0 px |
+
+Max-error and outlier failures are **warnings** on the default profile (exit 0);
+global reprojection RMSE failure still **fails**. Without a reprojection report,
+legacy checks only.
+
 **Exit codes:**
 
 | Code | Meaning |

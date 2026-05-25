@@ -29,6 +29,16 @@ struct ProfileThresholds {
   bool         principal_outside_is_warning;
 };
 
+struct ReprojectionLimits {
+  double max_global_rmse_px;
+  double max_report_max_error_px;
+  double severe_max_error_px;
+  double max_worst_view_rmse_px;
+  double per_view_max_error_px;
+  double max_outlier_view_fraction;
+  double per_view_rmse_px;
+};
+
 ProfileThresholds thresholds_for(CameraCalibrationQualityProfile profile) {
   switch (profile) {
     case CameraCalibrationQualityProfile::Relaxed:
@@ -37,6 +47,17 @@ ProfileThresholds thresholds_for(CameraCalibrationQualityProfile profile) {
       return {2.0, 5, 100, false};
   }
   return {2.0, 5, 100, false};
+}
+
+ReprojectionLimits reprojection_limits_for(
+    CameraCalibrationQualityProfile profile) {
+  switch (profile) {
+    case CameraCalibrationQualityProfile::Relaxed:
+      return {10.0, 10.0, 50.0, 5.0, 5.0, 0.20, 5.0};
+    case CameraCalibrationQualityProfile::Default:
+      return {2.0, 5.0, 15.0, 2.0, 3.0, 0.05, 2.0};
+  }
+  return {2.0, 5.0, 15.0, 2.0, 3.0, 0.05, 2.0};
 }
 
 Expected<std::string> emit(const YAML::Node& root) {
@@ -76,6 +97,122 @@ void add_warning(CameraCalibrationQualityReport& report,
   }
 }
 
+void populate_reprojection_metrics(CameraCalibrationQualityReport& report,
+                                   const CameraReprojectionReport& reproj) {
+  auto& m = report.reprojection_metrics;
+  m.populated                      = true;
+  m.reprojection_rmse_px           = reproj.rmse_px;
+  m.reprojection_mean_error_px     = reproj.mean_error_px;
+  m.reprojection_median_error_px   = reproj.median_error_px;
+  m.reprojection_max_error_px      = reproj.max_error_px;
+  m.reprojection_view_count        = reproj.view_count;
+  m.reprojection_total_point_count = reproj.total_point_count;
+
+  m.worst_view_rmse_px      = 0.0;
+  m.worst_view_max_error_px = 0.0;
+  for (const auto& view : reproj.views) {
+    if (view.rmse_px > m.worst_view_rmse_px) {
+      m.worst_view_rmse_px = view.rmse_px;
+    }
+    if (view.max_error_px > m.worst_view_max_error_px) {
+      m.worst_view_max_error_px = view.max_error_px;
+    }
+  }
+}
+
+void evaluate_reprojection_quality(
+    CameraCalibrationQualityReport& report,
+    const CameraReprojectionReport& reproj,
+    CameraCalibrationQualityProfile profile) {
+  const auto lim = reprojection_limits_for(profile);
+  populate_reprojection_metrics(report, reproj);
+
+  auto& c = report.checks;
+  c.reprojection_report_available_ok = true;
+
+  auto& m = report.reprojection_metrics;
+
+  const bool rmse_finite       = is_finite(m.reprojection_rmse_px);
+  const bool max_finite        = is_finite(m.reprojection_max_error_px);
+  const bool worst_rmse_finite = is_finite(m.worst_view_rmse_px);
+
+  c.reprojection_rmse_ok =
+      rmse_finite && m.reprojection_rmse_px <= lim.max_global_rmse_px;
+  if (!rmse_finite) {
+    add_rejection(report, "reprojection_rmse_px must be finite");
+  } else if (!c.reprojection_rmse_ok) {
+    add_rejection(report,
+                  "reprojection_rmse_px " +
+                      std::to_string(m.reprojection_rmse_px) +
+                      " exceeds profile limit " +
+                      std::to_string(lim.max_global_rmse_px) + " px");
+  }
+
+  c.reprojection_max_error_ok =
+      max_finite && m.reprojection_max_error_px <= lim.max_report_max_error_px;
+  if (!max_finite) {
+    add_rejection(report, "reprojection_max_error_px must be finite");
+  } else if (!c.reprojection_max_error_ok) {
+    const std::string msg =
+        "reprojection_max_error_px " +
+        std::to_string(m.reprojection_max_error_px) +
+        " exceeds profile limit " +
+        std::to_string(lim.max_report_max_error_px) + " px";
+    if (m.reprojection_max_error_px > lim.severe_max_error_px) {
+      add_rejection(report, msg + " (severe)");
+    } else {
+      add_warning(report, msg);
+    }
+  }
+
+  c.reprojection_worst_view_rmse_ok =
+      worst_rmse_finite && m.worst_view_rmse_px <= lim.max_worst_view_rmse_px;
+  if (!worst_rmse_finite) {
+    add_rejection(report, "worst_view_rmse_px must be finite");
+  } else if (!c.reprojection_worst_view_rmse_ok) {
+    add_warning(report,
+                "worst_view_rmse_px " + std::to_string(m.worst_view_rmse_px) +
+                    " exceeds profile limit " +
+                    std::to_string(lim.max_worst_view_rmse_px) + " px");
+  }
+
+  std::size_t over_max  = 0;
+  std::size_t over_rmse = 0;
+  for (const auto& view : reproj.views) {
+    if (view.max_error_px > lim.per_view_max_error_px) {
+      ++over_max;
+    }
+    if (view.rmse_px > lim.per_view_rmse_px) {
+      ++over_rmse;
+    }
+  }
+  m.views_over_max_error_threshold = over_max;
+  m.views_over_rmse_threshold      = over_rmse;
+
+  const std::size_t view_denom =
+      reproj.view_count > 0 ? reproj.view_count : reproj.views.size();
+  const double outlier_fraction =
+      view_denom > 0 ? static_cast<double>(over_max) /
+                           static_cast<double>(view_denom)
+                     : 0.0;
+
+  c.reprojection_outlier_view_count_ok =
+      view_denom > 0 && outlier_fraction <= lim.max_outlier_view_fraction;
+  if (view_denom == 0) {
+    add_warning(report, "reprojection report has zero views for outlier check");
+  } else if (!c.reprojection_outlier_view_count_ok) {
+    add_warning(report,
+                std::to_string(over_max) + " of " + std::to_string(view_denom) +
+                    " views exceed per-view max error threshold " +
+                    std::to_string(lim.per_view_max_error_px) + " px (" +
+                    std::to_string(static_cast<int>(outlier_fraction * 100.0)) +
+                    "% > " +
+                    std::to_string(static_cast<int>(
+                        lim.max_outlier_view_fraction * 100.0)) +
+                    "% limit)");
+  }
+}
+
 }  // namespace
 
 constexpr const char* camera_calibration_quality_profile_name(
@@ -110,7 +247,8 @@ bool camera_calibration_quality_passed(
 
 CameraCalibrationQualityReport evaluate_camera_intrinsics_quality(
     const CameraIntrinsicsCalibrationResult& result,
-    CameraCalibrationQualityProfile          profile) {
+    CameraCalibrationQualityProfile          profile,
+    const CameraReprojectionReport*          reprojection_report) {
   const auto lim = thresholds_for(profile);
 
   CameraCalibrationQualityReport report;
@@ -224,6 +362,10 @@ CameraCalibrationQualityReport evaluate_camera_intrinsics_quality(
                       std::to_string(lim.min_observations));
   }
 
+  if (reprojection_report != nullptr) {
+    evaluate_reprojection_quality(report, *reprojection_report, profile);
+  }
+
   if (report.status != QualityStatus::Failed && !report.warnings.empty()) {
     report.status = QualityStatus::PassedWithWarnings;
   }
@@ -260,6 +402,26 @@ Expected<std::string> save_camera_intrinsics_quality_to_string(
       static_cast<int>(report.distortion_coefficient_count);
   root["result_metrics"] = result_metrics;
 
+  if (report.reprojection_metrics.populated) {
+    const auto& m = report.reprojection_metrics;
+    YAML::Node reproj_metrics;
+    reproj_metrics["reprojection_rmse_px"]     = m.reprojection_rmse_px;
+    reproj_metrics["reprojection_mean_error_px"]   = m.reprojection_mean_error_px;
+    reproj_metrics["reprojection_median_error_px"] = m.reprojection_median_error_px;
+    reproj_metrics["reprojection_max_error_px"]    = m.reprojection_max_error_px;
+    reproj_metrics["reprojection_view_count"] =
+        static_cast<int>(m.reprojection_view_count);
+    reproj_metrics["reprojection_total_point_count"] =
+        static_cast<int>(m.reprojection_total_point_count);
+    reproj_metrics["worst_view_rmse_px"]     = m.worst_view_rmse_px;
+    reproj_metrics["worst_view_max_error_px"] = m.worst_view_max_error_px;
+    reproj_metrics["views_over_max_error_threshold"] =
+        static_cast<int>(m.views_over_max_error_threshold);
+    reproj_metrics["views_over_rmse_threshold"] =
+        static_cast<int>(m.views_over_rmse_threshold);
+    root["reprojection_metrics"] = reproj_metrics;
+  }
+
   YAML::Node checks;
   checks["result_success_ok"]            = report.checks.result_success_ok;
   checks["intrinsics_finite_ok"]         = report.checks.intrinsics_finite_ok;
@@ -269,7 +431,17 @@ Expected<std::string> save_camera_intrinsics_quality_to_string(
   checks["rms_reprojection_error_ok"]    = report.checks.rms_reprojection_error_ok;
   checks["minimum_view_count_ok"]        = report.checks.minimum_view_count_ok;
   checks["minimum_observation_count_ok"] = report.checks.minimum_observation_count_ok;
-  root["checks"]                         = checks;
+  if (report.reprojection_metrics.populated) {
+    checks["reprojection_report_available_ok"] =
+        report.checks.reprojection_report_available_ok;
+    checks["reprojection_rmse_ok"]           = report.checks.reprojection_rmse_ok;
+    checks["reprojection_max_error_ok"]      = report.checks.reprojection_max_error_ok;
+    checks["reprojection_worst_view_rmse_ok"] =
+        report.checks.reprojection_worst_view_rmse_ok;
+    checks["reprojection_outlier_view_count_ok"] =
+        report.checks.reprojection_outlier_view_count_ok;
+  }
+  root["checks"] = checks;
 
   YAML::Node warns{YAML::NodeType::Sequence};
   for (const auto& w : report.warnings) {

@@ -101,6 +101,17 @@ def verify_quality(quality_text):
     if grep(quality_text, "solver_name") != "opencv_pinhole":
         print("[fail] quality solver_name", file=sys.stderr)
         return False
+    if "reprojection_metrics:" not in quality_text:
+        print("[fail] reprojection_metrics block missing", file=sys.stderr)
+        return False
+    for key in (
+        "reprojection_rmse_px:",
+        "reprojection_max_error_px:",
+        "reprojection_report_available_ok:",
+    ):
+        if key not in quality_text:
+            print("[fail] quality missing " + key, file=sys.stderr)
+            return False
     return True
 
 
