@@ -16,6 +16,8 @@ add_library(mscal_gui_workbench STATIC
   camera_panel.cpp
   camera_view_table.cpp
   artifact_load_ux.cpp
+  camera_overlay_model.cpp
+  camera_target_observations_loader.cpp
   imu_panel.cpp
   allan_plot.cpp
   ui_util.cpp

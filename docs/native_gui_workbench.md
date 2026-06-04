@@ -142,14 +142,24 @@ Read-only inspection layout in `gui/workbench/imu_panel.cpp`. Shared status colo
 ImPlot log-log line plot in the IMU panel (`Allan deviation plot` section). One ADEV
 column at a time; finite points only (`tau > 0`, `adev > 0`).
 
-## M5m: Camera image overlay (design only)
+## M5m: Camera image overlay (design)
 
-Checkerboard **image + corner overlay** is planned but **not implemented**. See
-[`native_gui_camera_overlay_design.md`](native_gui_camera_overlay_design.md) for
-association policy (`frame_path` / basename / fallbacks), staged waves (M5n–M5r),
-and GUI-side model stubs in `gui/workbench/camera_overlay_model.hpp`. The camera
-panel shows a disabled **Image overlay** placeholder; current GUI remains a
-read-only artifact viewer.
+See [`native_gui_camera_overlay_design.md`](native_gui_camera_overlay_design.md).
+
+## M5n: Target observations loader
+
+The camera panel **Image overlay** section can load **`target_observations.yaml`**
+(`mscal.target_observations.v1`) for read-only inspection:
+
+- Summary: schema, sensor, detector, frame/corner counts
+- **Observation frames** table + **corner preview** (first 10 corners)
+- **Association preview** vs loaded `reprojection_report.yaml` (basename match)
+
+Sample: `examples/artifacts/camera_target_observations_minimal/target_observations.yaml`.
+
+This file is **not** part of the default `camera-calibrate` artifact bundle; provide
+the path from `detect-targets-debug` separately. No images, no corner drawing, no
+detection execution (M5o+).
 
 ## Future native features
 - Native OS folder picker (optional lightweight dependency)

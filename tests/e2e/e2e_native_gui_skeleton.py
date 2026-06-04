@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke test for M5f–M5m native GUI workbench (no display)."""
+"""Smoke test for M5f–M5n native GUI workbench (no display)."""
 
 import os
 import sys
@@ -47,6 +47,13 @@ def main():
         os.path.join(WORKBENCH_DIR, "artifact_load_ux.hpp"),
         os.path.join(WORKBENCH_DIR, "artifact_load_ux.cpp"),
         os.path.join(WORKBENCH_DIR, "camera_overlay_model.hpp"),
+        os.path.join(WORKBENCH_DIR, "camera_target_observations_loader.hpp"),
+        os.path.join(WORKBENCH_DIR, "camera_target_observations_loader.cpp"),
+        os.path.join(
+            REPO,
+            "examples/artifacts/camera_target_observations_minimal",
+            "target_observations.yaml",
+        ),
         os.path.join(WORKBENCH_DIR, "CMakeLists.txt"),
         NATIVE_DOC,
         OVERLAY_DESIGN_DOC,
@@ -141,16 +148,30 @@ def main():
         "ImGuiTableFlags_Sortable",
         "visual-only",
         "Image overlay",
-        "Not implemented yet",
+        "Target observations path",
+        "Load target observations",
+        "Observation frames",
+        "Corner preview",
+        "Association preview",
     ):
         if needle not in camera_src:
             errors.append("camera_panel.cpp missing: " + needle)
+
+    target_obs_loader = read(
+        os.path.join(WORKBENCH_DIR, "camera_target_observations_loader.cpp")
+    )
+    if "load_camera_target_observations" not in target_obs_loader:
+        errors.append("target observations loader missing function")
 
     overlay_model_src = read(
         os.path.join(WORKBENCH_DIR, "camera_overlay_model.hpp")
     )
     overlay_design = read(OVERLAY_DESIGN_DOC)
-    for needle in ("CameraCornerObservation", "CameraObservationFrame"):
+    for needle in (
+        "CameraCornerObservation",
+        "CameraObservationFrame",
+        "CameraTargetObservations",
+    ):
         if needle not in overlay_model_src:
             errors.append("camera_overlay_model.hpp missing: " + needle)
     for needle in (
@@ -241,6 +262,8 @@ def main():
         errors.append("native doc missing load UX (recent/sample)")
     if "overlay" not in native_doc.lower():
         errors.append("native doc missing camera overlay note")
+    if "target_observations" not in native_doc.lower():
+        errors.append("native doc missing target_observations loader note")
     if "imu" not in native_doc.lower() or "allan" not in native_doc.lower():
         errors.append("native doc missing IMU Allan panel mention")
     if "allan deviation plot" not in native_doc.lower():

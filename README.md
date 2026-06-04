@@ -78,8 +78,9 @@ M5j adds an **Allan deviation log-log plot** (ImPlot, one ADEV column at a time)
 All are read-only; they do not run calibration. M5l adds load UX polish: sample
 buttons, session recent paths (max 5, not persisted), and clearer load errors
 (no native folder picker — type path or use samples/recents). M5m documents a
-planned **camera image / corner overlay** (`docs/native_gui_camera_overlay_design.md`);
-implementation is staged (M5n+). The JS viewer remains useful for quick inspection.
+**camera overlay** design (`docs/native_gui_camera_overlay_design.md`); M5n loads
+`target_observations.yaml` in the GUI (no images yet). Image overlay is M5o+. The JS
+viewer remains useful for quick inspection.
 CI keeps
 `MSCAL_WITH_GUI=OFF` in `headless-ci`.
 Use `desktop-dev` to build and run `mscal-gui` locally.

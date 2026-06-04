@@ -5,6 +5,9 @@
 
 namespace mscal::gui::workbench {
 
-void draw_camera_artifact_panel(const CameraArtifactSummary& camera);
+void draw_camera_artifact_panel(
+    const CameraArtifactSummary& camera,
+    const std::vector<CameraReprojectionViewSummary>* reprojection_views =
+        nullptr);
 
 }  // namespace mscal::gui::workbench

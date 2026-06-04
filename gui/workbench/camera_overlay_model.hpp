@@ -1,9 +1,7 @@
-// camera_overlay_model.hpp — planned camera overlay types (M5m stub, GUI-only).
-//
-// Design: docs/native_gui_camera_overlay_design.md
-// No parser or rendering in M5m.
-
+// camera_overlay_model.hpp — camera overlay / target observations (M5m/M5n).
 #pragma once
+
+#include "workbench/artifact_bundle_model.hpp"
 
 #include <cstdint>
 #include <filesystem>
@@ -28,7 +26,28 @@ struct CameraObservationFrame {
   std::size_t              frame_index{0};
   std::string              frame_path;
   std::optional<int64_t>   timestamp_ns;
+  std::string              target_type;
+  bool                     success{false};
+  bool                     has_success{false};
+  std::size_t              corner_count{0};
+  bool                     has_corner_count{false};
   std::vector<CameraCornerObservation> corners;
+  std::vector<std::string> warnings;
+};
+
+struct CameraTargetObservations {
+  std::filesystem::path    source_path;
+  std::string              schema;
+  std::string              sensor_id;
+  std::string              detector_name;
+  std::string              target_type;
+  std::size_t              frame_count{0};
+  std::size_t              successful_frame_count{0};
+  std::size_t              failed_frame_count{0};
+  std::size_t              observation_count{0};
+  std::vector<CameraObservationFrame> frames;
+  std::vector<std::string> warnings;
+  std::vector<std::string> errors;
 };
 
 struct CameraOverlayInputs {
@@ -51,10 +70,23 @@ struct CameraOverlayMatch {
   std::filesystem::path    resolved_image_path;
 };
 
-/// Loaded observations + association index (parser in M5n).
+struct TargetObservationsAssociationSummary {
+  std::size_t matched_by_frame_path{0};
+  std::size_t unmatched_observations{0};
+  std::size_t unmatched_reprojection_views{0};
+};
+
 struct CameraOverlaySource {
   std::vector<CameraObservationFrame> frames;
   std::vector<CameraOverlayMatch>     matches;
 };
+
+bool target_observations_load_ok(const CameraTargetObservations& doc);
+
+std::size_t total_corner_count(const CameraTargetObservations& doc);
+
+TargetObservationsAssociationSummary summarize_observations_vs_reprojection(
+    const CameraTargetObservations& observations,
+    const std::vector<CameraReprojectionViewSummary>& reprojection_views);
 
 }  // namespace mscal::gui::workbench

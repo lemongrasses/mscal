@@ -96,4 +96,18 @@ if(MSCAL_WITH_GUI AND TARGET mscal_gui_workbench)
   target_compile_features(unit_artifact_load_ux PRIVATE cxx_std_20)
   add_test(NAME unit_artifact_load_ux COMMAND unit_artifact_load_ux)
   set_tests_properties(unit_artifact_load_ux PROPERTIES LABELS "unit;gui")
+
+  add_executable(unit_camera_target_observations_loader
+                 test_camera_target_observations_loader.cpp)
+  target_link_libraries(unit_camera_target_observations_loader PRIVATE
+    mscal::gui::workbench
+    mscal::options)
+  target_include_directories(unit_camera_target_observations_loader PRIVATE
+    ${CMAKE_SOURCE_DIR}/gui)
+  target_compile_features(unit_camera_target_observations_loader PRIVATE
+    cxx_std_20)
+  add_test(NAME unit_camera_target_observations_loader
+           COMMAND unit_camera_target_observations_loader ${CMAKE_SOURCE_DIR})
+  set_tests_properties(unit_camera_target_observations_loader PROPERTIES
+    LABELS "unit;gui")
 endif()

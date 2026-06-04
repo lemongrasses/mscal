@@ -1,6 +1,8 @@
 // camera_panel.cpp — read-only camera artifact UI (M5h).
 
 #include "workbench/camera_panel.hpp"
+
+#include "workbench/camera_target_observations_loader.hpp"
 #include "workbench/camera_view_table.hpp"
 #include "workbench/ui_util.hpp"
 
@@ -483,24 +485,208 @@ void draw_reprojection_views_section(const CameraArtifactSummary& c) {
 
 }  // namespace
 
-void draw_image_overlay_placeholder() {
+struct TargetObservationsUiState {
+  char path_input[512]{
+      "examples/artifacts/camera_target_observations_minimal/"
+      "target_observations.yaml"};
+  CameraTargetObservations loaded{};
+  bool                   has_loaded{false};
+  int                    selected_frame{0};
+};
+
+TargetObservationsUiState& target_obs_ui() {
+  static TargetObservationsUiState state;
+  return state;
+}
+
+void draw_target_observations_summary(const CameraTargetObservations& doc) {
+  if (ImGui::BeginTable("target_obs_summary", 2,
+                        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+    draw_scalar_row("schema", doc.schema.empty() ? "n/a" : doc.schema.c_str());
+    draw_scalar_row("sensor_id",
+                    doc.sensor_id.empty() ? "n/a" : doc.sensor_id.c_str());
+    draw_scalar_row("detector_name",
+                    doc.detector_name.empty() ? "n/a" : doc.detector_name.c_str());
+    draw_scalar_row("target_type",
+                    doc.target_type.empty() ? "n/a" : doc.target_type.c_str());
+    draw_size_row("frame_count", doc.frame_count, true);
+    draw_size_row("successful_frame_count", doc.successful_frame_count, true);
+    draw_size_row("failed_frame_count", doc.failed_frame_count, true);
+    draw_size_row("observation_count", doc.observation_count, true);
+    draw_size_row("loaded_frames", doc.frames.size(), true);
+    draw_size_row("total_corners", total_corner_count(doc), true);
+    ImGui::EndTable();
+  }
+  if (!doc.warnings.empty()) {
+    draw_string_list("warnings:", doc.warnings);
+  }
+  if (!doc.errors.empty()) {
+    draw_string_list("errors:", doc.errors);
+  }
+}
+
+void draw_observation_frames_table(TargetObservationsUiState& ui) {
+  const auto& doc = ui.loaded;
+  if (doc.frames.empty()) {
+    return;
+  }
+  ImGui::TextUnformatted("Observation frames");
+  if (ImGui::BeginTable("obs_frames", 6,
+                        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                            ImGuiTableFlags_ScrollY,
+                        ImVec2(0.0f, 140.0f))) {
+    ImGui::TableSetupColumn("frame_index");
+    ImGui::TableSetupColumn("frame_path");
+    ImGui::TableSetupColumn("timestamp_ns");
+    ImGui::TableSetupColumn("success");
+    ImGui::TableSetupColumn("corner_count");
+    ImGui::TableSetupColumn("warnings");
+    ImGui::TableHeadersRow();
+    for (int i = 0; i < static_cast<int>(doc.frames.size()); ++i) {
+      const auto& f = doc.frames[static_cast<std::size_t>(i)];
+      ImGui::TableNextRow();
+      ImGui::TableSetColumnIndex(0);
+      if (ImGui::Selectable(std::to_string(f.frame_index).c_str(),
+                            ui.selected_frame == i,
+                            ImGuiSelectableFlags_SpanAllColumns)) {
+        ui.selected_frame = i;
+      }
+      ImGui::TableSetColumnIndex(1);
+      ImGui::TextUnformatted(
+          f.frame_path.empty() ? "n/a" : f.frame_path.c_str());
+      ImGui::TableSetColumnIndex(2);
+      if (f.timestamp_ns) {
+        ImGui::Text("%lld", static_cast<long long>(*f.timestamp_ns));
+      } else {
+        ImGui::TextUnformatted("n/a");
+      }
+      ImGui::TableSetColumnIndex(3);
+      if (f.has_success) {
+        ImGui::TextUnformatted(f.success ? "true" : "false");
+      } else {
+        ImGui::TextUnformatted("n/a");
+      }
+      ImGui::TableSetColumnIndex(4);
+      if (f.has_corner_count) {
+        ImGui::Text("%zu", f.corner_count);
+      } else {
+        ImGui::Text("%zu", f.corners.size());
+      }
+      ImGui::TableSetColumnIndex(5);
+      ImGui::Text("%zu", f.warnings.size());
+    }
+    ImGui::EndTable();
+  }
+}
+
+void draw_corner_preview(const CameraObservationFrame& frame) {
+  ImGui::TextUnformatted("Corner preview (first 10)");
+  const std::size_t n = std::min<std::size_t>(10, frame.corners.size());
+  if (n == 0) {
+    ImGui::TextDisabled("  (no corners)");
+    return;
+  }
+  if (ImGui::BeginTable("corner_preview", 5,
+                        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+    ImGui::TableSetupColumn("id");
+    ImGui::TableSetupColumn("row");
+    ImGui::TableSetupColumn("col");
+    ImGui::TableSetupColumn("image_x");
+    ImGui::TableSetupColumn("image_y");
+    ImGui::TableHeadersRow();
+    for (std::size_t i = 0; i < n; ++i) {
+      const auto& c = frame.corners[i];
+      ImGui::TableNextRow();
+      ImGui::TableSetColumnIndex(0);
+      ImGui::Text("%d", c.id);
+      ImGui::TableSetColumnIndex(1);
+      ImGui::Text("%d", c.row);
+      ImGui::TableSetColumnIndex(2);
+      ImGui::Text("%d", c.col);
+      ImGui::TableSetColumnIndex(3);
+      ImGui::Text("%.2f", c.image_x);
+      ImGui::TableSetColumnIndex(4);
+      ImGui::Text("%.2f", c.image_y);
+    }
+    ImGui::EndTable();
+  }
+}
+
+void draw_image_overlay_section(
+    const std::vector<CameraReprojectionViewSummary>* reproj_views) {
   ImGui::Spacing();
   ImGui::TextUnformatted("Image overlay");
   ImGui::Separator();
-  ImGui::TextDisabled("Not implemented yet (see docs/native_gui_camera_overlay_design.md).");
-  ImGui::BulletText("Planned input: image directory");
-  ImGui::BulletText("Planned input: target_observations.yaml");
-  ImGui::BulletText("Future: show image + detected corners for selected view");
+  ImGui::TextDisabled(
+      "Image viewport and corner overlay not implemented (M5o+). "
+      "Detection output can be inspected below.");
+
+  auto& ui = target_obs_ui();
+  ImGui::TextUnformatted("Target observations path");
+  ImGui::SetNextItemWidth(-1.0f);
+  ImGui::InputText("##target_obs_path", ui.path_input, sizeof(ui.path_input));
+  if (ImGui::Button("Load target observations")) {
+    ui.loaded     = load_camera_target_observations(ui.path_input);
+    ui.has_loaded = true;
+    ui.selected_frame = 0;
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Load observations sample")) {
+    std::snprintf(
+        ui.path_input, sizeof(ui.path_input), "%s",
+        "examples/artifacts/camera_target_observations_minimal/"
+        "target_observations.yaml");
+    ui.loaded     = load_camera_target_observations(ui.path_input);
+    ui.has_loaded = true;
+    ui.selected_frame = 0;
+  }
+
+  if (!ui.has_loaded) {
+    return;
+  }
+
+  if (!target_observations_load_ok(ui.loaded)) {
+    ImGui::TextUnformatted("Target observations load failed");
+    draw_target_observations_summary(ui.loaded);
+    return;
+  }
+
+  draw_target_observations_summary(ui.loaded);
+  draw_observation_frames_table(ui);
+
+  if (ui.selected_frame >= 0 &&
+      ui.selected_frame < static_cast<int>(ui.loaded.frames.size())) {
+    draw_corner_preview(ui.loaded.frames[static_cast<std::size_t>(
+        ui.selected_frame)]);
+  }
+
+  if (reproj_views && !reproj_views->empty()) {
+    const auto assoc = summarize_observations_vs_reprojection(ui.loaded,
+                                                              *reproj_views);
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Association preview (basename frame_path)");
+    if (ImGui::BeginTable("obs_assoc", 2,
+                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+      draw_size_row("matched_by_frame_path", assoc.matched_by_frame_path, true);
+      draw_size_row("unmatched_observations", assoc.unmatched_observations,
+                    true);
+      draw_size_row("unmatched_reprojection_views",
+                    assoc.unmatched_reprojection_views, true);
+      ImGui::EndTable();
+    }
+  }
 }
 
-void draw_camera_artifact_panel(const CameraArtifactSummary& camera) {
+void draw_camera_artifact_panel(
+    const CameraArtifactSummary& camera,
+    const std::vector<CameraReprojectionViewSummary>* reproj_views) {
   draw_camera_result_section(camera);
   draw_intrinsics_section(camera);
   draw_quality_section(camera);
   draw_reprojection_metrics_section(camera);
   draw_top_views_section(camera);
   draw_reprojection_views_section(camera);
-  draw_image_overlay_placeholder();
+  draw_image_overlay_section(reproj_views);
 }
 
 }  // namespace mscal::gui::workbench

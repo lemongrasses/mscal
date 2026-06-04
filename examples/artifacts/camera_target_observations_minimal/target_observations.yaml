@@ -1,0 +1,109 @@
+# Synthetic minimal target observations (M5n native GUI sample).
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: opencv_checkerboard
+target_type: checkerboard
+
+target_config:
+  checkerboard_rows: 8
+  checkerboard_cols: 9
+  square_size: 0.06
+
+frame_count: 3
+successful_frame_count: 3
+failed_frame_count: 0
+
+observations:
+  - frame_index: 0
+    frame_path: /data/sample/frame_a.png
+    timestamp_ns: 1000000000
+    target_type: checkerboard
+    success: true
+    corner_count: 4
+    corners:
+      - id: 0
+        row: 0
+        col: 0
+        image_x: 120.5
+        image_y: 98.2
+        object_x: 0.0
+        object_y: 0.0
+        object_z: 0.0
+      - id: 1
+        row: 0
+        col: 1
+        image_x: 180.0
+        image_y: 99.0
+        object_x: 0.06
+        object_y: 0.0
+        object_z: 0.0
+      - id: 8
+        row: 1
+        col: 0
+        image_x: 118.0
+        image_y: 150.0
+        object_x: 0.0
+        object_y: 0.06
+        object_z: 0.0
+      - id: 9
+        row: 1
+        col: 1
+        image_x: 178.0
+        image_y: 152.0
+        object_x: 0.06
+        object_y: 0.06
+        object_z: 0.0
+  - frame_index: 1
+    frame_path: /data/sample/frame_b_worst.png
+    timestamp_ns: 2000000000
+    target_type: checkerboard
+    success: true
+    corner_count: 3
+    corners:
+      - id: 0
+        row: 0
+        col: 0
+        image_x: 125.0
+        image_y: 100.0
+        object_x: 0.0
+        object_y: 0.0
+        object_z: 0.0
+      - id: 1
+        row: 0
+        col: 1
+        image_x: 185.0
+        image_y: 101.0
+        object_x: 0.06
+        object_y: 0.0
+        object_z: 0.0
+      - id: 8
+        row: 1
+        col: 0
+        image_x: 124.0
+        image_y: 155.0
+        object_x: 0.0
+        object_y: 0.06
+        object_z: 0.0
+  - frame_index: 2
+    frame_path: /data/sample/frame_c_elevated.png
+    timestamp_ns: 3000000000
+    target_type: checkerboard
+    success: true
+    corner_count: 2
+    corners:
+      - id: 0
+        row: 0
+        col: 0
+        image_x: 130.0
+        image_y: 105.0
+        object_x: 0.0
+        object_y: 0.0
+        object_z: 0.0
+      - id: 17
+        row: 1
+        col: 8
+        image_x: 500.0
+        image_y: 400.0
+        object_x: 0.48
+        object_y: 0.06
+        object_z: 0.0

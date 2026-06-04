@@ -325,7 +325,7 @@ void draw_welcome_panel() {
   }
 
   if (b.type == ArtifactBundleType::CameraCalibrate && b.camera) {
-    draw_camera_artifact_panel(*b.camera);
+    draw_camera_artifact_panel(*b.camera, &b.camera->views);
   } else if (b.type == ArtifactBundleType::ImuCalibrate && b.imu) {
     draw_imu_artifact_panel(*b.imu);
   } else {

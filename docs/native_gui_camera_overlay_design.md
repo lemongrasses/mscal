@@ -2,8 +2,10 @@
 
 ## Status
 
-**M5m is design and minimal GUI stubs only.** The native workbench (`mscal-gui`)
-does **not** load images, decode textures, or draw checkerboard corners yet.
+**M5n** adds GUI-side loading and inspection of `target_observations.yaml`
+(see `gui/workbench/camera_target_observations_loader.cpp`). **M5m** added design
+and model stubs. The native workbench still does **not** load images, decode
+textures, or draw checkerboard corners.
 Current camera panel features (M5h–M5k) remain: artifact summary, reprojection
 metrics, full reprojection view table, read-only loading UX.
 
@@ -180,7 +182,7 @@ are stable.
 
 | Wave | Scope |
 |------|--------|
-| **M5n** | Load `target_observations.yaml` into GUI model (yaml-cpp, mirror schema) |
+| **M5n** | ✅ Load `target_observations.yaml` into GUI model (yaml-cpp) |
 | **M5o** | Image decode + OpenGL texture display (dependency choice: stb_image vs OpenCV — OpenCV already in project for CLI) |
 | **M5p** | Draw corner overlay (ImGui draw list or GL points) |
 | **M5q** | Sync reprojection table selection → image view + match status |
