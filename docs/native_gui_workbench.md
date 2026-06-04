@@ -226,8 +226,15 @@ Still **detected-corner overlay only** — no residual vectors or projected poin
 (`mscal.camera_reprojection_residuals.v1`). Older camera sample bundles without this
 file still load.
 
-**M5v:** load residual artifact manually; global metrics + per-corner table for the
-selected reprojection view.
+**M5v:** load residual artifact (manual path or **M5aa auto-load** from bundle);
+global metrics + per-corner table for the selected reprojection view.
+
+**M5aa:** when a camera-calibrate bundle directory is loaded, the workbench discovers
+`reprojection_residuals.yaml` via `artifacts.yaml` `named.reprojection_residuals` or,
+if unindexed, `directory/reprojection_residuals.yaml`. Residuals load automatically
+when present; status shows auto-loaded, not found, load failed, or manually loaded.
+Manual **Load residual artifact** still overrides. Four-file bundles without residuals
+remain supported. The GUI does not compute residuals — it only reads backend YAML.
 
 **M5w:** **Residual vector overlay** on the image preview (`Show residual overlay` in
 Image overlay). Draws observed circles, optional projected crosses, and lines
@@ -244,7 +251,8 @@ produces a ~2.4 MB `reprojection_residuals.yaml` (7488 corners) suitable for man
 load and residual vector overlay (M5x validation; runtime overlay not automated here).
 
 Design background: [`native_gui_residual_overlay_design.md`](native_gui_residual_overlay_design.md).
-Loaders: `camera_residual_artifact_loader.cpp`, `camera_residual_association.cpp`.
+Loaders: `camera_residual_artifact_loader.cpp`, `camera_residual_association.cpp`,
+`artifact_residual_discovery.cpp`.
 
 ## Future native features
 - Native OS folder picker (optional lightweight dependency)

@@ -10,4 +10,7 @@ void draw_camera_artifact_panel(
     const std::vector<CameraReprojectionViewSummary>* reprojection_views =
         nullptr);
 
+/// After a camera-calibrate bundle loads, discover and load residuals when present.
+void autoload_camera_residuals_for_bundle(const LoadedArtifactBundle& bundle);
+
 }  // namespace mscal::gui::workbench

@@ -179,6 +179,11 @@ external plotting demand appears. (If the team decides residuals are conceptuall
 of* the reprojection report, fall back to **Option A** as additive-optional `corners:`
 within a `v2` report — but Option B is preferred for compactness and optionality.)
 
+**Native GUI auto-load (M5aa):** Loading a camera-calibrate artifact directory in the
+workbench calls `find_residual_artifact_path_for_bundle()` then
+`autoload_camera_residuals_for_bundle()`. Discovery order: artifacts index path, then
+`reprojection_residuals.yaml` in the bundle root. Manual load remains available.
+
 **Quality integration (M5z):** When `camera-calibrate` generates residuals, `quality.yaml`
 also includes a `residual_metrics` block and named checks (`residual_max_error_ok`,
 `residual_corner_outlier_count_ok`, etc.). These are corner-level diagnostics; compact

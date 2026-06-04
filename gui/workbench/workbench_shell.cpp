@@ -47,6 +47,7 @@ void load_from_path_input() {
   state().has_bundle = true;
 
   if (bundle_load_ok(state().bundle)) {
+    autoload_camera_residuals_for_bundle(state().bundle);
     state().recent_paths.push(state().bundle.directory.string());
     set_status(("Loaded " +
                 std::string(artifact_bundle_type_name(state().bundle.type)) +

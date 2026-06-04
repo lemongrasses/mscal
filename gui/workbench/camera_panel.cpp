@@ -6,6 +6,7 @@
 #include "workbench/camera_overlay_association.hpp"
 #include "workbench/camera_overlay_consistency.hpp"
 #include "workbench/camera_overlay_draw.hpp"
+#include "workbench/artifact_residual_discovery.hpp"
 #include "workbench/camera_residual_artifact_loader.hpp"
 #include "workbench/camera_residual_association.hpp"
 #include "workbench/camera_residual_overlay_model.hpp"
@@ -516,11 +517,18 @@ struct TargetObservationsUiState {
   int                    selected_frame{0};
 };
 
+enum class CameraResidualLoadSource { None, AutoLoaded, Manual };
+
 struct ResidualOverlayUiState {
   char path_input[512]{
       "examples/artifacts/camera_residuals_minimal/reprojection_residuals.yaml"};
   CameraReprojectionResiduals loaded{};
   bool                         has_loaded{false};
+  CameraResidualLoadSource     load_source{CameraResidualLoadSource::None};
+  ResidualArtifactDiscoverySource discovery_source{
+      ResidualArtifactDiscoverySource::NotFound};
+  std::string                  artifact_status{
+      "Residual artifact: not loaded"};
   std::string                  load_status;
   CameraResidualAssociationResult last_association{};
   bool                         has_association{false};
@@ -567,6 +575,62 @@ ImageOverlayUiState& image_overlay_ui() {
 ResidualOverlayUiState& residual_overlay_ui() {
   static ResidualOverlayUiState state;
   return state;
+}
+
+void autoload_camera_residuals_for_bundle(const LoadedArtifactBundle& bundle) {
+  auto& res_ui = residual_overlay_ui();
+
+  if (bundle.type != ArtifactBundleType::CameraCalibrate) {
+    if (res_ui.load_source == CameraResidualLoadSource::AutoLoaded) {
+      res_ui.has_loaded  = false;
+      res_ui.load_source = CameraResidualLoadSource::None;
+      res_ui.artifact_status = "Residual artifact: not applicable (non-camera bundle)";
+      res_ui.load_status.clear();
+    }
+    return;
+  }
+
+  const auto discovery = find_residual_artifact_path_for_bundle(bundle);
+  if (discovery.source == ResidualArtifactDiscoverySource::NotFound) {
+    if (res_ui.load_source != CameraResidualLoadSource::Manual) {
+      res_ui.has_loaded        = false;
+      res_ui.load_source       = CameraResidualLoadSource::None;
+      res_ui.discovery_source  = ResidualArtifactDiscoverySource::NotFound;
+      res_ui.artifact_status   = "Residual artifact: not found in bundle";
+      res_ui.load_status.clear();
+    }
+    return;
+  }
+
+  const std::string path_str = discovery.path.string();
+  if (path_str.size() >= sizeof(res_ui.path_input)) {
+    res_ui.has_loaded      = false;
+    res_ui.load_source     = CameraResidualLoadSource::None;
+    res_ui.artifact_status = "Residual artifact: load failed (path too long)";
+    res_ui.load_status     = "load failed";
+    return;
+  }
+
+  std::snprintf(res_ui.path_input, sizeof(res_ui.path_input), "%s",
+                path_str.c_str());
+  res_ui.loaded            = load_camera_reprojection_residuals(discovery.path);
+  res_ui.has_loaded        = true;
+  res_ui.discovery_source  = discovery.source;
+
+  if (camera_residuals_load_ok(res_ui.loaded)) {
+    res_ui.load_source = CameraResidualLoadSource::AutoLoaded;
+    if (discovery.source == ResidualArtifactDiscoverySource::ArtifactIndex) {
+      res_ui.artifact_status = "Residual artifact: auto-loaded";
+    } else {
+      res_ui.artifact_status =
+          "Residual artifact: auto-loaded (directory fallback)";
+    }
+    res_ui.load_status = "auto-loaded";
+  } else {
+    res_ui.load_source     = CameraResidualLoadSource::None;
+    res_ui.artifact_status = "Residual artifact: load failed";
+    res_ui.load_status     = "load failed";
+  }
 }
 
 void draw_target_observations_summary(const CameraTargetObservations& doc) {
@@ -892,7 +956,11 @@ void update_residual_overlay_block_reason(
   }
   auto& res_ui = residual_overlay_ui();
   if (!res_ui.has_loaded || !camera_residuals_load_ok(res_ui.loaded)) {
-    img_ui.residual_overlay_block_reason = "residual artifact not loaded";
+    if (res_ui.artifact_status.find("load failed") != std::string::npos) {
+      img_ui.residual_overlay_block_reason = "residual artifact load failed";
+    } else {
+      img_ui.residual_overlay_block_reason = "residual artifact not loaded";
+    }
     return;
   }
   if (selected_view == nullptr) {
@@ -1166,6 +1234,8 @@ void draw_image_overlay_section(
   update_residual_overlay_block_reason(
       img_ui, selected_view, img_ui.loaded_image.texture_valid);
 
+  auto& res_ui = residual_overlay_ui();
+  ImGui::TextUnformatted(res_ui.artifact_status.c_str());
   ImGui::Text("residual artifact loaded: %s", residuals_loaded ? "yes" : "no");
   ImGui::Text("matched residual view: %s", matched_residual ? "yes" : "no");
   if (!img_ui.residual_overlay_block_reason.empty()) {
@@ -1305,11 +1375,15 @@ void draw_residual_overlay_section(
     res_ui.has_loaded = true;
     res_ui.has_association = false;
     if (camera_residuals_load_ok(res_ui.loaded)) {
-      res_ui.load_status = "loaded";
-    } else if (!res_ui.loaded.errors.empty()) {
-      res_ui.load_status = res_ui.loaded.errors.front();
+      res_ui.load_source     = CameraResidualLoadSource::Manual;
+      res_ui.artifact_status = "Residual artifact: manually loaded";
+      res_ui.load_status     = "manually loaded";
     } else {
-      res_ui.load_status = "load failed";
+      res_ui.load_source     = CameraResidualLoadSource::None;
+      res_ui.artifact_status = "Residual artifact: load failed";
+      res_ui.load_status     = res_ui.loaded.errors.empty()
+                                   ? "load failed"
+                                   : res_ui.loaded.errors.front();
     }
   }
   ImGui::SameLine();
@@ -1320,16 +1394,23 @@ void draw_residual_overlay_section(
     res_ui.loaded     = load_camera_reprojection_residuals(res_ui.path_input);
     res_ui.has_loaded = true;
     res_ui.has_association = false;
-    res_ui.load_status = camera_residuals_load_ok(res_ui.loaded) ? "loaded"
-                                                                 : "load failed";
+    if (camera_residuals_load_ok(res_ui.loaded)) {
+      res_ui.load_source     = CameraResidualLoadSource::Manual;
+      res_ui.artifact_status = "Residual artifact: manually loaded";
+      res_ui.load_status     = "manually loaded (sample)";
+    } else {
+      res_ui.load_source     = CameraResidualLoadSource::None;
+      res_ui.artifact_status = "Residual artifact: load failed";
+      res_ui.load_status     = "load failed";
+    }
+  }
+
+  ImGui::TextUnformatted(res_ui.artifact_status.c_str());
+  if (!res_ui.load_status.empty()) {
+    ImGui::Text("Load status: %s", res_ui.load_status.c_str());
   }
 
   if (!res_ui.has_loaded || !camera_residuals_load_ok(res_ui.loaded)) {
-    ImGui::TextWrapped(
-        "Residual overlay not available: load reprojection_residuals.yaml.");
-    if (res_ui.has_loaded && !res_ui.load_status.empty()) {
-      ImGui::Text("Load status: %s", res_ui.load_status.c_str());
-    }
     draw_string_list("Residual load errors", res_ui.loaded.errors);
     return;
   }

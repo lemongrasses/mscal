@@ -89,6 +89,8 @@ schema and YAML writer (`mscal.camera_reprojection_residuals.v1`); M5u emits
 M5w draws residual vectors on the image preview (observed → projected, visual-only colors).
 M5z adds corner-level **`residual_metrics`** and checks to `quality.yaml` when residuals
 are generated (complements compact reprojection gates; does not change solver math).
+M5aa auto-loads `reprojection_residuals.yaml` when opening a camera-calibrate bundle in
+the native GUI (manual residual load still supported).
 The JS viewer remains useful for quick inspection.
 CI keeps
 `MSCAL_WITH_GUI=OFF` in `headless-ci`.

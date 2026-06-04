@@ -67,6 +67,8 @@ def main():
         os.path.join(WORKBENCH_DIR, "camera_residual_artifact_loader.cpp"),
         os.path.join(WORKBENCH_DIR, "camera_residual_association.hpp"),
         os.path.join(WORKBENCH_DIR, "camera_residual_association.cpp"),
+        os.path.join(WORKBENCH_DIR, "artifact_residual_discovery.hpp"),
+        os.path.join(WORKBENCH_DIR, "artifact_residual_discovery.cpp"),
         os.path.join(
             REPO,
             "examples/artifacts/camera_residuals_minimal",
@@ -219,7 +221,12 @@ def main():
         "Load residual sample",
         "Residual corners",
         "residual_norm_px",
-        "Residual overlay not available: load reprojection_residuals.yaml",
+        "Residual artifact: auto-loaded",
+        "Residual artifact: not found in bundle",
+        "Residual artifact: load failed",
+        "Residual artifact: manually loaded",
+        "autoload_camera_residuals_for_bundle",
+        "find_residual_artifact_path_for_bundle",
         "Select a reprojection view to inspect residual corners",
         "Show residual overlay",
         "Show projected points",
@@ -466,6 +473,8 @@ def main():
         errors.append("native doc missing M5v residual artifact loader note")
     if "m5w" not in native_doc.lower() and "residual vector" not in native_doc.lower():
         errors.append("native doc missing M5w residual vector overlay note")
+    if "auto-load" not in native_doc.lower():
+        errors.append("native doc missing residual auto-load note")
     if "camera_residuals_minimal" not in native_doc:
         errors.append("native doc missing camera_residuals_minimal sample path")
     if "camera_overlay_draw.cpp" not in wb_cmake:
@@ -478,6 +487,24 @@ def main():
         errors.append("workbench CMake missing camera_residual_artifact_loader.cpp")
     if "camera_residual_association.cpp" not in wb_cmake:
         errors.append("workbench CMake missing camera_residual_association.cpp")
+    if "artifact_residual_discovery.cpp" not in wb_cmake:
+        errors.append("workbench CMake missing artifact_residual_discovery.cpp")
+
+    discovery_src = read(
+        os.path.join(WORKBENCH_DIR, "artifact_residual_discovery.cpp")
+    )
+    for needle in (
+        "find_residual_artifact_path_for_bundle",
+        "ArtifactIndex",
+        "DirectoryFallback",
+        "reprojection_residuals",
+    ):
+        if needle not in discovery_src:
+            errors.append("artifact_residual_discovery.cpp missing: " + needle)
+
+    shell_src = read(os.path.join(WORKBENCH_DIR, "workbench_shell.cpp"))
+    if "autoload_camera_residuals_for_bundle" not in shell_src:
+        errors.append("workbench_shell missing autoload_camera_residuals_for_bundle")
     if "imu" not in native_doc.lower() or "allan" not in native_doc.lower():
         errors.append("native doc missing IMU Allan panel mention")
     if "allan deviation plot" not in native_doc.lower():
