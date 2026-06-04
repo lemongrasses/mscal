@@ -17,6 +17,7 @@ Related Phase 1 references:
 - [Camera Phase 1 GUI signoff](camera_phase1_gui_signoff.md) — frozen smoke_002 workflow (not used here)
 - [Camera Phase 1 status](camera_phase1_status.md)
 - **Adapter design (M5aj):** [`../euroc_dataset_adapter_design.md`](../euroc_dataset_adapter_design.md)
+- **Real-data smoke (M5am):** [`runs/euroc_m5am_real_dataset_smoke.md`](runs/euroc_m5am_real_dataset_smoke.md)
 
 ---
 
@@ -160,13 +161,13 @@ images is expected to fail (verified on 10-frame subset: 0/10).
 | EuRoC camera directory (M5ak) | `mav0/cam0` or `cam1` | `euroc_camera` | **Works** — `data.csv` ns timestamps |
 | Real image timestamps via sidecar | `cam*/data.csv` alone | `sidecar_csv` | **Fails** — use `euroc_camera` on parent `mav0/cam*` |
 | Checkerboard detection | `cam_checkerboard` | `opencv_checkerboard` | **Partial** — geometry 7×6 works; many frames have no visible board |
-| Camera intrinsics calibrate | needs `target_observations.yaml` | `camera-calibrate` | **Works** after successful detection (10-view `/tmp` smoke passed) |
+| Camera intrinsics calibrate | needs `target_observations.yaml` | `camera-calibrate` | **Blocked on EuRoC ns timestamps** — reader uses 32-bit `timestamp_ns` ([M5am](runs/euroc_m5am_real_dataset_smoke.md)); 10-view `/tmp` smoke with truncated timestamps still passes |
 | AprilGrid detection | `cam_april`, `imu_april` cam0 | checkerboard only | **Blocked** — need AprilGrid detector |
 | Kalibr target YAML | `*.yaml` at sequence root | CLI flags manual | **No auto-import** — operator must transcribe rows/cols/size |
 | Stereo / extrinsics | cam0 + cam1 + `T_BS` in YAML | intrinsics-only Phase 1 | **Not in scope** — single-camera path only |
 | IMU CSV load | `imu0/data.csv` | `imu_csv` adapter | **Fails as-is** — use `euroc_imu` on `mav0/imu0` |
 | EuRoC IMU directory (M5al) | `mav0/imu0` | `euroc_imu` | **Works** — canonical wx/wy/wz, ax/ay/az, ns timestamps |
-| IMU Allan / noise | long EuRoC IMU logs | `imu-calibrate` with `euroc_imu` | **Registered** — dynamic motion may yield weak Allan fits (M5am) |
+| IMU Allan / noise | long EuRoC IMU logs | `imu-calibrate` with `euroc_imu` | **Runs** on real logs — relaxed profile can pass; not a static Allan reference ([M5am](runs/euroc_m5am_real_dataset_smoke.md)) |
 | ROS `.bag` | per sequence | none | **Not consumed** |
 | `sensor.yaml` intrinsics | factory / prior | not used by CLI | Informational only |
 
@@ -295,10 +296,9 @@ on `mav0/cam0` uses EuRoC `data.csv` timestamps (no sidecar conversion).
 | `timestamp_monotonic` | **yes** |
 | Warnings | **0** |
 
-**Next:** `wave/phase1-m5am-euroc-real-dataset-smoke` (detect/calibrate/imu-calibrate notes on real bundle).
+**Done (M5am):** [`runs/euroc_m5am_real_dataset_smoke.md`](runs/euroc_m5am_real_dataset_smoke.md) — full-bundle inspect, checkerboard detect on `cam_checkerboard` cam0, calibrate blocked on int64 timestamps, optional `imu-calibrate`.
 
-**Then:**
-`wave/phase1-m5an-aprilgrid-detector-design` (April sequences).
+**Next:** `wave/phase1-m5an-aprilgrid-detector-design` or int64 `timestamp_ns` reader fix; then April sequences / frame-selection design.
 
 ---
 

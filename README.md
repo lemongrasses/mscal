@@ -106,6 +106,8 @@ EuRoC MAV calibration bundle compatibility:
 [`docs/manual_validation/euroc_calibration_dataset_review.md`](docs/manual_validation/euroc_calibration_dataset_review.md).
 EuRoC adapter design (M5aj), `euroc_camera` (M5ak), `euroc_imu` (M5al):
 [`docs/euroc_dataset_adapter_design.md`](docs/euroc_dataset_adapter_design.md).
+Real-data smoke (M5am):
+[`docs/manual_validation/runs/euroc_m5am_real_dataset_smoke.md`](docs/manual_validation/runs/euroc_m5am_real_dataset_smoke.md).
 Use `inspect-dataset --images <seq>/mav0/cam0 --image-format euroc_camera` and
 `inspect-dataset --imu <seq>/mav0/imu0 --imu-format euroc_imu`.
 The JS viewer remains useful for quick inspection.

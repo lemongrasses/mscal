@@ -441,9 +441,7 @@ No real EuRoC images or full CSVs committed.
 | `e2e_inspect_dataset_euroc_camera` | `inspect-dataset --image-format euroc_camera` on fixture |
 | `e2e_imu_calibrate_euroc` or extend `e2e_inspect_dataset_imu_formats` | `imu-calibrate --imu-format euroc_imu` on fixture |
 
-**Real-data smoke (M5am):** run against
-`/home/point001/lemongrass/datasets/mscal/calibration_datasets` under `/tmp` only;
-document in `docs/manual_validation/runs/` — **do not commit** outputs.
+**Real-data smoke (M5am):** [`docs/manual_validation/runs/euroc_m5am_real_dataset_smoke.md`](manual_validation/runs/euroc_m5am_real_dataset_smoke.md) — `/tmp` outputs only, not committed.
 
 ---
 
@@ -453,8 +451,8 @@ document in `docs/manual_validation/runs/` — **do not commit** outputs.
 |------:|--------|-------------|
 | 1 | `wave/phase1-m5ak-euroc-camera-adapter` | **Done** — `euroc_camera` lib, CLI, fixtures, unit + e2e inspect |
 | 2 | `wave/phase1-m5al-euroc-imu-adapter` | **Done** — `euroc_imu` lib, CLI `--imu-format`, fixture, unit + e2e inspect |
-| 3 | `wave/phase1-m5am-euroc-real-dataset-smoke` | `/tmp` runs on `cam_checkerboard` + docs; checkerboard detect/calibrate notes |
-| 4 | `wave/phase1-m5an-aprilgrid-detector-design` | AprilGrid for `cam_april` / `imu_april` |
+| 3 | `wave/phase1-m5am-euroc-real-dataset-smoke` | **Done** — real-bundle inspect + detect; [smoke note](manual_validation/runs/euroc_m5am_real_dataset_smoke.md) |
+| 4 | `wave/phase1-m5an-aprilgrid-detector-design` (or int64 observations timestamp fix) | AprilGrid for `cam_april` / `imu_april`; unblock EuRoC `camera-calibrate` |
 
 **Next branch after M5aj:** `wave/phase1-m5ak-euroc-camera-adapter`
 
@@ -513,3 +511,4 @@ No new `mscal_core` public headers required.
 - [`camera_adapter_layer.md`](camera_adapter_layer.md) — `image_folder` + sidecar
 - [`imu_allan_algorithm.md`](imu_allan_algorithm.md) — timestamp requirements for Allan
 - [`euroc_calibration_dataset_review.md`](manual_validation/euroc_calibration_dataset_review.md) — M5ai findings
+- [`euroc_m5am_real_dataset_smoke.md`](manual_validation/runs/euroc_m5am_real_dataset_smoke.md) — M5am real-data validation
