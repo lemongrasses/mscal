@@ -238,6 +238,11 @@ Sample: `examples/artifacts/camera_residuals_minimal/reprojection_residuals.yaml
 (basenames align with `camera_calibrate_minimal` views `frame_a.png`,
 `frame_b_worst.png`, `frame_c_elevated.png`).
 
+Real-data reference: `camera-calibrate` on
+[`camera_checkerboard_smoke_002`](../manual_validation/runs/camera_checkerboard_smoke_002_m5x_residuals.md)
+produces a ~2.4 MB `reprojection_residuals.yaml` (7488 corners) suitable for manual GUI
+load and residual vector overlay (M5x validation; runtime overlay not automated here).
+
 Design background: [`native_gui_residual_overlay_design.md`](native_gui_residual_overlay_design.md).
 Loaders: `camera_residual_artifact_loader.cpp`, `camera_residual_association.cpp`.
 

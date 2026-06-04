@@ -253,6 +253,7 @@ All consistent with M5p drawing (image-pixel → display mapping in
 | **M5u** | ✅ Generate residual artifact from `camera-calibrate` (`compute_camera_reprojection_residual_report_opencv`; `artifacts.yaml` index) |
 | **M5v** | ✅ GUI **load** residual artifact (`camera_residual_artifact_loader.cpp`); global metrics + selected-view corner table; does not draw vectors yet |
 | **M5w** | ✅ GUI **draw** residual vectors (`draw_camera_residual_overlay`; observed→projected; color by norm) |
+| **M5x** | ✅ Real-data validation: smoke_002 emits `reprojection_residuals.yaml`; metrics match compact report ([run note](../manual_validation/runs/camera_checkerboard_smoke_002_m5x_residuals.md)) |
 | **M5x** | Residual **threshold + selected corner details** + per-view residual summary |
 
 ---

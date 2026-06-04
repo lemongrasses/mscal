@@ -1,6 +1,6 @@
 # Camera calibration — Phase 1 status
 
-Last updated: **2026-05-21** (M4s reference freeze).
+Last updated: **2026-06-05** (M5x residual artifact smoke on smoke_002).
 
 ## Real-data reference
 
@@ -12,6 +12,7 @@ Last updated: **2026-05-21** (M4s reference freeze).
 | Detection | 104/104 |
 | Quality | **passed** (M4u rerun with M4t reprojection gates; see [M4u note](runs/camera_checkerboard_smoke_002_m4u_quality_gates.md)) |
 | Reproj RMSE | ~0.54 px |
+| Residual artifact (M5x) | `reprojection_residuals.yaml` validated on smoke_002 — see [M5x note](runs/camera_checkerboard_smoke_002_m5x_residuals.md) |
 
 Prior exploratory run: `camera_checkerboard_smoke_001` (detection gaps, higher errors).
 
@@ -28,7 +29,8 @@ Prior exploratory run: `camera_checkerboard_smoke_001` (detection gaps, higher e
 | `result.yaml` | `mscal.camera_intrinsics.v1` |
 | `quality.yaml` | `passed` / `passed_with_warnings` / `failed`; **reprojection-aware checks** (M4t) |
 | `reprojection_report.yaml` | Global + per-view metrics |
-| `artifacts.yaml` | Indexed outputs |
+| `reprojection_residuals.yaml` | Per-corner residuals (M5u); validated on smoke_002 (M5x) |
+| `artifacts.yaml` | Indexed outputs (includes `reprojection_residuals` when written) |
 | Manual validation docs | Smoke workflow, recapture guidance, run notes M4j–M4s |
 | Real-data reference | **smoke_002** frozen (M4s) |
 
