@@ -119,6 +119,8 @@ def main():
         SESSION_DESIGN_DOC,
         EXAMPLE_SESSION,
         os.path.join(WORKBENCH_DIR, "session_file_model.hpp"),
+        os.path.join(WORKBENCH_DIR, "session_file_loader.hpp"),
+        os.path.join(WORKBENCH_DIR, "session_file_loader.cpp"),
     ):
         if not os.path.isfile(path):
             errors.append("missing: " + path)
@@ -625,6 +627,28 @@ def main():
     if "Save Session" not in shell_src:
         errors.append("workbench_shell missing Save Session placeholder")
 
+    session_loader_src = read(os.path.join(WORKBENCH_DIR, "session_file_loader.cpp"))
+    for needle in (
+        "mscal.gui_session.v1",
+        "camera_calibration_review",
+        "load_gui_session_file",
+        "resolve_session_path",
+    ):
+        if needle not in session_loader_src:
+            errors.append("session_file_loader.cpp missing: " + needle)
+
+    for needle in (
+        "Session file",
+        "Load session",
+        "Load sample session",
+        "apply_camera_calibration_review_session",
+        "apply_overlay_preferences",
+    ):
+        if needle not in shell_src and needle not in camera_src:
+            errors.append("session load UI/apply missing: " + needle)
+
+    if "m5af" not in native_doc.lower() and "load session" not in native_doc.lower():
+        errors.append("native doc missing M5af session loader note")
     if "m5ae" not in native_doc.lower() and "session file" not in native_doc.lower():
         errors.append("native doc missing M5ae session file design note")
     if "native_gui_session_file_design" not in native_doc:

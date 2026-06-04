@@ -1,6 +1,7 @@
 # Native GUI session file design (M5ae)
 
-**Status:** Design only — **no** session save or load implementation in M5ae.  
+**Status:** **Read-only load** implemented in M5af (`session_file_loader.cpp`,
+`apply_camera_calibration_review_session`). **Save** not implemented yet.  
 **Target schema:** `mscal.gui_session.v1`  
 **Recommended extension:** `.mscal-session.yaml`
 
@@ -268,4 +269,7 @@ as today.
 - Example session: [`../examples/sessions/camera_review_minimal.mscal-session.yaml`](../examples/sessions/camera_review_minimal.mscal-session.yaml)
 - Model stubs (no I/O): `gui/workbench/session_file_model.hpp`
 
-**Next implementation wave:** `wave/phase1-m5af-native-gui-session-loader` (read-only load skeleton).
+**Implemented (M5af):** File → **Open Session...**, Sessions panel **Load session** /
+**Load sample session** (`examples/sessions/camera_review_minimal.mscal-session.yaml`).
+
+**Next wave:** `wave/phase1-m5ag-native-gui-session-save-skeleton` (write session YAML).

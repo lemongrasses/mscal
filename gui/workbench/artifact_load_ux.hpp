@@ -13,6 +13,8 @@ constexpr const char* kCameraArtifactSamplePath =
     "examples/artifacts/camera_calibrate_minimal";
 constexpr const char* kImuArtifactSamplePath =
     "examples/artifacts/imu_calibrate_minimal";
+constexpr const char* kSampleGuiSessionPath =
+    "examples/sessions/camera_review_minimal.mscal-session.yaml";
 
 /// In-memory recent paths for the current GUI session (not persisted).
 class SessionRecentPaths {

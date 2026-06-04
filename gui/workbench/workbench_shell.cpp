@@ -7,6 +7,8 @@
 #include "workbench/artifact_load_ux.hpp"
 #include "workbench/camera_panel.hpp"
 #include "workbench/imu_panel.hpp"
+#include "workbench/camera_overlay_session_status.hpp"
+#include "workbench/session_file_loader.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -18,6 +20,12 @@
 namespace mscal::gui::workbench {
 namespace {
 
+enum class GuiSessionFileStatus {
+  NotLoaded,
+  Loaded,
+  Failed,
+};
+
 struct WorkbenchState {
   char path_input[512]{};
   LoadedArtifactBundle bundle{};
@@ -26,6 +34,11 @@ struct WorkbenchState {
   char                 status_line[256]{"Ready"};
   SessionRecentPaths   recent_paths;
   int                  recent_combo_index{0};
+
+  char                     session_path_input[512]{};
+  LoadedGuiSessionDocument last_session{};
+  bool                     has_session_attempt{false};
+  GuiSessionFileStatus     session_status{GuiSessionFileStatus::NotLoaded};
 };
 
 WorkbenchState& state() {
@@ -68,6 +81,31 @@ void load_from_path_input() {
 void set_path_and_load(const char* path) {
   set_path_input(path);
   load_from_path_input();
+}
+
+void load_gui_session_from_path(const char* session_path) {
+  state().has_session_attempt = true;
+  state().last_session        = load_gui_session_file(session_path);
+
+  if (!gui_session_load_ok(state().last_session)) {
+    state().session_status = GuiSessionFileStatus::Failed;
+    set_status("Session file: parse failed");
+    return;
+  }
+
+  if (!apply_camera_calibration_review_session(state().last_session, nullptr)) {
+    state().session_status = GuiSessionFileStatus::Failed;
+    set_status("Session file: apply failed");
+    return;
+  }
+
+  state().session_status = GuiSessionFileStatus::Loaded;
+  const auto& name = state().last_session.document.name;
+  if (name.empty()) {
+    set_status("Session loaded (camera_calibration_review)");
+  } else {
+    set_status(("Session loaded: " + name).c_str());
+  }
 }
 
 void draw_bundle_load_feedback(const LoadedArtifactBundle& b) {
@@ -140,12 +178,8 @@ void draw_main_menu_bar() {
     if (ImGui::MenuItem("Open Artifact Directory...")) {
       load_from_path_input();
     }
-    if (ImGui::MenuItem("Open Session...", nullptr, false, false)) {
-    }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ImGui::SetTooltip(
-          "Session open/load planned (M5ae design). See "
-          "docs/native_gui_session_file_design.md.");
+    if (ImGui::MenuItem("Open Session...")) {
+      load_gui_session_from_path(state().session_path_input);
     }
     if (ImGui::MenuItem("Save Session...", nullptr, false, false)) {
     }
@@ -266,6 +300,78 @@ void draw_load_controls() {
   draw_recent_paths_controls();
 }
 
+void draw_session_file_controls() {
+  ImGui::Spacing();
+  ImGui::Separator();
+  ImGui::TextUnformatted("Session file");
+  ImGui::SetNextItemWidth(-1.0f);
+  ImGui::InputText("##session_file_path", state().session_path_input,
+                   sizeof(state().session_path_input));
+
+  if (ImGui::Button("Load session")) {
+    load_gui_session_from_path(state().session_path_input);
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Load sample session")) {
+    std::snprintf(state().session_path_input,
+                  sizeof(state().session_path_input), "%s",
+                  kSampleGuiSessionPath);
+    load_gui_session_from_path(kSampleGuiSessionPath);
+  }
+
+  if (!state().has_session_attempt) {
+    ImGui::TextDisabled("Session file: not loaded");
+    return;
+  }
+
+  const auto& s = state().last_session;
+  switch (state().session_status) {
+    case GuiSessionFileStatus::Loaded:
+      ImGui::TextUnformatted("Session file: loaded");
+      break;
+    case GuiSessionFileStatus::Failed:
+      ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f),
+                         "Session file: load failed");
+      break;
+    default:
+      ImGui::TextDisabled("Session file: not loaded");
+      break;
+  }
+
+  if (!s.document.session_type.empty()) {
+    ImGui::Text("session_type: %s", s.document.session_type.c_str());
+  }
+  if (!s.document.name.empty()) {
+    ImGui::Text("name: %s", s.document.name.c_str());
+  }
+  if (!s.session_path.empty()) {
+    ImGui::TextWrapped("path: %s", s.session_path.string().c_str());
+  }
+
+  for (const auto& e : s.errors) {
+    ImGui::BulletText("%s", e.c_str());
+  }
+  if (!s.warnings.empty()) {
+    ImGui::TextUnformatted("Session warnings:");
+    for (const auto& w : s.warnings) {
+      ImGui::BulletText("%s", w.c_str());
+    }
+  }
+
+  if (state().session_status == GuiSessionFileStatus::Loaded &&
+      workbench_has_loaded_camera_bundle()) {
+    const auto inputs = gather_overlay_session_inputs(
+        workbench_camera_reprojection_views());
+    const auto session_ready = compute_camera_overlay_session_status(inputs);
+    const std::string next = camera_overlay_session_next_action(session_ready);
+    if (!next.empty()) {
+      ImGui::TextUnformatted("Next:");
+      ImGui::SameLine();
+      ImGui::TextWrapped("%s", next.c_str());
+    }
+  }
+}
+
 void draw_sessions_panel() {
   ImGui::SetNextWindowSize(ImVec2(360.0f, -1.0f), ImGuiCond_FirstUseEver);
   const ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
@@ -275,6 +381,7 @@ void draw_sessions_panel() {
   }
 
   draw_load_controls();
+  draw_session_file_controls();
   ImGui::Separator();
 
   if (!state().has_bundle) {
@@ -405,12 +512,24 @@ bool workbench_has_loaded_camera_bundle() {
          b.type == ArtifactBundleType::CameraCalibrate;
 }
 
+const std::vector<CameraReprojectionViewSummary>*
+workbench_camera_reprojection_views() {
+  if (!workbench_has_loaded_camera_bundle() || !state().bundle.camera) {
+    return nullptr;
+  }
+  return &state().bundle.camera->views;
+}
+
 void initialize() {
   workbench_register_set_status(set_status);
   state().has_bundle = false;
   state().bundle     = LoadedArtifactBundle{};
   set_path_input(kCameraArtifactSamplePath);
-  state().recent_paths = SessionRecentPaths{};
+  std::snprintf(state().session_path_input, sizeof(state().session_path_input),
+                "%s", kSampleGuiSessionPath);
+  state().has_session_attempt = false;
+  state().session_status      = GuiSessionFileStatus::NotLoaded;
+  state().recent_paths        = SessionRecentPaths{};
   state().recent_combo_index = 0;
   set_status("Ready");
   state().show_about = false;

@@ -1,0 +1,293 @@
+// session_file_loader.cpp — read-only mscal.gui_session.v1 loader (M5af).
+
+#include "workbench/session_file_loader.hpp"
+
+#include <cmath>
+#include <filesystem>
+
+#include <yaml-cpp/yaml.h>
+
+namespace mscal::gui::workbench {
+namespace {
+
+constexpr const char* kExpectedSchema = kGuiSessionSchemaV1;
+
+std::string yaml_string(const YAML::Node& n, const char* key) {
+  const YAML::Node v = n[key];
+  if (!v || !v.IsScalar()) {
+    return {};
+  }
+  return v.as<std::string>();
+}
+
+std::optional<bool> yaml_bool(const YAML::Node& n, const char* key) {
+  const YAML::Node v = n[key];
+  if (!v || !v.IsScalar()) {
+    return std::nullopt;
+  }
+  try {
+    return v.as<bool>();
+  } catch (const YAML::Exception&) {
+    return std::nullopt;
+  }
+}
+
+std::optional<double> yaml_double(const YAML::Node& n, const char* key) {
+  const YAML::Node v = n[key];
+  if (!v || !v.IsScalar()) {
+    return std::nullopt;
+  }
+  try {
+    const double d = v.as<double>();
+    if (!std::isfinite(d)) {
+      return std::nullopt;
+    }
+    return d;
+  } catch (const YAML::Exception&) {
+    return std::nullopt;
+  }
+}
+
+std::optional<std::size_t> yaml_size(const YAML::Node& n, const char* key) {
+  const auto d = yaml_double(n, key);
+  if (!d || *d < 0.0) {
+    return std::nullopt;
+  }
+  return static_cast<std::size_t>(*d);
+}
+
+std::optional<int64_t> yaml_int64(const YAML::Node& n, const char* key) {
+  const YAML::Node v = n[key];
+  if (!v || !v.IsScalar()) {
+    return std::nullopt;
+  }
+  try {
+    return v.as<int64_t>();
+  } catch (const YAML::Exception&) {
+    return std::nullopt;
+  }
+}
+
+std::filesystem::path resolve_session_path(const std::filesystem::path& base,
+                                           const std::string&           path_str) {
+  if (path_str.empty()) {
+    return {};
+  }
+  std::filesystem::path p(path_str);
+  if (p.is_absolute()) {
+    std::error_code ec;
+    auto resolved = std::filesystem::weakly_canonical(p, ec);
+    return ec ? std::filesystem::absolute(p, ec) : resolved;
+  }
+  std::error_code ec;
+  const auto combined = base / p;
+  auto resolved = std::filesystem::weakly_canonical(combined, ec);
+  return ec ? combined.lexically_normal() : resolved;
+}
+
+void warn_if_path_missing(const std::filesystem::path& path,
+                          const char*                  label,
+                          bool                         expect_directory,
+                          std::vector<std::string>*    warnings) {
+  if (path.empty()) {
+    return;
+  }
+  std::error_code ec;
+  const bool ok = expect_directory ? std::filesystem::is_directory(path, ec)
+                                   : std::filesystem::is_regular_file(path, ec);
+  if (!ok) {
+    warnings->push_back(std::string(label) + " path not found: " + path.string());
+  }
+}
+
+std::optional<GuiSessionPathRef> parse_path_ref(const YAML::Node& n,
+                                                const char*       key) {
+  const std::string s = yaml_string(n, key);
+  if (s.empty()) {
+    return std::nullopt;
+  }
+  return GuiSessionPathRef{s};
+}
+
+bool parse_overlay(const YAML::Node&           node,
+                   CameraGuiSessionOverlay*    overlay,
+                   std::vector<std::string>*     warnings) {
+  bool any = false;
+
+  if (const auto v = yaml_bool(node, "show_detected_corners")) {
+    overlay->show_detected_corners = *v;
+    any = true;
+  }
+  if (const auto v = yaml_bool(node, "show_corner_ids")) {
+    overlay->show_corner_ids = *v;
+    any = true;
+  }
+  if (const auto v = yaml_bool(node, "show_residual_overlay")) {
+    overlay->show_residual_overlay = *v;
+    any = true;
+  }
+  if (const auto v = yaml_bool(node, "show_projected_points")) {
+    overlay->show_projected_points = *v;
+    any = true;
+  }
+  if (const auto v = yaml_bool(node, "show_residual_vectors")) {
+    overlay->show_residual_vectors = *v;
+    any = true;
+  }
+  if (const auto v = yaml_bool(node, "color_by_residual_norm")) {
+    overlay->color_by_residual_norm = *v;
+    any = true;
+  }
+
+  auto apply_float = [&](const char* key, float& field) {
+    if (const auto v = yaml_double(node, key)) {
+      field = static_cast<float>(*v);
+      any   = true;
+    } else if (node[key]) {
+      warnings->push_back(std::string("overlay: invalid numeric value for ") +
+                           key + "; using default");
+    }
+  };
+
+  apply_float("marker_radius", overlay->marker_radius);
+  apply_float("vector_scale", overlay->vector_scale);
+  apply_float("warning_threshold_px", overlay->warning_threshold_px);
+  apply_float("severe_threshold_px", overlay->severe_threshold_px);
+  apply_float("residual_observed_radius", overlay->residual_observed_radius);
+  apply_float("residual_projected_radius", overlay->residual_projected_radius);
+  apply_float("residual_vector_thickness", overlay->residual_vector_thickness);
+
+  return any;
+}
+
+bool parse_camera_block(const YAML::Node&              camera_node,
+                        LoadedGuiSessionDocument*      out) {
+  const auto bundle_ref = parse_path_ref(camera_node, "artifact_bundle_dir");
+  if (!bundle_ref || bundle_ref->path.empty()) {
+    out->errors.push_back("camera.artifact_bundle_dir is required");
+    return false;
+  }
+
+  CameraGuiSession camera;
+  camera.artifact_bundle_dir = *bundle_ref;
+  out->resolved_artifact_bundle_dir =
+      resolve_session_path(out->base_directory, bundle_ref->path);
+  warn_if_path_missing(out->resolved_artifact_bundle_dir, "artifact_bundle_dir",
+                       true, &out->warnings);
+
+  if (const auto ref = parse_path_ref(camera_node, "target_observations")) {
+    camera.target_observations = *ref;
+    out->resolved_target_observations =
+        resolve_session_path(out->base_directory, ref->path);
+    warn_if_path_missing(*out->resolved_target_observations,
+                         "target_observations", false, &out->warnings);
+  }
+
+  if (const auto ref = parse_path_ref(camera_node, "image_dir")) {
+    camera.image_dir = *ref;
+    out->resolved_image_dir = resolve_session_path(out->base_directory, ref->path);
+    warn_if_path_missing(*out->resolved_image_dir, "image_dir", true,
+                         &out->warnings);
+  }
+
+  if (const auto ref = parse_path_ref(camera_node, "residual_artifact")) {
+    camera.residual_artifact = *ref;
+    out->resolved_residual_artifact =
+        resolve_session_path(out->base_directory, ref->path);
+    warn_if_path_missing(*out->resolved_residual_artifact, "residual_artifact",
+                         false, &out->warnings);
+  }
+
+  if (const auto ref = parse_path_ref(camera_node, "calibration_report")) {
+    camera.calibration_report = *ref;
+    out->resolved_calibration_report =
+        resolve_session_path(out->base_directory, ref->path);
+    warn_if_path_missing(*out->resolved_calibration_report, "calibration_report",
+                         false, &out->warnings);
+  }
+
+  const YAML::Node sel = camera_node["selected_reprojection"];
+  if (sel && sel.IsMap()) {
+    camera.selected_reprojection.frame_path = yaml_string(sel, "frame_path");
+    camera.selected_reprojection.view_index  = yaml_size(sel, "view_index");
+    camera.selected_reprojection.timestamp_ns = yaml_int64(sel, "timestamp_ns");
+  }
+
+  const YAML::Node overlay_node = camera_node["overlay"];
+  if (overlay_node && overlay_node.IsMap()) {
+    out->overlay_block_present = parse_overlay(overlay_node, &out->overlay,
+                                               &out->warnings);
+    camera.overlay = out->overlay;
+  }
+
+  out->document.camera = camera;
+  return true;
+}
+
+}  // namespace
+
+bool gui_session_load_ok(const LoadedGuiSessionDocument& loaded) {
+  return loaded.errors.empty() && loaded.document.schema == kExpectedSchema &&
+         !loaded.resolved_artifact_bundle_dir.empty();
+}
+
+LoadedGuiSessionDocument load_gui_session_file(
+    const std::filesystem::path& session_path) {
+  LoadedGuiSessionDocument out;
+  out.session_path = session_path;
+
+  if (!std::filesystem::is_regular_file(session_path)) {
+    out.errors.push_back("session file not found: " + session_path.string());
+    return out;
+  }
+
+  out.base_directory = session_path.parent_path();
+  if (out.base_directory.empty()) {
+    out.base_directory = std::filesystem::current_path();
+  }
+
+  YAML::Node root;
+  try {
+    root = YAML::LoadFile(session_path.string());
+  } catch (const YAML::Exception& ex) {
+    out.errors.push_back(std::string("YAML parse error: ") + ex.what());
+    return out;
+  }
+
+  out.document.schema = yaml_string(root, "schema");
+  if (out.document.schema != kExpectedSchema) {
+    out.errors.push_back("unexpected schema: " +
+                         (out.document.schema.empty() ? "(missing)"
+                                                      : out.document.schema) +
+                         "; expected " + kExpectedSchema);
+    return out;
+  }
+
+  out.document.session_type = yaml_string(root, "session_type");
+  if (out.document.session_type.empty()) {
+    out.errors.push_back("session_type is required");
+    return out;
+  }
+
+  out.document.name = yaml_string(root, "name");
+
+  if (out.document.session_type != kGuiSessionTypeCameraCalibrationReview) {
+    out.errors.push_back("unsupported session_type: " + out.document.session_type +
+                         " (M5af supports camera_calibration_review only)");
+    return out;
+  }
+
+  const YAML::Node camera_node = root["camera"];
+  if (!camera_node || !camera_node.IsMap()) {
+    out.errors.push_back("camera block is required for camera_calibration_review");
+    return out;
+  }
+
+  if (!parse_camera_block(camera_node, &out)) {
+    return out;
+  }
+
+  return out;
+}
+
+}  // namespace mscal::gui::workbench

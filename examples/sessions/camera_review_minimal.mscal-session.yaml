@@ -1,4 +1,4 @@
-# Example native GUI session file (M5ae design sample — NOT loaded by the app yet).
+# Example native GUI session file (M5ae/M5af — load via Load sample session).
 #
 # Demonstrates mscal.gui_session.v1 for camera calibration review using only
 # committed example artifacts. Paths are relative to this file's directory.
@@ -8,7 +8,7 @@ session_type: camera_calibration_review
 name: camera_review_minimal
 notes: >
   Design/example session for docs/native_gui_session_file_design.md.
-  Open manually in an editor; the workbench does not parse this file until M5af+.
+  Load in the native GUI with File → Open Session or Load sample session.
 
 camera:
   artifact_bundle_dir: ../artifacts/camera_calibrate_minimal

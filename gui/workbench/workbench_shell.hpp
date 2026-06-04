@@ -3,6 +3,8 @@
 
 struct GLFWwindow;
 
+#include "workbench/artifact_bundle_model.hpp"
+
 namespace mscal::gui::workbench {
 
 /// Draw one ImGui frame (menu, panels, status). Call between NewFrame and Render.
@@ -16,5 +18,9 @@ void workbench_load_artifact_directory(const char* path);
 
 /// True when a camera-calibrate bundle loaded successfully.
 bool workbench_has_loaded_camera_bundle();
+
+/// Reprojection view table from loaded camera bundle (null if unavailable).
+const std::vector<CameraReprojectionViewSummary>*
+workbench_camera_reprojection_views();
 
 }  // namespace mscal::gui::workbench

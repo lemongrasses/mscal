@@ -288,9 +288,10 @@ Sample: `examples/artifacts/camera_report_minimal/calibration_report.md`.
 
 Loaders: `camera_calibration_report_loader.cpp`, `camera_calibration_report_discovery.cpp`.
 
-## M5ae: Session file design (not implemented)
+## M5ae–M5af: Session file design and load
 
-Workbench state is still **in-memory only** — session **save/load is not implemented** yet.
+Workbench state is **in-memory** across restarts, but a session file can **reload** paths
+and overlay preferences for the current GUI process.
 
 Design doc: [`native_gui_session_file_design.md`](native_gui_session_file_design.md)
 
@@ -298,12 +299,19 @@ Design doc: [`native_gui_session_file_design.md`](native_gui_session_file_design
 - Extension: **`.mscal-session.yaml`**
 - Stores **paths and overlay preferences** only (no embedded artifacts, images, or commands)
 - Example: `examples/sessions/camera_review_minimal.mscal-session.yaml`
-- Model stubs: `gui/workbench/session_file_model.hpp` (no parser/writer)
-- File menu placeholders: **Open Session...** / **Save Session...** (disabled)
+- Model: `gui/workbench/session_file_model.hpp`
+- Loader: `gui/workbench/session_file_loader.cpp` (`load_gui_session_file`)
+- Apply: `apply_camera_calibration_review_session` in `camera_panel.cpp`
 
-Future sessions will reference `camera-calibrate` bundles, `target_observations.yaml`,
-image directories, optional residual/report paths, selected reprojection view, and overlay
-toggles. Loaders will warn on missing paths and will **not** run CLI commands from session
+**M5af load (read-only):** Sessions panel **Session file path**, **Load session**,
+**Load sample session**, or File → **Open Session...** (uses path text; no native file
+dialog). Parses `camera_calibration_review` sessions only; **Save Session...** remains
+disabled.
+
+Loads artifact bundle first, then optional observations/image dir/residual/report paths,
+overlay toggles, and selected reprojection view (image **not** auto-loaded — use
+**Use selected view and load image**). Relative paths resolve from the session file
+directory. Missing optional paths → warnings. **No CLI commands** are run from session
 files.
 
 ## Future native features

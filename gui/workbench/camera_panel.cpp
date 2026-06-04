@@ -14,6 +14,7 @@
 #include "workbench/camera_residual_overlay_model.hpp"
 #include "workbench/camera_target_observations_loader.hpp"
 #include "workbench/camera_overlay_session_status.hpp"
+#include "workbench/session_file_loader.hpp"
 #include "workbench/artifact_load_ux.hpp"
 #include "workbench/workbench_shell.hpp"
 #include "workbench/workbench_status.hpp"
@@ -1054,6 +1055,147 @@ int find_reprojection_view_index_by_basename(
     }
   }
   return -1;
+}
+
+int find_reprojection_view_for_session(
+    const std::vector<CameraReprojectionViewSummary>& views,
+    const CameraGuiSessionSelectedReprojection&       sel) {
+  if (!sel.frame_path.empty()) {
+    const std::string want = frame_path_basename_key(sel.frame_path);
+    for (std::size_t i = 0; i < views.size(); ++i) {
+      if (frame_path_basename_key(views[i].frame_path) == want) {
+        return static_cast<int>(i);
+      }
+    }
+    for (std::size_t i = 0; i < views.size(); ++i) {
+      if (views[i].frame_path.find(sel.frame_path) != std::string::npos) {
+        return static_cast<int>(i);
+      }
+    }
+  }
+  if (sel.view_index && *sel.view_index < views.size()) {
+    return static_cast<int>(*sel.view_index);
+  }
+  return -1;
+}
+
+void apply_overlay_preferences(const CameraGuiSessionOverlay& overlay) {
+  auto& img_ui = image_overlay_ui();
+  img_ui.show_corners            = overlay.show_detected_corners;
+  img_ui.show_corner_ids          = overlay.show_corner_ids;
+  img_ui.marker_radius            = overlay.marker_radius;
+  img_ui.show_residual_overlay    = overlay.show_residual_overlay;
+  img_ui.show_projected_points    = overlay.show_projected_points;
+  img_ui.show_residual_vectors    = overlay.show_residual_vectors;
+  img_ui.color_by_residual_norm    = overlay.color_by_residual_norm;
+  img_ui.vector_scale             = overlay.vector_scale;
+  img_ui.warning_threshold_px     = overlay.warning_threshold_px;
+  img_ui.severe_threshold_px      = overlay.severe_threshold_px;
+  img_ui.residual_observed_radius = overlay.residual_observed_radius;
+  img_ui.residual_projected_radius = overlay.residual_projected_radius;
+  img_ui.residual_vector_thickness = overlay.residual_vector_thickness;
+}
+
+bool apply_camera_calibration_review_session(
+    const LoadedGuiSessionDocument&                   session,
+    const std::vector<CameraReprojectionViewSummary>* reproj_views) {
+  if (!gui_session_load_ok(session) || !session.document.camera) {
+    return false;
+  }
+
+  workbench_load_artifact_directory(
+      session.resolved_artifact_bundle_dir.string().c_str());
+
+  auto& obs_ui = target_obs_ui();
+  auto& img_ui = image_overlay_ui();
+  auto& res_ui = residual_overlay_ui();
+  auto& rep_ui = calibration_report_ui();
+
+  if (session.resolved_target_observations) {
+    const std::string path = session.resolved_target_observations->string();
+    if (path.size() < sizeof(obs_ui.path_input)) {
+      std::snprintf(obs_ui.path_input, sizeof(obs_ui.path_input), "%s",
+                    path.c_str());
+      obs_ui.loaded     = load_camera_target_observations(obs_ui.path_input);
+      obs_ui.has_loaded = true;
+      obs_ui.selected_frame = 0;
+    }
+  }
+
+  if (session.resolved_image_dir) {
+    const std::string path = session.resolved_image_dir->string();
+    if (path.size() < sizeof(img_ui.image_dir_input)) {
+      std::snprintf(img_ui.image_dir_input, sizeof(img_ui.image_dir_input), "%s",
+                    path.c_str());
+      img_ui.image_directory     = *session.resolved_image_dir;
+      img_ui.has_image_directory = true;
+      img_ui.load_status         = "session: image directory set";
+    }
+  }
+
+  if (session.resolved_residual_artifact) {
+    const std::string path = session.resolved_residual_artifact->string();
+    if (path.size() < sizeof(res_ui.path_input)) {
+      std::snprintf(res_ui.path_input, sizeof(res_ui.path_input), "%s",
+                    path.c_str());
+      res_ui.loaded     = load_camera_reprojection_residuals(res_ui.path_input);
+      res_ui.has_loaded = true;
+      if (camera_residuals_load_ok(res_ui.loaded)) {
+        res_ui.load_source     = CameraResidualLoadSource::Manual;
+        res_ui.artifact_status = "Residual artifact: loaded from session";
+        res_ui.load_status     = "session";
+      } else {
+        res_ui.load_source     = CameraResidualLoadSource::None;
+        res_ui.artifact_status = "Residual artifact: load failed";
+        res_ui.load_status     = "session load failed";
+      }
+    }
+  }
+
+  if (session.resolved_calibration_report) {
+    const std::string path = session.resolved_calibration_report->string();
+    if (path.size() < sizeof(rep_ui.path_input)) {
+      std::snprintf(rep_ui.path_input, sizeof(rep_ui.path_input), "%s",
+                    path.c_str());
+      rep_ui.loaded     = load_camera_calibration_report(rep_ui.path_input);
+      rep_ui.has_loaded = true;
+      if (camera_calibration_report_load_ok(rep_ui.loaded)) {
+        rep_ui.load_source     = CalibrationReportLoadSource::Manual;
+        rep_ui.artifact_status = "Calibration report: loaded from session";
+        rep_ui.load_status     = "session";
+      } else {
+        rep_ui.load_source     = CalibrationReportLoadSource::None;
+        rep_ui.artifact_status = "Calibration report: load failed";
+        rep_ui.load_status     = "session load failed";
+      }
+    }
+  }
+
+  if (session.overlay_block_present) {
+    apply_overlay_preferences(session.overlay);
+  }
+
+  const std::vector<CameraReprojectionViewSummary>* views_ptr = reproj_views;
+  if (views_ptr == nullptr) {
+    views_ptr = workbench_camera_reprojection_views();
+  }
+
+  const auto& sel = session.document.camera->selected_reprojection;
+  if (views_ptr != nullptr && !views_ptr->empty()) {
+    const int idx = find_reprojection_view_for_session(*views_ptr, sel);
+    if (idx >= 0) {
+      reproj_views_ui().selected_view = idx;
+      const auto& view = (*views_ptr)[static_cast<std::size_t>(idx)];
+      if (target_observations_load_ok(obs_ui.loaded)) {
+        sync_selected_reprojection_view_for_overlay(view, obs_ui, img_ui);
+      }
+      img_ui.load_status =
+          "session: reprojection view selected; use Load selected view and load "
+          "image";
+    }
+  }
+
+  return true;
 }
 
 void load_sample_overlay_session(

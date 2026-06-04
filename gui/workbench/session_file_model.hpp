@@ -1,6 +1,6 @@
 // session_file_model.hpp — native GUI session file types (M5ae design stubs).
 //
-// Parser and writer are NOT implemented in M5ae. See docs/native_gui_session_file_design.md.
+// Parser: session_file_loader.cpp (M5af read-only). Writer not implemented yet.
 
 #pragma once
 
