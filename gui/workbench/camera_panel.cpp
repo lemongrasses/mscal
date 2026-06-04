@@ -2,10 +2,13 @@
 
 #include "workbench/camera_panel.hpp"
 
+#include "workbench/camera_image_loader.hpp"
 #include "workbench/camera_target_observations_loader.hpp"
 #include "workbench/camera_view_table.hpp"
 #include "workbench/ui_util.hpp"
 
+#include <algorithm>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <string>
@@ -494,8 +497,23 @@ struct TargetObservationsUiState {
   int                    selected_frame{0};
 };
 
+struct ImageOverlayUiState {
+  char image_dir_input[512]{
+      "examples/artifacts/camera_overlay_minimal/images"};
+  std::filesystem::path  image_directory;
+  bool                   has_image_directory{false};
+  LoadedCameraImage      loaded_image{};
+  ResolvedCameraImagePath last_resolve{};
+  std::string            load_status;
+};
+
 TargetObservationsUiState& target_obs_ui() {
   static TargetObservationsUiState state;
+  return state;
+}
+
+ImageOverlayUiState& image_overlay_ui() {
+  static ImageOverlayUiState state;
   return state;
 }
 
@@ -612,16 +630,34 @@ void draw_corner_preview(const CameraObservationFrame& frame) {
   }
 }
 
+void draw_loaded_image_preview(const LoadedCameraImage& img) {
+  if (!img.texture_valid || img.texture_id == 0) {
+    return;
+  }
+  const float avail_w = ImGui::GetContentRegionAvail().x;
+  const float max_h   = 320.0f;
+  float scale           = 1.0f;
+  if (img.width > 0 && img.height > 0) {
+    const float sx = avail_w > 0 ? avail_w / static_cast<float>(img.width) : 1.0f;
+    const float sy = max_h / static_cast<float>(img.height);
+    scale          = std::min({sx, sy, 1.0f});
+  }
+  const ImVec2 display(static_cast<float>(img.width) * scale,
+                       static_cast<float>(img.height) * scale);
+  ImGui::Image(static_cast<ImTextureID>(static_cast<std::uintptr_t>(img.texture_id)),
+               display);
+}
+
 void draw_image_overlay_section(
     const std::vector<CameraReprojectionViewSummary>* reproj_views) {
   ImGui::Spacing();
   ImGui::TextUnformatted("Image overlay");
   ImGui::Separator();
   ImGui::TextDisabled(
-      "Image viewport and corner overlay not implemented (M5o+). "
-      "Detection output can be inspected below.");
+      "Corner overlay planned for next wave (M5p). Images preview only.");
 
   auto& ui = target_obs_ui();
+  auto& img_ui = image_overlay_ui();
   ImGui::TextUnformatted("Target observations path");
   ImGui::SetNextItemWidth(-1.0f);
   ImGui::InputText("##target_obs_path", ui.path_input, sizeof(ui.path_input));
@@ -674,6 +710,102 @@ void draw_image_overlay_section(
                     assoc.unmatched_reprojection_views, true);
       ImGui::EndTable();
     }
+  }
+
+  ImGui::Spacing();
+  ImGui::TextUnformatted("Image directory path");
+  ImGui::SetNextItemWidth(-1.0f);
+  ImGui::InputText("##image_dir_path", img_ui.image_dir_input,
+                   sizeof(img_ui.image_dir_input));
+  if (ImGui::Button("Set image directory")) {
+    img_ui.image_directory =
+        std::filesystem::path(img_ui.image_dir_input);
+    img_ui.has_image_directory = true;
+    img_ui.load_status.clear();
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Load sample overlay images")) {
+    std::snprintf(img_ui.image_dir_input, sizeof(img_ui.image_dir_input), "%s",
+                  "examples/artifacts/camera_overlay_minimal/images");
+    img_ui.image_directory =
+        std::filesystem::path(img_ui.image_dir_input);
+    img_ui.has_image_directory = true;
+    if (!ui.has_loaded || !target_observations_load_ok(ui.loaded)) {
+      std::snprintf(
+          ui.path_input, sizeof(ui.path_input), "%s",
+          "examples/artifacts/camera_target_observations_minimal/"
+          "target_observations.yaml");
+      ui.loaded     = load_camera_target_observations(ui.path_input);
+      ui.has_loaded = true;
+      ui.selected_frame = 0;
+    }
+    img_ui.load_status = "sample image directory set";
+  }
+
+  if (img_ui.has_image_directory) {
+    ImGui::Text("current image directory: %s",
+                img_ui.image_directory.string().c_str());
+  }
+
+  if (ui.selected_frame >= 0 &&
+      ui.selected_frame < static_cast<int>(ui.loaded.frames.size())) {
+    const auto& frame =
+        ui.loaded.frames[static_cast<std::size_t>(ui.selected_frame)];
+    ImGui::Text("selected observation frame_path: %s",
+                frame.frame_path.empty() ? "n/a" : frame.frame_path.c_str());
+
+    if (img_ui.has_image_directory) {
+      img_ui.last_resolve = resolve_camera_image_path(img_ui.image_directory,
+                                                      frame.frame_path);
+      if (img_ui.last_resolve.ok) {
+        ImGui::Text("resolved image path: %s",
+                    img_ui.last_resolve.path.string().c_str());
+        ImGui::Text("resolution: %s", img_ui.last_resolve.match_kind.c_str());
+      } else {
+        ImGui::TextUnformatted("resolved image path: n/a");
+        ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s",
+                           img_ui.last_resolve.error.c_str());
+      }
+    }
+  }
+
+  if (ImGui::Button("Load selected image")) {
+    if (!img_ui.has_image_directory) {
+      img_ui.load_status = "set image directory first";
+    } else if (ui.selected_frame < 0 ||
+               ui.selected_frame >= static_cast<int>(ui.loaded.frames.size())) {
+      img_ui.load_status = "select an observation frame";
+    } else {
+      const auto& frame =
+          ui.loaded.frames[static_cast<std::size_t>(ui.selected_frame)];
+      release_camera_image_texture(img_ui.loaded_image);
+      img_ui.loaded_image = load_camera_image_to_texture(img_ui.image_directory,
+                                                         frame.frame_path);
+      if (img_ui.loaded_image.texture_valid) {
+        char buf[128];
+        std::snprintf(buf, sizeof(buf), "loaded %dx%d (%d ch)",
+                      img_ui.loaded_image.width, img_ui.loaded_image.height,
+                      img_ui.loaded_image.channels);
+        img_ui.load_status = buf;
+      } else {
+        img_ui.load_status = img_ui.loaded_image.error.empty()
+                                 ? "image load failed"
+                                 : img_ui.loaded_image.error;
+      }
+    }
+  }
+
+  if (!img_ui.load_status.empty()) {
+    ImGui::TextUnformatted("image load status");
+    ImGui::SameLine();
+    ImGui::TextWrapped("%s", img_ui.load_status.c_str());
+  }
+
+  if (img_ui.loaded_image.texture_valid) {
+    ImGui::Text("image dimensions: %dx%d, %d channels",
+                img_ui.loaded_image.width, img_ui.loaded_image.height,
+                img_ui.loaded_image.channels);
+    draw_loaded_image_preview(img_ui.loaded_image);
   }
 }
 

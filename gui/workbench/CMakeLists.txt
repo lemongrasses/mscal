@@ -3,6 +3,8 @@
 find_package(imgui CONFIG REQUIRED)
 find_package(implot CONFIG REQUIRED)
 find_package(yaml-cpp CONFIG REQUIRED)
+find_package(OpenCV CONFIG REQUIRED)
+find_package(OpenGL REQUIRED)
 if(TARGET yaml-cpp::yaml-cpp)
   set(MSCAL_YAML_CPP_TARGET yaml-cpp::yaml-cpp)
 else()
@@ -18,6 +20,8 @@ add_library(mscal_gui_workbench STATIC
   artifact_load_ux.cpp
   camera_overlay_model.cpp
   camera_target_observations_loader.cpp
+  camera_image_loader.cpp
+  camera_image_texture.cpp
   imu_panel.cpp
   allan_plot.cpp
   ui_util.cpp
@@ -38,4 +42,8 @@ target_link_libraries(mscal_gui_workbench
     imgui::imgui
     implot::implot
     ${MSCAL_YAML_CPP_TARGET}
+    opencv_core
+    opencv_imgcodecs
+    opencv_imgproc
+    OpenGL::GL
 )

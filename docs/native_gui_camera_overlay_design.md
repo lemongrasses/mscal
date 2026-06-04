@@ -3,9 +3,10 @@
 ## Status
 
 **M5n** adds GUI-side loading and inspection of `target_observations.yaml`
-(see `gui/workbench/camera_target_observations_loader.cpp`). **M5m** added design
-and model stubs. The native workbench still does **not** load images, decode
-textures, or draw checkerboard corners.
+(see `gui/workbench/camera_target_observations_loader.cpp`). **M5o** adds image
+path resolution, OpenCV decode, and OpenGL texture preview (`camera_image_loader.cpp`).
+**M5m** added design and model stubs. The native workbench still does **not** draw
+checkerboard corners on the image.
 Current camera panel features (M5h–M5k) remain: artifact summary, reprojection
 metrics, full reprojection view table, read-only loading UX.
 
@@ -183,7 +184,7 @@ are stable.
 | Wave | Scope |
 |------|--------|
 | **M5n** | ✅ Load `target_observations.yaml` into GUI model (yaml-cpp) |
-| **M5o** | Image decode + OpenGL texture display (dependency choice: stb_image vs OpenCV — OpenCV already in project for CLI) |
+| **M5o** | ✅ Image decode (OpenCV `imread`, GUI-private) + OpenGL RGBA texture + `ImGui::Image` preview |
 | **M5p** | Draw corner overlay (ImGui draw list or GL points) |
 | **M5q** | Sync reprojection table selection → image view + match status |
 | **M5r** | Per-corner residual coloring **if** `reprojection_report` gains per-point data |
@@ -200,7 +201,7 @@ packaging that copies `target_observations.yaml` into calibration artifacts.
 | Path matching | Absolute vs relative `frame_path`; Windows vs POSIX separators |
 | Bundle layout | Should `target_observations.yaml` ship inside camera-calibrate output? |
 | Large directories | Thousands of images — lazy load, thumbnail cache |
-| Image decoder | OpenCV `imread` vs stb_image — linking GUI to OpenCV increases binary coupling |
+| Image decoder | **M5o:** OpenCV `imread` linked only into `mscal_gui_workbench` (not `mscal_core`) |
 | Texture memory | High-resolution RGB frames on GPU |
 | Per-point residuals | **Not available today** — overlay severity must use view-level metrics only until schema extends |
 | Failed detections | Only in `target_detection_summary.yaml`, not in observations file |
@@ -212,7 +213,7 @@ packaging that copies `target_observations.yaml` into calibration artifacts.
 
 `apps/mscal_viewer/` remains a lightweight browser companion. Native overlay will
 eventually offer tighter integration with the reprojection table and local image
-folders; until M5o+, JS viewer may still be faster for quick directory drops.
+folders; corner overlay (M5p+) will differentiate native preview from JS viewer.
 
 ---
 

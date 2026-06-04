@@ -158,12 +158,30 @@ The camera panel **Image overlay** section can load **`target_observations.yaml`
 Sample: `examples/artifacts/camera_target_observations_minimal/target_observations.yaml`.
 
 This file is **not** part of the default `camera-calibrate` artifact bundle; provide
-the path from `detect-targets-debug` separately. No images, no corner drawing, no
-detection execution (M5o+).
+the path from `detect-targets-debug` separately. No corner drawing, no detection
+execution from the GUI.
+
+## M5o: Camera image preview
+
+The **Image overlay** section can load a selected frame image for preview:
+
+- **Image directory path** + **Set image directory** / **Load sample overlay images**
+- **Load selected image** (after choosing a row in the observation frames table)
+- Path resolution (see overlay design doc): `image_dir / frame_path`, then basename
+  fallback, then existing absolute `frame_path`
+- Decode via **OpenCV `cv::imread`** (private to `mscal_gui_workbench`; not in
+  `mscal_core`)
+- Display as **OpenGL RGBA texture** + `ImGui::Image` (aspect preserved, max height 320px)
+
+Sample images: `examples/artifacts/camera_overlay_minimal/images/` (`frame_a.png`,
+`frame_b_worst.png`, `frame_c_elevated.png`) — aligned with the M5n observations
+sample basenames.
+
+Corner overlay drawing is **M5p**; no zoom/pan or async loading in M5o.
 
 ## Future native features
 - Native OS folder picker (optional lightweight dependency)
-- Camera image decode, textures, and corner overlay (M5n+)
+- Corner overlay on image preview (M5p+)
 - Workflow runner from GUI
 - Multi-sensor sessions
 

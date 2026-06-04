@@ -49,10 +49,29 @@ def main():
         os.path.join(WORKBENCH_DIR, "camera_overlay_model.hpp"),
         os.path.join(WORKBENCH_DIR, "camera_target_observations_loader.hpp"),
         os.path.join(WORKBENCH_DIR, "camera_target_observations_loader.cpp"),
+        os.path.join(WORKBENCH_DIR, "camera_image_loader.hpp"),
+        os.path.join(WORKBENCH_DIR, "camera_image_loader.cpp"),
+        os.path.join(WORKBENCH_DIR, "camera_image_texture.hpp"),
+        os.path.join(WORKBENCH_DIR, "camera_image_texture.cpp"),
         os.path.join(
             REPO,
             "examples/artifacts/camera_target_observations_minimal",
             "target_observations.yaml",
+        ),
+        os.path.join(
+            REPO,
+            "examples/artifacts/camera_overlay_minimal/images",
+            "frame_a.png",
+        ),
+        os.path.join(
+            REPO,
+            "examples/artifacts/camera_overlay_minimal/images",
+            "frame_b_worst.png",
+        ),
+        os.path.join(
+            REPO,
+            "examples/artifacts/camera_overlay_minimal/images",
+            "frame_c_elevated.png",
         ),
         os.path.join(WORKBENCH_DIR, "CMakeLists.txt"),
         NATIVE_DOC,
@@ -153,9 +172,25 @@ def main():
         "Observation frames",
         "Corner preview",
         "Association preview",
+        "Image directory path",
+        "Load selected image",
+        "resolved image path",
+        "Corner overlay planned",
+        "Load sample overlay images",
     ):
         if needle not in camera_src:
             errors.append("camera_panel.cpp missing: " + needle)
+
+    image_loader_src = read(
+        os.path.join(WORKBENCH_DIR, "camera_image_loader.cpp")
+    )
+    for needle in (
+        "resolve_camera_image_path",
+        "match_kind",
+        "basename",
+    ):
+        if needle not in image_loader_src:
+            errors.append("camera_image_loader.cpp missing: " + needle)
 
     target_obs_loader = read(
         os.path.join(WORKBENCH_DIR, "camera_target_observations_loader.cpp")
@@ -181,6 +216,8 @@ def main():
         "corner overlay",
         "Implementation phases",
         "M5n",
+        "M5o",
+        "OpenCV",
     ):
         if needle not in overlay_design:
             errors.append("overlay design doc missing: " + needle)
@@ -245,6 +282,10 @@ def main():
         errors.append("workbench CMake missing yaml-cpp")
     if "camera_panel.cpp" not in wb_cmake:
         errors.append("workbench CMake missing camera_panel.cpp")
+    if "camera_image_loader.cpp" not in wb_cmake:
+        errors.append("workbench CMake missing camera_image_loader.cpp")
+    if "opencv" not in wb_cmake.lower():
+        errors.append("workbench CMake missing OpenCV link for image loader")
     if "imu_panel.cpp" not in wb_cmake:
         errors.append("workbench CMake missing imu_panel.cpp")
 
@@ -264,6 +305,10 @@ def main():
         errors.append("native doc missing camera overlay note")
     if "target_observations" not in native_doc.lower():
         errors.append("native doc missing target_observations loader note")
+    if "m5o" not in native_doc.lower() and "image preview" not in native_doc.lower():
+        errors.append("native doc missing M5o image preview note")
+    if "camera_overlay_minimal" not in native_doc:
+        errors.append("native doc missing camera_overlay_minimal sample path")
     if "imu" not in native_doc.lower() or "allan" not in native_doc.lower():
         errors.append("native doc missing IMU Allan panel mention")
     if "allan deviation plot" not in native_doc.lower():
