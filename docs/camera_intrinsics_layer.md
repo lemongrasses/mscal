@@ -92,7 +92,9 @@ quality (including failed status and rejection reasons), reprojection metrics,
 residual metrics (or unavailable note), top five views by max error, and notes.
 Writer: `save_camera_calibration_report_markdown_to_string` /
 `save_camera_calibration_report_markdown_to_file` in
-`camera_calibration_report_markdown.hpp`.
+`camera_calibration_report_markdown.hpp`. The native GUI (M5ad) can auto-load and show a
+plain-text preview of this file when inspecting a camera-calibrate bundle; see
+[`native_gui_workbench.md`](native_gui_workbench.md).
 
 **Quality profiles** (`evaluate_camera_intrinsics_quality()`):
 

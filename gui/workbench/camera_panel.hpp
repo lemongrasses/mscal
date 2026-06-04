@@ -13,4 +13,8 @@ void draw_camera_artifact_panel(
 /// After a camera-calibrate bundle loads, discover and load residuals when present.
 void autoload_camera_residuals_for_bundle(const LoadedArtifactBundle& bundle);
 
+/// After a camera-calibrate bundle loads, discover and load calibration_report.md.
+void autoload_camera_calibration_report_for_bundle(
+    const LoadedArtifactBundle& bundle);
+
 }  // namespace mscal::gui::workbench

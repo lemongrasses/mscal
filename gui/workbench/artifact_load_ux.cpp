@@ -22,7 +22,8 @@ void SessionRecentPaths::push(const std::string& path) {
 
 const char* camera_bundle_expected_files_hint() {
   return "camera-calibrate: artifacts.yaml, result.yaml, quality.yaml, "
-         "reprojection_report.yaml (optional: reprojection_residuals.yaml)";
+         "reprojection_report.yaml (optional: reprojection_residuals.yaml, "
+         "calibration_report.md)";
 }
 
 const char* imu_bundle_expected_files_hint() {

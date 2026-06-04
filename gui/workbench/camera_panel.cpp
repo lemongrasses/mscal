@@ -7,6 +7,8 @@
 #include "workbench/camera_overlay_consistency.hpp"
 #include "workbench/camera_overlay_draw.hpp"
 #include "workbench/artifact_residual_discovery.hpp"
+#include "workbench/camera_calibration_report_discovery.hpp"
+#include "workbench/camera_calibration_report_loader.hpp"
 #include "workbench/camera_residual_artifact_loader.hpp"
 #include "workbench/camera_residual_association.hpp"
 #include "workbench/camera_residual_overlay_model.hpp"
@@ -23,6 +25,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <sstream>
 #include <string>
 
 #include <imgui.h>
@@ -522,6 +525,20 @@ struct TargetObservationsUiState {
 
 enum class CameraResidualLoadSource { None, AutoLoaded, Manual };
 
+enum class CalibrationReportLoadSource { None, AutoLoaded, Manual };
+
+struct CalibrationReportUiState {
+  char path_input[512]{
+      "examples/artifacts/camera_report_minimal/calibration_report.md"};
+  CameraCalibrationMarkdownReport loaded{};
+  bool                              has_loaded{false};
+  CalibrationReportLoadSource       load_source{CalibrationReportLoadSource::None};
+  CalibrationReportDiscoverySource  discovery_source{
+      CalibrationReportDiscoverySource::NotFound};
+  std::string artifact_status{"Calibration report: not loaded"};
+  std::string load_status;
+};
+
 struct ResidualOverlayUiState {
   char path_input[512]{
       "examples/artifacts/camera_residuals_minimal/reprojection_residuals.yaml"};
@@ -578,6 +595,70 @@ ImageOverlayUiState& image_overlay_ui() {
 ResidualOverlayUiState& residual_overlay_ui() {
   static ResidualOverlayUiState state;
   return state;
+}
+
+CalibrationReportUiState& calibration_report_ui() {
+  static CalibrationReportUiState state;
+  return state;
+}
+
+void autoload_camera_calibration_report_for_bundle(
+    const LoadedArtifactBundle& bundle) {
+  auto& rep_ui = calibration_report_ui();
+
+  if (bundle.type != ArtifactBundleType::CameraCalibrate) {
+    if (rep_ui.load_source == CalibrationReportLoadSource::AutoLoaded) {
+      rep_ui.has_loaded      = false;
+      rep_ui.load_source     = CalibrationReportLoadSource::None;
+      rep_ui.artifact_status = "Calibration report: not applicable (non-camera bundle)";
+      rep_ui.load_status.clear();
+    }
+    return;
+  }
+
+  const auto discovery = find_calibration_report_path_for_bundle(bundle);
+  if (discovery.source == CalibrationReportDiscoverySource::NotFound) {
+    if (rep_ui.load_source != CalibrationReportLoadSource::Manual) {
+      rep_ui.has_loaded         = false;
+      rep_ui.load_source        = CalibrationReportLoadSource::None;
+      rep_ui.discovery_source   = CalibrationReportDiscoverySource::NotFound;
+      rep_ui.artifact_status    = "Calibration report: not found in bundle";
+      rep_ui.load_status.clear();
+    }
+    return;
+  }
+
+  const std::string path_str = discovery.path.string();
+  if (path_str.size() >= sizeof(rep_ui.path_input)) {
+    rep_ui.has_loaded      = false;
+    rep_ui.load_source     = CalibrationReportLoadSource::None;
+    rep_ui.artifact_status = "Calibration report: load failed (path too long)";
+    rep_ui.load_status     = "load failed";
+    return;
+  }
+
+  std::snprintf(rep_ui.path_input, sizeof(rep_ui.path_input), "%s",
+                path_str.c_str());
+  rep_ui.loaded           = load_camera_calibration_report(discovery.path);
+  rep_ui.has_loaded       = true;
+  rep_ui.discovery_source = discovery.source;
+
+  if (camera_calibration_report_load_ok(rep_ui.loaded)) {
+    rep_ui.load_source = CalibrationReportLoadSource::AutoLoaded;
+    if (discovery.source == CalibrationReportDiscoverySource::ArtifactIndex) {
+      rep_ui.artifact_status = "Calibration report: auto-loaded";
+    } else {
+      rep_ui.artifact_status =
+          "Calibration report: auto-loaded (directory fallback)";
+    }
+    rep_ui.load_status = "auto-loaded";
+  } else {
+    rep_ui.load_source     = CalibrationReportLoadSource::None;
+    rep_ui.artifact_status = "Calibration report: load failed";
+    rep_ui.load_status     = rep_ui.loaded.errors.empty()
+                                 ? "load failed"
+                                 : rep_ui.loaded.errors.front();
+  }
 }
 
 void autoload_camera_residuals_for_bundle(const LoadedArtifactBundle& bundle) {
@@ -1532,6 +1613,100 @@ void draw_residual_corners_table(const CameraViewResiduals& view) {
   }
 }
 
+void draw_calibration_report_text_preview(const std::string& text) {
+  ImGui::TextUnformatted("scrollable text preview");
+  if (ImGui::BeginChild("calibration_report_preview", ImVec2(0.0f, 220.0f),
+                        true, ImGuiWindowFlags_HorizontalScrollbar)) {
+    std::istringstream in(text);
+    std::string        line;
+    while (std::getline(in, line)) {
+      if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
+      }
+      if (line.empty()) {
+        ImGui::Spacing();
+      } else {
+        ImGui::TextUnformatted(line.c_str());
+      }
+    }
+    ImGui::EndChild();
+  }
+}
+
+void draw_calibration_report_section() {
+  ImGui::Spacing();
+  ImGui::TextUnformatted("Calibration report");
+  ImGui::TextDisabled(
+      "Plain markdown preview from calibration_report.md (M5ad). Not a formatted "
+      "renderer.");
+
+  auto& rep_ui = calibration_report_ui();
+  ImGui::InputText("Report path", rep_ui.path_input, sizeof(rep_ui.path_input));
+  if (ImGui::Button("Load calibration report")) {
+    rep_ui.loaded     = load_camera_calibration_report(rep_ui.path_input);
+    rep_ui.has_loaded = true;
+    if (camera_calibration_report_load_ok(rep_ui.loaded)) {
+      rep_ui.load_source     = CalibrationReportLoadSource::Manual;
+      rep_ui.artifact_status = "Calibration report: manually loaded";
+      rep_ui.load_status     = "manually loaded";
+    } else {
+      rep_ui.load_source     = CalibrationReportLoadSource::None;
+      rep_ui.artifact_status = "Calibration report: load failed";
+      rep_ui.load_status     = rep_ui.loaded.errors.empty()
+                                   ? "load failed"
+                                   : rep_ui.loaded.errors.front();
+    }
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Load sample report")) {
+    std::snprintf(rep_ui.path_input, sizeof(rep_ui.path_input), "%s",
+                  "examples/artifacts/camera_report_minimal/calibration_report.md");
+    rep_ui.loaded     = load_camera_calibration_report(rep_ui.path_input);
+    rep_ui.has_loaded = true;
+    if (camera_calibration_report_load_ok(rep_ui.loaded)) {
+      rep_ui.load_source     = CalibrationReportLoadSource::Manual;
+      rep_ui.artifact_status = "Calibration report: manually loaded";
+      rep_ui.load_status     = "manually loaded (sample)";
+    } else {
+      rep_ui.load_source     = CalibrationReportLoadSource::None;
+      rep_ui.artifact_status = "Calibration report: load failed";
+      rep_ui.load_status     = "load failed";
+    }
+  }
+
+  ImGui::TextUnformatted(rep_ui.artifact_status.c_str());
+  if (!rep_ui.load_status.empty()) {
+    ImGui::Text("Load status: %s", rep_ui.load_status.c_str());
+  }
+
+  if (!rep_ui.has_loaded || !camera_calibration_report_load_ok(rep_ui.loaded)) {
+    draw_string_list("Report load errors", rep_ui.loaded.errors);
+    draw_string_list("Report load warnings", rep_ui.loaded.warnings);
+    return;
+  }
+
+  const auto& doc = rep_ui.loaded;
+  if (ImGui::BeginTable("calibration_report_meta", 2,
+                        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+    draw_scalar_row("report path",
+                    doc.path.empty() ? "n/a" : doc.path.string().c_str());
+    draw_size_row("byte_count", doc.byte_count, true);
+    draw_size_row("line_count", doc.line_count, true);
+    ImGui::EndTable();
+  }
+
+  ImGui::TextUnformatted("report headings");
+  if (doc.headings.empty()) {
+    ImGui::TextDisabled("  (none)");
+  } else {
+    for (const auto& heading : doc.headings) {
+      ImGui::BulletText("%s", heading.c_str());
+    }
+  }
+
+  draw_calibration_report_text_preview(doc.text);
+}
+
 void draw_residual_overlay_section(
     const std::vector<CameraReprojectionViewSummary>* reproj_views) {
   ImGui::Spacing();
@@ -1682,6 +1857,7 @@ void draw_camera_artifact_panel(
   draw_quality_section(camera);
   draw_reprojection_metrics_section(camera);
   draw_top_views_section(camera);
+  draw_calibration_report_section();
   draw_reprojection_views_section(camera);
   draw_image_overlay_section(views_ptr);
   draw_residual_overlay_section(views_ptr);

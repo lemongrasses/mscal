@@ -24,6 +24,7 @@ const char* kCameraRequiredFiles[] = {
 
 const char* kCameraOptionalFiles[] = {
     "reprojection_residuals.yaml",
+    "calibration_report.md",
 };
 
 const char* kImuFiles[] = {
@@ -896,15 +897,24 @@ void warn_indexed_missing_optional_files(const std::filesystem::path& dir,
       return;
     }
     const YAML::Node residuals = named["reprojection_residuals"];
-    if (!residuals || !residuals.IsScalar()) {
-      return;
+    if (residuals && residuals.IsScalar()) {
+      const auto rel = residuals.as<std::string>();
+      const auto path = dir / rel;
+      if (!std::filesystem::is_regular_file(path)) {
+        bundle->warnings.push_back(
+            "artifacts.yaml indexes reprojection_residuals but file is missing: " +
+            rel);
+      }
     }
-    const auto rel = residuals.as<std::string>();
-    const auto path = dir / rel;
-    if (!std::filesystem::is_regular_file(path)) {
-      bundle->warnings.push_back(
-          "artifacts.yaml indexes reprojection_residuals but file is missing: " +
-          rel);
+    const YAML::Node report = named["calibration_report"];
+    if (report && report.IsScalar()) {
+      const auto rel = report.as<std::string>();
+      const auto path = dir / rel;
+      if (!std::filesystem::is_regular_file(path)) {
+        bundle->warnings.push_back(
+            "artifacts.yaml indexes calibration_report but file is missing: " +
+            rel);
+      }
     }
   } catch (const YAML::Exception&) {
     // ignore parse issues here; required-file validation covers artifacts.yaml

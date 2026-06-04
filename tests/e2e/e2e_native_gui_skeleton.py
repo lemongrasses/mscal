@@ -69,12 +69,21 @@ def main():
         os.path.join(WORKBENCH_DIR, "camera_residual_association.cpp"),
         os.path.join(WORKBENCH_DIR, "artifact_residual_discovery.hpp"),
         os.path.join(WORKBENCH_DIR, "artifact_residual_discovery.cpp"),
+        os.path.join(WORKBENCH_DIR, "camera_calibration_report_loader.hpp"),
+        os.path.join(WORKBENCH_DIR, "camera_calibration_report_loader.cpp"),
+        os.path.join(WORKBENCH_DIR, "camera_calibration_report_discovery.hpp"),
+        os.path.join(WORKBENCH_DIR, "camera_calibration_report_discovery.cpp"),
         os.path.join(WORKBENCH_DIR, "camera_overlay_session_status.hpp"),
         os.path.join(WORKBENCH_DIR, "camera_overlay_session_status.cpp"),
         os.path.join(
             REPO,
             "examples/artifacts/camera_residuals_minimal",
             "reprojection_residuals.yaml",
+        ),
+        os.path.join(
+            REPO,
+            "examples/artifacts/camera_report_minimal",
+            "calibration_report.md",
         ),
         os.path.join(WORKBENCH_DIR, "workbench_status.hpp"),
         RESIDUAL_DESIGN_DOC,
@@ -229,6 +238,16 @@ def main():
         "Residual artifact: manually loaded",
         "autoload_camera_residuals_for_bundle",
         "find_residual_artifact_path_for_bundle",
+        "Calibration report",
+        "Load calibration report",
+        "report headings",
+        "scrollable text preview",
+        "calibration_report.md",
+        "autoload_camera_calibration_report_for_bundle",
+        "find_calibration_report_path_for_bundle",
+        "load_camera_calibration_report",
+        "Calibration report: auto-loaded",
+        "Calibration report: not found in bundle",
         "Overlay session",
         "Load sample overlay session",
         "Current readiness",
@@ -428,6 +447,7 @@ def main():
     for name in (
         "reprojection_report.yaml",
         "reprojection_residuals.yaml",
+        "calibration_report.md",
         "allan_curve.csv",
         "allan_noise_summary.csv",
         "diagnostics.yaml",
@@ -517,6 +537,44 @@ def main():
     shell_src = read(os.path.join(WORKBENCH_DIR, "workbench_shell.cpp"))
     if "autoload_camera_residuals_for_bundle" not in shell_src:
         errors.append("workbench_shell missing autoload_camera_residuals_for_bundle")
+    if "autoload_camera_calibration_report_for_bundle" not in shell_src:
+        errors.append(
+            "workbench_shell missing autoload_camera_calibration_report_for_bundle"
+        )
+
+    report_discovery_src = read(
+        os.path.join(WORKBENCH_DIR, "camera_calibration_report_discovery.cpp")
+    )
+    for needle in (
+        "find_calibration_report_path_for_bundle",
+        "ArtifactIndex",
+        "DirectoryFallback",
+        "calibration_report",
+    ):
+        if needle not in report_discovery_src:
+            errors.append(
+                "camera_calibration_report_discovery.cpp missing: " + needle
+            )
+
+    report_loader_src = read(
+        os.path.join(WORKBENCH_DIR, "camera_calibration_report_loader.cpp")
+    )
+    if "load_camera_calibration_report" not in report_loader_src:
+        errors.append("report loader missing function")
+
+    if "camera_calibration_report_discovery.cpp" not in wb_cmake:
+        errors.append("workbench CMake missing camera_calibration_report_discovery.cpp")
+    if "camera_calibration_report_loader.cpp" not in wb_cmake:
+        errors.append("workbench CMake missing camera_calibration_report_loader.cpp")
+
+    if "calibration_report.md" not in native_doc:
+        errors.append("native doc missing calibration_report.md note")
+    if "m5ad" not in native_doc.lower() and "calibration report" not in native_doc.lower():
+        errors.append("native doc missing M5ad calibration report panel note")
+    if "camera_report_minimal" not in native_doc:
+        errors.append("native doc missing camera_report_minimal sample path")
+    if "plain-text" not in native_doc.lower() and "plain text" not in native_doc.lower():
+        errors.append("native doc missing plain-text preview note")
 
     session_src = read(
         os.path.join(WORKBENCH_DIR, "camera_overlay_session_status.cpp")

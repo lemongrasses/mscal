@@ -78,7 +78,9 @@ Fallback: `artifacts.yaml` `named` keys (`reprojection_report` / `allan_curve`).
 3. **Quality summary** — status, profile, warnings, rejection reasons, checks table
 4. **Reprojection metrics** — RMSE, mean, median, max, worst-view stats, outlier view counts
 5. **Top reprojection views** — top 5 by `max_error_px` (frame path, errors, pose_ok)
-6. **Reprojection view table (M5k)** — full sortable/filterable table of all `views[]`
+6. **Calibration report (M5ad)** — plain-text preview of `calibration_report.md`
+   (headings list + scrollable body; not a formatted markdown renderer)
+7. **Reprojection view table (M5k)** — full sortable/filterable table of all `views[]`
    (frame path contains, `max_error_px` / `rmse_px` thresholds, `pose_ok=false` filter;
    default sort worst `max_error_px` first; visual row highlighting is diagnostic-only)
 
@@ -266,6 +268,25 @@ next manual step. **Load sample overlay session** sets demo paths
 syncs observation frame — it does **not** auto-load the image (use **Use selected view
 and load image**). Session state is **in-memory only** (no project file). The GUI does
 not run `camera-calibrate` or `detect-targets-debug`.
+
+## M5ad: Calibration report panel
+
+`camera-calibrate` emits optional **`calibration_report.md`** (human-readable summary;
+YAML artifacts remain authoritative). Older camera bundles without this file still load.
+
+When a camera-calibrate directory is loaded, the workbench discovers the report via
+`artifacts.yaml` `named.calibration_report` or, if unindexed,
+`directory/calibration_report.md`. The report auto-loads when present; status shows
+auto-loaded, not found in bundle, load failed, or manually loaded. Indexed-but-missing
+reports add a **warning** only (bundle load still succeeds). Manual **Load calibration
+report** and **Load sample report** remain available.
+
+The **Calibration report** section shows path, byte/line counts, extracted `#` headings,
+and a **scrollable text preview** (line breaks preserved; no external markdown library).
+
+Sample: `examples/artifacts/camera_report_minimal/calibration_report.md`.
+
+Loaders: `camera_calibration_report_loader.cpp`, `camera_calibration_report_discovery.cpp`.
 
 ## Future native features
 - Native OS folder picker (optional lightweight dependency)

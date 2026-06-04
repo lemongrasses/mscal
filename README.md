@@ -90,7 +90,9 @@ M5w draws residual vectors on the image preview (observed → projected, visual-
 M5z adds corner-level **`residual_metrics`** and checks to `quality.yaml` when residuals
 are generated (complements compact reprojection gates; does not change solver math).
 M5aa auto-loads `reprojection_residuals.yaml` when opening a camera-calibrate bundle in
-the native GUI (manual residual load still supported). M5ab adds an in-memory **overlay
+the native GUI (manual residual load still supported). M5ac adds **`calibration_report.md`** from `camera-calibrate` (human-readable signoff
+summary; YAML stays authoritative). M5ad auto-loads and displays that report in the native
+GUI (plain-text preview, not a full markdown renderer). M5ab adds an in-memory **overlay
 session** summary and a **Load sample overlay session** demo button (no workflow execution).
 The JS viewer remains useful for quick inspection.
 CI keeps
