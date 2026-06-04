@@ -16,6 +16,7 @@ Related Phase 1 references:
 
 - [Camera Phase 1 GUI signoff](camera_phase1_gui_signoff.md) — frozen smoke_002 workflow (not used here)
 - [Camera Phase 1 status](camera_phase1_status.md)
+- **Adapter design (M5aj):** [`../euroc_dataset_adapter_design.md`](../euroc_dataset_adapter_design.md)
 
 ---
 
@@ -262,21 +263,13 @@ Proposed future column aliases (no code in this wave):
 
 ## 9. Recommended next wave
 
-**Recommend:** `wave/phase1-m5aj-euroc-dataset-adapter-design`
+**Completed (M5aj):** [`../euroc_dataset_adapter_design.md`](../euroc_dataset_adapter_design.md)
+defines `euroc_camera` and `euroc_imu` adapters and implementation wave order.
 
-**Rationale:** The same EuRoC CSV header pattern blocks **both** camera timestamp sidecars
-and **all three** IMU streams. A small design wave can specify:
+**Implement next:** `wave/phase1-m5ak-euroc-camera-adapter` (camera timestamps + inspect).
 
-- Header normalization (`#timestamp [ns]` → `timestamp_ns`)
-- EuRoC gyro/accel column aliases in `imu_csv` or a thin `euroc_imu_csv` reader
-- Optional `data.csv` → mscal sidecar conversion rules
-- `mav0` path conventions and Kalibr target YAML → CLI flag mapping
-
-**Follow-on (separate branch):** `wave/phase1-m5aj-aprilgrid-detector-design` once IMU/camera
-CSV paths work — required for `cam_april` and `imu_april` camera calibration.
-
-Not recommended as the *first* wave: file dialog / workflow runner / GUI features (per
-Phase 1 signoff scope).
+**Then:** `wave/phase1-m5al-euroc-imu-adapter`, `wave/phase1-m5am-euroc-real-dataset-smoke`,
+`wave/phase1-m5an-aprilgrid-detector-design` (April sequences).
 
 ---
 

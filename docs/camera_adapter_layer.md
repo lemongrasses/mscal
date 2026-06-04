@@ -12,7 +12,7 @@ decode pixels, run target detection, or perform camera calibration.
 ```text
 raw image source / external camera source
       ↓
-format-specific camera adapter   (image_folder, video, rosbag, … — future)
+format-specific camera adapter   (image_folder, euroc_camera, video, rosbag, … — future)
       ↓
 canonical mscal camera dataset   (CameraFrame + ImageRef locators)
       ↓
@@ -148,6 +148,7 @@ observations, calibration results, or quality reports.
 | Format | Status |
 |--------|--------|
 | `image_folder` | **Implemented** (M3b) |
+| `euroc_camera` | **Designed** (M5aj) — EuRoC `mav0/cam0` + `data.csv` + `data/`; see [`euroc_dataset_adapter_design.md`](euroc_dataset_adapter_design.md) |
 | `video_file` | Planned |
 | `rosbag1` / `rosbag2` | Planned |
 | Kalibr-style export | Planned |
@@ -172,4 +173,6 @@ Target detection and calibration must not be folded into dataset loading.
 ## Related documents
 
 - IMU adapter ADR: [`docs/adr/0003_dataset_adapter_layer.md`](adr/0003_dataset_adapter_layer.md)
+- EuRoC MAV bundle: [`manual_validation/euroc_calibration_dataset_review.md`](manual_validation/euroc_calibration_dataset_review.md)
+- EuRoC adapter design: [`euroc_dataset_adapter_design.md`](euroc_dataset_adapter_design.md)
 - Canonical types: `mscal/sensors/camera_frame.hpp`, `mscal/sensors/image_ref.hpp`
