@@ -251,7 +251,7 @@ All consistent with M5p drawing (image-pixel → display mapping in
 |------|--------|
 | **M5t** | ✅ Residual artifact **schema + YAML writer** (`mscal.camera_reprojection_residuals.v1`, `camera_reprojection_residuals_yaml.cpp`) |
 | **M5u** | ✅ Generate residual artifact from `camera-calibrate` (`compute_camera_reprojection_residual_report_opencv`; `artifacts.yaml` index) |
-| **M5v** | GUI **load** residual artifact (GUI-side model + yaml-cpp loader; "not available" when absent) |
+| **M5v** | ✅ GUI **load** residual artifact (`camera_residual_artifact_loader.cpp`); global metrics + selected-view corner table; does not draw vectors yet |
 | **M5w** | GUI **draw** residual vectors (observed→projected lines, color by norm) |
 | **M5x** | Residual **threshold + selected corner details** + per-view residual summary |
 
@@ -263,8 +263,9 @@ All consistent with M5p drawing (image-pixel → display mapping in
   as today.
 - `reprojection_report.yaml` is **unchanged** under the recommendation (Option B), so all
   existing M5h/M5k readers keep working.
-- The GUI residual overlay section must render a clear **"Not available: current artifacts
-  do not include per-corner residuals."** state when the file is missing.
+- The GUI residual overlay section shows **"Residual overlay not available: load
+  reprojection_residuals.yaml."** when no artifact is loaded (M5v). Bundles without the
+  file remain valid.
 - If Option A is ever chosen instead, `corners:` must be **additive-optional** so older
   parsers ignore it; a schema version bump would be required if it becomes mandatory.
 

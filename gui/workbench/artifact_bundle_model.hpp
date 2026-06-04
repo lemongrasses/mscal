@@ -23,6 +23,7 @@ struct ArtifactFileStatus {
   std::string              name;
   std::filesystem::path    path;
   bool                     exists{false};
+  bool                     optional{false};
 };
 
 struct CameraReprojectionViewSummary {

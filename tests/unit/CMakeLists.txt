@@ -117,6 +117,20 @@ if(MSCAL_WITH_GUI AND TARGET mscal_gui_workbench)
   set_tests_properties(unit_camera_target_observations_loader PROPERTIES
     LABELS "unit;gui")
 
+  add_executable(unit_camera_residual_artifact_loader
+                 test_camera_residual_artifact_loader.cpp)
+  target_link_libraries(unit_camera_residual_artifact_loader PRIVATE
+    mscal::gui::workbench
+    mscal::options)
+  target_include_directories(unit_camera_residual_artifact_loader PRIVATE
+    ${CMAKE_SOURCE_DIR}/gui)
+  target_compile_features(unit_camera_residual_artifact_loader PRIVATE
+    cxx_std_20)
+  add_test(NAME unit_camera_residual_artifact_loader
+           COMMAND unit_camera_residual_artifact_loader ${CMAKE_SOURCE_DIR})
+  set_tests_properties(unit_camera_residual_artifact_loader PROPERTIES
+    LABELS "unit;gui")
+
   add_executable(unit_camera_image_loader test_camera_image_loader.cpp)
   target_link_libraries(unit_camera_image_loader PRIVATE
     mscal::gui::workbench

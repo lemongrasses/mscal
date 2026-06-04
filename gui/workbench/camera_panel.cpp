@@ -6,6 +6,9 @@
 #include "workbench/camera_overlay_association.hpp"
 #include "workbench/camera_overlay_consistency.hpp"
 #include "workbench/camera_overlay_draw.hpp"
+#include "workbench/camera_residual_artifact_loader.hpp"
+#include "workbench/camera_residual_association.hpp"
+#include "workbench/camera_residual_overlay_model.hpp"
 #include "workbench/camera_target_observations_loader.hpp"
 #include "workbench/workbench_status.hpp"
 #include "workbench/camera_view_table.hpp"
@@ -513,6 +516,16 @@ struct TargetObservationsUiState {
   int                    selected_frame{0};
 };
 
+struct ResidualOverlayUiState {
+  char path_input[512]{
+      "examples/artifacts/camera_residuals_minimal/reprojection_residuals.yaml"};
+  CameraReprojectionResiduals loaded{};
+  bool                         has_loaded{false};
+  std::string                  load_status;
+  CameraResidualAssociationResult last_association{};
+  bool                         has_association{false};
+};
+
 struct ImageOverlayUiState {
   char image_dir_input[512]{
       "examples/artifacts/camera_overlay_minimal/images"};
@@ -536,6 +549,11 @@ TargetObservationsUiState& target_obs_ui() {
 
 ImageOverlayUiState& image_overlay_ui() {
   static ImageOverlayUiState state;
+  return state;
+}
+
+ResidualOverlayUiState& residual_overlay_ui() {
+  static ResidualOverlayUiState state;
   return state;
 }
 
@@ -1094,12 +1112,176 @@ void draw_image_overlay_section(
     }
   }
 
+}
+
+void draw_residual_corners_table(const CameraViewResiduals& view) {
+  if (ImGui::BeginTable("residual_corners", 10,
+                        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                            ImGuiTableFlags_ScrollY,
+                        ImVec2(0.0f, 180.0f))) {
+    ImGui::TableSetupColumn("id");
+    ImGui::TableSetupColumn("row");
+    ImGui::TableSetupColumn("col");
+    ImGui::TableSetupColumn("obs_x");
+    ImGui::TableSetupColumn("obs_y");
+    ImGui::TableSetupColumn("proj_x");
+    ImGui::TableSetupColumn("proj_y");
+    ImGui::TableSetupColumn("res_x");
+    ImGui::TableSetupColumn("res_y");
+    ImGui::TableSetupColumn("norm_px");
+    ImGui::TableHeadersRow();
+    for (const auto& c : view.corners) {
+      ImGui::TableNextRow();
+      ImGui::TableSetColumnIndex(0);
+      ImGui::Text("%d", c.id);
+      ImGui::TableSetColumnIndex(1);
+      ImGui::Text("%d", c.row);
+      ImGui::TableSetColumnIndex(2);
+      ImGui::Text("%d", c.col);
+      ImGui::TableSetColumnIndex(3);
+      ImGui::Text("%.3f", c.observed_x);
+      ImGui::TableSetColumnIndex(4);
+      ImGui::Text("%.3f", c.observed_y);
+      ImGui::TableSetColumnIndex(5);
+      ImGui::Text("%.3f", c.projected_x);
+      ImGui::TableSetColumnIndex(6);
+      ImGui::Text("%.3f", c.projected_y);
+      ImGui::TableSetColumnIndex(7);
+      ImGui::Text("%.3f", c.residual_x);
+      ImGui::TableSetColumnIndex(8);
+      ImGui::Text("%.3f", c.residual_y);
+      ImGui::TableSetColumnIndex(9);
+      ImGui::Text("%.4f", c.residual_norm_px);
+    }
+    ImGui::EndTable();
+  }
+}
+
+void draw_residual_overlay_section(
+    const std::vector<CameraReprojectionViewSummary>* reproj_views) {
   ImGui::Spacing();
   ImGui::TextUnformatted("Residual overlay");
   ImGui::TextDisabled(
-      "Not available: current artifacts do not include per-corner residuals.");
+      "Per-corner residual summary (M5v). Vector drawing is planned for a later wave.");
+
+  auto& res_ui = residual_overlay_ui();
+  ImGui::InputText("Residual artifact path", res_ui.path_input,
+                   sizeof(res_ui.path_input));
+  if (ImGui::Button("Load residual artifact")) {
+    res_ui.loaded     = load_camera_reprojection_residuals(res_ui.path_input);
+    res_ui.has_loaded = true;
+    res_ui.has_association = false;
+    if (camera_residuals_load_ok(res_ui.loaded)) {
+      res_ui.load_status = "loaded";
+    } else if (!res_ui.loaded.errors.empty()) {
+      res_ui.load_status = res_ui.loaded.errors.front();
+    } else {
+      res_ui.load_status = "load failed";
+    }
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Load residual sample")) {
+    std::snprintf(res_ui.path_input, sizeof(res_ui.path_input), "%s",
+                  "examples/artifacts/camera_residuals_minimal/"
+                  "reprojection_residuals.yaml");
+    res_ui.loaded     = load_camera_reprojection_residuals(res_ui.path_input);
+    res_ui.has_loaded = true;
+    res_ui.has_association = false;
+    res_ui.load_status = camera_residuals_load_ok(res_ui.loaded) ? "loaded"
+                                                                 : "load failed";
+  }
+
+  if (!res_ui.has_loaded || !camera_residuals_load_ok(res_ui.loaded)) {
+    ImGui::TextWrapped(
+        "Residual overlay not available: load reprojection_residuals.yaml.");
+    if (res_ui.has_loaded && !res_ui.load_status.empty()) {
+      ImGui::Text("Load status: %s", res_ui.load_status.c_str());
+    }
+    draw_string_list("Residual load errors", res_ui.loaded.errors);
+    return;
+  }
+
+  const auto& doc = res_ui.loaded;
+  ImGui::Text("Load status: %s", res_ui.load_status.c_str());
+  if (ImGui::BeginTable("residual_summary", 2,
+                        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+    draw_scalar_row("schema", doc.schema.empty() ? "n/a" : doc.schema.c_str());
+    draw_scalar_row("sensor_id",
+                    doc.sensor_id.empty() ? "n/a" : doc.sensor_id.c_str());
+    draw_scalar_row("solver_name",
+                    doc.solver_name.empty() ? "n/a" : doc.solver_name.c_str());
+    draw_scalar_row("camera_model",
+                    doc.camera_model.empty() ? "n/a" : doc.camera_model.c_str());
+    if (doc.has_image_width && doc.has_image_height) {
+      char size_buf[64];
+      std::snprintf(size_buf, sizeof(size_buf), "%zux%zu", doc.image_width,
+                    doc.image_height);
+      draw_scalar_row("image_size", size_buf);
+    } else {
+      draw_scalar_row("image_size", "n/a");
+    }
+    draw_size_row("view_count", doc.view_count, true);
+    draw_size_row("total_point_count", doc.total_point_count, true);
+    draw_double_row("rmse_px", doc.rmse_px, doc.has_rmse_px);
+    draw_double_row("mean_error_px", doc.mean_error_px, doc.has_mean_error_px);
+    draw_double_row("median_error_px", doc.median_error_px,
+                    doc.has_median_error_px);
+    draw_double_row("max_error_px", doc.max_error_px, doc.has_max_error_px);
+    ImGui::EndTable();
+  }
+
+  if (!doc.convention.residual_x.empty() || !doc.convention.residual_y.empty()) {
+    ImGui::TextUnformatted("Residual convention");
+    ImGui::BulletText("residual_x: %s",
+                      doc.convention.residual_x.empty()
+                          ? "n/a"
+                          : doc.convention.residual_x.c_str());
+    ImGui::BulletText("residual_y: %s",
+                      doc.convention.residual_y.empty()
+                          ? "n/a"
+                          : doc.convention.residual_y.c_str());
+    if (!doc.convention.units.empty()) {
+      ImGui::BulletText("units: %s", doc.convention.units.c_str());
+    }
+  }
+
+  draw_string_list("Residual warnings", doc.warnings);
   ImGui::TextDisabled(
-      "Planned (M5t+); see docs/native_gui_residual_overlay_design.md.");
+      "Drawing residual vectors on the image is planned for the next wave.");
+
+  const CameraReprojectionViewSummary* selected_view =
+      reproj_views == nullptr ? nullptr : selected_reprojection_view(reproj_views);
+  if (selected_view == nullptr) {
+    ImGui::TextWrapped(
+        "Select a reprojection view to inspect residual corners.");
+    return;
+  }
+
+  res_ui.last_association =
+      match_reprojection_view_to_residual_view(*selected_view, doc);
+  res_ui.has_association = true;
+
+  ImGui::Separator();
+  ImGui::TextUnformatted("Residual corners");
+  ImGui::Text("Selected reprojection view: %s",
+              selected_view->frame_path.empty() ? "(none)"
+                                                : selected_view->frame_path.c_str());
+
+  if (res_ui.last_association.residual_view_index) {
+    const auto idx = *res_ui.last_association.residual_view_index;
+    const auto& rv = doc.views[idx];
+    ImGui::Text("Matched residual view (%s): %s",
+                camera_residual_association_kind_label(
+                    res_ui.last_association.kind),
+                rv.frame_path.empty() ? "(none)" : rv.frame_path.c_str());
+    draw_double_row("view rmse_px", rv.rmse_px, rv.has_rmse_px);
+    draw_double_row("view max_error_px", rv.max_error_px, rv.has_max_error_px);
+    draw_residual_corners_table(rv);
+  } else {
+    ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.2f, 1.0f),
+                       "No matching residual view for selected reprojection view.");
+    draw_string_list("Association warnings", res_ui.last_association.warnings);
+  }
 }
 
 void draw_camera_artifact_panel(
@@ -1116,6 +1298,7 @@ void draw_camera_artifact_panel(
   draw_top_views_section(camera);
   draw_reprojection_views_section(camera);
   draw_image_overlay_section(views_ptr);
+  draw_residual_overlay_section(views_ptr);
 }
 
 }  // namespace mscal::gui::workbench

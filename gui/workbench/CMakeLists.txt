@@ -26,6 +26,8 @@ add_library(mscal_gui_workbench STATIC
   camera_overlay_draw.cpp
   camera_overlay_association.cpp
   camera_overlay_consistency.cpp
+  camera_residual_artifact_loader.cpp
+  camera_residual_association.cpp
   imu_panel.cpp
   allan_plot.cpp
   ui_util.cpp

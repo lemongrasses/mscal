@@ -63,6 +63,15 @@ def main():
         os.path.join(WORKBENCH_DIR, "camera_overlay_consistency.hpp"),
         os.path.join(WORKBENCH_DIR, "camera_overlay_consistency.cpp"),
         os.path.join(WORKBENCH_DIR, "camera_residual_overlay_model.hpp"),
+        os.path.join(WORKBENCH_DIR, "camera_residual_artifact_loader.hpp"),
+        os.path.join(WORKBENCH_DIR, "camera_residual_artifact_loader.cpp"),
+        os.path.join(WORKBENCH_DIR, "camera_residual_association.hpp"),
+        os.path.join(WORKBENCH_DIR, "camera_residual_association.cpp"),
+        os.path.join(
+            REPO,
+            "examples/artifacts/camera_residuals_minimal",
+            "reprojection_residuals.yaml",
+        ),
         os.path.join(WORKBENCH_DIR, "workbench_status.hpp"),
         RESIDUAL_DESIGN_DOC,
         os.path.join(
@@ -205,7 +214,15 @@ def main():
         "loaded image path",
         "Cyan circles",
         "Residual overlay",
-        "Not available: current artifacts do not include per-corner residuals",
+        "Residual artifact path",
+        "Load residual artifact",
+        "Load residual sample",
+        "Residual corners",
+        "residual_norm_px",
+        "Residual overlay not available: load reprojection_residuals.yaml",
+        "Select a reprojection view to inspect residual corners",
+        "Drawing residual vectors on the image is planned",
+        "match_reprojection_view_to_residual_view",
     ):
         if needle not in camera_src:
             errors.append("camera_panel.cpp missing: " + needle)
@@ -218,9 +235,20 @@ def main():
         "residual_norm_px",
         "mscal.camera_reprojection_residuals.v1",
         "Backward compatibility",
+        "M5v",
+        "load",
+        "does not draw vectors",
     ):
         if needle not in residual_design:
             errors.append("residual design doc missing: " + needle)
+
+    residual_loader_src = read(
+        os.path.join(WORKBENCH_DIR, "camera_residual_artifact_loader.cpp")
+    )
+    if "load_camera_reprojection_residuals" not in residual_loader_src:
+        errors.append("residual loader missing function")
+    if "mscal.camera_reprojection_residuals.v1" not in residual_loader_src:
+        errors.append("residual loader missing schema check")
 
     residual_model = read(
         os.path.join(WORKBENCH_DIR, "camera_residual_overlay_model.hpp")
@@ -362,12 +390,16 @@ def main():
 
     for name in (
         "reprojection_report.yaml",
+        "reprojection_residuals.yaml",
         "allan_curve.csv",
         "allan_noise_summary.csv",
         "diagnostics.yaml",
     ):
         if name not in loader_src:
             errors.append("loader missing file ref: " + name)
+
+    if "kCameraOptionalFiles" not in loader_src:
+        errors.append("loader missing optional camera files list")
 
     if "yaml-cpp" not in wb_cmake:
         errors.append("workbench CMake missing yaml-cpp")
@@ -408,12 +440,20 @@ def main():
         errors.append("native doc missing M5r overlay polish note")
     if "m5s" not in native_doc.lower() and "residual overlay" not in native_doc.lower():
         errors.append("native doc missing M5s residual overlay design note")
+    if "m5v" not in native_doc.lower() and "reprojection_residuals" not in native_doc.lower():
+        errors.append("native doc missing M5v residual artifact loader note")
+    if "camera_residuals_minimal" not in native_doc:
+        errors.append("native doc missing camera_residuals_minimal sample path")
     if "camera_overlay_draw.cpp" not in wb_cmake:
         errors.append("workbench CMake missing camera_overlay_draw.cpp")
     if "camera_overlay_association.cpp" not in wb_cmake:
         errors.append("workbench CMake missing camera_overlay_association.cpp")
     if "camera_overlay_consistency.cpp" not in wb_cmake:
         errors.append("workbench CMake missing camera_overlay_consistency.cpp")
+    if "camera_residual_artifact_loader.cpp" not in wb_cmake:
+        errors.append("workbench CMake missing camera_residual_artifact_loader.cpp")
+    if "camera_residual_association.cpp" not in wb_cmake:
+        errors.append("workbench CMake missing camera_residual_association.cpp")
     if "imu" not in native_doc.lower() or "allan" not in native_doc.lower():
         errors.append("native doc missing IMU Allan panel mention")
     if "allan deviation plot" not in native_doc.lower():

@@ -1,0 +1,153 @@
+# Synthetic minimal residual artifact for native GUI (M5v sample).
+# frame_path basenames align with camera_calibrate_minimal reprojection_report.
+schema: mscal.camera_reprojection_residuals.v1
+sensor_id: camera:cam0
+solver_name: opencv_pinhole
+camera_model: pinhole
+image_size:
+  width: 1280
+  height: 720
+residual_convention:
+  residual_x: projected_x_minus_observed_x
+  residual_y: projected_y_minus_observed_y
+  units: px
+view_count: 3
+observation_count: 3
+total_point_count: 10
+rmse_px: 0.62
+mean_error_px: 0.48
+median_error_px: 0.35
+max_error_px: 1.41
+views:
+  - view_index: 0
+    frame_path: /data/sample/frame_a.png
+    timestamp_ns: 1000000000
+    pose_ok: true
+    point_count: 3
+    rmse_px: 0.18
+    mean_error_px: 0.15
+    max_error_px: 0.22
+    corners:
+      - id: 0
+        row: 0
+        col: 0
+        observed_x: 120.0
+        observed_y: 90.0
+        projected_x: 120.1
+        projected_y: 90.0
+        residual_x: 0.1
+        residual_y: 0.0
+        residual_norm_px: 0.1
+      - id: 1
+        row: 0
+        col: 1
+        observed_x: 180.0
+        observed_y: 92.0
+        projected_x: 180.0
+        projected_y: 92.1
+        residual_x: 0.0
+        residual_y: 0.1
+        residual_norm_px: 0.1
+      - id: 9
+        row: 1
+        col: 0
+        observed_x: 122.0
+        observed_y: 150.0
+        projected_x: 122.2
+        projected_y: 150.0
+        residual_x: 0.2
+        residual_y: 0.0
+        residual_norm_px: 0.2
+    warnings: []
+  - view_index: 1
+    frame_path: /data/sample/frame_b_worst.png
+    timestamp_ns: 2000000000
+    pose_ok: true
+    point_count: 4
+    rmse_px: 1.05
+    mean_error_px: 0.88
+    max_error_px: 1.41
+    corners:
+      - id: 0
+        row: 0
+        col: 0
+        observed_x: 118.0
+        observed_y: 88.0
+        projected_x: 119.0
+        projected_y: 89.0
+        residual_x: 1.0
+        residual_y: 1.0
+        residual_norm_px: 1.4142
+      - id: 1
+        row: 0
+        col: 1
+        observed_x: 178.0
+        observed_y: 90.0
+        projected_x: 177.0
+        projected_y: 89.5
+        residual_x: -1.0
+        residual_y: -0.5
+        residual_norm_px: 1.1180
+      - id: 8
+        row: 1
+        col: 0
+        observed_x: 120.0
+        observed_y: 148.0
+        projected_x: 120.3
+        projected_y: 148.4
+        residual_x: 0.3
+        residual_y: 0.4
+        residual_norm_px: 0.5
+      - id: 9
+        row: 1
+        col: 1
+        observed_x: 180.0
+        observed_y: 150.0
+        projected_x: 179.8
+        projected_y: 150.2
+        residual_x: -0.2
+        residual_y: 0.2
+        residual_norm_px: 0.2828
+    warnings: []
+  - view_index: 2
+    frame_path: /data/sample/frame_c_elevated.png
+    timestamp_ns: 3000000000
+    pose_ok: true
+    point_count: 3
+    rmse_px: 0.45
+    mean_error_px: 0.38
+    max_error_px: 0.60
+    corners:
+      - id: 0
+        row: 0
+        col: 0
+        observed_x: 121.0
+        observed_y: 91.0
+        projected_x: 121.2
+        projected_y: 91.1
+        residual_x: 0.2
+        residual_y: 0.1
+        residual_norm_px: 0.2236
+      - id: 1
+        row: 0
+        col: 1
+        observed_x: 181.0
+        observed_y: 93.0
+        projected_x: 181.1
+        projected_y: 93.2
+        residual_x: 0.1
+        residual_y: 0.2
+        residual_norm_px: 0.2236
+      - id: 10
+        row: 1
+        col: 1
+        observed_x: 182.0
+        observed_y: 151.0
+        projected_x: 182.0
+        projected_y: 151.5
+        residual_x: 0.0
+        residual_y: 0.5
+        residual_norm_px: 0.5
+    warnings: []
+warnings: []
+rejection_reasons: []

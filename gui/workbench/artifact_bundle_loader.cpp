@@ -15,11 +15,15 @@
 namespace mscal::gui::workbench {
 namespace {
 
-const char* kCameraFiles[] = {
+const char* kCameraRequiredFiles[] = {
     "artifacts.yaml",
     "result.yaml",
     "quality.yaml",
     "reprojection_report.yaml",
+};
+
+const char* kCameraOptionalFiles[] = {
+    "reprojection_residuals.yaml",
 };
 
 const char* kImuFiles[] = {
@@ -70,23 +74,39 @@ ArtifactBundleType detect_type(const std::filesystem::path& dir) {
   return ArtifactBundleType::Unknown;
 }
 
+void append_file_status(std::vector<ArtifactFileStatus>* out,
+                        const std::filesystem::path& dir, const char* name,
+                        bool optional) {
+  ArtifactFileStatus st;
+  st.name     = name;
+  st.path     = dir / st.name;
+  st.exists   = std::filesystem::is_regular_file(st.path);
+  st.optional = optional;
+  out->push_back(std::move(st));
+}
+
 std::vector<ArtifactFileStatus> collect_files(
     const std::filesystem::path& dir, ArtifactBundleType type) {
-  const char* const* names =
-      (type == ArtifactBundleType::ImuCalibrate) ? kImuFiles : kCameraFiles;
-  const std::size_t count =
-      (type == ArtifactBundleType::ImuCalibrate)
-          ? (sizeof(kImuFiles) / sizeof(kImuFiles[0]))
-          : (sizeof(kCameraFiles) / sizeof(kCameraFiles[0]));
-
   std::vector<ArtifactFileStatus> out;
-  out.reserve(count);
-  for (std::size_t i = 0; i < count; ++i) {
-    ArtifactFileStatus st;
-    st.name   = names[i];
-    st.path   = dir / st.name;
-    st.exists = std::filesystem::is_regular_file(st.path);
-    out.push_back(std::move(st));
+  if (type == ArtifactBundleType::ImuCalibrate) {
+    const std::size_t count = sizeof(kImuFiles) / sizeof(kImuFiles[0]);
+    out.reserve(count);
+    for (std::size_t i = 0; i < count; ++i) {
+      append_file_status(&out, dir, kImuFiles[i], false);
+    }
+    return out;
+  }
+
+  const std::size_t req_count =
+      sizeof(kCameraRequiredFiles) / sizeof(kCameraRequiredFiles[0]);
+  const std::size_t opt_count =
+      sizeof(kCameraOptionalFiles) / sizeof(kCameraOptionalFiles[0]);
+  out.reserve(req_count + opt_count);
+  for (std::size_t i = 0; i < req_count; ++i) {
+    append_file_status(&out, dir, kCameraRequiredFiles[i], false);
+  }
+  for (std::size_t i = 0; i < opt_count; ++i) {
+    append_file_status(&out, dir, kCameraOptionalFiles[i], true);
   }
   return out;
 }
@@ -857,9 +877,37 @@ void parse_imu_summary(const std::filesystem::path& dir,
 
 void validate_required_files(LoadedArtifactBundle* bundle) {
   for (const auto& f : bundle->files) {
-    if (!f.exists) {
+    if (!f.optional && !f.exists) {
       bundle->errors.push_back("missing required file: " + f.name);
     }
+  }
+}
+
+void warn_indexed_missing_optional_files(const std::filesystem::path& dir,
+                                         LoadedArtifactBundle* bundle) {
+  const auto arts_path = dir / "artifacts.yaml";
+  if (!std::filesystem::is_regular_file(arts_path)) {
+    return;
+  }
+  try {
+    const YAML::Node root = YAML::LoadFile(arts_path.string());
+    const YAML::Node named = root["named"];
+    if (!named || !named.IsMap()) {
+      return;
+    }
+    const YAML::Node residuals = named["reprojection_residuals"];
+    if (!residuals || !residuals.IsScalar()) {
+      return;
+    }
+    const auto rel = residuals.as<std::string>();
+    const auto path = dir / rel;
+    if (!std::filesystem::is_regular_file(path)) {
+      bundle->warnings.push_back(
+          "artifacts.yaml indexes reprojection_residuals but file is missing: " +
+          rel);
+    }
+  } catch (const YAML::Exception&) {
+    // ignore parse issues here; required-file validation covers artifacts.yaml
   }
 }
 
@@ -911,6 +959,7 @@ LoadedArtifactBundle load_artifact_bundle_summary(
   }
 
   if (bundle.type == ArtifactBundleType::CameraCalibrate) {
+    warn_indexed_missing_optional_files(bundle.directory, &bundle);
     parse_camera_summary(bundle.directory, &bundle);
   } else {
     parse_imu_summary(bundle.directory, &bundle);

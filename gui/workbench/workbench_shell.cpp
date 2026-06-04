@@ -108,10 +108,17 @@ void draw_bundle_load_feedback(const LoadedArtifactBundle& b) {
         for (const auto& f : b.files) {
           ImGui::TableNextRow();
           ImGui::TableSetColumnIndex(0);
-          ImGui::TextUnformatted(f.name.c_str());
+          if (f.optional) {
+            ImGui::Text("%s (optional)", f.name.c_str());
+          } else {
+            ImGui::TextUnformatted(f.name.c_str());
+          }
           ImGui::TableSetColumnIndex(1);
           if (f.exists) {
             ImGui::TextUnformatted("present");
+          } else if (f.optional) {
+            ImGui::TextColored(ImVec4(0.75f, 0.75f, 0.35f, 1.0f),
+                               "absent (optional)");
           } else {
             ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f), "missing");
           }
@@ -280,9 +287,19 @@ void draw_sessions_panel() {
     for (const auto& f : b.files) {
       ImGui::TableNextRow();
       ImGui::TableSetColumnIndex(0);
-      ImGui::TextUnformatted(f.name.c_str());
+      if (f.optional) {
+        ImGui::Text("%s (optional)", f.name.c_str());
+      } else {
+        ImGui::TextUnformatted(f.name.c_str());
+      }
       ImGui::TableSetColumnIndex(1);
-      ImGui::TextUnformatted(f.exists ? "present" : "missing");
+      if (f.exists) {
+        ImGui::TextUnformatted("present");
+      } else if (f.optional) {
+        ImGui::TextUnformatted("absent (optional)");
+      } else {
+        ImGui::TextUnformatted("missing");
+      }
     }
     ImGui::EndTable();
   }

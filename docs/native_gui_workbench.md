@@ -220,19 +220,24 @@ results via `workbench_set_status`.
 
 Still **detected-corner overlay only** — no residual vectors or projected points.
 
-## M5s: Residual overlay (design)
+## M5s–M5v: Residual overlay
 
-Detected-corner overlay is implemented; **residual overlay** (observed → projected
-vectors) is **planned**, not yet drawn. Current artifacts do **not** contain per-corner
-residuals — `reprojection_report.yaml` is view-level only. The Image overlay section
-shows a disabled **Residual overlay — Not available** placeholder.
+`camera-calibrate` emits optional **`reprojection_residuals.yaml`**
+(`mscal.camera_reprojection_residuals.v1`). Older camera sample bundles without this
+file still load.
 
-M5s documents the design and recommended artifact path in
-[`native_gui_residual_overlay_design.md`](native_gui_residual_overlay_design.md):
-the OpenCV backend already computes projected points + per-view pose transiently, so the
-recommendation is an **optional CLI-produced residual artifact**
-(`mscal.camera_reprojection_residuals.v1`) rather than GUI-side recomputation. A GUI model
-stub (`camera_residual_overlay_model.hpp`) is present but unwired.
+**M5v (this wave):** the camera panel **Residual overlay** section can load the residual
+artifact manually (`Load residual artifact` / `Load residual sample`). It shows global
+residual metrics, convention, and a **per-corner residual table** for the selected
+reprojection view (matched by `frame_path` basename, `view_index`, or `timestamp_ns`).
+**No residual vectors are drawn** on the image yet.
+
+Sample: `examples/artifacts/camera_residuals_minimal/reprojection_residuals.yaml`
+(basenames align with `camera_calibrate_minimal` views `frame_a.png`,
+`frame_b_worst.png`, `frame_c_elevated.png`).
+
+Design background: [`native_gui_residual_overlay_design.md`](native_gui_residual_overlay_design.md).
+Loaders: `camera_residual_artifact_loader.cpp`, `camera_residual_association.cpp`.
 
 ## Future native features
 - Native OS folder picker (optional lightweight dependency)
