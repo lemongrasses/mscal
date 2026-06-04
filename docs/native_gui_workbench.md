@@ -288,10 +288,28 @@ Sample: `examples/artifacts/camera_report_minimal/calibration_report.md`.
 
 Loaders: `camera_calibration_report_loader.cpp`, `camera_calibration_report_discovery.cpp`.
 
+## M5ae: Session file design (not implemented)
+
+Workbench state is still **in-memory only** — session **save/load is not implemented** yet.
+
+Design doc: [`native_gui_session_file_design.md`](native_gui_session_file_design.md)
+
+- Proposed schema: **`mscal.gui_session.v1`**
+- Extension: **`.mscal-session.yaml`**
+- Stores **paths and overlay preferences** only (no embedded artifacts, images, or commands)
+- Example: `examples/sessions/camera_review_minimal.mscal-session.yaml`
+- Model stubs: `gui/workbench/session_file_model.hpp` (no parser/writer)
+- File menu placeholders: **Open Session...** / **Save Session...** (disabled)
+
+Future sessions will reference `camera-calibrate` bundles, `target_observations.yaml`,
+image directories, optional residual/report paths, selected reprojection view, and overlay
+toggles. Loaders will warn on missing paths and will **not** run CLI commands from session
+files.
+
 ## Future native features
+- Session file load/save (M5af+)
 - Native OS folder picker (optional lightweight dependency)
-- Overlay polish / residual overlay design (M5r+)
-- Workflow runner from GUI
+- Workflow runner from GUI (explicit user action only)
 - Multi-sensor sessions
 
 See [`09_gui_direction.md`](09_gui_direction.md).

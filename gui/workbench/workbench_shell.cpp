@@ -140,6 +140,20 @@ void draw_main_menu_bar() {
     if (ImGui::MenuItem("Open Artifact Directory...")) {
       load_from_path_input();
     }
+    if (ImGui::MenuItem("Open Session...", nullptr, false, false)) {
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ImGui::SetTooltip(
+          "Session open/load planned (M5ae design). See "
+          "docs/native_gui_session_file_design.md.");
+    }
+    if (ImGui::MenuItem("Save Session...", nullptr, false, false)) {
+    }
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ImGui::SetTooltip(
+          "Session save planned (M5ae design). See "
+          "docs/native_gui_session_file_design.md.");
+    }
     ImGui::EndMenu();
   }
 

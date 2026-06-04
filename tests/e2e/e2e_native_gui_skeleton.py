@@ -13,6 +13,12 @@ NATIVE_DOC = os.path.join(REPO, "docs", "native_gui_workbench.md")
 OVERLAY_DESIGN_DOC = os.path.join(
     REPO, "docs", "native_gui_camera_overlay_design.md"
 )
+SESSION_DESIGN_DOC = os.path.join(
+    REPO, "docs", "native_gui_session_file_design.md"
+)
+EXAMPLE_SESSION = os.path.join(
+    REPO, "examples", "sessions", "camera_review_minimal.mscal-session.yaml"
+)
 RESIDUAL_DESIGN_DOC = os.path.join(
     REPO, "docs", "native_gui_residual_overlay_design.md"
 )
@@ -110,6 +116,9 @@ def main():
         os.path.join(WORKBENCH_DIR, "CMakeLists.txt"),
         NATIVE_DOC,
         OVERLAY_DESIGN_DOC,
+        SESSION_DESIGN_DOC,
+        EXAMPLE_SESSION,
+        os.path.join(WORKBENCH_DIR, "session_file_model.hpp"),
     ):
         if not os.path.isfile(path):
             errors.append("missing: " + path)
@@ -586,6 +595,41 @@ def main():
     ):
         if needle not in session_src:
             errors.append("camera_overlay_session_status.cpp missing: " + needle)
+    session_design = read(SESSION_DESIGN_DOC)
+    for needle in (
+        "mscal.gui_session.v1",
+        "camera_calibration_review",
+        "artifact_bundle_dir",
+        "target_observations",
+        "image_dir",
+        "residual_artifact",
+        "calibration_report",
+        "overlay",
+        "automatic command execution",
+    ):
+        if needle not in session_design:
+            errors.append("session design doc missing: " + needle)
+
+    example_session = read(EXAMPLE_SESSION)
+    if "schema: mscal.gui_session.v1" not in example_session:
+        errors.append("example session missing schema")
+    if "camera:" not in example_session:
+        errors.append("example session missing camera block")
+
+    session_model = read(os.path.join(WORKBENCH_DIR, "session_file_model.hpp"))
+    if "GuiSessionDocument" not in session_model:
+        errors.append("session_file_model.hpp missing GuiSessionDocument")
+
+    if "Open Session" not in shell_src:
+        errors.append("workbench_shell missing Open Session placeholder")
+    if "Save Session" not in shell_src:
+        errors.append("workbench_shell missing Save Session placeholder")
+
+    if "m5ae" not in native_doc.lower() and "session file" not in native_doc.lower():
+        errors.append("native doc missing M5ae session file design note")
+    if "native_gui_session_file_design" not in native_doc:
+        errors.append("native doc missing link to session file design")
+
     if "imu" not in native_doc.lower() or "allan" not in native_doc.lower():
         errors.append("native doc missing IMU Allan panel mention")
     if "allan deviation plot" not in native_doc.lower():

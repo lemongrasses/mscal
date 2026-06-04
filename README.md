@@ -94,6 +94,9 @@ the native GUI (manual residual load still supported). M5ac adds **`calibration_
 summary; YAML stays authoritative). M5ad auto-loads and displays that report in the native
 GUI (plain-text preview, not a full markdown renderer). M5ab adds an in-memory **overlay
 session** summary and a **Load sample overlay session** demo button (no workflow execution).
+M5ae documents the proposed **`.mscal-session.yaml`** format (`mscal.gui_session.v1`) for
+reopening bundle/auxiliary paths and overlay prefs — **save/load not implemented yet**; see
+[`docs/native_gui_session_file_design.md`](docs/native_gui_session_file_design.md).
 The JS viewer remains useful for quick inspection.
 CI keeps
 `MSCAL_WITH_GUI=OFF` in `headless-ci`.

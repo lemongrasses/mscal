@@ -1,0 +1,42 @@
+# Example native GUI session file (M5ae design sample — NOT loaded by the app yet).
+#
+# Demonstrates mscal.gui_session.v1 for camera calibration review using only
+# committed example artifacts. Paths are relative to this file's directory.
+
+schema: mscal.gui_session.v1
+session_type: camera_calibration_review
+name: camera_review_minimal
+notes: >
+  Design/example session for docs/native_gui_session_file_design.md.
+  Open manually in an editor; the workbench does not parse this file until M5af+.
+
+camera:
+  artifact_bundle_dir: ../artifacts/camera_calibrate_minimal
+
+  target_observations: ../artifacts/camera_target_observations_minimal/target_observations.yaml
+  image_dir: ../artifacts/camera_overlay_minimal/images
+
+  residual_artifact: ../artifacts/camera_residuals_minimal/reprojection_residuals.yaml
+  calibration_report: ../artifacts/camera_report_minimal/calibration_report.md
+
+  selected_reprojection:
+    view_index: 1
+    frame_path: frame_b_worst.png
+    timestamp_ns: 0
+
+  overlay:
+    show_detected_corners: true
+    show_corner_ids: false
+    marker_radius: 3.0
+    show_residual_overlay: true
+    show_projected_points: true
+    show_residual_vectors: true
+    color_by_residual_norm: true
+    vector_scale: 1.0
+    warning_threshold_px: 2.0
+    severe_threshold_px: 5.0
+    residual_observed_radius: 3.0
+    residual_projected_radius: 3.0
+    residual_vector_thickness: 1.5
+
+# workflow: reserved for future runner — must not trigger command execution
