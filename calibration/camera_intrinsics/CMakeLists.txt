@@ -17,6 +17,7 @@ add_library(mscal_camera_intrinsics STATIC
   src/camera_intrinsics_result_yaml.cpp
   src/camera_intrinsics_quality.cpp
   src/camera_reprojection_report_yaml.cpp
+  src/camera_reprojection_residuals_yaml.cpp
 )
 add_library(mscal::calibration::camera_intrinsics ALIAS mscal_camera_intrinsics)
 

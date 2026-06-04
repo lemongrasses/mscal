@@ -130,6 +130,31 @@ per-view pose with OpenCV `solvePnP`, and reports aggregate plus per-view
 reprojection metrics (`rmse_px`, `mean_error_px`, `median_error_px`, etc.).
 Still no target detection and no image-folder loading in `camera-calibrate`.
 
+### Reprojection residual report (M5t, optional artifact contract)
+
+**`reprojection_residuals.yaml`** (schema **`mscal.camera_reprojection_residuals.v1`**) is
+the planned optional artifact for per-corner reprojection residuals (see
+[`schema/mscal.camera_reprojection_residuals.v1.yaml`](../schema/mscal.camera_reprojection_residuals.v1.yaml)
+and [`docs/native_gui_residual_overlay_design.md`](native_gui_residual_overlay_design.md)).
+
+| Item | Status (M5t) |
+|------|----------------|
+| C++ types | `CameraReprojectionResidualReport`, `CameraViewResiduals`, `CameraCornerResidual` |
+| YAML writer | `save_camera_reprojection_residual_report_to_string()` / `_to_file()` |
+| Validation | `validate_camera_reprojection_residual_report_for_yaml()` — rejects non-finite values, negative `residual_norm_px`, `point_count` mismatch |
+| Fixture | `tests/fixtures/camera_reprojection_residuals/minimal_residuals.yaml` |
+| Emitted by `camera-calibrate` | **Not yet** (M5u+) |
+| GUI consumption | **Not yet** (M5v+) |
+
+**Residual convention** (recorded in YAML under `residual_convention`):
+
+- `residual_x = projected_x - observed_x`
+- `residual_y = projected_y - observed_y`
+- `residual_norm_px = hypot(residual_x, residual_y)`
+
+`reprojection_report.yaml` is unchanged. Existing bundles without
+`reprojection_residuals.yaml` remain valid.
+
 ### Result YAML writer (M4d)
 
 `save_camera_intrinsics_result_to_string()` / `save_camera_intrinsics_result_to_file()`

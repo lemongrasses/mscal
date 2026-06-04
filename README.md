@@ -83,7 +83,8 @@ buttons, session recent paths (max 5, not persisted), and clearer load errors
 a selected reprojection view to the matching observation frame; M5r adds one-click
 sync+load and overlay consistency checks; M5s designs the residual overlay path
 (per-corner residuals are not in current artifacts yet — see
-`docs/native_gui_residual_overlay_design.md`).
+`docs/native_gui_residual_overlay_design.md`). M5t adds the optional residual artifact
+schema and YAML writer (`mscal.camera_reprojection_residuals.v1`); CLI emission is M5u+.
 The JS viewer remains useful for quick inspection.
 CI keeps
 `MSCAL_WITH_GUI=OFF` in `headless-ci`.

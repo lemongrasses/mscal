@@ -252,7 +252,7 @@ All consistent with M5p drawing (image-pixel → display mapping in
 
 | Wave | Scope |
 |------|--------|
-| **M5t** | Residual artifact **schema + writer design**: define `mscal.camera_reprojection_residuals.v1`, doc + fixture, no behavior change |
+| **M5t** | ✅ Residual artifact **schema + YAML writer** (`mscal.camera_reprojection_residuals.v1`, `camera_reprojection_residuals_yaml.cpp`); not emitted by CLI yet |
 | **M5u** | Generate residual artifact from `camera-calibrate` (retain `projected`/pose in backend; opt-in flag; `artifacts.yaml` index) |
 | **M5v** | GUI **load** residual artifact (GUI-side model + yaml-cpp loader; "not available" when absent) |
 | **M5w** | GUI **draw** residual vectors (observed→projected lines, color by norm) |
@@ -287,6 +287,7 @@ frame/image alignment that residual overlay will reuse.
 - `backends/opencv_intrinsics/src/opencv_camera_reprojection_report.cpp` (computes & discards projected points / pose)
 - `calibration/camera_intrinsics/include/.../camera_reprojection_report.hpp`
 - `schema/mscal.camera_reprojection_report.v1.yaml`
+- `schema/mscal.camera_reprojection_residuals.v1.yaml`
 - `schema/mscal.target_observations.v1.yaml`
 - `docs/native_gui_camera_overlay_design.md`
 - `docs/camera_intrinsics_layer.md`

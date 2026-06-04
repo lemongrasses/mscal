@@ -1,0 +1,113 @@
+# Synthetic minimal residual report fixture (M5t writer tests).
+# Matches tests/unit/test_camera_reprojection_residuals_yaml.cpp synthetic report.
+schema: mscal.camera_reprojection_residuals.v1
+sensor_id: camera:cam0
+solver_name: opencv_pinhole
+camera_model: pinhole
+image_size:
+  width: 64
+  height: 48
+residual_convention:
+  residual_x: projected_x_minus_observed_x
+  residual_y: projected_y_minus_observed_y
+  units: px
+view_count: 2
+observation_count: 2
+total_point_count: 7
+rmse_px: 0.42
+mean_error_px: 0.31
+median_error_px: 0.28
+max_error_px: 1.20
+views:
+  - view_index: 0
+    frame_path: frame_a.png
+    timestamp_ns: 1000000000
+    pose_ok: true
+    point_count: 4
+    rmse_px: 0.35
+    mean_error_px: 0.27
+    max_error_px: 0.60
+    corners:
+      - id: 0
+        row: 0
+        col: 0
+        observed_x: 10.0
+        observed_y: 10.0
+        projected_x: 10.2
+        projected_y: 9.9
+        residual_x: 0.2
+        residual_y: -0.1
+        residual_norm_px: 0.2236
+      - id: 1
+        row: 0
+        col: 1
+        observed_x: 52.0
+        observed_y: 10.0
+        projected_x: 52.1
+        projected_y: 10.1
+        residual_x: 0.1
+        residual_y: 0.1
+        residual_norm_px: 0.1414
+      - id: 8
+        row: 1
+        col: 0
+        observed_x: 12.0
+        observed_y: 38.0
+        projected_x: 12.0
+        projected_y: 38.2
+        residual_x: 0.0
+        residual_y: 0.2
+        residual_norm_px: 0.2
+      - id: 9
+        row: 1
+        col: 1
+        observed_x: 52.0
+        observed_y: 38.0
+        projected_x: 51.8
+        projected_y: 38.1
+        residual_x: -0.2
+        residual_y: 0.1
+        residual_norm_px: 0.2236
+    warnings: []
+  - view_index: 1
+    frame_path: frame_b_worst.png
+    timestamp_ns: 2000000000
+    pose_ok: true
+    point_count: 3
+    rmse_px: 0.85
+    mean_error_px: 0.72
+    max_error_px: 1.20
+    corners:
+      - id: 0
+        row: 0
+        col: 0
+        observed_x: 14.0
+        observed_y: 12.0
+        projected_x: 15.0
+        projected_y: 12.5
+        residual_x: 1.0
+        residual_y: 0.5
+        residual_norm_px: 1.1180
+      - id: 1
+        row: 0
+        col: 1
+        observed_x: 50.0
+        observed_y: 12.0
+        projected_x: 49.0
+        projected_y: 11.0
+        residual_x: -1.0
+        residual_y: -1.0
+        residual_norm_px: 1.4142
+      - id: 8
+        row: 1
+        col: 0
+        observed_x: 14.0
+        observed_y: 36.0
+        projected_x: 14.2
+        projected_y: 36.3
+        residual_x: 0.2
+        residual_y: 0.3
+        residual_norm_px: 0.3606
+    warnings: []
+warnings: []
+rejection_reasons: []
