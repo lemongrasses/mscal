@@ -55,6 +55,9 @@ def main():
         os.path.join(WORKBENCH_DIR, "camera_image_texture.cpp"),
         os.path.join(WORKBENCH_DIR, "camera_overlay_draw.hpp"),
         os.path.join(WORKBENCH_DIR, "camera_overlay_draw.cpp"),
+        os.path.join(WORKBENCH_DIR, "camera_overlay_association.hpp"),
+        os.path.join(WORKBENCH_DIR, "camera_overlay_association.cpp"),
+        os.path.join(WORKBENCH_DIR, "workbench_status.hpp"),
         os.path.join(
             REPO,
             "examples/artifacts/camera_target_observations_minimal",
@@ -184,9 +187,27 @@ def main():
         "drawn corner count",
         "draw_camera_corner_overlay",
         "GetWindowDrawList",
+        "Use selected view for overlay",
+        "Selected reprojection view",
+        "Association status",
+        "Select a view, then use it in Image overlay",
     ):
         if needle not in camera_src:
             errors.append("camera_panel.cpp missing: " + needle)
+
+    assoc_src = read(
+        os.path.join(WORKBENCH_DIR, "camera_overlay_association.cpp")
+    )
+    for needle in (
+        "CameraOverlayAssociationKind",
+        "FramePath",
+        "FrameIndex",
+        "timestamp_ns",
+        "match_reprojection_view_to_observation",
+        "basename",
+    ):
+        if needle not in assoc_src:
+            errors.append("camera_overlay_association.cpp missing: " + needle)
 
     overlay_draw_src = read(
         os.path.join(WORKBENCH_DIR, "camera_overlay_draw.cpp")
@@ -236,8 +257,10 @@ def main():
         "M5n",
         "M5o",
         "M5p",
+        "M5q",
         "OpenCV",
         "detected",
+        "reprojection",
     ):
         if needle not in overlay_design:
             errors.append("overlay design doc missing: " + needle)
@@ -331,8 +354,12 @@ def main():
         errors.append("native doc missing camera_overlay_minimal sample path")
     if "m5p" not in native_doc.lower() and "detected corner" not in native_doc.lower():
         errors.append("native doc missing M5p corner overlay note")
+    if "m5q" not in native_doc.lower() and "reprojection view" not in native_doc.lower():
+        errors.append("native doc missing M5q reprojection sync note")
     if "camera_overlay_draw.cpp" not in wb_cmake:
         errors.append("workbench CMake missing camera_overlay_draw.cpp")
+    if "camera_overlay_association.cpp" not in wb_cmake:
+        errors.append("workbench CMake missing camera_overlay_association.cpp")
     if "imu" not in native_doc.lower() or "allan" not in native_doc.lower():
         errors.append("native doc missing IMU Allan panel mention")
     if "allan deviation plot" not in native_doc.lower():

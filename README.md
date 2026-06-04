@@ -79,8 +79,9 @@ All are read-only; they do not run calibration. M5l adds load UX polish: sample
 buttons, session recent paths (max 5, not persisted), and clearer load errors
 (no native folder picker — type path or use samples/recents). M5m documents a
 **camera overlay** design (`docs/native_gui_camera_overlay_design.md`); M5n loads
-`target_observations.yaml`; M5o previews images; M5p draws detected corners on the
-preview (no reprojection overlay yet). The JS viewer remains useful for quick inspection.
+`target_observations.yaml`; M5o previews images; M5p draws detected corners; M5q syncs
+a selected reprojection view to the matching observation frame (no residual overlay).
+The JS viewer remains useful for quick inspection.
 CI keeps
 `MSCAL_WITH_GUI=OFF` in `headless-ci`.
 Use `desktop-dev` to build and run `mscal-gui` locally.

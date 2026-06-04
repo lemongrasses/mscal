@@ -3,8 +3,10 @@
 #include "workbench/camera_panel.hpp"
 
 #include "workbench/camera_image_loader.hpp"
+#include "workbench/camera_overlay_association.hpp"
 #include "workbench/camera_overlay_draw.hpp"
 #include "workbench/camera_target_observations_loader.hpp"
+#include "workbench/workbench_status.hpp"
 #include "workbench/camera_view_table.hpp"
 #include "workbench/ui_util.hpp"
 
@@ -257,6 +259,7 @@ struct ReprojectionViewsUiState {
   bool pose_fail_only{false};
   bool max_error_filter_invalid{false};
   bool rmse_filter_invalid{false};
+  int  selected_view{-1};
 };
 
 ReprojectionViewsUiState& reproj_views_ui() {
@@ -331,6 +334,8 @@ void draw_reprojection_views_section(const CameraArtifactSummary& c) {
   ImGui::Spacing();
   ImGui::TextUnformatted("Reprojection views");
   ImGui::Separator();
+  ImGui::TextDisabled(
+      "Select a view, then use it in Image overlay (Use selected view for overlay).");
   ImGui::TextDisabled(
       "Row highlighting is visual-only (does not affect calibration).");
 
@@ -438,9 +443,17 @@ void draw_reprojection_views_section(const CameraArtifactSummary& c) {
     if (bg != 0) {
       ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, bg);
     }
+    if (ui.selected_view == static_cast<int>(idx)) {
+      ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0,
+                              IM_COL32(70, 100, 160, 120));
+    }
     ImGui::TableNextRow();
     ImGui::TableSetColumnIndex(0);
-    ImGui::Text("%zu", ++row_num);
+    const bool row_selected = ui.selected_view == static_cast<int>(idx);
+    if (ImGui::Selectable(std::to_string(++row_num).c_str(), row_selected,
+                          ImGuiSelectableFlags_SpanAllColumns)) {
+      ui.selected_view = static_cast<int>(idx);
+    }
     ImGui::TableSetColumnIndex(1);
     ImGui::Text("%zu", v.view_index);
     ImGui::TableSetColumnIndex(2);
@@ -502,15 +515,17 @@ struct TargetObservationsUiState {
 struct ImageOverlayUiState {
   char image_dir_input[512]{
       "examples/artifacts/camera_overlay_minimal/images"};
-  std::filesystem::path     image_directory;
-  bool                      has_image_directory{false};
-  LoadedCameraImage         loaded_image{};
-  ResolvedCameraImagePath   last_resolve{};
-  std::string               load_status;
-  bool                      show_corners{true};
-  bool                      show_corner_ids{false};
-  float                     marker_radius{3.0f};
-  CameraOverlayDrawStats    overlay_stats{};
+  std::filesystem::path            image_directory;
+  bool                             has_image_directory{false};
+  LoadedCameraImage                loaded_image{};
+  ResolvedCameraImagePath          last_resolve{};
+  std::string                      load_status;
+  bool                             show_corners{true};
+  bool                             show_corner_ids{false};
+  float                            marker_radius{3.0f};
+  CameraOverlayDrawStats           overlay_stats{};
+  CameraOverlayAssociationResult   last_association{};
+  bool                             has_association{false};
 };
 
 TargetObservationsUiState& target_obs_ui() {
@@ -649,6 +664,54 @@ ImVec2 compute_image_preview_display_size(const LoadedCameraImage& img) {
                 static_cast<float>(img.height) * scale);
 }
 
+const CameraReprojectionViewSummary* selected_reprojection_view(
+    const std::vector<CameraReprojectionViewSummary>* reproj_views) {
+  if (reproj_views == nullptr || reproj_views->empty()) {
+    return nullptr;
+  }
+  const int sel = reproj_views_ui().selected_view;
+  if (sel < 0 || sel >= static_cast<int>(reproj_views->size())) {
+    return nullptr;
+  }
+  return &(*reproj_views)[static_cast<std::size_t>(sel)];
+}
+
+void sync_selected_reprojection_view_for_overlay(
+    const CameraReprojectionViewSummary& view, TargetObservationsUiState& obs_ui,
+    ImageOverlayUiState& img_ui) {
+  if (!obs_ui.has_loaded) {
+    img_ui.load_status = "Load target_observations.yaml first";
+    workbench_set_status("Overlay sync: load target observations first");
+    return;
+  }
+  if (!target_observations_load_ok(obs_ui.loaded)) {
+    img_ui.load_status = "target observations load failed";
+    workbench_set_status("Overlay sync: target observations invalid");
+    return;
+  }
+
+  img_ui.last_association =
+      match_reprojection_view_to_observation(view, obs_ui.loaded);
+  img_ui.has_association = true;
+
+  if (img_ui.last_association.observation_index) {
+    obs_ui.selected_frame =
+        static_cast<int>(*img_ui.last_association.observation_index);
+    const auto& frame = obs_ui.loaded.frames[*img_ui.last_association
+                                                  .observation_index];
+    if (img_ui.has_image_directory) {
+      img_ui.last_resolve =
+          resolve_camera_image_path(img_ui.image_directory, frame.frame_path);
+    }
+    img_ui.load_status =
+        "synced observation frame; click Load selected image to preview";
+    workbench_set_status("Overlay sync: matched observation frame");
+  } else {
+    img_ui.load_status = "no matching observation frame for selected view";
+    workbench_set_status("Overlay sync: no match");
+  }
+}
+
 void draw_loaded_image_preview_with_overlay(
     const LoadedCameraImage& img, const CameraObservationFrame* frame,
     const CameraOverlayRenderOptions& options, CameraOverlayDrawStats* stats) {
@@ -681,6 +744,40 @@ void draw_image_overlay_section(
 
   auto& ui = target_obs_ui();
   auto& img_ui = image_overlay_ui();
+  const CameraReprojectionViewSummary* selected_view =
+      selected_reprojection_view(reproj_views);
+
+  ImGui::TextUnformatted("Selected reprojection view");
+  if (selected_view == nullptr) {
+    ImGui::TextDisabled("  (none — select a row in Reprojection views)");
+  } else {
+    if (ImGui::BeginTable("selected_reproj_view", 2,
+                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+      draw_scalar_row("frame_path",
+                      selected_view->frame_path.empty()
+                          ? "n/a"
+                          : selected_view->frame_path.c_str());
+      char idx_buf[32];
+      std::snprintf(idx_buf, sizeof(idx_buf), "%zu", selected_view->view_index);
+      draw_scalar_row("view_index", idx_buf);
+      draw_double_row("rmse_px", selected_view->rmse_px,
+                      selected_view->has_rmse_px);
+      draw_double_row("max_error_px", selected_view->max_error_px,
+                      selected_view->has_max_error_px);
+      ImGui::EndTable();
+    }
+  }
+
+  if (ImGui::Button("Use selected view for overlay")) {
+    if (selected_view == nullptr) {
+      img_ui.load_status = "select a reprojection view row first";
+      workbench_set_status("Overlay sync: select a reprojection view");
+    } else {
+      sync_selected_reprojection_view_for_overlay(*selected_view, ui, img_ui);
+    }
+  }
+
+  ImGui::Spacing();
   ImGui::TextUnformatted("Target observations path");
   ImGui::SetNextItemWidth(-1.0f);
   ImGui::InputText("##target_obs_path", ui.path_input, sizeof(ui.path_input));
@@ -712,6 +809,27 @@ void draw_image_overlay_section(
 
   draw_target_observations_summary(ui.loaded);
   draw_observation_frames_table(ui);
+
+  if (img_ui.has_association) {
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Association status");
+    ImGui::Text("match kind: %s",
+                camera_overlay_association_kind_label(img_ui.last_association.kind));
+    if (img_ui.last_association.observation_index) {
+      const auto& matched = ui.loaded.frames[*img_ui.last_association
+                                                   .observation_index];
+      ImGui::Text("matched observation frame_path: %s",
+                  matched.frame_path.empty() ? "n/a" : matched.frame_path.c_str());
+    } else {
+      ImGui::TextUnformatted("matched observation frame: n/a");
+    }
+    for (const auto& w : img_ui.last_association.warnings) {
+      ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.2f, 1.0f), "%s", w.c_str());
+    }
+    if (!img_ui.has_image_directory) {
+      ImGui::TextDisabled("Set image directory to resolve and load image.");
+    }
+  }
 
   if (ui.selected_frame >= 0 &&
       ui.selected_frame < static_cast<int>(ui.loaded.frames.size())) {
@@ -890,13 +1008,17 @@ void draw_image_overlay_section(
 void draw_camera_artifact_panel(
     const CameraArtifactSummary& camera,
     const std::vector<CameraReprojectionViewSummary>* reproj_views) {
+  const std::vector<CameraReprojectionViewSummary>* views_ptr = reproj_views;
+  if (views_ptr == nullptr) {
+    views_ptr = &camera.views;
+  }
   draw_camera_result_section(camera);
   draw_intrinsics_section(camera);
   draw_quality_section(camera);
   draw_reprojection_metrics_section(camera);
   draw_top_views_section(camera);
   draw_reprojection_views_section(camera);
-  draw_image_overlay_section(reproj_views);
+  draw_image_overlay_section(views_ptr);
 }
 
 }  // namespace mscal::gui::workbench

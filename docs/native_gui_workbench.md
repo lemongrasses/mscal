@@ -191,9 +191,26 @@ radius** (1–10 px). Summary shows drawn / skipped / out-of-bounds corner count
 This is **detected-corner overlay only** — no reprojection residuals, no projected
 model points, no detection or calibration execution from the GUI.
 
+## M5q: Reprojection view ↔ overlay sync
+
+Select a row in **Reprojection views**, then click **Use selected view for overlay** in
+the Image overlay section. The GUI associates the view with a `target_observations`
+frame (`gui/workbench/camera_overlay_association.cpp`) and selects that observation
+row for corner preview / image load.
+
+Matching policy (first unique match wins):
+
+1. Normalized `frame_path` (exact), then basename
+2. Among duplicate basenames, exact normalized path disambiguation (else warning)
+3. `frame_index` fallback
+4. `timestamp_ns` fallback
+
+Image is **not** auto-loaded; use **Load selected image** after sync. Status line
+reports sync result via `workbench_set_status`.
+
 ## Future native features
 - Native OS folder picker (optional lightweight dependency)
-- Reprojection table ↔ image selection sync (M5q+)
+- Overlay polish / residual overlay design (M5r+)
 - Workflow runner from GUI
 - Multi-sensor sessions
 

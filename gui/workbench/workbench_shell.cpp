@@ -3,6 +3,7 @@
 #include "workbench/workbench_shell.hpp"
 
 #include "workbench/artifact_bundle_loader.hpp"
+#include "workbench/workbench_status.hpp"
 #include "workbench/artifact_load_ux.hpp"
 #include "workbench/camera_panel.hpp"
 #include "workbench/imu_panel.hpp"
@@ -362,6 +363,7 @@ void draw_status_bar() {
 }  // namespace
 
 void initialize() {
+  workbench_register_set_status(set_status);
   state().has_bundle = false;
   state().bundle     = LoadedArtifactBundle{};
   set_path_input(kCameraArtifactSamplePath);

@@ -13,6 +13,7 @@ endif()
 
 add_library(mscal_gui_workbench STATIC
   workbench_shell.cpp
+  workbench_status.cpp
   artifact_bundle_loader.cpp
   artifact_bundle_model.cpp
   camera_panel.cpp
@@ -23,6 +24,7 @@ add_library(mscal_gui_workbench STATIC
   camera_image_loader.cpp
   camera_image_texture.cpp
   camera_overlay_draw.cpp
+  camera_overlay_association.cpp
   imu_panel.cpp
   allan_plot.cpp
   ui_util.cpp
