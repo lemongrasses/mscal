@@ -144,4 +144,17 @@ if(MSCAL_WITH_GUI AND TARGET mscal_gui_workbench)
            COMMAND unit_camera_overlay_association ${CMAKE_SOURCE_DIR})
   set_tests_properties(unit_camera_overlay_association PROPERTIES
     LABELS "unit;gui")
+
+  add_executable(unit_camera_overlay_consistency
+                 test_camera_overlay_consistency.cpp)
+  target_link_libraries(unit_camera_overlay_consistency PRIVATE
+    mscal::gui::workbench
+    mscal::options)
+  target_include_directories(unit_camera_overlay_consistency PRIVATE
+    ${CMAKE_SOURCE_DIR}/gui)
+  target_compile_features(unit_camera_overlay_consistency PRIVATE cxx_std_20)
+  add_test(NAME unit_camera_overlay_consistency
+           COMMAND unit_camera_overlay_consistency)
+  set_tests_properties(unit_camera_overlay_consistency PROPERTIES
+    LABELS "unit;gui")
 endif()

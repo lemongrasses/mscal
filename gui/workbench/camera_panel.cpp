@@ -4,6 +4,7 @@
 
 #include "workbench/camera_image_loader.hpp"
 #include "workbench/camera_overlay_association.hpp"
+#include "workbench/camera_overlay_consistency.hpp"
 #include "workbench/camera_overlay_draw.hpp"
 #include "workbench/camera_target_observations_loader.hpp"
 #include "workbench/workbench_status.hpp"
@@ -676,6 +677,44 @@ const CameraReprojectionViewSummary* selected_reprojection_view(
   return &(*reproj_views)[static_cast<std::size_t>(sel)];
 }
 
+bool load_image_for_selected_frame(TargetObservationsUiState& obs_ui,
+                                   ImageOverlayUiState&       img_ui) {
+  if (!img_ui.has_image_directory) {
+    img_ui.load_status = "Image directory is not set";
+    return false;
+  }
+  if (obs_ui.selected_frame < 0 ||
+      obs_ui.selected_frame >= static_cast<int>(obs_ui.loaded.frames.size())) {
+    img_ui.load_status = "select an observation frame";
+    return false;
+  }
+
+  const auto& frame =
+      obs_ui.loaded.frames[static_cast<std::size_t>(obs_ui.selected_frame)];
+  img_ui.last_resolve =
+      resolve_camera_image_path(img_ui.image_directory, frame.frame_path);
+  if (!img_ui.last_resolve.ok) {
+    img_ui.load_status = img_ui.last_resolve.error;
+    return false;
+  }
+
+  release_camera_image_texture(img_ui.loaded_image);
+  img_ui.loaded_image =
+      load_camera_image_to_texture(img_ui.image_directory, frame.frame_path);
+  if (img_ui.loaded_image.texture_valid) {
+    char buf[128];
+    std::snprintf(buf, sizeof(buf), "loaded %dx%d (%d ch)",
+                  img_ui.loaded_image.width, img_ui.loaded_image.height,
+                  img_ui.loaded_image.channels);
+    img_ui.load_status = buf;
+    return true;
+  }
+
+  img_ui.load_status = img_ui.loaded_image.error.empty() ? "image load failed"
+                                                         : img_ui.loaded_image.error;
+  return false;
+}
+
 void sync_selected_reprojection_view_for_overlay(
     const CameraReprojectionViewSummary& view, TargetObservationsUiState& obs_ui,
     ImageOverlayUiState& img_ui) {
@@ -709,6 +748,59 @@ void sync_selected_reprojection_view_for_overlay(
   } else {
     img_ui.load_status = "no matching observation frame for selected view";
     workbench_set_status("Overlay sync: no match");
+  }
+}
+
+void sync_and_load_selected_reprojection_view(
+    const CameraReprojectionViewSummary& view, TargetObservationsUiState& obs_ui,
+    ImageOverlayUiState& img_ui) {
+  sync_selected_reprojection_view_for_overlay(view, obs_ui, img_ui);
+  if (!img_ui.has_association || !img_ui.last_association.observation_index) {
+    return;
+  }
+  if (!img_ui.has_image_directory) {
+    img_ui.load_status =
+        "Image directory is not set; observation frame selected";
+    workbench_set_status("Overlay: synced frame; set image directory to load");
+    return;
+  }
+  if (load_image_for_selected_frame(obs_ui, img_ui)) {
+    workbench_set_status("Overlay: synced and loaded image");
+  } else {
+    workbench_set_status("Overlay: sync ok, image load failed");
+  }
+}
+
+void draw_overlay_consistency_block(
+    const OverlayConsistencyReport& report) {
+  ImGui::TextUnformatted("Overlay consistency");
+  if (ImGui::BeginTable("overlay_consistency", 2,
+                        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+    draw_scalar_row(
+        "selected reprojection frame_path",
+        report.reprojection_frame_path.empty() ? "n/a"
+                                               : report.reprojection_frame_path.c_str());
+    draw_scalar_row(
+        "selected observation frame_path",
+        report.observation_frame_path.empty() ? "n/a"
+                                              : report.observation_frame_path.c_str());
+    draw_scalar_row("loaded image path",
+                    report.loaded_image_path.empty() ? "n/a"
+                                                     : report.loaded_image_path.c_str());
+    draw_scalar_row("match kind",
+                    report.match_kind.empty() ? "n/a" : report.match_kind.c_str());
+    draw_scalar_row("reprojection/observation basename match",
+                    overlay_tristate_match_label(report.reproj_obs_basename));
+    draw_scalar_row("observation/loaded image basename match",
+                    overlay_tristate_match_label(report.obs_image_basename));
+    draw_scalar_row("reprojection/loaded image basename match",
+                    overlay_tristate_match_label(report.reproj_image_basename));
+    draw_scalar_row("current overlay state",
+                    overlay_workflow_state_label(report.state));
+    ImGui::EndTable();
+  }
+  for (const auto& note : report.mismatch_notes) {
+    ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "%s", note.c_str());
   }
 }
 
@@ -774,6 +866,18 @@ void draw_image_overlay_section(
       workbench_set_status("Overlay sync: select a reprojection view");
     } else {
       sync_selected_reprojection_view_for_overlay(*selected_view, ui, img_ui);
+    }
+  }
+  ImGui::SameLine();
+  if (ImGui::Button("Use selected view and load image")) {
+    if (selected_view == nullptr) {
+      img_ui.load_status = "select a reprojection view row first";
+      workbench_set_status("Overlay sync+load: select a reprojection view");
+    } else if (!ui.has_loaded) {
+      img_ui.load_status = "Load target_observations.yaml first";
+      workbench_set_status("Overlay sync+load: load target observations first");
+    } else {
+      sync_and_load_selected_reprojection_view(*selected_view, ui, img_ui);
     }
   }
 
@@ -911,30 +1015,21 @@ void draw_image_overlay_section(
   }
 
   if (ImGui::Button("Load selected image")) {
-    if (!img_ui.has_image_directory) {
-      img_ui.load_status = "set image directory first";
-    } else if (ui.selected_frame < 0 ||
-               ui.selected_frame >= static_cast<int>(ui.loaded.frames.size())) {
-      img_ui.load_status = "select an observation frame";
-    } else {
-      const auto& frame =
-          ui.loaded.frames[static_cast<std::size_t>(ui.selected_frame)];
-      release_camera_image_texture(img_ui.loaded_image);
-      img_ui.loaded_image = load_camera_image_to_texture(img_ui.image_directory,
-                                                         frame.frame_path);
-      if (img_ui.loaded_image.texture_valid) {
-        char buf[128];
-        std::snprintf(buf, sizeof(buf), "loaded %dx%d (%d ch)",
-                      img_ui.loaded_image.width, img_ui.loaded_image.height,
-                      img_ui.loaded_image.channels);
-        img_ui.load_status = buf;
-      } else {
-        img_ui.load_status = img_ui.loaded_image.error.empty()
-                                 ? "image load failed"
-                                 : img_ui.loaded_image.error;
-      }
+    if (load_image_for_selected_frame(ui, img_ui)) {
+      workbench_set_status("Overlay: loaded selected image");
     }
   }
+
+  const bool observations_ok = target_observations_load_ok(ui.loaded);
+  const LoadedCameraImage* loaded_ptr =
+      img_ui.loaded_image.texture_valid ? &img_ui.loaded_image : nullptr;
+  const CameraOverlayAssociationKind assoc_kind =
+      img_ui.has_association ? img_ui.last_association.kind
+                             : CameraOverlayAssociationKind::None;
+  const OverlayConsistencyReport consistency = compute_overlay_consistency(
+      selected_view, observations_ok ? &ui.loaded : nullptr, ui.selected_frame,
+      loaded_ptr, img_ui.has_image_directory, observations_ok, assoc_kind);
+  draw_overlay_consistency_block(consistency);
 
   if (!img_ui.load_status.empty()) {
     ImGui::TextUnformatted("image load status");
@@ -949,6 +1044,10 @@ void draw_image_overlay_section(
       has_selected_frame
           ? &ui.loaded.frames[static_cast<std::size_t>(ui.selected_frame)]
           : nullptr;
+
+  ImGui::TextDisabled(
+      "Cyan circles: detected target corners. Corner IDs: optional labels. "
+      "Out-of-bounds / non-finite corners are skipped.");
 
   ImGui::Checkbox("Show detected corners", &img_ui.show_corners);
   ImGui::SameLine();
@@ -967,15 +1066,6 @@ void draw_image_overlay_section(
                       ? "n/a"
                       : selected_frame_ptr->frame_path.c_str());
       ImGui::Text("corner count: %zu", selected_frame_ptr->corners.size());
-
-      const auto obs_base =
-          std::filesystem::path(selected_frame_ptr->frame_path).filename();
-      const auto img_base = img_ui.loaded_image.path.filename();
-      if (!obs_base.empty() && !img_base.empty() && obs_base != img_base) {
-        ImGui::TextColored(
-            ImVec4(1.0f, 0.7f, 0.2f, 1.0f),
-            "warning: selected observation frame_path differs from loaded image");
-      }
     } else {
       ImGui::TextDisabled(
           "select an observation frame to draw detected corner overlay");

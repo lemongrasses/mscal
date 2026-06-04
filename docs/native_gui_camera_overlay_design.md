@@ -6,7 +6,8 @@
 (see `gui/workbench/camera_target_observations_loader.cpp`). **M5o** adds image path resolution, OpenCV decode, and OpenGL texture preview.
 **M5p** draws detected 2D corners on the loaded image (`camera_overlay_draw.cpp`).
 **M5q** syncs a selected reprojection view to the matching observation frame
-(`camera_overlay_association.cpp`).
+(`camera_overlay_association.cpp`). **M5r** adds one-click sync+load and an overlay
+consistency diagnostic block (`camera_overlay_consistency.cpp`).
 **M5m** added design and model stubs. The native workbench does **not** draw
 reprojection residuals or projected model points yet.
 Current camera panel features (M5h–M5k) remain: artifact summary, reprojection
@@ -205,7 +206,7 @@ packaging that copies `target_observations.yaml` into calibration artifacts.
 | Large directories | Thousands of images — lazy load, thumbnail cache |
 | Image decoder | **M5o:** OpenCV `imread` linked only into `mscal_gui_workbench` (not `mscal_core`) |
 | Texture memory | High-resolution RGB frames on GPU |
-| Per-point residuals | **Not available today** — overlay severity must use view-level metrics only until schema extends |
+| Per-point residuals | **Not available today** — per-corner residual overlay needs future report fields or on-GUI projection math (M5s+ design) |
 | Failed detections | Only in `target_detection_summary.yaml`, not in observations file |
 | Headless CI | Image/GL code must remain behind `MSCAL_WITH_GUI` |
 

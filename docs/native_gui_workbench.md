@@ -205,8 +205,20 @@ Matching policy (first unique match wins):
 3. `frame_index` fallback
 4. `timestamp_ns` fallback
 
-Image is **not** auto-loaded; use **Load selected image** after sync. Status line
-reports sync result via `workbench_set_status`.
+Image is **not** auto-loaded by default; use **Load selected image** after sync, or
+**Use selected view and load image** for one-click sync+load. Status line reports
+results via `workbench_set_status`.
+
+## M5r: Overlay workflow polish
+
+- **Use selected view and load image** — association + observation selection +
+  image texture load in one action (when image directory is set).
+- **Overlay consistency** — diagnostic table for reprojection / observation /
+  loaded image path alignment (basename match yes/no/n/a, workflow state).
+- Concise mismatch notes (reprojection vs observation, observation vs image, etc.).
+- Overlay legend text (cyan corner markers, optional IDs, skipped corners).
+
+Still **detected-corner overlay only** — no residual vectors or projected points.
 
 ## Future native features
 - Native OS folder picker (optional lightweight dependency)

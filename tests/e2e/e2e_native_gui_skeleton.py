@@ -57,6 +57,8 @@ def main():
         os.path.join(WORKBENCH_DIR, "camera_overlay_draw.cpp"),
         os.path.join(WORKBENCH_DIR, "camera_overlay_association.hpp"),
         os.path.join(WORKBENCH_DIR, "camera_overlay_association.cpp"),
+        os.path.join(WORKBENCH_DIR, "camera_overlay_consistency.hpp"),
+        os.path.join(WORKBENCH_DIR, "camera_overlay_consistency.cpp"),
         os.path.join(WORKBENCH_DIR, "workbench_status.hpp"),
         os.path.join(
             REPO,
@@ -191,9 +193,23 @@ def main():
         "Selected reprojection view",
         "Association status",
         "Select a view, then use it in Image overlay",
+        "Use selected view and load image",
+        "Overlay consistency",
+        "selected reprojection frame_path",
+        "selected observation frame_path",
+        "loaded image path",
+        "Cyan circles",
     ):
         if needle not in camera_src:
             errors.append("camera_panel.cpp missing: " + needle)
+
+    consistency_src = read(
+        os.path.join(WORKBENCH_DIR, "camera_overlay_consistency.cpp")
+    )
+    if "compute_overlay_consistency" not in consistency_src:
+        errors.append("camera_overlay_consistency.cpp missing compute function")
+    if "reprojection view vs observation" not in consistency_src:
+        errors.append("consistency mismatch text missing")
 
     assoc_src = read(
         os.path.join(WORKBENCH_DIR, "camera_overlay_association.cpp")
@@ -258,9 +274,11 @@ def main():
         "M5o",
         "M5p",
         "M5q",
+        "M5r",
         "OpenCV",
         "detected",
         "reprojection",
+        "one-click",
     ):
         if needle not in overlay_design:
             errors.append("overlay design doc missing: " + needle)
@@ -356,10 +374,14 @@ def main():
         errors.append("native doc missing M5p corner overlay note")
     if "m5q" not in native_doc.lower() and "reprojection view" not in native_doc.lower():
         errors.append("native doc missing M5q reprojection sync note")
+    if "m5r" not in native_doc.lower() and "one-click" not in native_doc.lower():
+        errors.append("native doc missing M5r overlay polish note")
     if "camera_overlay_draw.cpp" not in wb_cmake:
         errors.append("workbench CMake missing camera_overlay_draw.cpp")
     if "camera_overlay_association.cpp" not in wb_cmake:
         errors.append("workbench CMake missing camera_overlay_association.cpp")
+    if "camera_overlay_consistency.cpp" not in wb_cmake:
+        errors.append("workbench CMake missing camera_overlay_consistency.cpp")
     if "imu" not in native_doc.lower() or "allan" not in native_doc.lower():
         errors.append("native doc missing IMU Allan panel mention")
     if "allan deviation plot" not in native_doc.lower():
