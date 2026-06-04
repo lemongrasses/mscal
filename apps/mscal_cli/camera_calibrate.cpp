@@ -8,8 +8,10 @@
 
 #include <mscal/backend/opencv_intrinsics/opencv_camera_intrinsics_solver.hpp>
 #include <mscal/backend/opencv_intrinsics/opencv_camera_reprojection_report.hpp>
+#include <mscal/backend/opencv_intrinsics/opencv_camera_reprojection_residual_report.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_intrinsics_quality.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_reprojection_report.hpp>
+#include <mscal/calibration/camera_intrinsics/camera_reprojection_residuals_yaml.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_intrinsics_result_yaml.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_intrinsics_solver_registry.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_intrinsics_validation.hpp>
@@ -173,6 +175,8 @@ int run_camera_calibrate(const std::string& observations_path,
       (fs::path{out_dir} / "quality.yaml").string();
   const auto reproj_path =
       (fs::path{out_dir} / "reprojection_report.yaml").string();
+  const auto residuals_path =
+      (fs::path{out_dir} / "reprojection_residuals.yaml").string();
   const auto art_path = (fs::path{out_dir} / "artifacts.yaml").string();
 
   auto reproj = ocv::compute_camera_reprojection_report_opencv(req.value(), result);
@@ -183,6 +187,13 @@ int run_camera_calibrate(const std::string& observations_path,
     reproj_ptr     = &reproj_storage;
   }
 
+  auto residuals =
+      ocv::compute_camera_reprojection_residual_report_opencv(req.value(), result);
+  ci::CameraReprojectionResidualReport residuals_storage;
+  if (residuals.ok()) {
+    residuals_storage = residuals.value();
+  }
+
   auto quality = ci::evaluate_camera_intrinsics_quality(
       result, profile_parsed.value(), reproj_ptr);
   if (!reproj.ok()) {
@@ -190,6 +201,15 @@ int run_camera_calibrate(const std::string& observations_path,
               "report generation failed: " + reproj.error().message());
     quality.warnings.push_back(
         "reprojection report unavailable: " + reproj.error().message());
+    if (quality.status == QualityStatus::Passed) {
+      quality.status = QualityStatus::PassedWithWarnings;
+    }
+  }
+  if (!residuals.ok()) {
+    log_error("residuals",
+              "report generation failed: " + residuals.error().message());
+    quality.warnings.push_back(
+        "reprojection residuals unavailable: " + residuals.error().message());
     if (quality.status == QualityStatus::Passed) {
       quality.status = QualityStatus::PassedWithWarnings;
     }
@@ -219,6 +239,18 @@ int run_camera_calibrate(const std::string& observations_path,
     }
   }
 
+  bool residuals_written = false;
+  if (residuals.ok()) {
+    if (auto s = ci::save_camera_reprojection_residual_report_to_file(
+            residuals_storage, residuals_path);
+        !s.ok()) {
+      log_error("residuals",
+                "failed to write " + residuals_path + ": " + s.message());
+    } else {
+      residuals_written = true;
+    }
+  }
+
   ArtifactIndex artifacts;
   artifacts.out_dir = out_dir;
   artifacts.named["result"]  = "result.yaml";
@@ -226,12 +258,15 @@ int run_camera_calibrate(const std::string& observations_path,
   if (reproj_written) {
     artifacts.named["reprojection_report"] = "reprojection_report.yaml";
   }
+  if (residuals_written) {
+    artifacts.named["reprojection_residuals"] = "reprojection_residuals.yaml";
+  }
   if (auto s = io::save_artifact_index_to_file(artifacts, art_path); !s.ok()) {
     log_error("artifacts", "failed to write " + art_path + ": " + s.message());
     return static_cast<int>(exit_code_for(s.code()));
   }
 
-  if (!reproj.ok()) {
+  if (!reproj.ok() || !residuals.ok()) {
     return static_cast<int>(ExitCode::QualityGateFailure);
   }
 
@@ -254,6 +289,9 @@ int run_camera_calibrate(const std::string& observations_path,
             << "  quality             : " << quality_path << "\n";
   if (reproj_written) {
     std::cout << "  reprojection_report : " << reproj_path << "\n";
+  }
+  if (residuals_written) {
+    std::cout << "  reprojection_residuals : " << residuals_path << "\n";
   }
   std::cout << "  artifacts           : " << art_path << "\n";
 

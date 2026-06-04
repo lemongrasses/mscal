@@ -437,6 +437,9 @@ Expected<CameraIntrinsicsCalibrationRequest> make_camera_intrinsics_request(
   req.image_width  = image_width;
   req.image_height = image_height;
   req.options["camera_model"] = std::string{camera_model};
+  if (document.checkerboard_cols > 0) {
+    req.options["checkerboard_cols"] = std::to_string(document.checkerboard_cols);
+  }
   return req;
 }
 

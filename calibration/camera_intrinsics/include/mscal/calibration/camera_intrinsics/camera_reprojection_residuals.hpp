@@ -6,7 +6,7 @@
 //   residual_norm_px = hypot(residual_x, residual_y)
 //
 // YAML serialization: camera_reprojection_residuals_yaml.cpp.
-// Generation from camera-calibrate arrives in a later wave (M5u+).
+// Generation: OpenCV backend + camera-calibrate (M5u).
 
 #pragma once
 

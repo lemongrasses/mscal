@@ -13,6 +13,7 @@ PRODUCTION_OUTPUTS = frozenset([
     "result.yaml",
     "quality.yaml",
     "reprojection_report.yaml",
+    "reprojection_residuals.yaml",
     "artifacts.yaml",
 ])
 
@@ -26,6 +27,7 @@ EXPECTED_ARTIFACT_KEYS = frozenset([
     "result",
     "quality",
     "reprojection_report",
+    "reprojection_residuals",
 ])
 
 
@@ -115,6 +117,39 @@ def verify_quality(quality_text):
     return True
 
 
+def verify_residuals(residuals_text):
+    if grep(residuals_text, "schema") != "mscal.camera_reprojection_residuals.v1":
+        print("[fail] residuals schema mismatch", file=sys.stderr)
+        return False
+    if "residual_convention:" not in residuals_text:
+        print("[fail] residual_convention missing", file=sys.stderr)
+        return False
+    if "projected_x_minus_observed_x" not in residuals_text:
+        print("[fail] residual convention x missing", file=sys.stderr)
+        return False
+    if int(grep(residuals_text, "view_count") or "0") <= 0:
+        print("[fail] residuals view_count", file=sys.stderr)
+        return False
+    if int(grep(residuals_text, "total_point_count") or "0") <= 0:
+        print("[fail] residuals total_point_count", file=sys.stderr)
+        return False
+    if "views:" not in residuals_text or "corners:" not in residuals_text:
+        print("[fail] residuals views/corners sections missing", file=sys.stderr)
+        return False
+    rmse = grep(residuals_text, "rmse_px")
+    if rmse is None:
+        print("[fail] residuals rmse_px missing", file=sys.stderr)
+        return False
+    try:
+        if not math.isfinite(float(rmse)):
+            print("[fail] residuals rmse_px not finite", file=sys.stderr)
+            return False
+    except ValueError:
+        print("[fail] residuals rmse_px not numeric", file=sys.stderr)
+        return False
+    return True
+
+
 def verify_reprojection(reproj_text):
     if grep(reproj_text, "schema") != "mscal.camera_reprojection_report.v1":
         print("[fail] reprojection schema mismatch", file=sys.stderr)
@@ -172,7 +207,7 @@ def main():
         print("[fail] missing calibration fixtures", file=sys.stderr)
         return 2
 
-    # A. Success with default profile — four production files
+    # A. Success with default profile — five production files
     with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_") as out:
         r = run_cli(cli, [
             "--observations", obs,
@@ -203,6 +238,9 @@ def main():
                 return 1
         with open(os.path.join(out, "reprojection_report.yaml")) as f:
             if not verify_reprojection(f.read()):
+                return 1
+        with open(os.path.join(out, "reprojection_residuals.yaml")) as f:
+            if not verify_residuals(f.read()):
                 return 1
         with open(os.path.join(out, "artifacts.yaml")) as f:
             if not verify_artifacts(out, f.read()):
@@ -352,7 +390,7 @@ def main():
                   str(r.returncode), file=sys.stderr)
             return 1
 
-    # I. Quality failure still writes all four files (exit 3)
+    # I. Quality failure still writes all five files (exit 3)
     with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_qf_") as out:
         r = run_cli(cli, [
             "--observations", obs_three,
@@ -374,6 +412,9 @@ def main():
                 return 1
         with open(os.path.join(out, "reprojection_report.yaml")) as f:
             if not verify_reprojection(f.read()):
+                return 1
+        with open(os.path.join(out, "reprojection_residuals.yaml")) as f:
+            if not verify_residuals(f.read()):
                 return 1
         with open(os.path.join(out, "artifacts.yaml")) as f:
             if not verify_artifacts(out, f.read()):

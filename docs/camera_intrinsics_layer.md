@@ -53,7 +53,8 @@ Convenience: `read_camera_intrinsics_request_from_target_observations_yaml(path,
 ### camera-calibrate CLI (M4e–M4h)
 
 Production path: existing `target_observations.yaml` → `opencv_pinhole` →
-`result.yaml` + `quality.yaml` + `reprojection_report.yaml` + `artifacts.yaml`.
+`result.yaml` + `quality.yaml` + `reprojection_report.yaml` +
+`reprojection_residuals.yaml` + `artifacts.yaml`.
 
 ```bash
 mscal-cli camera-calibrate \
@@ -72,14 +73,14 @@ mscal-cli camera-calibrate \
 | Input | `mscal.target_observations.v1` only (no image folder, no detection) |
 | Image size | Required CLI args (not read from YAML) |
 | `--sensor-id` | Optional; if set, must match observations YAML or exit 1 |
-| Output | `result.yaml`, `quality.yaml`, `reprojection_report.yaml`, `artifacts.yaml` |
+| Output | `result.yaml`, `quality.yaml`, `reprojection_report.yaml`, `reprojection_residuals.yaml`, `artifacts.yaml` |
 | Defaults | `--solver opencv_pinhole`, `--camera-model pinhole`, `--profile default` |
 
 **Output directory policy:** `--out` is created if missing. An existing empty or
-non-empty directory is allowed. The command overwrites its four production
+non-empty directory is allowed. The command overwrites its five production
 filenames when present and does not delete unrelated files. `artifacts.yaml`
-indexes only files produced by this run (`result`, `quality`, and
-`reprojection_report` when written).
+indexes only files produced by this run (`result`, `quality`,
+`reprojection_report`, and `reprojection_residuals` when written).
 
 **Quality profiles** (`evaluate_camera_intrinsics_quality()`):
 
@@ -113,12 +114,13 @@ legacy checks only.
 | 0 | Calibration succeeded; quality `passed` or `passed_with_warnings` |
 | 1 | User/argument error (bad dimensions, profile, sensor-id mismatch, unknown solver) |
 | 2 | Observations file read/parse/schema error |
-| 3 | Request validation, solver failure, result/quality write failure, quality `failed`, or reprojection report failure (partial artifacts may be written) |
+| 3 | Request validation, solver failure, result/quality write failure, quality `failed`, or reprojection / residual report failure (partial artifacts may be written) |
 | 4 | Backend unavailable |
 
-Quality `failed` still writes all four production files when calibration
-succeeds. Reprojection report failure writes `result.yaml` and `quality.yaml` and
-indexes only artifacts that exist.
+Quality `failed` still writes all five production files when calibration
+succeeds. Reprojection or residual report failure writes `result.yaml` and
+`quality.yaml` (and the other report when available) and indexes only artifacts
+that exist. Residual failure logs `camera-calibrate (residuals): ...` on stderr.
 
 `quality.yaml` schema: `mscal.quality_report.v1` with canonical `status`:
 `passed` | `passed_with_warnings` | `failed` (same as IMU calibration).
@@ -130,20 +132,23 @@ per-view pose with OpenCV `solvePnP`, and reports aggregate plus per-view
 reprojection metrics (`rmse_px`, `mean_error_px`, `median_error_px`, etc.).
 Still no target detection and no image-folder loading in `camera-calibrate`.
 
-### Reprojection residual report (M5t, optional artifact contract)
+### Reprojection residual report (M5t/M5u)
 
 **`reprojection_residuals.yaml`** (schema **`mscal.camera_reprojection_residuals.v1`**) is
-the planned optional artifact for per-corner reprojection residuals (see
-[`schema/mscal.camera_reprojection_residuals.v1.yaml`](../schema/mscal.camera_reprojection_residuals.v1.yaml)
+the optional per-corner residual artifact for GUI overlay and detailed diagnostics
+(see [`schema/mscal.camera_reprojection_residuals.v1.yaml`](../schema/mscal.camera_reprojection_residuals.v1.yaml)
 and [`docs/native_gui_residual_overlay_design.md`](native_gui_residual_overlay_design.md)).
+`camera-calibrate` emits it on successful calibration alongside the compact
+`reprojection_report.yaml`. The compact report remains view-level only.
 
-| Item | Status (M5t) |
-|------|----------------|
+| Item | Status |
+|------|--------|
 | C++ types | `CameraReprojectionResidualReport`, `CameraViewResiduals`, `CameraCornerResidual` |
+| OpenCV generation | `compute_camera_reprojection_residual_report_opencv()` (shared solvePnP/projectPoints path with compact report) |
 | YAML writer | `save_camera_reprojection_residual_report_to_string()` / `_to_file()` |
 | Validation | `validate_camera_reprojection_residual_report_for_yaml()` — rejects non-finite values, negative `residual_norm_px`, `point_count` mismatch |
 | Fixture | `tests/fixtures/camera_reprojection_residuals/minimal_residuals.yaml` |
-| Emitted by `camera-calibrate` | **Not yet** (M5u+) |
+| Emitted by `camera-calibrate` | **Yes** (M5u) |
 | GUI consumption | **Not yet** (M5v+) |
 
 **Residual convention** (recorded in YAML under `residual_convention`):

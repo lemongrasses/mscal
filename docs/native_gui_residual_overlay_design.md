@@ -40,19 +40,16 @@ must never run `camera-calibrate` or `detect-targets-debug`.
 | `reprojection_report.yaml` (`mscal.camera_reprojection_report.v1`) | global + **per-view** metrics (`rmse_px`, `mean_error_px`, `max_error_px`, `pose_ok`, `point_count`) | **per-corner** observed/projected/residual data |
 | `result.yaml` | intrinsics `fx/fy/cx/cy`, distortion coefficients | per-view pose |
 
-**Key finding (backend already computes residuals transiently).**
-`backends/opencv_intrinsics/src/opencv_camera_reprojection_report.cpp::compute_view_errors`
-already does, per view:
+**Backend (M5u).** `opencv_camera_reprojection_report.cpp::compute_view_reprojection`
+shares one solvePnP + projectPoints path for both the compact report and
+`reprojection_residuals.yaml`. Per view it:
 
 1. Builds paired `object_pts` / `image_pts` from the observation.
 2. `cv::solvePnP(...)` → per-view pose (`rvec`, `tvec`).
 3. `cv::projectPoints(...)` → `projected` 2D points.
-4. Computes `errors_px[i] = ||image_pts[i] - projected[i]||`.
+4. Emits per-corner residuals (`projected − observed`) and aggregates `errors_px` for metrics.
 
-Today it keeps only `errors_px` (to aggregate metrics) and **discards** `projected`,
-`rvec`, and `tvec`. The data needed for residual overlay therefore already exists at the
-exact point where metrics are computed — no new calibration math is required, only
-*retention and serialization*.
+`camera-calibrate` writes `reprojection_residuals.yaml` on success; GUI loading is M5v+.
 
 This strongly favors a **CLI/backend-produced** artifact (Options A/B) over GUI-side
 recomputation (Option C).
@@ -252,8 +249,8 @@ All consistent with M5p drawing (image-pixel → display mapping in
 
 | Wave | Scope |
 |------|--------|
-| **M5t** | ✅ Residual artifact **schema + YAML writer** (`mscal.camera_reprojection_residuals.v1`, `camera_reprojection_residuals_yaml.cpp`); not emitted by CLI yet |
-| **M5u** | Generate residual artifact from `camera-calibrate` (retain `projected`/pose in backend; opt-in flag; `artifacts.yaml` index) |
+| **M5t** | ✅ Residual artifact **schema + YAML writer** (`mscal.camera_reprojection_residuals.v1`, `camera_reprojection_residuals_yaml.cpp`) |
+| **M5u** | ✅ Generate residual artifact from `camera-calibrate` (`compute_camera_reprojection_residual_report_opencv`; `artifacts.yaml` index) |
 | **M5v** | GUI **load** residual artifact (GUI-side model + yaml-cpp loader; "not available" when absent) |
 | **M5w** | GUI **draw** residual vectors (observed→projected lines, color by norm) |
 | **M5x** | Residual **threshold + selected corner details** + per-view residual summary |
@@ -284,7 +281,7 @@ frame/image alignment that residual overlay will reuse.
 
 ## References
 
-- `backends/opencv_intrinsics/src/opencv_camera_reprojection_report.cpp` (computes & discards projected points / pose)
+- `backends/opencv_intrinsics/src/opencv_camera_reprojection_report.cpp` (shared view reprojection + residual emission)
 - `calibration/camera_intrinsics/include/.../camera_reprojection_report.hpp`
 - `schema/mscal.camera_reprojection_report.v1.yaml`
 - `schema/mscal.camera_reprojection_residuals.v1.yaml`

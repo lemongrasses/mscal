@@ -84,7 +84,8 @@ a selected reprojection view to the matching observation frame; M5r adds one-cli
 sync+load and overlay consistency checks; M5s designs the residual overlay path
 (per-corner residuals are not in current artifacts yet — see
 `docs/native_gui_residual_overlay_design.md`). M5t adds the optional residual artifact
-schema and YAML writer (`mscal.camera_reprojection_residuals.v1`); CLI emission is M5u+.
+schema and YAML writer (`mscal.camera_reprojection_residuals.v1`); M5u emits
+`reprojection_residuals.yaml` from `camera-calibrate`.
 The JS viewer remains useful for quick inspection.
 CI keeps
 `MSCAL_WITH_GUI=OFF` in `headless-ci`.
@@ -282,14 +283,15 @@ mscal-cli camera-calibrate --observations target_observations.yaml \
 `camera-calibrate` reads **`target_observations.yaml` only** — it does not load
 image folders or run target detection. Image width/height are required CLI
 arguments. Writes `result.yaml`, `quality.yaml` (`--profile default|relaxed`),
-`reprojection_report.yaml` (diagnostic; pinhole/radtan, solvePnP per view), and
-`artifacts.yaml`. Creates `--out` if needed; overwrites the four production
+`reprojection_report.yaml` (diagnostic; pinhole/radtan, solvePnP per view),
+`reprojection_residuals.yaml` (per-corner residuals; projected − observed), and
+`artifacts.yaml`. Creates `--out` if needed; overwrites the five production
 filenames; unrelated files in `--out` are left untouched and not indexed.
 
 Quality status: `passed` | `passed_with_warnings` | `failed`. Exit **0** when
 quality passes or warns; **1** argument/user errors; **2** observations
-read/parse; **3** validation, solver, quality failed, or reprojection report
-failure (partial outputs may remain).
+read/parse; **3** validation, solver, quality failed, or reprojection / residual
+report failure (partial outputs may remain).
 
 **Manual real-data smoke test** (checkerboard images on disk, two-step pipeline):
 [`docs/manual_validation/camera_checkerboard_smoke.md`](docs/manual_validation/camera_checkerboard_smoke.md)

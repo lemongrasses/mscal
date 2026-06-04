@@ -6,3 +6,5 @@ named:
   result: result.yaml
   quality: quality.yaml
   reprojection_report: reprojection_report.yaml
+  # reprojection_residuals.yaml is produced by camera-calibrate (M5u); omitted here
+  # because a full per-corner file would be large for this static viewer sample.

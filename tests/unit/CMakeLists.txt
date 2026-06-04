@@ -63,6 +63,9 @@ mscal_add_unit_test(unit_camera_intrinsics_quality
 mscal_add_unit_test(unit_camera_reprojection_report
                     test_camera_reprojection_report.cpp
                     mscal::backend::opencv_intrinsics)
+mscal_add_unit_test(unit_opencv_camera_reprojection_residuals
+                    test_opencv_camera_reprojection_residuals.cpp
+                    mscal::backend::opencv_intrinsics)
 mscal_add_unit_test(unit_camera_reprojection_residuals_yaml
                     test_camera_reprojection_residuals_yaml.cpp
                     mscal::calibration::camera_intrinsics)

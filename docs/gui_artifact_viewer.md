@@ -13,7 +13,7 @@ for the future integrated workbench.
 
 | Type | CLI | Production files |
 |------|-----|------------------|
-| **camera-calibrate** | `mscal-cli camera-calibrate` | `artifacts.yaml`, `result.yaml`, `quality.yaml`, `reprojection_report.yaml` |
+| **camera-calibrate** | `mscal-cli camera-calibrate` | `artifacts.yaml`, `result.yaml`, `quality.yaml`, `reprojection_report.yaml`, `reprojection_residuals.yaml` |
 | **imu-calibrate** | `mscal-cli imu-calibrate` | `artifacts.yaml`, `result.yaml`, `quality.yaml`, `diagnostics.yaml`, `allan_curve.csv`, `allan_noise_summary.csv` |
 
 ## Architecture
