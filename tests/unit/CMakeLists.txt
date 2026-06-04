@@ -117,6 +117,19 @@ if(MSCAL_WITH_GUI AND TARGET mscal_gui_workbench)
   set_tests_properties(unit_camera_target_observations_loader PROPERTIES
     LABELS "unit;gui")
 
+  add_executable(unit_camera_overlay_session_status
+                 test_camera_overlay_session_status.cpp)
+  target_link_libraries(unit_camera_overlay_session_status PRIVATE
+    mscal::gui::workbench
+    mscal::options)
+  target_include_directories(unit_camera_overlay_session_status PRIVATE
+    ${CMAKE_SOURCE_DIR}/gui)
+  target_compile_features(unit_camera_overlay_session_status PRIVATE cxx_std_20)
+  add_test(NAME unit_camera_overlay_session_status
+           COMMAND unit_camera_overlay_session_status)
+  set_tests_properties(unit_camera_overlay_session_status PROPERTIES
+    LABELS "unit;gui")
+
   add_executable(unit_artifact_residual_discovery
                  test_artifact_residual_discovery.cpp)
   target_link_libraries(unit_artifact_residual_discovery PRIVATE

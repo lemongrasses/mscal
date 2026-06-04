@@ -69,6 +69,8 @@ def main():
         os.path.join(WORKBENCH_DIR, "camera_residual_association.cpp"),
         os.path.join(WORKBENCH_DIR, "artifact_residual_discovery.hpp"),
         os.path.join(WORKBENCH_DIR, "artifact_residual_discovery.cpp"),
+        os.path.join(WORKBENCH_DIR, "camera_overlay_session_status.hpp"),
+        os.path.join(WORKBENCH_DIR, "camera_overlay_session_status.cpp"),
         os.path.join(
             REPO,
             "examples/artifacts/camera_residuals_minimal",
@@ -227,6 +229,12 @@ def main():
         "Residual artifact: manually loaded",
         "autoload_camera_residuals_for_bundle",
         "find_residual_artifact_path_for_bundle",
+        "Overlay session",
+        "Load sample overlay session",
+        "Current readiness",
+        "compute_camera_overlay_session_status",
+        "camera_overlay_session_next_action",
+        "workbench_load_artifact_directory",
         "Select a reprojection view to inspect residual corners",
         "Show residual overlay",
         "Show projected points",
@@ -475,6 +483,8 @@ def main():
         errors.append("native doc missing M5w residual vector overlay note")
     if "auto-load" not in native_doc.lower():
         errors.append("native doc missing residual auto-load note")
+    if "overlay session" not in native_doc.lower():
+        errors.append("native doc missing overlay session UX note")
     if "camera_residuals_minimal" not in native_doc:
         errors.append("native doc missing camera_residuals_minimal sample path")
     if "camera_overlay_draw.cpp" not in wb_cmake:
@@ -489,6 +499,8 @@ def main():
         errors.append("workbench CMake missing camera_residual_association.cpp")
     if "artifact_residual_discovery.cpp" not in wb_cmake:
         errors.append("workbench CMake missing artifact_residual_discovery.cpp")
+    if "camera_overlay_session_status.cpp" not in wb_cmake:
+        errors.append("workbench CMake missing camera_overlay_session_status.cpp")
 
     discovery_src = read(
         os.path.join(WORKBENCH_DIR, "artifact_residual_discovery.cpp")
@@ -505,6 +517,17 @@ def main():
     shell_src = read(os.path.join(WORKBENCH_DIR, "workbench_shell.cpp"))
     if "autoload_camera_residuals_for_bundle" not in shell_src:
         errors.append("workbench_shell missing autoload_camera_residuals_for_bundle")
+
+    session_src = read(
+        os.path.join(WORKBENCH_DIR, "camera_overlay_session_status.cpp")
+    )
+    for needle in (
+        "ready for detected-corner overlay",
+        "ready for residual overlay",
+        "camera_overlay_session_next_action",
+    ):
+        if needle not in session_src:
+            errors.append("camera_overlay_session_status.cpp missing: " + needle)
     if "imu" not in native_doc.lower() or "allan" not in native_doc.lower():
         errors.append("native doc missing IMU Allan panel mention")
     if "allan deviation plot" not in native_doc.lower():

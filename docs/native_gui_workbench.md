@@ -254,6 +254,19 @@ Design background: [`native_gui_residual_overlay_design.md`](native_gui_residual
 Loaders: `camera_residual_artifact_loader.cpp`, `camera_residual_association.cpp`,
 `artifact_residual_discovery.cpp`.
 
+## M5ab: Overlay session UX
+
+The **Image overlay** section includes an **Overlay session** summary
+(`camera_overlay_session_status.cpp`) that lists bundle, observations, image
+directory, residual artifact, selected views, loaded image, and **current readiness**
+(`not ready` → `ready for residual overlay`). A concise **Next:** line suggests the
+next manual step. **Load sample overlay session** sets demo paths
+(`camera_calibrate_minimal`, `camera_target_observations_minimal`,
+`camera_overlay_minimal/images`, `camera_residuals_minimal`), selects `frame_a`, and
+syncs observation frame — it does **not** auto-load the image (use **Use selected view
+and load image**). Session state is **in-memory only** (no project file). The GUI does
+not run `camera-calibrate` or `detect-targets-debug`.
+
 ## Future native features
 - Native OS folder picker (optional lightweight dependency)
 - Overlay polish / residual overlay design (M5r+)

@@ -380,6 +380,16 @@ void draw_status_bar() {
 
 }  // namespace
 
+void workbench_load_artifact_directory(const char* path) {
+  set_path_and_load(path);
+}
+
+bool workbench_has_loaded_camera_bundle() {
+  const auto& b = state().bundle;
+  return state().has_bundle && bundle_load_ok(b) &&
+         b.type == ArtifactBundleType::CameraCalibrate;
+}
+
 void initialize() {
   workbench_register_set_status(set_status);
   state().has_bundle = false;

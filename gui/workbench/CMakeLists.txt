@@ -20,6 +20,7 @@ add_library(mscal_gui_workbench STATIC
   camera_view_table.cpp
   artifact_load_ux.cpp
   artifact_residual_discovery.cpp
+  camera_overlay_session_status.cpp
   camera_overlay_model.cpp
   camera_target_observations_loader.cpp
   camera_image_loader.cpp

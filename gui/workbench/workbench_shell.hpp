@@ -11,4 +11,10 @@ void render_frame();
 /// Initialize workbench state once after ImGui context creation.
 void initialize();
 
+/// Load artifact directory (same as Sessions panel Load).
+void workbench_load_artifact_directory(const char* path);
+
+/// True when a camera-calibrate bundle loaded successfully.
+bool workbench_has_loaded_camera_bundle();
+
 }  // namespace mscal::gui::workbench

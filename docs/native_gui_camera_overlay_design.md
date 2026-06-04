@@ -7,7 +7,9 @@
 **M5p** draws detected 2D corners on the loaded image (`camera_overlay_draw.cpp`).
 **M5q** syncs a selected reprojection view to the matching observation frame
 (`camera_overlay_association.cpp`). **M5r** adds one-click sync+load and an overlay
-consistency diagnostic block (`camera_overlay_consistency.cpp`).
+consistency diagnostic block (`camera_overlay_consistency.cpp`). **M5ab** adds an
+**Overlay session** readiness block and **Load sample overlay session** for demo paths
+(in-memory only; no workflow execution).
 **M5m** added design and model stubs. The native workbench does **not** draw
 **M5w** draws residual vectors from loaded `reprojection_residuals.yaml` (observed →
 projected) alongside detected corners when enabled.
@@ -195,6 +197,8 @@ are stable.
 | **M5s** | ✅ Residual overlay **design** (`docs/native_gui_residual_overlay_design.md`) |
 | **M5t–M5v** | ✅ Residual artifact schema, CLI emission, GUI load + table |
 | **M5w** | ✅ Draw residual vectors on image (`draw_camera_residual_overlay`) |
+| **M5aa** | ✅ Residual auto-load from camera bundle |
+| **M5ab** | ✅ Overlay session readiness summary + sample session loader |
 | **M5x+** | Residual overlay polish, selected-corner details, real-data smoke |
 
 Optional parallel tracks: native folder picker (separate from M5l fallback), bundle
