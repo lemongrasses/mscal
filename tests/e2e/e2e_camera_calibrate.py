@@ -14,6 +14,7 @@ PRODUCTION_OUTPUTS = frozenset([
     "quality.yaml",
     "reprojection_report.yaml",
     "reprojection_residuals.yaml",
+    "calibration_report.md",
     "artifacts.yaml",
 ])
 
@@ -28,6 +29,7 @@ EXPECTED_ARTIFACT_KEYS = frozenset([
     "quality",
     "reprojection_report",
     "reprojection_residuals",
+    "calibration_report",
 ])
 
 
@@ -193,6 +195,22 @@ def verify_reprojection(reproj_text):
     return True
 
 
+def verify_calibration_report(md_text):
+    for heading in (
+        "Camera Calibration Report",
+        "## Quality",
+        "## Intrinsics",
+        "## Reprojection Metrics",
+        "## Residual Metrics",
+        "## Top Views",
+    ):
+        if heading not in md_text:
+            print("[fail] calibration_report.md missing: " + heading,
+                  file=sys.stderr)
+            return False
+    return True
+
+
 def verify_artifacts(out_dir, arts_text, expected_keys=EXPECTED_ARTIFACT_KEYS):
     keys = artifact_keys(arts_text)
     if keys != expected_keys:
@@ -265,6 +283,9 @@ def main():
                 return 1
         with open(os.path.join(out, "reprojection_residuals.yaml")) as f:
             if not verify_residuals(f.read()):
+                return 1
+        with open(os.path.join(out, "calibration_report.md")) as f:
+            if not verify_calibration_report(f.read()):
                 return 1
         with open(os.path.join(out, "artifacts.yaml")) as f:
             if not verify_artifacts(out, f.read()):
@@ -414,7 +435,7 @@ def main():
                   str(r.returncode), file=sys.stderr)
             return 1
 
-    # I. Quality failure still writes all five files (exit 3)
+    # I. Quality failure still writes all six files (exit 3)
     with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_qf_") as out:
         r = run_cli(cli, [
             "--observations", obs_three,
@@ -444,6 +465,9 @@ def main():
                 return 1
         with open(os.path.join(out, "reprojection_residuals.yaml")) as f:
             if not verify_residuals(f.read()):
+                return 1
+        with open(os.path.join(out, "calibration_report.md")) as f:
+            if not verify_calibration_report(f.read()):
                 return 1
         with open(os.path.join(out, "artifacts.yaml")) as f:
             if not verify_artifacts(out, f.read()):

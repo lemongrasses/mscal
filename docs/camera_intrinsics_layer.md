@@ -54,7 +54,7 @@ Convenience: `read_camera_intrinsics_request_from_target_observations_yaml(path,
 
 Production path: existing `target_observations.yaml` → `opencv_pinhole` →
 `result.yaml` + `quality.yaml` + `reprojection_report.yaml` +
-`reprojection_residuals.yaml` + `artifacts.yaml`.
+`reprojection_residuals.yaml` + `calibration_report.md` + `artifacts.yaml`.
 
 ```bash
 mscal-cli camera-calibrate \
@@ -73,14 +73,26 @@ mscal-cli camera-calibrate \
 | Input | `mscal.target_observations.v1` only (no image folder, no detection) |
 | Image size | Required CLI args (not read from YAML) |
 | `--sensor-id` | Optional; if set, must match observations YAML or exit 1 |
-| Output | `result.yaml`, `quality.yaml`, `reprojection_report.yaml`, `reprojection_residuals.yaml`, `artifacts.yaml` |
+| Output | `result.yaml`, `quality.yaml`, `reprojection_report.yaml`, `reprojection_residuals.yaml`, `calibration_report.md`, `artifacts.yaml` |
 | Defaults | `--solver opencv_pinhole`, `--camera-model pinhole`, `--profile default` |
 
 **Output directory policy:** `--out` is created if missing. An existing empty or
-non-empty directory is allowed. The command overwrites its five production
+non-empty directory is allowed. The command overwrites its six production
 filenames when present and does not delete unrelated files. `artifacts.yaml`
 indexes only files produced by this run (`result`, `quality`,
-`reprojection_report`, and `reprojection_residuals` when written).
+`reprojection_report`, `reprojection_residuals`, and `calibration_report` when
+written).
+
+**Human-readable report** (`calibration_report.md`, M5ac): concise markdown
+summary derived from in-memory result, quality, reprojection, and residual data
+after calibration — **not** reparsed from YAML. YAML artifacts remain the
+authoritative machine-readable outputs; the markdown report is for manual
+review, signoff, and documentation. Sections: summary, intrinsics, dataset counts,
+quality (including failed status and rejection reasons), reprojection metrics,
+residual metrics (or unavailable note), top five views by max error, and notes.
+Writer: `save_camera_calibration_report_markdown_to_string` /
+`save_camera_calibration_report_markdown_to_file` in
+`camera_calibration_report_markdown.hpp`.
 
 **Quality profiles** (`evaluate_camera_intrinsics_quality()`):
 
@@ -134,10 +146,14 @@ under default thresholds.
 | 3 | Request validation, solver failure, result/quality write failure, quality `failed`, or reprojection / residual report failure (partial artifacts may be written) |
 | 4 | Backend unavailable |
 
-Quality `failed` still writes all five production files when calibration
-succeeds. Reprojection or residual report failure writes `result.yaml` and
+Quality `failed` still writes all six production files when calibration
+succeeds (including `calibration_report.md` when report data exists).
+Reprojection or residual report failure writes `result.yaml` and
 `quality.yaml` (and the other report when available) and indexes only artifacts
-that exist. Residual failure logs `camera-calibrate (residuals): ...` on stderr.
+that exist. Markdown report write failure logs `camera-calibrate (report): ...`
+on stderr and exits **3** while leaving other artifacts indexed when written.
+Residual failure logs `camera-calibrate (residuals): ...` on stderr; the markdown
+report omits residual metrics or notes unavailability when residual data is absent.
 
 `quality.yaml` schema: `mscal.quality_report.v1` with canonical `status`:
 `passed` | `passed_with_warnings` | `failed` (same as IMU calibration).

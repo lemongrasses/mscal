@@ -1,6 +1,6 @@
 # Camera calibration — Phase 1 status
 
-Last updated: **2026-06-05** (M5z: residual-aware quality metrics in `quality.yaml`).
+Last updated: **2026-06-04** (M5ac: `calibration_report.md` human-readable summary).
 
 ## Real-data reference
 
@@ -32,7 +32,8 @@ Prior exploratory run: `camera_checkerboard_smoke_001` (detection gaps, higher e
 | `quality.yaml` | `passed` / `passed_with_warnings` / `failed`; **reprojection-aware checks** (M4t) |
 | `reprojection_report.yaml` | Global + per-view metrics |
 | `reprojection_residuals.yaml` | Per-corner residuals (M5u); validated on smoke_002 (M5x) |
-| `artifacts.yaml` | Indexed outputs (includes `reprojection_residuals` when written) |
+| `calibration_report.md` | Human-readable summary (M5ac); YAML remains authoritative |
+| `artifacts.yaml` | Indexed outputs (includes `reprojection_residuals`, `calibration_report` when written) |
 | Manual validation docs | Smoke workflow, recapture guidance, run notes M4j–M4s |
 | Real-data reference | **smoke_002** frozen (M4s) |
 

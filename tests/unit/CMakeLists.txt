@@ -69,6 +69,9 @@ mscal_add_unit_test(unit_opencv_camera_reprojection_residuals
 mscal_add_unit_test(unit_camera_reprojection_residuals_yaml
                     test_camera_reprojection_residuals_yaml.cpp
                     mscal::calibration::camera_intrinsics)
+mscal_add_unit_test(unit_camera_calibration_report_markdown
+                    test_camera_calibration_report_markdown.cpp
+                    mscal::calibration::camera_intrinsics)
 
 if(MSCAL_WITH_GUI AND TARGET mscal_gui_workbench)
   add_executable(unit_artifact_bundle_loader test_artifact_bundle_loader.cpp)

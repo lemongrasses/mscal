@@ -290,9 +290,11 @@ mscal-cli camera-calibrate --observations target_observations.yaml \
 image folders or run target detection. Image width/height are required CLI
 arguments. Writes `result.yaml`, `quality.yaml` (`--profile default|relaxed`),
 `reprojection_report.yaml` (diagnostic; pinhole/radtan, solvePnP per view),
-`reprojection_residuals.yaml` (per-corner residuals; projected − observed), and
-`artifacts.yaml`. Creates `--out` if needed; overwrites the five production
-filenames; unrelated files in `--out` are left untouched and not indexed.
+`reprojection_residuals.yaml` (per-corner residuals; projected − observed),
+`calibration_report.md` (human-readable summary for review/signoff; derived from
+the YAML artifacts, which remain authoritative), and `artifacts.yaml`. Creates
+`--out` if needed; overwrites the six production filenames; unrelated files in
+`--out` are left untouched and not indexed.
 
 Quality status: `passed` | `passed_with_warnings` | `failed`. Exit **0** when
 quality passes or warns; **1** argument/user errors; **2** observations

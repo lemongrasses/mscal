@@ -9,6 +9,7 @@
 #include <mscal/backend/opencv_intrinsics/opencv_camera_intrinsics_solver.hpp>
 #include <mscal/backend/opencv_intrinsics/opencv_camera_reprojection_report.hpp>
 #include <mscal/backend/opencv_intrinsics/opencv_camera_reprojection_residual_report.hpp>
+#include <mscal/calibration/camera_intrinsics/camera_calibration_report_markdown.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_intrinsics_quality.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_reprojection_report.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_reprojection_residuals_yaml.hpp>
@@ -177,6 +178,8 @@ int run_camera_calibrate(const std::string& observations_path,
       (fs::path{out_dir} / "reprojection_report.yaml").string();
   const auto residuals_path =
       (fs::path{out_dir} / "reprojection_residuals.yaml").string();
+  const auto report_md_path =
+      (fs::path{out_dir} / "calibration_report.md").string();
   const auto art_path = (fs::path{out_dir} / "artifacts.yaml").string();
 
   auto reproj = ocv::compute_camera_reprojection_report_opencv(req.value(), result);
@@ -256,6 +259,15 @@ int run_camera_calibrate(const std::string& observations_path,
     }
   }
 
+  bool report_written = false;
+  if (auto s = ci::save_camera_calibration_report_markdown_to_file(
+          result, quality, reproj_ptr, residual_ptr, report_md_path);
+      !s.ok()) {
+    log_error("report", "failed to write " + report_md_path + ": " + s.message());
+  } else {
+    report_written = true;
+  }
+
   ArtifactIndex artifacts;
   artifacts.out_dir = out_dir;
   artifacts.named["result"]  = "result.yaml";
@@ -266,12 +278,16 @@ int run_camera_calibrate(const std::string& observations_path,
   if (residuals_written) {
     artifacts.named["reprojection_residuals"] = "reprojection_residuals.yaml";
   }
+  if (report_written) {
+    artifacts.named["calibration_report"] = "calibration_report.md";
+  }
   if (auto s = io::save_artifact_index_to_file(artifacts, art_path); !s.ok()) {
     log_error("artifacts", "failed to write " + art_path + ": " + s.message());
     return static_cast<int>(exit_code_for(s.code()));
   }
 
-  if (!reproj.ok() || !residuals.ok()) {
+  bool pipeline_incomplete = !reproj.ok() || !residuals.ok() || !report_written;
+  if (pipeline_incomplete) {
     return static_cast<int>(ExitCode::QualityGateFailure);
   }
 
@@ -297,6 +313,9 @@ int run_camera_calibrate(const std::string& observations_path,
   }
   if (residuals_written) {
     std::cout << "  reprojection_residuals : " << residuals_path << "\n";
+  }
+  if (report_written) {
+    std::cout << "  calibration_report  : " << report_md_path << "\n";
   }
   std::cout << "  artifacts           : " << art_path << "\n";
 
