@@ -255,7 +255,7 @@ Observed max errors on the committed golden (well inside tolerance): ADEV rel
 
 ## Cross-references
 
-- EuRoC IMU CSV adapter design: [`euroc_dataset_adapter_design.md`](euroc_dataset_adapter_design.md) (`euroc_imu` format, M5aj)
+- EuRoC IMU adapter: [`euroc_dataset_adapter_design.md`](euroc_dataset_adapter_design.md) (`euroc_imu`, M5al); `imu-calibrate --imu-format euroc_imu`
 - EuRoC dataset compatibility review: [`manual_validation/euroc_calibration_dataset_review.md`](manual_validation/euroc_calibration_dataset_review.md)
 - Reference MATLAB: [`references/matlab/imu_allan/AllanVar.m`](../references/matlab/imu_allan/AllanVar.m), [`references/matlab/imu_allan/ErrorModel.m`](../references/matlab/imu_allan/ErrorModel.m)
 - C++ public API: [`backends/allan_variance/include/mscal/backend/allan_variance/`](../backends/allan_variance/include/mscal/backend/allan_variance)

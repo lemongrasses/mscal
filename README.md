@@ -104,9 +104,10 @@ M5ah documents Phase 1 camera + native GUI MVP signoff:
 [`camera_checkerboard_smoke_002_reference_freeze.md`](docs/manual_validation/runs/camera_checkerboard_smoke_002_reference_freeze.md)).
 EuRoC MAV calibration bundle compatibility:
 [`docs/manual_validation/euroc_calibration_dataset_review.md`](docs/manual_validation/euroc_calibration_dataset_review.md).
-EuRoC adapter design (M5aj) and `euroc_camera` reader (M5ak):
+EuRoC adapter design (M5aj), `euroc_camera` (M5ak), `euroc_imu` (M5al):
 [`docs/euroc_dataset_adapter_design.md`](docs/euroc_dataset_adapter_design.md).
-Use `inspect-dataset --images <seq>/mav0/cam0 --image-format euroc_camera`.
+Use `inspect-dataset --images <seq>/mav0/cam0 --image-format euroc_camera` and
+`inspect-dataset --imu <seq>/mav0/imu0 --imu-format euroc_imu`.
 The JS viewer remains useful for quick inspection.
 CI keeps
 `MSCAL_WITH_GUI=OFF` in `headless-ci`.

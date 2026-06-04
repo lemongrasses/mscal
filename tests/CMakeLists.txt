@@ -69,6 +69,17 @@ if(TARGET mscal_cli)
     LABELS "e2e;cli;imu;adapter"
   )
 
+  add_test(
+    NAME e2e_inspect_dataset_euroc_imu
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_inspect_dataset_euroc_imu.py
+      $<TARGET_FILE:mscal_cli>
+  )
+  set_tests_properties(e2e_inspect_dataset_euroc_imu PROPERTIES
+    LABELS "e2e;cli;imu;adapter"
+  )
+
   # M2a: end-to-end Allan-variance debug subcommand. Uses the M1
   # fixture; ten samples is enough to populate every output artifact
   # even though it is too short for meaningful noise fitting.

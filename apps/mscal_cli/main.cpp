@@ -40,6 +40,7 @@
 #include <mscal/adapters/common/imu_dataset.hpp>
 #include <mscal/adapters/common/imu_dataset_reader.hpp>
 #include <mscal/adapters/common/imu_diagnostics_builder.hpp>
+#include <mscal/adapters/euroc_imu/euroc_imu_reader.hpp>
 #include <mscal/adapters/imu_csv/imu_csv_reader.hpp>
 #include <mscal/backend/allan_variance/allan_options.hpp>
 #include <mscal/backend/allan_variance/allan_result.hpp>
@@ -96,6 +97,7 @@ ExitCode exit_code_for(mscal::ErrorCode c) {
 // so the supported-format list in this file is the source of truth.
 mscal::adapters::common::ImuAdapterRegistry make_default_imu_registry() {
   mscal::adapters::common::ImuAdapterRegistry registry;
+  mscal::adapters::euroc_imu::register_euroc_imu_adapter(registry);
   mscal::adapters::imu_csv::register_imu_csv_adapter(registry);
   return registry;
 }
@@ -620,7 +622,8 @@ int run_imu_calibrate(const std::string& imu_path,
     std::cerr << "imu-calibrate: " << loaded.error().message() << "\n";
     const auto code = loaded.code();
     if (code == mscal::ErrorCode::InvalidArgument) {
-      std::cerr << "imu-calibrate: supported --imu-format values: auto, csv\n";
+      std::cerr << "imu-calibrate: supported --imu-format values: auto, csv, "
+                   "euroc_imu\n";
     }
     return static_cast<int>(exit_code_for(code));
   }
@@ -701,7 +704,7 @@ int main(int argc, char** argv) {
                       "Path to IMU dataset (CSV today; more formats land "
                       "as new adapters)");
   inspect->add_option("--imu-format", inspect_imu_format,
-                      "IMU adapter to use (auto|csv). Default: auto.")
+                      "IMU adapter to use (auto|csv|euroc_imu). Default: auto.")
       ->capture_default_str();
   inspect->add_option("--images", inspect_images,
                       "Path to image directory (image_folder adapter)");
@@ -762,7 +765,7 @@ int main(int argc, char** argv) {
   allan->add_option("--imu",        allan_imu,
                     "Path to IMU dataset");
   allan->add_option("--imu-format", allan_imu_format,
-                    "IMU adapter to use (auto|csv). Default: auto.")
+                    "IMU adapter to use (auto|csv|euroc_imu). Default: auto.")
       ->capture_default_str();
   allan->add_option("--sensor-id",  allan_sensor_id,
                     "Sensor id for the IMU input")
@@ -786,7 +789,7 @@ int main(int argc, char** argv) {
   std::size_t imu_allan_max_num_m = 100;
   imu->add_option("--imu", imu_path, "Path to IMU dataset")->required();
   imu->add_option("--imu-format", imu_format,
-                  "IMU adapter (auto|csv). Default: auto.")
+                  "IMU adapter (auto|csv|euroc_imu). Default: auto.")
       ->capture_default_str();
   imu->add_option("--sensor-id", imu_sensor_id, "Sensor identifier")
       ->capture_default_str();

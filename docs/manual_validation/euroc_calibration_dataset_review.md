@@ -164,8 +164,9 @@ images is expected to fail (verified on 10-frame subset: 0/10).
 | AprilGrid detection | `cam_april`, `imu_april` cam0 | checkerboard only | **Blocked** — need AprilGrid detector |
 | Kalibr target YAML | `*.yaml` at sequence root | CLI flags manual | **No auto-import** — operator must transcribe rows/cols/size |
 | Stereo / extrinsics | cam0 + cam1 + `T_BS` in YAML | intrinsics-only Phase 1 | **Not in scope** — single-camera path only |
-| IMU CSV load | `imu0/data.csv` | `imu_csv` adapter | **Fails as-is** — column names do not match aliases |
-| IMU Allan / noise | long EuRoC IMU logs | `imu-calibrate` | **Blocked** until CSV header mapping |
+| IMU CSV load | `imu0/data.csv` | `imu_csv` adapter | **Fails as-is** — use `euroc_imu` on `mav0/imu0` |
+| EuRoC IMU directory (M5al) | `mav0/imu0` | `euroc_imu` | **Works** — canonical wx/wy/wz, ax/ay/az, ns timestamps |
+| IMU Allan / noise | long EuRoC IMU logs | `imu-calibrate` with `euroc_imu` | **Registered** — dynamic motion may yield weak Allan fits (M5am) |
 | ROS `.bag` | per sequence | none | **Not consumed** |
 | `sensor.yaml` intrinsics | factory / prior | not used by CLI | Informational only |
 
@@ -281,9 +282,22 @@ on `mav0/cam0` uses EuRoC `data.csv` timestamps (no sidecar conversion).
 | `sample_rate_hz` | **~20** |
 | Warnings | **0** |
 
-**Implement next:** `wave/phase1-m5al-euroc-imu-adapter`.
+**Implemented (M5al):** `euroc_imu` adapter — `inspect-dataset --imu-format euroc_imu` on `mav0/imu0`.
 
-**Then:** `wave/phase1-m5am-euroc-real-dataset-smoke`,
+**M5al real-data inspect smoke** (`cam_checkerboard/mav0/imu0`, `/tmp` only):
+
+| Item | Value |
+|------|-------|
+| Exit | **0** |
+| `sample_count` | **23761** |
+| `duration_s` | **~118.8** |
+| `sample_rate_hz` | **~200** |
+| `timestamp_monotonic` | **yes** |
+| Warnings | **0** |
+
+**Next:** `wave/phase1-m5am-euroc-real-dataset-smoke` (detect/calibrate/imu-calibrate notes on real bundle).
+
+**Then:**
 `wave/phase1-m5an-aprilgrid-detector-design` (April sequences).
 
 ---

@@ -28,6 +28,7 @@ def main():
     for needle in (
         "euroc_camera",
         "M5ak",
+        "M5al",
         "euroc_imu",
         "#timestamp [ns]",
         "w_RS_S_x",

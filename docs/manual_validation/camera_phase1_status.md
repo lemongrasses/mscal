@@ -6,7 +6,7 @@ Last updated: **2026-06-04** (M5ah: Phase 1 camera + native GUI signoff review).
 
 **External dataset review:** [`euroc_calibration_dataset_review.md`](euroc_calibration_dataset_review.md) — EuRoC MAV bundle compatibility (M5ai).
 
-**EuRoC adapter design:** [`../euroc_dataset_adapter_design.md`](../euroc_dataset_adapter_design.md) — `euroc_camera` / `euroc_imu` (M5aj).
+**EuRoC adapters:** [`../euroc_dataset_adapter_design.md`](../euroc_dataset_adapter_design.md) — `euroc_camera` (M5ak), `euroc_imu` (M5al).
 
 ## Real-data reference
 

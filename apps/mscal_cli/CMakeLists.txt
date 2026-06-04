@@ -20,6 +20,7 @@ target_link_libraries(mscal_cli
     mscal::adapters::common
     mscal::adapters::euroc_camera
     mscal::adapters::camera_image_folder
+    mscal::adapters::euroc_imu
     mscal::adapters::imu_csv
     mscal::backend::allan_variance
     mscal::backend::opencv_detectors
