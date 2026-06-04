@@ -85,8 +85,8 @@ sync+load and overlay consistency checks; M5s designs the residual overlay path
 (per-corner residuals are not in current artifacts yet — see
 `docs/native_gui_residual_overlay_design.md`). M5t adds the optional residual artifact
 schema and YAML writer (`mscal.camera_reprojection_residuals.v1`); M5u emits
-`reprojection_residuals.yaml` from `camera-calibrate`; M5v loads it in the native GUI
-(summary + per-corner table for the selected view; no vector drawing yet).
+`reprojection_residuals.yaml` from `camera-calibrate`; M5v loads it in the native GUI;
+M5w draws residual vectors on the image preview (observed → projected, visual-only colors).
 The JS viewer remains useful for quick inspection.
 CI keeps
 `MSCAL_WITH_GUI=OFF` in `headless-ci`.

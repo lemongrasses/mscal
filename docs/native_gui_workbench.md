@@ -226,11 +226,13 @@ Still **detected-corner overlay only** — no residual vectors or projected poin
 (`mscal.camera_reprojection_residuals.v1`). Older camera sample bundles without this
 file still load.
 
-**M5v (this wave):** the camera panel **Residual overlay** section can load the residual
-artifact manually (`Load residual artifact` / `Load residual sample`). It shows global
-residual metrics, convention, and a **per-corner residual table** for the selected
-reprojection view (matched by `frame_path` basename, `view_index`, or `timestamp_ns`).
-**No residual vectors are drawn** on the image yet.
+**M5v:** load residual artifact manually; global metrics + per-corner table for the
+selected reprojection view.
+
+**M5w:** **Residual vector overlay** on the image preview (`Show residual overlay` in
+Image overlay). Draws observed circles, optional projected crosses, and lines
+**observed → projected** (convention: projected − observed). Threshold colors are
+visual-only (warning / severe inputs). Works alongside cyan detected-corner overlay.
 
 Sample: `examples/artifacts/camera_residuals_minimal/reprojection_residuals.yaml`
 (basenames align with `camera_calibrate_minimal` views `frame_a.png`,

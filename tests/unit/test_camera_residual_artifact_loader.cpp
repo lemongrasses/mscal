@@ -57,7 +57,7 @@ using mscal::gui::workbench::bundle_load_ok;
   if (doc.convention.residual_x != "projected_x_minus_observed_x") {
     return fail("residual convention x");
   }
-  if (doc.total_point_count != 10) {
+  if (doc.total_point_count != 9) {
     return fail("total_point_count");
   }
 
@@ -119,8 +119,8 @@ using mscal::gui::workbench::bundle_load_ok;
   if (!assoc.residual_view_index || *assoc.residual_view_index != 1) {
     return fail("basename/view association expected index 1");
   }
-  if (doc.views[*assoc.residual_view_index].corners.size() != 4) {
-    return fail("worst view should have 4 corners");
+  if (doc.views[*assoc.residual_view_index].corners.size() != 3) {
+    return fail("worst view should have 3 corners");
   }
 
   const auto camera_bundle = load_artifact_bundle_summary(

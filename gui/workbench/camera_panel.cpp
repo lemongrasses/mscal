@@ -538,6 +538,18 @@ struct ImageOverlayUiState {
   bool                             show_corner_ids{false};
   float                            marker_radius{3.0f};
   CameraOverlayDrawStats           overlay_stats{};
+  CameraResidualOverlayDrawStats   residual_overlay_stats{};
+  std::string                      residual_overlay_block_reason;
+  bool                             show_residual_overlay{false};
+  bool                             show_projected_points{true};
+  bool                             show_residual_vectors{true};
+  bool                             color_by_residual_norm{true};
+  float                            vector_scale{1.0f};
+  float                            warning_threshold_px{2.0f};
+  float                            severe_threshold_px{5.0f};
+  float                            residual_observed_radius{3.0f};
+  float                            residual_projected_radius{3.0f};
+  float                            residual_vector_thickness{1.5f};
   CameraOverlayAssociationResult   last_association{};
   bool                             has_association{false};
 };
@@ -824,24 +836,78 @@ void draw_overlay_consistency_block(
 
 void draw_loaded_image_preview_with_overlay(
     const LoadedCameraImage& img, const CameraObservationFrame* frame,
-    const CameraOverlayRenderOptions& options, CameraOverlayDrawStats* stats) {
+    const CameraOverlayRenderOptions& corner_options,
+    CameraOverlayDrawStats* corner_stats, const CameraViewResiduals* residual_view,
+    const CameraResidualOverlayRenderOptions& residual_options,
+    CameraResidualOverlayDrawStats* residual_stats) {
   if (!img.texture_valid || img.texture_id == 0) {
     return;
   }
   const ImVec2 display = compute_image_preview_display_size(img);
   ImGui::Image(static_cast<ImTextureID>(static_cast<std::uintptr_t>(img.texture_id)),
                display);
-  if (frame == nullptr || stats == nullptr) {
-    return;
-  }
   const ImVec2 top_left     = ImGui::GetItemRectMin();
   const ImVec2 bottom_right = ImGui::GetItemRectMax();
   const OverlayDisplayPoint origin{top_left.x, top_left.y};
   const OverlayDisplaySize display_rect{bottom_right.x - top_left.x,
                                         bottom_right.y - top_left.y};
-  *stats = draw_camera_corner_overlay(ImGui::GetWindowDrawList(), origin,
-                                      display_rect, img.width, img.height, *frame,
-                                      options);
+  ImDrawList* draw_list = ImGui::GetWindowDrawList();
+
+  if (frame != nullptr && corner_stats != nullptr) {
+    *corner_stats =
+        draw_camera_corner_overlay(draw_list, origin, display_rect, img.width,
+                                   img.height, *frame, corner_options);
+  }
+  if (residual_view != nullptr && residual_stats != nullptr) {
+    *residual_stats = draw_camera_residual_overlay(
+        draw_list, origin, display_rect, img.width, img.height, *residual_view,
+        residual_options);
+  }
+}
+
+const CameraViewResiduals* matched_residual_view_for_overlay(
+    const CameraReprojectionViewSummary* selected_view) {
+  if (selected_view == nullptr) {
+    return nullptr;
+  }
+  auto& res_ui = residual_overlay_ui();
+  if (!res_ui.has_loaded || !camera_residuals_load_ok(res_ui.loaded)) {
+    return nullptr;
+  }
+  const auto assoc =
+      match_reprojection_view_to_residual_view(*selected_view, res_ui.loaded);
+  if (!assoc.residual_view_index) {
+    return nullptr;
+  }
+  return &res_ui.loaded.views[*assoc.residual_view_index];
+}
+
+void update_residual_overlay_block_reason(
+    ImageOverlayUiState& img_ui,
+    const CameraReprojectionViewSummary* selected_view,
+    bool image_loaded) {
+  if (!img_ui.show_residual_overlay) {
+    img_ui.residual_overlay_block_reason.clear();
+    return;
+  }
+  auto& res_ui = residual_overlay_ui();
+  if (!res_ui.has_loaded || !camera_residuals_load_ok(res_ui.loaded)) {
+    img_ui.residual_overlay_block_reason = "residual artifact not loaded";
+    return;
+  }
+  if (selected_view == nullptr) {
+    img_ui.residual_overlay_block_reason = "no selected reprojection view";
+    return;
+  }
+  if (matched_residual_view_for_overlay(selected_view) == nullptr) {
+    img_ui.residual_overlay_block_reason = "no matched residual view";
+    return;
+  }
+  if (!image_loaded) {
+    img_ui.residual_overlay_block_reason = "image not loaded";
+    return;
+  }
+  img_ui.residual_overlay_block_reason.clear();
 }
 
 void draw_image_overlay_section(
@@ -850,7 +916,7 @@ void draw_image_overlay_section(
   ImGui::TextUnformatted("Image overlay");
   ImGui::Separator();
   ImGui::TextDisabled(
-      "Detected-corner overlay on loaded image (M5p). No reprojection vectors.");
+      "Detected-corner and optional residual vector overlay on loaded image.");
 
   auto& ui = target_obs_ui();
   auto& img_ui = image_overlay_ui();
@@ -1064,14 +1130,64 @@ void draw_image_overlay_section(
           : nullptr;
 
   ImGui::TextDisabled(
-      "Cyan circles: detected target corners. Corner IDs: optional labels. "
-      "Out-of-bounds / non-finite corners are skipped.");
+      "Cyan circles = detected target corners (target_observations.yaml). "
+      "Colored circles/lines = residual overlay (observed → projected, "
+      "reprojection_residuals.yaml). Visual-only threshold colors.");
 
   ImGui::Checkbox("Show detected corners", &img_ui.show_corners);
   ImGui::SameLine();
   ImGui::Checkbox("Show corner IDs", &img_ui.show_corner_ids);
   ImGui::SetNextItemWidth(120.0f);
   ImGui::SliderFloat("Marker radius", &img_ui.marker_radius, 1.0f, 10.0f, "%.0f px");
+
+  ImGui::Separator();
+  ImGui::TextUnformatted("Residual vector overlay");
+  ImGui::Checkbox("Show residual overlay", &img_ui.show_residual_overlay);
+  ImGui::SameLine();
+  ImGui::Checkbox("Show projected points", &img_ui.show_projected_points);
+  ImGui::SameLine();
+  ImGui::Checkbox("Show residual vectors", &img_ui.show_residual_vectors);
+  ImGui::Checkbox("Color by residual norm", &img_ui.color_by_residual_norm);
+  ImGui::SetNextItemWidth(140.0f);
+  ImGui::SliderFloat("Vector scale", &img_ui.vector_scale, 0.1f, 10.0f, "%.1f");
+  ImGui::SetNextItemWidth(100.0f);
+  ImGui::InputFloat("Warning threshold px", &img_ui.warning_threshold_px, 0.1f, 1.0f,
+                    "%.1f");
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(100.0f);
+  ImGui::InputFloat("Severe threshold px", &img_ui.severe_threshold_px, 0.1f, 1.0f,
+                    "%.1f");
+
+  const bool residuals_loaded =
+      residual_overlay_ui().has_loaded &&
+      camera_residuals_load_ok(residual_overlay_ui().loaded);
+  const CameraViewResiduals* matched_residual =
+      matched_residual_view_for_overlay(selected_view);
+  update_residual_overlay_block_reason(
+      img_ui, selected_view, img_ui.loaded_image.texture_valid);
+
+  ImGui::Text("residual artifact loaded: %s", residuals_loaded ? "yes" : "no");
+  ImGui::Text("matched residual view: %s", matched_residual ? "yes" : "no");
+  if (!img_ui.residual_overlay_block_reason.empty()) {
+    ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.2f, 1.0f), "residual overlay: %s",
+                       img_ui.residual_overlay_block_reason.c_str());
+  }
+  if (matched_residual != nullptr) {
+    ImGui::Text("residual corners: %zu", matched_residual->corners.size());
+    if (img_ui.show_residual_overlay && img_ui.residual_overlay_block_reason.empty()) {
+      ImGui::Text("drawn residuals: %zu",
+                  img_ui.residual_overlay_stats.drawn_count);
+      ImGui::Text("skipped residuals: %zu",
+                  img_ui.residual_overlay_stats.skipped_non_finite +
+                      img_ui.residual_overlay_stats.skipped_out_of_bounds);
+      ImGui::Text("out-of-bounds residuals: %zu",
+                  img_ui.residual_overlay_stats.skipped_out_of_bounds);
+      ImGui::Text("max residual_norm_px (view): %.4f",
+                  img_ui.residual_overlay_stats.max_residual_norm_px);
+      ImGui::Text("thresholds: warning >= %.1f px, severe >= %.1f px",
+                  img_ui.warning_threshold_px, img_ui.severe_threshold_px);
+    }
+  }
 
   if (img_ui.loaded_image.texture_valid) {
     ImGui::Text("image dimensions: %dx%d, %d channels",
@@ -1089,14 +1205,35 @@ void draw_image_overlay_section(
           "select an observation frame to draw detected corner overlay");
     }
 
-    if (selected_frame_ptr != nullptr && img_ui.show_corners) {
-      CameraOverlayRenderOptions opts;
-      opts.show_corners     = img_ui.show_corners;
-      opts.show_corner_ids  = img_ui.show_corner_ids;
-      opts.marker_radius    = img_ui.marker_radius;
-      draw_loaded_image_preview_with_overlay(img_ui.loaded_image,
-                                             selected_frame_ptr, opts,
-                                             &img_ui.overlay_stats);
+    const bool draw_corners =
+        selected_frame_ptr != nullptr && img_ui.show_corners;
+    const bool draw_residuals =
+        img_ui.show_residual_overlay && matched_residual != nullptr &&
+        img_ui.residual_overlay_block_reason.empty();
+
+    CameraOverlayRenderOptions corner_opts;
+    corner_opts.show_corners    = img_ui.show_corners;
+    corner_opts.show_corner_ids = img_ui.show_corner_ids;
+    corner_opts.marker_radius   = img_ui.marker_radius;
+
+    CameraResidualOverlayRenderOptions residual_opts;
+    residual_opts.show_projected_points  = img_ui.show_projected_points;
+    residual_opts.show_residual_vectors  = img_ui.show_residual_vectors;
+    residual_opts.color_by_residual_norm = img_ui.color_by_residual_norm;
+    residual_opts.vector_scale           = static_cast<double>(img_ui.vector_scale);
+    residual_opts.warning_threshold_px   = img_ui.warning_threshold_px;
+    residual_opts.severe_threshold_px    = img_ui.severe_threshold_px;
+    residual_opts.observed_radius        = img_ui.residual_observed_radius;
+    residual_opts.projected_radius       = img_ui.residual_projected_radius;
+    residual_opts.vector_thickness       = img_ui.residual_vector_thickness;
+
+    draw_loaded_image_preview_with_overlay(
+        img_ui.loaded_image, draw_corners ? selected_frame_ptr : nullptr,
+        corner_opts, draw_corners ? &img_ui.overlay_stats : nullptr,
+        draw_residuals ? matched_residual : nullptr, residual_opts,
+        draw_residuals ? &img_ui.residual_overlay_stats : nullptr);
+
+    if (draw_corners) {
       ImGui::Text("drawn corner count: %zu", img_ui.overlay_stats.drawn_count);
       ImGui::Text("skipped corner count: %zu",
                   img_ui.overlay_stats.skipped_non_finite +
@@ -1105,10 +1242,6 @@ void draw_image_overlay_section(
         ImGui::Text("out-of-bounds corners skipped: %zu",
                     img_ui.overlay_stats.skipped_out_of_bounds);
       }
-    } else {
-      draw_loaded_image_preview_with_overlay(img_ui.loaded_image, nullptr,
-                                             CameraOverlayRenderOptions{},
-                                             nullptr);
     }
   }
 
@@ -1162,7 +1295,7 @@ void draw_residual_overlay_section(
   ImGui::Spacing();
   ImGui::TextUnformatted("Residual overlay");
   ImGui::TextDisabled(
-      "Per-corner residual summary (M5v). Vector drawing is planned for a later wave.");
+      "Per-corner residual summary (M5v). Enable residual vector overlay in Image overlay.");
 
   auto& res_ui = residual_overlay_ui();
   ImGui::InputText("Residual artifact path", res_ui.path_input,
@@ -1247,7 +1380,7 @@ void draw_residual_overlay_section(
 
   draw_string_list("Residual warnings", doc.warnings);
   ImGui::TextDisabled(
-      "Drawing residual vectors on the image is planned for the next wave.");
+      "Residual vectors: observed circle → projected (line). Convention: projected - observed.");
 
   const CameraReprojectionViewSummary* selected_view =
       reproj_views == nullptr ? nullptr : selected_reprojection_view(reproj_views);

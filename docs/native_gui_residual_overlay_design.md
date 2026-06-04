@@ -252,7 +252,7 @@ All consistent with M5p drawing (image-pixel → display mapping in
 | **M5t** | ✅ Residual artifact **schema + YAML writer** (`mscal.camera_reprojection_residuals.v1`, `camera_reprojection_residuals_yaml.cpp`) |
 | **M5u** | ✅ Generate residual artifact from `camera-calibrate` (`compute_camera_reprojection_residual_report_opencv`; `artifacts.yaml` index) |
 | **M5v** | ✅ GUI **load** residual artifact (`camera_residual_artifact_loader.cpp`); global metrics + selected-view corner table; does not draw vectors yet |
-| **M5w** | GUI **draw** residual vectors (observed→projected lines, color by norm) |
+| **M5w** | ✅ GUI **draw** residual vectors (`draw_camera_residual_overlay`; observed→projected; color by norm) |
 | **M5x** | Residual **threshold + selected corner details** + per-view residual summary |
 
 ---

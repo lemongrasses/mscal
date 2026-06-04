@@ -221,11 +221,31 @@ def main():
         "residual_norm_px",
         "Residual overlay not available: load reprojection_residuals.yaml",
         "Select a reprojection view to inspect residual corners",
-        "Drawing residual vectors on the image is planned",
+        "Show residual overlay",
+        "Show projected points",
+        "Show residual vectors",
+        "Vector scale",
+        "Warning threshold",
+        "Severe threshold",
+        "observed → projected",
+        "draw_camera_residual_overlay",
+        "residual artifact loaded",
+        "matched residual view",
         "match_reprojection_view_to_residual_view",
     ):
         if needle not in camera_src:
             errors.append("camera_panel.cpp missing: " + needle)
+
+    overlay_draw_src = read(
+        os.path.join(WORKBENCH_DIR, "camera_overlay_draw.cpp")
+    )
+    for needle in (
+        "draw_camera_residual_overlay",
+        "classify_residual_severity",
+        "CameraResidualOverlayRenderOptions",
+    ):
+        if needle not in overlay_draw_src:
+            errors.append("camera_overlay_draw.cpp missing: " + needle)
 
     residual_design = read(RESIDUAL_DESIGN_DOC)
     for needle in (
@@ -236,8 +256,10 @@ def main():
         "mscal.camera_reprojection_residuals.v1",
         "Backward compatibility",
         "M5v",
+        "M5w",
         "load",
-        "does not draw vectors",
+        "draw",
+        "observed → projected",
     ):
         if needle not in residual_design:
             errors.append("residual design doc missing: " + needle)
@@ -442,6 +464,8 @@ def main():
         errors.append("native doc missing M5s residual overlay design note")
     if "m5v" not in native_doc.lower() and "reprojection_residuals" not in native_doc.lower():
         errors.append("native doc missing M5v residual artifact loader note")
+    if "m5w" not in native_doc.lower() and "residual vector" not in native_doc.lower():
+        errors.append("native doc missing M5w residual vector overlay note")
     if "camera_residuals_minimal" not in native_doc:
         errors.append("native doc missing camera_residuals_minimal sample path")
     if "camera_overlay_draw.cpp" not in wb_cmake:

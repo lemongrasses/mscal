@@ -9,7 +9,8 @@
 (`camera_overlay_association.cpp`). **M5r** adds one-click sync+load and an overlay
 consistency diagnostic block (`camera_overlay_consistency.cpp`).
 **M5m** added design and model stubs. The native workbench does **not** draw
-reprojection residuals or projected model points yet.
+**M5w** draws residual vectors from loaded `reprojection_residuals.yaml` (observed →
+projected) alongside detected corners when enabled.
 Current camera panel features (M5h–M5k) remain: artifact summary, reprojection
 metrics, full reprojection view table, read-only loading UX.
 
@@ -191,8 +192,10 @@ are stable.
 | **M5p** | ✅ Draw detected corner overlay (`ImDrawList` circles on `ImGui::Image`) |
 | **M5q** | ✅ Sync reprojection table selection → observation frame + image path resolve |
 | **M5r** | ✅ One-click sync+load; overlay consistency / mismatch diagnostics |
-| **M5s** | ✅ Residual overlay **design** (`docs/native_gui_residual_overlay_design.md`); GUI placeholder + model stub, no drawing |
-| **M5t+** | Per-corner residual artifact + overlay (recommended: optional `mscal.camera_reprojection_residuals.v1`) |
+| **M5s** | ✅ Residual overlay **design** (`docs/native_gui_residual_overlay_design.md`) |
+| **M5t–M5v** | ✅ Residual artifact schema, CLI emission, GUI load + table |
+| **M5w** | ✅ Draw residual vectors on image (`draw_camera_residual_overlay`) |
+| **M5x+** | Residual overlay polish, selected-corner details, real-data smoke |
 
 Optional parallel tracks: native folder picker (separate from M5l fallback), bundle
 packaging that copies `target_observations.yaml` into calibration artifacts.
