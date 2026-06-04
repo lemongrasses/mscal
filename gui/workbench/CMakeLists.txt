@@ -1,6 +1,7 @@
 # gui/workbench — native workbench shell (M5f+).
 
 find_package(imgui CONFIG REQUIRED)
+find_package(implot CONFIG REQUIRED)
 find_package(yaml-cpp CONFIG REQUIRED)
 if(TARGET yaml-cpp::yaml-cpp)
   set(MSCAL_YAML_CPP_TARGET yaml-cpp::yaml-cpp)
@@ -14,8 +15,10 @@ add_library(mscal_gui_workbench STATIC
   artifact_bundle_model.cpp
   camera_panel.cpp
   imu_panel.cpp
+  allan_plot.cpp
   ui_util.cpp
 )
+
 add_library(mscal::gui::workbench ALIAS mscal_gui_workbench)
 
 target_include_directories(mscal_gui_workbench
@@ -29,5 +32,6 @@ target_link_libraries(mscal_gui_workbench
   PRIVATE
     mscal::options
     imgui::imgui
+    implot::implot
     ${MSCAL_YAML_CPP_TARGET}
 )

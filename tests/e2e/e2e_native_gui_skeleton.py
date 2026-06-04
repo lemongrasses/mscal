@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke test for M5f–M5i native GUI workbench (no display)."""
+"""Smoke test for M5f–M5j native GUI workbench (no display)."""
 
 import os
 import sys
@@ -36,6 +36,8 @@ def main():
         os.path.join(WORKBENCH_DIR, "camera_panel.cpp"),
         os.path.join(WORKBENCH_DIR, "imu_panel.hpp"),
         os.path.join(WORKBENCH_DIR, "imu_panel.cpp"),
+        os.path.join(WORKBENCH_DIR, "allan_plot.hpp"),
+        os.path.join(WORKBENCH_DIR, "allan_plot.cpp"),
         os.path.join(WORKBENCH_DIR, "ui_util.hpp"),
         os.path.join(WORKBENCH_DIR, "CMakeLists.txt"),
         NATIVE_DOC,
@@ -49,6 +51,7 @@ def main():
     model_src = read(os.path.join(WORKBENCH_DIR, "artifact_bundle_model.hpp"))
     camera_src = read(os.path.join(WORKBENCH_DIR, "camera_panel.cpp"))
     imu_src = read(os.path.join(WORKBENCH_DIR, "imu_panel.cpp"))
+    allan_src = read(os.path.join(WORKBENCH_DIR, "allan_plot.cpp"))
     ui_src = read(os.path.join(WORKBENCH_DIR, "ui_util.cpp"))
     native_doc = read(NATIVE_DOC)
     viewer_doc = read(VIEWER_DOC)
@@ -119,9 +122,26 @@ def main():
         "Dataset diagnostics",
         "Allan noise summary",
         "Allan curve preview",
+        "Allan deviation plot",
+        "ADEV column",
+        "log-log plot",
+        "ImPlot",
     ):
         if needle not in imu_src:
             errors.append("imu_panel.cpp missing: " + needle)
+
+    for needle in (
+        "list_allan_adev_columns",
+        "find_allan_tau_column_index",
+        "make_allan_plot_series",
+        "tau_s",
+        "cell_is_finite_positive_double",
+    ):
+        if needle not in allan_src:
+            errors.append("allan_plot.cpp missing: " + needle)
+
+    if "implot" not in wb_cmake.lower():
+        errors.append("workbench CMake missing implot link")
 
     if "status_text_color" not in ui_src:
         errors.append("ui_util.cpp missing status_text_color")
@@ -160,6 +180,8 @@ def main():
         errors.append("native doc missing camera result panel")
     if "imu" not in native_doc.lower() or "allan" not in native_doc.lower():
         errors.append("native doc missing IMU Allan panel mention")
+    if "allan deviation plot" not in native_doc.lower():
+        errors.append("native doc missing Allan deviation plot")
 
     if "apps/mscal_viewer" not in native_doc:
         errors.append("native_gui_workbench.md should mention JS viewer")

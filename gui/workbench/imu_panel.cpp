@@ -2,7 +2,10 @@
 
 #include "workbench/imu_panel.hpp"
 
+#include "workbench/allan_plot.hpp"
 #include "workbench/ui_util.hpp"
+
+#include <implot.h>
 
 #include <cstdio>
 #include <string>
@@ -311,6 +314,87 @@ void draw_allan_curve_preview_section(const ImuArtifactSummary& imu) {
   draw_csv_table(curve.preview_rows, "allan_curve_preview");
 }
 
+struct AllanPlotUiState {
+  int         selected_adev_index{0};
+  bool        log_log{true};
+  std::string bundle_key;
+};
+
+AllanPlotUiState& allan_plot_ui_state() {
+  static AllanPlotUiState state;
+  return state;
+}
+
+void draw_allan_deviation_plot_section(const ImuArtifactSummary& imu) {
+  const ParsedCsvTable& table = imu.allan_curve.allan_curve;
+  const auto adev_cols        = list_allan_adev_columns(table);
+
+  ImGui::Spacing();
+  ImGui::TextUnformatted("Allan deviation plot");
+  ImGui::Separator();
+
+  if (adev_cols.empty()) {
+    ImGui::TextDisabled("No ADEV columns in allan_curve.csv.");
+    return;
+  }
+  if (!find_allan_tau_column_index(table)) {
+    ImGui::TextDisabled("No tau_s or tau column in allan_curve.csv.");
+    return;
+  }
+
+  AllanPlotUiState& st = allan_plot_ui_state();
+  const std::string key =
+      imu.sensor_id + "|" + std::to_string(adev_cols.size());
+  if (st.bundle_key != key) {
+    st.bundle_key            = key;
+    st.selected_adev_index   = 0;
+  }
+  if (st.selected_adev_index < 0 ||
+      st.selected_adev_index >= static_cast<int>(adev_cols.size())) {
+    st.selected_adev_index = 0;
+  }
+
+  const std::size_t sel =
+      static_cast<std::size_t>(st.selected_adev_index);
+  if (ImGui::BeginCombo("ADEV column", adev_cols[sel].c_str())) {
+    for (int i = 0; i < static_cast<int>(adev_cols.size()); ++i) {
+      const bool selected = (i == st.selected_adev_index);
+      if (ImGui::Selectable(adev_cols[static_cast<std::size_t>(i)].c_str(),
+                            selected)) {
+        st.selected_adev_index = i;
+      }
+      if (selected) {
+        ImGui::SetItemDefaultFocus();
+      }
+    }
+    ImGui::EndCombo();
+  }
+
+  const std::string& col_name = adev_cols[sel];
+  const auto           series   = make_allan_plot_series(table, col_name);
+  const std::size_t    n_points = series ? series->tau.size() : 0;
+
+  ImGui::Text("finite points: %zu", n_points);
+  ImGui::Checkbox("log-log plot", &st.log_log);
+
+  if (!series || n_points < 2) {
+    ImGui::TextDisabled("Not enough valid points to plot (need >= 2).");
+    return;
+  }
+
+  if (ImPlot::BeginPlot("##allan_deviation", ImVec2(-1.0f, 300.0f))) {
+    ImPlot::SetupAxis(ImAxis_X1, "tau (s)");
+    ImPlot::SetupAxis(ImAxis_Y1, col_name.c_str());
+    if (st.log_log) {
+      ImPlot::SetupAxisScale(ImAxis_X1, ImPlotScale_Log10);
+      ImPlot::SetupAxisScale(ImAxis_Y1, ImPlotScale_Log10);
+    }
+    ImPlot::PlotLine("adev", series->tau.data(), series->adev.data(),
+                     static_cast<int>(n_points));
+    ImPlot::EndPlot();
+  }
+}
+
 }  // namespace
 
 void draw_imu_artifact_panel(const ImuArtifactSummary& imu) {
@@ -320,6 +404,7 @@ void draw_imu_artifact_panel(const ImuArtifactSummary& imu) {
   draw_diagnostics_section(imu);
   draw_allan_noise_summary_section(imu);
   draw_allan_curve_preview_section(imu);
+  draw_allan_deviation_plot_section(imu);
 }
 
 }  // namespace mscal::gui::workbench

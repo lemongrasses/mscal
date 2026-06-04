@@ -76,4 +76,14 @@ if(MSCAL_WITH_GUI AND TARGET mscal_gui_workbench)
            COMMAND unit_artifact_bundle_loader ${CMAKE_SOURCE_DIR})
   set_tests_properties(unit_artifact_bundle_loader PROPERTIES
     LABELS "unit;gui")
+
+  add_executable(unit_allan_plot test_allan_plot.cpp)
+  target_link_libraries(unit_allan_plot PRIVATE
+    mscal::gui::workbench
+    mscal::options)
+  target_include_directories(unit_allan_plot PRIVATE
+    ${CMAKE_SOURCE_DIR}/gui)
+  target_compile_features(unit_allan_plot PRIVATE cxx_std_20)
+  add_test(NAME unit_allan_plot COMMAND unit_allan_plot ${CMAKE_SOURCE_DIR})
+  set_tests_properties(unit_allan_plot PROPERTIES LABELS "unit;gui")
 endif()

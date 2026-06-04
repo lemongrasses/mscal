@@ -80,12 +80,15 @@ Missing optional fields show **n/a**. Missing required files produce clear error
 4. **Dataset diagnostics** — sample stats, timestamp monotonicity, duplicate/non-monotonic counts
 5. **Allan noise summary** — full `allan_noise_summary.csv` table
 6. **Allan curve preview** — row/column stats, finite/NaN ADEV counts, tau min/max, first 10 rows
+7. **Allan deviation plot (M5j)** — log-log ImPlot of one ADEV column vs `tau_s` from
+   `allan_curve.csv` (dropdown to select column; NaN/non-positive rows skipped)
 
 Parsed from `result.yaml`, `quality.yaml`, `diagnostics.yaml`, and both Allan CSVs.
-**No Allan plot** in M5i (JS viewer still has log-log curve plot).
+Plot helpers live in `gui/workbench/allan_plot.cpp`; ImPlot context is created in
+`apps/mscal_gui/main.cpp`.
 
 The native GUI is catching up incrementally. The JS viewer (`apps/mscal_viewer/`) still
-offers richer Allan tables/plots, camera view sorting/filtering, and interactive charts.
+offers richer multi-axis overlays, sorting/filtering, and interactive charts.
 
 ### Example paths
 
@@ -115,9 +118,12 @@ Read-only inspection layout in `gui/workbench/imu_panel.cpp`. Shared status colo
 `gui/workbench/ui_util.cpp`: `passed` (green), `passed_with_warnings` (yellow),
 `failed` (red), unknown (neutral).
 
-## Future native features
+## M5j: Allan deviation plot
 
-- Native Allan log-log plot
+ImPlot log-log line plot in the IMU panel (`Allan deviation plot` section). One ADEV
+column at a time; finite points only (`tau > 0`, `adev > 0`).
+
+## Future native features
 - Full camera view table with sorting/filtering
 - Image and checkerboard overlays
 - Workflow runner from GUI
@@ -153,6 +159,7 @@ CI (headless):
 With **`desktop-dev`** (`MSCAL_WITH_GUI=ON`):
 
 - `unit_artifact_bundle_loader` loads committed sample bundles (no window)
+- `unit_allan_plot` validates Allan plot series extraction (no window)
 
 ## Related docs
 

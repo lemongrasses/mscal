@@ -89,7 +89,7 @@ void draw_about_modal() {
     ImGui::TextUnformatted("mscal Workbench");
     ImGui::Separator();
     ImGui::TextUnformatted("Native C++ calibration workbench (Phase 1).");
-    ImGui::TextUnformatted("M5i: read-only camera and IMU artifact panels.");
+    ImGui::TextUnformatted("M5j: camera/IMU panels + Allan deviation plot.");
     ImGui::Spacing();
     if (ImGui::Button("Close")) {
       state().show_about = false;
