@@ -10,6 +10,7 @@
 #include <string>
 
 #include <mscal/adapters/camera_image_folder/camera_image_folder_reader.hpp>
+#include <mscal/adapters/euroc_camera/euroc_camera_reader.hpp>
 #include <mscal/adapters/common/camera_adapter_registry.hpp>
 #include <mscal/adapters/common/camera_data_source_config.hpp>
 #include <mscal/adapters/common/camera_dataset_reader.hpp>
@@ -57,6 +58,7 @@ ExitCode exit_code_for(mscal::ErrorCode c) {
 
 adapters::common::CameraAdapterRegistry make_camera_registry() {
   adapters::common::CameraAdapterRegistry registry;
+  adapters::euroc_camera::register_euroc_camera_adapter(registry);
   adapters::camera_image_folder::register_camera_image_folder_adapter(registry);
   return registry;
 }

@@ -18,6 +18,7 @@ target_link_libraries(mscal_cli
   PRIVATE
     mscal::core
     mscal::adapters::common
+    mscal::adapters::euroc_camera
     mscal::adapters::camera_image_folder
     mscal::adapters::imu_csv
     mscal::backend::allan_variance

@@ -5,7 +5,7 @@
 | Date | 2026-06-04 |
 | Branch | `wave/phase1-m5aj-euroc-dataset-adapter-design` |
 | Base commit | `9fa8733` (`wave/phase1-m5ai-euroc-calibration-dataset-review`) |
-| Status | **Design only** — no adapter implementation in this wave |
+| Status | **Camera implemented** (M5ak `euroc_camera`); **IMU pending** (`euroc_imu`) |
 | Dataset reference | `/home/point001/lemongrass/datasets/mscal/calibration_datasets` |
 | Compatibility review | [`manual_validation/euroc_calibration_dataset_review.md`](manual_validation/euroc_calibration_dataset_review.md) |
 
@@ -451,7 +451,7 @@ document in `docs/manual_validation/runs/` — **do not commit** outputs.
 
 | Order | Branch | Deliverable |
 |------:|--------|-------------|
-| 1 | `wave/phase1-m5ak-euroc-camera-adapter` | `euroc_camera` lib, CLI `--image-format`, sniff order, fixture, unit + e2e inspect |
+| 1 | `wave/phase1-m5ak-euroc-camera-adapter` | **Done** — `euroc_camera` lib, CLI, fixtures, unit + e2e inspect |
 | 2 | `wave/phase1-m5al-euroc-imu-adapter` | `euroc_imu` lib, CLI `--imu-format`, fixture, unit + e2e imu-calibrate/inspect |
 | 3 | `wave/phase1-m5am-euroc-real-dataset-smoke` | `/tmp` runs on `cam_checkerboard` + docs; checkerboard detect/calibrate notes |
 | 4 | `wave/phase1-m5an-aprilgrid-detector-design` | AprilGrid for `cam_april` / `imu_april` |

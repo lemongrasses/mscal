@@ -266,9 +266,23 @@ Proposed future column aliases (no code in this wave):
 **Completed (M5aj):** [`../euroc_dataset_adapter_design.md`](../euroc_dataset_adapter_design.md)
 defines `euroc_camera` and `euroc_imu` adapters and implementation wave order.
 
-**Implement next:** `wave/phase1-m5ak-euroc-camera-adapter` (camera timestamps + inspect).
+**Implemented (M5ak):** `euroc_camera` adapter — `inspect-dataset --image-format euroc_camera`
+on `mav0/cam0` uses EuRoC `data.csv` timestamps (no sidecar conversion).
 
-**Then:** `wave/phase1-m5al-euroc-imu-adapter`, `wave/phase1-m5am-euroc-real-dataset-smoke`,
+**M5ak real-data inspect smoke** (`cam_checkerboard/mav0/cam0`, `/tmp` only):
+
+| Item | Value |
+|------|-------|
+| Exit | **0** |
+| `frame_count` | **2376** |
+| `timestamps_provided` | **true** |
+| `timestamps_placeholder` | **false** |
+| `sample_rate_hz` | **~20** |
+| Warnings | **0** |
+
+**Implement next:** `wave/phase1-m5al-euroc-imu-adapter`.
+
+**Then:** `wave/phase1-m5am-euroc-real-dataset-smoke`,
 `wave/phase1-m5an-aprilgrid-detector-design` (April sequences).
 
 ---

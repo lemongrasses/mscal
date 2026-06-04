@@ -27,6 +27,7 @@ def main():
     doc = read(DESIGN_DOC)
     for needle in (
         "euroc_camera",
+        "M5ak",
         "euroc_imu",
         "#timestamp [ns]",
         "w_RS_S_x",

@@ -26,7 +26,8 @@ bool warning_list_contains(const std::vector<std::string>& warnings,
 
 bool timestamps_are_real(const CameraAdapterMetadata& metadata) {
   if (!metadata.timestamp_source) return false;
-  return *metadata.timestamp_source == "sidecar_csv";
+  const std::string& src = *metadata.timestamp_source;
+  return src == "sidecar_csv" || src == "euroc_data_csv";
 }
 
 std::string extension_key(const std::string& path) {

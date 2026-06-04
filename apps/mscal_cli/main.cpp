@@ -29,6 +29,7 @@
 #include <CLI/CLI.hpp>
 
 #include <mscal/adapters/camera_image_folder/camera_image_folder_reader.hpp>
+#include <mscal/adapters/euroc_camera/euroc_camera_reader.hpp>
 #include <mscal/adapters/common/camera_adapter_registry.hpp>
 #include <mscal/adapters/common/camera_data_source_config.hpp>
 #include <mscal/adapters/common/camera_dataset_reader.hpp>
@@ -101,6 +102,7 @@ mscal::adapters::common::ImuAdapterRegistry make_default_imu_registry() {
 
 mscal::adapters::common::CameraAdapterRegistry make_default_camera_registry() {
   mscal::adapters::common::CameraAdapterRegistry registry;
+  mscal::adapters::euroc_camera::register_euroc_camera_adapter(registry);
   mscal::adapters::camera_image_folder::register_camera_image_folder_adapter(
       registry);
   return registry;
@@ -704,7 +706,8 @@ int main(int argc, char** argv) {
   inspect->add_option("--images", inspect_images,
                       "Path to image directory (image_folder adapter)");
   inspect->add_option("--image-format", inspect_image_format,
-                      "Camera adapter (auto|image_folder). Default: auto.")
+                      "Camera adapter (auto|image_folder|euroc_camera). "
+                      "Default: auto.")
       ->capture_default_str();
   inspect->add_option("--timestamp-source", inspect_timestamp_source,
                       "Frame timestamp source (none|sidecar_csv). "
@@ -818,7 +821,8 @@ int main(int argc, char** argv) {
   detect_dbg->add_option("--images", dbg_images,
                          "Path to image directory")->required();
   detect_dbg->add_option("--image-format", dbg_image_format,
-                         "Camera adapter (auto|image_folder). Default: auto.")
+                         "Camera adapter (auto|image_folder|euroc_camera). "
+                         "Default: auto.")
       ->capture_default_str();
   detect_dbg->add_option("--sensor-id", dbg_sensor_id,
                          "Camera sensor id")->capture_default_str();

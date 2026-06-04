@@ -122,6 +122,17 @@ if(TARGET mscal_cli)
   )
 
   add_test(
+    NAME e2e_inspect_dataset_euroc_camera
+    COMMAND
+      ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_inspect_dataset_euroc_camera.py
+      $<TARGET_FILE:mscal_cli>
+  )
+  set_tests_properties(e2e_inspect_dataset_euroc_camera PROPERTIES
+    LABELS "e2e;cli;camera"
+  )
+
+  add_test(
     NAME e2e_imu_calibrate
     COMMAND
       ${Python3_EXECUTABLE}

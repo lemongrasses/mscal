@@ -35,6 +35,9 @@ mscal_add_unit_test(unit_camera_adapter_common test_camera_adapter_common.cpp
                     mscal::adapters::common)
 mscal_add_unit_test(unit_camera_image_folder test_camera_image_folder.cpp
                     mscal::adapters::camera_image_folder)
+mscal_add_unit_test(unit_euroc_camera_adapter test_euroc_camera_adapter.cpp
+                    mscal::adapters::euroc_camera
+                    mscal::adapters::camera_image_folder)
 mscal_add_unit_test(unit_camera_diagnostics test_camera_diagnostics.cpp
                     mscal::adapters::camera_image_folder
                     mscal::adapters::common)

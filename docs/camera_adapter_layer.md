@@ -123,14 +123,15 @@ canonical dataset any adapter produces.
 ### CLI: `inspect-dataset --images` (M3e)
 
 ```bash
-mscal-cli inspect-dataset --images <dir> [--image-format auto|image_folder] \
+mscal-cli inspect-dataset --images <dir> \
+  [--image-format auto|image_folder|euroc_camera] \
   [--timestamp-source none|sidecar_csv] [--timestamp-file <csv>] \
   --sensor-id cam0 --out <out_dir>
 ```
 
 | Option | Default / notes |
 |--------|-----------------|
-| `--image-format` | `auto` (sniffs directory → `image_folder` today) |
+| `--image-format` | `auto` (sniffs `euroc_camera` then `image_folder`) |
 | `--timestamp-source` | omitted → placeholder timestamps (`none`) |
 | `--timestamp-file` | if set without `--timestamp-source`, **`sidecar_csv` is inferred** |
 
@@ -148,7 +149,7 @@ observations, calibration results, or quality reports.
 | Format | Status |
 |--------|--------|
 | `image_folder` | **Implemented** (M3b) |
-| `euroc_camera` | **Designed** (M5aj) — EuRoC `mav0/cam0` + `data.csv` + `data/`; see [`euroc_dataset_adapter_design.md`](euroc_dataset_adapter_design.md) |
+| `euroc_camera` | **Implemented** (M5ak) — EuRoC `mav0/cam0` + `data.csv` + `data/`; see [`euroc_dataset_adapter_design.md`](euroc_dataset_adapter_design.md) |
 | `video_file` | Planned |
 | `rosbag1` / `rosbag2` | Planned |
 | Kalibr-style export | Planned |

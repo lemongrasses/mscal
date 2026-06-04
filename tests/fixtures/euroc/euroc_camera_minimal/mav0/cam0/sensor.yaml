@@ -1,0 +1,3 @@
+sensor_type: camera
+rate_hz: 20
+resolution: [752, 480]
