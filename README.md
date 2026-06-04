@@ -71,7 +71,8 @@ cmake --build --preset desktop-dev
 M5f adds the workbench shell (menu, sessions panel, welcome summary, status bar).
 M5g adds **read-only** loading of `camera-calibrate` and `imu-calibrate` artifact
 directories. M5h adds a **native camera artifact result panel** (intrinsics, distortion, quality,
-reprojection metrics, top views). M5i adds a **native IMU Allan/noise panel** (result
+reprojection metrics, top views, full reprojection view table with sort/filter).
+M5i adds a **native IMU Allan/noise panel** (result
 summary, noise coefficients, quality, diagnostics, Allan CSV tables, curve preview).
 M5j adds an **Allan deviation log-log plot** (ImPlot, one ADEV column at a time).
 All are read-only; they do not run calibration. The JS viewer remains richer for

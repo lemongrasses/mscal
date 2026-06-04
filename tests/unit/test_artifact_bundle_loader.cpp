@@ -9,6 +9,7 @@
 
 #include "workbench/artifact_bundle_loader.hpp"
 #include "workbench/artifact_bundle_model.hpp"
+#include "workbench/camera_view_table.hpp"
 
 namespace {
 
@@ -61,8 +62,8 @@ int check_camera_sample(const std::filesystem::path& camera_dir) {
   if (!c.has_reproj_max || std::abs(c.reprojection_max_error_px - 3.648) > 0.01) {
     return fail("quality reprojection_max_error_px missing or wrong");
   }
-  if (c.views.empty()) {
-    return fail("expected reprojection views");
+  if (c.views.size() < 6) {
+    return fail("expected at least 6 reprojection views in sample");
   }
   const auto top = top_views_by_max_error(c.views, 1);
   if (top.empty() || !top[0].has_max_error_px ||
@@ -71,6 +72,30 @@ int check_camera_sample(const std::filesystem::path& camera_dir) {
   }
   if (top[0].frame_path.find("frame_b_worst") == std::string::npos) {
     return fail("top view frame_path unexpected: " + top[0].frame_path);
+  }
+
+  mscal::gui::workbench::CameraViewTableFilters filters;
+  filters.frame_path_contains = "frame_b_worst";
+  const auto filtered =
+      mscal::gui::workbench::filtered_view_indices(c.views, filters);
+  if (filtered.size() != 1) {
+    return fail("frame path filter should match one view");
+  }
+
+  auto sorted = filtered;
+  mscal::gui::workbench::sort_view_indices(
+      c.views, &sorted, mscal::gui::workbench::CameraViewSortColumn::MaxErrorPx,
+      false);
+  if (sorted.empty() ||
+      c.views[sorted.front()].frame_path.find("frame_b_worst") ==
+          std::string::npos) {
+    return fail("max_error sort should keep worst view first among filtered");
+  }
+
+  const auto severe =
+      mscal::gui::workbench::reprojection_view_row_highlight(top[0]);
+  if (severe != mscal::gui::workbench::ViewRowHighlight::Severe) {
+    return fail("worst view should be severe highlight (>5.0 px)");
   }
   return 0;
 }

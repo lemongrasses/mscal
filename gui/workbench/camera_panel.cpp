@@ -1,9 +1,11 @@
 // camera_panel.cpp — read-only camera artifact UI (M5h).
 
 #include "workbench/camera_panel.hpp"
+#include "workbench/camera_view_table.hpp"
 #include "workbench/ui_util.hpp"
 
 #include <cstdio>
+#include <cstring>
 #include <string>
 
 #include <imgui.h>
@@ -230,6 +232,255 @@ void draw_top_views_section(const CameraArtifactSummary& c) {
   }
 }
 
+enum class ReprojViewCol : ImGuiID {
+  ViewIndex  = 1,
+  FramePath  = 2,
+  Timestamp  = 3,
+  PoseOk     = 4,
+  PointCount = 5,
+  RmsePx     = 6,
+  MeanError  = 7,
+  MaxError   = 8,
+};
+
+struct ReprojectionViewsUiState {
+  char frame_path_filter[256]{};
+  char max_error_min[32]{};
+  char rmse_min[32]{};
+  bool pose_fail_only{false};
+  bool max_error_filter_invalid{false};
+  bool rmse_filter_invalid{false};
+};
+
+ReprojectionViewsUiState& reproj_views_ui() {
+  static ReprojectionViewsUiState state;
+  return state;
+}
+
+CameraViewSortColumn column_from_imgui_id(ImGuiID id) {
+  switch (static_cast<ReprojViewCol>(id)) {
+    case ReprojViewCol::ViewIndex:
+      return CameraViewSortColumn::ViewIndex;
+    case ReprojViewCol::FramePath:
+      return CameraViewSortColumn::FramePath;
+    case ReprojViewCol::PoseOk:
+      return CameraViewSortColumn::PoseOk;
+    case ReprojViewCol::PointCount:
+      return CameraViewSortColumn::PointCount;
+    case ReprojViewCol::RmsePx:
+      return CameraViewSortColumn::RmsePx;
+    case ReprojViewCol::MeanError:
+      return CameraViewSortColumn::MeanErrorPx;
+    case ReprojViewCol::MaxError:
+    default:
+      return CameraViewSortColumn::MaxErrorPx;
+  }
+}
+
+void apply_table_sort(const CameraArtifactSummary& camera,
+                      std::vector<std::size_t>* indices,
+                      ImGuiTableSortSpecs* specs) {
+  if (!specs || specs->SpecsCount == 0) {
+    sort_view_indices(camera.views, indices, CameraViewSortColumn::MaxErrorPx,
+                      false);
+    return;
+  }
+  for (int i = specs->SpecsCount - 1; i >= 0; --i) {
+    const ImGuiTableColumnSortSpecs& s = specs->Specs[i];
+    const bool ascending =
+        (s.SortDirection == ImGuiSortDirection_Ascending);
+    sort_view_indices(camera.views, indices,
+                      column_from_imgui_id(s.ColumnUserID), ascending);
+  }
+}
+
+ImU32 row_highlight_color(ViewRowHighlight level) {
+  switch (level) {
+    case ViewRowHighlight::Severe:
+      return IM_COL32(120, 40, 40, 90);
+    case ViewRowHighlight::Warning:
+      return IM_COL32(110, 90, 30, 80);
+    default:
+      return 0;
+  }
+}
+
+void draw_warnings_cell(const CameraReprojectionViewSummary& v) {
+  if (v.warnings.empty()) {
+    ImGui::TextUnformatted("0");
+    return;
+  }
+  ImGui::Text("%zu", v.warnings.size());
+  if (ImGui::IsItemHovered()) {
+    ImGui::BeginTooltip();
+    for (const auto& w : v.warnings) {
+      ImGui::TextUnformatted(w.c_str());
+    }
+    ImGui::EndTooltip();
+  }
+}
+
+void draw_reprojection_views_section(const CameraArtifactSummary& c) {
+  ImGui::Spacing();
+  ImGui::TextUnformatted("Reprojection views");
+  ImGui::Separator();
+  ImGui::TextDisabled(
+      "Row highlighting is visual-only (does not affect calibration).");
+
+  if (c.views.empty()) {
+    ImGui::TextDisabled("No reprojection views available.");
+    return;
+  }
+
+  auto& ui = reproj_views_ui();
+  ImGui::TextUnformatted("Frame path contains");
+  ImGui::SetNextItemWidth(280.0f);
+  ImGui::InputText("##frame_path_filter", ui.frame_path_filter,
+                   sizeof(ui.frame_path_filter));
+
+  ImGui::TextUnformatted("max_error_px >=");
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(100.0f);
+  ImGui::InputText("##max_error_filter", ui.max_error_min,
+                   sizeof(ui.max_error_min));
+  ImGui::SameLine();
+  ImGui::TextUnformatted("rmse_px >=");
+  ImGui::SameLine();
+  ImGui::SetNextItemWidth(100.0f);
+  ImGui::InputText("##rmse_filter", ui.rmse_min, sizeof(ui.rmse_min));
+  ImGui::Checkbox("pose_ok=false only", &ui.pose_fail_only);
+
+  CameraViewTableFilters filters;
+  filters.frame_path_contains = ui.frame_path_filter;
+  filters.pose_fail_only      = ui.pose_fail_only;
+
+  ui.max_error_filter_invalid = false;
+  if (ui.max_error_min[0] != '\0') {
+    const auto threshold = parse_optional_threshold(ui.max_error_min);
+    if (!threshold) {
+      ui.max_error_filter_invalid = true;
+    } else {
+      filters.max_error_min = threshold;
+    }
+  }
+  ui.rmse_filter_invalid = false;
+  if (ui.rmse_min[0] != '\0') {
+    const auto threshold = parse_optional_threshold(ui.rmse_min);
+    if (!threshold) {
+      ui.rmse_filter_invalid = true;
+    } else {
+      filters.rmse_min = threshold;
+    }
+  }
+  if (ui.max_error_filter_invalid || ui.rmse_filter_invalid) {
+    ImGui::TextDisabled("Invalid numeric threshold ignored.");
+  }
+
+  std::vector<std::size_t> indices = filtered_view_indices(c.views, filters);
+  const std::size_t shown = indices.size();
+  const std::size_t total = c.views.size();
+  ImGui::Text("Showing %zu / %zu views", shown, total);
+
+  const ImGuiTableFlags table_flags =
+      ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+      ImGuiTableFlags_ScrollY | ImGuiTableFlags_Sortable |
+      ImGuiTableFlags_SortMulti | ImGuiTableFlags_ScrollX;
+
+  if (!ImGui::BeginTable("reprojection_views", 10, table_flags,
+                         ImVec2(0.0f, 360.0f))) {
+    return;
+  }
+
+  ImGui::TableSetupColumn("#", ImGuiTableColumnFlags_NoSort);
+  ImGui::TableSetupColumn("view_index", ImGuiTableColumnFlags_None, 0.0f,
+                          static_cast<ImGuiID>(ReprojViewCol::ViewIndex));
+  ImGui::TableSetupColumn("frame_path", ImGuiTableColumnFlags_None, 0.0f,
+                          static_cast<ImGuiID>(ReprojViewCol::FramePath));
+  ImGui::TableSetupColumn("timestamp_ns", ImGuiTableColumnFlags_NoSort, 0.0f,
+                          static_cast<ImGuiID>(ReprojViewCol::Timestamp));
+  ImGui::TableSetupColumn("pose_ok", ImGuiTableColumnFlags_None, 0.0f,
+                          static_cast<ImGuiID>(ReprojViewCol::PoseOk));
+  ImGui::TableSetupColumn("point_count", ImGuiTableColumnFlags_None, 0.0f,
+                          static_cast<ImGuiID>(ReprojViewCol::PointCount));
+  ImGui::TableSetupColumn("rmse_px", ImGuiTableColumnFlags_None, 0.0f,
+                          static_cast<ImGuiID>(ReprojViewCol::RmsePx));
+  ImGui::TableSetupColumn("mean_error_px", ImGuiTableColumnFlags_None, 0.0f,
+                          static_cast<ImGuiID>(ReprojViewCol::MeanError));
+  ImGui::TableSetupColumn(
+      "max_error_px",
+      ImGuiTableColumnFlags_PreferSortDescending | ImGuiTableColumnFlags_DefaultSort,
+      0.0f, static_cast<ImGuiID>(ReprojViewCol::MaxError));
+  ImGui::TableSetupColumn("warnings", ImGuiTableColumnFlags_NoSort);
+  ImGui::TableHeadersRow();
+
+  if (ImGuiTableSortSpecs* sort_specs = ImGui::TableGetSortSpecs()) {
+    if (sort_specs->SpecsDirty) {
+      apply_table_sort(c, &indices, sort_specs);
+      sort_specs->SpecsDirty = false;
+    }
+  } else {
+    sort_view_indices(c.views, &indices, CameraViewSortColumn::MaxErrorPx,
+                      false);
+  }
+
+  std::size_t row_num = 0;
+  for (const std::size_t idx : indices) {
+    const auto& v = c.views[idx];
+    const ViewRowHighlight highlight = reprojection_view_row_highlight(v);
+    const ImU32 bg = row_highlight_color(highlight);
+    if (bg != 0) {
+      ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg0, bg);
+    }
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(0);
+    ImGui::Text("%zu", ++row_num);
+    ImGui::TableSetColumnIndex(1);
+    ImGui::Text("%zu", v.view_index);
+    ImGui::TableSetColumnIndex(2);
+    ImGui::TextUnformatted(v.frame_path.empty() ? "n/a" : v.frame_path.c_str());
+    ImGui::TableSetColumnIndex(3);
+    if (v.timestamp_ns) {
+      ImGui::Text("%lld", static_cast<long long>(*v.timestamp_ns));
+    } else {
+      ImGui::TextUnformatted("n/a");
+    }
+    ImGui::TableSetColumnIndex(4);
+    if (v.has_pose_ok) {
+      ImGui::TextUnformatted(v.pose_ok ? "true" : "false");
+    } else {
+      ImGui::TextUnformatted("n/a");
+    }
+    ImGui::TableSetColumnIndex(5);
+    if (v.has_point_count) {
+      ImGui::Text("%zu", v.point_count);
+    } else {
+      ImGui::TextUnformatted("n/a");
+    }
+    ImGui::TableSetColumnIndex(6);
+    if (v.has_rmse_px) {
+      ImGui::Text("%.4f", v.rmse_px);
+    } else {
+      ImGui::TextUnformatted("n/a");
+    }
+    ImGui::TableSetColumnIndex(7);
+    if (v.has_mean_error_px) {
+      ImGui::Text("%.4f", v.mean_error_px);
+    } else {
+      ImGui::TextUnformatted("n/a");
+    }
+    ImGui::TableSetColumnIndex(8);
+    if (v.has_max_error_px) {
+      ImGui::Text("%.4f", v.max_error_px);
+    } else {
+      ImGui::TextUnformatted("n/a");
+    }
+    ImGui::TableSetColumnIndex(9);
+    draw_warnings_cell(v);
+  }
+
+  ImGui::EndTable();
+}
+
 }  // namespace
 
 void draw_camera_artifact_panel(const CameraArtifactSummary& camera) {
@@ -238,6 +489,7 @@ void draw_camera_artifact_panel(const CameraArtifactSummary& camera) {
   draw_quality_section(camera);
   draw_reprojection_metrics_section(camera);
   draw_top_views_section(camera);
+  draw_reprojection_views_section(camera);
 }
 
 }  // namespace mscal::gui::workbench

@@ -63,6 +63,9 @@ Fallback: `artifacts.yaml` `named` keys (`reprojection_report` / `allan_curve`).
 3. **Quality summary** — status, profile, warnings, rejection reasons, checks table
 4. **Reprojection metrics** — RMSE, mean, median, max, worst-view stats, outlier view counts
 5. **Top reprojection views** — top 5 by `max_error_px` (frame path, errors, pose_ok)
+6. **Reprojection view table (M5k)** — full sortable/filterable table of all `views[]`
+   (frame path contains, `max_error_px` / `rmse_px` thresholds, `pose_ok=false` filter;
+   default sort worst `max_error_px` first; visual row highlighting is diagnostic-only)
 
 Parsed from `result.yaml`, `quality.yaml`, and `reprojection_report.yaml`
 (including `views[]`; no per-point residuals).
@@ -110,7 +113,8 @@ Paths are resolved from the current working directory when relative.
 
 ## M5h: Camera artifact result panel
 
-Read-only inspection layout in `gui/workbench/camera_panel.cpp`.
+Read-only inspection layout in `gui/workbench/camera_panel.cpp`. Table sort/filter
+helpers in `gui/workbench/camera_view_table.cpp`.
 
 ## M5i: IMU Allan artifact panel
 
@@ -124,7 +128,7 @@ ImPlot log-log line plot in the IMU panel (`Allan deviation plot` section). One 
 column at a time; finite points only (`tau > 0`, `adev > 0`).
 
 ## Future native features
-- Full camera view table with sorting/filtering
+- Native file dialog for artifact directories
 - Image and checkerboard overlays
 - Workflow runner from GUI
 - Multi-sensor sessions

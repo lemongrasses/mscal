@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke test for M5f–M5j native GUI workbench (no display)."""
+"""Smoke test for M5f–M5k native GUI workbench (no display)."""
 
 import os
 import sys
@@ -34,6 +34,8 @@ def main():
         os.path.join(WORKBENCH_DIR, "artifact_bundle_loader.cpp"),
         os.path.join(WORKBENCH_DIR, "camera_panel.hpp"),
         os.path.join(WORKBENCH_DIR, "camera_panel.cpp"),
+        os.path.join(WORKBENCH_DIR, "camera_view_table.hpp"),
+        os.path.join(WORKBENCH_DIR, "camera_view_table.cpp"),
         os.path.join(WORKBENCH_DIR, "imu_panel.hpp"),
         os.path.join(WORKBENCH_DIR, "imu_panel.cpp"),
         os.path.join(WORKBENCH_DIR, "allan_plot.hpp"),
@@ -50,6 +52,7 @@ def main():
     loader_src = read(os.path.join(WORKBENCH_DIR, "artifact_bundle_loader.cpp"))
     model_src = read(os.path.join(WORKBENCH_DIR, "artifact_bundle_model.hpp"))
     camera_src = read(os.path.join(WORKBENCH_DIR, "camera_panel.cpp"))
+    camera_table_src = read(os.path.join(WORKBENCH_DIR, "camera_view_table.cpp"))
     imu_src = read(os.path.join(WORKBENCH_DIR, "imu_panel.cpp"))
     allan_src = read(os.path.join(WORKBENCH_DIR, "allan_plot.cpp"))
     ui_src = read(os.path.join(WORKBENCH_DIR, "ui_util.cpp"))
@@ -111,9 +114,25 @@ def main():
         "Quality summary",
         "Reprojection metrics",
         "Top reprojection views",
+        "Reprojection views",
+        "Frame path contains",
+        "max_error_px >=",
+        "rmse_px >=",
+        "pose_ok=false only",
+        "Showing",
+        "ImGuiTableFlags_Sortable",
+        "visual-only",
     ):
         if needle not in camera_src:
             errors.append("camera_panel.cpp missing: " + needle)
+
+    for needle in (
+        "filtered_view_indices",
+        "sort_view_indices",
+        "reprojection_view_row_highlight",
+    ):
+        if needle not in camera_table_src:
+            errors.append("camera_view_table.cpp missing: " + needle)
 
     for needle in (
         "IMU calibration result",
@@ -178,6 +197,8 @@ def main():
         errors.append("native doc missing read-only note")
     if "camera artifact result panel" not in native_doc.lower():
         errors.append("native doc missing camera result panel")
+    if "reprojection view table" not in native_doc.lower():
+        errors.append("native doc missing reprojection view table")
     if "imu" not in native_doc.lower() or "allan" not in native_doc.lower():
         errors.append("native doc missing IMU Allan panel mention")
     if "allan deviation plot" not in native_doc.lower():
