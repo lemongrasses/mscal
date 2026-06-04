@@ -1,4 +1,5 @@
-# Synthetic minimal target observations (M5n native GUI sample).
+# Synthetic minimal target observations (M5n/M5p native GUI sample).
+# Corner image_x/y are in pixel space for 64x48 sample overlay images.
 schema: mscal.target_observations.v1
 sensor_id: camera:cam0
 detector_name: opencv_checkerboard
@@ -24,32 +25,32 @@ observations:
       - id: 0
         row: 0
         col: 0
-        image_x: 120.5
-        image_y: 98.2
+        image_x: 12.0
+        image_y: 10.0
         object_x: 0.0
         object_y: 0.0
         object_z: 0.0
       - id: 1
         row: 0
         col: 1
-        image_x: 180.0
-        image_y: 99.0
+        image_x: 52.0
+        image_y: 10.0
         object_x: 0.06
         object_y: 0.0
         object_z: 0.0
       - id: 8
         row: 1
         col: 0
-        image_x: 118.0
-        image_y: 150.0
+        image_x: 12.0
+        image_y: 38.0
         object_x: 0.0
         object_y: 0.06
         object_z: 0.0
       - id: 9
         row: 1
         col: 1
-        image_x: 178.0
-        image_y: 152.0
+        image_x: 52.0
+        image_y: 38.0
         object_x: 0.06
         object_y: 0.06
         object_z: 0.0
@@ -63,24 +64,24 @@ observations:
       - id: 0
         row: 0
         col: 0
-        image_x: 125.0
-        image_y: 100.0
+        image_x: 14.0
+        image_y: 12.0
         object_x: 0.0
         object_y: 0.0
         object_z: 0.0
       - id: 1
         row: 0
         col: 1
-        image_x: 185.0
-        image_y: 101.0
+        image_x: 50.0
+        image_y: 12.0
         object_x: 0.06
         object_y: 0.0
         object_z: 0.0
       - id: 8
         row: 1
         col: 0
-        image_x: 124.0
-        image_y: 155.0
+        image_x: 14.0
+        image_y: 36.0
         object_x: 0.0
         object_y: 0.06
         object_z: 0.0
@@ -94,8 +95,8 @@ observations:
       - id: 0
         row: 0
         col: 0
-        image_x: 130.0
-        image_y: 105.0
+        image_x: 16.0
+        image_y: 14.0
         object_x: 0.0
         object_y: 0.0
         object_z: 0.0

@@ -3,6 +3,7 @@
 #include "workbench/camera_panel.hpp"
 
 #include "workbench/camera_image_loader.hpp"
+#include "workbench/camera_overlay_draw.hpp"
 #include "workbench/camera_target_observations_loader.hpp"
 #include "workbench/camera_view_table.hpp"
 #include "workbench/ui_util.hpp"
@@ -11,6 +12,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <filesystem>
 #include <string>
 
 #include <imgui.h>
@@ -500,11 +502,15 @@ struct TargetObservationsUiState {
 struct ImageOverlayUiState {
   char image_dir_input[512]{
       "examples/artifacts/camera_overlay_minimal/images"};
-  std::filesystem::path  image_directory;
-  bool                   has_image_directory{false};
-  LoadedCameraImage      loaded_image{};
-  ResolvedCameraImagePath last_resolve{};
-  std::string            load_status;
+  std::filesystem::path     image_directory;
+  bool                      has_image_directory{false};
+  LoadedCameraImage         loaded_image{};
+  ResolvedCameraImagePath   last_resolve{};
+  std::string               load_status;
+  bool                      show_corners{true};
+  bool                      show_corner_ids{false};
+  float                     marker_radius{3.0f};
+  CameraOverlayDrawStats    overlay_stats{};
 };
 
 TargetObservationsUiState& target_obs_ui() {
@@ -630,22 +636,39 @@ void draw_corner_preview(const CameraObservationFrame& frame) {
   }
 }
 
-void draw_loaded_image_preview(const LoadedCameraImage& img) {
-  if (!img.texture_valid || img.texture_id == 0) {
-    return;
-  }
+ImVec2 compute_image_preview_display_size(const LoadedCameraImage& img) {
   const float avail_w = ImGui::GetContentRegionAvail().x;
   const float max_h   = 320.0f;
-  float scale           = 1.0f;
+  float scale         = 1.0f;
   if (img.width > 0 && img.height > 0) {
     const float sx = avail_w > 0 ? avail_w / static_cast<float>(img.width) : 1.0f;
     const float sy = max_h / static_cast<float>(img.height);
     scale          = std::min({sx, sy, 1.0f});
   }
-  const ImVec2 display(static_cast<float>(img.width) * scale,
-                       static_cast<float>(img.height) * scale);
+  return ImVec2(static_cast<float>(img.width) * scale,
+                static_cast<float>(img.height) * scale);
+}
+
+void draw_loaded_image_preview_with_overlay(
+    const LoadedCameraImage& img, const CameraObservationFrame* frame,
+    const CameraOverlayRenderOptions& options, CameraOverlayDrawStats* stats) {
+  if (!img.texture_valid || img.texture_id == 0) {
+    return;
+  }
+  const ImVec2 display = compute_image_preview_display_size(img);
   ImGui::Image(static_cast<ImTextureID>(static_cast<std::uintptr_t>(img.texture_id)),
                display);
+  if (frame == nullptr || stats == nullptr) {
+    return;
+  }
+  const ImVec2 top_left     = ImGui::GetItemRectMin();
+  const ImVec2 bottom_right = ImGui::GetItemRectMax();
+  const OverlayDisplayPoint origin{top_left.x, top_left.y};
+  const OverlayDisplaySize display_rect{bottom_right.x - top_left.x,
+                                        bottom_right.y - top_left.y};
+  *stats = draw_camera_corner_overlay(ImGui::GetWindowDrawList(), origin,
+                                      display_rect, img.width, img.height, *frame,
+                                      options);
 }
 
 void draw_image_overlay_section(
@@ -654,7 +677,7 @@ void draw_image_overlay_section(
   ImGui::TextUnformatted("Image overlay");
   ImGui::Separator();
   ImGui::TextDisabled(
-      "Corner overlay planned for next wave (M5p). Images preview only.");
+      "Detected-corner overlay on loaded image (M5p). No reprojection vectors.");
 
   auto& ui = target_obs_ui();
   auto& img_ui = image_overlay_ui();
@@ -801,11 +824,66 @@ void draw_image_overlay_section(
     ImGui::TextWrapped("%s", img_ui.load_status.c_str());
   }
 
+  const bool has_selected_frame =
+      ui.selected_frame >= 0 &&
+      ui.selected_frame < static_cast<int>(ui.loaded.frames.size());
+  const CameraObservationFrame* selected_frame_ptr =
+      has_selected_frame
+          ? &ui.loaded.frames[static_cast<std::size_t>(ui.selected_frame)]
+          : nullptr;
+
+  ImGui::Checkbox("Show detected corners", &img_ui.show_corners);
+  ImGui::SameLine();
+  ImGui::Checkbox("Show corner IDs", &img_ui.show_corner_ids);
+  ImGui::SetNextItemWidth(120.0f);
+  ImGui::SliderFloat("Marker radius", &img_ui.marker_radius, 1.0f, 10.0f, "%.0f px");
+
   if (img_ui.loaded_image.texture_valid) {
     ImGui::Text("image dimensions: %dx%d, %d channels",
                 img_ui.loaded_image.width, img_ui.loaded_image.height,
                 img_ui.loaded_image.channels);
-    draw_loaded_image_preview(img_ui.loaded_image);
+
+    if (selected_frame_ptr != nullptr) {
+      ImGui::Text("overlay frame_path: %s",
+                  selected_frame_ptr->frame_path.empty()
+                      ? "n/a"
+                      : selected_frame_ptr->frame_path.c_str());
+      ImGui::Text("corner count: %zu", selected_frame_ptr->corners.size());
+
+      const auto obs_base =
+          std::filesystem::path(selected_frame_ptr->frame_path).filename();
+      const auto img_base = img_ui.loaded_image.path.filename();
+      if (!obs_base.empty() && !img_base.empty() && obs_base != img_base) {
+        ImGui::TextColored(
+            ImVec4(1.0f, 0.7f, 0.2f, 1.0f),
+            "warning: selected observation frame_path differs from loaded image");
+      }
+    } else {
+      ImGui::TextDisabled(
+          "select an observation frame to draw detected corner overlay");
+    }
+
+    if (selected_frame_ptr != nullptr && img_ui.show_corners) {
+      CameraOverlayRenderOptions opts;
+      opts.show_corners     = img_ui.show_corners;
+      opts.show_corner_ids  = img_ui.show_corner_ids;
+      opts.marker_radius    = img_ui.marker_radius;
+      draw_loaded_image_preview_with_overlay(img_ui.loaded_image,
+                                             selected_frame_ptr, opts,
+                                             &img_ui.overlay_stats);
+      ImGui::Text("drawn corner count: %zu", img_ui.overlay_stats.drawn_count);
+      ImGui::Text("skipped corner count: %zu",
+                  img_ui.overlay_stats.skipped_non_finite +
+                      img_ui.overlay_stats.skipped_out_of_bounds);
+      if (img_ui.overlay_stats.skipped_out_of_bounds > 0) {
+        ImGui::Text("out-of-bounds corners skipped: %zu",
+                    img_ui.overlay_stats.skipped_out_of_bounds);
+      }
+    } else {
+      draw_loaded_image_preview_with_overlay(img_ui.loaded_image, nullptr,
+                                             CameraOverlayRenderOptions{},
+                                             nullptr);
+    }
   }
 }
 

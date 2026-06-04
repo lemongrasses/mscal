@@ -3,10 +3,10 @@
 ## Status
 
 **M5n** adds GUI-side loading and inspection of `target_observations.yaml`
-(see `gui/workbench/camera_target_observations_loader.cpp`). **M5o** adds image
-path resolution, OpenCV decode, and OpenGL texture preview (`camera_image_loader.cpp`).
-**M5m** added design and model stubs. The native workbench still does **not** draw
-checkerboard corners on the image.
+(see `gui/workbench/camera_target_observations_loader.cpp`). **M5o** adds image path resolution, OpenCV decode, and OpenGL texture preview.
+**M5p** draws detected 2D corners on the loaded image (`camera_overlay_draw.cpp`).
+**M5m** added design and model stubs. The native workbench does **not** draw
+reprojection residuals or projected model points yet.
 Current camera panel features (M5h–M5k) remain: artifact summary, reprojection
 metrics, full reprojection view table, read-only loading UX.
 
@@ -185,7 +185,7 @@ are stable.
 |------|--------|
 | **M5n** | ✅ Load `target_observations.yaml` into GUI model (yaml-cpp) |
 | **M5o** | ✅ Image decode (OpenCV `imread`, GUI-private) + OpenGL RGBA texture + `ImGui::Image` preview |
-| **M5p** | Draw corner overlay (ImGui draw list or GL points) |
+| **M5p** | ✅ Draw detected corner overlay (`ImDrawList` circles on `ImGui::Image`) |
 | **M5q** | Sync reprojection table selection → image view + match status |
 | **M5r** | Per-corner residual coloring **if** `reprojection_report` gains per-point data |
 

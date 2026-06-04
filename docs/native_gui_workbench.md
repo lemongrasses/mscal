@@ -177,11 +177,23 @@ Sample images: `examples/artifacts/camera_overlay_minimal/images/` (`frame_a.png
 `frame_b_worst.png`, `frame_c_elevated.png`) — aligned with the M5n observations
 sample basenames.
 
-Corner overlay drawing is **M5p**; no zoom/pan or async loading in M5o.
+No zoom/pan or async loading in M5o.
+
+## M5p: Detected corner overlay
+
+After loading an image, the GUI draws **detected 2D corners** from the selected
+observation frame (`image_x` / `image_y` in `target_observations.yaml`) on top of
+the preview using `ImDrawList` markers (`gui/workbench/camera_overlay_draw.cpp`).
+
+Controls (session-only): **Show detected corners**, **Show corner IDs**, **Marker
+radius** (1–10 px). Summary shows drawn / skipped / out-of-bounds corner counts.
+
+This is **detected-corner overlay only** — no reprojection residuals, no projected
+model points, no detection or calibration execution from the GUI.
 
 ## Future native features
 - Native OS folder picker (optional lightweight dependency)
-- Corner overlay on image preview (M5p+)
+- Reprojection table ↔ image selection sync (M5q+)
 - Workflow runner from GUI
 - Multi-sensor sessions
 

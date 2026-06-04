@@ -53,6 +53,8 @@ def main():
         os.path.join(WORKBENCH_DIR, "camera_image_loader.cpp"),
         os.path.join(WORKBENCH_DIR, "camera_image_texture.hpp"),
         os.path.join(WORKBENCH_DIR, "camera_image_texture.cpp"),
+        os.path.join(WORKBENCH_DIR, "camera_overlay_draw.hpp"),
+        os.path.join(WORKBENCH_DIR, "camera_overlay_draw.cpp"),
         os.path.join(
             REPO,
             "examples/artifacts/camera_target_observations_minimal",
@@ -175,11 +177,27 @@ def main():
         "Image directory path",
         "Load selected image",
         "resolved image path",
-        "Corner overlay planned",
         "Load sample overlay images",
+        "Show detected corners",
+        "Show corner IDs",
+        "Marker radius",
+        "drawn corner count",
+        "draw_camera_corner_overlay",
+        "GetWindowDrawList",
     ):
         if needle not in camera_src:
             errors.append("camera_panel.cpp missing: " + needle)
+
+    overlay_draw_src = read(
+        os.path.join(WORKBENCH_DIR, "camera_overlay_draw.cpp")
+    )
+    for needle in (
+        "map_image_pixel_to_display",
+        "image_display_size",
+        "skipped_out_of_bounds",
+    ):
+        if needle not in overlay_draw_src:
+            errors.append("camera_overlay_draw.cpp missing: " + needle)
 
     image_loader_src = read(
         os.path.join(WORKBENCH_DIR, "camera_image_loader.cpp")
@@ -217,7 +235,9 @@ def main():
         "Implementation phases",
         "M5n",
         "M5o",
+        "M5p",
         "OpenCV",
+        "detected",
     ):
         if needle not in overlay_design:
             errors.append("overlay design doc missing: " + needle)
@@ -309,6 +329,10 @@ def main():
         errors.append("native doc missing M5o image preview note")
     if "camera_overlay_minimal" not in native_doc:
         errors.append("native doc missing camera_overlay_minimal sample path")
+    if "m5p" not in native_doc.lower() and "detected corner" not in native_doc.lower():
+        errors.append("native doc missing M5p corner overlay note")
+    if "camera_overlay_draw.cpp" not in wb_cmake:
+        errors.append("workbench CMake missing camera_overlay_draw.cpp")
     if "imu" not in native_doc.lower() or "allan" not in native_doc.lower():
         errors.append("native doc missing IMU Allan panel mention")
     if "allan deviation plot" not in native_doc.lower():
