@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke test for M5f/M5g native GUI workbench (no display)."""
+"""Smoke test for M5f/M5g/M5h native GUI workbench (no display)."""
 
 import os
 import sys
@@ -32,6 +32,8 @@ def main():
         os.path.join(WORKBENCH_DIR, "artifact_bundle_model.hpp"),
         os.path.join(WORKBENCH_DIR, "artifact_bundle_loader.hpp"),
         os.path.join(WORKBENCH_DIR, "artifact_bundle_loader.cpp"),
+        os.path.join(WORKBENCH_DIR, "camera_panel.hpp"),
+        os.path.join(WORKBENCH_DIR, "camera_panel.cpp"),
         os.path.join(WORKBENCH_DIR, "CMakeLists.txt"),
         NATIVE_DOC,
     ):
@@ -42,6 +44,7 @@ def main():
     shell_src = read(os.path.join(WORKBENCH_DIR, "workbench_shell.cpp"))
     loader_src = read(os.path.join(WORKBENCH_DIR, "artifact_bundle_loader.cpp"))
     model_src = read(os.path.join(WORKBENCH_DIR, "artifact_bundle_model.hpp"))
+    panel_src = read(os.path.join(WORKBENCH_DIR, "camera_panel.cpp"))
     native_doc = read(NATIVE_DOC)
     viewer_doc = read(VIEWER_DOC)
     root_cmake = read(ROOT_CMAKE)
@@ -60,12 +63,40 @@ def main():
         "Sessions / Artifacts",
         "Welcome / Artifact Summary",
         "Artifact directory path",
-        "Camera calibration summary",
         "IMU calibration summary",
         "load_artifact_bundle_summary",
+        "draw_camera_artifact_panel",
     ):
         if needle not in shell_src:
             errors.append("workbench_shell.cpp missing: " + needle)
+
+    for needle in (
+        "solver_name",
+        "distortion_coefficients",
+        "CameraReprojectionViewSummary",
+        "top_views_by_max_error",
+    ):
+        if needle not in model_src:
+            errors.append("artifact_bundle_model.hpp missing: " + needle)
+
+    for needle in (
+        "parse_reprojection_views",
+        "reprojection_metrics",
+    ):
+        if needle not in loader_src:
+            errors.append("artifact_bundle_loader.cpp missing: " + needle)
+
+    for needle in (
+        "Camera calibration result",
+        "Intrinsics",
+        "Quality summary",
+        "Reprojection metrics",
+        "Top reprojection views",
+        "status_text_color",
+        "passed_with_warnings",
+    ):
+        if needle not in panel_src:
+            errors.append("camera_panel.cpp missing: " + needle)
 
     for needle in (
         "CameraCalibrate",
@@ -86,6 +117,8 @@ def main():
 
     if "yaml-cpp" not in wb_cmake:
         errors.append("workbench CMake missing yaml-cpp")
+    if "camera_panel.cpp" not in wb_cmake:
+        errors.append("workbench CMake missing camera_panel.cpp")
 
     if "camera_calibrate_minimal" not in native_doc:
         errors.append("native doc missing camera sample path")
@@ -93,6 +126,8 @@ def main():
         errors.append("native doc missing imu sample path")
     if "read-only" not in native_doc.lower():
         errors.append("native doc missing read-only note")
+    if "camera artifact result panel" not in native_doc.lower():
+        errors.append("native doc missing camera result panel")
 
     if "apps/mscal_viewer" not in native_doc:
         errors.append("native_gui_workbench.md should mention JS viewer")

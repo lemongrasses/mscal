@@ -1,11 +1,13 @@
 // unit test for GUI artifact bundle loader (MSCAL_WITH_GUI builds only).
 
+#include <cmath>
 #include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <string>
 
 #include "workbench/artifact_bundle_loader.hpp"
+#include "workbench/artifact_bundle_model.hpp"
 
 namespace {
 
@@ -31,6 +33,47 @@ int check_bundle(const std::filesystem::path& dir,
   return 0;
 }
 
+int check_camera_sample(const std::filesystem::path& camera_dir) {
+  using mscal::gui::workbench::bundle_load_ok;
+  using mscal::gui::workbench::load_artifact_bundle_summary;
+  using mscal::gui::workbench::top_views_by_max_error;
+
+  const auto bundle = load_artifact_bundle_summary(camera_dir);
+  if (!bundle_load_ok(bundle) || !bundle.camera) {
+    return fail("camera bundle load failed");
+  }
+  const auto& c = *bundle.camera;
+
+  if (c.sensor_id != "camera:cam0") {
+    return fail("unexpected sensor_id: " + c.sensor_id);
+  }
+  if (!c.has_fx || !c.has_fy || std::abs(c.fx - 578.15) > 0.01 ||
+      std::abs(c.fy - 580.01) > 0.01) {
+    return fail("fx/fy not parsed from result.yaml");
+  }
+  if (c.status != "passed") {
+    return fail("quality status not passed");
+  }
+  if (!c.has_reproj_rmse || std::abs(c.reprojection_rmse_px - 0.535) > 0.01) {
+    return fail("reprojection_rmse_px missing or wrong");
+  }
+  if (!c.has_reproj_max || std::abs(c.reprojection_max_error_px - 3.648) > 0.01) {
+    return fail("quality reprojection_max_error_px missing or wrong");
+  }
+  if (c.views.empty()) {
+    return fail("expected reprojection views");
+  }
+  const auto top = top_views_by_max_error(c.views, 1);
+  if (top.empty() || !top[0].has_max_error_px ||
+      std::abs(top[0].max_error_px - 5.2) > 0.01) {
+    return fail("top view by max_error_px should be frame_b_worst (5.2)");
+  }
+  if (top[0].frame_path.find("frame_b_worst") == std::string::npos) {
+    return fail("top view frame_path unexpected: " + top[0].frame_path);
+  }
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -46,6 +89,9 @@ int main(int argc, char** argv) {
 
   if (check_bundle(camera, mscal::gui::workbench::ArtifactBundleType::
                                 CameraCalibrate) != 0) {
+    return 1;
+  }
+  if (check_camera_sample(camera) != 0) {
     return 1;
   }
   if (check_bundle(imu, mscal::gui::workbench::ArtifactBundleType::

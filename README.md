@@ -70,8 +70,11 @@ cmake --build --preset desktop-dev
 
 M5f adds the workbench shell (menu, sessions panel, welcome summary, status bar).
 M5g adds **read-only** loading of `camera-calibrate` and `imu-calibrate` artifact
-directories (summary only; no calibration execution). CI keeps `MSCAL_WITH_GUI=OFF`
-in `headless-ci`. Use `desktop-dev` to build and run `mscal-gui` locally.
+directories. M5h adds a **native camera artifact result panel** (intrinsics,
+distortion, quality checks, reprojection metrics, top views by max error) — still
+read-only; does not run calibration. The JS viewer remains richer for full tables,
+sorting, filtering, and plots. CI keeps `MSCAL_WITH_GUI=OFF` in `headless-ci`.
+Use `desktop-dev` to build and run `mscal-gui` locally.
 
 ### Artifact viewer (M5a–M5e, read-only web)
 

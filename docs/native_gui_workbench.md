@@ -23,7 +23,7 @@ They **coexist**. The native GUI does not replace the JS viewer in this phase.
 ```text
 apps/mscal_gui/          executable (mscal-gui)
 gui/
-  workbench/           shell, artifact loader, layout (M5f/M5g)
+  workbench/           shell, artifact loader, camera panel (M5f–M5h)
   imgui_app/           GLFW / ImGui lifecycle (future)
   panels/              IMU, camera, report panels (future)
   view_models/         read models from artifacts (future)
@@ -54,12 +54,26 @@ Fallback: `artifacts.yaml` `named` keys (`reprojection_report` / `allan_curve`).
 
 ### Summary displayed (read-only)
 
-**Camera:** status, sensor_id, fx/fy/cx/cy, RMS, reprojection RMSE/max, view/observation counts.
+**IMU (M5g):** status, sensor_id, sample_count, duration_s, sample_rate_hz, Allan CSV row counts.
 
-**IMU:** status, sensor_id, sample_count, duration_s, sample_rate_hz, Allan CSV row counts.
+**Camera (M5h):** dedicated **camera artifact result panel** when a
+`camera-calibrate` bundle is loaded:
+
+1. **Camera calibration result** — status (color-coded), sensor_id, solver, model,
+   image size, view/observation counts, RMS
+2. **Intrinsics** — fx, fy, cx, cy, distortion coefficients
+3. **Quality summary** — status, profile, warnings, rejection reasons, checks table
+4. **Reprojection metrics** — RMSE, mean, median, max, worst-view stats, outlier view counts
+5. **Top reprojection views** — top 5 by `max_error_px` (frame path, errors, pose_ok)
+
+Parsed from `result.yaml`, `quality.yaml`, and `reprojection_report.yaml`
+(including `views[]`; no per-point residuals).
 
 Missing optional fields show **n/a**. Missing required files produce clear errors.
 **Does not** run `camera-calibrate` or `imu-calibrate`.
+
+The JS viewer (`apps/mscal_viewer/`) still offers richer full view tables,
+sorting, filtering, and plots.
 
 ### Example paths
 
@@ -79,9 +93,15 @@ Paths are resolved from the current working directory when relative.
 - Main panel: Welcome / Artifact Summary
 - Status bar
 
+## M5h: Camera artifact result panel
+
+Read-only inspection layout in `gui/workbench/camera_panel.cpp`. Status colors:
+`passed` (green), `passed_with_warnings` (yellow), `failed` (red), unknown (neutral).
+
 ## Future native features
 
-- Dedicated camera / IMU detail panels and plots
+- IMU Allan detail panel (M5i candidate)
+- Full camera view table with sorting/filtering
 - Image and checkerboard overlays
 - Workflow runner from GUI
 - Multi-sensor sessions

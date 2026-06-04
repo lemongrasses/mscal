@@ -11,6 +11,8 @@ endif()
 add_library(mscal_gui_workbench STATIC
   workbench_shell.cpp
   artifact_bundle_loader.cpp
+  artifact_bundle_model.cpp
+  camera_panel.cpp
 )
 add_library(mscal::gui::workbench ALIAS mscal_gui_workbench)
 

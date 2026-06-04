@@ -3,6 +3,7 @@
 #include "workbench/workbench_shell.hpp"
 
 #include "workbench/artifact_bundle_loader.hpp"
+#include "workbench/camera_panel.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -115,7 +116,7 @@ void draw_about_modal() {
     ImGui::TextUnformatted("mscal Workbench");
     ImGui::Separator();
     ImGui::TextUnformatted("Native C++ calibration workbench (Phase 1).");
-    ImGui::TextUnformatted("M5g: read-only artifact directory loading.");
+    ImGui::TextUnformatted("M5h: read-only camera artifact result panel.");
     ImGui::Spacing();
     if (ImGui::Button("Close")) {
       state().show_about = false;
@@ -186,31 +187,6 @@ void draw_sessions_panel() {
   ImGui::End();
 }
 
-void draw_camera_summary(const CameraArtifactSummary& c) {
-  ImGui::TextUnformatted("Camera calibration summary");
-  ImGui::Separator();
-  if (ImGui::BeginTable("camera_summary", 2,
-                        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
-    draw_scalar_row("status", c.status.empty() ? "n/a" : c.status.c_str());
-    draw_scalar_row("sensor_id",
-                    c.sensor_id.empty() ? "n/a" : c.sensor_id.c_str());
-    draw_double_row("fx", c.fx, c.has_fx);
-    draw_double_row("fy", c.fy, c.has_fy);
-    draw_double_row("cx", c.cx, c.has_cx);
-    draw_double_row("cy", c.cy, c.has_cy);
-    draw_double_row("rms_reprojection_error", c.rms_reprojection_error,
-                    c.has_rms);
-    draw_double_row("reprojection_rmse_px", c.reprojection_rmse_px,
-                    c.has_reproj_rmse);
-    draw_double_row("reprojection_max_error_px", c.reprojection_max_error_px,
-                    c.has_reproj_max);
-    draw_size_row("view_count", c.view_count, c.has_view_count);
-    draw_size_row("observation_count", c.observation_count,
-                  c.has_observation_count);
-    ImGui::EndTable();
-  }
-}
-
 void draw_imu_summary(const ImuArtifactSummary& imu) {
   ImGui::TextUnformatted("IMU calibration summary");
   ImGui::Separator();
@@ -259,7 +235,7 @@ void draw_welcome_panel() {
   }
 
   if (b.type == ArtifactBundleType::CameraCalibrate && b.camera) {
-    draw_camera_summary(*b.camera);
+    draw_camera_artifact_panel(*b.camera);
   } else if (b.type == ArtifactBundleType::ImuCalibrate && b.imu) {
     draw_imu_summary(*b.imu);
   } else {
@@ -268,8 +244,8 @@ void draw_welcome_panel() {
 
   ImGui::Spacing();
   ImGui::TextDisabled(
-      "Read-only summary. Does not run calibration. For detailed tables "
-      "and plots, use apps/mscal_viewer/ until native panels expand.");
+      "Read-only artifact inspection. Does not run calibration. "
+      "apps/mscal_viewer/ still offers richer tables, sorting, and plots.");
 
   ImGui::End();
 }
