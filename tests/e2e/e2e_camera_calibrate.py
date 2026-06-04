@@ -136,6 +136,9 @@ def verify_residuals(residuals_text):
     if "views:" not in residuals_text or "corners:" not in residuals_text:
         print("[fail] residuals views/corners sections missing", file=sys.stderr)
         return False
+    if "row:" not in residuals_text or "col:" not in residuals_text:
+        print("[fail] residuals row/col missing", file=sys.stderr)
+        return False
     rmse = grep(residuals_text, "rmse_px")
     if rmse is None:
         print("[fail] residuals rmse_px missing", file=sys.stderr)
@@ -232,10 +235,18 @@ def main():
             qtext = f.read()
             if not verify_quality(qtext):
                 return 1
-            if grep(qtext, "status") not in ("passed", "passed_with_warnings"):
-                print("[fail] expected passed/passed_with_warnings quality status",
+            if grep(qtext, "status") != "passed":
+                print("[fail] expected quality status passed, got " +
+                      str(grep(qtext, "status")), file=sys.stderr)
+                return 1
+            if "unsupported option ignored: checkerboard_cols" in qtext:
+                print("[fail] checkerboard_cols must not trigger solver warning",
                       file=sys.stderr)
                 return 1
+        combined_log = r.stdout + r.stderr
+        if "unsupported option ignored: checkerboard_cols" in combined_log:
+            print("[fail] checkerboard_cols warning on stderr/stdout", file=sys.stderr)
+            return 1
         with open(os.path.join(out, "reprojection_report.yaml")) as f:
             if not verify_reprojection(f.read()):
                 return 1

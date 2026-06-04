@@ -88,8 +88,10 @@ Artifacts: `target_observations.yaml` (~1.4 MB), `target_detection_summary.yaml`
 | Solver RMS | **0.535** px |
 | view_count / observation_count | **104 / 7488** |
 
-Quality warning (non-blocking): `unsupported option ignored: checkerboard_cols` (from
-observations metadata in request options; does not affect calibration).
+**M5x quality warning (fixed in M5y):** `unsupported option ignored: checkerboard_cols`
+was a metadata-plumbing false positive — `checkerboard_cols` is copied into
+`request.options` for residual `row`/`col` derivation, not passed to OpenCV.
+Calibration metrics were unaffected. M5y treats it as reserved target metadata.
 
 Reprojection metrics in `quality.yaml` match the frozen reference within rounding:
 
@@ -206,6 +208,6 @@ residual artifact support:
 ## Caveats
 
 - Real generated YAML and images are **not** in git (`/tmp` only).
-- Quality status **`passed_with_warnings`** (harmless `checkerboard_cols` option warning); exit code **0**.
+- M5x run used **`passed_with_warnings`** only because of the `checkerboard_cols` metadata warning (fixed M5y); exit code **0**.
 - GUI residual overlay **not** manually exercised here (build-only).
 - Residual file is large (~2.4 MB); acceptable for diagnostics, not for long-term repo storage.

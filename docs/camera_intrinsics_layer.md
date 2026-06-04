@@ -160,6 +160,14 @@ and [`docs/native_gui_residual_overlay_design.md`](native_gui_residual_overlay_d
 `reprojection_report.yaml` is unchanged. Existing bundles without
 `reprojection_residuals.yaml` remain valid.
 
+**Checkerboard row/col in residuals (M5u/M5y):** When building a request from
+`target_observations.yaml`, `make_camera_intrinsics_request()` copies
+`checkerboard_cols` from target config into `request.options` so the OpenCV
+residual writer can derive `row` / `col` from corner ids. This is **target
+metadata**, not an OpenCV `calibrateCamera` flag. The `opencv_pinhole` solver
+ignores it for solving and does **not** emit an “unsupported option” warning
+(M5y). Unknown solver options still warn as before.
+
 ### Result YAML writer (M4d)
 
 `save_camera_intrinsics_result_to_string()` / `save_camera_intrinsics_result_to_file()`

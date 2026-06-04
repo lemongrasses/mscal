@@ -240,6 +240,32 @@ int main() {
   }
 
   {
+    OpenCvCameraIntrinsicsSolver solver;
+    auto req = make_synthetic_request();
+    req.options["checkerboard_cols"] = "10";
+    auto solved = solver.solve(req);
+    MSCAL_CHECK(solved.ok());
+    for (const auto& w : solved.value().warnings) {
+      MSCAL_CHECK(w.find("checkerboard_cols") == std::string::npos);
+    }
+  }
+
+  {
+    OpenCvCameraIntrinsicsSolver solver;
+    auto req = make_synthetic_request();
+    req.options["unexpected_solver_tuning"] = "1";
+    auto solved = solver.solve(req);
+    MSCAL_CHECK(solved.ok());
+    bool found_unknown = false;
+    for (const auto& w : solved.value().warnings) {
+      if (w.find("unexpected_solver_tuning") != std::string::npos) {
+        found_unknown = true;
+      }
+    }
+    MSCAL_CHECK(found_unknown);
+  }
+
+  {
     // Degenerate: identical views — OpenCV may still succeed; require no crash
     // and a defined Status or result (cv::Exception must not escape).
     auto req = make_synthetic_request();

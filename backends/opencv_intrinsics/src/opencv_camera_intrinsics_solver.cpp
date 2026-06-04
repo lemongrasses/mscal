@@ -38,11 +38,21 @@ bool matrix_intrinsics_finite(const cv::Mat& camera_matrix) {
          fx > 0.0 && fy > 0.0;
 }
 
+bool is_reserved_request_option_key(const std::string& key) {
+  // camera_model is consumed by the solver; checkerboard_* are target metadata
+  // copied into request.options for residual row/col derivation (M5u), not OpenCV
+  // calibrateCamera flags.
+  return key == "camera_model" || key == "checkerboard_cols" ||
+         key == "checkerboard_rows";
+}
+
 void append_ignored_option_warnings(
     const ci::CameraIntrinsicsCalibrationRequest& request,
     ci::CameraIntrinsicsCalibrationResult& out) {
   for (const auto& [key, value] : request.options) {
-    if (key == "camera_model" || value.empty()) continue;
+    if (value.empty() || is_reserved_request_option_key(key)) {
+      continue;
+    }
     out.warnings.push_back("unsupported option ignored: " + key);
   }
 }

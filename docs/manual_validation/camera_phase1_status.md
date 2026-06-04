@@ -1,6 +1,6 @@
 # Camera calibration — Phase 1 status
 
-Last updated: **2026-06-05** (M5x residual artifact smoke on smoke_002).
+Last updated: **2026-06-05** (M5y: `checkerboard_cols` no longer triggers solver option warning).
 
 ## Real-data reference
 
@@ -13,6 +13,7 @@ Last updated: **2026-06-05** (M5x residual artifact smoke on smoke_002).
 | Quality | **passed** (M4u rerun with M4t reprojection gates; see [M4u note](runs/camera_checkerboard_smoke_002_m4u_quality_gates.md)) |
 | Reproj RMSE | ~0.54 px |
 | Residual artifact (M5x) | `reprojection_residuals.yaml` validated on smoke_002 — see [M5x note](runs/camera_checkerboard_smoke_002_m5x_residuals.md) |
+| Metadata polish (M5y) | `checkerboard_cols` in `request.options` is target metadata for residual row/col; not an unsupported solver option |
 
 Prior exploratory run: `camera_checkerboard_smoke_001` (detection gaps, higher errors).
 
