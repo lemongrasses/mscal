@@ -483,6 +483,16 @@ void draw_reprojection_views_section(const CameraArtifactSummary& c) {
 
 }  // namespace
 
+void draw_image_overlay_placeholder() {
+  ImGui::Spacing();
+  ImGui::TextUnformatted("Image overlay");
+  ImGui::Separator();
+  ImGui::TextDisabled("Not implemented yet (see docs/native_gui_camera_overlay_design.md).");
+  ImGui::BulletText("Planned input: image directory");
+  ImGui::BulletText("Planned input: target_observations.yaml");
+  ImGui::BulletText("Future: show image + detected corners for selected view");
+}
+
 void draw_camera_artifact_panel(const CameraArtifactSummary& camera) {
   draw_camera_result_section(camera);
   draw_intrinsics_section(camera);
@@ -490,6 +500,7 @@ void draw_camera_artifact_panel(const CameraArtifactSummary& camera) {
   draw_reprojection_metrics_section(camera);
   draw_top_views_section(camera);
   draw_reprojection_views_section(camera);
+  draw_image_overlay_placeholder();
 }
 
 }  // namespace mscal::gui::workbench

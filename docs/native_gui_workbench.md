@@ -142,9 +142,18 @@ Read-only inspection layout in `gui/workbench/imu_panel.cpp`. Shared status colo
 ImPlot log-log line plot in the IMU panel (`Allan deviation plot` section). One ADEV
 column at a time; finite points only (`tau > 0`, `adev > 0`).
 
+## M5m: Camera image overlay (design only)
+
+Checkerboard **image + corner overlay** is planned but **not implemented**. See
+[`native_gui_camera_overlay_design.md`](native_gui_camera_overlay_design.md) for
+association policy (`frame_path` / basename / fallbacks), staged waves (M5n–M5r),
+and GUI-side model stubs in `gui/workbench/camera_overlay_model.hpp`. The camera
+panel shows a disabled **Image overlay** placeholder; current GUI remains a
+read-only artifact viewer.
+
 ## Future native features
 - Native OS folder picker (optional lightweight dependency)
-- Image and checkerboard overlays
+- Camera image decode, textures, and corner overlay (M5n+)
 - Workflow runner from GUI
 - Multi-sensor sessions
 

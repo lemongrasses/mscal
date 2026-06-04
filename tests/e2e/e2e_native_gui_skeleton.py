@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke test for M5f–M5l native GUI workbench (no display)."""
+"""Smoke test for M5f–M5m native GUI workbench (no display)."""
 
 import os
 import sys
@@ -10,6 +10,9 @@ REPO = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 GUI_APP_DIR = os.path.join(REPO, "apps", "mscal_gui")
 WORKBENCH_DIR = os.path.join(REPO, "gui", "workbench")
 NATIVE_DOC = os.path.join(REPO, "docs", "native_gui_workbench.md")
+OVERLAY_DESIGN_DOC = os.path.join(
+    REPO, "docs", "native_gui_camera_overlay_design.md"
+)
 VIEWER_DOC = os.path.join(REPO, "docs", "gui_artifact_viewer.md")
 ROOT_CMAKE = os.path.join(REPO, "CMakeLists.txt")
 GUI_CMAKE = os.path.join(REPO, "apps", "mscal_gui", "CMakeLists.txt")
@@ -43,8 +46,10 @@ def main():
         os.path.join(WORKBENCH_DIR, "ui_util.hpp"),
         os.path.join(WORKBENCH_DIR, "artifact_load_ux.hpp"),
         os.path.join(WORKBENCH_DIR, "artifact_load_ux.cpp"),
+        os.path.join(WORKBENCH_DIR, "camera_overlay_model.hpp"),
         os.path.join(WORKBENCH_DIR, "CMakeLists.txt"),
         NATIVE_DOC,
+        OVERLAY_DESIGN_DOC,
     ):
         if not os.path.isfile(path):
             errors.append("missing: " + path)
@@ -135,9 +140,29 @@ def main():
         "Showing",
         "ImGuiTableFlags_Sortable",
         "visual-only",
+        "Image overlay",
+        "Not implemented yet",
     ):
         if needle not in camera_src:
             errors.append("camera_panel.cpp missing: " + needle)
+
+    overlay_model_src = read(
+        os.path.join(WORKBENCH_DIR, "camera_overlay_model.hpp")
+    )
+    overlay_design = read(OVERLAY_DESIGN_DOC)
+    for needle in ("CameraCornerObservation", "CameraObservationFrame"):
+        if needle not in overlay_model_src:
+            errors.append("camera_overlay_model.hpp missing: " + needle)
+    for needle in (
+        "target_observations.yaml",
+        "image directory",
+        "frame_path",
+        "corner overlay",
+        "Implementation phases",
+        "M5n",
+    ):
+        if needle not in overlay_design:
+            errors.append("overlay design doc missing: " + needle)
 
     for needle in (
         "filtered_view_indices",
@@ -214,6 +239,8 @@ def main():
         errors.append("native doc missing reprojection view table")
     if "recent" not in native_doc.lower() and "sample" not in native_doc.lower():
         errors.append("native doc missing load UX (recent/sample)")
+    if "overlay" not in native_doc.lower():
+        errors.append("native doc missing camera overlay note")
     if "imu" not in native_doc.lower() or "allan" not in native_doc.lower():
         errors.append("native doc missing IMU Allan panel mention")
     if "allan deviation plot" not in native_doc.lower():
