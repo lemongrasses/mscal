@@ -190,7 +190,9 @@ are stable.
 | **M5o** | ✅ Image decode (OpenCV `imread`, GUI-private) + OpenGL RGBA texture + `ImGui::Image` preview |
 | **M5p** | ✅ Draw detected corner overlay (`ImDrawList` circles on `ImGui::Image`) |
 | **M5q** | ✅ Sync reprojection table selection → observation frame + image path resolve |
-| **M5r** | Per-corner residual coloring **if** `reprojection_report` gains per-point data |
+| **M5r** | ✅ One-click sync+load; overlay consistency / mismatch diagnostics |
+| **M5s** | ✅ Residual overlay **design** (`docs/native_gui_residual_overlay_design.md`); GUI placeholder + model stub, no drawing |
+| **M5t+** | Per-corner residual artifact + overlay (recommended: optional `mscal.camera_reprojection_residuals.v1`) |
 
 Optional parallel tracks: native folder picker (separate from M5l fallback), bundle
 packaging that copies `target_observations.yaml` into calibration artifacts.

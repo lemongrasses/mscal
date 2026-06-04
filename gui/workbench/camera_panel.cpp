@@ -1093,6 +1093,13 @@ void draw_image_overlay_section(
                                              nullptr);
     }
   }
+
+  ImGui::Spacing();
+  ImGui::TextUnformatted("Residual overlay");
+  ImGui::TextDisabled(
+      "Not available: current artifacts do not include per-corner residuals.");
+  ImGui::TextDisabled(
+      "Planned (M5t+); see docs/native_gui_residual_overlay_design.md.");
 }
 
 void draw_camera_artifact_panel(

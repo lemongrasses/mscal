@@ -13,6 +13,9 @@ NATIVE_DOC = os.path.join(REPO, "docs", "native_gui_workbench.md")
 OVERLAY_DESIGN_DOC = os.path.join(
     REPO, "docs", "native_gui_camera_overlay_design.md"
 )
+RESIDUAL_DESIGN_DOC = os.path.join(
+    REPO, "docs", "native_gui_residual_overlay_design.md"
+)
 VIEWER_DOC = os.path.join(REPO, "docs", "gui_artifact_viewer.md")
 ROOT_CMAKE = os.path.join(REPO, "CMakeLists.txt")
 GUI_CMAKE = os.path.join(REPO, "apps", "mscal_gui", "CMakeLists.txt")
@@ -59,7 +62,9 @@ def main():
         os.path.join(WORKBENCH_DIR, "camera_overlay_association.cpp"),
         os.path.join(WORKBENCH_DIR, "camera_overlay_consistency.hpp"),
         os.path.join(WORKBENCH_DIR, "camera_overlay_consistency.cpp"),
+        os.path.join(WORKBENCH_DIR, "camera_residual_overlay_model.hpp"),
         os.path.join(WORKBENCH_DIR, "workbench_status.hpp"),
+        RESIDUAL_DESIGN_DOC,
         os.path.join(
             REPO,
             "examples/artifacts/camera_target_observations_minimal",
@@ -199,9 +204,34 @@ def main():
         "selected observation frame_path",
         "loaded image path",
         "Cyan circles",
+        "Residual overlay",
+        "Not available: current artifacts do not include per-corner residuals",
     ):
         if needle not in camera_src:
             errors.append("camera_panel.cpp missing: " + needle)
+
+    residual_design = read(RESIDUAL_DESIGN_DOC)
+    for needle in (
+        "per-corner residual",
+        "observed_x",
+        "projected_x",
+        "residual_norm_px",
+        "mscal.camera_reprojection_residuals.v1",
+        "Backward compatibility",
+    ):
+        if needle not in residual_design:
+            errors.append("residual design doc missing: " + needle)
+
+    residual_model = read(
+        os.path.join(WORKBENCH_DIR, "camera_residual_overlay_model.hpp")
+    )
+    for needle in (
+        "CameraCornerResidual",
+        "CameraViewResiduals",
+        "residual_norm_px",
+    ):
+        if needle not in residual_model:
+            errors.append("camera_residual_overlay_model.hpp missing: " + needle)
 
     consistency_src = read(
         os.path.join(WORKBENCH_DIR, "camera_overlay_consistency.cpp")
@@ -376,6 +406,8 @@ def main():
         errors.append("native doc missing M5q reprojection sync note")
     if "m5r" not in native_doc.lower() and "one-click" not in native_doc.lower():
         errors.append("native doc missing M5r overlay polish note")
+    if "m5s" not in native_doc.lower() and "residual overlay" not in native_doc.lower():
+        errors.append("native doc missing M5s residual overlay design note")
     if "camera_overlay_draw.cpp" not in wb_cmake:
         errors.append("workbench CMake missing camera_overlay_draw.cpp")
     if "camera_overlay_association.cpp" not in wb_cmake:

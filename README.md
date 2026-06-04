@@ -81,7 +81,9 @@ buttons, session recent paths (max 5, not persisted), and clearer load errors
 **camera overlay** design (`docs/native_gui_camera_overlay_design.md`); M5n loads
 `target_observations.yaml`; M5o previews images; M5p draws detected corners; M5q syncs
 a selected reprojection view to the matching observation frame; M5r adds one-click
-sync+load and overlay consistency checks (no residual overlay yet).
+sync+load and overlay consistency checks; M5s designs the residual overlay path
+(per-corner residuals are not in current artifacts yet — see
+`docs/native_gui_residual_overlay_design.md`).
 The JS viewer remains useful for quick inspection.
 CI keeps
 `MSCAL_WITH_GUI=OFF` in `headless-ci`.

@@ -220,6 +220,20 @@ results via `workbench_set_status`.
 
 Still **detected-corner overlay only** — no residual vectors or projected points.
 
+## M5s: Residual overlay (design)
+
+Detected-corner overlay is implemented; **residual overlay** (observed → projected
+vectors) is **planned**, not yet drawn. Current artifacts do **not** contain per-corner
+residuals — `reprojection_report.yaml` is view-level only. The Image overlay section
+shows a disabled **Residual overlay — Not available** placeholder.
+
+M5s documents the design and recommended artifact path in
+[`native_gui_residual_overlay_design.md`](native_gui_residual_overlay_design.md):
+the OpenCV backend already computes projected points + per-view pose transiently, so the
+recommendation is an **optional CLI-produced residual artifact**
+(`mscal.camera_reprojection_residuals.v1`) rather than GUI-side recomputation. A GUI model
+stub (`camera_residual_overlay_model.hpp`) is present but unwired.
+
 ## Future native features
 - Native OS folder picker (optional lightweight dependency)
 - Overlay polish / residual overlay design (M5r+)
