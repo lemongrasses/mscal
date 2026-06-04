@@ -1,6 +1,6 @@
 # Camera calibration — Phase 1 status
 
-Last updated: **2026-06-05** (M5y: `checkerboard_cols` no longer triggers solver option warning).
+Last updated: **2026-06-05** (M5z: residual-aware quality metrics in `quality.yaml`).
 
 ## Real-data reference
 
@@ -14,6 +14,7 @@ Last updated: **2026-06-05** (M5y: `checkerboard_cols` no longer triggers solver
 | Reproj RMSE | ~0.54 px |
 | Residual artifact (M5x) | `reprojection_residuals.yaml` validated on smoke_002 — see [M5x note](runs/camera_checkerboard_smoke_002_m5x_residuals.md) |
 | Metadata polish (M5y) | `checkerboard_cols` in `request.options` is target metadata for residual row/col; not an unsupported solver option |
+| Residual quality gates (M5z) | `quality.yaml` `residual_metrics` + corner-level checks when `reprojection_residuals.yaml` is generated |
 
 Prior exploratory run: `camera_checkerboard_smoke_001` (detection gaps, higher errors).
 
@@ -62,10 +63,10 @@ as solver defects. See
 2. **One-shot pipeline design** — document optional fused workflow; keep detect/calibrate split until requirements are clear.
 3. **Workflow-equivalent external compare** — only if same images, views, model, and flags are documented.
 
-Reprojection quality gates (M4t) are implemented in `evaluate_camera_intrinsics_quality`
-when a reprojection report is supplied by `camera-calibrate`. **M4u** reran smoke_002:
-status remains **`passed`** (4/104 views with max > 3.0 px → 3.85% ≤ 5% outlier limit;
-global max 3.65 px ≤ 5.0 px warning threshold).
+Reprojection quality gates (M4t) and residual corner gates (M5z) run in
+`evaluate_camera_intrinsics_quality` when `camera-calibrate` supplies the compact and
+residual reports. **smoke_002** is expected **`passed`** under default thresholds
+(max residual ~3.65 px; outlier fraction well below 1%).
 
 ## Regression baseline
 

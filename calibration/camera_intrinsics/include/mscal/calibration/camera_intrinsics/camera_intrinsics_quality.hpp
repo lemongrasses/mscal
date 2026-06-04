@@ -11,6 +11,7 @@
 
 #include "mscal/calibration/camera_intrinsics/camera_intrinsics_result.hpp"
 #include "mscal/calibration/camera_intrinsics/camera_reprojection_report.hpp"
+#include "mscal/calibration/camera_intrinsics/camera_reprojection_residuals.hpp"
 #include "mscal/core/expected.hpp"
 #include "mscal/core/status.hpp"
 #include "mscal/reports/quality_report.hpp"
@@ -40,6 +41,11 @@ struct CameraCalibrationQualityChecks {
   bool reprojection_max_error_ok{false};
   bool reprojection_worst_view_rmse_ok{false};
   bool reprojection_outlier_view_count_ok{false};
+  bool residual_report_available_ok{false};
+  bool residual_metrics_match_reprojection_ok{false};
+  bool residual_max_error_ok{false};
+  bool residual_corner_outlier_count_ok{false};
+  bool residual_severe_corner_count_ok{false};
 };
 
 struct CameraCalibrationReprojectionMetrics {
@@ -54,6 +60,27 @@ struct CameraCalibrationReprojectionMetrics {
   double      worst_view_max_error_px{0.0};
   std::size_t views_over_max_error_threshold{0};
   std::size_t views_over_rmse_threshold{0};
+};
+
+struct CameraCalibrationResidualMetrics {
+  bool        populated{false};
+  double      residual_rmse_px{0.0};
+  double      residual_mean_error_px{0.0};
+  double      residual_median_error_px{0.0};
+  double      residual_max_error_px{0.0};
+  std::size_t residual_view_count{0};
+  std::size_t residual_total_point_count{0};
+  std::size_t residual_corner_count{0};
+  std::size_t residual_corners_over_warning_threshold{0};
+  std::size_t residual_corners_over_severe_threshold{0};
+  std::size_t residual_views_with_warning_corners{0};
+  std::size_t residual_views_with_severe_corners{0};
+  double      worst_corner_residual_norm_px{0.0};
+  int         worst_corner_view_index{-1};
+  std::string worst_corner_frame_path;
+  int         worst_corner_id{-1};
+  int         worst_corner_row{-1};
+  int         worst_corner_col{-1};
 };
 
 struct CameraCalibrationQualityReport {
@@ -79,6 +106,7 @@ struct CameraCalibrationQualityReport {
   std::size_t distortion_coefficient_count{0};
 
   CameraCalibrationReprojectionMetrics reprojection_metrics{};
+  CameraCalibrationResidualMetrics   residual_metrics{};
   CameraCalibrationQualityChecks     checks{};
   std::vector<std::string>           warnings;
   std::vector<std::string>           rejection_reasons;
@@ -88,9 +116,10 @@ bool camera_calibration_quality_passed(
     const CameraCalibrationQualityReport& report) noexcept;
 
 CameraCalibrationQualityReport evaluate_camera_intrinsics_quality(
-    const CameraIntrinsicsCalibrationResult& result,
-    CameraCalibrationQualityProfile          profile,
-    const CameraReprojectionReport*          reprojection_report = nullptr);
+    const CameraIntrinsicsCalibrationResult&   result,
+    CameraCalibrationQualityProfile            profile,
+    const CameraReprojectionReport*            reprojection_report = nullptr,
+    const CameraReprojectionResidualReport*    residual_report     = nullptr);
 
 ::mscal::Expected<std::string> save_camera_intrinsics_quality_to_string(
     const CameraCalibrationQualityReport& report);

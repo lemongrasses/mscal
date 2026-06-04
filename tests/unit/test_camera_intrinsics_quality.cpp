@@ -9,6 +9,7 @@
 #include "mscal/calibration/camera_intrinsics/camera_intrinsics_quality.hpp"
 #include "mscal/calibration/camera_intrinsics/camera_intrinsics_result.hpp"
 #include "mscal/calibration/camera_intrinsics/camera_reprojection_report.hpp"
+#include "mscal/calibration/camera_intrinsics/camera_reprojection_residuals.hpp"
 #include "mscal/core/error_codes.hpp"
 #include "mscal/reports/quality_report.hpp"
 #include "mscal/sensors/sensor_id.hpp"
@@ -18,8 +19,11 @@ using mscal::SensorId;
 using mscal::SensorKind;
 using mscal::calibration::camera_intrinsics::CameraCalibrationQualityProfile;
 using mscal::calibration::camera_intrinsics::CameraIntrinsicsCalibrationResult;
+using mscal::calibration::camera_intrinsics::CameraCornerResidual;
 using mscal::calibration::camera_intrinsics::CameraReprojectionReport;
+using mscal::calibration::camera_intrinsics::CameraReprojectionResidualReport;
 using mscal::calibration::camera_intrinsics::CameraReprojectionViewReport;
+using mscal::calibration::camera_intrinsics::CameraViewResiduals;
 using mscal::calibration::camera_intrinsics::camera_calibration_quality_passed;
 using mscal::calibration::camera_intrinsics::evaluate_camera_intrinsics_quality;
 using mscal::calibration::camera_intrinsics::parse_camera_calibration_quality_profile;
@@ -68,6 +72,37 @@ CameraReprojectionReport make_good_reprojection_report(std::size_t view_count = 
     v.rmse_px       = 0.4;
     v.mean_error_px = 0.35;
     v.max_error_px  = 1.0;
+    rep.views.push_back(v);
+  }
+  return rep;
+}
+
+CameraReprojectionResidualReport make_good_residual_report(
+    std::size_t view_count = 8, std::size_t corners_per_view = 70,
+    double corner_norm = 0.5) {
+  CameraReprojectionResidualReport rep;
+  rep.view_count         = view_count;
+  rep.observation_count  = view_count * corners_per_view;
+  rep.total_point_count  = rep.observation_count;
+  rep.rmse_px            = 0.4;
+  rep.mean_error_px      = 0.35;
+  rep.median_error_px    = 0.3;
+  rep.max_error_px       = 1.2;
+  for (std::size_t i = 0; i < view_count; ++i) {
+    CameraViewResiduals v;
+    v.view_index  = i;
+    v.frame_path  = "frame_" + std::to_string(i) + ".png";
+    v.point_count = corners_per_view;
+    v.rmse_px     = 0.4;
+    v.max_error_px = corner_norm;
+    for (std::size_t j = 0; j < corners_per_view; ++j) {
+      CameraCornerResidual c;
+      c.id               = static_cast<int>(j);
+      c.row              = static_cast<int>(j / 10);
+      c.col              = static_cast<int>(j % 10);
+      c.residual_norm_px = corner_norm;
+      v.corners.push_back(c);
+    }
     rep.views.push_back(v);
   }
   return rep;
@@ -374,6 +409,153 @@ int main() {
     MSCAL_CHECK(contains(yaml, "worst_view_max_error_px:"));
     MSCAL_CHECK(contains(yaml, "reprojection_report_available_ok: true"));
     MSCAL_CHECK(contains(yaml, "reprojection_max_error_ok: true"));
+  }
+
+  // Residual-aware quality (M5z).
+  {
+    auto q = evaluate_camera_intrinsics_quality(
+        make_valid_result(), CameraCalibrationQualityProfile::Default, nullptr,
+        nullptr);
+    MSCAL_CHECK(q.status == QualityStatus::Passed);
+    MSCAL_CHECK(!q.residual_metrics.populated);
+    MSCAL_CHECK(!q.checks.residual_report_available_ok);
+  }
+
+  {
+    const auto residual = make_good_residual_report();
+    auto q = evaluate_camera_intrinsics_quality(
+        make_valid_result(), CameraCalibrationQualityProfile::Default, nullptr,
+        &residual);
+    MSCAL_CHECK(q.residual_metrics.populated);
+    MSCAL_CHECK(q.checks.residual_report_available_ok);
+    MSCAL_CHECK(q.checks.residual_max_error_ok);
+    MSCAL_CHECK(q.checks.residual_corner_outlier_count_ok);
+    MSCAL_CHECK(q.checks.residual_severe_corner_count_ok);
+  }
+
+  {
+    const auto reproj   = make_good_reprojection_report();
+    const auto residual = make_good_residual_report();
+    auto q = evaluate_camera_intrinsics_quality(
+        make_valid_result(), CameraCalibrationQualityProfile::Default, &reproj,
+        &residual);
+    MSCAL_CHECK(q.status == QualityStatus::Passed);
+    MSCAL_CHECK(q.checks.residual_metrics_match_reprojection_ok);
+    MSCAL_CHECK(camera_calibration_quality_passed(q));
+  }
+
+  {
+    auto residual = make_good_residual_report();
+    residual.max_error_px = 6.0;
+    residual.views[0].corners[0].residual_norm_px = 6.0;
+    residual.views[0].max_error_px                = 6.0;
+    auto q = evaluate_camera_intrinsics_quality(
+        make_valid_result(), CameraCalibrationQualityProfile::Default, nullptr,
+        &residual);
+    MSCAL_CHECK(q.status == QualityStatus::PassedWithWarnings);
+    MSCAL_CHECK(!q.checks.residual_max_error_ok);
+    MSCAL_CHECK(camera_calibration_quality_passed(q));
+  }
+
+  {
+    auto residual = make_good_residual_report();
+    residual.max_error_px = 16.0;
+    residual.views[0].corners[0].residual_norm_px = 16.0;
+    auto q = evaluate_camera_intrinsics_quality(
+        make_valid_result(), CameraCalibrationQualityProfile::Default, nullptr,
+        &residual);
+    MSCAL_CHECK(q.status == QualityStatus::Failed);
+    MSCAL_CHECK(!q.checks.residual_max_error_ok);
+    MSCAL_CHECK(!camera_calibration_quality_passed(q));
+  }
+
+  {
+    auto residual = make_good_residual_report(1, 100, 0.5);
+    residual.views[0].corners[0].residual_norm_px = 3.5;
+    residual.views[0].corners[1].residual_norm_px = 3.5;
+    auto q = evaluate_camera_intrinsics_quality(
+        make_valid_result(), CameraCalibrationQualityProfile::Default, nullptr,
+        &residual);
+    MSCAL_CHECK(q.status == QualityStatus::PassedWithWarnings);
+    MSCAL_CHECK(!q.checks.residual_corner_outlier_count_ok);
+  }
+
+  {
+    auto residual = make_good_residual_report(1, 100, 0.5);
+    residual.views[0].corners[0].residual_norm_px = 11.0;
+    residual.views[0].corners[1].residual_norm_px = 11.0;
+    auto q = evaluate_camera_intrinsics_quality(
+        make_valid_result(), CameraCalibrationQualityProfile::Default, nullptr,
+        &residual);
+    MSCAL_CHECK(q.status == QualityStatus::Failed);
+    MSCAL_CHECK(!q.checks.residual_severe_corner_count_ok);
+  }
+
+  {
+    auto residual = make_good_residual_report(1, 100, 0.5);
+    residual.views[0].corners[0].residual_norm_px = 6.0;
+    residual.views[0].max_error_px                = 6.0;
+    residual.max_error_px                       = 6.0;
+    auto q = evaluate_camera_intrinsics_quality(
+        make_valid_result(), CameraCalibrationQualityProfile::Default, nullptr,
+        &residual);
+    MSCAL_CHECK(q.status == QualityStatus::PassedWithWarnings);
+    MSCAL_CHECK(q.checks.residual_severe_corner_count_ok);
+  }
+
+  {
+    auto reproj   = make_good_reprojection_report();
+    auto residual = make_good_residual_report();
+    residual.rmse_px = 99.0;
+    auto q = evaluate_camera_intrinsics_quality(
+        make_valid_result(), CameraCalibrationQualityProfile::Default, &reproj,
+        &residual);
+    MSCAL_CHECK(q.status == QualityStatus::Failed);
+    MSCAL_CHECK(!q.checks.residual_metrics_match_reprojection_ok);
+  }
+
+  {
+    auto residual = make_good_residual_report();
+    residual.rmse_px = std::numeric_limits<double>::quiet_NaN();
+    auto q = evaluate_camera_intrinsics_quality(
+        make_valid_result(), CameraCalibrationQualityProfile::Default, nullptr,
+        &residual);
+    MSCAL_CHECK(q.status == QualityStatus::Failed);
+  }
+
+  {
+    auto residual = make_good_residual_report(1, 100, 0.5);
+    residual.views[0].corners[0].residual_norm_px = 3.5;
+    residual.views[0].corners[1].residual_norm_px = 3.5;
+    residual.views[0].corners[2].residual_norm_px = 3.5;
+    residual.views[0].corners[3].residual_norm_px = 3.5;
+    residual.views[0].corners[4].residual_norm_px = 3.5;
+    auto q_default = evaluate_camera_intrinsics_quality(
+        make_valid_result(), CameraCalibrationQualityProfile::Default, nullptr,
+        &residual);
+    auto q_relaxed = evaluate_camera_intrinsics_quality(
+        make_valid_result(), CameraCalibrationQualityProfile::Relaxed, nullptr,
+        &residual);
+    MSCAL_CHECK(q_default.status == QualityStatus::PassedWithWarnings);
+    MSCAL_CHECK(q_relaxed.status == QualityStatus::Passed);
+    MSCAL_CHECK(q_relaxed.checks.residual_corner_outlier_count_ok);
+  }
+
+  {
+    const auto reproj   = make_good_reprojection_report();
+    const auto residual = make_good_residual_report();
+    auto txt = save_camera_intrinsics_quality_to_string(
+        evaluate_camera_intrinsics_quality(make_valid_result(),
+                                           CameraCalibrationQualityProfile::Default,
+                                           &reproj, &residual));
+    MSCAL_CHECK(txt.ok());
+    const std::string& yaml = txt.value();
+    MSCAL_CHECK(contains(yaml, "residual_metrics:"));
+    MSCAL_CHECK(contains(yaml, "residual_rmse_px:"));
+    MSCAL_CHECK(contains(yaml, "residual_report_available_ok: true"));
+    MSCAL_CHECK(contains(yaml, "residual_metrics_match_reprojection_ok: true"));
+    MSCAL_CHECK(contains(yaml, "residual_max_error_ok: true"));
+    MSCAL_CHECK(contains(yaml, "worst_corner_residual_norm_px:"));
   }
 
   MSCAL_TEST_REPORT("camera_intrinsics_quality");

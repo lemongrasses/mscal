@@ -107,6 +107,23 @@ Max-error and outlier failures are **warnings** on the default profile (exit 0);
 global reprojection RMSE failure still **fails**. Without a reprojection report,
 legacy checks only.
 
+When `camera-calibrate` also supplies a residual report (M5z), `quality.yaml`
+gains **`residual_metrics`** and corner-level checks. These complement — they do
+not replace — compact `reprojection_metrics` (M4t). Residual convention remains
+**projected − observed** (`residual_norm_px = hypot(residual_x, residual_y)`).
+
+| Check / metric | default | relaxed |
+|----------------|---------|---------|
+| `residual_max_error_px` warn if > | 5.0 px (fail if > 15 px) | 10.0 px (fail if > 20 px) |
+| Corner outlier fraction (norm > 3.0 px) warn if > | 1% | 5% |
+| Any view with corner norm > 5.0 px | warning | warning |
+| Corner severe fraction (norm > 10.0 px) fail if > | 1% | 1% |
+| `residual_metrics_match_reprojection_ok` | fail if global metrics differ from compact report (tol 1e−6) | same |
+
+Without a residual report, residual checks are omitted (not failed). Real-data
+**smoke_002** (~3.65 px max residual, 7488 corners) is expected to stay **`passed`**
+under default thresholds.
+
 **Exit codes:**
 
 | Code | Meaning |

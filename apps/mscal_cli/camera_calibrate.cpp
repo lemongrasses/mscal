@@ -194,8 +194,13 @@ int run_camera_calibrate(const std::string& observations_path,
     residuals_storage = residuals.value();
   }
 
+  const ci::CameraReprojectionResidualReport* residual_ptr = nullptr;
+  if (residuals.ok()) {
+    residual_ptr = &residuals_storage;
+  }
+
   auto quality = ci::evaluate_camera_intrinsics_quality(
-      result, profile_parsed.value(), reproj_ptr);
+      result, profile_parsed.value(), reproj_ptr, residual_ptr);
   if (!reproj.ok()) {
     log_error("reprojection",
               "report generation failed: " + reproj.error().message());

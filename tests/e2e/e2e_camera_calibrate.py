@@ -114,6 +114,19 @@ def verify_quality(quality_text):
         if key not in quality_text:
             print("[fail] quality missing " + key, file=sys.stderr)
             return False
+    if "residual_metrics:" not in quality_text:
+        print("[fail] residual_metrics block missing", file=sys.stderr)
+        return False
+    for key in (
+        "residual_rmse_px:",
+        "residual_max_error_px:",
+        "residual_report_available_ok:",
+        "residual_metrics_match_reprojection_ok:",
+        "residual_max_error_ok:",
+    ):
+        if key not in quality_text:
+            print("[fail] quality missing " + key, file=sys.stderr)
+            return False
     return True
 
 
@@ -418,8 +431,13 @@ def main():
         if not assert_exact_output_dir(out):
             return 1
         with open(os.path.join(out, "quality.yaml")) as f:
-            if grep(f.read(), "status") != "failed":
+            qtext = f.read()
+            if grep(qtext, "status") != "failed":
                 print("[fail] expected quality status failed", file=sys.stderr)
+                return 1
+            if "residual_metrics:" not in qtext:
+                print("[fail] quality fail case should still emit residual_metrics",
+                      file=sys.stderr)
                 return 1
         with open(os.path.join(out, "reprojection_report.yaml")) as f:
             if not verify_reprojection(f.read()):

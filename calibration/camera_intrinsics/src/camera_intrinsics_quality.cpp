@@ -39,6 +39,32 @@ struct ReprojectionLimits {
   double per_view_rmse_px;
 };
 
+struct ResidualLimits {
+  double max_warning_px;
+  double max_severe_fail_px;
+  double outlier_corner_px;
+  double max_outlier_corner_fraction;
+  double severe_warn_corner_px;
+  double severe_fail_corner_px;
+  double max_severe_fail_corner_fraction;
+};
+
+constexpr double kResidualMetricMatchTol = 1e-6;
+
+ResidualLimits residual_limits_for(CameraCalibrationQualityProfile profile) {
+  switch (profile) {
+    case CameraCalibrationQualityProfile::Relaxed:
+      return {10.0, 20.0, 3.0, 0.05, 5.0, 10.0, 0.01};
+    case CameraCalibrationQualityProfile::Default:
+      return {5.0, 15.0, 3.0, 0.01, 5.0, 10.0, 0.01};
+  }
+  return {5.0, 15.0, 3.0, 0.01, 5.0, 10.0, 0.01};
+}
+
+bool metrics_near(double a, double b) {
+  return std::abs(a - b) <= kResidualMetricMatchTol;
+}
+
 ProfileThresholds thresholds_for(CameraCalibrationQualityProfile profile) {
   switch (profile) {
     case CameraCalibrationQualityProfile::Relaxed:
@@ -213,6 +239,213 @@ void evaluate_reprojection_quality(
   }
 }
 
+void populate_residual_metrics(CameraCalibrationQualityReport& report,
+                               const CameraReprojectionResidualReport& residual) {
+  auto& m = report.residual_metrics;
+  m.populated                    = true;
+  m.residual_rmse_px             = residual.rmse_px;
+  m.residual_mean_error_px       = residual.mean_error_px;
+  m.residual_median_error_px     = residual.median_error_px;
+  m.residual_max_error_px        = residual.max_error_px;
+  m.residual_view_count          = residual.view_count;
+  m.residual_total_point_count   = residual.total_point_count;
+  m.residual_corner_count        = residual.total_point_count;
+}
+
+void evaluate_residual_quality(
+    CameraCalibrationQualityReport& report,
+    const CameraReprojectionResidualReport& residual,
+    CameraCalibrationQualityProfile profile) {
+  const auto lim = residual_limits_for(profile);
+  populate_residual_metrics(report, residual);
+
+  auto& c = report.checks;
+  c.residual_report_available_ok = true;
+
+  auto& m = report.residual_metrics;
+
+  const bool rmse_finite = is_finite(m.residual_rmse_px);
+  const bool max_finite  = is_finite(m.residual_max_error_px);
+  if (!rmse_finite) {
+    add_rejection(report, "residual_rmse_px must be finite");
+  }
+  if (!max_finite) {
+    add_rejection(report, "residual_max_error_px must be finite");
+  }
+  if (!is_finite(m.residual_mean_error_px) || !is_finite(m.residual_median_error_px)) {
+    add_rejection(report, "residual mean/median error must be finite");
+  }
+
+  c.residual_max_error_ok =
+      max_finite && m.residual_max_error_px <= lim.max_warning_px;
+  if (!c.residual_max_error_ok && max_finite) {
+    const std::string msg =
+        "residual_max_error_px " + std::to_string(m.residual_max_error_px) +
+        " exceeds profile warning limit " + std::to_string(lim.max_warning_px) +
+        " px";
+    if (m.residual_max_error_px > lim.max_severe_fail_px) {
+      add_rejection(report, msg + " (severe)");
+    } else {
+      add_warning(report, msg);
+    }
+  }
+
+  std::size_t over_warning = 0;
+  std::size_t over_severe  = 0;
+  std::size_t corner_total  = 0;
+  std::size_t views_with_warning = 0;
+  std::size_t views_with_severe  = 0;
+
+  double worst_norm = -1.0;
+  int    worst_view = -1;
+  std::string worst_frame;
+  int worst_id = -1;
+  int worst_row = -1;
+  int worst_col = -1;
+
+  for (const auto& view : residual.views) {
+    bool view_has_warning = false;
+    bool view_has_severe  = false;
+    for (const auto& corner : view.corners) {
+      ++corner_total;
+      const double norm = corner.residual_norm_px;
+      if (!is_finite(norm)) {
+        add_rejection(report, "residual_norm_px must be finite");
+        continue;
+      }
+      if (norm > lim.outlier_corner_px) {
+        ++over_warning;
+        view_has_warning = true;
+      }
+      if (norm > lim.severe_fail_corner_px) {
+        ++over_severe;
+      }
+      if (norm > lim.severe_warn_corner_px) {
+        view_has_severe = true;
+      }
+      if (norm > worst_norm) {
+        worst_norm  = norm;
+        worst_view  = static_cast<int>(view.view_index);
+        worst_frame = view.frame_path;
+        worst_id    = corner.id;
+        worst_row   = corner.row;
+        worst_col   = corner.col;
+      }
+    }
+    if (view_has_warning) {
+      ++views_with_warning;
+    }
+    if (view_has_severe) {
+      ++views_with_severe;
+    }
+  }
+
+  if (corner_total == 0 && residual.total_point_count > 0) {
+    corner_total = residual.total_point_count;
+  }
+  if (m.residual_corner_count == 0 && corner_total > 0) {
+    m.residual_corner_count = corner_total;
+  }
+
+  m.residual_corners_over_warning_threshold = over_warning;
+  m.residual_corners_over_severe_threshold  = over_severe;
+  m.residual_views_with_warning_corners     = views_with_warning;
+  m.residual_views_with_severe_corners      = views_with_severe;
+
+  if (worst_norm >= 0.0) {
+    m.worst_corner_residual_norm_px = worst_norm;
+    m.worst_corner_view_index       = worst_view;
+    m.worst_corner_frame_path       = worst_frame;
+    m.worst_corner_id               = worst_id;
+    m.worst_corner_row              = worst_row;
+    m.worst_corner_col              = worst_col;
+  }
+
+  const std::size_t corner_denom =
+      corner_total > 0 ? corner_total
+                       : (residual.total_point_count > 0 ? residual.total_point_count
+                                                         : 0);
+  const double outlier_fraction =
+      corner_denom > 0 ? static_cast<double>(over_warning) /
+                             static_cast<double>(corner_denom)
+                       : 0.0;
+  const double severe_fail_fraction =
+      corner_denom > 0 ? static_cast<double>(over_severe) /
+                             static_cast<double>(corner_denom)
+                       : 0.0;
+
+  c.residual_corner_outlier_count_ok =
+      corner_denom > 0 && outlier_fraction <= lim.max_outlier_corner_fraction;
+  if (corner_denom == 0) {
+    add_warning(report, "residual report has zero corners for outlier check");
+  } else if (!c.residual_corner_outlier_count_ok) {
+    add_warning(report,
+                std::to_string(over_warning) + " of " +
+                    std::to_string(corner_denom) +
+                    " corners exceed residual outlier threshold " +
+                    std::to_string(lim.outlier_corner_px) + " px (" +
+                    std::to_string(static_cast<int>(outlier_fraction * 100.0)) +
+                    "% > " +
+                    std::to_string(static_cast<int>(
+                        lim.max_outlier_corner_fraction * 100.0)) +
+                    "% limit)");
+  }
+
+  c.residual_severe_corner_count_ok =
+      corner_denom > 0 &&
+      severe_fail_fraction <= lim.max_severe_fail_corner_fraction;
+  if (corner_denom > 0 && views_with_severe > 0) {
+    add_warning(report,
+                std::to_string(views_with_severe) + " view(s) contain corner(s) "
+                "with residual_norm_px > " +
+                std::to_string(lim.severe_warn_corner_px) + " px");
+  }
+  if (corner_denom > 0 && !c.residual_severe_corner_count_ok) {
+    add_rejection(report,
+                  std::to_string(over_severe) + " of " +
+                      std::to_string(corner_denom) +
+                      " corners exceed severe residual threshold " +
+                      std::to_string(lim.severe_fail_corner_px) + " px (" +
+                      std::to_string(static_cast<int>(severe_fail_fraction * 100.0)) +
+                      "% > " +
+                      std::to_string(static_cast<int>(
+                          lim.max_severe_fail_corner_fraction * 100.0)) +
+                      "% limit)");
+  }
+}
+
+void evaluate_residual_reprojection_consistency(
+    CameraCalibrationQualityReport& report,
+    const CameraReprojectionReport& reprojection,
+    const CameraReprojectionResidualReport& residual) {
+  auto& c = report.checks;
+  c.residual_metrics_match_reprojection_ok = true;
+
+  auto mismatch = [&](const char* field) {
+    c.residual_metrics_match_reprojection_ok = false;
+    add_rejection(report, std::string{"residual metrics mismatch: "} + field);
+  };
+
+  if (!metrics_near(reprojection.rmse_px, residual.rmse_px)) {
+    mismatch("rmse_px");
+  }
+  if (!metrics_near(reprojection.mean_error_px, residual.mean_error_px)) {
+    mismatch("mean_error_px");
+  }
+  if (!metrics_near(reprojection.median_error_px, residual.median_error_px)) {
+    mismatch("median_error_px");
+  }
+  if (!metrics_near(reprojection.max_error_px, residual.max_error_px)) {
+    mismatch("max_error_px");
+  }
+  if (reprojection.view_count != residual.view_count) {
+    mismatch("view_count");
+  }
+  if (reprojection.total_point_count != residual.total_point_count) {
+    mismatch("total_point_count");
+  }
+}
+
 }  // namespace
 
 constexpr const char* camera_calibration_quality_profile_name(
@@ -248,7 +481,8 @@ bool camera_calibration_quality_passed(
 CameraCalibrationQualityReport evaluate_camera_intrinsics_quality(
     const CameraIntrinsicsCalibrationResult& result,
     CameraCalibrationQualityProfile          profile,
-    const CameraReprojectionReport*          reprojection_report) {
+    const CameraReprojectionReport*          reprojection_report,
+    const CameraReprojectionResidualReport* residual_report) {
   const auto lim = thresholds_for(profile);
 
   CameraCalibrationQualityReport report;
@@ -366,6 +600,15 @@ CameraCalibrationQualityReport evaluate_camera_intrinsics_quality(
     evaluate_reprojection_quality(report, *reprojection_report, profile);
   }
 
+  if (residual_report != nullptr) {
+    evaluate_residual_quality(report, *residual_report, profile);
+  }
+
+  if (reprojection_report != nullptr && residual_report != nullptr) {
+    evaluate_residual_reprojection_consistency(report, *reprojection_report,
+                                               *residual_report);
+  }
+
   if (report.status != QualityStatus::Failed && !report.warnings.empty()) {
     report.status = QualityStatus::PassedWithWarnings;
   }
@@ -422,6 +665,47 @@ Expected<std::string> save_camera_intrinsics_quality_to_string(
     root["reprojection_metrics"] = reproj_metrics;
   }
 
+  if (report.residual_metrics.populated) {
+    const auto& m = report.residual_metrics;
+    YAML::Node residual_metrics;
+    residual_metrics["residual_rmse_px"]       = m.residual_rmse_px;
+    residual_metrics["residual_mean_error_px"] = m.residual_mean_error_px;
+    residual_metrics["residual_median_error_px"] = m.residual_median_error_px;
+    residual_metrics["residual_max_error_px"]  = m.residual_max_error_px;
+    residual_metrics["residual_view_count"] =
+        static_cast<int>(m.residual_view_count);
+    residual_metrics["residual_total_point_count"] =
+        static_cast<int>(m.residual_total_point_count);
+    residual_metrics["residual_corner_count"] =
+        static_cast<int>(m.residual_corner_count);
+    residual_metrics["residual_corners_over_warning_threshold"] =
+        static_cast<int>(m.residual_corners_over_warning_threshold);
+    residual_metrics["residual_corners_over_severe_threshold"] =
+        static_cast<int>(m.residual_corners_over_severe_threshold);
+    residual_metrics["residual_views_with_warning_corners"] =
+        static_cast<int>(m.residual_views_with_warning_corners);
+    residual_metrics["residual_views_with_severe_corners"] =
+        static_cast<int>(m.residual_views_with_severe_corners);
+    if (m.worst_corner_view_index >= 0) {
+      residual_metrics["worst_corner_residual_norm_px"] =
+          m.worst_corner_residual_norm_px;
+      residual_metrics["worst_corner_view_index"] = m.worst_corner_view_index;
+      if (!m.worst_corner_frame_path.empty()) {
+        residual_metrics["worst_corner_frame_path"] = m.worst_corner_frame_path;
+      }
+      if (m.worst_corner_id >= 0) {
+        residual_metrics["worst_corner_id"] = m.worst_corner_id;
+      }
+      if (m.worst_corner_row >= 0) {
+        residual_metrics["worst_corner_row"] = m.worst_corner_row;
+      }
+      if (m.worst_corner_col >= 0) {
+        residual_metrics["worst_corner_col"] = m.worst_corner_col;
+      }
+    }
+    root["residual_metrics"] = residual_metrics;
+  }
+
   YAML::Node checks;
   checks["result_success_ok"]            = report.checks.result_success_ok;
   checks["intrinsics_finite_ok"]         = report.checks.intrinsics_finite_ok;
@@ -440,6 +724,19 @@ Expected<std::string> save_camera_intrinsics_quality_to_string(
         report.checks.reprojection_worst_view_rmse_ok;
     checks["reprojection_outlier_view_count_ok"] =
         report.checks.reprojection_outlier_view_count_ok;
+  }
+  if (report.residual_metrics.populated) {
+    checks["residual_report_available_ok"] =
+        report.checks.residual_report_available_ok;
+    checks["residual_max_error_ok"] = report.checks.residual_max_error_ok;
+    checks["residual_corner_outlier_count_ok"] =
+        report.checks.residual_corner_outlier_count_ok;
+    checks["residual_severe_corner_count_ok"] =
+        report.checks.residual_severe_corner_count_ok;
+    if (report.reprojection_metrics.populated) {
+      checks["residual_metrics_match_reprojection_ok"] =
+          report.checks.residual_metrics_match_reprojection_ok;
+    }
   }
   root["checks"] = checks;
 
