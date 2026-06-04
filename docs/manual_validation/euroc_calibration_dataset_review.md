@@ -157,7 +157,8 @@ images is expected to fail (verified on 10-frame subset: 0/10).
 | Component | EuRoC data | Current mscal | Result |
 |-----------|------------|---------------|--------|
 | Flat image folder inspect | `mav0/cam*/data` PNG | `inspect-dataset` + `image_folder` | **Works** — placeholder timestamps, 2 warnings |
-| Real image timestamps | `cam*/data.csv` | `sidecar_csv` | **Fails as-is** — header `#timestamp [ns]` not recognized |
+| EuRoC camera directory (M5ak) | `mav0/cam0` or `cam1` | `euroc_camera` | **Works** — `data.csv` ns timestamps |
+| Real image timestamps via sidecar | `cam*/data.csv` alone | `sidecar_csv` | **Fails** — use `euroc_camera` on parent `mav0/cam*` |
 | Checkerboard detection | `cam_checkerboard` | `opencv_checkerboard` | **Partial** — geometry 7×6 works; many frames have no visible board |
 | Camera intrinsics calibrate | needs `target_observations.yaml` | `camera-calibrate` | **Works** after successful detection (10-view `/tmp` smoke passed) |
 | AprilGrid detection | `cam_april`, `imu_april` cam0 | checkerboard only | **Blocked** — need AprilGrid detector |
