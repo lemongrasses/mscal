@@ -12,6 +12,7 @@
 #include "mscal/calibration/camera_intrinsics/target_observations_reader.hpp"
 #include "mscal/core/error_codes.hpp"
 #include "mscal/sensors/sensor_id.hpp"
+#include "mscal/time/timestamp.hpp"
 
 using mscal::ErrorCode;
 using mscal::SensorKind;
@@ -301,6 +302,169 @@ observations:
 )");
     MSCAL_CHECK(doc.ok());
     MSCAL_CHECK(doc.value().observations.empty());
+  }
+
+  {
+    constexpr std::int64_t kEurocNs = 1403708994187836928LL;
+    auto doc = read_target_observations_yaml(
+        fixture_path("checkerboard_large_timestamp_ns.yaml"));
+    MSCAL_CHECK(doc.ok());
+    MSCAL_CHECK_EQ(doc.value().observations.size(), static_cast<std::size_t>(1));
+    MSCAL_CHECK(doc.value().observations[0].t.nanoseconds() == kEurocNs);
+  }
+
+  {
+    constexpr std::int64_t kEurocNs = 1403708994187836928LL;
+    auto doc = read_target_observations_yaml_from_string(R"(
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: opencv_checkerboard
+target_type: checkerboard
+target_config: {checkerboard_rows: 7, checkerboard_cols: 10, square_size: 0.04}
+observations:
+  - frame_index: 0
+    frame_path: /tmp/f.bmp
+    timestamp_ns: 1403708994187836928
+    target_type: checkerboard
+    success: true
+    corner_count: 1
+    corners:
+      - id: 0
+        image_x: 1.0
+        image_y: 2.0
+        object_x: 0.0
+        object_y: 0.0
+        object_z: 0.0
+)");
+    MSCAL_CHECK(doc.ok());
+    MSCAL_CHECK(doc.value().observations[0].t.nanoseconds() == kEurocNs);
+  }
+
+  {
+    constexpr std::int64_t kNearMax =
+        std::numeric_limits<std::int64_t>::max() - 1;
+    std::string yaml = R"(
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: opencv_checkerboard
+target_type: checkerboard
+target_config: {checkerboard_rows: 7, checkerboard_cols: 10, square_size: 0.04}
+observations:
+  - frame_index: 0
+    frame_path: /tmp/f.bmp
+    timestamp_ns: )";
+    yaml += std::to_string(kNearMax);
+    yaml += R"(
+    target_type: checkerboard
+    success: true
+    corner_count: 1
+    corners:
+      - id: 0
+        image_x: 1.0
+        image_y: 2.0
+        object_x: 0.0
+        object_y: 0.0
+        object_z: 0.0
+)";
+    auto doc = read_target_observations_yaml_from_string(yaml);
+    MSCAL_CHECK(doc.ok());
+    MSCAL_CHECK(doc.value().observations[0].t.nanoseconds() == kNearMax);
+  }
+
+  {
+    MSCAL_CHECK(!read_target_observations_yaml_from_string(R"(
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: opencv_checkerboard
+target_type: checkerboard
+target_config: {checkerboard_rows: 7, checkerboard_cols: 10, square_size: 0.04}
+observations:
+  - frame_index: 0
+    frame_path: /tmp/f.bmp
+    timestamp_ns: 9223372036854775808
+    target_type: checkerboard
+    success: true
+    corner_count: 1
+    corners:
+      - id: 0
+        image_x: 1.0
+        image_y: 2.0
+        object_x: 0.0
+        object_y: 0.0
+        object_z: 0.0
+)").ok());
+  }
+
+  {
+    MSCAL_CHECK(!read_target_observations_yaml_from_string(R"(
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: opencv_checkerboard
+target_type: checkerboard
+target_config: {checkerboard_rows: 7, checkerboard_cols: 10, square_size: 0.04}
+observations:
+  - frame_index: 0
+    frame_path: /tmp/f.bmp
+    timestamp_ns: -1
+    target_type: checkerboard
+    success: true
+    corner_count: 1
+    corners:
+      - id: 0
+        image_x: 1.0
+        image_y: 2.0
+        object_x: 0.0
+        object_y: 0.0
+        object_z: 0.0
+)").ok());
+    MSCAL_CHECK(read_target_observations_yaml_from_string(R"(
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: opencv_checkerboard
+target_type: checkerboard
+target_config: {checkerboard_rows: 7, checkerboard_cols: 10, square_size: 0.04}
+observations:
+  - frame_index: 0
+    frame_path: /tmp/f.bmp
+    timestamp_ns: -1
+    target_type: checkerboard
+    success: true
+    corner_count: 1
+    corners:
+      - id: 0
+        image_x: 1.0
+        image_y: 2.0
+        object_x: 0.0
+        object_y: 0.0
+        object_z: 0.0
+)")
+                    .error()
+                    .message()
+                    .find(">= 0") != std::string::npos);
+  }
+
+  {
+    MSCAL_CHECK(!read_target_observations_yaml_from_string(R"(
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: opencv_checkerboard
+target_type: checkerboard
+target_config: {checkerboard_rows: 7, checkerboard_cols: 10, square_size: 0.04}
+observations:
+  - frame_index: 0
+    frame_path: /tmp/f.bmp
+    timestamp_ns: not_a_number
+    target_type: checkerboard
+    success: true
+    corner_count: 1
+    corners:
+      - id: 0
+        image_x: 1.0
+        image_y: 2.0
+        object_x: 0.0
+        object_y: 0.0
+        object_z: 0.0
+)").ok());
   }
 
   MSCAL_TEST_REPORT("target_observations_reader");

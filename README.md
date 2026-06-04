@@ -108,6 +108,8 @@ EuRoC adapter design (M5aj), `euroc_camera` (M5ak), `euroc_imu` (M5al):
 [`docs/euroc_dataset_adapter_design.md`](docs/euroc_dataset_adapter_design.md).
 Real-data smoke (M5am):
 [`docs/manual_validation/runs/euroc_m5am_real_dataset_smoke.md`](docs/manual_validation/runs/euroc_m5am_real_dataset_smoke.md).
+EuRoC `timestamp_ns` int64 fix (M5an):
+[`docs/manual_validation/runs/euroc_m5an_int64_timestamp_fix.md`](docs/manual_validation/runs/euroc_m5an_int64_timestamp_fix.md).
 Use `inspect-dataset --images <seq>/mav0/cam0 --image-format euroc_camera` and
 `inspect-dataset --imu <seq>/mav0/imu0 --imu-format euroc_imu`.
 The JS viewer remains useful for quick inspection.

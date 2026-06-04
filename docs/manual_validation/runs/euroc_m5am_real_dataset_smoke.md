@@ -116,7 +116,9 @@ camera-calibrate \
 
 **Root cause (existing reader, not EuRoC adapters):** EuRoC `euroc_camera` preserves true **nanosecond** timestamps (~1.4×10¹⁸) in `target_observations.yaml`. `target_observations_reader.cpp` parses `timestamp_ns` with **`require_int` (32-bit)**, which overflows for EuRoC-scale values.
 
-**Impact:** End-to-end checkerboard **calibration is blocked** after successful detection until observations YAML load accepts int64 timestamps (recommended small follow-up wave; out of M5am scope).
+**Impact (M5am):** End-to-end checkerboard **calibration was blocked** after successful detection until observations YAML load accepts int64 timestamps.
+
+**Update (M5an):** Fixed in `wave/phase1-m5an-target-observations-int64-timestamp` — see [euroc_m5an_int64_timestamp_fix.md](euroc_m5an_int64_timestamp_fix.md). EuRoC 20-view subset calibrate exit 0.
 
 **Not attempted:** Re-run with truncated timestamps; that would not reflect real EuRoC adapter output.
 
@@ -199,6 +201,6 @@ No `cam_checkerboard_cam0_calibration` directory (calibrate failed).
 
 | Priority | Branch suggestion | Rationale |
 |----------|-------------------|-----------|
-| 1 | `wave/phase1-m5an-target-observations-int64-timestamp` (or similar small fix) | Unblock `camera-calibrate` after EuRoC detection |
-| 2 | `wave/phase1-m5an-aprilgrid-detector-design` | Unblock `cam_april` / `imu_april` camera calibration |
-| 3 | `wave/phase1-m5an-euroc-checkerboard-frame-selection-design` | Raise detection yield on motion logs (optional filtering / view picking) |
+| 1 | `wave/phase1-m5ao-euroc-checkerboard-calibration-review` | Full or subset EuRoC calibrate + `sensor.yaml` comparison |
+| 2 | `wave/phase1-m5ao-aprilgrid-detector-design` | Unblock `cam_april` / `imu_april` camera calibration |
+| 3 | `wave/phase1-m5ao-euroc-checkerboard-frame-selection-design` | Raise detection yield on motion logs (optional filtering / view picking) |

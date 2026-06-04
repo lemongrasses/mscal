@@ -3,6 +3,7 @@
 #include <yaml-cpp/yaml.h>
 
 #include <cmath>
+#include <cstdint>
 #include <fstream>
 #include <sstream>
 #include <unordered_set>
@@ -65,6 +66,24 @@ Status require_int(const YAML::Node& node, const char* field, int* out,
   }
   try {
     *out = node.as<int>();
+    return Status{};
+  } catch (const std::exception& e) {
+    return yaml_parse_error(field, e);
+  }
+}
+
+Status require_int64(const YAML::Node& node, const char* field, std::int64_t* out,
+                     ErrorCode code, bool allow_negative = false) {
+  if (!node || !node.IsScalar()) {
+    return Status::fail(code, std::string{"expected integer field: "} + field);
+  }
+  try {
+    const std::int64_t value = node.as<std::int64_t>();
+    if (!allow_negative && value < 0) {
+      return Status::fail(ErrorCode::InvalidArgument,
+                          std::string{field} + " must be >= 0");
+    }
+    *out = value;
     return Status{};
   } catch (const std::exception& e) {
     return yaml_parse_error(field, e);
@@ -134,8 +153,8 @@ Status parse_observation(const YAML::Node& entry, const SensorId& sensor_id,
   }
 
   if (auto st = require_node(entry, "timestamp_ns", &node); !st.ok()) return st;
-  int timestamp_ns = 0;
-  if (auto st = require_int(node, "timestamp_ns", &timestamp_ns, ErrorCode::ParseError);
+  std::int64_t timestamp_ns = 0;
+  if (auto st = require_int64(node, "timestamp_ns", &timestamp_ns, ErrorCode::ParseError);
       !st.ok()) {
     return st;
   }

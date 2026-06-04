@@ -504,6 +504,49 @@ observations: []
     finally:
         os.unlink(empty_obs)
 
+    # K2. EuRoC-scale int64 timestamp_ns (observations reader regression)
+    euroc_ts = 1403708994187836928
+    with open(obs, encoding="utf-8") as f:
+        large_ts_obs = re.sub(
+            r"(?m)^(\s*timestamp_ns:\s*)\d+",
+            lambda m: m.group(1) + str(euroc_ts),
+            f.read(),
+        )
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False,
+                                     encoding="utf-8") as f:
+        f.write(large_ts_obs)
+        large_ts_path = f.name
+    try:
+        with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_euroc_ts_") as out:
+            r = run_cli(cli, [
+                "--observations", large_ts_path,
+                "--image-width", "640",
+                "--image-height", "480",
+                "--solver", "opencv_pinhole",
+                "--camera-model", "pinhole",
+                "--profile", "default",
+                "--sensor-id", "cam0",
+                "--out", out,
+            ])
+            if r.returncode != 0:
+                print("[fail] large timestamp_ns exit " + str(r.returncode),
+                      file=sys.stderr)
+                print(r.stderr, file=sys.stderr)
+                return 1
+            if "timestamp_ns" in r.stderr and "bad conversion" in r.stderr:
+                print("[fail] timestamp_ns parse error on large ns values",
+                      file=sys.stderr)
+                return 1
+            if not assert_exact_output_dir(out):
+                return 1
+            with open(os.path.join(out, "quality.yaml")) as f:
+                if grep(f.read(), "status") != "passed":
+                    print("[fail] large timestamp_ns quality not passed",
+                          file=sys.stderr)
+                    return 1
+    finally:
+        os.unlink(large_ts_path)
+
     # K. Relaxed profile — same production outputs
     with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_rel_") as out:
         r = run_cli(cli, [

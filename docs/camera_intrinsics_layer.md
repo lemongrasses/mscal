@@ -45,6 +45,7 @@ parse **`mscal.target_observations.v1`** (from `detect-targets-debug`) into
 | Schema | `mscal.target_observations.v1` only |
 | Targets | Checkerboard only (M4c) |
 | Failed frames | `success: false` observations skipped |
+| `timestamp_ns` | Parsed as **int64** nanoseconds (EuRoC-scale ~1.4×10¹⁸ ns supported; M5an) |
 | Image size | **Required** caller args (`image_width`, `image_height`) — not in YAML |
 | yaml-cpp | Private to `target_observations_reader.cpp` only |
 
