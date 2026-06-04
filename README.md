@@ -75,8 +75,10 @@ reprojection metrics, top views, full reprojection view table with sort/filter).
 M5i adds a **native IMU Allan/noise panel** (result
 summary, noise coefficients, quality, diagnostics, Allan CSV tables, curve preview).
 M5j adds an **Allan deviation log-log plot** (ImPlot, one ADEV column at a time).
-All are read-only; they do not run calibration. The JS viewer remains richer for
-multi-axis overlays, sorting, and filtering. CI keeps
+All are read-only; they do not run calibration. M5l adds load UX polish: sample
+buttons, session recent paths (max 5, not persisted), and clearer load errors
+(no native folder picker — type path or use samples/recents). The JS viewer
+remains richer for multi-axis overlays, sorting, and filtering. CI keeps
 `MSCAL_WITH_GUI=OFF` in `headless-ci`.
 Use `desktop-dev` to build and run `mscal-gui` locally.
 

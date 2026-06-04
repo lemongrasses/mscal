@@ -86,4 +86,14 @@ if(MSCAL_WITH_GUI AND TARGET mscal_gui_workbench)
   target_compile_features(unit_allan_plot PRIVATE cxx_std_20)
   add_test(NAME unit_allan_plot COMMAND unit_allan_plot ${CMAKE_SOURCE_DIR})
   set_tests_properties(unit_allan_plot PROPERTIES LABELS "unit;gui")
+
+  add_executable(unit_artifact_load_ux test_artifact_load_ux.cpp)
+  target_link_libraries(unit_artifact_load_ux PRIVATE
+    mscal::gui::workbench
+    mscal::options)
+  target_include_directories(unit_artifact_load_ux PRIVATE
+    ${CMAKE_SOURCE_DIR}/gui)
+  target_compile_features(unit_artifact_load_ux PRIVATE cxx_std_20)
+  add_test(NAME unit_artifact_load_ux COMMAND unit_artifact_load_ux)
+  set_tests_properties(unit_artifact_load_ux PROPERTIES LABELS "unit;gui")
 endif()

@@ -43,6 +43,21 @@ privately and do not add GUI headers to `mscal_core`.
 Load an existing CLI output **directory** (text path + **Load** button, or
 **File → Open Artifact Directory...**).
 
+### Loading UX (M5l)
+
+M5l does **not** add a native folder-picker dependency (none is configured in the
+vcpkg `gui` feature). Use instead:
+
+- **Load camera sample** / **Load IMU sample** — one-click committed examples
+- **Recent artifact directories** — up to 5 paths from the current session (memory only)
+- **Use selected recent** / **Load selected recent**
+- **Browse...** — disabled with tooltip explaining the fallback
+- Typed path + **Load** (unchanged)
+
+Failed loads show **all errors and warnings**, resolved path, missing required
+files, and hints for expected camera/IMU bundle contents. Read-only; does not run
+calibration.
+
 ### Supported bundles
 
 | Type | Detection | Required files |
@@ -128,7 +143,7 @@ ImPlot log-log line plot in the IMU panel (`Allan deviation plot` section). One 
 column at a time; finite points only (`tau > 0`, `adev > 0`).
 
 ## Future native features
-- Native file dialog for artifact directories
+- Native OS folder picker (optional lightweight dependency)
 - Image and checkerboard overlays
 - Workflow runner from GUI
 - Multi-sensor sessions
@@ -164,6 +179,7 @@ With **`desktop-dev`** (`MSCAL_WITH_GUI=ON`):
 
 - `unit_artifact_bundle_loader` loads committed sample bundles (no window)
 - `unit_allan_plot` validates Allan plot series extraction (no window)
+- `unit_artifact_load_ux` validates session recent-path dedup/cap (no window)
 
 ## Related docs
 

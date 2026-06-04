@@ -15,6 +15,7 @@ add_library(mscal_gui_workbench STATIC
   artifact_bundle_model.cpp
   camera_panel.cpp
   camera_view_table.cpp
+  artifact_load_ux.cpp
   imu_panel.cpp
   allan_plot.cpp
   ui_util.cpp

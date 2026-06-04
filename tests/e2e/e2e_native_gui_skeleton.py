@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke test for M5f–M5k native GUI workbench (no display)."""
+"""Smoke test for M5f–M5l native GUI workbench (no display)."""
 
 import os
 import sys
@@ -41,6 +41,8 @@ def main():
         os.path.join(WORKBENCH_DIR, "allan_plot.hpp"),
         os.path.join(WORKBENCH_DIR, "allan_plot.cpp"),
         os.path.join(WORKBENCH_DIR, "ui_util.hpp"),
+        os.path.join(WORKBENCH_DIR, "artifact_load_ux.hpp"),
+        os.path.join(WORKBENCH_DIR, "artifact_load_ux.cpp"),
         os.path.join(WORKBENCH_DIR, "CMakeLists.txt"),
         NATIVE_DOC,
     ):
@@ -49,6 +51,7 @@ def main():
 
     main_src = read(os.path.join(GUI_APP_DIR, "main.cpp"))
     shell_src = read(os.path.join(WORKBENCH_DIR, "workbench_shell.cpp"))
+    load_ux_src = read(os.path.join(WORKBENCH_DIR, "artifact_load_ux.cpp"))
     loader_src = read(os.path.join(WORKBENCH_DIR, "artifact_bundle_loader.cpp"))
     model_src = read(os.path.join(WORKBENCH_DIR, "artifact_bundle_model.hpp"))
     camera_src = read(os.path.join(WORKBENCH_DIR, "camera_panel.cpp"))
@@ -77,9 +80,19 @@ def main():
         "load_artifact_bundle_summary",
         "draw_camera_artifact_panel",
         "draw_imu_artifact_panel",
+        "Open Artifact Directory",
+        "Load camera sample",
+        "Load IMU sample",
+        "Recent artifact directories",
+        "Browse...",
+        "native folder picker",
+        "kMaxSessionRecentPaths",
+        "Resolved path:",
+        "Load status: failed",
+        "Expected bundle contents:",
     ):
-        if needle not in shell_src:
-            errors.append("workbench_shell.cpp missing: " + needle)
+        if needle not in shell_src and needle not in load_ux_src:
+            errors.append("workbench load UX missing: " + needle)
 
     for needle in (
         "solver_name",
@@ -199,6 +212,8 @@ def main():
         errors.append("native doc missing camera result panel")
     if "reprojection view table" not in native_doc.lower():
         errors.append("native doc missing reprojection view table")
+    if "recent" not in native_doc.lower() and "sample" not in native_doc.lower():
+        errors.append("native doc missing load UX (recent/sample)")
     if "imu" not in native_doc.lower() or "allan" not in native_doc.lower():
         errors.append("native doc missing IMU Allan panel mention")
     if "allan deviation plot" not in native_doc.lower():
