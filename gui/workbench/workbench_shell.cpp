@@ -4,6 +4,7 @@
 
 #include "workbench/artifact_bundle_loader.hpp"
 #include "workbench/camera_panel.hpp"
+#include "workbench/imu_panel.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -50,34 +51,6 @@ void load_from_path_input() {
   }
 }
 
-void draw_scalar_row(const char* label, const char* value) {
-  ImGui::TableNextRow();
-  ImGui::TableSetColumnIndex(0);
-  ImGui::TextUnformatted(label);
-  ImGui::TableSetColumnIndex(1);
-  ImGui::TextUnformatted(value);
-}
-
-void draw_double_row(const char* label, double value, bool has) {
-  char buf[64];
-  if (has) {
-    std::snprintf(buf, sizeof(buf), "%.4f", value);
-  } else {
-    std::snprintf(buf, sizeof(buf), "n/a");
-  }
-  draw_scalar_row(label, buf);
-}
-
-void draw_size_row(const char* label, std::size_t value, bool has) {
-  char buf[64];
-  if (has) {
-    std::snprintf(buf, sizeof(buf), "%zu", value);
-  } else {
-    std::snprintf(buf, sizeof(buf), "n/a");
-  }
-  draw_scalar_row(label, buf);
-}
-
 void draw_main_menu_bar() {
   if (!ImGui::BeginMainMenuBar()) {
     return;
@@ -116,7 +89,7 @@ void draw_about_modal() {
     ImGui::TextUnformatted("mscal Workbench");
     ImGui::Separator();
     ImGui::TextUnformatted("Native C++ calibration workbench (Phase 1).");
-    ImGui::TextUnformatted("M5h: read-only camera artifact result panel.");
+    ImGui::TextUnformatted("M5i: read-only camera and IMU artifact panels.");
     ImGui::Spacing();
     if (ImGui::Button("Close")) {
       state().show_about = false;
@@ -187,25 +160,6 @@ void draw_sessions_panel() {
   ImGui::End();
 }
 
-void draw_imu_summary(const ImuArtifactSummary& imu) {
-  ImGui::TextUnformatted("IMU calibration summary");
-  ImGui::Separator();
-  if (ImGui::BeginTable("imu_summary", 2,
-                        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
-    draw_scalar_row("status", imu.status.empty() ? "n/a" : imu.status.c_str());
-    draw_scalar_row("sensor_id",
-                    imu.sensor_id.empty() ? "n/a" : imu.sensor_id.c_str());
-    draw_size_row("sample_count", imu.sample_count, imu.has_sample_count);
-    draw_double_row("duration_s", imu.duration_s, imu.has_duration_s);
-    draw_double_row("sample_rate_hz", imu.sample_rate_hz,
-                    imu.has_sample_rate_hz);
-    draw_size_row("allan_curve_rows", imu.allan_curve_rows, true);
-    draw_size_row("allan_noise_summary_rows", imu.allan_noise_summary_rows,
-                  true);
-    ImGui::EndTable();
-  }
-}
-
 void draw_welcome_panel() {
   if (!ImGui::Begin("Welcome / Artifact Summary")) {
     ImGui::End();
@@ -237,7 +191,7 @@ void draw_welcome_panel() {
   if (b.type == ArtifactBundleType::CameraCalibrate && b.camera) {
     draw_camera_artifact_panel(*b.camera);
   } else if (b.type == ArtifactBundleType::ImuCalibrate && b.imu) {
-    draw_imu_summary(*b.imu);
+    draw_imu_artifact_panel(*b.imu);
   } else {
     ImGui::TextUnformatted("No summary available for this bundle.");
   }

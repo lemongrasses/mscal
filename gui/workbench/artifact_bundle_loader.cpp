@@ -1,7 +1,9 @@
-// artifact_bundle_loader.cpp — GUI-side artifact bundle loader (M5g/M5h).
+// artifact_bundle_loader.cpp — GUI-side artifact bundle loader (M5g–M5i).
 
 #include "workbench/artifact_bundle_loader.hpp"
 
+#include <algorithm>
+#include <cctype>
 #include <cstdint>
 #include <cmath>
 #include <fstream>
@@ -333,25 +335,324 @@ std::string format_sensor_id(const YAML::Node& result) {
   return id;
 }
 
-std::size_t count_csv_data_rows(const std::filesystem::path& path,
-                                LoadedArtifactBundle* bundle) {
+std::string trim_copy(std::string s) {
+  auto not_space = [](unsigned char c) { return !std::isspace(c); };
+  s.erase(s.begin(),
+          std::find_if(s.begin(), s.end(), not_space));
+  s.erase(std::find_if(s.rbegin(), s.rend(), not_space).base(), s.end());
+  return s;
+}
+
+std::vector<std::string> split_csv_line(const std::string& line) {
+  std::vector<std::string> out;
+  std::string cell;
+  std::istringstream ss(line);
+  while (std::getline(ss, cell, ',')) {
+    out.push_back(trim_copy(cell));
+  }
+  return out;
+}
+
+bool csv_cell_is_nan(const std::string& cell) {
+  if (cell.empty()) {
+    return true;
+  }
+  const std::string lower = [&]() {
+    std::string s = cell;
+    for (char& c : s) {
+      c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+    }
+    return s;
+  }();
+  return lower == "nan" || lower == "-nan" || lower == "+nan";
+}
+
+bool csv_cell_is_finite_double(const std::string& cell) {
+  if (csv_cell_is_nan(cell)) {
+    return false;
+  }
+  try {
+    const double v = std::stod(cell);
+    return std::isfinite(v);
+  } catch (const std::exception&) {
+    return false;
+  }
+}
+
+std::optional<double> csv_cell_as_double(const std::string& cell) {
+  if (!csv_cell_is_finite_double(cell)) {
+    return std::nullopt;
+  }
+  try {
+    return std::stod(cell);
+  } catch (const std::exception&) {
+    return std::nullopt;
+  }
+}
+
+std::optional<ParsedCsvTable> parse_csv_file(const std::filesystem::path& path,
+                                             LoadedArtifactBundle* bundle) {
   if (!std::filesystem::is_regular_file(path)) {
     bundle->errors.push_back("missing file: " + path.filename().string());
-    return 0;
+    return std::nullopt;
   }
   std::ifstream in(path);
   if (!in) {
     bundle->warnings.push_back("cannot read: " + path.filename().string());
-    return 0;
+    return std::nullopt;
   }
-  std::size_t lines = 0;
+  ParsedCsvTable table;
   std::string line;
+  if (!std::getline(in, line)) {
+    return table;
+  }
+  table.columns = split_csv_line(line);
   while (std::getline(in, line)) {
-    if (!line.empty()) {
-      ++lines;
+    if (line.empty()) {
+      continue;
+    }
+    table.rows.push_back(split_csv_line(line));
+  }
+  return table;
+}
+
+bool column_name_contains(const std::string& name, const char* needle) {
+  return name.find(needle) != std::string::npos;
+}
+
+std::optional<std::size_t> find_column_index(
+    const std::vector<std::string>& columns, const char* name) {
+  for (std::size_t i = 0; i < columns.size(); ++i) {
+    if (columns[i] == name) {
+      return i;
     }
   }
-  return lines > 0 ? lines - 1 : 0;
+  return std::nullopt;
+}
+
+void summarize_allan_curve_csv(const ParsedCsvTable& table,
+                               ImuAllanCurveSummary* summary) {
+  summary->allan_curve = table;
+  summary->row_count   = table.rows.size();
+
+  const std::size_t preview_n = std::min<std::size_t>(10, table.rows.size());
+  summary->preview_rows.columns = table.columns;
+  summary->preview_rows.rows.assign(table.rows.begin(),
+                                    table.rows.begin() +
+                                        static_cast<std::ptrdiff_t>(preview_n));
+
+  std::optional<std::size_t> tau_idx = find_column_index(table.columns, "tau_s");
+  if (!tau_idx) {
+    tau_idx = find_column_index(table.columns, "tau");
+  }
+
+  std::vector<std::size_t> adev_cols;
+  for (std::size_t i = 0; i < table.columns.size(); ++i) {
+    if (column_name_contains(table.columns[i], "adev")) {
+      adev_cols.push_back(i);
+    }
+  }
+
+  for (const auto& row : table.rows) {
+    if (tau_idx && *tau_idx < row.size()) {
+      if (const auto tau = csv_cell_as_double(row[*tau_idx])) {
+        if (!summary->has_tau_min || *tau < summary->tau_min) {
+          summary->tau_min     = *tau;
+          summary->has_tau_min = true;
+        }
+        if (!summary->has_tau_max || *tau > summary->tau_max) {
+          summary->tau_max     = *tau;
+          summary->has_tau_max = true;
+        }
+      }
+    }
+    for (const std::size_t col : adev_cols) {
+      if (col >= row.size()) {
+        continue;
+      }
+      if (csv_cell_is_nan(row[col])) {
+        ++summary->adev_nan_count;
+      } else if (csv_cell_is_finite_double(row[col])) {
+        ++summary->adev_finite_count;
+      }
+    }
+  }
+}
+
+std::optional<int> yaml_int(const YAML::Node& n, const char* key) {
+  const auto d = yaml_double(n, key);
+  if (!d) {
+    return std::nullopt;
+  }
+  return static_cast<int>(*d);
+}
+
+void yaml_string_metrics_map(const YAML::Node& quality,
+                             ImuArtifactSummary* summary) {
+  const YAML::Node metrics = quality["metrics"];
+  if (!metrics || !metrics.IsMap()) {
+    return;
+  }
+  for (auto it = metrics.begin(); it != metrics.end(); ++it) {
+    const std::string key = it->first.as<std::string>();
+    if (it->second.IsScalar()) {
+      try {
+        summary->metrics[key] = it->second.as<std::string>();
+      } catch (const YAML::Exception&) {
+        // skip
+      }
+    }
+  }
+}
+
+void yaml_imu_checks_map(const YAML::Node& quality, ImuArtifactSummary* summary) {
+  const YAML::Node checks = quality["checks"];
+  if (!checks || !checks.IsMap()) {
+    return;
+  }
+  for (auto it = checks.begin(); it != checks.end(); ++it) {
+    const std::string key = it->first.as<std::string>();
+    if (it->second.IsScalar()) {
+      try {
+        summary->checks[key] = it->second.as<bool>();
+      } catch (const YAML::Exception&) {
+        // skip
+      }
+    }
+  }
+}
+
+void parse_imu_axis_noise(const YAML::Node& group_node, const char* group,
+                          ImuArtifactSummary* summary) {
+  if (!group_node || !group_node.IsMap()) {
+    return;
+  }
+  for (const char* axis : {"x", "y", "z"}) {
+    const YAML::Node ax = group_node[axis];
+    if (!ax || !ax.IsMap()) {
+      continue;
+    }
+    ImuAxisNoiseCoeffs c;
+    c.group = group;
+    c.axis  = axis;
+    if (const auto v = yaml_double(ax, "noise_density")) {
+      c.noise_density     = *v;
+      c.has_noise_density = true;
+    }
+    if (const auto v = yaml_double(ax, "random_walk")) {
+      c.random_walk     = *v;
+      c.has_random_walk = true;
+    }
+    if (const auto v = yaml_double(ax, "bias_instability")) {
+      c.bias_instability     = *v;
+      c.has_bias_instability = true;
+    }
+    if (const auto v = yaml_double(ax, "bias_instability_tau_s")) {
+      c.bias_instability_tau_s     = *v;
+      c.has_bias_instability_tau_s = true;
+    }
+    if (const auto v = yaml_double(ax, "fit_residual")) {
+      c.fit_residual     = *v;
+      c.has_fit_residual = true;
+    }
+    if (const auto v = yaml_double(ax, "noise_density_converted")) {
+      c.noise_density_converted     = *v;
+      c.has_noise_density_converted = true;
+    }
+    if (const auto v = yaml_double(ax, "random_walk_converted")) {
+      c.random_walk_converted     = *v;
+      c.has_random_walk_converted = true;
+    }
+    if (const auto v = yaml_double(ax, "bias_instability_converted")) {
+      c.bias_instability_converted     = *v;
+      c.has_bias_instability_converted = true;
+    }
+    if (const auto v = yaml_int(ax, "random_walk_fit_index")) {
+      c.random_walk_fit_index     = *v;
+      c.has_random_walk_fit_index = true;
+    }
+    if (const auto v = yaml_int(ax, "rate_random_walk_fit_index")) {
+      c.rate_random_walk_fit_index     = *v;
+      c.has_rate_random_walk_fit_index = true;
+    }
+    if (const auto v = yaml_int(ax, "bias_fit_index")) {
+      c.bias_fit_index     = *v;
+      c.has_bias_fit_index = true;
+    }
+    if (const auto v = yaml_bool(ax, "random_walk_ok")) {
+      c.random_walk_ok = *v;
+    }
+    if (const auto v = yaml_bool(ax, "rate_random_walk_ok")) {
+      c.rate_random_walk_ok = *v;
+    }
+    if (const auto v = yaml_bool(ax, "bias_instability_ok")) {
+      c.bias_instability_ok = *v;
+    }
+    summary->axis_noise.push_back(std::move(c));
+  }
+}
+
+void parse_imu_allan_metadata(const YAML::Node& result,
+                              ImuArtifactSummary* summary) {
+  const YAML::Node allan = result["allan"];
+  if (!allan || !allan.IsMap()) {
+    return;
+  }
+  summary->allan.method = yaml_string(allan, "method");
+  if (const auto v = yaml_bool(allan, "integrated_signal")) {
+    summary->allan.integrated_signal     = *v;
+    summary->allan.has_integrated_signal = true;
+  }
+  if (const auto v = yaml_bool(allan, "mean_dt_t0")) {
+    summary->allan.mean_dt_t0     = *v;
+    summary->allan.has_mean_dt_t0 = true;
+  }
+  if (const auto v = yaml_size(allan, "max_num_m")) {
+    summary->allan.max_num_m     = *v;
+    summary->allan.has_max_num_m = true;
+  }
+}
+
+void parse_imu_diagnostics(const YAML::Node& diag_root,
+                           ImuArtifactSummary* summary) {
+  ImuDiagnosticsSummary& d = summary->diagnostics;
+  d.schema   = yaml_string(diag_root, "schema");
+  d.run_id   = yaml_string(diag_root, "run_id");
+  d.sensor_id = format_sensor_id(diag_root);
+
+  const YAML::Node imu = diag_root["imu"];
+  const YAML::Node src = imu && imu.IsMap() ? imu : diag_root;
+
+  if (const auto v = yaml_size(src, "sample_count")) {
+    d.sample_count     = *v;
+    d.has_sample_count = true;
+  }
+  if (const auto v = yaml_double(src, "duration_s")) {
+    d.duration_s     = *v;
+    d.has_duration_s = true;
+  }
+  if (const auto v = yaml_double(src, "sample_rate_hz")) {
+    d.sample_rate_hz     = *v;
+    d.has_sample_rate_hz = true;
+  }
+  if (const auto v = yaml_bool(src, "timestamp_monotonic")) {
+    d.timestamp_monotonic     = *v;
+    d.has_timestamp_monotonic = true;
+  }
+  if (const auto v = yaml_size(src, "duplicate_timestamp_count")) {
+    d.duplicate_timestamp_count     = *v;
+    d.has_duplicate_timestamp_count = true;
+  }
+  if (const auto v = yaml_size(src, "non_monotonic_count")) {
+    d.non_monotonic_count     = *v;
+    d.has_non_monotonic_count = true;
+  }
+  d.warnings = yaml_string_list(src, "warnings");
+  auto rejections = yaml_string_list(src, "rejection_reasons");
+  if (rejections.empty()) {
+    rejections = yaml_string_list(src, "rejections");
+  }
+  d.rejection_reasons = std::move(rejections);
 }
 
 void parse_camera_summary(const std::filesystem::path& dir,
@@ -477,7 +778,9 @@ void parse_imu_summary(const std::filesystem::path& dir,
   ImuArtifactSummary summary;
 
   if (const auto result = load_yaml_file(dir / "result.yaml", bundle)) {
+    summary.schema    = yaml_string(*result, "schema");
     summary.sensor_id = format_sensor_id(*result);
+    summary.run_id    = yaml_string(*result, "run_id");
     if (const auto v = yaml_size(*result, "sample_count")) {
       summary.sample_count     = *v;
       summary.has_sample_count = true;
@@ -490,33 +793,64 @@ void parse_imu_summary(const std::filesystem::path& dir,
       summary.sample_rate_hz     = *v;
       summary.has_sample_rate_hz = true;
     }
+    parse_imu_allan_metadata(*result, &summary);
+    parse_imu_axis_noise((*result)["gyro"], "gyro", &summary);
+    parse_imu_axis_noise((*result)["accel"], "accel", &summary);
+    summary.warnings = yaml_string_list(*result, "warnings");
+    auto rejections  = yaml_string_list(*result, "rejection_reasons");
+    if (!rejections.empty()) {
+      summary.rejection_reasons = std::move(rejections);
+    }
   }
 
   if (const auto quality = load_yaml_file(dir / "quality.yaml", bundle)) {
-    summary.status = yaml_string(*quality, "status");
+    summary.status  = yaml_string(*quality, "status");
+    summary.profile = yaml_string(*quality, "profile");
+    auto qw = yaml_string_list(*quality, "warnings");
+    if (!qw.empty()) {
+      summary.warnings = std::move(qw);
+    }
+    auto qr = yaml_string_list(*quality, "rejection_reasons");
+    if (qr.empty()) {
+      qr = yaml_string_list(*quality, "rejections");
+    }
+    if (!qr.empty()) {
+      summary.rejection_reasons = std::move(qr);
+    }
+    yaml_string_metrics_map(*quality, &summary);
+    yaml_imu_checks_map(*quality, &summary);
   }
 
   if (const auto diag = load_yaml_file(dir / "diagnostics.yaml", bundle)) {
-    const YAML::Node imu = (*diag)["imu"];
-    const YAML::Node src = imu && imu.IsMap() ? imu : *diag;
-    if (const auto v = yaml_size(src, "sample_count")) {
-      summary.sample_count     = *v;
+    parse_imu_diagnostics(*diag, &summary);
+    if (!summary.has_sample_count &&
+        summary.diagnostics.has_sample_count) {
+      summary.sample_count     = summary.diagnostics.sample_count;
       summary.has_sample_count = true;
     }
-    if (const auto v = yaml_double(src, "duration_s")) {
-      summary.duration_s     = *v;
+    if (!summary.has_duration_s && summary.diagnostics.has_duration_s) {
+      summary.duration_s     = summary.diagnostics.duration_s;
       summary.has_duration_s = true;
     }
-    if (const auto v = yaml_double(src, "sample_rate_hz")) {
-      summary.sample_rate_hz     = *v;
+    if (!summary.has_sample_rate_hz &&
+        summary.diagnostics.has_sample_rate_hz) {
+      summary.sample_rate_hz     = summary.diagnostics.sample_rate_hz;
       summary.has_sample_rate_hz = true;
+    }
+    if (summary.sensor_id.empty() &&
+        !summary.diagnostics.sensor_id.empty()) {
+      summary.sensor_id = summary.diagnostics.sensor_id;
     }
   }
 
-  summary.allan_curve_rows =
-      count_csv_data_rows(dir / "allan_curve.csv", bundle);
-  summary.allan_noise_summary_rows =
-      count_csv_data_rows(dir / "allan_noise_summary.csv", bundle);
+  if (const auto noise_csv =
+          parse_csv_file(dir / "allan_noise_summary.csv", bundle)) {
+    summary.allan_noise_summary = *noise_csv;
+  }
+
+  if (const auto curve_csv = parse_csv_file(dir / "allan_curve.csv", bundle)) {
+    summarize_allan_curve_csv(*curve_csv, &summary.allan_curve);
+  }
 
   bundle->imu = summary;
 }

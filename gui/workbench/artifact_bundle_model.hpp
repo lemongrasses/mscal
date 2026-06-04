@@ -106,17 +106,112 @@ struct CameraArtifactSummary {
   std::vector<CameraReprojectionViewSummary> views;
 };
 
-struct ImuArtifactSummary {
+struct ImuAxisNoiseCoeffs {
+  std::string group;  // gyro | accel
+  std::string axis;   // x | y | z
+  double      noise_density{0.0};
+  double      random_walk{0.0};
+  double      bias_instability{0.0};
+  double      bias_instability_tau_s{0.0};
+  double      fit_residual{0.0};
+  double      noise_density_converted{0.0};
+  double      random_walk_converted{0.0};
+  double      bias_instability_converted{0.0};
+  int         random_walk_fit_index{-1};
+  int         rate_random_walk_fit_index{-1};
+  int         bias_fit_index{-1};
+  std::optional<bool> random_walk_ok;
+  std::optional<bool> rate_random_walk_ok;
+  std::optional<bool> bias_instability_ok;
+  bool has_noise_density{false};
+  bool has_random_walk{false};
+  bool has_bias_instability{false};
+  bool has_bias_instability_tau_s{false};
+  bool has_fit_residual{false};
+  bool has_noise_density_converted{false};
+  bool has_random_walk_converted{false};
+  bool has_bias_instability_converted{false};
+  bool has_random_walk_fit_index{false};
+  bool has_rate_random_walk_fit_index{false};
+  bool has_bias_fit_index{false};
+};
+
+struct ImuAllanMetadata {
+  std::string method;
+  bool        integrated_signal{false};
+  bool        mean_dt_t0{false};
+  std::size_t max_num_m{0};
+  bool        has_integrated_signal{false};
+  bool        has_mean_dt_t0{false};
+  bool        has_max_num_m{false};
+};
+
+struct ParsedCsvTable {
+  std::vector<std::string>              columns;
+  std::vector<std::vector<std::string>> rows;
+};
+
+struct ImuAllanCurveSummary {
+  ParsedCsvTable allan_curve;
+  ParsedCsvTable preview_rows;
+  std::size_t    row_count{0};
+  std::size_t    adev_finite_count{0};
+  std::size_t    adev_nan_count{0};
+  double         tau_min{0.0};
+  double         tau_max{0.0};
+  bool           has_tau_min{false};
+  bool           has_tau_max{false};
+};
+
+struct ImuDiagnosticsSummary {
+  std::string schema;
   std::string sensor_id;
-  std::string status;
+  std::string run_id;
   std::size_t sample_count{0};
   double      duration_s{0.0};
   double      sample_rate_hz{0.0};
-  std::size_t allan_curve_rows{0};
-  std::size_t allan_noise_summary_rows{0};
+  bool        timestamp_monotonic{false};
+  std::size_t duplicate_timestamp_count{0};
+  std::size_t non_monotonic_count{0};
+  std::vector<std::string> warnings;
+  std::vector<std::string> rejection_reasons;
+  bool has_sample_count{false};
+  bool has_duration_s{false};
+  bool has_sample_rate_hz{false};
+  bool has_timestamp_monotonic{false};
+  bool has_duplicate_timestamp_count{false};
+  bool has_non_monotonic_count{false};
+};
+
+struct ImuArtifactSummary {
+  // result.yaml
+  std::string schema;
+  std::string sensor_id;
+  std::string run_id;
+  std::size_t sample_count{0};
+  double      duration_s{0.0};
+  double      sample_rate_hz{0.0};
   bool        has_sample_count{false};
   bool        has_duration_s{false};
   bool        has_sample_rate_hz{false};
+  ImuAllanMetadata allan;
+
+  // quality.yaml
+  std::string status;
+  std::string profile;
+  std::vector<std::string> warnings;
+  std::vector<std::string> rejection_reasons;
+  std::map<std::string, std::string> metrics;
+  std::map<std::string, bool>        checks;
+
+  // diagnostics.yaml
+  ImuDiagnosticsSummary diagnostics;
+
+  // CSV
+  ParsedCsvTable        allan_noise_summary;
+  ImuAllanCurveSummary  allan_curve;
+
+  std::vector<ImuAxisNoiseCoeffs> axis_noise;
 };
 
 struct LoadedArtifactBundle {

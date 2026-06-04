@@ -23,7 +23,7 @@ They **coexist**. The native GUI does not replace the JS viewer in this phase.
 ```text
 apps/mscal_gui/          executable (mscal-gui)
 gui/
-  workbench/           shell, artifact loader, camera panel (M5f–M5h)
+  workbench/           shell, artifact loader, camera/IMU panels (M5f–M5i)
   imgui_app/           GLFW / ImGui lifecycle (future)
   panels/              IMU, camera, report panels (future)
   view_models/         read models from artifacts (future)
@@ -54,8 +54,6 @@ Fallback: `artifacts.yaml` `named` keys (`reprojection_report` / `allan_curve`).
 
 ### Summary displayed (read-only)
 
-**IMU (M5g):** status, sensor_id, sample_count, duration_s, sample_rate_hz, Allan CSV row counts.
-
 **Camera (M5h):** dedicated **camera artifact result panel** when a
 `camera-calibrate` bundle is loaded:
 
@@ -72,8 +70,22 @@ Parsed from `result.yaml`, `quality.yaml`, and `reprojection_report.yaml`
 Missing optional fields show **n/a**. Missing required files produce clear errors.
 **Does not** run `camera-calibrate` or `imu-calibrate`.
 
-The JS viewer (`apps/mscal_viewer/`) still offers richer full view tables,
-sorting, filtering, and plots.
+**IMU (M5i):** dedicated **IMU Allan/noise artifact panel** when an
+`imu-calibrate` bundle is loaded:
+
+1. **IMU calibration result** — status (color-coded), sensor_id, schema, run_id,
+   sample/duration/rate, Allan metadata
+2. **Noise coefficients** — gyro/accel axes (N/K/B, converted values, fit OK flags)
+3. **IMU quality summary** — status, profile, warnings, rejections, metrics, checks
+4. **Dataset diagnostics** — sample stats, timestamp monotonicity, duplicate/non-monotonic counts
+5. **Allan noise summary** — full `allan_noise_summary.csv` table
+6. **Allan curve preview** — row/column stats, finite/NaN ADEV counts, tau min/max, first 10 rows
+
+Parsed from `result.yaml`, `quality.yaml`, `diagnostics.yaml`, and both Allan CSVs.
+**No Allan plot** in M5i (JS viewer still has log-log curve plot).
+
+The native GUI is catching up incrementally. The JS viewer (`apps/mscal_viewer/`) still
+offers richer Allan tables/plots, camera view sorting/filtering, and interactive charts.
 
 ### Example paths
 
@@ -95,12 +107,17 @@ Paths are resolved from the current working directory when relative.
 
 ## M5h: Camera artifact result panel
 
-Read-only inspection layout in `gui/workbench/camera_panel.cpp`. Status colors:
-`passed` (green), `passed_with_warnings` (yellow), `failed` (red), unknown (neutral).
+Read-only inspection layout in `gui/workbench/camera_panel.cpp`.
+
+## M5i: IMU Allan artifact panel
+
+Read-only inspection layout in `gui/workbench/imu_panel.cpp`. Shared status colors in
+`gui/workbench/ui_util.cpp`: `passed` (green), `passed_with_warnings` (yellow),
+`failed` (red), unknown (neutral).
 
 ## Future native features
 
-- IMU Allan detail panel (M5i candidate)
+- Native Allan log-log plot
 - Full camera view table with sorting/filtering
 - Image and checkerboard overlays
 - Workflow runner from GUI

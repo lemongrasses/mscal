@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Smoke test for M5f/M5g/M5h native GUI workbench (no display)."""
+"""Smoke test for M5f–M5i native GUI workbench (no display)."""
 
 import os
 import sys
@@ -34,6 +34,9 @@ def main():
         os.path.join(WORKBENCH_DIR, "artifact_bundle_loader.cpp"),
         os.path.join(WORKBENCH_DIR, "camera_panel.hpp"),
         os.path.join(WORKBENCH_DIR, "camera_panel.cpp"),
+        os.path.join(WORKBENCH_DIR, "imu_panel.hpp"),
+        os.path.join(WORKBENCH_DIR, "imu_panel.cpp"),
+        os.path.join(WORKBENCH_DIR, "ui_util.hpp"),
         os.path.join(WORKBENCH_DIR, "CMakeLists.txt"),
         NATIVE_DOC,
     ):
@@ -44,7 +47,9 @@ def main():
     shell_src = read(os.path.join(WORKBENCH_DIR, "workbench_shell.cpp"))
     loader_src = read(os.path.join(WORKBENCH_DIR, "artifact_bundle_loader.cpp"))
     model_src = read(os.path.join(WORKBENCH_DIR, "artifact_bundle_model.hpp"))
-    panel_src = read(os.path.join(WORKBENCH_DIR, "camera_panel.cpp"))
+    camera_src = read(os.path.join(WORKBENCH_DIR, "camera_panel.cpp"))
+    imu_src = read(os.path.join(WORKBENCH_DIR, "imu_panel.cpp"))
+    ui_src = read(os.path.join(WORKBENCH_DIR, "ui_util.cpp"))
     native_doc = read(NATIVE_DOC)
     viewer_doc = read(VIEWER_DOC)
     root_cmake = read(ROOT_CMAKE)
@@ -63,9 +68,9 @@ def main():
         "Sessions / Artifacts",
         "Welcome / Artifact Summary",
         "Artifact directory path",
-        "IMU calibration summary",
         "load_artifact_bundle_summary",
         "draw_camera_artifact_panel",
+        "draw_imu_artifact_panel",
     ):
         if needle not in shell_src:
             errors.append("workbench_shell.cpp missing: " + needle)
@@ -75,6 +80,8 @@ def main():
         "distortion_coefficients",
         "CameraReprojectionViewSummary",
         "top_views_by_max_error",
+        "ImuAxisNoiseCoeffs",
+        "adev_nan_count",
     ):
         if needle not in model_src:
             errors.append("artifact_bundle_model.hpp missing: " + needle)
@@ -82,9 +89,18 @@ def main():
     for needle in (
         "parse_reprojection_views",
         "reprojection_metrics",
+        "summarize_allan_curve_csv",
+        "adev_nan_count",
     ):
         if needle not in loader_src:
             errors.append("artifact_bundle_loader.cpp missing: " + needle)
+
+    for needle in (
+        "allan_curve.csv",
+        "allan_noise_summary.csv",
+    ):
+        if needle not in loader_src:
+            errors.append("loader missing CSV ref: " + needle)
 
     for needle in (
         "Camera calibration result",
@@ -92,11 +108,23 @@ def main():
         "Quality summary",
         "Reprojection metrics",
         "Top reprojection views",
-        "status_text_color",
-        "passed_with_warnings",
     ):
-        if needle not in panel_src:
+        if needle not in camera_src:
             errors.append("camera_panel.cpp missing: " + needle)
+
+    for needle in (
+        "IMU calibration result",
+        "Noise coefficients",
+        "IMU quality summary",
+        "Dataset diagnostics",
+        "Allan noise summary",
+        "Allan curve preview",
+    ):
+        if needle not in imu_src:
+            errors.append("imu_panel.cpp missing: " + needle)
+
+    if "status_text_color" not in ui_src:
+        errors.append("ui_util.cpp missing status_text_color")
 
     for needle in (
         "CameraCalibrate",
@@ -119,6 +147,8 @@ def main():
         errors.append("workbench CMake missing yaml-cpp")
     if "camera_panel.cpp" not in wb_cmake:
         errors.append("workbench CMake missing camera_panel.cpp")
+    if "imu_panel.cpp" not in wb_cmake:
+        errors.append("workbench CMake missing imu_panel.cpp")
 
     if "camera_calibrate_minimal" not in native_doc:
         errors.append("native doc missing camera sample path")
@@ -128,6 +158,8 @@ def main():
         errors.append("native doc missing read-only note")
     if "camera artifact result panel" not in native_doc.lower():
         errors.append("native doc missing camera result panel")
+    if "imu" not in native_doc.lower() or "allan" not in native_doc.lower():
+        errors.append("native doc missing IMU Allan panel mention")
 
     if "apps/mscal_viewer" not in native_doc:
         errors.append("native_gui_workbench.md should mention JS viewer")

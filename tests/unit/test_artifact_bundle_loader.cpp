@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 
@@ -74,6 +75,85 @@ int check_camera_sample(const std::filesystem::path& camera_dir) {
   return 0;
 }
 
+int check_imu_sample(const std::filesystem::path& imu_dir) {
+  using mscal::gui::workbench::bundle_load_ok;
+  using mscal::gui::workbench::load_artifact_bundle_summary;
+
+  const auto bundle = load_artifact_bundle_summary(imu_dir);
+  if (!bundle_load_ok(bundle) || !bundle.imu) {
+    return fail("imu bundle load failed");
+  }
+  const auto& imu = *bundle.imu;
+
+  if (imu.sensor_id != "imu:imu0") {
+    return fail("unexpected sensor_id: " + imu.sensor_id);
+  }
+  if (imu.status != "passed") {
+    return fail("quality status not passed");
+  }
+  if (!imu.has_sample_count || imu.sample_count != 1200) {
+    return fail("sample_count not parsed");
+  }
+  if (!imu.diagnostics.has_sample_count ||
+      imu.diagnostics.sample_count != 1200) {
+    return fail("diagnostics sample_count not parsed");
+  }
+  if (imu.allan_noise_summary.rows.size() != 6) {
+    return fail("allan_noise_summary expected 6 rows");
+  }
+  if (imu.allan_noise_summary.columns.empty() ||
+      imu.allan_noise_summary.columns[0] != "sensor_type") {
+    return fail("allan_noise_summary header missing sensor_type");
+  }
+  if (imu.allan_curve.row_count != 24) {
+    return fail("allan_curve expected 24 data rows");
+  }
+  if (imu.allan_curve.preview_rows.rows.size() != 10) {
+    return fail("allan_curve preview expected 10 rows");
+  }
+  if (imu.allan_curve.adev_nan_count < 6) {
+    return fail("expected at least 6 NaN ADEV cells");
+  }
+  if (imu.allan_curve.adev_finite_count == 0) {
+    return fail("expected finite ADEV cells");
+  }
+  if (imu.axis_noise.size() != 6) {
+    return fail("expected 6 axis noise coefficient entries");
+  }
+  return 0;
+}
+
+int check_missing_imu_csv() {
+  using mscal::gui::workbench::bundle_load_ok;
+  using mscal::gui::workbench::load_artifact_bundle_summary;
+
+  const auto dir =
+      std::filesystem::temp_directory_path() / "mscal_unit_imu_missing_csv";
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  std::filesystem::create_directories(dir);
+
+  {
+    std::ofstream out(dir / "artifacts.yaml");
+    out << "named:\n"
+           "  allan_curve: allan_curve.csv\n"
+           "  allan_noise_summary: allan_noise_summary.csv\n";
+  }
+  std::ofstream(dir / "result.yaml") << "sensor_id: imu:test\n";
+  std::ofstream(dir / "quality.yaml") << "status: passed\n";
+  std::ofstream(dir / "diagnostics.yaml") << "imu:\n  sample_count: 1\n";
+
+  const auto bundle = load_artifact_bundle_summary(dir);
+  std::filesystem::remove_all(dir, ec);
+  if (bundle_load_ok(bundle)) {
+    return fail("imu bundle with missing CSV should not load");
+  }
+  if (bundle.errors.empty()) {
+    return fail("expected errors for missing IMU CSV files");
+  }
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -96,6 +176,12 @@ int main(int argc, char** argv) {
   }
   if (check_bundle(imu, mscal::gui::workbench::ArtifactBundleType::
                             ImuCalibrate) != 0) {
+    return 1;
+  }
+  if (check_imu_sample(imu) != 0) {
+    return 1;
+  }
+  if (check_missing_imu_csv() != 0) {
     return 1;
   }
 

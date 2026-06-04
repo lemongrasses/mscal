@@ -13,6 +13,8 @@ add_library(mscal_gui_workbench STATIC
   artifact_bundle_loader.cpp
   artifact_bundle_model.cpp
   camera_panel.cpp
+  imu_panel.cpp
+  ui_util.cpp
 )
 add_library(mscal::gui::workbench ALIAS mscal_gui_workbench)
 

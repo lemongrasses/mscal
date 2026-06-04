@@ -70,10 +70,12 @@ cmake --build --preset desktop-dev
 
 M5f adds the workbench shell (menu, sessions panel, welcome summary, status bar).
 M5g adds **read-only** loading of `camera-calibrate` and `imu-calibrate` artifact
-directories. M5h adds a **native camera artifact result panel** (intrinsics,
-distortion, quality checks, reprojection metrics, top views by max error) — still
-read-only; does not run calibration. The JS viewer remains richer for full tables,
-sorting, filtering, and plots. CI keeps `MSCAL_WITH_GUI=OFF` in `headless-ci`.
+directories. M5h adds a **native camera artifact result panel** (intrinsics, distortion, quality,
+reprojection metrics, top views). M5i adds a **native IMU Allan/noise panel** (result
+summary, per-axis noise coefficients, quality, diagnostics, Allan CSV tables, curve
+preview — no plot yet). Both are read-only; they do not run calibration. The JS
+viewer remains richer for Allan plots, sorting, and filtering. CI keeps
+`MSCAL_WITH_GUI=OFF` in `headless-ci`.
 Use `desktop-dev` to build and run `mscal-gui` locally.
 
 ### Artifact viewer (M5a–M5e, read-only web)
