@@ -283,6 +283,10 @@ recover ground-truth intrinsics within tolerance.
 
 **Manual real-data smoke workflow (today):**
 [`docs/manual_validation/camera_checkerboard_smoke.md`](../docs/manual_validation/camera_checkerboard_smoke.md)
+
+**EuRoC MAV dataset compatibility (M5ai):**
+[`docs/manual_validation/euroc_calibration_dataset_review.md`](../docs/manual_validation/euroc_calibration_dataset_review.md)
+
 - Fisheye intrinsics model
 - AprilGrid / ArUco / ChArUco targets and solvers
 

@@ -4,6 +4,8 @@ Last updated: **2026-06-04** (M5ah: Phase 1 camera + native GUI signoff review).
 
 **Signoff:** [`camera_phase1_gui_signoff.md`](camera_phase1_gui_signoff.md) — MVP freeze verdict for CLI + native GUI review workflow.
 
+**External dataset review:** [`euroc_calibration_dataset_review.md`](euroc_calibration_dataset_review.md) — EuRoC MAV bundle compatibility (M5ai).
+
 ## Real-data reference
 
 **Frozen reference run:** [`camera_checkerboard_smoke_002`](runs/camera_checkerboard_smoke_002_reference_freeze.md)
