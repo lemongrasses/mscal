@@ -1,7 +1,8 @@
-# Example native GUI session file (M5ae/M5af — load via Load sample session).
+# Example native GUI session file (M5ae/M5af/M5ag — Load sample session).
 #
-# Demonstrates mscal.gui_session.v1 for camera calibration review using only
+# Demonstrates mscal.gui_session.v1 / camera_calibration_review using only
 # committed example artifacts. Paths are relative to this file's directory.
+# Validated in unit_gui_session_* and camera_phase1_gui_signoff.md (M5ah).
 
 schema: mscal.gui_session.v1
 session_type: camera_calibration_review

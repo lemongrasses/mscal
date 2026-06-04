@@ -98,6 +98,10 @@ M5ae documents the **`.mscal-session.yaml`** format (`mscal.gui_session.v1`); M5
 session **load**; M5ag adds session **save** for `camera_calibration_review` (path text,
 relative path preference; no command execution). See
 [`docs/native_gui_session_file_design.md`](docs/native_gui_session_file_design.md).
+M5ah documents Phase 1 camera + native GUI MVP signoff:
+[`docs/manual_validation/camera_phase1_gui_signoff.md`](docs/manual_validation/camera_phase1_gui_signoff.md)
+(frozen real-data reference:
+[`camera_checkerboard_smoke_002_reference_freeze.md`](docs/manual_validation/runs/camera_checkerboard_smoke_002_reference_freeze.md)).
 The JS viewer remains useful for quick inspection.
 CI keeps
 `MSCAL_WITH_GUI=OFF` in `headless-ci`.

@@ -1,5 +1,10 @@
 # Native GUI workbench (mscal-gui)
 
+Phase 1 camera review MVP signoff:
+[`manual_validation/camera_phase1_gui_signoff.md`](manual_validation/camera_phase1_gui_signoff.md).
+Session format:
+[`native_gui_session_file_design.md`](native_gui_session_file_design.md).
+
 ## Role in the project
 
 The **native C++ workbench** (`apps/mscal_gui`, libraries under `gui/`) is the

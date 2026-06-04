@@ -184,7 +184,7 @@ and [`docs/native_gui_residual_overlay_design.md`](native_gui_residual_overlay_d
 | Validation | `validate_camera_reprojection_residual_report_for_yaml()` — rejects non-finite values, negative `residual_norm_px`, `point_count` mismatch |
 | Fixture | `tests/fixtures/camera_reprojection_residuals/minimal_residuals.yaml` |
 | Emitted by `camera-calibrate` | **Yes** (M5u) |
-| GUI consumption | **Not yet** (M5v+) |
+| GUI consumption | **Yes** — native workbench loads/draws residuals (M5v–M5w, M5aa); see [`camera_phase1_gui_signoff.md`](manual_validation/camera_phase1_gui_signoff.md) |
 
 **Residual convention** (recorded in YAML under `residual_convention`):
 

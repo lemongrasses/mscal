@@ -1,6 +1,8 @@
 # Camera calibration — Phase 1 status
 
-Last updated: **2026-06-04** (M5ac: `calibration_report.md` human-readable summary).
+Last updated: **2026-06-04** (M5ah: Phase 1 camera + native GUI signoff review).
+
+**Signoff:** [`camera_phase1_gui_signoff.md`](camera_phase1_gui_signoff.md) — MVP freeze verdict for CLI + native GUI review workflow.
 
 ## Real-data reference
 
@@ -36,13 +38,15 @@ Prior exploratory run: `camera_checkerboard_smoke_001` (detection gaps, higher e
 | `artifacts.yaml` | Indexed outputs (includes `reprojection_residuals`, `calibration_report` when written) |
 | Manual validation docs | Smoke workflow, recapture guidance, run notes M4j–M4s |
 | Real-data reference | **smoke_002** frozen (M4s) |
+| Native GUI workbench (`mscal-gui`) | Read-only camera bundle review, overlays, session load/save (M5f–M5ag); see [GUI signoff](camera_phase1_gui_signoff.md) |
+| JS artifact viewer (`mscal_viewer`) | Lightweight browser inspection (M5a–M5e); coexists with native GUI |
 
 ## Not implemented (Phase 1)
 
 | Item |
 |------|
 | One-shot image-folder → calibration CLI |
-| GUI artifact viewer |
+| Native file dialog / workflow runner in GUI |
 | Fisheye model |
 | AprilGrid / ArUco / ChArUco detectors |
 | Camera–IMU extrinsic calibration |
@@ -60,7 +64,7 @@ as solver defects. See
 
 ## Recommended next engineering directions
 
-1. **GUI artifact viewer** — inspect `result` / `quality` / `reprojection_report` without hand-editing YAML.
+1. **Native GUI polish** — file dialog design, workflow runner design, or display manual smoke (see [GUI signoff](camera_phase1_gui_signoff.md) §8).
 2. **One-shot pipeline design** — document optional fused workflow; keep detect/calibrate split until requirements are clear.
 3. **Workflow-equivalent external compare** — only if same images, views, model, and flags are documented.
 
@@ -71,5 +75,6 @@ residual reports. **smoke_002** is expected **`passed`** under default threshold
 
 ## Regression baseline
 
-- `headless-ci`: **33/33** CTest
+- `headless-ci`: **38/38** CTest (M5ag)
+- `desktop-dev`: **53/53** CTest when GUI preset is built (M5ag)
 - Core boundary scanner: **0 violations**

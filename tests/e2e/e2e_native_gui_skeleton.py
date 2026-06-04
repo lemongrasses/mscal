@@ -16,6 +16,9 @@ OVERLAY_DESIGN_DOC = os.path.join(
 SESSION_DESIGN_DOC = os.path.join(
     REPO, "docs", "native_gui_session_file_design.md"
 )
+SIGNOFF_DOC = os.path.join(
+    REPO, "docs", "manual_validation", "camera_phase1_gui_signoff.md"
+)
 EXAMPLE_SESSION = os.path.join(
     REPO, "examples", "sessions", "camera_review_minimal.mscal-session.yaml"
 )
@@ -678,6 +681,27 @@ def main():
         errors.append("native doc missing M5ae session file design note")
     if "native_gui_session_file_design" not in native_doc:
         errors.append("native doc missing link to session file design")
+
+    if not os.path.isfile(SIGNOFF_DOC):
+        errors.append("missing camera_phase1_gui_signoff.md")
+    else:
+        signoff_doc = read(SIGNOFF_DOC)
+        for needle in (
+            "six files",
+            "six-file",
+            "calibration_report.md",
+            "reprojection_residuals.yaml",
+            "residual vector overlay",
+            "session load",
+            "session save",
+            "Known limitations",
+            "no native file dialog",
+            "camera_checkerboard_smoke_002",
+        ):
+            if needle.lower() not in signoff_doc.lower():
+                errors.append("signoff doc missing: " + needle)
+        if "camera_phase1_gui_signoff" not in signoff_doc:
+            errors.append("signoff doc missing self-reference path")
 
     if "imu" not in native_doc.lower() or "allan" not in native_doc.lower():
         errors.append("native doc missing IMU Allan panel mention")
