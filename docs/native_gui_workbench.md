@@ -303,10 +303,14 @@ Design doc: [`native_gui_session_file_design.md`](native_gui_session_file_design
 - Loader: `gui/workbench/session_file_loader.cpp` (`load_gui_session_file`)
 - Apply: `apply_camera_calibration_review_session` in `camera_panel.cpp`
 
-**M5af load (read-only):** Sessions panel **Session file path**, **Load session**,
-**Load sample session**, or File → **Open Session...** (uses path text; no native file
-dialog). Parses `camera_calibration_review` sessions only; **Save Session...** remains
-disabled.
+**M5af load:** Sessions panel **Session file path**, **Load session**, **Load sample
+session**, or File → **Open Session...** (path text; no native file dialog). Parses
+`camera_calibration_review` only.
+
+**M5ag save:** **Save session path**, optional **Session name**, **Prefer relative paths**,
+**Save session**, or File → **Save Session...**. Requires a loaded camera-calibrate bundle.
+Writes references only (paths + overlay prefs + selected view); round-trips via loader.
+Default save path is typed in the UI (`/tmp/...`); user may change it.
 
 Loads artifact bundle first, then optional observations/image dir/residual/report paths,
 overlay toggles, and selected reprojection view (image **not** auto-loaded — use

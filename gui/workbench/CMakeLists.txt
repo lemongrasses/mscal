@@ -23,6 +23,7 @@ add_library(mscal_gui_workbench STATIC
   camera_calibration_report_discovery.cpp
   camera_calibration_report_loader.cpp
   session_file_loader.cpp
+  session_file_writer.cpp
   camera_overlay_session_status.cpp
   camera_overlay_model.cpp
   camera_target_observations_loader.cpp

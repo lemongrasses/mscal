@@ -121,6 +121,8 @@ def main():
         os.path.join(WORKBENCH_DIR, "session_file_model.hpp"),
         os.path.join(WORKBENCH_DIR, "session_file_loader.hpp"),
         os.path.join(WORKBENCH_DIR, "session_file_loader.cpp"),
+        os.path.join(WORKBENCH_DIR, "session_file_writer.hpp"),
+        os.path.join(WORKBENCH_DIR, "session_file_writer.cpp"),
     ):
         if not os.path.isfile(path):
             errors.append("missing: " + path)
@@ -624,8 +626,31 @@ def main():
 
     if "Open Session" not in shell_src:
         errors.append("workbench_shell missing Open Session placeholder")
-    if "Save Session" not in shell_src:
-        errors.append("workbench_shell missing Save Session placeholder")
+    writer_src = read(os.path.join(WORKBENCH_DIR, "session_file_writer.cpp"))
+    for needle in (
+        "mscal.gui_session.v1",
+        "kGuiSessionTypeCameraCalibrationReview",
+        "save_gui_session_file",
+        "serialize_session_path",
+        "build_camera_gui_session_document",
+    ):
+        if needle not in writer_src:
+            errors.append("session_file_writer.cpp missing: " + needle)
+
+    for needle in (
+        "Save session path",
+        "Save session",
+        "Prefer relative paths",
+        "save_gui_session_from_inputs",
+    ):
+        if needle not in shell_src:
+            errors.append("workbench_shell missing save UI: " + needle)
+
+    if "Save Session..." not in shell_src or "save_gui_session_from_inputs" not in shell_src:
+        errors.append("workbench_shell Save Session action missing")
+
+    if "m5ag" not in native_doc.lower() and "save session" not in native_doc.lower():
+        errors.append("native doc missing M5ag session save note")
 
     session_loader_src = read(os.path.join(WORKBENCH_DIR, "session_file_loader.cpp"))
     for needle in (

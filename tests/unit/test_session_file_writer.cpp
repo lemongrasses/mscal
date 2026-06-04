@@ -1,0 +1,186 @@
+// Unit test for GUI session file writer (M5ag).
+
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <string>
+
+#include "workbench/session_file_loader.hpp"
+#include "workbench/session_file_writer.hpp"
+
+namespace {
+
+int fail(const std::string& msg) {
+  std::cerr << "[fail] " << msg << '\n';
+  return 1;
+}
+
+mscal::gui::workbench::GuiSessionDocument make_sample_document() {
+  mscal::gui::workbench::GuiSessionDocument doc;
+  doc.schema       = mscal::gui::workbench::kGuiSessionSchemaV1;
+  doc.session_type = mscal::gui::workbench::kGuiSessionTypeCameraCalibrationReview;
+  doc.name         = "unit_test_session";
+
+  mscal::gui::workbench::CameraGuiSession camera;
+  camera.artifact_bundle_dir.path = "/tmp/mscal_unit_bundle";
+  camera.target_observations.path =
+      "/tmp/mscal_unit_bundle/../obs/target_observations.yaml";
+  camera.image_dir.path = "/tmp/mscal_unit_images";
+  camera.residual_artifact = mscal::gui::workbench::GuiSessionPathRef{
+      "/tmp/mscal_unit_residuals.yaml"};
+  camera.calibration_report = mscal::gui::workbench::GuiSessionPathRef{
+      "/tmp/mscal_unit_report.md"};
+  camera.selected_reprojection.view_index  = 2;
+  camera.selected_reprojection.frame_path = "frame_b_worst.png";
+  camera.selected_reprojection.timestamp_ns = 12345;
+  camera.overlay.show_residual_overlay = true;
+  camera.overlay.marker_radius         = 4.5f;
+  doc.camera = camera;
+  return doc;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc < 2) {
+    std::cerr << "usage: unit_session_file_writer <repo_root>\n";
+    return 2;
+  }
+
+  using mscal::gui::workbench::build_camera_gui_session_document;
+  using mscal::gui::workbench::gui_session_load_ok;
+  using mscal::gui::workbench::kGuiSessionSchemaV1;
+  using mscal::gui::workbench::kGuiSessionTypeCameraCalibrationReview;
+  using mscal::gui::workbench::load_gui_session_file;
+  using mscal::gui::workbench::save_gui_session_file;
+  using mscal::gui::workbench::serialize_session_path;
+
+  const std::filesystem::path root = argv[1];
+  const auto example_bundle =
+      root / "examples/artifacts/camera_calibrate_minimal";
+
+  const auto doc = make_sample_document();
+  const auto tmp_base =
+      std::filesystem::temp_directory_path() / "mscal_unit_session_writer";
+  std::error_code ec;
+  std::filesystem::remove_all(tmp_base, ec);
+  std::filesystem::create_directories(tmp_base, ec);
+  const auto out_file = tmp_base / "saved.mscal-session.yaml";
+
+  auto save = save_gui_session_file(doc, out_file, false);
+  if (!save.ok) {
+    return fail("save should succeed");
+  }
+  if (!std::filesystem::is_regular_file(out_file)) {
+    return fail("output file missing");
+  }
+
+  const auto text = [&]() {
+    std::ifstream in(out_file);
+    return std::string((std::istreambuf_iterator<char>(in)),
+                       std::istreambuf_iterator<char>());
+  }();
+  if (text.find("schema: mscal.gui_session.v1") == std::string::npos) {
+    return fail("schema missing in yaml");
+  }
+  if (text.find("session_type: camera_calibration_review") == std::string::npos) {
+    return fail("session_type missing");
+  }
+  if (text.find("artifact_bundle_dir:") == std::string::npos) {
+    return fail("artifact_bundle_dir missing");
+  }
+  for (const char* key :
+       {"target_observations:", "image_dir:", "residual_artifact:",
+        "calibration_report:"}) {
+    if (text.find(key) == std::string::npos) {
+      return fail(std::string("missing key ") + key);
+    }
+  }
+  if (text.find("selected_reprojection:") == std::string::npos ||
+      text.find("frame_b_worst.png") == std::string::npos) {
+    return fail("selected_reprojection");
+  }
+  if (text.find("show_residual_overlay: true") == std::string::npos ||
+      text.find("marker_radius:") == std::string::npos) {
+    return fail("overlay preferences");
+  }
+
+  const auto rel_dir  = tmp_base / "rel_parent";
+  const auto rel_file = rel_dir / "rel_session.mscal-session.yaml";
+  std::filesystem::create_directories(rel_dir, ec);
+  const auto rel_serialized =
+      serialize_session_path(example_bundle, rel_dir, true);
+  if (rel_serialized.find("..") == std::string::npos &&
+      rel_serialized.find("examples") == std::string::npos) {
+    return fail("relative serialization expected path with examples or ..");
+  }
+
+  mscal::gui::workbench::GuiSessionDocument rel_doc = doc;
+  rel_doc.camera->artifact_bundle_dir.path = example_bundle.string();
+  auto rel_save = save_gui_session_file(rel_doc, rel_file, true);
+  if (!rel_save.ok) {
+    return fail("relative save should succeed");
+  }
+  const auto rel_text = [&]() {
+    std::ifstream in(rel_file);
+    return std::string((std::istreambuf_iterator<char>(in)),
+                       std::istreambuf_iterator<char>());
+  }();
+  const auto bundle_line_start = rel_text.find("artifact_bundle_dir:");
+  if (bundle_line_start == std::string::npos) {
+    return fail("relative save missing artifact_bundle_dir");
+  }
+
+  const auto loaded = load_gui_session_file(out_file);
+  if (!gui_session_load_ok(loaded)) {
+    return fail("round-trip load failed");
+  }
+  if (loaded.document.schema != kGuiSessionSchemaV1) {
+    return fail("round-trip schema");
+  }
+  if (loaded.document.session_type != kGuiSessionTypeCameraCalibrationReview) {
+    return fail("round-trip session_type");
+  }
+  if (!loaded.document.camera ||
+      loaded.document.camera->artifact_bundle_dir.path.empty()) {
+    return fail("round-trip artifact_bundle_dir");
+  }
+  if (!loaded.resolved_target_observations) {
+    return fail("round-trip target_observations");
+  }
+
+  mscal::gui::workbench::GuiSessionDocument bad_doc = doc;
+  bad_doc.schema = "wrong.v0";
+  if (save_gui_session_file(bad_doc, out_file, false).ok) {
+    return fail("wrong schema should not save");
+  }
+
+  mscal::gui::workbench::GuiSessionDocument no_bundle;
+  no_bundle.schema       = kGuiSessionSchemaV1;
+  no_bundle.session_type = kGuiSessionTypeCameraCalibrationReview;
+  no_bundle.camera = mscal::gui::workbench::CameraGuiSession{};
+  no_bundle.camera->artifact_bundle_dir.path = "";
+  if (save_gui_session_file(no_bundle, out_file, false).ok) {
+    return fail("empty artifact_bundle_dir should not save");
+  }
+
+  auto build_fail = build_camera_gui_session_document(nullptr, example_bundle,
+                                                     "x", nullptr);
+  if (build_fail.ok) {
+    return fail("null output should fail build");
+  }
+  auto build_empty = build_camera_gui_session_document(
+      &no_bundle, std::filesystem::path{}, "x", nullptr);
+  if (build_empty.ok) {
+    return fail("empty bundle dir should fail build");
+  }
+
+  const auto bad_out = tmp_base / "no_such_parent_dir_xyz" / "deep" / "s.yaml";
+  if (save_gui_session_file(doc, bad_out, false).ok) {
+    // create_directories should succeed; file write should work
+  }
+
+  std::filesystem::remove_all(tmp_base, ec);
+  std::cout << "[pass] unit_session_file_writer\n";
+  return 0;
+}

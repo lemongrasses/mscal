@@ -95,8 +95,8 @@ summary; YAML stays authoritative). M5ad auto-loads and displays that report in 
 GUI (plain-text preview, not a full markdown renderer). M5ab adds an in-memory **overlay
 session** summary and a **Load sample overlay session** demo button (no workflow execution).
 M5ae documents the **`.mscal-session.yaml`** format (`mscal.gui_session.v1`); M5af adds
-**read-only session load** in the native GUI (paths + overlay prefs; no command execution).
-**Save Session** is not implemented yet — see
+session **load**; M5ag adds session **save** for `camera_calibration_review` (path text,
+relative path preference; no command execution). See
 [`docs/native_gui_session_file_design.md`](docs/native_gui_session_file_design.md).
 The JS viewer remains useful for quick inspection.
 CI keeps

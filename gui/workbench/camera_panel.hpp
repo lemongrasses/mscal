@@ -4,6 +4,7 @@
 #include "workbench/artifact_bundle_model.hpp"
 #include "workbench/camera_overlay_session_status.hpp"
 #include "workbench/session_file_loader.hpp"
+#include "workbench/session_file_model.hpp"
 
 namespace mscal::gui::workbench {
 
@@ -25,6 +26,11 @@ bool apply_camera_calibration_review_session(
     const std::vector<CameraReprojectionViewSummary>* reproj_views);
 
 CameraOverlaySessionInputs gather_overlay_session_inputs(
+    const std::vector<CameraReprojectionViewSummary>* reproj_views);
+
+/// Fill optional camera session fields from current GUI state (M5ag).
+void populate_camera_gui_session_state(
+    CameraGuiSession*                                 camera,
     const std::vector<CameraReprojectionViewSummary>* reproj_views);
 
 }  // namespace mscal::gui::workbench

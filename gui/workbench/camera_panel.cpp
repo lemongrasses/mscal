@@ -1096,6 +1096,58 @@ void apply_overlay_preferences(const CameraGuiSessionOverlay& overlay) {
   img_ui.residual_vector_thickness = overlay.residual_vector_thickness;
 }
 
+void populate_camera_gui_session_state(
+    CameraGuiSession*                                 camera,
+    const std::vector<CameraReprojectionViewSummary>* reproj_views) {
+  if (camera == nullptr) {
+    return;
+  }
+
+  const auto& obs_ui = target_obs_ui();
+  if (obs_ui.path_input[0] != '\0') {
+    camera->target_observations.path = obs_ui.path_input;
+  }
+
+  const auto& img_ui = image_overlay_ui();
+  if (img_ui.image_dir_input[0] != '\0') {
+    camera->image_dir.path = img_ui.image_dir_input;
+  }
+
+  const auto& res_ui = residual_overlay_ui();
+  if (res_ui.path_input[0] != '\0') {
+    camera->residual_artifact = GuiSessionPathRef{res_ui.path_input};
+  }
+
+  const auto& rep_ui = calibration_report_ui();
+  if (rep_ui.path_input[0] != '\0') {
+    camera->calibration_report = GuiSessionPathRef{rep_ui.path_input};
+  }
+
+  camera->overlay.show_detected_corners     = img_ui.show_corners;
+  camera->overlay.show_corner_ids             = img_ui.show_corner_ids;
+  camera->overlay.marker_radius               = img_ui.marker_radius;
+  camera->overlay.show_residual_overlay       = img_ui.show_residual_overlay;
+  camera->overlay.show_projected_points       = img_ui.show_projected_points;
+  camera->overlay.show_residual_vectors       = img_ui.show_residual_vectors;
+  camera->overlay.color_by_residual_norm       = img_ui.color_by_residual_norm;
+  camera->overlay.vector_scale                = img_ui.vector_scale;
+  camera->overlay.warning_threshold_px        = img_ui.warning_threshold_px;
+  camera->overlay.severe_threshold_px         = img_ui.severe_threshold_px;
+  camera->overlay.residual_observed_radius    = img_ui.residual_observed_radius;
+  camera->overlay.residual_projected_radius   = img_ui.residual_projected_radius;
+  camera->overlay.residual_vector_thickness   = img_ui.residual_vector_thickness;
+
+  const CameraReprojectionViewSummary* selected =
+      selected_reprojection_view(reproj_views);
+  if (selected != nullptr) {
+    camera->selected_reprojection.view_index = selected->view_index;
+    camera->selected_reprojection.frame_path = selected->frame_path;
+    if (selected->timestamp_ns) {
+      camera->selected_reprojection.timestamp_ns = *selected->timestamp_ns;
+    }
+  }
+}
+
 bool apply_camera_calibration_review_session(
     const LoadedGuiSessionDocument&                   session,
     const std::vector<CameraReprojectionViewSummary>* reproj_views) {

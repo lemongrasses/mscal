@@ -272,4 +272,9 @@ as today.
 **Implemented (M5af):** File → **Open Session...**, Sessions panel **Load session** /
 **Load sample session** (`examples/sessions/camera_review_minimal.mscal-session.yaml`).
 
-**Next wave:** `wave/phase1-m5ag-native-gui-session-save-skeleton` (write session YAML).
+**Implemented (M5ag):** Sessions panel **Save session path**, **Save session**,
+**Prefer relative paths** (default on), File → **Save Session...**. Writer:
+`session_file_writer.cpp` (`save_gui_session_file`, `build_camera_gui_session_document`).
+Round-trips through the M5af loader. No native file dialog; no autosave.
+
+**Next wave:** polish (native picker, IMU save, session name UX).

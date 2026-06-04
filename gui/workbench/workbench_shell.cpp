@@ -9,6 +9,7 @@
 #include "workbench/imu_panel.hpp"
 #include "workbench/camera_overlay_session_status.hpp"
 #include "workbench/session_file_loader.hpp"
+#include "workbench/session_file_writer.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -26,6 +27,12 @@ enum class GuiSessionFileStatus {
   Failed,
 };
 
+enum class GuiSessionSaveStatus {
+  None,
+  Succeeded,
+  Failed,
+};
+
 struct WorkbenchState {
   char path_input[512]{};
   LoadedArtifactBundle bundle{};
@@ -39,6 +46,12 @@ struct WorkbenchState {
   LoadedGuiSessionDocument last_session{};
   bool                     has_session_attempt{false};
   GuiSessionFileStatus     session_status{GuiSessionFileStatus::NotLoaded};
+
+  char                  session_save_path_input[512]{};
+  char                  session_save_name_input[128]{};
+  bool                  prefer_relative_paths{true};
+  GuiSessionSaveStatus  save_status{GuiSessionSaveStatus::None};
+  SaveGuiSessionResult  last_save_result{};
 };
 
 WorkbenchState& state() {
@@ -106,6 +119,56 @@ void load_gui_session_from_path(const char* session_path) {
   } else {
     set_status(("Session loaded: " + name).c_str());
   }
+}
+
+void save_gui_session_from_inputs() {
+  state().last_save_result = SaveGuiSessionResult{};
+  state().save_status      = GuiSessionSaveStatus::Failed;
+
+  if (!workbench_has_loaded_camera_bundle()) {
+    state().last_save_result.errors.push_back(
+        "no camera-calibrate bundle loaded");
+    set_status("Session save failed: no camera bundle");
+    return;
+  }
+  if (state().session_save_path_input[0] == '\0') {
+    state().last_save_result.errors.push_back("save session path is empty");
+    set_status("Session save failed: empty path");
+    return;
+  }
+
+  GuiSessionDocument doc;
+  std::string name = state().session_save_name_input;
+  if (name.empty()) {
+    name = state().bundle.directory.filename().string();
+  }
+
+  auto build = build_camera_gui_session_document(
+      &doc, state().bundle.directory, name,
+      workbench_camera_reprojection_views());
+  state().last_save_result.warnings.insert(state().last_save_result.warnings.end(),
+                                           build.warnings.begin(),
+                                           build.warnings.end());
+  if (!build.ok) {
+    state().last_save_result.errors.insert(state().last_save_result.errors.end(),
+                                           build.errors.begin(),
+                                           build.errors.end());
+    set_status("Session save failed: cannot build document");
+    return;
+  }
+
+  const std::filesystem::path out_path(state().session_save_path_input);
+  auto save = save_gui_session_file(doc, out_path, state().prefer_relative_paths);
+  state().last_save_result = save;
+  if (!save.ok) {
+    set_status("Session save failed");
+    return;
+  }
+
+  state().save_status = GuiSessionSaveStatus::Succeeded;
+  std::snprintf(state().session_path_input, sizeof(state().session_path_input), "%s",
+                state().session_save_path_input);
+  set_status(("Session saved: " + out_path.string()).c_str());
 }
 
 void draw_bundle_load_feedback(const LoadedArtifactBundle& b) {
@@ -181,12 +244,8 @@ void draw_main_menu_bar() {
     if (ImGui::MenuItem("Open Session...")) {
       load_gui_session_from_path(state().session_path_input);
     }
-    if (ImGui::MenuItem("Save Session...", nullptr, false, false)) {
-    }
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      ImGui::SetTooltip(
-          "Session save planned (M5ae design). See "
-          "docs/native_gui_session_file_design.md.");
+    if (ImGui::MenuItem("Save Session...")) {
+      save_gui_session_from_inputs();
     }
     ImGui::EndMenu();
   }
@@ -320,46 +379,98 @@ void draw_session_file_controls() {
   }
 
   if (!state().has_session_attempt) {
-    ImGui::TextDisabled("Session file: not loaded");
-    return;
+    ImGui::TextDisabled("Session load: not loaded");
+  } else {
+    const auto& s = state().last_session;
+    switch (state().session_status) {
+      case GuiSessionFileStatus::Loaded:
+        ImGui::TextUnformatted("Session load: loaded");
+        break;
+      case GuiSessionFileStatus::Failed:
+        ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f),
+                           "Session load: failed");
+        break;
+      default:
+        ImGui::TextDisabled("Session load: not loaded");
+        break;
+    }
+    if (!s.document.session_type.empty()) {
+      ImGui::Text("session_type: %s", s.document.session_type.c_str());
+    }
+    if (!s.document.name.empty()) {
+      ImGui::Text("name: %s", s.document.name.c_str());
+    }
+    if (!s.session_path.empty()) {
+      ImGui::TextWrapped("load path: %s", s.session_path.string().c_str());
+    }
+    for (const auto& e : s.errors) {
+      ImGui::BulletText("%s", e.c_str());
+    }
+    if (!s.warnings.empty()) {
+      ImGui::TextUnformatted("Load warnings:");
+      for (const auto& w : s.warnings) {
+        ImGui::BulletText("%s", w.c_str());
+      }
+    }
   }
 
-  const auto& s = state().last_session;
-  switch (state().session_status) {
-    case GuiSessionFileStatus::Loaded:
-      ImGui::TextUnformatted("Session file: loaded");
+  ImGui::Spacing();
+  ImGui::TextUnformatted("Save session path");
+  ImGui::SetNextItemWidth(-1.0f);
+  ImGui::InputText("##session_save_path", state().session_save_path_input,
+                   sizeof(state().session_save_path_input));
+  ImGui::TextUnformatted("Session name (optional)");
+  ImGui::SetNextItemWidth(-1.0f);
+  ImGui::InputText("##session_save_name", state().session_save_name_input,
+                   sizeof(state().session_save_name_input));
+  ImGui::Checkbox("Prefer relative paths", &state().prefer_relative_paths);
+
+  const bool can_save = workbench_has_loaded_camera_bundle() &&
+                        state().session_save_path_input[0] != '\0';
+  if (!can_save) {
+    ImGui::BeginDisabled();
+  }
+  if (ImGui::Button("Save session")) {
+    save_gui_session_from_inputs();
+  }
+  if (!can_save) {
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      if (!workbench_has_loaded_camera_bundle()) {
+        ImGui::SetTooltip("Load a camera-calibrate bundle first.");
+      } else {
+        ImGui::SetTooltip("Enter a save session path.");
+      }
+    }
+  }
+
+  switch (state().save_status) {
+    case GuiSessionSaveStatus::Succeeded:
+      ImGui::TextUnformatted("Session save: succeeded");
       break;
-    case GuiSessionFileStatus::Failed:
+    case GuiSessionSaveStatus::Failed:
       ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f),
-                         "Session file: load failed");
+                         "Session save: failed");
       break;
     default:
-      ImGui::TextDisabled("Session file: not loaded");
+      ImGui::TextDisabled("Session save: not saved yet");
       break;
   }
-
-  if (!s.document.session_type.empty()) {
-    ImGui::Text("session_type: %s", s.document.session_type.c_str());
+  if (state().save_status != GuiSessionSaveStatus::None &&
+      state().session_save_path_input[0] != '\0') {
+    ImGui::TextWrapped("last save path: %s", state().session_save_path_input);
   }
-  if (!s.document.name.empty()) {
-    ImGui::Text("name: %s", s.document.name.c_str());
-  }
-  if (!s.session_path.empty()) {
-    ImGui::TextWrapped("path: %s", s.session_path.string().c_str());
-  }
-
-  for (const auto& e : s.errors) {
+  for (const auto& e : state().last_save_result.errors) {
     ImGui::BulletText("%s", e.c_str());
   }
-  if (!s.warnings.empty()) {
-    ImGui::TextUnformatted("Session warnings:");
-    for (const auto& w : s.warnings) {
+  if (!state().last_save_result.warnings.empty()) {
+    ImGui::TextUnformatted("Save warnings:");
+    for (const auto& w : state().last_save_result.warnings) {
       ImGui::BulletText("%s", w.c_str());
     }
   }
 
-  if (state().session_status == GuiSessionFileStatus::Loaded &&
-      workbench_has_loaded_camera_bundle()) {
+  if (workbench_has_loaded_camera_bundle()) {
     const auto inputs = gather_overlay_session_inputs(
         workbench_camera_reprojection_views());
     const auto session_ready = compute_camera_overlay_session_status(inputs);
@@ -527,8 +638,13 @@ void initialize() {
   set_path_input(kCameraArtifactSamplePath);
   std::snprintf(state().session_path_input, sizeof(state().session_path_input),
                 "%s", kSampleGuiSessionPath);
-  state().has_session_attempt = false;
-  state().session_status      = GuiSessionFileStatus::NotLoaded;
+  std::snprintf(state().session_save_path_input,
+                sizeof(state().session_save_path_input), "%s",
+                "/tmp/mscal_camera_review_saved.mscal-session.yaml");
+  state().prefer_relative_paths = true;
+  state().has_session_attempt     = false;
+  state().session_status          = GuiSessionFileStatus::NotLoaded;
+  state().save_status             = GuiSessionSaveStatus::None;
   state().recent_paths        = SessionRecentPaths{};
   state().recent_combo_index = 0;
   set_status("Ready");
