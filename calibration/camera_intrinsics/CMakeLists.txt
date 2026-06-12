@@ -14,6 +14,8 @@ add_library(mscal_camera_intrinsics STATIC
   src/camera_intrinsics_validation.cpp
   src/camera_intrinsics_solver_registry.cpp
   src/target_observations_reader.cpp
+  src/target_observations_writer.cpp
+  src/target_observation_selector.cpp
   src/camera_intrinsics_result_yaml.cpp
   src/camera_intrinsics_quality.cpp
   src/camera_reprojection_report_yaml.cpp

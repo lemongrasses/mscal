@@ -28,6 +28,9 @@ struct TargetObservationsYamlDocument {
   int         successful_frame_count{0};
   int         failed_frame_count{0};
   std::vector<TargetObservation> observations;
+  // Parallel to observations (same length); used for YAML round-trip.
+  std::vector<int>         observation_frame_indices;
+  std::vector<std::string> observation_frame_paths;
 };
 
 ::mscal::Expected<TargetObservationsYamlDocument> read_target_observations_yaml_from_string(

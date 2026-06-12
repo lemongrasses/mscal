@@ -3,9 +3,9 @@
 | Field | Value |
 |-------|-------|
 | Date | 2026-06-12 |
-| Branch | `wave/phase1-m5ap-euroc-checkerboard-frame-selection-design` |
-| Base | `feb80cc` (`wave/phase1-m5ao-euroc-checkerboard-calibration-review`) |
-| Status | **Design only** — no selector implementation in this wave |
+| Branch | `wave/phase1-m5ap-euroc-checkerboard-frame-selection-design` (design) |
+| Implementation | `wave/phase1-m5aq-target-observation-selector-cli` |
+| Status | **Implemented** — `select-target-observations` CLI (M5aq) |
 
 Related:
 
@@ -432,12 +432,24 @@ Document in `docs/manual_validation/runs/`; do not commit `/tmp` outputs.
 
 | Order | Branch | Deliverable |
 |------:|--------|-------------|
-| 1 | **`wave/phase1-m5aq-target-observation-selector-cli`** | Standalone CLI; `uniform_by_observation_order`; `uniform_by_frame_index`; `uniform_by_timestamp` if low cost; `selection_report.yaml`; `artifacts.yaml`; unit + e2e tests |
-| 2 | **`wave/phase1-m5ar-euroc-selector-real-smoke`** | Run on M5am EuRoC observations; calibrate; compare with M5ao metrics |
+| 1 | **`wave/phase1-m5aq-target-observation-selector-cli`** | **Done** — CLI + three uniform strategies + tests |
+| 2 | **`wave/phase1-m5ar-euroc-selector-real-smoke`** | **Done in M5aq** — see [smoke note](manual_validation/runs/euroc_m5aq_selector_cli_smoke.md) |
 | 3 | `wave/phase1-m5as-target-observation-coverage-selection-design` | Coverage / quality heuristic design |
 | alt | `wave/phase1-m5aq-aprilgrid-detector-design` | Parallel track for `cam_april` sequences |
 
-**Next branch:** `wave/phase1-m5aq-target-observation-selector-cli`
+**Next branch:** `wave/phase1-m5as-target-observation-coverage-selection-design` or AprilGrid detector design.
+
+### Implemented CLI (M5aq)
+
+```bash
+mscal-cli select-target-observations \
+  --observations <input.yaml> \
+  --out <dir> \
+  --strategy uniform_by_observation_order \
+  --max-views 100
+```
+
+Strategies: `uniform_by_observation_order`, `uniform_by_frame_index`, `uniform_by_timestamp`.
 
 ---
 

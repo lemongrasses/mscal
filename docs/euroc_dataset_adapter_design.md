@@ -455,7 +455,7 @@ No real EuRoC images or full CSVs committed.
 | 4 | `wave/phase1-m5an-target-observations-int64-timestamp` | **Done** — int64 `timestamp_ns` reader ([note](manual_validation/runs/euroc_m5an_int64_timestamp_fix.md)) |
 | 5 | `wave/phase1-m5ao-euroc-checkerboard-calibration-review` | **Done** — subset calibrate review ([note](manual_validation/runs/euroc_m5ao_checkerboard_calibration_review.md)) |
 | 6 | `wave/phase1-m5ap-euroc-checkerboard-frame-selection-design` | **Done** — [view selection design](target_observation_view_selection_design.md) |
-| 7 | `wave/phase1-m5aq-target-observation-selector-cli` | Implement `select-target-observations` |
+| 7 | `wave/phase1-m5aq-target-observation-selector-cli` | **Done** — `select-target-observations` ([smoke](manual_validation/runs/euroc_m5aq_selector_cli_smoke.md)) |
 | 8 | `wave/phase1-m5ap-aprilgrid-detector-design` | AprilGrid for `cam_april` / `imu_april` |
 
 **Next branch after M5aj:** `wave/phase1-m5ak-euroc-camera-adapter`

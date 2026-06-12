@@ -51,12 +51,23 @@ parse **`mscal.target_observations.v1`** (from `detect-targets-debug`) into
 
 Convenience: `read_camera_intrinsics_request_from_target_observations_yaml(path, w, h)`.
 
-### Target observation view selection (M5ap design)
+### Target observation view selection (M5aq)
 
 Large detection logs (e.g. EuRoC ~1735 views) are impractical for full
-`camera-calibrate`. Design: standalone **`select-target-observations`** CLI with
-deterministic uniform strategies before calibration — see
-[`target_observation_view_selection_design.md`](target_observation_view_selection_design.md).
+`camera-calibrate`. Use **`select-target-observations`** before calibration:
+
+```bash
+mscal-cli select-target-observations \
+  --observations <target_observations.yaml> \
+  --out <dir> \
+  --strategy uniform_by_observation_order \
+  --max-views 100
+```
+
+Writes `target_observations.yaml`, `selection_report.yaml`, `artifacts.yaml`.
+Strategies: `uniform_by_observation_order`, `uniform_by_frame_index`,
+`uniform_by_timestamp`. Design: [`target_observation_view_selection_design.md`](target_observation_view_selection_design.md).
+EuRoC smoke: [`euroc_m5aq_selector_cli_smoke.md`](manual_validation/runs/euroc_m5aq_selector_cli_smoke.md).
 
 ### camera-calibrate CLI (M4e–M4h)
 

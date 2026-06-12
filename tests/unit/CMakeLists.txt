@@ -60,6 +60,11 @@ mscal_add_unit_test(unit_target_observations_reader
                     mscal::calibration::camera_intrinsics)
 target_compile_definitions(unit_target_observations_reader PRIVATE
   MSCAL_TEST_FIXTURE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures")
+mscal_add_unit_test(unit_target_observation_selector
+                    test_target_observation_selector.cpp
+                    mscal::calibration::camera_intrinsics)
+target_compile_definitions(unit_target_observation_selector PRIVATE
+  MSCAL_TEST_FIXTURE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures")
 mscal_add_unit_test(unit_camera_intrinsics_result_yaml
                     test_camera_intrinsics_result_yaml.cpp
                     mscal::calibration::camera_intrinsics)

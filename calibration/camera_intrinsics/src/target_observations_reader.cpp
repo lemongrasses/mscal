@@ -133,9 +133,15 @@ Status parse_checkerboard_target_type(std::string_view name, TargetType* out) {
                           std::string{name});
 }
 
+struct ParsedTargetObservation {
+  int              frame_index{0};
+  std::string      frame_path;
+  TargetObservation observation;
+};
+
 Status parse_observation(const YAML::Node& entry, const SensorId& sensor_id,
                          TargetType target_type, int checkerboard_cols,
-                         TargetObservation* out) {
+                         ParsedTargetObservation* out) {
   YAML::Node node;
 
   if (auto st = require_node(entry, "frame_index", &node); !st.ok()) return st;
@@ -209,6 +215,8 @@ Status parse_observation(const YAML::Node& entry, const SensorId& sensor_id,
   obs.t           = Timestamp::from_nanoseconds(timestamp_ns);
   obs.quality.notes = "frame_index=" + std::to_string(frame_index) +
                       "; frame_path=" + frame_path;
+  out->frame_index = frame_index;
+  out->frame_path  = frame_path;
 
   std::unordered_set<int> corner_ids;
   for (const auto& corner : node) {
@@ -286,7 +294,7 @@ Status parse_observation(const YAML::Node& entry, const SensorId& sensor_id,
   }
 
   obs.quality.accepted_point_count = static_cast<int>(obs.point_count());
-  *out                             = std::move(obs);
+  out->observation                 = std::move(obs);
   return Status{};
 }
 
@@ -417,14 +425,16 @@ Expected<TargetObservationsYamlDocument> read_target_observations_yaml_from_stri
       continue;
     }
 
-    TargetObservation obs;
+    ParsedTargetObservation parsed;
     if (auto st = parse_observation(entry, doc.sensor_id, parsed_target,
-                                    doc.checkerboard_cols, &obs);
+                                    doc.checkerboard_cols, &parsed);
         !st.ok()) {
       return st;
     }
-    if (!obs.empty()) {
-      doc.observations.push_back(std::move(obs));
+    if (!parsed.observation.empty()) {
+      doc.observation_frame_indices.push_back(parsed.frame_index);
+      doc.observation_frame_paths.push_back(std::move(parsed.frame_path));
+      doc.observations.push_back(std::move(parsed.observation));
     }
   }
 

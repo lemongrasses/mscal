@@ -57,6 +57,7 @@
 
 #include "camera_calibrate.hpp"
 #include "detect_targets_debug.hpp"
+#include "select_target_observations.hpp"
 
 namespace {
 
@@ -855,6 +856,28 @@ int main(int argc, char** argv) {
         dbg_images, dbg_image_format, dbg_sensor_id, dbg_target, dbg_cb_rows,
         dbg_cb_cols, dbg_square_size, dbg_detector, dbg_checkerboard_profile,
         dbg_out));
+  });
+
+  // -- select-target-observations (M5aq: subset target_observations.yaml) -----
+  auto* select_obs = app.add_subcommand(
+      "select-target-observations",
+      "Select a deterministic subset of views from target_observations.yaml.");
+  std::string sel_observations;
+  std::string sel_out;
+  std::string sel_strategy = "uniform_by_observation_order";
+  std::size_t sel_max_views = 0;
+  select_obs->add_option("--observations", sel_observations,
+                         "Input mscal.target_observations.v1.yaml")->required();
+  select_obs->add_option("--out", sel_out, "Output directory")->required();
+  select_obs->add_option("--strategy", sel_strategy,
+                         "Selection strategy: uniform_by_observation_order | "
+                         "uniform_by_frame_index | uniform_by_timestamp")
+      ->capture_default_str();
+  select_obs->add_option("--max-views", sel_max_views,
+                         "Maximum views to select (must be > 0)")->required();
+  select_obs->callback([&]() {
+    std::exit(mscal::cli::run_select_target_observations(
+        sel_observations, sel_out, sel_strategy, sel_max_views));
   });
 
   // -- camera-calibrate (M4e: observations YAML → intrinsics + reports) ------

@@ -9,7 +9,12 @@
 
 find_package(CLI11 CONFIG REQUIRED)
 
-add_executable(mscal_cli main.cpp camera_calibrate.cpp detect_targets_debug.cpp)
+add_executable(mscal_cli
+  main.cpp
+  camera_calibrate.cpp
+  detect_targets_debug.cpp
+  select_target_observations.cpp
+)
 set_target_properties(mscal_cli PROPERTIES
   OUTPUT_NAME "mscal-cli"
 )

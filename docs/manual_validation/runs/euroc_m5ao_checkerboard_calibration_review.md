@@ -204,10 +204,10 @@ in this bundle for automated delta checks.
 
 ## 9. Recommended next branch
 
-**Done (M5ap):** [View selection design](../../target_observation_view_selection_design.md)
-— `select-target-observations` standalone CLI, uniform strategies, selection report.
+**Done (M5ap/M5aq):** [View selection design](../../target_observation_view_selection_design.md)
++ **`select-target-observations` CLI** — [EuRoC smoke](euroc_m5aq_selector_cli_smoke.md)
+matches manual `uniform100` (fx/fy 461/460, RMS 0.562 px).
 
-**Next:** **`wave/phase1-m5aq-target-observation-selector-cli`** — implement selector;
-then **`wave/phase1-m5ar-euroc-selector-real-smoke`**.
+**Next:** coverage-selection design or AprilGrid detector.
 
 Alternative: **`wave/phase1-m5aq-aprilgrid-detector-design`** for `cam_april` sequences.

@@ -112,8 +112,10 @@ EuRoC `timestamp_ns` int64 fix (M5an):
 [`docs/manual_validation/runs/euroc_m5an_int64_timestamp_fix.md`](docs/manual_validation/runs/euroc_m5an_int64_timestamp_fix.md).
 EuRoC checkerboard calibration review (M5ao):
 [`docs/manual_validation/runs/euroc_m5ao_checkerboard_calibration_review.md`](docs/manual_validation/runs/euroc_m5ao_checkerboard_calibration_review.md).
-Target observation view selection design (M5ap):
-[`docs/target_observation_view_selection_design.md`](docs/target_observation_view_selection_design.md).
+Target observation view selection (M5aq):
+[`docs/target_observation_view_selection_design.md`](docs/target_observation_view_selection_design.md),
+CLI `select-target-observations`; EuRoC smoke
+[`docs/manual_validation/runs/euroc_m5aq_selector_cli_smoke.md`](docs/manual_validation/runs/euroc_m5aq_selector_cli_smoke.md).
 Use `inspect-dataset --images <seq>/mav0/cam0 --image-format euroc_camera` and
 `inspect-dataset --imu <seq>/mav0/imu0 --imu-format euroc_imu`.
 The JS viewer remains useful for quick inspection.
