@@ -74,8 +74,10 @@ Input: `/tmp/mscal_euroc_review/m5am/cam_checkerboard_cam0_detection/target_obse
 
 **Caveats:** 20-view subset is not a sign-off; motion log + partial board visibility still apply. AprilGrid sequences remain detector-blocked. IMU Allan caveats unchanged.
 
+**Follow-up (M5ao):** [Checkerboard calibration review](euroc_m5ao_checkerboard_calibration_review.md) — `uniform100` (~110 s) is the practical subset; local `sensor.yaml` has no intrinsics for numeric comparison; full 1735-view run exceeds 45 min timeout.
+
 ---
 
 ## Recommended next branch
 
-`wave/phase1-m5ao-euroc-checkerboard-calibration-review` — full `cam_checkerboard` cam0 calibrate + compare to `sensor.yaml` on a practical view subset.
+`wave/phase1-m5ap-euroc-checkerboard-frame-selection-design` — view sampling / quality filter before calibrate.

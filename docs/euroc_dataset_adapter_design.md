@@ -453,7 +453,9 @@ No real EuRoC images or full CSVs committed.
 | 2 | `wave/phase1-m5al-euroc-imu-adapter` | **Done** — `euroc_imu` lib, CLI `--imu-format`, fixture, unit + e2e inspect |
 | 3 | `wave/phase1-m5am-euroc-real-dataset-smoke` | **Done** — real-bundle inspect + detect; [smoke note](manual_validation/runs/euroc_m5am_real_dataset_smoke.md) |
 | 4 | `wave/phase1-m5an-target-observations-int64-timestamp` | **Done** — int64 `timestamp_ns` reader ([note](manual_validation/runs/euroc_m5an_int64_timestamp_fix.md)) |
-| 5 | `wave/phase1-m5ao-aprilgrid-detector-design` | AprilGrid for `cam_april` / `imu_april` |
+| 5 | `wave/phase1-m5ao-euroc-checkerboard-calibration-review` | **Done** — subset calibrate review ([note](manual_validation/runs/euroc_m5ao_checkerboard_calibration_review.md)) |
+| 6 | `wave/phase1-m5ap-euroc-checkerboard-frame-selection-design` | View sampling / quality filter |
+| 7 | `wave/phase1-m5ap-aprilgrid-detector-design` | AprilGrid for `cam_april` / `imu_april` |
 
 **Next branch after M5aj:** `wave/phase1-m5ak-euroc-camera-adapter`
 
@@ -501,7 +503,7 @@ No new `mscal_core` public headers required.
 | Inspect IMU CSV | — | yes | — |
 | `imu-calibrate` on EuRoC IMU | — | yes | quality on dynamic motion |
 | Checkerboard detect on `cam_checkerboard` | yes (format) | — | visibility / motion |
-| Checkerboard calibrate after EuRoC detect | yes (M5an int64 `timestamp_ns`) | — | view count / quality on motion log |
+| Checkerboard calibrate after EuRoC detect | yes (M5an int64 `timestamp_ns`) | — | use ~100-view subset; full 1735 slow ([M5ao](manual_validation/runs/euroc_m5ao_checkerboard_calibration_review.md)) |
 | AprilGrid calibrate | — | — | detector |
 | ROS bag | — | — | bag adapter |
 | Target YAML auto | — | — | future parser |
@@ -515,3 +517,4 @@ No new `mscal_core` public headers required.
 - [`euroc_calibration_dataset_review.md`](manual_validation/euroc_calibration_dataset_review.md) — M5ai findings
 - [`euroc_m5am_real_dataset_smoke.md`](manual_validation/runs/euroc_m5am_real_dataset_smoke.md) — M5am real-data validation
 - [`euroc_m5an_int64_timestamp_fix.md`](manual_validation/runs/euroc_m5an_int64_timestamp_fix.md) — M5an timestamp reader fix
+- [`euroc_m5ao_checkerboard_calibration_review.md`](manual_validation/runs/euroc_m5ao_checkerboard_calibration_review.md) — M5ao subset calibration review

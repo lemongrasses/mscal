@@ -19,6 +19,7 @@ Related Phase 1 references:
 - **Adapter design (M5aj):** [`../euroc_dataset_adapter_design.md`](../euroc_dataset_adapter_design.md)
 - **Real-data smoke (M5am):** [`runs/euroc_m5am_real_dataset_smoke.md`](runs/euroc_m5am_real_dataset_smoke.md)
 - **Int64 timestamp fix (M5an):** [`runs/euroc_m5an_int64_timestamp_fix.md`](runs/euroc_m5an_int64_timestamp_fix.md)
+- **Checkerboard calibration review (M5ao):** [`runs/euroc_m5ao_checkerboard_calibration_review.md`](runs/euroc_m5ao_checkerboard_calibration_review.md)
 
 ---
 
@@ -162,7 +163,7 @@ images is expected to fail (verified on 10-frame subset: 0/10).
 | EuRoC camera directory (M5ak) | `mav0/cam0` or `cam1` | `euroc_camera` | **Works** — `data.csv` ns timestamps |
 | Real image timestamps via sidecar | `cam*/data.csv` alone | `sidecar_csv` | **Fails** — use `euroc_camera` on parent `mav0/cam*` |
 | Checkerboard detection | `cam_checkerboard` | `opencv_checkerboard` | **Partial** — geometry 7×6 works; many frames have no visible board |
-| Camera intrinsics calibrate | needs `target_observations.yaml` | `camera-calibrate` | **Unblocked (M5an)** — `timestamp_ns` int64 reader; EuRoC 20-view `/tmp` subset calibrate exit 0 ([M5an](runs/euroc_m5an_int64_timestamp_fix.md)) |
+| Camera intrinsics calibrate | needs `target_observations.yaml` | `camera-calibrate` | **Works** — int64 reader (M5an); **uniform100** subset ~110 s, `passed_with_warnings` ([M5ao](runs/euroc_m5ao_checkerboard_calibration_review.md)); full 1735 views impractical |
 | AprilGrid detection | `cam_april`, `imu_april` cam0 | checkerboard only | **Blocked** — need AprilGrid detector |
 | Kalibr target YAML | `*.yaml` at sequence root | CLI flags manual | **No auto-import** — operator must transcribe rows/cols/size |
 | Stereo / extrinsics | cam0 + cam1 + `T_BS` in YAML | intrinsics-only Phase 1 | **Not in scope** — single-camera path only |
@@ -299,9 +300,11 @@ on `mav0/cam0` uses EuRoC `data.csv` timestamps (no sidecar conversion).
 
 **Done (M5am):** [`runs/euroc_m5am_real_dataset_smoke.md`](runs/euroc_m5am_real_dataset_smoke.md) — full-bundle inspect, checkerboard detect on `cam_checkerboard` cam0.
 
-**Done (M5an):** [`runs/euroc_m5an_int64_timestamp_fix.md`](runs/euroc_m5an_int64_timestamp_fix.md) — int64 `timestamp_ns` reader; EuRoC calibrate unblocked.
+**Done (M5an):** [`runs/euroc_m5an_int64_timestamp_fix.md`](runs/euroc_m5an_int64_timestamp_fix.md) — int64 `timestamp_ns` reader.
 
-**Next:** `wave/phase1-m5ao-euroc-checkerboard-calibration-review` or `wave/phase1-m5ao-aprilgrid-detector-design`.
+**Done (M5ao):** [`runs/euroc_m5ao_checkerboard_calibration_review.md`](runs/euroc_m5ao_checkerboard_calibration_review.md) — subset calibrate review; `uniform100` recommended; full run timed out at 45 min.
+
+**Next:** `wave/phase1-m5ap-euroc-checkerboard-frame-selection-design` or AprilGrid detector design.
 
 ---
 

@@ -201,6 +201,6 @@ No `cam_checkerboard_cam0_calibration` directory (calibrate failed).
 
 | Priority | Branch suggestion | Rationale |
 |----------|-------------------|-----------|
-| 1 | `wave/phase1-m5ao-euroc-checkerboard-calibration-review` | Full or subset EuRoC calibrate + `sensor.yaml` comparison |
+| 1 | `wave/phase1-m5ap-euroc-checkerboard-frame-selection-design` | View sampling after [M5ao](euroc_m5ao_checkerboard_calibration_review.md) subset review |
 | 2 | `wave/phase1-m5ao-aprilgrid-detector-design` | Unblock `cam_april` / `imu_april` camera calibration |
 | 3 | `wave/phase1-m5ao-euroc-checkerboard-frame-selection-design` | Raise detection yield on motion logs (optional filtering / view picking) |
