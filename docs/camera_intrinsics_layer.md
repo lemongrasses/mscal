@@ -51,6 +51,13 @@ parse **`mscal.target_observations.v1`** (from `detect-targets-debug`) into
 
 Convenience: `read_camera_intrinsics_request_from_target_observations_yaml(path, w, h)`.
 
+### Target observation view selection (M5ap design)
+
+Large detection logs (e.g. EuRoC ~1735 views) are impractical for full
+`camera-calibrate`. Design: standalone **`select-target-observations`** CLI with
+deterministic uniform strategies before calibration — see
+[`target_observation_view_selection_design.md`](target_observation_view_selection_design.md).
+
 ### camera-calibrate CLI (M4e–M4h)
 
 Production path: existing `target_observations.yaml` → `opencv_pinhole` →

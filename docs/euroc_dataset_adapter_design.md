@@ -454,8 +454,9 @@ No real EuRoC images or full CSVs committed.
 | 3 | `wave/phase1-m5am-euroc-real-dataset-smoke` | **Done** — real-bundle inspect + detect; [smoke note](manual_validation/runs/euroc_m5am_real_dataset_smoke.md) |
 | 4 | `wave/phase1-m5an-target-observations-int64-timestamp` | **Done** — int64 `timestamp_ns` reader ([note](manual_validation/runs/euroc_m5an_int64_timestamp_fix.md)) |
 | 5 | `wave/phase1-m5ao-euroc-checkerboard-calibration-review` | **Done** — subset calibrate review ([note](manual_validation/runs/euroc_m5ao_checkerboard_calibration_review.md)) |
-| 6 | `wave/phase1-m5ap-euroc-checkerboard-frame-selection-design` | View sampling / quality filter |
-| 7 | `wave/phase1-m5ap-aprilgrid-detector-design` | AprilGrid for `cam_april` / `imu_april` |
+| 6 | `wave/phase1-m5ap-euroc-checkerboard-frame-selection-design` | **Done** — [view selection design](target_observation_view_selection_design.md) |
+| 7 | `wave/phase1-m5aq-target-observation-selector-cli` | Implement `select-target-observations` |
+| 8 | `wave/phase1-m5ap-aprilgrid-detector-design` | AprilGrid for `cam_april` / `imu_april` |
 
 **Next branch after M5aj:** `wave/phase1-m5ak-euroc-camera-adapter`
 
@@ -518,3 +519,4 @@ No new `mscal_core` public headers required.
 - [`euroc_m5am_real_dataset_smoke.md`](manual_validation/runs/euroc_m5am_real_dataset_smoke.md) — M5am real-data validation
 - [`euroc_m5an_int64_timestamp_fix.md`](manual_validation/runs/euroc_m5an_int64_timestamp_fix.md) — M5an timestamp reader fix
 - [`euroc_m5ao_checkerboard_calibration_review.md`](manual_validation/runs/euroc_m5ao_checkerboard_calibration_review.md) — M5ao subset calibration review
+- [`target_observation_view_selection_design.md`](target_observation_view_selection_design.md) — M5ap view selection design

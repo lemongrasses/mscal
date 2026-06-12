@@ -199,6 +199,17 @@ set_tests_properties(e2e_euroc_adapter_design PROPERTIES
   LABELS "e2e;manual_validation"
 )
 
+# M5ap: target observation view selection design doc presence.
+add_test(
+  NAME e2e_target_observation_view_selection_design
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_target_observation_view_selection_design.py
+)
+set_tests_properties(e2e_target_observation_view_selection_design PROPERTIES
+  LABELS "e2e;manual_validation"
+)
+
 # M5f: native GUI workbench skeleton (sources/docs only; no window).
 add_test(
   NAME e2e_native_gui_skeleton

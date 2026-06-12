@@ -12,7 +12,8 @@
 
 Related: [M5am smoke](euroc_m5am_real_dataset_smoke.md),
 [M5an int64 fix](euroc_m5an_int64_timestamp_fix.md),
-[EuRoC dataset review](../euroc_calibration_dataset_review.md).
+[EuRoC dataset review](../euroc_calibration_dataset_review.md),
+[View selection design](../../target_observation_view_selection_design.md) (M5ap).
 
 No subset YAML, calibration outputs, or EuRoC images are committed.
 
@@ -203,8 +204,10 @@ in this bundle for automated delta checks.
 
 ## 9. Recommended next branch
 
-**`wave/phase1-m5ap-euroc-checkerboard-frame-selection-design`** — deterministic
-view sampling CLI or quality pre-filter before calibrate; optional EuRoC calibration
-smoke fixture workflow with ~100 uniform views.
+**Done (M5ap):** [View selection design](../../target_observation_view_selection_design.md)
+— `select-target-observations` standalone CLI, uniform strategies, selection report.
 
-Alternative: **`wave/phase1-m5ap-aprilgrid-detector-design`** for `cam_april` sequences.
+**Next:** **`wave/phase1-m5aq-target-observation-selector-cli`** — implement selector;
+then **`wave/phase1-m5ar-euroc-selector-real-smoke`**.
+
+Alternative: **`wave/phase1-m5aq-aprilgrid-detector-design`** for `cam_april` sequences.
