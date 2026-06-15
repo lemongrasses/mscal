@@ -13,6 +13,7 @@ endif()
 add_library(mscal_camera_intrinsics STATIC
   src/camera_intrinsics_validation.cpp
   src/camera_intrinsics_solver_registry.cpp
+  src/aprilgrid_object_points.cpp
   src/target_observations_reader.cpp
   src/target_observations_writer.cpp
   src/target_observation_selector.cpp

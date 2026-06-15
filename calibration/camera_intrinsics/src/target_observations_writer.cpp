@@ -41,14 +41,16 @@ Status write_file(const std::filesystem::path& path, const std::string& contents
                                    "write failed: " + path.string());
 }
 
-YAML::Node corner_to_yaml(int id, int checkerboard_cols, const TargetObservation& obs,
-                          std::size_t idx) {
+YAML::Node corner_to_yaml(int id, bool is_aprilgrid, int checkerboard_cols,
+                          const TargetObservation& obs, std::size_t idx) {
   YAML::Node c;
-  const int row = id / checkerboard_cols;
-  const int col = id % checkerboard_cols;
-  c["id"]      = id;
-  c["row"]     = row;
-  c["col"]     = col;
+  c["id"] = id;
+  // Checkerboard exposes row/col (row-major) for residual reporting; AprilGrid
+  // corner geometry is fully determined by the global id + target_config.
+  if (!is_aprilgrid && checkerboard_cols > 0) {
+    c["row"] = id / checkerboard_cols;
+    c["col"] = id % checkerboard_cols;
+  }
   c["image_x"] = obs.image_points_px[idx].x();
   c["image_y"] = obs.image_points_px[idx].y();
   if (idx < obs.object_points_target.size()) {
@@ -64,7 +66,8 @@ YAML::Node corner_to_yaml(int id, int checkerboard_cols, const TargetObservation
 }
 
 YAML::Node observation_to_yaml(int frame_index, const std::string& frame_path,
-                               const TargetObservation& obs, int checkerboard_cols) {
+                               const TargetObservation& obs, bool is_aprilgrid,
+                               int checkerboard_cols) {
   YAML::Node entry;
   entry["frame_index"]  = frame_index;
   entry["frame_path"]   = frame_path;
@@ -77,7 +80,7 @@ YAML::Node observation_to_yaml(int frame_index, const std::string& frame_path,
   for (std::size_t i = 0; i < obs.point_count(); ++i) {
     const int id =
         i < obs.target_point_ids.size() ? obs.target_point_ids[i] : static_cast<int>(i);
-    corners.push_back(corner_to_yaml(id, checkerboard_cols, obs, i));
+    corners.push_back(corner_to_yaml(id, is_aprilgrid, checkerboard_cols, obs, i));
   }
   entry["corners"] = corners;
   return entry;
@@ -100,11 +103,23 @@ Status save_target_observations_yaml(const TargetObservationsYamlDocument& docum
   root["detector_name"] = document.detector_name;
   root["target_type"]   = document.target_type;
 
+  const bool is_aprilgrid = document.target_type == "aprilgrid";
+
   YAML::Node target_cfg;
-  target_cfg["checkerboard_rows"] = document.checkerboard_rows;
-  target_cfg["checkerboard_cols"] = document.checkerboard_cols;
-  target_cfg["square_size"]       = document.square_size;
-  root["target_config"]           = target_cfg;
+  if (is_aprilgrid) {
+    target_cfg["aprilgrid_tag_family"]  = document.aprilgrid_tag_family.empty()
+                                              ? std::string{"tag36h11"}
+                                              : document.aprilgrid_tag_family;
+    target_cfg["aprilgrid_tag_rows"]    = document.aprilgrid_tag_rows;
+    target_cfg["aprilgrid_tag_cols"]    = document.aprilgrid_tag_cols;
+    target_cfg["aprilgrid_tag_size_m"]  = document.aprilgrid_tag_size_m;
+    target_cfg["aprilgrid_tag_spacing"] = document.aprilgrid_tag_spacing;
+  } else {
+    target_cfg["checkerboard_rows"] = document.checkerboard_rows;
+    target_cfg["checkerboard_cols"] = document.checkerboard_cols;
+    target_cfg["square_size"]       = document.square_size;
+  }
+  root["target_config"] = target_cfg;
 
   root["frame_count"]            = document.frame_count;
   root["successful_frame_count"] = document.successful_frame_count;
@@ -114,7 +129,7 @@ Status save_target_observations_yaml(const TargetObservationsYamlDocument& docum
   for (std::size_t i = 0; i < document.observations.size(); ++i) {
     observations.push_back(observation_to_yaml(
         document.observation_frame_indices[i], document.observation_frame_paths[i],
-        document.observations[i], document.checkerboard_cols));
+        document.observations[i], is_aprilgrid, document.checkerboard_cols));
   }
   root["observations"] = observations;
 

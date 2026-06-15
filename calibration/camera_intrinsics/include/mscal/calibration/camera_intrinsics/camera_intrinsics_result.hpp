@@ -14,6 +14,7 @@ struct CameraIntrinsicsCalibrationResult {
   SensorId sensor_id{SensorKind::Camera, ""};
   std::string solver_name;
   std::string camera_model;
+  std::string target_type;
 
   int image_width{0};
   int image_height{0};

@@ -8,6 +8,7 @@
 #include <sstream>
 #include <unordered_set>
 
+#include "mscal/calibration/camera_intrinsics/aprilgrid_object_points.hpp"
 #include "mscal/core/error_codes.hpp"
 #include "mscal/core/status.hpp"
 #include "mscal/targets/target_type.hpp"
@@ -123,9 +124,13 @@ Status parse_sensor_id(const std::string& text, SensorId* out) {
                       "unsupported sensor kind in sensor_id: " + kind);
 }
 
-Status parse_checkerboard_target_type(std::string_view name, TargetType* out) {
+Status parse_supported_target_type(std::string_view name, TargetType* out) {
   if (name == "checkerboard") {
     *out = TargetType::Checkerboard;
+    return Status{};
+  }
+  if (name == "aprilgrid") {
+    *out = TargetType::AprilGrid;
     return Status{};
   }
   return Status::fail(ErrorCode::TargetTypeUnsupported,
@@ -140,9 +145,12 @@ struct ParsedTargetObservation {
 };
 
 Status parse_observation(const YAML::Node& entry, const SensorId& sensor_id,
-                         TargetType target_type, int checkerboard_cols,
+                         TargetType target_type, std::string_view target_type_name,
+                         int checkerboard_cols,
+                         const AprilGridObjectGeometry* aprilgrid_geom,
                          ParsedTargetObservation* out) {
   YAML::Node node;
+  const bool is_aprilgrid = target_type == TargetType::AprilGrid;
 
   if (auto st = require_node(entry, "frame_index", &node); !st.ok()) return st;
   int frame_index = 0;
@@ -172,9 +180,11 @@ Status parse_observation(const YAML::Node& entry, const SensorId& sensor_id,
       !st.ok()) {
     return st;
   }
-  if (obs_target_type != "checkerboard") {
+  if (obs_target_type != target_type_name) {
     return Status::fail(ErrorCode::TargetTypeUnsupported,
-                        "observation target_type must be checkerboard");
+                        "observation target_type '" + obs_target_type +
+                            "' does not match document target_type '" +
+                            std::string{target_type_name} + "'");
   }
 
   if (auto st = require_node(entry, "success", &node); !st.ok()) return st;
@@ -237,9 +247,6 @@ Status parse_observation(const YAML::Node& entry, const SensorId& sensor_id,
 
     double image_x = 0.0;
     double image_y = 0.0;
-    double object_x = 0.0;
-    double object_y = 0.0;
-    double object_z = 0.0;
 
     if (auto st = require_node(corner, "image_x", &corner_field); !st.ok()) return st;
     if (auto st = require_double(corner_field, "image_x", &image_x, ErrorCode::ParseError);
@@ -251,42 +258,64 @@ Status parse_observation(const YAML::Node& entry, const SensorId& sensor_id,
         !st.ok()) {
       return st;
     }
-    if (auto st = require_node(corner, "object_x", &corner_field); !st.ok()) return st;
-    if (auto st = require_double(corner_field, "object_x", &object_x, ErrorCode::ParseError);
-        !st.ok()) {
-      return st;
-    }
-    if (auto st = require_node(corner, "object_y", &corner_field); !st.ok()) return st;
-    if (auto st = require_double(corner_field, "object_y", &object_y, ErrorCode::ParseError);
-        !st.ok()) {
-      return st;
-    }
-    if (auto st = require_node(corner, "object_z", &corner_field); !st.ok()) return st;
-    if (auto st = require_double(corner_field, "object_z", &object_z, ErrorCode::ParseError);
-        !st.ok()) {
-      return st;
-    }
-
-    if (!is_finite(image_x) || !is_finite(image_y) || !is_finite(object_x) ||
-        !is_finite(object_y) || !is_finite(object_z)) {
+    if (!is_finite(image_x) || !is_finite(image_y)) {
       return Status::fail(ErrorCode::InvalidArgument,
-                          "corner coordinates must be finite");
+                          "corner image coordinates must be finite");
     }
 
-    int row = id / checkerboard_cols;
-    int col = id % checkerboard_cols;
-    if (corner["row"] && corner["col"]) {
-      if (auto st = require_int(corner["row"], "row", &row, ErrorCode::ParseError);
+    double object_x = 0.0;
+    double object_y = 0.0;
+    double object_z = 0.0;
+
+    if (is_aprilgrid) {
+      // AprilGrid object points are derived from the global corner id and the
+      // target_config geometry; per-corner object_x/y/z in YAML are ignored.
+      auto pt = aprilgrid_object_point(*aprilgrid_geom, id);
+      if (!pt.ok()) {
+        return pt.error();
+      }
+      object_x = pt.value().x();
+      object_y = pt.value().y();
+      object_z = pt.value().z();
+    } else {
+      if (auto st = require_node(corner, "object_x", &corner_field); !st.ok()) return st;
+      if (auto st = require_double(corner_field, "object_x", &object_x,
+                                   ErrorCode::ParseError);
           !st.ok()) {
         return st;
       }
-      if (auto st = require_int(corner["col"], "col", &col, ErrorCode::ParseError);
+      if (auto st = require_node(corner, "object_y", &corner_field); !st.ok()) return st;
+      if (auto st = require_double(corner_field, "object_y", &object_y,
+                                   ErrorCode::ParseError);
           !st.ok()) {
         return st;
       }
+      if (auto st = require_node(corner, "object_z", &corner_field); !st.ok()) return st;
+      if (auto st = require_double(corner_field, "object_z", &object_z,
+                                   ErrorCode::ParseError);
+          !st.ok()) {
+        return st;
+      }
+      if (!is_finite(object_x) || !is_finite(object_y) || !is_finite(object_z)) {
+        return Status::fail(ErrorCode::InvalidArgument,
+                            "corner object coordinates must be finite");
+      }
+
+      int row = id / checkerboard_cols;
+      int col = id % checkerboard_cols;
+      if (corner["row"] && corner["col"]) {
+        if (auto st = require_int(corner["row"], "row", &row, ErrorCode::ParseError);
+            !st.ok()) {
+          return st;
+        }
+        if (auto st = require_int(corner["col"], "col", &col, ErrorCode::ParseError);
+            !st.ok()) {
+          return st;
+        }
+      }
+      (void)row;
+      (void)col;
     }
-    (void)row;
-    (void)col;
 
     obs.target_point_ids.push_back(id);
     obs.image_points_px.emplace_back(image_x, image_y);
@@ -348,7 +377,7 @@ Expected<TargetObservationsYamlDocument> read_target_observations_yaml_from_stri
     return st;
   }
   TargetType parsed_target = TargetType::Custom;
-  if (auto st = parse_checkerboard_target_type(doc.target_type, &parsed_target);
+  if (auto st = parse_supported_target_type(doc.target_type, &parsed_target);
       !st.ok()) {
     return st;
   }
@@ -364,37 +393,95 @@ Expected<TargetObservationsYamlDocument> read_target_observations_yaml_from_stri
   if (auto st = require_node(root, "target_config", &target_cfg); !st.ok()) {
     return st;
   }
-  if (auto st = require_node(target_cfg, "checkerboard_rows", &node); !st.ok()) {
-    return st;
-  }
-  if (auto st = require_int(node, "checkerboard_rows", &doc.checkerboard_rows,
-                            ErrorCode::ParseError);
-      !st.ok()) {
-    return st;
-  }
-  if (auto st = require_node(target_cfg, "checkerboard_cols", &node); !st.ok()) {
-    return st;
-  }
-  if (auto st = require_int(node, "checkerboard_cols", &doc.checkerboard_cols,
-                            ErrorCode::ParseError);
-      !st.ok()) {
-    return st;
-  }
-  if (auto st = require_node(target_cfg, "square_size", &node); !st.ok()) {
-    return st;
-  }
-  if (auto st = require_double(node, "square_size", &doc.square_size,
-                               ErrorCode::ParseError);
-      !st.ok()) {
-    return st;
-  }
-  if (doc.checkerboard_rows <= 0 || doc.checkerboard_cols <= 0) {
-    return Status::fail(ErrorCode::TargetConfigInvalid,
-                        "checkerboard_rows and checkerboard_cols must be > 0");
-  }
-  if (doc.square_size <= 0.0) {
-    return Status::fail(ErrorCode::TargetConfigInvalid,
-                        "square_size must be > 0");
+
+  AprilGridObjectGeometry aprilgrid_geom;
+  if (parsed_target == TargetType::AprilGrid) {
+    // tag_family is optional; default to tag36h11 when omitted.
+    doc.aprilgrid_tag_family = "tag36h11";
+    if (target_cfg["aprilgrid_tag_family"]) {
+      if (auto st = require_string(target_cfg["aprilgrid_tag_family"],
+                                   "aprilgrid_tag_family", &doc.aprilgrid_tag_family,
+                                   ErrorCode::ParseError);
+          !st.ok()) {
+        return st;
+      }
+    }
+    if (auto st = require_node(target_cfg, "aprilgrid_tag_rows", &node); !st.ok()) {
+      return st;
+    }
+    if (auto st = require_int(node, "aprilgrid_tag_rows", &doc.aprilgrid_tag_rows,
+                              ErrorCode::ParseError);
+        !st.ok()) {
+      return st;
+    }
+    if (auto st = require_node(target_cfg, "aprilgrid_tag_cols", &node); !st.ok()) {
+      return st;
+    }
+    if (auto st = require_int(node, "aprilgrid_tag_cols", &doc.aprilgrid_tag_cols,
+                              ErrorCode::ParseError);
+        !st.ok()) {
+      return st;
+    }
+    if (auto st = require_node(target_cfg, "aprilgrid_tag_size_m", &node); !st.ok()) {
+      return st;
+    }
+    if (auto st = require_double(node, "aprilgrid_tag_size_m", &doc.aprilgrid_tag_size_m,
+                                 ErrorCode::ParseError);
+        !st.ok()) {
+      return st;
+    }
+    if (auto st = require_node(target_cfg, "aprilgrid_tag_spacing", &node); !st.ok()) {
+      return st;
+    }
+    if (auto st = require_double(node, "aprilgrid_tag_spacing", &doc.aprilgrid_tag_spacing,
+                                 ErrorCode::ParseError);
+        !st.ok()) {
+      return st;
+    }
+    if (doc.aprilgrid_tag_family.empty()) {
+      return Status::fail(ErrorCode::TargetConfigInvalid,
+                          "aprilgrid_tag_family must be non-empty");
+    }
+    aprilgrid_geom.tag_rows    = doc.aprilgrid_tag_rows;
+    aprilgrid_geom.tag_cols    = doc.aprilgrid_tag_cols;
+    aprilgrid_geom.tag_size_m  = doc.aprilgrid_tag_size_m;
+    aprilgrid_geom.tag_spacing = doc.aprilgrid_tag_spacing;
+    if (auto st = validate_aprilgrid_geometry(aprilgrid_geom); !st.ok()) {
+      return st;
+    }
+  } else {
+    if (auto st = require_node(target_cfg, "checkerboard_rows", &node); !st.ok()) {
+      return st;
+    }
+    if (auto st = require_int(node, "checkerboard_rows", &doc.checkerboard_rows,
+                              ErrorCode::ParseError);
+        !st.ok()) {
+      return st;
+    }
+    if (auto st = require_node(target_cfg, "checkerboard_cols", &node); !st.ok()) {
+      return st;
+    }
+    if (auto st = require_int(node, "checkerboard_cols", &doc.checkerboard_cols,
+                              ErrorCode::ParseError);
+        !st.ok()) {
+      return st;
+    }
+    if (auto st = require_node(target_cfg, "square_size", &node); !st.ok()) {
+      return st;
+    }
+    if (auto st = require_double(node, "square_size", &doc.square_size,
+                                 ErrorCode::ParseError);
+        !st.ok()) {
+      return st;
+    }
+    if (doc.checkerboard_rows <= 0 || doc.checkerboard_cols <= 0) {
+      return Status::fail(ErrorCode::TargetConfigInvalid,
+                          "checkerboard_rows and checkerboard_cols must be > 0");
+    }
+    if (doc.square_size <= 0.0) {
+      return Status::fail(ErrorCode::TargetConfigInvalid,
+                          "square_size must be > 0");
+    }
   }
 
   if (root["frame_count"]) {
@@ -426,8 +513,11 @@ Expected<TargetObservationsYamlDocument> read_target_observations_yaml_from_stri
     }
 
     ParsedTargetObservation parsed;
+    const AprilGridObjectGeometry* geom_ptr =
+        parsed_target == TargetType::AprilGrid ? &aprilgrid_geom : nullptr;
     if (auto st = parse_observation(entry, doc.sensor_id, parsed_target,
-                                    doc.checkerboard_cols, &parsed);
+                                    doc.target_type, doc.checkerboard_cols,
+                                    geom_ptr, &parsed);
         !st.ok()) {
       return st;
     }

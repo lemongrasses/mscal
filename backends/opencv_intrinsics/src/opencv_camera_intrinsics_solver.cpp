@@ -153,6 +153,7 @@ OpenCvCameraIntrinsicsSolver::solve(
   out.sensor_id    = request.sensor_id;
   out.solver_name  = std::string{solver_name()};
   out.camera_model = "pinhole";
+  out.target_type  = request.target_type;
   out.image_width  = request.image_width;
   out.image_height = request.image_height;
   out.fx           = camera_matrix.at<double>(0, 0);

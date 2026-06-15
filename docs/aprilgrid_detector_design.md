@@ -7,6 +7,14 @@
 | Base | `0a62c11` (`wave/phase1-m5aq-target-observation-selector-cli`) |
 | Status | **Design only** — no detector implementation in this wave |
 
+> **Update (M5as — `wave/phase1-m5as-aprilgrid-target-model`):** The AprilGrid
+> *target model* path is now implemented (object point builder, reader/writer,
+> synthetic `camera-calibrate`). The image **detector** is still not implemented
+> (deferred to M5at), so real EuRoC `cam_april` / `imu_april` calibration remains
+> blocked. See [§14 Implemented in M5as](#14-implemented-in-m5as-target-model-only)
+> for the as-built field names and conventions, which take precedence over the
+> proposals in §5/§8.
+
 Related:
 
 - [EuRoC dataset review](manual_validation/euroc_calibration_dataset_review.md) (M5ai)
@@ -410,6 +418,77 @@ Alternative parallel track: `wave/phase1-m5as-target-observation-coverage-select
 | `calibration_report.md` | Include `target_type: aprilgrid` in template |
 | Quality thresholds | Mostly target-agnostic; tune min views/points in smoke |
 | EuRoC `cam_april` cam1 image gap | Same as checkerboard cam1 — adapter strictness, not detector |
+
+---
+
+## 14. Implemented in M5as (target model only)
+
+The `wave/phase1-m5as-aprilgrid-target-model` wave landed the AprilGrid **target
+model** end of the pipeline. No image detector was added.
+
+### As-built `target_config` (schema stays `mscal.target_observations.v1`)
+
+```yaml
+target_type: aprilgrid
+target_config:
+  aprilgrid_tag_family: tag36h11   # optional; defaults to tag36h11
+  aprilgrid_tag_rows: 4
+  aprilgrid_tag_cols: 4
+  aprilgrid_tag_size_m: 0.088      # metres (note: *_m suffix, not *_tag_size)
+  aprilgrid_tag_spacing: 0.3       # unitless ratio
+```
+
+Field names follow the project `*_m` metres convention; this supersedes the
+`aprilgrid_tag_size` spelling proposed in §8.
+
+### As-built corner id / object point convention
+
+`aprilgrid_object_points.{hpp,cpp}` (camera intrinsics layer) builds Z=0 target
+points from the **global corner id**:
+
+```
+tag_id           = tag_row * tag_cols + tag_col     # row-major
+global_corner_id = tag_id * 4 + corner_k            # corner_k in 0..3
+pitch            = tag_size_m * (1 + tag_spacing)   # physical gap = tag_spacing * tag_size_m
+x0 = tag_col * pitch,   y0 = tag_row * pitch         # tag top-left origin
+```
+
+Corner order (`corner_k`), with +x across columns and +y down across rows:
+
+| `corner_k` | position | object point |
+|-----------:|----------|--------------|
+| 0 | top-left | `(x0, y0, 0)` |
+| 1 | top-right | `(x0 + tag_size_m, y0, 0)` |
+| 2 | bottom-right | `(x0 + tag_size_m, y0 + tag_size_m, 0)` |
+| 3 | bottom-left | `(x0, y0 + tag_size_m, 0)` |
+
+This +y-down ordering matches the checkerboard object-point convention
+(`object = (col*square, row*square, 0)`) already used by `camera-calibrate`.
+
+### Reader / writer behavior
+
+- Reader accepts `target_type: aprilgrid`, parses the AprilGrid `target_config`,
+  and **rebuilds object points from the global corner id** — AprilGrid corner
+  entries only need `id`, `image_x`, `image_y` (no inline `object_*`).
+- Partial views are allowed (only detected corners); duplicate ids and
+  non-finite image coordinates are rejected; out-of-range ids are rejected.
+- Writer emits the AprilGrid `target_config` and round-trips reader → writer →
+  reader. Checkerboard reading/writing is byte-for-byte unchanged.
+- `camera-calibrate` is target-type aware via the reader/builder; the OpenCV
+  solver path and flags are unchanged. `calibration_report.md` now prints
+  `target_type`.
+
+### Synthetic result
+
+`tests/fixtures/target_observations/aprilgrid_synthetic.yaml` (4×4 grid, 9
+views, 64 corners/view) recovers the ground-truth intrinsics
+(`fx≈500, fy≈505, cx≈320, cy≈240`, RMS ≈ 1e-5 px) with quality `passed`.
+
+### Still blocked
+
+- AprilGrid image detector (`backends/apriltag_detector/` remains a placeholder).
+- `detect-targets-debug --target aprilgrid`.
+- Real EuRoC `cam_april` / `imu_april` calibration (needs the detector).
 
 ---
 

@@ -184,12 +184,23 @@ observations: []
   }
 
   {
+    // aprilgrid is supported, but checkerboard-only target_config is missing the
+    // required aprilgrid fields, so it must reject (no longer TargetTypeUnsupported).
+    MSCAL_CHECK(!read_target_observations_yaml_from_string(R"(
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: opencv_checkerboard
+target_type: aprilgrid
+target_config: {checkerboard_rows: 7, checkerboard_cols: 10, square_size: 0.04}
+observations: []
+)").ok());
+    // genuinely unknown target_type still rejects with TargetTypeUnsupported.
     MSCAL_CHECK_EQ(
         read_target_observations_yaml_from_string(R"(
 schema: mscal.target_observations.v1
 sensor_id: camera:cam0
 detector_name: opencv_checkerboard
-target_type: aprilgrid
+target_type: circle_grid
 target_config: {checkerboard_rows: 7, checkerboard_cols: 10, square_size: 0.04}
 observations: []
 )").code(),
@@ -465,6 +476,264 @@ observations:
         object_y: 0.0
         object_z: 0.0
 )").ok());
+  }
+
+  // --- AprilGrid (M5as) ----------------------------------------------------
+
+  // Valid AprilGrid parse: object points are built from the global corner id.
+  {
+    auto doc = read_target_observations_yaml_from_string(R"(
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: synthetic_fixture
+target_type: aprilgrid
+target_config:
+  aprilgrid_tag_family: tag36h11
+  aprilgrid_tag_rows: 4
+  aprilgrid_tag_cols: 4
+  aprilgrid_tag_size_m: 0.1
+  aprilgrid_tag_spacing: 0.2
+observations:
+  - frame_index: 0
+    frame_path: /tmp/april.bmp
+    timestamp_ns: 1403708994187836928
+    target_type: aprilgrid
+    success: true
+    corner_count: 4
+    corners:
+      - id: 0
+        image_x: 100.0
+        image_y: 110.0
+      - id: 1
+        image_x: 150.0
+        image_y: 110.0
+      - id: 4
+        image_x: 220.0
+        image_y: 110.0
+      - id: 16
+        image_x: 100.0
+        image_y: 220.0
+)");
+    MSCAL_CHECK(doc.ok());
+    MSCAL_CHECK(doc.value().target_type == std::string{"aprilgrid"});
+    MSCAL_CHECK(doc.value().aprilgrid_tag_family == std::string{"tag36h11"});
+    MSCAL_CHECK_EQ(doc.value().aprilgrid_tag_rows, 4);
+    MSCAL_CHECK_EQ(doc.value().aprilgrid_tag_cols, 4);
+    const auto& obs = doc.value().observations[0];
+    MSCAL_CHECK_EQ(obs.point_count(), static_cast<std::size_t>(4));
+    MSCAL_CHECK(obs.t.nanoseconds() == 1403708994187836928LL);
+    // id 0 -> tag 0 corner 0 -> (0,0,0); id 1 -> +tag_size on x.
+    MSCAL_CHECK(std::abs(obs.object_points_target[0].x()) < 1e-9);
+    MSCAL_CHECK(std::abs(obs.object_points_target[1].x() - 0.1) < 1e-9);
+    // id 4 -> tag 1 (col 1) corner 0 -> x0 = pitch = 0.12.
+    MSCAL_CHECK(std::abs(obs.object_points_target[2].x() - 0.12) < 1e-9);
+    // id 16 -> tag 4 (row 1) corner 0 -> y0 = pitch = 0.12.
+    MSCAL_CHECK(std::abs(obs.object_points_target[3].y() - 0.12) < 1e-9);
+
+    auto req = make_camera_intrinsics_request(doc.value(), 640, 480, "pinhole");
+    MSCAL_CHECK(req.ok());
+    MSCAL_CHECK(req.value().target_type == std::string{"aprilgrid"});
+    // aprilgrid must not inject a checkerboard_cols solver option.
+    MSCAL_CHECK(req.value().options.find("checkerboard_cols") ==
+                req.value().options.end());
+  }
+
+  // tag_family is optional and defaults to tag36h11.
+  {
+    auto doc = read_target_observations_yaml_from_string(R"(
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: synthetic_fixture
+target_type: aprilgrid
+target_config:
+  aprilgrid_tag_rows: 2
+  aprilgrid_tag_cols: 2
+  aprilgrid_tag_size_m: 0.1
+  aprilgrid_tag_spacing: 0.3
+observations: []
+)");
+    MSCAL_CHECK(doc.ok());
+    MSCAL_CHECK(doc.value().aprilgrid_tag_family == std::string{"tag36h11"});
+  }
+
+  // Missing required AprilGrid field rejects.
+  {
+    MSCAL_CHECK(!read_target_observations_yaml_from_string(R"(
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: synthetic_fixture
+target_type: aprilgrid
+target_config:
+  aprilgrid_tag_family: tag36h11
+  aprilgrid_tag_rows: 4
+  aprilgrid_tag_size_m: 0.1
+  aprilgrid_tag_spacing: 0.2
+observations: []
+)").ok());
+  }
+
+  // Invalid AprilGrid geometry rejects with TargetConfigInvalid.
+  {
+    MSCAL_CHECK_EQ(read_target_observations_yaml_from_string(R"(
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: synthetic_fixture
+target_type: aprilgrid
+target_config:
+  aprilgrid_tag_rows: 0
+  aprilgrid_tag_cols: 4
+  aprilgrid_tag_size_m: 0.1
+  aprilgrid_tag_spacing: 0.2
+observations: []
+)").code(), ErrorCode::TargetConfigInvalid);
+    MSCAL_CHECK_EQ(read_target_observations_yaml_from_string(R"(
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: synthetic_fixture
+target_type: aprilgrid
+target_config:
+  aprilgrid_tag_rows: 4
+  aprilgrid_tag_cols: 4
+  aprilgrid_tag_size_m: 0.0
+  aprilgrid_tag_spacing: 0.2
+observations: []
+)").code(), ErrorCode::TargetConfigInvalid);
+    MSCAL_CHECK_EQ(read_target_observations_yaml_from_string(R"(
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: synthetic_fixture
+target_type: aprilgrid
+target_config:
+  aprilgrid_tag_rows: 4
+  aprilgrid_tag_cols: 4
+  aprilgrid_tag_size_m: 0.1
+  aprilgrid_tag_spacing: -0.1
+observations: []
+)").code(), ErrorCode::TargetConfigInvalid);
+  }
+
+  // Invalid global corner id (out of range for a 2x2 grid -> 16 corners) rejects.
+  {
+    MSCAL_CHECK_EQ(read_target_observations_yaml_from_string(R"(
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: synthetic_fixture
+target_type: aprilgrid
+target_config:
+  aprilgrid_tag_rows: 2
+  aprilgrid_tag_cols: 2
+  aprilgrid_tag_size_m: 0.1
+  aprilgrid_tag_spacing: 0.2
+observations:
+  - frame_index: 0
+    frame_path: /tmp/a.bmp
+    timestamp_ns: 0
+    target_type: aprilgrid
+    success: true
+    corner_count: 1
+    corners:
+      - id: 16
+        image_x: 1.0
+        image_y: 2.0
+)").code(), ErrorCode::InvalidArgument);
+  }
+
+  // Partial AprilGrid observation (few corners) is allowed.
+  {
+    auto doc = read_target_observations_yaml_from_string(R"(
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: synthetic_fixture
+target_type: aprilgrid
+target_config:
+  aprilgrid_tag_rows: 4
+  aprilgrid_tag_cols: 4
+  aprilgrid_tag_size_m: 0.1
+  aprilgrid_tag_spacing: 0.2
+observations:
+  - frame_index: 0
+    frame_path: /tmp/a.bmp
+    timestamp_ns: 0
+    target_type: aprilgrid
+    success: true
+    corner_count: 2
+    corners:
+      - id: 0
+        image_x: 1.0
+        image_y: 2.0
+      - id: 63
+        image_x: 3.0
+        image_y: 4.0
+)");
+    MSCAL_CHECK(doc.ok());
+    MSCAL_CHECK_EQ(doc.value().observations[0].point_count(),
+                   static_cast<std::size_t>(2));
+  }
+
+  // Duplicate corner id within one AprilGrid view rejects.
+  {
+    MSCAL_CHECK(!read_target_observations_yaml_from_string(R"(
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: synthetic_fixture
+target_type: aprilgrid
+target_config:
+  aprilgrid_tag_rows: 4
+  aprilgrid_tag_cols: 4
+  aprilgrid_tag_size_m: 0.1
+  aprilgrid_tag_spacing: 0.2
+observations:
+  - frame_index: 0
+    frame_path: /tmp/a.bmp
+    timestamp_ns: 0
+    target_type: aprilgrid
+    success: true
+    corner_count: 2
+    corners:
+      - id: 5
+        image_x: 1.0
+        image_y: 2.0
+      - id: 5
+        image_x: 3.0
+        image_y: 4.0
+)").ok());
+  }
+
+  // Non-finite AprilGrid image coordinate rejects.
+  {
+    MSCAL_CHECK(!read_target_observations_yaml_from_string(R"(
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: synthetic_fixture
+target_type: aprilgrid
+target_config:
+  aprilgrid_tag_rows: 4
+  aprilgrid_tag_cols: 4
+  aprilgrid_tag_size_m: 0.1
+  aprilgrid_tag_spacing: 0.2
+observations:
+  - frame_index: 0
+    frame_path: /tmp/a.bmp
+    timestamp_ns: 0
+    target_type: aprilgrid
+    success: true
+    corner_count: 1
+    corners:
+      - id: 0
+        image_x: .nan
+        image_y: 2.0
+)").ok());
+  }
+
+  // Synthetic fixture parses and yields a valid calibration request.
+  {
+    auto doc = read_target_observations_yaml(fixture_path("aprilgrid_synthetic.yaml"));
+    MSCAL_CHECK(doc.ok());
+    MSCAL_CHECK(doc.value().target_type == std::string{"aprilgrid"});
+    MSCAL_CHECK(doc.value().observations.size() >= static_cast<std::size_t>(3));
+    auto req = make_camera_intrinsics_request(doc.value(), 640, 480);
+    MSCAL_CHECK(req.ok());
+    MSCAL_CHECK(validate_camera_intrinsics_request(req.value()).ok());
   }
 
   MSCAL_TEST_REPORT("target_observations_reader");

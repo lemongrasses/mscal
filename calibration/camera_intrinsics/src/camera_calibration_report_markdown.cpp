@@ -88,6 +88,9 @@ void append_summary(std::ostringstream& out,
   append_bullet(out, "sensor_id: " + result.sensor_id.to_string());
   append_bullet(out, "solver_name: " + result.solver_name);
   append_bullet(out, "camera_model: " + result.camera_model);
+  if (!result.target_type.empty()) {
+    append_bullet(out, "target_type: " + result.target_type);
+  }
   append_bullet(out, "image size: " + std::to_string(result.image_width) + " x " +
                             std::to_string(result.image_height));
   append_bullet(out, std::string("quality status: ") +

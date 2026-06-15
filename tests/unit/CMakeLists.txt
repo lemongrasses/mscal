@@ -55,10 +55,18 @@ mscal_add_unit_test(unit_camera_intrinsics_solver_common
 mscal_add_unit_test(unit_opencv_camera_intrinsics_solver
                     test_opencv_camera_intrinsics_solver.cpp
                     mscal::backend::opencv_intrinsics)
+mscal_add_unit_test(unit_aprilgrid_object_points
+                    test_aprilgrid_object_points.cpp
+                    mscal::calibration::camera_intrinsics)
 mscal_add_unit_test(unit_target_observations_reader
                     test_target_observations_reader.cpp
                     mscal::calibration::camera_intrinsics)
 target_compile_definitions(unit_target_observations_reader PRIVATE
+  MSCAL_TEST_FIXTURE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures")
+mscal_add_unit_test(unit_target_observations_writer
+                    test_target_observations_writer.cpp
+                    mscal::calibration::camera_intrinsics)
+target_compile_definitions(unit_target_observations_writer PRIVATE
   MSCAL_TEST_FIXTURE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures")
 mscal_add_unit_test(unit_target_observation_selector
                     test_target_observation_selector.cpp

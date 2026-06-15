@@ -21,9 +21,16 @@ struct TargetObservationsYamlDocument {
   SensorId    sensor_id{SensorKind::Camera, ""};
   std::string detector_name;
   std::string target_type;
+  // Checkerboard target_config (target_type == "checkerboard").
   int         checkerboard_rows{0};
   int         checkerboard_cols{0};
   double      square_size{0.0};
+  // AprilGrid target_config (target_type == "aprilgrid").
+  std::string aprilgrid_tag_family;
+  int         aprilgrid_tag_rows{0};
+  int         aprilgrid_tag_cols{0};
+  double      aprilgrid_tag_size_m{0.0};
+  double      aprilgrid_tag_spacing{0.0};
   int         frame_count{0};
   int         successful_frame_count{0};
   int         failed_frame_count{0};

@@ -43,13 +43,39 @@ parse **`mscal.target_observations.v1`** (from `detect-targets-debug`) into
 | Detail | Behavior |
 |--------|----------|
 | Schema | `mscal.target_observations.v1` only |
-| Targets | Checkerboard only (M4c) |
+| Targets | Checkerboard **and** AprilGrid (M5as) |
 | Failed frames | `success: false` observations skipped |
 | `timestamp_ns` | Parsed as **int64** nanoseconds (EuRoC-scale ~1.4×10¹⁸ ns supported; M5an) |
 | Image size | **Required** caller args (`image_width`, `image_height`) — not in YAML |
 | yaml-cpp | Private to `target_observations_reader.cpp` only |
 
 Convenience: `read_camera_intrinsics_request_from_target_observations_yaml(path, w, h)`.
+
+#### AprilGrid target model (M5as)
+
+`target_type: aprilgrid` reuses schema v1 with an AprilGrid `target_config`:
+
+```yaml
+target_type: aprilgrid
+target_config:
+  aprilgrid_tag_family: tag36h11   # optional, defaults to tag36h11
+  aprilgrid_tag_rows: 4
+  aprilgrid_tag_cols: 4
+  aprilgrid_tag_size_m: 0.088      # metres
+  aprilgrid_tag_spacing: 0.3       # unitless ratio (gap = tag_spacing * tag_size_m)
+```
+
+- 3D object points are **built** from each corner's global id by
+  `build_aprilgrid_object_points()` (`aprilgrid_object_points.hpp`), so AprilGrid
+  corner entries carry only `id`, `image_x`, `image_y`.
+- Corner id convention: `global_corner_id = tag_id * 4 + corner_k`, where
+  `tag_id = tag_row * tag_cols + tag_col` and `corner_k` is `0=TL, 1=TR, 2=BR,
+  3=BL`; pitch `= tag_size_m * (1 + tag_spacing)`; target plane `z = 0`.
+- Partial views are allowed; duplicate ids, out-of-range ids, and non-finite
+  image coordinates are rejected. The OpenCV solver path is unchanged.
+- **No image detector yet** (M5at): AprilGrid observations are produced
+  synthetically; real EuRoC `cam_april` calibration stays blocked on the
+  detector backend. See [`aprilgrid_detector_design.md`](aprilgrid_detector_design.md) §14.
 
 ### Target observation view selection (M5aq)
 
@@ -307,7 +333,9 @@ recover ground-truth intrinsics within tolerance.
 [`docs/manual_validation/euroc_calibration_dataset_review.md`](../docs/manual_validation/euroc_calibration_dataset_review.md)
 
 - Fisheye intrinsics model
-- AprilGrid / ArUco / ChArUco targets: **design** [`aprilgrid_detector_design.md`](aprilgrid_detector_design.md) (M5ar); checkerboard implemented
+- AprilGrid target **model** implemented (M5as): object points + reader/writer +
+  synthetic `camera-calibrate`. AprilGrid image **detector** still pending (M5at);
+  see [`aprilgrid_detector_design.md`](aprilgrid_detector_design.md). ArUco / ChArUco remain design-only.
 
 ## Boundaries
 

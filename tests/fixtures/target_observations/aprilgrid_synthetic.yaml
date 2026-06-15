@@ -1,0 +1,1805 @@
+schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: synthetic_fixture
+target_type: aprilgrid
+target_config:
+  aprilgrid_tag_family: tag36h11
+  aprilgrid_tag_rows: 4
+  aprilgrid_tag_cols: 4
+  aprilgrid_tag_size_m: 0.088
+  aprilgrid_tag_spacing: 0.3
+frame_count: 9
+successful_frame_count: 9
+failed_frame_count: 0
+observations:
+  - frame_index: 0
+    frame_path: /fixtures/synthetic/april_0000.bmp
+    timestamp_ns: 1000000
+    target_type: aprilgrid
+    success: true
+    corner_count: 64
+    corners:
+      - id: 0
+        image_x: 195.043771
+        image_y: 113.383448
+      - id: 1
+        image_x: 245.267867
+        image_y: 112.303247
+      - id: 2
+        image_x: 245.666956
+        image_y: 164.679275
+      - id: 3
+        image_x: 195.643430
+        image_y: 165.275900
+      - id: 4
+        image_x: 260.517205
+        image_y: 111.975270
+      - id: 5
+        image_x: 311.968470
+        image_y: 110.868675
+      - id: 6
+        image_x: 312.095361
+        image_y: 163.886991
+      - id: 7
+        image_x: 260.854650
+        image_y: 164.498133
+      - id: 8
+        image_x: 327.592691
+        image_y: 110.532635
+      - id: 9
+        image_x: 380.316658
+        image_y: 109.398668
+      - id: 10
+        image_x: 380.157728
+        image_y: 163.075220
+      - id: 11
+        image_x: 327.654860
+        image_y: 163.701415
+      - id: 12
+        image_x: 396.329758
+        image_y: 109.054264
+      - id: 13
+        image_x: 450.374240
+        image_y: 107.891896
+      - id: 14
+        image_x: 449.915094
+        image_y: 162.243232
+      - id: 15
+        image_x: 396.102854
+        image_y: 162.885044
+      - id: 16
+        image_x: 195.822378
+        image_y: 180.761444
+      - id: 17
+        image_x: 245.786045
+        image_y: 180.308361
+      - id: 18
+        image_x: 246.180901
+        image_y: 232.128860
+      - id: 19
+        image_x: 196.415734
+        image_y: 232.108501
+      - id: 20
+        image_x: 260.955343
+        image_y: 180.170802
+      - id: 21
+        image_x: 312.133223
+        image_y: 179.706709
+      - id: 22
+        image_x: 312.258752
+        image_y: 232.155892
+      - id: 23
+        image_x: 261.289198
+        image_y: 232.135040
+      - id: 24
+        image_x: 327.673410
+        image_y: 179.565787
+      - id: 25
+        image_x: 380.110309
+        image_y: 179.090276
+      - id: 26
+        image_x: 379.953106
+        image_y: 232.183586
+      - id: 27
+        image_x: 327.734909
+        image_y: 232.162223
+      - id: 28
+        image_x: 396.035155
+        image_y: 178.945866
+      - id: 29
+        image_x: 449.778111
+        image_y: 178.458512
+      - id: 30
+        image_x: 449.324016
+        image_y: 232.211965
+      - id: 31
+        image_x: 395.810724
+        image_y: 232.190073
+      - id: 32
+        image_x: 196.592806
+        image_y: 247.431717
+      - id: 33
+        image_x: 246.298730
+        image_y: 247.592614
+      - id: 34
+        image_x: 246.689421
+        image_y: 298.866375
+      - id: 35
+        image_x: 197.179959
+        image_y: 298.241934
+      - id: 36
+        image_x: 261.388823
+        image_y: 247.641460
+      - id: 37
+        image_x: 312.296208
+        image_y: 247.806245
+      - id: 38
+        image_x: 312.420397
+        image_y: 299.695411
+      - id: 39
+        image_x: 261.719147
+        image_y: 299.055938
+      - id: 40
+        image_x: 327.753260
+        image_y: 247.856279
+      - id: 41
+        image_x: 379.906201
+        image_y: 248.025097
+      - id: 42
+        image_x: 379.750696
+        image_y: 300.544618
+      - id: 43
+        image_x: 327.814101
+        image_y: 299.889565
+      - id: 44
+        image_x: 395.743761
+        image_y: 248.076362
+      - id: 45
+        image_x: 449.188536
+        image_y: 248.249361
+      - id: 46
+        image_x: 448.739408
+        image_y: 301.414743
+      - id: 47
+        image_x: 395.521762
+        image_y: 300.743532
+      - id: 48
+        image_x: 197.355184
+        image_y: 313.405362
+      - id: 49
+        image_x: 246.806010
+        image_y: 314.167407
+      - id: 50
+        image_x: 247.192600
+        image_y: 364.903037
+      - id: 51
+        image_x: 197.936230
+        image_y: 363.687112
+      - id: 52
+        image_x: 261.817720
+        image_y: 314.398739
+      - id: 53
+        image_x: 312.457455
+        image_y: 315.179105
+      - id: 54
+        image_x: 312.580324
+        image_y: 366.517174
+      - id: 55
+        image_x: 262.144568
+        image_y: 365.272136
+      - id: 56
+        image_x: 327.832256
+        image_y: 315.416033
+      - id: 57
+        image_x: 379.704297
+        image_y: 316.215389
+      - id: 58
+        image_x: 379.550464
+        image_y: 368.170375
+      - id: 59
+        image_x: 327.892449
+        image_y: 366.895164
+      - id: 60
+        image_x: 395.455523
+        image_y: 316.458118
+      - id: 61
+        image_x: 448.605407
+        image_y: 317.277166
+      - id: 62
+        image_x: 448.161166
+        image_y: 369.864074
+      - id: 63
+        image_x: 395.235916
+        image_y: 368.557580
+  - frame_index: 1
+    frame_path: /fixtures/synthetic/april_0001.bmp
+    timestamp_ns: 2000000
+    target_type: aprilgrid
+    success: true
+    corner_count: 64
+    corners:
+      - id: 0
+        image_x: 219.170175
+        image_y: 102.559747
+      - id: 1
+        image_x: 269.320280
+        image_y: 104.838622
+      - id: 2
+        image_x: 268.204623
+        image_y: 155.498986
+      - id: 3
+        image_x: 218.584826
+        image_y: 153.602116
+      - id: 4
+        image_x: 284.227057
+        image_y: 105.516002
+      - id: 5
+        image_x: 333.462902
+        image_y: 107.753333
+      - id: 6
+        image_x: 331.679971
+        image_y: 157.925527
+      - id: 7
+        image_x: 282.955224
+        image_y: 156.062873
+      - id: 8
+        image_x: 348.099157
+        image_y: 108.418420
+      - id: 9
+        image_x: 396.445518
+        image_y: 110.615331
+      - id: 10
+        image_x: 394.019395
+        image_y: 160.308645
+      - id: 11
+        image_x: 346.165695
+        image_y: 158.479289
+      - id: 12
+        image_x: 410.818550
+        image_y: 111.268457
+      - id: 13
+        image_x: 458.299315
+        image_y: 113.426035
+      - id: 14
+        image_x: 455.253115
+        image_y: 162.649493
+      - id: 15
+        image_x: 408.247314
+        image_y: 160.852551
+      - id: 16
+        image_x: 218.411664
+        image_y: 168.701886
+      - id: 17
+        image_x: 267.874548
+        image_y: 170.487225
+      - id: 18
+        image_x: 266.789330
+        image_y: 219.765368
+      - id: 19
+        image_x: 217.842396
+        image_y: 218.341934
+      - id: 20
+        image_x: 282.578931
+        image_y: 171.017973
+      - id: 21
+        image_x: 331.152411
+        image_y: 172.771209
+      - id: 22
+        image_x: 329.417693
+        image_y: 221.586675
+      - id: 23
+        image_x: 281.341727
+        image_y: 220.188569
+      - id: 24
+        image_x: 345.593578
+        image_y: 173.292456
+      - id: 25
+        image_x: 393.301429
+        image_y: 175.014448
+      - id: 26
+        image_x: 390.940333
+        image_y: 223.375826
+      - id: 27
+        image_x: 343.712293
+        image_y: 222.002379
+      - id: 28
+        image_x: 407.486383
+        image_y: 175.526447
+      - id: 29
+        image_x: 454.351540
+        image_y: 177.218022
+      - id: 30
+        image_x: 451.386275
+        image_y: 225.133665
+      - id: 31
+        image_x: 404.983925
+        image_y: 223.784230
+      - id: 32
+        image_x: 217.673958
+        image_y: 233.029699
+      - id: 33
+        image_x: 266.468199
+        image_y: 234.347448
+      - id: 34
+        image_x: 265.412192
+        image_y: 282.299179
+      - id: 35
+        image_x: 217.120119
+        image_y: 281.324432
+      - id: 36
+        image_x: 280.975611
+        image_y: 234.739239
+      - id: 37
+        image_x: 328.904303
+        image_y: 236.033613
+      - id: 38
+        image_x: 327.215869
+        image_y: 283.546648
+      - id: 39
+        image_x: 279.771641
+        image_y: 282.589015
+      - id: 40
+        image_x: 343.155511
+        image_y: 236.418485
+      - id: 41
+        image_x: 390.241482
+        image_y: 237.690101
+      - id: 42
+        image_x: 387.942834
+        image_y: 284.772385
+      - id: 43
+        image_x: 341.324318
+        image_y: 283.831419
+      - id: 44
+        image_x: 404.243213
+        image_y: 238.068235
+      - id: 45
+        image_x: 450.508495
+        image_y: 239.317687
+      - id: 46
+        image_x: 447.620981
+        image_y: 285.976952
+      - id: 47
+        image_x: 401.806808
+        image_y: 285.052221
+      - id: 48
+        image_x: 216.956215
+        image_y: 295.616827
+      - id: 49
+        image_x: 265.099647
+        image_y: 296.491388
+      - id: 50
+        image_x: 264.071687
+        image_y: 343.169548
+      - id: 51
+        image_x: 216.417185
+        image_y: 342.620205
+      - id: 52
+        image_x: 279.415294
+        image_y: 296.751442
+      - id: 53
+        image_x: 326.716085
+        image_y: 297.610695
+      - id: 54
+        image_x: 325.072106
+        image_y: 343.872737
+      - id: 55
+        image_x: 278.243236
+        image_y: 343.332912
+      - id: 56
+        image_x: 340.782263
+        image_y: 297.866217
+      - id: 57
+        image_x: 387.262345
+        image_y: 298.710562
+      - id: 58
+        image_x: 385.023699
+        image_y: 344.563835
+      - id: 59
+        image_x: 338.999189
+        image_y: 344.033283
+      - id: 60
+        image_x: 401.085519
+        image_y: 298.961670
+      - id: 61
+        image_x: 446.766067
+        image_y: 299.791490
+      - id: 62
+        image_x: 443.953285
+        image_y: 345.243153
+      - id: 63
+        image_x: 398.712587
+        image_y: 344.721635
+  - frame_index: 2
+    frame_path: /fixtures/synthetic/april_0002.bmp
+    timestamp_ns: 3000000
+    target_type: aprilgrid
+    success: true
+    corner_count: 64
+    corners:
+      - id: 0
+        image_x: 204.659642
+        image_y: 151.506501
+      - id: 1
+        image_x: 246.242152
+        image_y: 149.506290
+      - id: 2
+        image_x: 246.639436
+        image_y: 192.910757
+      - id: 3
+        image_x: 204.869860
+        image_y: 194.438472
+      - id: 4
+        image_x: 258.898547
+        image_y: 148.897489
+      - id: 5
+        image_x: 301.707778
+        image_y: 146.838270
+      - id: 6
+        image_x: 302.360960
+        image_y: 190.872753
+      - id: 7
+        image_x: 259.353581
+        image_y: 192.445740
+      - id: 8
+        image_x: 314.740310
+        image_y: 146.211377
+      - id: 9
+        image_x: 358.831357
+        image_y: 144.090499
+      - id: 10
+        image_x: 359.755708
+        image_y: 188.773551
+      - id: 11
+        image_x: 315.454678
+        image_y: 190.393853
+      - id: 12
+        image_x: 372.257048
+        image_y: 143.444694
+      - id: 13
+        image_x: 417.688357
+        image_y: 141.259347
+      - id: 14
+        image_x: 418.900195
+        image_y: 186.610352
+      - id: 15
+        image_x: 373.246254
+        image_y: 188.280137
+      - id: 16
+        image_x: 204.933286
+        image_y: 207.391709
+      - id: 17
+        image_x: 246.759310
+        image_y: 206.007390
+      - id: 18
+        image_x: 247.161212
+        image_y: 249.916391
+      - id: 19
+        image_x: 205.145920
+        image_y: 250.817152
+      - id: 20
+        image_x: 259.490883
+        image_y: 205.586013
+      - id: 21
+        image_x: 302.558065
+        image_y: 204.160615
+      - id: 22
+        image_x: 303.218952
+        image_y: 248.714575
+      - id: 23
+        image_x: 259.951224
+        image_y: 249.642187
+      - id: 24
+        image_x: 315.670250
+        image_y: 203.726640
+      - id: 25
+        image_x: 360.034665
+        image_y: 202.258308
+      - id: 26
+        image_x: 360.970085
+        image_y: 247.476455
+      - id: 27
+        image_x: 316.393074
+        image_y: 248.432137
+      - id: 28
+        image_x: 373.544789
+        image_y: 201.811162
+      - id: 29
+        image_x: 419.265945
+        image_y: 200.297926
+      - id: 30
+        image_x: 420.492518
+        image_y: 246.200361
+      - id: 31
+        image_x: 374.545882
+        image_y: 247.185405
+      - id: 32
+        image_x: 205.210077
+        image_y: 263.919706
+      - id: 33
+        image_x: 247.282484
+        image_y: 263.165702
+      - id: 34
+        image_x: 247.689084
+        image_y: 307.588084
+      - id: 35
+        image_x: 205.425169
+        image_y: 307.847178
+      - id: 36
+        image_x: 260.090133
+        image_y: 262.936169
+      - id: 37
+        image_x: 303.418389
+        image_y: 262.159658
+      - id: 38
+        image_x: 304.087120
+        image_y: 307.242343
+      - id: 39
+        image_x: 260.555874
+        image_y: 307.509206
+      - id: 40
+        image_x: 316.611205
+        image_y: 261.923222
+      - id: 41
+        image_x: 361.252393
+        image_y: 261.123182
+      - id: 42
+        image_x: 362.199083
+        image_y: 306.886095
+      - id: 43
+        image_x: 317.342637
+        image_y: 307.161082
+      - id: 44
+        image_x: 374.848016
+        image_y: 260.879527
+      - id: 45
+        image_x: 420.862729
+        image_y: 260.054870
+      - id: 46
+        image_x: 422.104307
+        image_y: 306.518854
+      - id: 47
+        image_x: 375.861213
+        image_y: 306.802341
+      - id: 48
+        image_x: 205.490070
+        image_y: 321.101646
+      - id: 49
+        image_x: 247.811778
+        image_y: 320.992759
+      - id: 50
+        image_x: 248.223161
+        image_y: 365.937580
+      - id: 51
+        image_x: 205.707663
+        image_y: 365.539903
+      - id: 52
+        image_x: 260.696417
+        image_y: 320.959609
+      - id: 53
+        image_x: 304.288930
+        image_y: 320.847454
+      - id: 54
+        image_x: 304.965644
+        image_y: 366.468331
+      - id: 55
+        image_x: 261.167655
+        image_y: 366.058658
+      - id: 56
+        image_x: 317.563374
+        image_y: 320.813301
+      - id: 57
+        image_x: 362.484801
+        image_y: 320.697726
+      - id: 58
+        image_x: 363.442966
+        image_y: 367.015310
+      - id: 59
+        image_x: 318.303567
+        image_y: 366.593090
+      - id: 60
+        image_x: 376.167010
+        image_y: 320.662524
+      - id: 61
+        image_x: 422.479061
+        image_y: 320.543372
+      - id: 62
+        image_x: 423.735921
+        image_y: 367.579271
+      - id: 63
+        image_x: 377.192531
+        image_y: 367.143919
+  - frame_index: 3
+    frame_path: /fixtures/synthetic/april_0003.bmp
+    timestamp_ns: 4000000
+    target_type: aprilgrid
+    success: true
+    corner_count: 64
+    corners:
+      - id: 0
+        image_x: 222.882750
+        image_y: 118.863580
+      - id: 1
+        image_x: 274.559031
+        image_y: 121.356228
+      - id: 2
+        image_x: 272.840739
+        image_y: 174.144482
+      - id: 3
+        image_x: 222.008936
+        image_y: 171.606773
+      - id: 4
+        image_x: 290.095233
+        image_y: 122.105630
+      - id: 5
+        image_x: 341.994049
+        image_y: 124.609012
+      - id: 6
+        image_x: 339.169639
+        image_y: 177.455864
+      - id: 7
+        image_x: 288.122517
+        image_y: 174.907405
+      - id: 8
+        image_x: 357.597227
+        image_y: 125.361645
+      - id: 9
+        image_x: 409.720020
+        image_y: 127.875831
+      - id: 10
+        image_x: 405.780031
+        image_y: 180.781298
+      - id: 11
+        image_x: 354.516219
+        image_y: 178.222021
+      - id: 12
+        image_x: 425.390607
+        image_y: 128.631715
+      - id: 13
+        image_x: 477.738829
+        image_y: 131.156775
+      - id: 14
+        image_x: 472.673710
+        image_y: 184.120875
+      - id: 15
+        image_x: 421.191824
+        image_y: 181.550711
+      - id: 16
+        image_x: 221.752315
+        image_y: 187.096324
+      - id: 17
+        image_x: 272.336130
+        image_y: 189.646727
+      - id: 18
+        image_x: 270.689035
+        image_y: 240.247705
+      - id: 19
+        image_x: 220.914650
+        image_y: 237.657572
+      - id: 20
+        image_x: 287.543199
+        image_y: 190.413457
+      - id: 21
+        image_x: 338.340237
+        image_y: 192.974611
+      - id: 22
+        image_x: 335.633098
+        image_y: 243.627230
+      - id: 23
+        image_x: 285.652262
+        image_y: 241.026353
+      - id: 24
+        image_x: 353.611474
+        image_y: 193.744577
+      - id: 25
+        image_x: 404.623086
+        image_y: 196.316549
+      - id: 26
+        image_x: 400.847028
+        image_y: 247.020797
+      - id: 27
+        image_x: 350.658453
+        image_y: 244.409111
+      - id: 28
+        image_x: 419.958900
+        image_y: 197.089771
+      - id: 29
+        image_x: 471.186448
+        image_y: 199.672631
+      - id: 30
+        image_x: 466.332509
+        image_y: 250.428496
+      - id: 31
+        image_x: 415.934898
+        image_y: 247.805932
+      - id: 32
+        image_x: 220.668536
+        image_y: 252.512928
+      - id: 33
+        image_x: 270.205120
+        image_y: 255.114238
+      - id: 34
+        image_x: 268.624886
+        image_y: 303.661123
+      - id: 35
+        image_x: 219.864822
+        image_y: 301.024884
+      - id: 36
+        image_x: 285.096711
+        image_y: 255.896238
+      - id: 37
+        image_x: 334.837777
+        image_y: 258.508286
+      - id: 38
+        image_x: 332.240755
+        image_y: 307.100549
+      - id: 39
+        image_x: 283.282570
+        image_y: 304.453599
+      - id: 40
+        image_x: 349.790904
+        image_y: 259.293518
+      - id: 41
+        image_x: 399.737721
+        image_y: 261.916370
+      - id: 42
+        image_x: 396.115570
+        image_y: 310.553975
+      - id: 43
+        image_x: 346.958056
+        image_y: 307.896248
+      - id: 44
+        image_x: 414.752764
+        image_y: 262.704853
+      - id: 45
+        image_x: 464.906612
+        image_y: 265.338577
+      - id: 46
+        image_x: 460.250916
+        image_y: 314.021487
+      - id: 47
+        image_x: 410.892852
+        image_y: 311.352917
+      - id: 48
+        image_x: 219.628583
+        image_y: 315.284211
+      - id: 49
+        image_x: 268.160417
+        image_y: 317.930260
+      - id: 50
+        image_x: 266.643055
+        image_y: 364.545639
+      - id: 51
+        image_x: 218.856797
+        image_y: 361.868988
+      - id: 52
+        image_x: 282.749354
+        image_y: 318.725677
+      - id: 53
+        image_x: 331.477457
+        image_y: 321.382427
+      - id: 54
+        image_x: 328.983966
+        image_y: 368.037539
+      - id: 55
+        image_x: 281.007425
+        image_y: 365.350230
+      - id: 56
+        image_x: 346.125454
+        image_y: 322.181064
+      - id: 57
+        image_x: 395.051018
+        image_y: 324.848580
+      - id: 58
+        image_x: 391.573553
+        image_y: 371.543368
+      - id: 59
+        image_x: 343.405591
+        image_y: 368.845337
+      - id: 60
+        image_x: 409.758434
+        image_y: 325.650457
+      - id: 61
+        image_x: 458.882663
+        image_y: 328.328804
+      - id: 62
+        image_x: 454.413309
+        image_y: 375.063210
+      - id: 63
+        image_x: 406.052777
+        image_y: 372.354393
+  - frame_index: 4
+    frame_path: /fixtures/synthetic/april_0004.bmp
+    timestamp_ns: 5000000
+    target_type: aprilgrid
+    success: true
+    corner_count: 64
+    corners:
+      - id: 0
+        image_x: 195.022565
+        image_y: 104.374605
+      - id: 1
+        image_x: 241.970652
+        image_y: 107.802635
+      - id: 2
+        image_x: 239.684669
+        image_y: 153.327552
+      - id: 3
+        image_x: 192.309040
+        image_y: 150.330187
+      - id: 4
+        image_x: 255.873933
+        image_y: 108.817817
+      - id: 5
+        image_x: 301.627988
+        image_y: 112.158662
+      - id: 6
+        image_x: 299.873601
+        image_y: 157.135591
+      - id: 7
+        image_x: 253.713008
+        image_y: 154.215098
+      - id: 8
+        image_x: 315.179907
+        image_y: 113.148188
+      - id: 9
+        image_x: 359.784908
+        image_y: 116.405132
+      - id: 10
+        image_x: 358.536167
+        image_y: 160.847059
+      - id: 11
+        image_x: 313.544458
+        image_y: 158.000520
+      - id: 12
+        image_x: 372.998620
+        image_y: 117.369963
+      - id: 13
+        image_x: 416.497316
+        image_y: 120.546127
+      - id: 14
+        image_x: 415.729700
+        image_y: 164.465584
+      - id: 15
+        image_x: 371.863033
+        image_y: 161.690224
+      - id: 16
+        image_x: 191.485843
+        image_y: 164.271656
+      - id: 17
+        image_x: 238.991251
+        image_y: 167.136833
+      - id: 18
+        image_x: 236.653946
+        image_y: 213.683821
+      - id: 19
+        image_x: 188.710774
+        image_y: 211.269539
+      - id: 20
+        image_x: 253.057546
+        image_y: 167.985208
+      - id: 21
+        image_x: 299.341511
+        image_y: 170.776717
+      - id: 22
+        image_x: 297.548249
+        image_y: 216.750286
+      - id: 23
+        image_x: 250.848254
+        image_y: 214.398606
+      - id: 24
+        image_x: 313.048456
+        image_y: 171.603419
+      - id: 25
+        image_x: 358.157486
+        image_y: 174.324064
+      - id: 26
+        image_x: 356.881429
+        image_y: 219.738138
+      - id: 27
+        image_x: 311.376875
+        image_y: 217.446657
+      - id: 28
+        image_x: 371.518677
+        image_y: 175.129913
+      - id: 29
+        image_x: 415.496952
+        image_y: 177.782359
+      - id: 30
+        image_x: 414.712758
+        image_y: 222.650360
+      - id: 31
+        image_x: 370.358324
+        image_y: 220.416796
+      - id: 32
+        image_x: 187.868800
+        image_y: 225.529006
+      - id: 33
+        image_x: 235.944872
+        image_y: 227.804876
+      - id: 34
+        image_x: 233.554497
+        image_y: 275.408746
+      - id: 35
+        image_x: 185.030069
+        image_y: 273.605057
+      - id: 36
+        image_x: 250.178039
+        image_y: 228.478659
+      - id: 37
+        image_x: 297.004302
+        image_y: 230.695364
+      - id: 38
+        image_x: 295.170859
+        image_y: 277.699072
+      - id: 39
+        image_x: 247.918736
+        image_y: 275.942675
+      - id: 40
+        image_x: 310.869854
+        image_y: 231.351744
+      - id: 41
+        image_x: 356.494419
+        image_y: 233.511562
+      - id: 42
+        image_x: 355.190140
+        image_y: 279.930033
+      - id: 43
+        image_x: 309.160931
+        image_y: 278.219093
+      - id: 44
+        image_x: 370.006417
+        image_y: 234.151205
+      - id: 45
+        image_x: 414.474956
+        image_y: 236.256298
+      - id: 46
+        image_x: 413.673640
+        image_y: 282.103908
+      - id: 47
+        image_x: 368.820477
+        image_y: 280.436683
+      - id: 48
+        image_x: 184.168668
+        image_y: 288.193529
+      - id: 49
+        image_x: 232.829232
+        image_y: 289.852253
+      - id: 50
+        image_x: 230.383958
+        image_y: 338.549414
+      - id: 51
+        image_x: 181.264059
+        image_y: 337.385279
+      - id: 52
+        image_x: 247.233264
+        image_y: 290.343253
+      - id: 53
+        image_x: 294.614655
+        image_y: 291.958374
+      - id: 54
+        image_x: 292.739664
+        image_y: 340.027236
+      - id: 55
+        image_x: 244.922235
+        image_y: 338.893969
+      - id: 56
+        image_x: 308.642520
+        image_y: 292.436551
+      - id: 57
+        image_x: 354.794524
+        image_y: 294.009765
+      - id: 58
+        image_x: 353.461076
+        image_y: 341.466326
+      - id: 59
+        image_x: 306.894990
+        image_y: 340.362715
+      - id: 60
+        image_x: 368.460767
+        image_y: 294.475615
+      - id: 61
+        image_x: 413.430618
+        image_y: 296.008532
+      - id: 62
+        image_x: 412.611614
+        image_y: 342.868186
+      - id: 63
+        image_x: 367.248385
+        image_y: 341.793083
+  - frame_index: 5
+    frame_path: /fixtures/synthetic/april_0005.bmp
+    timestamp_ns: 6000000
+    target_type: aprilgrid
+    success: true
+    corner_count: 64
+    corners:
+      - id: 0
+        image_x: 225.318761
+        image_y: 156.760968
+      - id: 1
+        image_x: 265.953209
+        image_y: 154.894318
+      - id: 2
+        image_x: 267.377521
+        image_y: 198.239192
+      - id: 3
+        image_x: 226.952407
+        image_y: 199.442961
+      - id: 4
+        image_x: 278.388201
+        image_y: 154.323084
+      - id: 5
+        image_x: 320.683112
+        image_y: 152.380156
+      - id: 6
+        image_x: 321.814325
+        image_y: 196.618186
+      - id: 7
+        image_x: 279.747043
+        image_y: 197.870855
+      - id: 8
+        image_x: 333.631456
+        image_y: 151.785339
+      - id: 9
+        image_x: 377.690729
+        image_y: 149.761361
+      - id: 10
+        image_x: 378.503043
+        image_y: 194.930123
+      - id: 11
+        image_x: 334.691455
+        image_y: 196.234734
+      - id: 12
+        image_x: 391.184883
+        image_y: 149.141471
+      - id: 13
+        image_x: 437.121270
+        image_y: 147.031263
+      - id: 14
+        image_x: 437.586359
+        image_y: 193.170755
+      - id: 15
+        image_x: 391.919680
+        image_y: 194.530606
+      - id: 16
+        image_x: 227.438889
+        image_y: 212.153185
+      - id: 17
+        image_x: 267.801617
+        image_y: 211.145353
+      - id: 18
+        image_x: 269.204754
+        image_y: 253.845821
+      - id: 19
+        image_x: 229.048610
+        image_y: 254.210098
+      - id: 20
+        image_x: 280.151631
+        image_y: 210.836980
+      - id: 21
+        image_x: 322.151099
+        image_y: 209.788280
+      - id: 22
+        image_x: 323.265157
+        image_y: 253.355411
+      - id: 23
+        image_x: 281.490178
+        image_y: 253.734374
+      - id: 24
+        image_x: 335.007015
+        image_y: 209.467276
+      - id: 25
+        image_x: 378.744839
+        image_y: 208.375169
+      - id: 26
+        image_x: 379.544581
+        image_y: 252.844872
+      - id: 27
+        image_x: 336.050864
+        image_y: 253.239426
+      - id: 28
+        image_x: 392.138393
+        image_y: 208.040741
+      - id: 29
+        image_x: 437.724775
+        image_y: 206.902477
+      - id: 30
+        image_x: 438.182515
+        image_y: 252.312937
+      - id: 31
+        image_x: 392.861764
+        image_y: 252.724065
+      - id: 32
+        image_x: 229.527993
+        image_y: 266.734861
+      - id: 33
+        image_x: 269.622569
+        image_y: 266.560819
+      - id: 34
+        image_x: 271.004999
+        image_y: 308.631147
+      - id: 35
+        image_x: 231.114311
+        image_y: 308.180327
+      - id: 36
+        image_x: 281.888746
+        image_y: 266.507574
+      - id: 37
+        image_x: 323.596842
+        image_y: 266.326528
+      - id: 38
+        image_x: 324.694132
+        image_y: 309.237908
+      - id: 39
+        image_x: 283.207451
+        image_y: 308.769051
+      - id: 40
+        image_x: 336.361635
+        image_y: 266.271119
+      - id: 41
+        image_x: 379.782649
+        image_y: 266.082638
+      - id: 42
+        image_x: 380.570109
+        image_y: 309.869384
+      - id: 43
+        image_x: 337.389699
+        image_y: 309.381385
+      - id: 44
+        image_x: 393.077089
+        image_y: 266.024929
+      - id: 45
+        image_x: 438.318753
+        image_y: 265.828545
+      - id: 46
+        image_x: 438.769317
+        image_y: 310.527115
+      - id: 47
+        image_x: 393.789298
+        image_y: 310.018779
+      - id: 48
+        image_x: 231.586750
+        image_y: 320.523658
+      - id: 49
+        image_x: 271.416671
+        image_y: 321.159197
+      - id: 50
+        image_x: 272.778850
+        image_y: 362.613230
+      - id: 51
+        image_x: 233.150172
+        image_y: 361.370914
+      - id: 52
+        image_x: 283.600133
+        image_y: 321.353601
+      - id: 53
+        image_x: 325.020844
+        image_y: 322.014523
+      - id: 54
+        image_x: 326.101741
+        image_y: 364.284846
+      - id: 55
+        image_x: 284.899432
+        image_y: 362.993198
+      - id: 56
+        image_x: 337.695789
+        image_y: 322.216769
+      - id: 57
+        image_x: 380.804534
+        image_y: 322.904626
+      - id: 58
+        image_x: 381.579993
+        image_y: 366.024029
+      - id: 59
+        image_x: 338.708424
+        image_y: 364.680052
+      - id: 60
+        image_x: 394.001314
+        image_y: 323.115198
+      - id: 61
+        image_x: 438.903428
+        image_y: 323.831671
+      - id: 62
+        image_x: 439.346983
+        image_y: 367.834962
+      - id: 63
+        image_x: 394.702617
+        image_y: 366.435409
+  - frame_index: 6
+    frame_path: /fixtures/synthetic/april_0006.bmp
+    timestamp_ns: 7000000
+    target_type: aprilgrid
+    success: true
+    corner_count: 64
+    corners:
+      - id: 0
+        image_x: 221.441406
+        image_y: 92.330245
+      - id: 1
+        image_x: 273.737765
+        image_y: 97.654922
+      - id: 2
+        image_x: 270.328208
+        image_y: 150.221054
+      - id: 3
+        image_x: 218.651403
+        image_y: 145.743003
+      - id: 4
+        image_x: 289.126586
+        image_y: 99.221771
+      - id: 5
+        image_x: 339.455723
+        image_y: 104.346150
+      - id: 6
+        image_x: 335.295365
+        image_y: 155.850780
+      - id: 7
+        image_x: 285.538445
+        image_y: 151.539096
+      - id: 8
+        image_x: 354.271085
+        image_y: 105.854611
+      - id: 9
+        image_x: 402.741949
+        image_y: 110.789786
+      - id: 10
+        image_x: 397.887814
+        image_y: 161.274726
+      - id: 11
+        image_x: 349.945740
+        image_y: 157.120308
+      - id: 12
+        image_x: 417.015320
+        image_y: 112.243063
+      - id: 13
+        image_x: 463.728963
+        image_y: 116.999322
+      - id: 14
+        image_x: 458.233421
+        image_y: 166.503971
+      - id: 15
+        image_x: 412.008680
+        image_y: 162.498369
+      - id: 16
+        image_x: 217.828290
+        image_y: 161.500957
+      - id: 17
+        image_x: 269.322066
+        image_y: 165.733038
+      - id: 18
+        image_x: 266.022416
+        image_y: 216.604689
+      - id: 19
+        image_x: 215.129531
+        image_y: 213.166912
+      - id: 20
+        image_x: 284.479527
+        image_y: 166.978773
+      - id: 21
+        image_x: 334.067287
+        image_y: 171.054206
+      - id: 22
+        image_x: 330.038587
+        image_y: 220.928934
+      - id: 23
+        image_x: 281.006555
+        image_y: 217.616856
+      - id: 24
+        image_x: 348.668872
+        image_y: 172.254256
+      - id: 25
+        image_x: 396.454518
+        image_y: 176.181580
+      - id: 26
+        image_x: 391.751237
+        image_y: 225.097577
+      - id: 27
+        image_x: 344.479831
+        image_y: 221.904429
+      - id: 28
+        image_x: 410.530254
+        image_y: 177.338412
+      - id: 29
+        image_x: 456.610270
+        image_y: 181.125557
+      - id: 30
+        image_x: 451.282502
+        image_y: 229.118870
+      - id: 31
+        image_x: 405.678566
+        image_y: 226.038358
+      - id: 32
+        image_x: 214.333118
+        image_y: 228.413718
+      - id: 33
+        image_x: 265.048447
+        image_y: 231.620655
+      - id: 34
+        image_x: 261.853475
+        image_y: 280.878457
+      - id: 35
+        image_x: 211.721198
+        image_y: 278.417182
+      - id: 36
+        image_x: 279.981354
+        image_y: 232.564924
+      - id: 37
+        image_x: 328.849066
+        image_y: 235.655029
+      - id: 38
+        image_x: 324.945872
+        image_y: 283.976017
+      - id: 39
+        image_x: 276.618094
+        image_y: 281.603335
+      - id: 40
+        image_x: 343.242885
+        image_y: 236.565209
+      - id: 41
+        image_x: 390.362139
+        image_y: 239.544752
+      - id: 42
+        image_x: 385.802788
+        image_y: 286.963825
+      - id: 43
+        image_x: 339.183805
+        image_y: 284.675037
+      - id: 44
+        image_x: 404.245543
+        image_y: 240.422656
+      - id: 45
+        image_x: 449.708527
+        image_y: 243.297466
+      - id: 46
+        image_x: 444.540966
+        image_y: 289.847612
+      - id: 47
+        image_x: 399.541722
+        image_y: 287.638346
+      - id: 48
+        image_x: 210.950207
+        image_y: 293.177313
+      - id: 49
+        image_x: 260.910160
+        image_y: 295.421822
+      - id: 50
+        image_x: 257.814962
+        image_y: 343.141373
+      - id: 51
+        image_x: 208.421002
+        image_y: 341.597259
+      - id: 52
+        image_x: 275.625025
+        image_y: 296.082905
+      - id: 53
+        image_x: 323.793120
+        image_y: 298.246913
+      - id: 54
+        image_x: 320.009656
+        image_y: 345.085654
+      - id: 55
+        image_x: 272.366360
+        image_y: 343.596267
+      - id: 56
+        image_x: 337.984937
+        image_y: 298.884497
+      - id: 57
+        image_x: 384.455875
+        image_y: 300.972258
+      - id: 58
+        image_x: 380.033946
+        image_y: 346.962085
+      - id: 59
+        image_x: 334.049862
+        image_y: 345.524567
+      - id: 60
+        image_x: 398.152043
+        image_y: 301.587575
+      - id: 61
+        image_x: 443.013967
+        image_y: 303.603049
+      - id: 62
+        image_x: 437.999493
+        image_y: 348.774157
+      - id: 63
+        image_x: 393.589431
+        image_y: 347.385846
+  - frame_index: 7
+    frame_path: /fixtures/synthetic/april_0007.bmp
+    timestamp_ns: 8000000
+    target_type: aprilgrid
+    success: true
+    corner_count: 64
+    corners:
+      - id: 0
+        image_x: 211.121863
+        image_y: 130.592829
+      - id: 1
+        image_x: 255.168150
+        image_y: 134.119696
+      - id: 2
+        image_x: 250.940522
+        image_y: 178.996083
+      - id: 3
+        image_x: 206.804574
+        image_y: 175.254912
+      - id: 4
+        image_x: 268.461001
+        image_y: 135.184080
+      - id: 5
+        image_x: 313.036520
+        image_y: 138.753324
+      - id: 6
+        image_x: 308.928214
+        image_y: 183.911393
+      - id: 7
+        image_x: 264.260630
+        image_y: 180.125158
+      - id: 8
+        image_x: 326.489570
+        image_y: 139.830535
+      - id: 9
+        image_x: 371.603915
+        image_y: 143.442924
+      - id: 10
+        image_x: 367.618137
+        image_y: 188.886228
+      - id: 11
+        image_x: 322.409252
+        image_y: 185.054110
+      - id: 12
+        image_x: 385.220078
+        image_y: 144.533195
+      - id: 13
+        image_x: 430.883080
+        image_y: 148.189516
+      - id: 14
+        image_x: 427.023123
+        image_y: 193.921675
+      - id: 15
+        image_x: 381.263039
+        image_y: 190.042834
+      - id: 16
+        image_x: 205.505217
+        image_y: 188.696684
+      - id: 17
+        image_x: 249.668131
+        image_y: 192.502553
+      - id: 18
+        image_x: 245.413071
+        image_y: 237.670132
+      - id: 19
+        image_x: 201.160043
+        image_y: 233.647238
+      - id: 20
+        image_x: 262.996436
+        image_y: 193.651159
+      - id: 21
+        image_x: 307.691712
+        image_y: 197.502905
+      - id: 22
+        image_x: 303.556587
+        image_y: 242.955765
+      - id: 23
+        image_x: 258.768772
+        image_y: 238.884254
+      - id: 24
+        image_x: 321.181167
+        image_y: 198.665399
+      - id: 25
+        image_x: 366.418488
+        image_y: 202.563858
+      - id: 26
+        image_x: 362.406532
+        image_y: 248.305617
+      - id: 27
+        image_x: 317.074176
+        image_y: 244.184604
+      - id: 28
+        image_x: 380.072035
+        image_y: 203.740492
+      - id: 29
+        image_x: 425.861321
+        image_y: 207.686518
+      - id: 30
+        image_x: 421.975858
+        image_y: 253.720865
+      - id: 31
+        image_x: 376.088971
+        image_y: 249.549441
+      - id: 32
+        image_x: 199.852279
+        image_y: 247.175970
+      - id: 33
+        image_x: 244.132411
+        image_y: 251.264385
+      - id: 34
+        image_x: 239.849651
+        image_y: 296.726000
+      - id: 35
+        image_x: 195.478950
+        image_y: 292.417796
+      - id: 36
+        image_x: 257.496350
+        image_y: 252.498287
+      - id: 37
+        image_x: 302.311999
+        image_y: 256.636147
+      - id: 38
+        image_x: 298.149793
+        image_y: 302.386692
+      - id: 39
+        image_x: 253.241126
+        image_y: 298.026254
+      - id: 40
+        image_x: 315.838050
+        image_y: 257.885016
+      - id: 41
+        image_x: 361.198991
+        image_y: 262.073224
+      - id: 42
+        image_x: 357.160599
+        image_y: 308.116387
+      - id: 43
+        image_x: 311.704124
+        image_y: 303.702759
+      - id: 44
+        image_x: 374.890121
+        image_y: 263.337335
+      - id: 45
+        image_x: 420.806366
+        image_y: 267.576814
+      - id: 46
+        image_x: 416.895144
+        image_y: 313.916354
+      - id: 47
+        image_x: 370.880775
+        image_y: 309.448557
+      - id: 48
+        image_x: 194.162698
+        image_y: 306.034335
+      - id: 49
+        image_x: 238.560640
+        image_y: 310.408894
+      - id: 50
+        image_x: 234.249909
+        image_y: 356.167425
+      - id: 51
+        image_x: 189.760938
+        image_y: 351.570275
+      - id: 52
+        image_x: 251.960396
+        image_y: 311.729181
+      - id: 53
+        image_x: 296.897041
+        image_y: 316.156818
+      - id: 54
+        image_x: 292.707485
+        image_y: 362.207984
+      - id: 55
+        image_x: 247.677342
+        image_y: 357.554913
+      - id: 56
+        image_x: 310.459877
+        image_y: 317.493174
+      - id: 57
+        image_x: 355.945089
+        image_y: 321.974862
+      - id: 58
+        image_x: 351.879999
+        image_y: 368.322420
+      - id: 59
+        image_x: 306.298749
+        image_y: 363.612402
+      - id: 60
+        image_x: 369.674001
+        image_y: 323.327581
+      - id: 61
+        image_x: 415.717886
+        image_y: 327.864316
+      - id: 62
+        image_x: 411.780647
+        image_y: 374.512095
+      - id: 63
+        image_x: 365.638111
+        image_y: 369.744078
+  - frame_index: 8
+    frame_path: /fixtures/synthetic/april_0008.bmp
+    timestamp_ns: 9000000
+    target_type: aprilgrid
+    success: true
+    corner_count: 64
+    corners:
+      - id: 0
+        image_x: 191.374779
+        image_y: 137.348649
+      - id: 1
+        image_x: 243.503947
+        image_y: 134.613381
+      - id: 2
+        image_x: 246.745305
+        image_y: 186.882440
+      - id: 3
+        image_x: 194.743835
+        image_y: 189.825008
+      - id: 4
+        image_x: 259.059988
+        image_y: 133.797140
+      - id: 5
+        image_x: 310.640328
+        image_y: 131.090669
+      - id: 6
+        image_x: 313.718595
+        image_y: 183.092672
+      - id: 7
+        image_x: 262.263419
+        image_y: 186.004328
+      - id: 8
+        image_x: 326.033022
+        image_y: 130.282999
+      - id: 9
+        image_x: 377.073154
+        image_y: 127.604874
+      - id: 10
+        image_x: 379.991558
+        image_y: 179.342533
+      - id: 11
+        image_x: 329.074113
+        image_y: 182.223760
+      - id: 12
+        image_x: 392.305060
+        image_y: 126.805641
+      - id: 13
+        image_x: 442.813427
+        image_y: 124.155417
+      - id: 14
+        image_x: 445.575123
+        image_y: 175.631404
+      - id: 15
+        image_x: 395.187023
+        image_y: 178.482678
+      - id: 16
+        image_x: 195.751668
+        image_y: 205.523005
+      - id: 17
+        image_x: 247.714949
+        image_y: 202.518605
+      - id: 18
+        image_x: 250.937934
+        image_y: 254.491394
+      - id: 19
+        image_x: 199.101550
+        image_y: 257.700709
+      - id: 20
+        image_x: 263.221721
+        image_y: 201.622039
+      - id: 21
+        image_x: 314.639465
+        image_y: 198.649181
+      - id: 22
+        image_x: 317.700375
+        image_y: 250.357972
+      - id: 23
+        image_x: 266.407016
+        image_y: 253.533666
+      - id: 24
+        image_x: 329.983865
+        image_y: 197.762002
+      - id: 25
+        image_x: 380.864618
+        image_y: 194.820192
+      - id: 26
+        image_x: 383.766653
+        image_y: 246.267650
+      - id: 27
+        image_x: 333.007831
+        image_y: 249.410250
+      - id: 28
+        image_x: 396.049184
+        image_y: 193.942255
+      - id: 29
+        image_x: 446.401315
+        image_y: 191.031008
+      - id: 30
+        image_x: 449.147600
+        image_y: 242.219759
+      - id: 31
+        image_x: 398.915002
+        image_y: 245.329779
+      - id: 32
+        image_x: 200.103655
+        image_y: 273.309492
+      - id: 33
+        image_x: 251.902090
+        image_y: 270.039057
+      - id: 34
+        image_x: 255.106858
+        image_y: 321.718088
+      - id: 35
+        image_x: 203.434526
+        image_y: 325.191083
+      - id: 36
+        image_x: 267.359900
+        image_y: 269.063086
+      - id: 37
+        image_x: 318.616060
+        image_y: 265.826889
+      - id: 38
+        image_x: 321.659760
+        image_y: 317.244941
+      - id: 39
+        image_x: 270.527213
+        image_y: 320.681657
+      - id: 40
+        image_x: 333.912467
+        image_y: 264.861109
+      - id: 41
+        image_x: 384.634822
+        image_y: 261.658615
+      - id: 42
+        image_x: 387.520625
+        image_y: 312.818307
+      - id: 43
+        image_x: 336.919450
+        image_y: 316.219308
+      - id: 44
+        image_x: 399.772340
+        image_y: 260.702867
+      - id: 45
+        image_x: 449.969188
+        image_y: 257.533553
+      - id: 46
+        image_x: 452.700191
+        image_y: 308.437465
+      - id: 47
+        image_x: 402.622147
+        image_y: 311.803305
+      - id: 48
+        image_x: 204.430953
+        image_y: 340.711410
+      - id: 49
+        image_x: 256.065572
+        image_y: 337.177997
+      - id: 50
+        image_x: 259.252277
+        image_y: 388.565753
+      - id: 51
+        image_x: 207.742974
+        image_y: 392.299403
+      - id: 52
+        image_x: 271.474726
+        image_y: 336.123531
+      - id: 53
+        image_x: 322.570303
+        image_y: 332.627005
+      - id: 54
+        image_x: 325.596938
+        image_y: 383.756763
+      - id: 55
+        image_x: 274.624209
+        image_y: 387.451519
+      - id: 56
+        image_x: 337.819012
+        image_y: 331.583519
+      - id: 57
+        image_x: 388.383945
+        image_y: 328.123305
+      - id: 58
+        image_x: 391.253651
+        image_y: 378.997639
+      - id: 59
+        image_x: 340.809156
+        image_y: 382.654106
+      - id: 60
+        image_x: 403.474702
+        image_y: 327.090628
+      - id: 61
+        image_x: 453.517214
+        image_y: 323.666164
+      - id: 62
+        image_x: 456.233063
+        image_y: 374.287608
+      - id: 63
+        image_x: 406.308633
+        image_y: 377.906379

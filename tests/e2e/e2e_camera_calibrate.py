@@ -195,7 +195,7 @@ def verify_reprojection(reproj_text):
     return True
 
 
-def verify_calibration_report(md_text):
+def verify_calibration_report(md_text, target_type=None):
     for heading in (
         "Camera Calibration Report",
         "## Quality",
@@ -208,6 +208,10 @@ def verify_calibration_report(md_text):
             print("[fail] calibration_report.md missing: " + heading,
                   file=sys.stderr)
             return False
+    if target_type is not None and ("target_type: " + target_type) not in md_text:
+        print("[fail] calibration_report.md missing target_type: " + target_type,
+              file=sys.stderr)
+        return False
     return True
 
 
@@ -286,6 +290,51 @@ def main():
                 return 1
         with open(os.path.join(out, "calibration_report.md")) as f:
             if not verify_calibration_report(f.read()):
+                return 1
+        with open(os.path.join(out, "artifacts.yaml")) as f:
+            if not verify_artifacts(out, f.read()):
+                return 1
+
+    # A1b. Synthetic AprilGrid target observations calibrate successfully
+    april = fixture_path("aprilgrid_synthetic.yaml")
+    if not os.path.isfile(april):
+        print("[fail] missing aprilgrid synthetic fixture", file=sys.stderr)
+        return 2
+    with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_april_") as out:
+        r = run_cli(cli, [
+            "--observations", april,
+            "--image-width", "640",
+            "--image-height", "480",
+            "--solver", "opencv_pinhole",
+            "--camera-model", "pinhole",
+            "--profile", "default",
+            "--sensor-id", "cam0",
+            "--out", out,
+        ])
+        if r.returncode != 0:
+            print("[fail] aprilgrid case exit " + str(r.returncode), file=sys.stderr)
+            print(r.stderr, file=sys.stderr)
+            return 1
+        if not assert_exact_output_dir(out):
+            return 1
+        with open(os.path.join(out, "result.yaml")) as f:
+            if not verify_result(f.read()):
+                return 1
+        with open(os.path.join(out, "quality.yaml")) as f:
+            qtext = f.read()
+            if not verify_quality(qtext):
+                return 1
+            if grep(qtext, "status") == "failed":
+                print("[fail] aprilgrid quality must not be failed", file=sys.stderr)
+                return 1
+        with open(os.path.join(out, "reprojection_report.yaml")) as f:
+            if not verify_reprojection(f.read()):
+                return 1
+        with open(os.path.join(out, "reprojection_residuals.yaml")) as f:
+            if not verify_residuals(f.read()):
+                return 1
+        with open(os.path.join(out, "calibration_report.md")) as f:
+            if not verify_calibration_report(f.read(), target_type="aprilgrid"):
                 return 1
         with open(os.path.join(out, "artifacts.yaml")) as f:
             if not verify_artifacts(out, f.read()):
