@@ -221,6 +221,17 @@ set_tests_properties(e2e_target_observation_view_selection_design PROPERTIES
   LABELS "e2e;manual_validation"
 )
 
+# M5ar: AprilGrid detector design doc presence.
+add_test(
+  NAME e2e_aprilgrid_detector_design
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_aprilgrid_detector_design.py
+)
+set_tests_properties(e2e_aprilgrid_detector_design PROPERTIES
+  LABELS "e2e;manual_validation"
+)
+
 # M5f: native GUI workbench skeleton (sources/docs only; no window).
 add_test(
   NAME e2e_native_gui_skeleton

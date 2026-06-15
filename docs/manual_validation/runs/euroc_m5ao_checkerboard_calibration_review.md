@@ -208,6 +208,6 @@ in this bundle for automated delta checks.
 + **`select-target-observations` CLI** — [EuRoC smoke](euroc_m5aq_selector_cli_smoke.md)
 matches manual `uniform100` (fx/fy 461/460, RMS 0.562 px).
 
-**Next:** coverage-selection design or AprilGrid detector.
+**Next:** coverage-selection design or **`wave/phase1-m5as-aprilgrid-target-model`** per [AprilGrid design](../../aprilgrid_detector_design.md).
 
 Alternative: **`wave/phase1-m5aq-aprilgrid-detector-design`** for `cam_april` sequences.

@@ -1,0 +1,433 @@
+# AprilGrid detector — design (M5ar)
+
+| Field | Value |
+|-------|-------|
+| Date | 2026-06-12 |
+| Branch | `wave/phase1-m5ar-aprilgrid-detector-design` |
+| Base | `0a62c11` (`wave/phase1-m5aq-target-observation-selector-cli`) |
+| Status | **Design only** — no detector implementation in this wave |
+
+Related:
+
+- [EuRoC dataset review](manual_validation/euroc_calibration_dataset_review.md) (M5ai)
+- [EuRoC adapter design](euroc_dataset_adapter_design.md)
+- [Camera intrinsics layer](camera_intrinsics_layer.md)
+- [View selection design](target_observation_view_selection_design.md)
+
+---
+
+## 1. Problem statement
+
+EuRoC AprilGrid sequences **`cam_april`** and **`imu_april`** are **inspectable** today
+(`euroc_camera`, `euroc_imu`) but **not calibratable**:
+
+| Capability | cam_checkerboard | cam_april / imu_april |
+|------------|------------------|------------------------|
+| `euroc_camera` inspect | yes | yes |
+| `euroc_imu` inspect | yes | yes (imu_april) |
+| Target detection | `opencv_checkerboard` | **none** |
+| `camera-calibrate` | yes (with view selection) | **blocked** |
+
+M5am negative control: checkerboard detector on 10 `cam_april` frames → **0/10**.
+Blocker is **detector support**, not adapters.
+
+---
+
+## 2. Scope
+
+### In scope (initial AprilGrid path)
+
+| Item | Detail |
+|------|--------|
+| Monocular detection | `image_folder` / `euroc_camera` image streams |
+| Export | `target_observations.yaml` via `detect-targets-debug` |
+| Calibration | `camera-calibrate` on AprilGrid observations (after reader/builder work) |
+| EuRoC config | Map `april_6x6.yaml` fields to mscal `AprilGridConfig` |
+| Backend | AprilRobotics `apriltag` (existing vcpkg feature / project plan) |
+
+### Out of scope
+
+- Stereo extrinsics / multi-camera joint calibration
+- IMU–camera spatiotemporal calibration
+- ROS bag loading
+- GUI AprilGrid tooling
+- Online tracking / BA changes
+- External Kalibr as required runtime dependency
+
+---
+
+## 3. Local EuRoC AprilGrid YAML (`april_6x6.yaml`)
+
+Verified on disk (`cam_april` and `imu_april` — **identical content**):
+
+```yaml
+target_type: 'aprilgrid'
+tagCols: 6
+tagRows: 6
+tagSize: 0.088              # metres, edge to edge
+tagSpacing: 0.3             # ratio: gap_between_tags / tagSize
+```
+
+Comments in file (Kalibr-style):
+
+- `tagSpacing: 0.3` means physical gap = `0.3 × tagSize` = **0.0264 m** when
+  `tagSize = 0.088 m`.
+- Centre-to-centre pitch = `tagSize × (1 + tagSpacing)` = **0.1144 m** per axis.
+
+No `tag_family` field in EuRoC YAML; EuRoC MAV calibration bundles conventionally use
+**`tag36h11`** (matches mscal `AprilGridConfig` default).
+
+---
+
+## 4. Current architecture baseline
+
+### Already present in mscal
+
+| Layer | AprilGrid status |
+|-------|------------------|
+| `TargetType::AprilGrid` | enum value `"aprilgrid"` |
+| `AprilGridConfig` | `tag_family`, `tag_rows/cols`, `tag_size_m`, `tag_spacing`, `min_detected_tags` |
+| `TargetConfig` variant + YAML I/O | `type: aprilgrid` in `yaml_io.cpp` |
+| `ITargetDetector` | detector-neutral; checkerboard only registered |
+| `backends/apriltag_detector/` | **placeholder** when `MSCAL_WITH_APRILGRID=ON` |
+| `MSCAL_WITH_APRILGRID` + vcpkg `aprilgrid` feature | pulls **`apriltag`** port |
+| Capability registry | `aprilgrid_detector` when feature ON |
+
+### Checkerboard path (reference)
+
+1. `detect-targets-debug` → `OpenCvCheckerboardDetector`
+2. Builds `TargetObservation` with image points + **inline object points** from board geometry
+3. `save_target_observations_to_file` → `mscal.target_observations.v1`
+4. `read_target_observations_yaml` → **checkerboard only** today
+5. `camera-calibrate` → OpenCV `calibrateCamera`
+
+### Gaps for AprilGrid
+
+| Component | Gap |
+|-----------|-----|
+| Detector | No `ITargetDetector` for `TargetType::AprilGrid` |
+| `target_observation_yaml` writer | Checkerboard-only API |
+| `target_observations_reader` | Rejects non-checkerboard `target_type` |
+| `target_config` in observations YAML | Checkerboard fields only (`checkerboard_rows`, …) |
+| `detect-targets-debug` CLI | `--target checkerboard` only |
+| Object point builder | No AprilGrid 3D corner layout helper |
+
+---
+
+## 5. AprilGrid target model (mscal)
+
+Align with existing `AprilGridConfig` (`target_config.hpp`):
+
+| Field | mscal | Kalibr `april_6x6.yaml` |
+|-------|-------|-------------------------|
+| `target_type` | `aprilgrid` | `target_type: aprilgrid` |
+| `tag_rows` | int | `tagRows` |
+| `tag_cols` | int | `tagCols` |
+| `tag_size_m` | metres | `tagSize` |
+| `tag_spacing` | **unitless ratio** | `tagSpacing` |
+| `tag_family` | e.g. `tag36h11` | *(not in EuRoC file; default)* |
+| `min_detected_tags` | per-view threshold | *(mscal policy; default 4)* |
+
+### Coordinate convention (proposed, Kalibr-compatible)
+
+- Target frame **Z = 0** plane.
+- Tag grid index `(tr, tc)` with `0 ≤ tr < tag_rows`, `0 ≤ tc < tag_cols`.
+- Tag **centre** at:
+  - `x = tc × tagSize × (1 + tagSpacing)`
+  - `y = tr × tagSize × (1 + tagSpacing)`
+- Tag corners in tag frame (before translation), **edge length = tagSize**,
+  origin at tag centre, +X right, +Y down (image-aligned target frame).
+
+### Corner ID convention (proposed)
+
+**Global corner id** (stable across views):
+
+```
+tag_id = tr * tag_cols + tc          # 0 .. (tag_rows*tag_cols - 1)
+corner_id = tag_id * 4 + k           # k in {0,1,2,3} CCW from bottom-left
+```
+
+`row` / `col` in YAML corners (optional metadata):
+
+- `row` = `tr * 2 + local_row` (if using half-tag grid) **or** store `tag_row`, `tag_col`, `corner_k` in report only.
+- **v1 recommendation:** keep `id` as global corner id; set YAML `row`/`col` to
+  tag grid indices `(tr, tc)` for GUI/debug; document `corner_k` in `selection_report`-style notes if needed.
+
+Detector may return **partial** tag sets per frame; only detected corners are exported.
+
+---
+
+## 6. Detector backend options
+
+### Option A — OpenCV ArUco / built-in AprilTag dictionaries
+
+| Check (headless-ci, `/tmp` probe, not committed) | Result |
+|--------------------------------------------------|--------|
+| `libopencv_aruco` in vcpkg OpenCV build | **No** — not in linked modules |
+| OpenCV modules present | `calib3d`, `core`, `imgproc`, `objdetect`, … |
+| `opencv2/aruco.hpp` include | Header may exist but **AprilTag dict constants unavailable** in current build |
+| `DICT_APRILTAG_36h11` | **Compile error** — not a member of `cv::aruco` |
+
+**Conclusion:** OpenCV ArUco is **not** a drop-in backend without enabling additional
+OpenCV features / modules in vcpkg and validating AprilTag dictionary support per OpenCV version.
+
+### Option B — AprilRobotics `apriltag` (recommended)
+
+| Check | Result |
+|-------|--------|
+| vcpkg `apriltag` port (via `aprilgrid` manifest feature) | **Installed** in headless-ci |
+| `libapriltag.a` | **Present** |
+| `tag36h11` compile + link (`/tmp` probe) | **Success** |
+| Project wiring | `MSCAL_WITH_APRILGRID`, `backends/apriltag_detector/` placeholder |
+
+**Pros:** Matches ADR / README; explicit `tag36h11`; already a declared dependency;
+detector backend isolated from OpenCV module matrix.
+
+**Cons:** C library wrapper work; quad-to-corner ordering must match object-point builder.
+
+### Option C — External Kalibr / Python preprocessor
+
+**Pros:** Zero in-tree detector.  
+**Cons:** Breaks integrated `detect → select → calibrate` CLI story; not recommended for Phase 1.
+
+### Recommendation
+
+**First backend: AprilRobotics `apriltag`** in `backends/apriltag_detector/`, registered as
+e.g. **`apriltag_aprilgrid`** or **`apriltag36h11_aprilgrid`**.
+
+Design `ITargetDetector` implementation so a future OpenCV ArUco backend could be added
+without changing observation export format.
+
+When `MSCAL_WITH_APRILGRID=OFF`: fail with existing `AprilgridDetectorUnavailable` /
+`TargetDetectorUnavailable` (no silent fallback).
+
+---
+
+## 7. Detector interface impact
+
+**No change to `ITargetDetector` signature required.**
+
+Add concrete detector:
+
+```cpp
+class ApriltagAprilGridDetector final : public ITargetDetector {
+  std::string_view detector_name() const override;  // "apriltag_aprilgrid"
+  bool supports_target(TargetType t) const override {
+    return t == TargetType::AprilGrid;
+  }
+  Expected<TargetDetectionResult> detect(const TargetDetectionRequest&) override;
+};
+```
+
+Registration in `detect_targets_debug` when `MSCAL_WITH_APRILGRID`:
+
+```cpp
+#if MSCAL_WITH_APRILGRID
+  register_apriltag_aprilgrid_detector(registry);
+#endif
+```
+
+Detection loop mirrors checkerboard: load grayscale image per `CameraFrame`, run
+`apriltag_detector_detect`, map quads to grid tags, filter by `min_detected_tags`,
+build `TargetObservation` with partial corner sets.
+
+---
+
+## 8. `target_observations.yaml` compatibility
+
+### Can schema v1 be preserved?
+
+**Yes**, with **extended `target_config` map** and **`target_type: aprilgrid`** on
+observations — no new top-level schema version required for v1.
+
+Proposed `target_config` for AprilGrid (alongside checkerboard keys):
+
+```yaml
+target_config:
+  aprilgrid_tag_rows: 6
+  aprilgrid_tag_cols: 6
+  aprilgrid_tag_size: 0.088
+  aprilgrid_tag_spacing: 0.3
+  aprilgrid_tag_family: tag36h11
+```
+
+Per-observation entries remain:
+
+```yaml
+  - frame_index: ...
+    timestamp_ns: ...
+    target_type: aprilgrid
+    corner_count: N
+    corners:
+      - id: <global_corner_id>
+        image_x: ...
+        image_y: ...
+        object_x: ...
+        object_y: ...
+        object_z: 0.0
+```
+
+**Reader/writer changes required:**
+
+- `target_observations_reader`: accept `target_type: aprilgrid`; parse aprilgrid
+  `target_config`; **do not** require checkerboard row/col derivation from id unless
+  checkerboard.
+- `target_observation_yaml` writer: generalize beyond `CheckerboardConfig` parameter.
+
+**`row` / `col` YAML fields:** optional for AprilGrid; if present, document as tag grid
+indices, not inner-corner indices.
+
+### `camera-calibrate` impact
+
+Solver already consumes parallel `image_points_px` + `object_points_target` per view.
+**No OpenCV flag change required** for partial point sets per view.
+
+Required new library: **`aprilgrid_object_points.hpp`** — given `AprilGridConfig` + corner
+`id`, return 3D point (or validate id range).
+
+Validation updates:
+
+- `kMinPointsPerView = 4` remains valid.
+- Recommend **≥ 12–16 points** per view for stable intrinsics (document in quality notes).
+- Duplicate corner id rejection already exists.
+
+---
+
+## 9. CLI design
+
+### `detect-targets-debug` (v1 — manual flags)
+
+```bash
+mscal-cli detect-targets-debug \
+  --images <seq>/mav0/cam0 \
+  --image-format euroc_camera \
+  --target aprilgrid \
+  --aprilgrid-tag-rows 6 \
+  --aprilgrid-tag-cols 6 \
+  --aprilgrid-tag-size 0.088 \
+  --aprilgrid-tag-spacing 0.3 \
+  --aprilgrid-family tag36h11 \
+  --detector apriltag_aprilgrid \
+  --out <out_dir>
+```
+
+### Optional follow-on: `--target-config`
+
+```bash
+--target-config <seq>/april_6x6.yaml
+```
+
+**v1 priority:** manual flags (matches checkerboard EuRoC workflow today).  
+**v2:** thin Kalibr YAML mapper (`tagRows` → `aprilgrid_tag_rows`, etc.) — low risk but
+not required for first detector wave.
+
+### Pipeline with view selection (unchanged)
+
+```bash
+detect-targets-debug ... --out detect_out/
+select-target-observations --observations detect_out/target_observations.yaml \
+  --strategy uniform_by_observation_order --max-views 100 --out select_out/
+camera-calibrate --observations select_out/target_observations.yaml \
+  --image-width 752 --image-height 480 ...
+```
+
+---
+
+## 10. Kalibr YAML mapping
+
+| Kalibr field | mscal CLI / config |
+|--------------|-------------------|
+| `target_type: aprilgrid` | `--target aprilgrid` |
+| `tagRows` | `--aprilgrid-tag-rows` |
+| `tagCols` | `--aprilgrid-tag-cols` |
+| `tagSize` | `--aprilgrid-tag-size` (metres) |
+| `tagSpacing` | `--aprilgrid-tag-spacing` (ratio, **not** metres) |
+| *(implicit)* | `--aprilgrid-family tag36h11` default |
+
+**Units:** metres for `tagSize`; `tagSpacing` is dimensionless ratio per Kalibr comment in
+local EuRoC files.
+
+---
+
+## 11. Testing plan
+
+### Unit tests (synthetic, no EuRoC images)
+
+| Area | Cases |
+|------|-------|
+| Kalibr YAML → `AprilGridConfig` | `april_6x6.yaml` field mapping |
+| Object point builder | 6×6 grid, known `tag_size`/`tag_spacing`; corner ids 0..143; Z=0 |
+| Partial observations | subset of tags; min point count |
+| Reader/writer round-trip | `target_type: aprilgrid` YAML |
+| `camera-calibrate` | synthetic AprilGrid `target_observations` fixture (no detector) |
+
+### Detector tests (implementation wave)
+
+| Area | Cases |
+|------|-------|
+| `ITargetDetector` | mocked quads → observations |
+| Synthetic AprilGrid images | generate PNGs with `apriltag` library or pre-rendered tiny grid |
+| Capability OFF | `MSCAL_WITH_APRILGRID=OFF` → clear error |
+
+### E2E (future)
+
+1. `detect-targets-debug` on synthetic AprilGrid folder → exit 0, observations YAML
+2. `select-target-observations` + `camera-calibrate` on synthetic AprilGrid observations
+3. EuRoC `cam_april` real-data smoke under `/tmp` only ([`euroc_m5am` pattern](manual_validation/runs/euroc_m5am_real_dataset_smoke.md))
+
+**Do not commit** real EuRoC images or `/tmp` outputs.
+
+---
+
+## 12. Recommended implementation waves
+
+| Order | Branch | Deliverable |
+|------:|--------|-------------|
+| **A** | `wave/phase1-m5as-aprilgrid-target-model` | `AprilGridConfig` in observations YAML; object point builder; reader/writer; synthetic `target_observations` → `camera-calibrate` unit/e2e **without** image detector |
+| **B** | `wave/phase1-m5at-aprilgrid-detector-backend` | Wire `apriltag` in `backends/apriltag_detector/`; `detect-targets-debug --target aprilgrid`; synthetic image fixture |
+| **C** | `wave/phase1-m5au-euroc-aprilgrid-real-smoke` | `cam_april` / `imu_april` cam0 under `/tmp`; detection yield + calibrate notes |
+
+**Do not combine A+B** if apriltag integration investigation risks scope creep; A is
+valuable alone (unblocks calibration math path with hand-crafted observations).
+
+Alternative parallel track: `wave/phase1-m5as-target-observation-coverage-selection-design`
+(checkerboard-only improvement).
+
+**Next branch:** `wave/phase1-m5as-aprilgrid-target-model`
+
+---
+
+## 13. Risks and open questions
+
+| Risk | Mitigation |
+|------|------------|
+| OpenCV ArUco unavailable in current vcpkg feature set | Use AprilRobotics `apriltag` (verified) |
+| Tag family mismatch vs EuRoC | Default `tag36h11`; document override flag |
+| Corner order / object-point convention vs Kalibr | Unit tests with known 3D layout; compare to Kalibr export if needed |
+| Partial tag visibility | Export only detected corners; `min_detected_tags` gate per view |
+| `target_observations_reader` checkerboard-only | Wave A reader extension |
+| GUI overlay assumes checkerboard `row`/`col` | Later: label `target_type` in GUI session |
+| `calibration_report.md` | Include `target_type: aprilgrid` in template |
+| Quality thresholds | Mostly target-agnostic; tune min views/points in smoke |
+| EuRoC `cam_april` cam1 image gap | Same as checkerboard cam1 — adapter strictness, not detector |
+
+---
+
+## Appendix A — Dependency availability summary
+
+| Backend | Available in headless-ci today? | Notes |
+|---------|--------------------------------|-------|
+| OpenCV `aruco` module | **No** | Not linked; AprilTag dict API not usable without manifest change |
+| AprilRobotics `apriltag` | **Yes** | vcpkg + `MSCAL_WITH_APRILGRID=ON`; `tag36h11` probe OK |
+| External Kalibr | N/A | Out of scope |
+
+**Recommended first backend:** **AprilRobotics `apriltag`**.
+
+---
+
+## Appendix B — Related documents
+
+- [`euroc_calibration_dataset_review.md`](manual_validation/euroc_calibration_dataset_review.md)
+- [`euroc_m5am_real_dataset_smoke.md`](manual_validation/runs/euroc_m5am_real_dataset_smoke.md)
+- [`euroc_dataset_adapter_design.md`](euroc_dataset_adapter_design.md)
+- [`camera_intrinsics_layer.md`](camera_intrinsics_layer.md)

@@ -381,7 +381,7 @@ auto sniff parity.
 | File | Target | mscal today |
 |------|--------|-------------|
 | `checkerboard_7x6.yaml` | 7×6 inner corners, 0.06 m | Manual `--checkerboard-rows 7 --checkerboard-cols 6 --square-size 0.06` |
-| `april_6x6.yaml` | 6×6 AprilGrid | **Unsupported** — no detector |
+| `april_6x6.yaml` | 6×6 AprilGrid | **Design (M5ar)** — [`aprilgrid_detector_design.md`](../aprilgrid_detector_design.md); detector not implemented |
 
 **Design:**
 
@@ -456,7 +456,8 @@ No real EuRoC images or full CSVs committed.
 | 5 | `wave/phase1-m5ao-euroc-checkerboard-calibration-review` | **Done** — subset calibrate review ([note](manual_validation/runs/euroc_m5ao_checkerboard_calibration_review.md)) |
 | 6 | `wave/phase1-m5ap-euroc-checkerboard-frame-selection-design` | **Done** — [view selection design](target_observation_view_selection_design.md) |
 | 7 | `wave/phase1-m5aq-target-observation-selector-cli` | **Done** — `select-target-observations` ([smoke](manual_validation/runs/euroc_m5aq_selector_cli_smoke.md)) |
-| 8 | `wave/phase1-m5ap-aprilgrid-detector-design` | AprilGrid for `cam_april` / `imu_april` |
+| 8 | `wave/phase1-m5ar-aprilgrid-detector-design` | **Done** — [AprilGrid design](../aprilgrid_detector_design.md) |
+| 9 | `wave/phase1-m5as-aprilgrid-target-model` | Object points + observations YAML reader |
 
 **Next branch after M5aj:** `wave/phase1-m5ak-euroc-camera-adapter`
 
@@ -520,3 +521,4 @@ No new `mscal_core` public headers required.
 - [`euroc_m5an_int64_timestamp_fix.md`](manual_validation/runs/euroc_m5an_int64_timestamp_fix.md) — M5an timestamp reader fix
 - [`euroc_m5ao_checkerboard_calibration_review.md`](manual_validation/runs/euroc_m5ao_checkerboard_calibration_review.md) — M5ao subset calibration review
 - [`target_observation_view_selection_design.md`](target_observation_view_selection_design.md) — M5ap view selection design
+- [`aprilgrid_detector_design.md`](aprilgrid_detector_design.md) — M5ar AprilGrid detector design

@@ -116,6 +116,8 @@ Target observation view selection (M5aq):
 [`docs/target_observation_view_selection_design.md`](docs/target_observation_view_selection_design.md),
 CLI `select-target-observations`; EuRoC smoke
 [`docs/manual_validation/runs/euroc_m5aq_selector_cli_smoke.md`](docs/manual_validation/runs/euroc_m5aq_selector_cli_smoke.md).
+AprilGrid detector design (M5ar):
+[`docs/aprilgrid_detector_design.md`](docs/aprilgrid_detector_design.md).
 Use `inspect-dataset --images <seq>/mav0/cam0 --image-format euroc_camera` and
 `inspect-dataset --imu <seq>/mav0/imu0 --imu-format euroc_imu`.
 The JS viewer remains useful for quick inspection.

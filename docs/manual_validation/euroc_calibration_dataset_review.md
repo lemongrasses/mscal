@@ -17,6 +17,7 @@ Related Phase 1 references:
 - [Camera Phase 1 GUI signoff](camera_phase1_gui_signoff.md) — frozen smoke_002 workflow (not used here)
 - [Camera Phase 1 status](camera_phase1_status.md)
 - **Adapter design (M5aj):** [`../euroc_dataset_adapter_design.md`](../euroc_dataset_adapter_design.md)
+- **AprilGrid detector design (M5ar):** [`../../aprilgrid_detector_design.md`](../../aprilgrid_detector_design.md)
 - **Real-data smoke (M5am):** [`runs/euroc_m5am_real_dataset_smoke.md`](runs/euroc_m5am_real_dataset_smoke.md)
 - **Int64 timestamp fix (M5an):** [`runs/euroc_m5an_int64_timestamp_fix.md`](runs/euroc_m5an_int64_timestamp_fix.md)
 - **Checkerboard calibration review (M5ao):** [`runs/euroc_m5ao_checkerboard_calibration_review.md`](runs/euroc_m5ao_checkerboard_calibration_review.md)
@@ -304,7 +305,7 @@ on `mav0/cam0` uses EuRoC `data.csv` timestamps (no sidecar conversion).
 
 **Done (M5ao):** [`runs/euroc_m5ao_checkerboard_calibration_review.md`](runs/euroc_m5ao_checkerboard_calibration_review.md) — subset calibrate review; `uniform100` recommended; full run timed out at 45 min.
 
-**Next:** `wave/phase1-m5ap-euroc-checkerboard-frame-selection-design` or AprilGrid detector design.
+**Next:** `wave/phase1-m5as-aprilgrid-target-model` per [AprilGrid design](../../aprilgrid_detector_design.md).
 
 ---
 

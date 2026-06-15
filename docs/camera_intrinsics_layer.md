@@ -307,7 +307,7 @@ recover ground-truth intrinsics within tolerance.
 [`docs/manual_validation/euroc_calibration_dataset_review.md`](../docs/manual_validation/euroc_calibration_dataset_review.md)
 
 - Fisheye intrinsics model
-- AprilGrid / ArUco / ChArUco targets and solvers
+- AprilGrid / ArUco / ChArUco targets: **design** [`aprilgrid_detector_design.md`](aprilgrid_detector_design.md) (M5ar); checkerboard implemented
 
 ## Boundaries
 
