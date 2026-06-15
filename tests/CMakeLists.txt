@@ -115,6 +115,7 @@ if(TARGET mscal_cli)
       ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_detect_targets_debug.py
       $<TARGET_FILE:mscal_cli>
+      ${CMAKE_CURRENT_SOURCE_DIR}/fixtures/images/aprilgrid_synthetic
   )
   set_tests_properties(e2e_detect_targets_debug PROPERTIES
     LABELS "e2e;cli;camera;target_detection"

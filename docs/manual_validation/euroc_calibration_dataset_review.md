@@ -130,8 +130,8 @@ current `imu-calibrate` (mscal estimates noise from CSV only).
 | Sequence | Config file | `target_type` | mscal detector today |
 |----------|-------------|---------------|----------------------|
 | cam_checkerboard | `checkerboard_7x6.yaml` | `checkerboard` | `opencv_checkerboard` — **compatible in principle** |
-| cam_april | `april_6x6.yaml` | `aprilgrid` (6×6 tags) | **Not implemented** |
-| imu_april | `april_6x6.yaml` | `aprilgrid` | **Not implemented** |
+| cam_april | `april_6x6.yaml` | `aprilgrid` (6×6 tags) | `apriltag_aprilgrid` (M5at) — **detector available**; real signoff M5au |
+| imu_april | `april_6x6.yaml` | `aprilgrid` | `apriltag_aprilgrid` (M5at) — **detector available**; real signoff M5au |
 
 ### Checkerboard geometry (`checkerboard_7x6.yaml`)
 
@@ -149,10 +149,13 @@ current `imu-calibrate` (mscal estimates noise from CSV only).
 | `tagSize` | 0.088 m |
 | `tagSpacing` | 0.3 (ratio) |
 
-**Conclusion:** `detect-targets-debug` can only target **checkerboard** sequences when
-board parameters match Kalibr YAML. **April sequences require a future AprilGrid
-detector** (and target-config bridge). Running checkerboard detection on AprilGrid
-images is expected to fail (verified on 10-frame subset: 0/10).
+**Conclusion:** `detect-targets-debug` supports both **checkerboard** and
+**aprilgrid** (M5at: `--target aprilgrid --detector apriltag_aprilgrid`, built
+behind `MSCAL_WITH_APRILGRID=ON`). April sequences can now be detected by
+transcribing `april_6x6.yaml` into the `--aprilgrid-*` flags (no automatic
+target-config YAML import yet). A real EuRoC `cam_april` end-to-end smoke /
+signoff is deferred to M5au. Running checkerboard detection on AprilGrid images
+still fails as expected (verified on 10-frame subset: 0/10).
 
 ---
 
@@ -165,7 +168,7 @@ images is expected to fail (verified on 10-frame subset: 0/10).
 | Real image timestamps via sidecar | `cam*/data.csv` alone | `sidecar_csv` | **Fails** — use `euroc_camera` on parent `mav0/cam*` |
 | Checkerboard detection | `cam_checkerboard` | `opencv_checkerboard` | **Partial** — geometry 7×6 works; many frames have no visible board |
 | Camera intrinsics calibrate | needs `target_observations.yaml` | `camera-calibrate` | **Works** — int64 reader (M5an); **uniform100** subset ~110 s, `passed_with_warnings` ([M5ao](runs/euroc_m5ao_checkerboard_calibration_review.md)); full 1735 views impractical |
-| AprilGrid detection | `cam_april`, `imu_april` cam0 | checkerboard only | **Blocked** — need AprilGrid detector |
+| AprilGrid detection | `cam_april`, `imu_april` cam0 | `apriltag_aprilgrid` (M5at, `MSCAL_WITH_APRILGRID=ON`) | **Available** — manual `--aprilgrid-*` flags; real EuRoC signoff deferred to M5au |
 | Kalibr target YAML | `*.yaml` at sequence root | CLI flags manual | **No auto-import** — operator must transcribe rows/cols/size |
 | Stereo / extrinsics | cam0 + cam1 + `T_BS` in YAML | intrinsics-only Phase 1 | **Not in scope** — single-camera path only |
 | IMU CSV load | `imu0/data.csv` | `imu_csv` adapter | **Fails as-is** — use `euroc_imu` on `mav0/imu0` |
@@ -246,7 +249,9 @@ Proposed future column aliases (no code in this wave):
 1. **EuRoC CSV headers** — `#` comment prefix and bracketed unit suffixes on column names.
 2. **Camera timestamp sidecar** — same header issue; filename column is compatible.
 3. **Kalibr target YAML** — not ingested; manual CLI flags required.
-4. **AprilGrid target** — no detector in Phase 1 (`cam_april`, `imu_april` camera paths).
+4. **AprilGrid target** — detector available (M5at, `apriltag_aprilgrid`,
+   `MSCAL_WITH_APRILGRID=ON`); real EuRoC `cam_april` / `imu_april` end-to-end
+   smoke deferred to M5au.
 5. **Dataset layout helper** — no first-class `mav0/cam0/data` discovery or bag import.
 6. **Partial board visibility** — calibration sequences are motion logs; detection rate
    depends on trajectory (not a format bug).
@@ -262,7 +267,7 @@ Proposed future column aliases (no code in this wave):
 | `inspect-dataset` images | yes | yes | cam0 yes |
 | Real timestamps via sidecar | after conversion | after conversion | after conversion |
 | Checkerboard detect + calibrate | yes (with robust profile / frame selection) | no (wrong target) | no |
-| AprilGrid detect + calibrate | n/a | needs detector | needs detector |
+| AprilGrid detect + calibrate | n/a | detector ready (M5at); real smoke M5au | detector ready (M5at); real smoke M5au |
 | `imu-calibrate` | needs CSV adapter | needs CSV adapter | needs CSV adapter |
 
 ---

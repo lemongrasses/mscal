@@ -92,6 +92,17 @@ mscal_add_unit_test(unit_camera_calibration_report_markdown
                     test_camera_calibration_report_markdown.cpp
                     mscal::calibration::camera_intrinsics)
 
+if(MSCAL_WITH_APRILGRID AND TARGET mscal_backend_apriltag_detector)
+  mscal_add_unit_test(unit_apriltag_detector_backend
+                      test_apriltag_detector_backend.cpp
+                      mscal::backend::apriltag_detector
+                      mscal::backend::opencv_detectors)
+  target_compile_definitions(unit_apriltag_detector_backend PRIVATE
+    MSCAL_TEST_FIXTURE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures")
+  set_tests_properties(unit_apriltag_detector_backend PROPERTIES
+    LABELS "unit;aprilgrid")
+endif()
+
 if(MSCAL_WITH_GUI AND TARGET mscal_gui_workbench)
   add_executable(unit_artifact_bundle_loader test_artifact_bundle_loader.cpp)
   target_link_libraries(unit_artifact_bundle_loader PRIVATE

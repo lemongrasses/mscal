@@ -18,6 +18,7 @@
 #include <mscal/backend/target_detection/target_detection_request.hpp>
 #include <mscal/backend/target_detection/target_detector_registry.hpp>
 #include <mscal/backend/target_detection/target_observation_yaml.hpp>
+#include <mscal/capabilities.hpp>
 #include <mscal/core/error_codes.hpp>
 #include <mscal/core/status.hpp>
 #include <mscal/io/yaml_io.hpp>
@@ -25,6 +26,10 @@
 #include <mscal/sensors/sensor_id.hpp>
 #include <mscal/targets/target_config.hpp>
 #include <mscal/targets/target_type.hpp>
+
+#if MSCAL_WITH_APRILGRID
+#include <mscal/backend/apriltag_detector/apriltag_aprilgrid_detector.hpp>
+#endif
 
 namespace mscal::cli {
 namespace {
@@ -66,6 +71,9 @@ adapters::common::CameraAdapterRegistry make_camera_registry() {
 backend::target_detection::TargetDetectorRegistry make_detector_registry() {
   backend::target_detection::TargetDetectorRegistry registry;
   backend::opencv_detectors::register_opencv_checkerboard_detector(registry);
+#if MSCAL_WITH_APRILGRID
+  backend::apriltag_detector::register_apriltag_aprilgrid_detector(registry);
+#endif
   return registry;
 }
 
@@ -160,6 +168,49 @@ Status write_target_detection_summary(
                     : Status::fail(ErrorCode::IoError, "write failed: " + path);
 }
 
+Status write_aprilgrid_detection_summary(
+    const std::string& path,
+    const backend::target_detection::TargetDetectionResult& result,
+    const std::string& input_path,
+    const std::string& image_format,
+    const AprilGridConfig& cfg) {
+  std::ofstream out{path};
+  if (!out) {
+    return Status::fail(ErrorCode::IoError,
+                        "cannot open file for write: " + path);
+  }
+
+  std::size_t observation_count = 0;
+  for (const auto& obs : result.observations) {
+    if (!obs.empty()) ++observation_count;
+  }
+
+  out << "schema: mscal.target_detection_debug.v1\n";
+  out << "run_id: \"\"\n";
+  out << "sensor_id: " << yaml_quote(result.sensor_id.to_string()) << "\n";
+  out << "input_path: " << yaml_quote(input_path) << "\n";
+  out << "image_format: " << yaml_quote(image_format) << "\n";
+  out << "detector_name: " << yaml_quote(result.detector_name) << "\n";
+  out << "target_type: " << yaml_quote(std::string{target_type_name(result.target_type)})
+      << "\n";
+  out << "aprilgrid_tag_family: " << yaml_quote(cfg.tag_family) << "\n";
+  out << "aprilgrid_tag_rows: " << cfg.tag_rows << "\n";
+  out << "aprilgrid_tag_cols: " << cfg.tag_cols << "\n";
+  out << "aprilgrid_tag_size_m: " << std::setprecision(17) << cfg.tag_size_m << "\n";
+  out << "aprilgrid_tag_spacing: " << std::setprecision(17) << cfg.tag_spacing << "\n";
+  out << "frame_count: " << result.frame_count << "\n";
+  out << "processed_frame_count: " << result.processed_frame_count << "\n";
+  out << "successful_frame_count: " << result.successful_frame_count << "\n";
+  out << "failed_frame_count: " << result.failed_frame_count << "\n";
+  out << "observation_count: " << observation_count << "\n";
+  write_yaml_sequence(out, "failed_frames", result.failed_frames);
+  write_yaml_sequence(out, "warnings", result.warnings);
+  write_yaml_sequence(out, "rejection_reasons", result.rejection_reasons);
+
+  return out.good() ? Status{}
+                    : Status::fail(ErrorCode::IoError, "write failed: " + path);
+}
+
 }  // namespace
 
 int run_detect_targets_debug(const std::string& images_path,
@@ -169,6 +220,11 @@ int run_detect_targets_debug(const std::string& images_path,
                              int                checkerboard_rows,
                              int                checkerboard_cols,
                              double             square_size_m,
+                             int                aprilgrid_tag_rows,
+                             int                aprilgrid_tag_cols,
+                             double             aprilgrid_tag_size_m,
+                             double             aprilgrid_tag_spacing,
+                             const std::string& aprilgrid_family,
                              const std::string& detector_name,
                              const std::string& checkerboard_profile,
                              const std::string& out_dir) {
@@ -184,34 +240,93 @@ int run_detect_targets_debug(const std::string& images_path,
     std::cerr << "detect-targets-debug: --out is required.\n";
     return static_cast<int>(ExitCode::UserError);
   }
-  if (target_name != "checkerboard") {
+
+  const bool is_checkerboard = target_name == "checkerboard";
+  const bool is_aprilgrid    = target_name == "aprilgrid";
+  if (!is_checkerboard && !is_aprilgrid) {
     std::cerr << "detect-targets-debug: unsupported --target '" << target_name
-              << "'. Only checkerboard is available in this wave.\n";
+              << "'. Supported: checkerboard, aprilgrid.\n";
     return static_cast<int>(ExitCode::UserError);
   }
-  if (checkerboard_rows < 2 || checkerboard_cols < 2) {
-    std::cerr << "detect-targets-debug: --checkerboard-rows and "
-                 "--checkerboard-cols must each be >= 2 (inner-corner counts).\n";
+
+  // Detector / target compatibility (checked against the explicit flag).
+  if (detector_name == "apriltag_aprilgrid" && !is_aprilgrid) {
+    std::cerr << "detect-targets-debug: --detector apriltag_aprilgrid requires "
+                 "--target aprilgrid.\n";
     return static_cast<int>(ExitCode::UserError);
   }
-  if (square_size_m <= 0.0) {
-    std::cerr << "detect-targets-debug: --square-size must be > 0.\n";
+  if (detector_name == "opencv_checkerboard" && !is_checkerboard) {
+    std::cerr << "detect-targets-debug: --detector opencv_checkerboard requires "
+                 "--target checkerboard.\n";
     return static_cast<int>(ExitCode::UserError);
   }
-  if (!checkerboard_profile.empty() && checkerboard_profile != "default" &&
-      checkerboard_profile != "robust") {
-    std::cerr << "detect-targets-debug: unsupported --checkerboard-profile '"
-              << checkerboard_profile << "' (expected default or robust).\n";
-    return static_cast<int>(ExitCode::UserError);
+
+  if (is_aprilgrid && !MSCAL_WITH_APRILGRID) {
+    std::cerr << "detect-targets-debug: AprilGrid detector backend not "
+                 "available; rebuild with MSCAL_WITH_APRILGRID=ON.\n";
+    return static_cast<int>(ExitCode::BackendUnavailable);
   }
 
   const std::string det_name =
-      detector_name.empty() ? std::string{"opencv_checkerboard"} : detector_name;
+      !detector_name.empty()
+          ? detector_name
+          : (is_aprilgrid ? std::string{"apriltag_aprilgrid"}
+                          : std::string{"opencv_checkerboard"});
 
-  CheckerboardConfig board_cfg{checkerboard_rows, checkerboard_cols, square_size_m};
-  if (auto v = board_cfg.validate(); !v.ok()) {
-    std::cerr << "detect-targets-debug: " << v.message() << "\n";
-    return static_cast<int>(exit_code_for(v.code()));
+  // Build and validate the per-target config.
+  TargetConfig       target_cfg;
+  CheckerboardConfig board_cfg;
+  AprilGridConfig    april_cfg;
+  if (is_checkerboard) {
+    if (checkerboard_rows < 2 || checkerboard_cols < 2) {
+      std::cerr << "detect-targets-debug: --checkerboard-rows and "
+                   "--checkerboard-cols must each be >= 2 (inner-corner counts).\n";
+      return static_cast<int>(ExitCode::UserError);
+    }
+    if (square_size_m <= 0.0) {
+      std::cerr << "detect-targets-debug: --square-size must be > 0.\n";
+      return static_cast<int>(ExitCode::UserError);
+    }
+    if (!checkerboard_profile.empty() && checkerboard_profile != "default" &&
+        checkerboard_profile != "robust") {
+      std::cerr << "detect-targets-debug: unsupported --checkerboard-profile '"
+                << checkerboard_profile << "' (expected default or robust).\n";
+      return static_cast<int>(ExitCode::UserError);
+    }
+    board_cfg = CheckerboardConfig{checkerboard_rows, checkerboard_cols, square_size_m};
+    if (auto v = board_cfg.validate(); !v.ok()) {
+      std::cerr << "detect-targets-debug: " << v.message() << "\n";
+      return static_cast<int>(exit_code_for(v.code()));
+    }
+    target_cfg = board_cfg;
+  } else {
+    if (aprilgrid_tag_rows < 1 || aprilgrid_tag_cols < 1) {
+      std::cerr << "detect-targets-debug: --aprilgrid-tag-rows and "
+                   "--aprilgrid-tag-cols must each be >= 1.\n";
+      return static_cast<int>(ExitCode::UserError);
+    }
+    if (aprilgrid_tag_size_m <= 0.0) {
+      std::cerr << "detect-targets-debug: --aprilgrid-tag-size must be > 0.\n";
+      return static_cast<int>(ExitCode::UserError);
+    }
+    if (aprilgrid_tag_spacing < 0.0) {
+      std::cerr << "detect-targets-debug: --aprilgrid-tag-spacing must be >= 0.\n";
+      return static_cast<int>(ExitCode::UserError);
+    }
+    april_cfg.tag_family  = aprilgrid_family.empty() ? std::string{"tag36h11"}
+                                                     : aprilgrid_family;
+    april_cfg.tag_rows    = aprilgrid_tag_rows;
+    april_cfg.tag_cols    = aprilgrid_tag_cols;
+    april_cfg.tag_size_m  = aprilgrid_tag_size_m;
+    april_cfg.tag_spacing = aprilgrid_tag_spacing;
+    // Debug detection emits any frame with at least one decoded tag;
+    // camera-calibrate enforces its own minimum-correspondence gate.
+    april_cfg.min_detected_tags = 1;
+    if (auto v = april_cfg.validate(); !v.ok()) {
+      std::cerr << "detect-targets-debug: " << v.message() << "\n";
+      return static_cast<int>(exit_code_for(v.code()));
+    }
+    target_cfg = april_cfg;
   }
 
   std::error_code ec;
@@ -264,10 +379,10 @@ int run_detect_targets_debug(const std::string& images_path,
 
   td::TargetDetectionRequest req;
   req.sensor_id  = SensorId{SensorKind::Camera, sensor_id_str};
-  req.target     = board_cfg;
+  req.target     = target_cfg;
   req.frames     = dataset.frames;
   req.input_path = images_path;
-  if (!checkerboard_profile.empty()) {
+  if (is_checkerboard && !checkerboard_profile.empty()) {
     req.options["checkerboard_profile"] = checkerboard_profile;
   }
 
@@ -281,23 +396,31 @@ int run_detect_targets_debug(const std::string& images_path,
 
   const auto summary_path =
       (fs::path{out_dir} / "target_detection_summary.yaml").string();
-  if (auto s = write_target_detection_summary(
-          summary_path, result, images_path, detected_format, checkerboard_rows,
-          checkerboard_cols, square_size_m);
-      !s.ok()) {
-    std::cerr << "detect-targets-debug: failed to write " << summary_path
-              << ": " << s.message() << "\n";
-    return static_cast<int>(exit_code_for(s.code()));
+  Status summary_status =
+      is_checkerboard
+          ? write_target_detection_summary(summary_path, result, images_path,
+                                           detected_format, checkerboard_rows,
+                                           checkerboard_cols, square_size_m)
+          : write_aprilgrid_detection_summary(summary_path, result, images_path,
+                                              detected_format, april_cfg);
+  if (!summary_status.ok()) {
+    std::cerr << "detect-targets-debug: failed to write " << summary_path << ": "
+              << summary_status.message() << "\n";
+    return static_cast<int>(exit_code_for(summary_status.code()));
   }
 
   const auto observations_path =
       (fs::path{out_dir} / "target_observations.yaml").string();
-  if (auto s = td::save_target_observations_to_file(
-          result, dataset.frames, board_cfg, observations_path);
-      !s.ok()) {
+  Status obs_status =
+      is_checkerboard
+          ? td::save_target_observations_to_file(result, dataset.frames,
+                                                 board_cfg, observations_path)
+          : td::save_target_observations_to_file(result, dataset.frames,
+                                                 april_cfg, observations_path);
+  if (!obs_status.ok()) {
     std::cerr << "detect-targets-debug: failed to write " << observations_path
-              << ": " << s.message() << "\n";
-    return static_cast<int>(exit_code_for(s.code()));
+              << ": " << obs_status.message() << "\n";
+    return static_cast<int>(exit_code_for(obs_status.code()));
   }
 
   ArtifactIndex artifacts;
@@ -319,10 +442,14 @@ int run_detect_targets_debug(const std::string& images_path,
   std::cout << "detect-targets-debug\n"
             << "  input            : " << images_path << "\n"
             << "  sensor           : " << result.sensor_id.to_string() << "\n"
-            << "  target           : checkerboard\n"
-            << "  detector         : " << result.detector_name << "\n"
-            << "  checkerboard_profile : " << checkerboard_profile << "\n"
-            << "  frames           : " << result.frame_count << "\n"
+            << "  target           : " << target_name << "\n"
+            << "  detector         : " << result.detector_name << "\n";
+  if (is_checkerboard) {
+    std::cout << "  checkerboard_profile : " << checkerboard_profile << "\n";
+  } else {
+    std::cout << "  aprilgrid_family : " << april_cfg.tag_family << "\n";
+  }
+  std::cout << "  frames           : " << result.frame_count << "\n"
             << "  successful       : " << result.successful_frame_count << "\n"
             << "  failed           : " << result.failed_frame_count << "\n"
             << "  observations     : " << observation_count << "\n"

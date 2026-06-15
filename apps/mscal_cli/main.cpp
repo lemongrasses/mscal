@@ -808,10 +808,10 @@ int main(int argc, char** argv) {
                                 imu_run_id, imu_profile, imu_allan_max_num_m));
   });
 
-  // -- detect-targets-debug (M3h checkerboard debug) ---------------------------
+  // -- detect-targets-debug (M3h checkerboard / M5at aprilgrid debug) ----------
   auto* detect_dbg = app.add_subcommand(
       "detect-targets-debug",
-      "Run checkerboard target detection on an image folder (debug).");
+      "Run calibration-target detection on an image folder (debug).");
   std::string dbg_images;
   std::string dbg_image_format = "auto";
   std::string dbg_sensor_id    = "cam0";
@@ -819,7 +819,12 @@ int main(int argc, char** argv) {
   int         dbg_cb_rows      = 0;
   int         dbg_cb_cols      = 0;
   double      dbg_square_size  = 0.0;
-  std::string dbg_detector            = "opencv_checkerboard";
+  int         dbg_ag_rows      = 0;
+  int         dbg_ag_cols      = 0;
+  double      dbg_ag_size      = 0.0;
+  double      dbg_ag_spacing   = 0.0;
+  std::string dbg_ag_family    = "tag36h11";
+  std::string dbg_detector            = "";
   std::string dbg_checkerboard_profile = "default";
   std::string dbg_out;
   detect_dbg->add_option("--images", dbg_images,
@@ -831,20 +836,32 @@ int main(int argc, char** argv) {
   detect_dbg->add_option("--sensor-id", dbg_sensor_id,
                          "Camera sensor id")->capture_default_str();
   detect_dbg->add_option("--target", dbg_target,
-                         "Target type (checkerboard only)")
+                         "Target type (checkerboard|aprilgrid)")
       ->capture_default_str();
   detect_dbg->add_option("--checkerboard-rows", dbg_cb_rows,
-                         "Inner corner rows (OpenCV pattern height)")
-      ->required();
+                         "Inner corner rows (OpenCV pattern height; "
+                         "checkerboard target)");
   detect_dbg->add_option("--checkerboard-cols", dbg_cb_cols,
-                         "Inner corner columns (OpenCV pattern width)")
-      ->required();
+                         "Inner corner columns (OpenCV pattern width; "
+                         "checkerboard target)");
   detect_dbg->add_option("--square-size", dbg_square_size,
-                         "Checkerboard square size in meters")->required();
-  detect_dbg->add_option("--detector", dbg_detector,
-                         "Detector backend (opencv_checkerboard). "
-                         "Default: opencv_checkerboard.")
+                         "Checkerboard square size in meters "
+                         "(checkerboard target)");
+  detect_dbg->add_option("--aprilgrid-tag-rows", dbg_ag_rows,
+                         "AprilGrid tag rows (aprilgrid target)");
+  detect_dbg->add_option("--aprilgrid-tag-cols", dbg_ag_cols,
+                         "AprilGrid tag columns (aprilgrid target)");
+  detect_dbg->add_option("--aprilgrid-tag-size", dbg_ag_size,
+                         "AprilGrid tag size in meters (aprilgrid target)");
+  detect_dbg->add_option("--aprilgrid-tag-spacing", dbg_ag_spacing,
+                         "AprilGrid tag spacing ratio gap/size "
+                         "(aprilgrid target)");
+  detect_dbg->add_option("--aprilgrid-family", dbg_ag_family,
+                         "AprilGrid tag family (tag36h11). Default: tag36h11.")
       ->capture_default_str();
+  detect_dbg->add_option("--detector", dbg_detector,
+                         "Detector backend (opencv_checkerboard|"
+                         "apriltag_aprilgrid). Default: by target.");
   detect_dbg
       ->add_option("--checkerboard-profile", dbg_checkerboard_profile,
                    "Checkerboard findChessboardCorners profile "
@@ -854,7 +871,8 @@ int main(int argc, char** argv) {
   detect_dbg->callback([&]() {
     std::exit(mscal::cli::run_detect_targets_debug(
         dbg_images, dbg_image_format, dbg_sensor_id, dbg_target, dbg_cb_rows,
-        dbg_cb_cols, dbg_square_size, dbg_detector, dbg_checkerboard_profile,
+        dbg_cb_cols, dbg_square_size, dbg_ag_rows, dbg_ag_cols, dbg_ag_size,
+        dbg_ag_spacing, dbg_ag_family, dbg_detector, dbg_checkerboard_profile,
         dbg_out));
   });
 

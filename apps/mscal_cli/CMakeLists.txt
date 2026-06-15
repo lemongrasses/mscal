@@ -36,3 +36,7 @@ target_link_libraries(mscal_cli
     mscal::options
     CLI11::CLI11
 )
+
+if(MSCAL_WITH_APRILGRID)
+  target_link_libraries(mscal_cli PRIVATE mscal::backend::apriltag_detector)
+endif()

@@ -73,9 +73,13 @@ target_config:
   3=BL`; pitch `= tag_size_m * (1 + tag_spacing)`; target plane `z = 0`.
 - Partial views are allowed; duplicate ids, out-of-range ids, and non-finite
   image coordinates are rejected. The OpenCV solver path is unchanged.
-- **No image detector yet** (M5at): AprilGrid observations are produced
-  synthetically; real EuRoC `cam_april` calibration stays blocked on the
-  detector backend. See [`aprilgrid_detector_design.md`](aprilgrid_detector_design.md) §14.
+- **AprilGrid image detector available (M5at):** `detect-targets-debug
+  --target aprilgrid --detector apriltag_aprilgrid` emits
+  `mscal.target_observations.v1` with `target_type: aprilgrid`, consumable
+  directly by `camera-calibrate`. Built behind `MSCAL_WITH_APRILGRID=ON`
+  (AprilRobotics `apriltag`, `tag36h11`). Real EuRoC `cam_april` signoff is
+  deferred to M5au. See
+  [`aprilgrid_detector_design.md`](aprilgrid_detector_design.md).
 
 ### Target observation view selection (M5aq)
 

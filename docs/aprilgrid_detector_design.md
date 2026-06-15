@@ -492,6 +492,93 @@ views, 64 corners/view) recovers the ground-truth intrinsics
 
 ---
 
+## Update (M5at): apriltag AprilGrid detector backend implemented
+
+The AprilGrid **image detector** is now implemented and wired into
+`detect-targets-debug`. `backends/apriltag_detector/` is no longer a
+placeholder.
+
+### Backend
+
+- New detector `apriltag_aprilgrid` (`backends/apriltag_detector/`), registered
+  via `register_apriltag_aprilgrid_detector()`.
+- Built only when `MSCAL_WITH_APRILGRID=ON` (the default for the `headless-ci`
+  preset; `aprilgrid` vcpkg manifest feature pulls `apriltag` 3.4.x). When the
+  flag is OFF (`no-aprilgrid` preset) the backend target does not exist and the
+  CLI returns a clear *backend not available* error (exit 4).
+- AprilTag C headers (`apriltag.h`, `tag36h11.h`) and OpenCV image loading are
+  confined to `apriltag_aprilgrid_detector.cpp`; no apriltag/OpenCV types appear
+  in any public header, and both deps are PRIVATE (never transitive through
+  `mscal::core`).
+- Supported family v1: **`tag36h11`** only. Other families are rejected with a
+  clear `TargetConfigInvalid` error.
+- Resource management: `apriltag_detector_create/destroy`,
+  `tag36h11_create/destroy`, `image_u8_create/destroy`,
+  `apriltag_detections_destroy` are all RAII-scoped (no leaks). Blank /
+  no-detection / missing / undecodable images are handled as failed frames with
+  no crash.
+
+### Detection → observation mapping
+
+- The decoded AprilTag `id` is used directly as the grid `tag_id`. Detections
+  with `tag_id < 0` or `tag_id >= tag_rows * tag_cols` are rejected and counted
+  in `rejection_reasons`. Duplicate tag ids within a frame are dropped.
+- Global corner id = `tag_id * 4 + corner_k`, matching the M5as object-point
+  builder.
+- **Corner ordering:** apriltag returns four corners that wrap counter-clockwise
+  in an internal convention. The backend reclassifies them into the M5as order
+  (`0=TL, 1=TR, 2=BR, 3=BL`) **by image position**: `TL=min(x+y)`,
+  `BR=max(x+y)`, `TR=max(x−y)`, `BL=min(x−y)`. This is robust for near-frontal
+  and moderately rotated views (rotation < 45°), which covers synthetic grids
+  and EuRoC-style captures. A unit test verifies the ordering on the synthetic
+  fixture.
+- Partial AprilGrid visibility is allowed. For the debug CLI the per-frame
+  minimum is 1 decoded tag; `camera-calibrate` enforces its own
+  minimum-correspondence gate.
+- Object points are populated in-memory using the M5as convention so the
+  observation is internally consistent; the emitted `target_observations.yaml`
+  carries only `id`/`image_x`/`image_y` per corner (the calibration reader
+  rebuilds object points from the global id).
+
+### CLI
+
+```
+mscal-cli detect-targets-debug \
+  --images <dir> --image-format image_folder \
+  --sensor-id cam0 \
+  --target aprilgrid \
+  --aprilgrid-tag-rows 6 --aprilgrid-tag-cols 6 \
+  --aprilgrid-tag-size 0.088 --aprilgrid-tag-spacing 0.3 \
+  --aprilgrid-family tag36h11 \
+  --detector apriltag_aprilgrid \
+  --out <out>
+```
+
+- New options: `--target aprilgrid`, `--aprilgrid-tag-rows`,
+  `--aprilgrid-tag-cols`, `--aprilgrid-tag-size`, `--aprilgrid-tag-spacing`,
+  `--aprilgrid-family`. `--detector` now defaults per target.
+- Errors: `--target aprilgrid` without the AprilGrid backend → exit 4 with
+  *rebuild with MSCAL_WITH_APRILGRID=ON*; `--detector apriltag_aprilgrid` with a
+  non-aprilgrid target → exit 1. Checkerboard CLI behavior is unchanged.
+- Outputs (unchanged shape): `target_detection_summary.yaml` (now with
+  AprilGrid config fields), `target_observations.yaml`
+  (`target_type: aprilgrid`), `artifacts.yaml`.
+
+### Synthetic fixture
+
+`tests/fixtures/images/aprilgrid_synthetic/aprilgrid_3x3.png` — a committed
+tag36h11 3×3 grid (ids 0..8, row-major) rendered via the apriltag renderer.
+The committed generator `generate_aprilgrid_images.cpp` (+ standalone
+`CMakeLists.txt`) reproduces it; it is **not** part of the main build.
+
+### Still blocked (for M5au)
+
+- No target-config YAML parser yet (manual AprilGrid flags only).
+- No EuRoC real-data AprilGrid signoff (detector now exists; real smoke is M5au).
+- No GUI AprilGrid overlay handling; no stereo / IMU-camera calibration.
+
+---
+
 ## Appendix A — Dependency availability summary
 
 | Backend | Available in headless-ci today? | Notes |

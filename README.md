@@ -116,7 +116,7 @@ Target observation view selection (M5aq):
 [`docs/target_observation_view_selection_design.md`](docs/target_observation_view_selection_design.md),
 CLI `select-target-observations`; EuRoC smoke
 [`docs/manual_validation/runs/euroc_m5aq_selector_cli_smoke.md`](docs/manual_validation/runs/euroc_m5aq_selector_cli_smoke.md).
-AprilGrid detector design (M5ar):
+AprilGrid detector design (M5ar) and apriltag backend (M5at):
 [`docs/aprilgrid_detector_design.md`](docs/aprilgrid_detector_design.md).
 Use `inspect-dataset --images <seq>/mav0/cam0 --image-format euroc_camera` and
 `inspect-dataset --imu <seq>/mav0/imu0 --imu-format euroc_imu`.
@@ -296,9 +296,22 @@ mscal-cli detect-targets-debug --images frames/ \
   [--checkerboard-profile default|robust] --out out/
 ```
 
-Inner-corner rows/cols match OpenCV `patternSize = (cols, rows)`. Outputs are
-`target_detection_summary.yaml`, `target_observations.yaml`, and `artifacts.yaml`
-(no calibration or intrinsics).
+The AprilRobotics AprilGrid backend (`apriltag_aprilgrid`, `tag36h11`) is
+available when built with `MSCAL_WITH_APRILGRID=ON` (default for `headless-ci`):
+
+```bash
+mscal-cli detect-targets-debug --images frames/ --image-format image_folder \
+  --target aprilgrid --aprilgrid-tag-rows 6 --aprilgrid-tag-cols 6 \
+  --aprilgrid-tag-size 0.088 --aprilgrid-tag-spacing 0.3 \
+  --aprilgrid-family tag36h11 --detector apriltag_aprilgrid \
+  --sensor-id cam0 --out out/
+```
+
+When `MSCAL_WITH_APRILGRID=OFF`, `--target aprilgrid` fails loudly (exit 4,
+*rebuild with MSCAL_WITH_APRILGRID=ON*). Inner-corner rows/cols match OpenCV
+`patternSize = (cols, rows)`. Outputs are `target_detection_summary.yaml`,
+`target_observations.yaml` (`target_type: aprilgrid` for the AprilGrid path),
+and `artifacts.yaml` (no calibration or intrinsics).
 
 Camera intrinsics calibration uses a solver registry in
 `calibration/camera_intrinsics` — see
@@ -336,7 +349,7 @@ and manifest template
 Optional helper: `python3 tools/run_camera_checkerboard_smoke.py --manifest <yaml>`.
 
 **Planned next:** tracked small real-data fixture, one-shot image-folder calibration,
-fisheye, AprilGrid / ArUco / ChArUco.
+real EuRoC AprilGrid signoff (M5au), fisheye, ArUco / ChArUco.
 
 ## Public-header boundary
 

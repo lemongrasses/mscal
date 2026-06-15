@@ -307,18 +307,22 @@ def test_unsupported_detector(cli):
     return 0
 
 
-def test_unsupported_target(cli):
+def test_aprilgrid_target_without_flags(cli):
+    # --target aprilgrid with only checkerboard flags. If the AprilGrid backend
+    # is built, this fails as a user error (missing aprilgrid flags, exit 1);
+    # if not built, it fails as backend-unavailable (exit 4). Both are accepted.
     with tempfile.TemporaryDirectory(prefix='mscal_dbg_img_') as img, \
          tempfile.TemporaryDirectory(prefix='mscal_dbg_out_') as out:
         write_checkerboard_bmp(os.path.join(img, 'board.bmp'), 7, 10)
         args = base_args(img, out)
         args[args.index('checkerboard')] = 'aprilgrid'
         proc = run_cli(cli, args)
-        if proc.returncode != 1:
-            print('[fail] E: expected exit 1, got %d' % proc.returncode,
+        if proc.returncode not in (1, 4):
+            print('[fail] E: expected exit 1 or 4, got %d' % proc.returncode,
                   file=sys.stderr)
+            sys.stderr.write(proc.stderr)
             return 1
-    print('[ok] E unsupported target')
+    print('[ok] E aprilgrid target without flags rejected')
     return 0
 
 
@@ -407,11 +411,113 @@ def test_robust_profile(cli):
     return 0
 
 
+def aprilgrid_args(img_dir, out_dir, rows=3, cols=3, size=0.088, spacing=0.3,
+                   family='tag36h11', detector='apriltag_aprilgrid'):
+    args = [
+        '--images', img_dir,
+        '--image-format', 'image_folder',
+        '--sensor-id', 'cam0',
+        '--target', 'aprilgrid',
+        '--aprilgrid-tag-rows', str(rows),
+        '--aprilgrid-tag-cols', str(cols),
+        '--aprilgrid-tag-size', str(size),
+        '--aprilgrid-tag-spacing', str(spacing),
+        '--aprilgrid-family', family,
+        '--out', out_dir,
+    ]
+    if detector is not None:
+        args.extend(['--detector', detector])
+    return args
+
+
+def test_aprilgrid_detection(cli, fixture_dir):
+    # Backend may be compiled out (no-aprilgrid preset). In that case exit 4 +
+    # a clear message is expected; otherwise detection must succeed.
+    with tempfile.TemporaryDirectory(prefix='mscal_dbg_out_') as out:
+        proc = run_cli(cli, aprilgrid_args(fixture_dir, out))
+        if proc.returncode == 4:
+            if 'MSCAL_WITH_APRILGRID' not in proc.stderr:
+                print('[fail] K: backend-unavailable message missing',
+                      file=sys.stderr)
+                sys.stderr.write(proc.stderr)
+                return 1
+            print('[ok] K aprilgrid backend unavailable (clean error)')
+            return 0
+        if proc.returncode != 0:
+            print('[fail] K: exit %d' % proc.returncode, file=sys.stderr)
+            sys.stderr.write(proc.stderr)
+            return 1
+        if not assert_expected_output_files(out):
+            return 1
+        summary = read_summary(out)
+        for key, val in (
+            ('detector_name', 'apriltag_aprilgrid'),
+            ('target_type', 'aprilgrid'),
+            ('aprilgrid_tag_rows', '3'),
+            ('aprilgrid_tag_cols', '3'),
+            ('aprilgrid_tag_family', 'tag36h11'),
+        ):
+            got = grep(summary, key)
+            if got != val:
+                print('[fail] K: %s got %r want %s' % (key, got, val),
+                      file=sys.stderr)
+                return 1
+        if int(grep(summary, 'successful_frame_count')) < 1:
+            print('[fail] K: no successful frames', file=sys.stderr)
+            return 1
+
+        obs = read_observations(out)
+        if 'mscal.target_observations.v1' not in obs:
+            print('[fail] K: missing observations schema', file=sys.stderr)
+            return 1
+        if 'target_type: aprilgrid' not in obs:
+            print('[fail] K: observations target_type', file=sys.stderr)
+            return 1
+        for field in ('aprilgrid_tag_family', 'aprilgrid_tag_rows',
+                      'aprilgrid_tag_cols', 'aprilgrid_tag_size_m',
+                      'aprilgrid_tag_spacing'):
+            if field not in obs:
+                print('[fail] K: target_config missing ' + field,
+                      file=sys.stderr)
+                return 1
+        if count_observations_blocks(obs) < 1:
+            print('[fail] K: no observation blocks', file=sys.stderr)
+            return 1
+        # Global corner ids: tag 0 -> ids 0..3 present.
+        for cid in (0, 1, 2, 3):
+            c = corner_block(obs, cid)
+            if not c or not is_finite_number(c.get('image_x', '')) or \
+               not is_finite_number(c.get('image_y', '')):
+                print('[fail] K: corner %d image coords' % cid, file=sys.stderr)
+                return 1
+        arts = open(os.path.join(out, 'artifacts.yaml'), encoding='utf-8').read()
+        if not assert_artifacts_index(arts):
+            return 1
+    print('[ok] K aprilgrid detection')
+    return 0
+
+
+def test_aprilgrid_detector_target_mismatch(cli):
+    with tempfile.TemporaryDirectory(prefix='mscal_dbg_img_') as img, \
+         tempfile.TemporaryDirectory(prefix='mscal_dbg_out_') as out:
+        write_checkerboard_bmp(os.path.join(img, 'board.bmp'), 7, 10)
+        args = base_args(img, out, detector='apriltag_aprilgrid')
+        proc = run_cli(cli, args)
+        if proc.returncode != 1:
+            print('[fail] L: expected exit 1, got %d' % proc.returncode,
+                  file=sys.stderr)
+            return 1
+    print('[ok] L apriltag detector with checkerboard target rejected')
+    return 0
+
+
 def main():
-    if len(sys.argv) != 2:
-        print('usage: e2e_detect_targets_debug.py <mscal-cli>', file=sys.stderr)
+    if len(sys.argv) < 2:
+        print('usage: e2e_detect_targets_debug.py <mscal-cli> [aprilgrid_dir]',
+              file=sys.stderr)
         return 2
     cli = sys.argv[1]
+    aprilgrid_dir = sys.argv[2] if len(sys.argv) > 2 else None
     if not os.access(cli, os.X_OK):
         print('[fail] not executable: ' + cli, file=sys.stderr)
         return 1
@@ -422,14 +528,17 @@ def main():
         test_mixed,
         test_all_fail,
         test_unsupported_detector,
-        test_unsupported_target,
+        test_aprilgrid_target_without_flags,
         test_invalid_config,
         test_empty_folder,
         test_artifacts_round_trip,
         test_auto_format,
         test_robust_profile,
+        test_aprilgrid_detector_target_mismatch,
     ):
         rc |= fn(cli)
+    if aprilgrid_dir is not None:
+        rc |= test_aprilgrid_detection(cli, aprilgrid_dir)
     return rc
 
 
