@@ -118,6 +118,8 @@ CLI `select-target-observations`; EuRoC smoke
 [`docs/manual_validation/runs/euroc_m5aq_selector_cli_smoke.md`](docs/manual_validation/runs/euroc_m5aq_selector_cli_smoke.md).
 AprilGrid detector design (M5ar) and apriltag backend (M5at):
 [`docs/aprilgrid_detector_design.md`](docs/aprilgrid_detector_design.md).
+EuRoC AprilGrid real-data smoke (M5au):
+[`docs/manual_validation/runs/euroc_m5au_aprilgrid_real_smoke.md`](docs/manual_validation/runs/euroc_m5au_aprilgrid_real_smoke.md).
 Use `inspect-dataset --images <seq>/mav0/cam0 --image-format euroc_camera` and
 `inspect-dataset --imu <seq>/mav0/imu0 --imu-format euroc_imu`.
 The JS viewer remains useful for quick inspection.
@@ -348,8 +350,8 @@ and manifest template
 [`examples/camera_checkerboard_dataset.yaml`](examples/camera_checkerboard_dataset.yaml).
 Optional helper: `python3 tools/run_camera_checkerboard_smoke.py --manifest <yaml>`.
 
-**Planned next:** tracked small real-data fixture, one-shot image-folder calibration,
-real EuRoC AprilGrid signoff (M5au), fisheye, ArUco / ChArUco.
+**Planned next:** real EuRoC AprilGrid detection polish (corner ordering),
+Kalibr target-config parser, fisheye, ArUco / ChArUco.
 
 ## Public-header boundary
 

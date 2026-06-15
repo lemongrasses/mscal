@@ -579,6 +579,50 @@ The committed generator `generate_aprilgrid_images.cpp` (+ standalone
 
 ---
 
+## Update (M5au): EuRoC AprilGrid real-data smoke
+
+Real-data validation on EuRoC `cam_april` and `imu_april` sequences.
+Full report: [`manual_validation/runs/euroc_m5au_aprilgrid_real_smoke.md`](manual_validation/runs/euroc_m5au_aprilgrid_real_smoke.md).
+
+### Detection (real data)
+
+| Stream | Frames | Detection success | Yield | Median tags/view |
+|--------|-------:|------------------:|------:|-----------------:|
+| cam_april cam0 | 1450 | 378 | 26% | 5 |
+| cam_april cam1 | 1449 | 422 | 29% | 5 |
+| imu_april cam0 | 1439 | 1376 | **96%** | 9 |
+| imu_april cam1 | — | — | — | inspect failed (0 images) |
+
+**Conclusion:** `apriltag_aprilgrid` decodes real EuRoC AprilGrid tags. Yield is
+high on the IMU-focused sequence and low on stereo calibration trajectories
+(board often out of view). `target_observations.yaml` validates cleanly (schema,
+IDs, no duplicates).
+
+### Calibration (real data)
+
+`camera-calibrate` runs end-to-end on real AprilGrid detections (100-view
+uniform subsets) but **quality fails** on all tested streams:
+
+| Stream | RMS (px) | Quality | Checkerboard reference (M5ao) |
+|--------|----------:|---------|-------------------------------|
+| cam_april cam0 | 44.9 | failed | fx/fy ≈ 461/460, RMS ≈ 0.56 px |
+| cam_april cam1 | 44.0 | failed | — |
+| imu_april cam0 | 34.4 | failed | — |
+
+**Root cause:** observation quality — likely corner-ordering errors on rotated
+partial views (M5at geometric TL/TR/BR/BL classification) plus sparse tag
+coverage in `cam_april`. Not a solver or target-model bug (synthetic M5as
+calibrate still passes).
+
+### Still blocked (post-M5au)
+
+- Real AprilGrid intrinsic **signoff** (quality gate).
+- Kalibr `april_6x6.yaml` auto-import.
+- Robust corner ordering for rotated tags (`wave/phase1-m5av-aprilgrid-detection-polish`).
+- GUI AprilGrid overlay; stereo / IMU-camera calibration.
+
+---
+
 ## Appendix A — Dependency availability summary
 
 | Backend | Available in headless-ci today? | Notes |
