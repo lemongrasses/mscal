@@ -46,6 +46,10 @@ mscal_add_unit_test(unit_camera_diagnostics test_camera_diagnostics.cpp
                     mscal::adapters::common)
 mscal_add_unit_test(unit_target_detector_common test_target_detector_common.cpp
                     mscal::backend::target_detection)
+mscal_add_unit_test(unit_target_config_yaml test_target_config_yaml.cpp
+                    mscal::backend::target_detection)
+target_compile_definitions(unit_target_config_yaml PRIVATE
+  MSCAL_TEST_FIXTURE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures")
 mscal_add_unit_test(unit_opencv_checkerboard_detector
                     test_opencv_checkerboard_detector.cpp
                     mscal::backend::opencv_detectors)

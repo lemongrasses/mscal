@@ -826,6 +826,7 @@ int main(int argc, char** argv) {
   std::string dbg_ag_family    = "tag36h11";
   std::string dbg_detector            = "";
   std::string dbg_checkerboard_profile = "default";
+  std::string dbg_target_config        = "";
   std::string dbg_out;
   detect_dbg->add_option("--images", dbg_images,
                          "Path to image directory")->required();
@@ -835,29 +836,38 @@ int main(int argc, char** argv) {
       ->capture_default_str();
   detect_dbg->add_option("--sensor-id", dbg_sensor_id,
                          "Camera sensor id")->capture_default_str();
-  detect_dbg->add_option("--target", dbg_target,
-                         "Target type (checkerboard|aprilgrid)")
+  auto* opt_target = detect_dbg->add_option(
+      "--target", dbg_target, "Target type (checkerboard|aprilgrid). "
+                              "Inferred from --target-config when omitted.")
       ->capture_default_str();
-  detect_dbg->add_option("--checkerboard-rows", dbg_cb_rows,
-                         "Inner corner rows (OpenCV pattern height; "
-                         "checkerboard target)");
-  detect_dbg->add_option("--checkerboard-cols", dbg_cb_cols,
-                         "Inner corner columns (OpenCV pattern width; "
-                         "checkerboard target)");
-  detect_dbg->add_option("--square-size", dbg_square_size,
-                         "Checkerboard square size in meters "
-                         "(checkerboard target)");
-  detect_dbg->add_option("--aprilgrid-tag-rows", dbg_ag_rows,
-                         "AprilGrid tag rows (aprilgrid target)");
-  detect_dbg->add_option("--aprilgrid-tag-cols", dbg_ag_cols,
-                         "AprilGrid tag columns (aprilgrid target)");
-  detect_dbg->add_option("--aprilgrid-tag-size", dbg_ag_size,
-                         "AprilGrid tag size in meters (aprilgrid target)");
-  detect_dbg->add_option("--aprilgrid-tag-spacing", dbg_ag_spacing,
-                         "AprilGrid tag spacing ratio gap/size "
-                         "(aprilgrid target)");
-  detect_dbg->add_option("--aprilgrid-family", dbg_ag_family,
-                         "AprilGrid tag family (tag36h11). Default: tag36h11.")
+  detect_dbg->add_option(
+      "--target-config", dbg_target_config,
+      "Kalibr-style target-config YAML (AprilGrid). Supplies target geometry "
+      "instead of manual --aprilgrid-* flags; cannot be combined with them.");
+  auto* opt_cb_rows = detect_dbg->add_option(
+      "--checkerboard-rows", dbg_cb_rows,
+      "Inner corner rows (OpenCV pattern height; checkerboard target)");
+  auto* opt_cb_cols = detect_dbg->add_option(
+      "--checkerboard-cols", dbg_cb_cols,
+      "Inner corner columns (OpenCV pattern width; checkerboard target)");
+  auto* opt_square = detect_dbg->add_option(
+      "--square-size", dbg_square_size,
+      "Checkerboard square size in meters (checkerboard target)");
+  auto* opt_ag_rows = detect_dbg->add_option(
+      "--aprilgrid-tag-rows", dbg_ag_rows,
+      "AprilGrid tag rows (aprilgrid target)");
+  auto* opt_ag_cols = detect_dbg->add_option(
+      "--aprilgrid-tag-cols", dbg_ag_cols,
+      "AprilGrid tag columns (aprilgrid target)");
+  auto* opt_ag_size = detect_dbg->add_option(
+      "--aprilgrid-tag-size", dbg_ag_size,
+      "AprilGrid tag size in meters (aprilgrid target)");
+  auto* opt_ag_spacing = detect_dbg->add_option(
+      "--aprilgrid-tag-spacing", dbg_ag_spacing,
+      "AprilGrid tag spacing ratio gap/size (aprilgrid target)");
+  auto* opt_ag_family = detect_dbg->add_option(
+      "--aprilgrid-family", dbg_ag_family,
+      "AprilGrid tag family (tag36h11). Default: tag36h11.")
       ->capture_default_str();
   detect_dbg->add_option("--detector", dbg_detector,
                          "Detector backend (opencv_checkerboard|"
@@ -869,11 +879,17 @@ int main(int argc, char** argv) {
       ->capture_default_str();
   detect_dbg->add_option("--out", dbg_out, "Output directory")->required();
   detect_dbg->callback([&]() {
+    const bool target_flag_set = opt_target->count() > 0;
+    const bool geometry_flags_set =
+        opt_cb_rows->count() > 0 || opt_cb_cols->count() > 0 ||
+        opt_square->count() > 0 || opt_ag_rows->count() > 0 ||
+        opt_ag_cols->count() > 0 || opt_ag_size->count() > 0 ||
+        opt_ag_spacing->count() > 0 || opt_ag_family->count() > 0;
     std::exit(mscal::cli::run_detect_targets_debug(
         dbg_images, dbg_image_format, dbg_sensor_id, dbg_target, dbg_cb_rows,
         dbg_cb_cols, dbg_square_size, dbg_ag_rows, dbg_ag_cols, dbg_ag_size,
         dbg_ag_spacing, dbg_ag_family, dbg_detector, dbg_checkerboard_profile,
-        dbg_out));
+        dbg_out, dbg_target_config, target_flag_set, geometry_flags_set));
   });
 
   // -- select-target-observations (M5aq: subset target_observations.yaml) -----

@@ -430,6 +430,127 @@ def aprilgrid_args(img_dir, out_dir, rows=3, cols=3, size=0.088, spacing=0.3,
     return args
 
 
+def target_config_path(fixture_dir):
+    # fixture_dir is tests/fixtures/images/aprilgrid_synthetic; the target
+    # config fixture lives at tests/fixtures/target_configs/aprilgrid_3x3.yaml.
+    return os.path.normpath(
+        os.path.join(fixture_dir, '..', '..', 'target_configs',
+                     'aprilgrid_3x3.yaml'))
+
+
+def test_aprilgrid_target_config(cli, fixture_dir):
+    cfg = target_config_path(fixture_dir)
+    if not os.path.exists(cfg):
+        print('[fail] N: missing fixture %s' % cfg, file=sys.stderr)
+        return 1
+    with tempfile.TemporaryDirectory(prefix='mscal_dbg_out_') as out:
+        proc = run_cli(cli, [
+            '--images', fixture_dir, '--image-format', 'image_folder',
+            '--sensor-id', 'cam0', '--target-config', cfg, '--out', out,
+        ])
+        if proc.returncode == 4:
+            # no-aprilgrid build: parser ran, backend unavailable is acceptable.
+            if 'MSCAL_WITH_APRILGRID' not in proc.stderr:
+                print('[fail] N: backend-unavailable message missing',
+                      file=sys.stderr)
+                return 1
+            print('[ok] N aprilgrid target-config (backend unavailable)')
+            return 0
+        if proc.returncode != 0:
+            print('[fail] N: exit %d' % proc.returncode, file=sys.stderr)
+            sys.stderr.write(proc.stderr)
+            return 1
+        if not assert_expected_output_files(out):
+            return 1
+        summary = read_summary(out)
+        for key, val in (
+            ('target_type', 'aprilgrid'),
+            ('aprilgrid_tag_rows', '3'),
+            ('aprilgrid_tag_cols', '3'),
+            ('aprilgrid_tag_family', 'tag36h11'),
+        ):
+            got = grep(summary, key)
+            if got != val:
+                print('[fail] N: %s got %r want %s' % (key, got, val),
+                      file=sys.stderr)
+                return 1
+        if int(grep(summary, 'successful_frame_count')) < 1:
+            print('[fail] N: no successful frames', file=sys.stderr)
+            return 1
+        obs = read_observations(out)
+        if 'target_type: aprilgrid' not in obs:
+            print('[fail] N: observations target_type', file=sys.stderr)
+            return 1
+    print('[ok] N aprilgrid target-config')
+    return 0
+
+
+def test_target_config_mismatch(cli, fixture_dir):
+    # --target checkerboard with an aprilgrid target-config must fail (exit 1).
+    cfg = target_config_path(fixture_dir)
+    with tempfile.TemporaryDirectory(prefix='mscal_dbg_out_') as out:
+        proc = run_cli(cli, [
+            '--images', fixture_dir, '--image-format', 'image_folder',
+            '--sensor-id', 'cam0', '--target', 'checkerboard',
+            '--target-config', cfg, '--out', out,
+        ])
+        if proc.returncode != 1:
+            print('[fail] O: expected exit 1, got %d' % proc.returncode,
+                  file=sys.stderr)
+            return 1
+    print('[ok] O target-config / --target mismatch rejected')
+    return 0
+
+
+def test_target_config_mixing_rejected(cli, fixture_dir):
+    # --target-config combined with a manual geometry flag must fail (exit 1).
+    cfg = target_config_path(fixture_dir)
+    with tempfile.TemporaryDirectory(prefix='mscal_dbg_out_') as out:
+        proc = run_cli(cli, [
+            '--images', fixture_dir, '--image-format', 'image_folder',
+            '--sensor-id', 'cam0', '--target-config', cfg,
+            '--aprilgrid-tag-rows', '6', '--out', out,
+        ])
+        if proc.returncode != 1:
+            print('[fail] P: expected exit 1, got %d' % proc.returncode,
+                  file=sys.stderr)
+            return 1
+    print('[ok] P target-config + manual flag mixing rejected')
+    return 0
+
+
+def test_target_config_missing_file(cli, fixture_dir):
+    with tempfile.TemporaryDirectory(prefix='mscal_dbg_out_') as out:
+        proc = run_cli(cli, [
+            '--images', fixture_dir, '--image-format', 'image_folder',
+            '--sensor-id', 'cam0', '--target-config',
+            os.path.join(out, 'does_not_exist.yaml'), '--out', out,
+        ])
+        if proc.returncode == 0:
+            print('[fail] Q: expected nonzero for missing config',
+                  file=sys.stderr)
+            return 1
+    print('[ok] Q missing target-config file rejected')
+    return 0
+
+
+def test_target_config_invalid(cli, fixture_dir):
+    with tempfile.TemporaryDirectory(prefix='mscal_dbg_out_') as out:
+        bad = os.path.join(out, 'bad.yaml')
+        with open(bad, 'w', encoding='utf-8') as f:
+            f.write("target_type: 'aprilgrid'\ntagRows: 6\n")  # missing fields
+        proc = run_cli(cli, [
+            '--images', fixture_dir, '--image-format', 'image_folder',
+            '--sensor-id', 'cam0', '--target-config', bad, '--out', out,
+        ])
+        if proc.returncode == 0:
+            print('[fail] R: expected nonzero for invalid config',
+                  file=sys.stderr)
+            return 1
+    print('[ok] R invalid target-config rejected')
+    return 0
+
+
 def test_aprilgrid_detection(cli, fixture_dir):
     # Backend may be compiled out (no-aprilgrid preset). In that case exit 4 +
     # a clear message is expected; otherwise detection must succeed.
@@ -630,6 +751,11 @@ def main():
     if aprilgrid_dir is not None:
         rc |= test_aprilgrid_detection(cli, aprilgrid_dir)
         rc |= test_aprilgrid_rotation_invariance(cli, aprilgrid_dir)
+        rc |= test_aprilgrid_target_config(cli, aprilgrid_dir)
+        rc |= test_target_config_mismatch(cli, aprilgrid_dir)
+        rc |= test_target_config_mixing_rejected(cli, aprilgrid_dir)
+        rc |= test_target_config_missing_file(cli, aprilgrid_dir)
+        rc |= test_target_config_invalid(cli, aprilgrid_dir)
     return rc
 
 

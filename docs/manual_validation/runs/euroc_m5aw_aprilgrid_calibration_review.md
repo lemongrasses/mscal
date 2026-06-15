@@ -10,6 +10,11 @@
 | CLI | `build/headless-ci/apps/mscal_cli/mscal-cli` |
 | Build preset | `headless-ci` (`MSCAL_WITH_APRILGRID=ON`, `tag36h11`) |
 
+> **Follow-up (M5ax):** manual `--aprilgrid-*` geometry flags can now be replaced
+> by `--target-config <april_6x6.yaml>`. The target-config path reproduces the
+> calibration results below **exactly** (cam_april cam0: fx 456.1, RMS 0.749).
+> See [M5ax target-config smoke](euroc_m5ax_aprilgrid_target_config_smoke.md).
+
 No EuRoC images, CSV files, or generated artifacts from `/tmp` are committed. This note
 is the **formal post-M5av signoff review** of the real EuRoC AprilGrid intrinsic
 calibration pipeline.

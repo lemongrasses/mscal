@@ -1,0 +1,8 @@
+# Kalibr-style AprilGrid target config for the synthetic 3x3 fixture (M5ax).
+# Mirrors the EuRoC april_6x6.yaml shape (indented keys, inline comments,
+# single-quoted target_type) but sized for tests/fixtures/images/aprilgrid_synthetic.
+target_type: 'aprilgrid'  # gridtype
+tagCols: 3                 # number of apriltags per row
+tagRows: 3                 # number of apriltags per column
+tagSize: 0.088             # edge length of one tag [m]
+tagSpacing: 0.3            # ratio of inter-tag gap to tagSize

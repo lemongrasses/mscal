@@ -81,6 +81,13 @@ target_config:
 - **Corner ordering fixed (M5av):** the detector maps apriltag's tag-local
   corner array to `corner_k` by **identity** (`out[k] = p[k]`), verified on real
   EuRoC data.
+- **Kalibr target-config parsing (M5ax):** `detect-targets-debug --target-config
+  <april_6x6.yaml>` supplies AprilGrid geometry from a Kalibr-style YAML, so the
+  manual `--aprilgrid-*` flags are no longer required (they remain available but
+  are mutually exclusive with `--target-config`). Field mapping
+  `tagRows/tagCols/tagSize/tagSpacing` → AprilGridConfig; default family
+  `tag36h11`. On real EuRoC data the target-config path reproduces the M5aw
+  manual-flag calibration exactly (cam_april cam0: fx 456.1, RMS 0.749).
 - **Real EuRoC AprilGrid calibration signoff (M5aw):** all evaluated streams
   pass with RMS ≈ 0.75 px (was 34–45 px, failed). Intrinsics within ~1% of
   checkerboard reference. See

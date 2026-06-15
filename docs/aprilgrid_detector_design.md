@@ -556,6 +556,8 @@ placeholder.
 
 ### CLI
 
+Manual flags:
+
 ```
 mscal-cli detect-targets-debug \
   --images <dir> --image-format image_folder \
@@ -568,12 +570,36 @@ mscal-cli detect-targets-debug \
   --out <out>
 ```
 
+Kalibr-style target config (M5ax) — no manual geometry flags needed:
+
+```
+mscal-cli detect-targets-debug \
+  --images <euroc>/cam_april/mav0/cam0 --image-format euroc_camera \
+  --sensor-id cam0 \
+  --target-config <euroc>/cam_april/april_6x6.yaml \
+  --detector apriltag_aprilgrid \
+  --out <out>
+```
+
 - New options: `--target aprilgrid`, `--aprilgrid-tag-rows`,
   `--aprilgrid-tag-cols`, `--aprilgrid-tag-size`, `--aprilgrid-tag-spacing`,
   `--aprilgrid-family`. `--detector` now defaults per target.
+- **`--target-config <path>` (M5ax):** parses a Kalibr-style AprilGrid YAML and
+  supplies the geometry. Field mapping: `tagRows→tag_rows`, `tagCols→tag_cols`,
+  `tagSize→tag_size_m`, `tagSpacing→tag_spacing`, optional `tagFamily→tag_family`
+  (default `tag36h11`). Target type is inferred from the config, so `--target`
+  may be omitted; if given it must match the config's `target_type`.
+  **Precedence policy (v1): `--target-config` and manual geometry flags are
+  mutually exclusive** (mixing → exit 1). Checkerboard target-config parsing is
+  out of scope; an unsupported `target_type` is rejected. The parser lives in
+  `backends/target_detection` and is built in every preset, so in a
+  no-AprilGrid build `--target-config` still parses, then the AprilGrid backend
+  check returns exit 4.
 - Errors: `--target aprilgrid` without the AprilGrid backend → exit 4 with
   *rebuild with MSCAL_WITH_APRILGRID=ON*; `--detector apriltag_aprilgrid` with a
-  non-aprilgrid target → exit 1. Checkerboard CLI behavior is unchanged.
+  non-aprilgrid target → exit 1; missing/invalid `--target-config` → exit 2;
+  `--target`/config mismatch or flag mixing → exit 1. Checkerboard CLI behavior
+  is unchanged.
 - Outputs (unchanged shape): `target_detection_summary.yaml` (now with
   AprilGrid config fields), `target_observations.yaml`
   (`target_type: aprilgrid`), `artifacts.yaml`.

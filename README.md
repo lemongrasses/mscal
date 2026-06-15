@@ -314,6 +314,21 @@ mscal-cli detect-targets-debug --images frames/ --image-format image_folder \
   --sensor-id cam0 --out out/
 ```
 
+A Kalibr-style AprilGrid target YAML (e.g. EuRoC `april_6x6.yaml`) can replace
+the manual geometry flags via `--target-config` (M5ax):
+
+```bash
+mscal-cli detect-targets-debug --images cam_april/mav0/cam0 \
+  --image-format euroc_camera --sensor-id cam0 \
+  --target-config cam_april/april_6x6.yaml --out out/
+```
+
+`--target-config` infers the target type and supplies geometry
+(`tagRows/tagCols/tagSize/tagSpacing` → AprilGrid config; default family
+`tag36h11`); it is mutually exclusive with manual `--aprilgrid-*` flags and, if
+`--target` is given, must match the config's `target_type`. Checkerboard
+target-config parsing is not yet implemented (use manual flags).
+
 When `MSCAL_WITH_APRILGRID=OFF`, `--target aprilgrid` fails loudly (exit 4,
 *rebuild with MSCAL_WITH_APRILGRID=ON*). Inner-corner rows/cols match OpenCV
 `patternSize = (cols, rows)`. Outputs are `target_detection_summary.yaml`,

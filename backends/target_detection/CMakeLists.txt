@@ -16,6 +16,7 @@ endif()
 add_library(mscal_backend_target_detection STATIC
   src/target_detector_registry.cpp
   src/target_observation_yaml.cpp
+  src/target_config_yaml.cpp
 )
 add_library(mscal::backend::target_detection ALIAS mscal_backend_target_detection)
 

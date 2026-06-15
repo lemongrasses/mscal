@@ -381,13 +381,14 @@ auto sniff parity.
 | File | Target | mscal today |
 |------|--------|-------------|
 | `checkerboard_7x6.yaml` | 7×6 inner corners, 0.06 m | Manual `--checkerboard-rows 7 --checkerboard-cols 6 --square-size 0.06` |
-| `april_6x6.yaml` | 6×6 AprilGrid | Manual `--aprilgrid-*` flags + `apriltag_aprilgrid` (M5at). Real detect + calibrate **pass** post-M5av ([M5aw review](../manual_validation/runs/euroc_m5aw_aprilgrid_calibration_review.md)). |
+| `april_6x6.yaml` | 6×6 AprilGrid | Parsed directly via `--target-config` (M5ax) **or** manual `--aprilgrid-*` flags + `apriltag_aprilgrid` (M5at). Real detect + calibrate **pass** post-M5av ([M5aw review](../manual_validation/runs/euroc_m5aw_aprilgrid_calibration_review.md)). |
 
 **Design:**
 
-- **v1 EuRoC adapters do not parse** sequence-level target YAML.
-- Future `target_config` reader may map Kalibr checkerboard fields →
-  `CheckerboardConfig` / CLI defaults.
+- **AprilGrid target YAML is parsed** via `detect-targets-debug --target-config`
+  (M5ax): Kalibr `april_6x6.yaml` → `AprilGridConfig`. Checkerboard target-config
+  parsing is still future work (map Kalibr checkerboard fields →
+  `CheckerboardConfig`); checkerboard uses manual flags today.
 - **AprilGrid** detector implemented (M5at); real EuRoC smoke (M5au); corner
   ordering fixed (M5av); formal calibration signoff (M5aw). All evaluated
   streams pass with RMS ≈ 0.75 px — see

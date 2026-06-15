@@ -18,6 +18,9 @@ int run_detect_targets_debug(const std::string& images_path,
                              const std::string& aprilgrid_family,
                              const std::string& detector_name,
                              const std::string& checkerboard_profile,
-                             const std::string& out_dir);
+                             const std::string& out_dir,
+                             const std::string& target_config_path = "",
+                             bool               target_flag_set    = false,
+                             bool               geometry_flags_set = false);
 
 }  // namespace mscal::cli

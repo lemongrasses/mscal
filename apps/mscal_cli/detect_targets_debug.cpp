@@ -15,6 +15,7 @@
 #include <mscal/adapters/common/camera_data_source_config.hpp>
 #include <mscal/adapters/common/camera_dataset_reader.hpp>
 #include <mscal/backend/opencv_detectors/checkerboard_detector.hpp>
+#include <mscal/backend/target_detection/target_config_yaml.hpp>
 #include <mscal/backend/target_detection/target_detection_request.hpp>
 #include <mscal/backend/target_detection/target_detector_registry.hpp>
 #include <mscal/backend/target_detection/target_observation_yaml.hpp>
@@ -227,7 +228,10 @@ int run_detect_targets_debug(const std::string& images_path,
                              const std::string& aprilgrid_family,
                              const std::string& detector_name,
                              const std::string& checkerboard_profile,
-                             const std::string& out_dir) {
+                             const std::string& out_dir,
+                             const std::string& target_config_path,
+                             bool               target_flag_set,
+                             bool               geometry_flags_set) {
   namespace fs     = std::filesystem;
   namespace common = adapters::common;
   namespace td     = backend::target_detection;
@@ -241,10 +245,40 @@ int run_detect_targets_debug(const std::string& images_path,
     return static_cast<int>(ExitCode::UserError);
   }
 
-  const bool is_checkerboard = target_name == "checkerboard";
-  const bool is_aprilgrid    = target_name == "aprilgrid";
+  // Resolve target geometry: either from a Kalibr-style --target-config YAML or
+  // from manual flags. Policy (v1): the two are mutually exclusive to avoid
+  // ambiguous precedence. --target-config currently supports AprilGrid only.
+  std::string     effective_target = target_name;
+  AprilGridConfig config_april;
+  bool            from_target_config = false;
+  if (!target_config_path.empty()) {
+    if (geometry_flags_set) {
+      std::cerr << "detect-targets-debug: --target-config cannot be combined "
+                   "with manual geometry flags (--aprilgrid-* / "
+                   "--checkerboard-* / --square-size). Use one or the other.\n";
+      return static_cast<int>(ExitCode::UserError);
+    }
+    auto parsed = td::load_target_config_from_file(target_config_path);
+    if (!parsed.ok()) {
+      std::cerr << "detect-targets-debug: " << parsed.error().message() << "\n";
+      return static_cast<int>(exit_code_for(parsed.error().code()));
+    }
+    const TargetType tt = target_type_of(parsed.value());
+    effective_target    = std::string{target_type_name(tt)};
+    if (target_flag_set && target_name != effective_target) {
+      std::cerr << "detect-targets-debug: --target '" << target_name
+                << "' does not match --target-config target_type '"
+                << effective_target << "'.\n";
+      return static_cast<int>(ExitCode::UserError);
+    }
+    config_april       = std::get<AprilGridConfig>(parsed.value());
+    from_target_config = true;
+  }
+
+  const bool is_checkerboard = effective_target == "checkerboard";
+  const bool is_aprilgrid    = effective_target == "aprilgrid";
   if (!is_checkerboard && !is_aprilgrid) {
-    std::cerr << "detect-targets-debug: unsupported --target '" << target_name
+    std::cerr << "detect-targets-debug: unsupported --target '" << effective_target
               << "'. Supported: checkerboard, aprilgrid.\n";
     return static_cast<int>(ExitCode::UserError);
   }
@@ -299,6 +333,16 @@ int run_detect_targets_debug(const std::string& images_path,
       return static_cast<int>(exit_code_for(v.code()));
     }
     target_cfg = board_cfg;
+  } else if (from_target_config) {
+    // Geometry already parsed and validated from the YAML; only set the
+    // debug-detection threshold (one decoded tag per frame).
+    april_cfg = config_april;
+    april_cfg.min_detected_tags = 1;
+    if (auto v = april_cfg.validate(); !v.ok()) {
+      std::cerr << "detect-targets-debug: " << v.message() << "\n";
+      return static_cast<int>(exit_code_for(v.code()));
+    }
+    target_cfg = april_cfg;
   } else {
     if (aprilgrid_tag_rows < 1 || aprilgrid_tag_cols < 1) {
       std::cerr << "detect-targets-debug: --aprilgrid-tag-rows and "
@@ -442,7 +486,7 @@ int run_detect_targets_debug(const std::string& images_path,
   std::cout << "detect-targets-debug\n"
             << "  input            : " << images_path << "\n"
             << "  sensor           : " << result.sensor_id.to_string() << "\n"
-            << "  target           : " << target_name << "\n"
+            << "  target           : " << effective_target << "\n"
             << "  detector         : " << result.detector_name << "\n";
   if (is_checkerboard) {
     std::cout << "  checkerboard_profile : " << checkerboard_profile << "\n";
