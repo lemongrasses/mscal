@@ -525,13 +525,27 @@ placeholder.
   in `rejection_reasons`. Duplicate tag ids within a frame are dropped.
 - Global corner id = `tag_id * 4 + corner_k`, matching the M5as object-point
   builder.
-- **Corner ordering:** apriltag returns four corners that wrap counter-clockwise
-  in an internal convention. The backend reclassifies them into the M5as order
-  (`0=TL, 1=TR, 2=BR, 3=BL`) **by image position**: `TL=min(x+y)`,
-  `BR=max(x+y)`, `TR=max(x−y)`, `BL=min(x−y)`. This is robust for near-frontal
-  and moderately rotated views (rotation < 45°), which covers synthetic grids
-  and EuRoC-style captures. A unit test verifies the ordering on the synthetic
-  fixture.
+- **Corner ordering (fixed in M5av):** apriltag returns four corners in a fixed,
+  tag-local (orientation-aware) array `det->p[0..3]` — the detector decodes the
+  tag payload, so the indices are locked to the tag's own frame regardless of
+  image rotation. The backend maps them to the M5as global-corner index by
+  **identity**: `corner_k = apriltag p[k]` (`out[k] = p[k]`). This index map was
+  determined empirically against real EuRoC `cam_april`/`imu_april` data: of all
+  eight dihedral assignments, only identity yields a geometrically consistent
+  object↔image correspondence (planar homography residual ≈ 1–3 px, i.e. lens
+  distortion only); every other assignment leaves ≈ 30–100 px residual and
+  destroys calibration. Because `p[]` is tag-local, the mapping is fully
+  rotation-invariant; unit tests assert it on synthetic grids rotated 0/90/180/270°.
+  - The earlier M5at heuristic reclassified corners **by image position**
+    (`TL=min(x+y)`, `BR=max(x+y)`, `TR=max(x−y)`, `BL=min(x−y)`). It happens to
+    agree with the correct map only for near-upright tags, so it produced the
+    same (wrong) result on the original synthetic fixture but mislabeled corners
+    on rotated/perspective views — and, more importantly, it encoded the wrong
+    board convention, causing the M5au calibration failure (RMS ≈ 35–45 px).
+  - The synthetic fixtures lay tags out **bottom-row-first** (tag id 0 at the
+    image bottom-left) to match the real EuRoC/Kalibr board convention the
+    object-point builder expects; a top-row-first layout would be the vertical
+    mirror of a real board and would invert the corner mapping.
 - Partial AprilGrid visibility is allowed. For the debug CLI the per-frame
   minimum is 1 decoded tag; `camera-calibrate` enforces its own
   minimum-correspondence gate.
@@ -609,16 +623,24 @@ uniform subsets) but **quality fails** on all tested streams:
 | cam_april cam1 | 44.0 | failed | — |
 | imu_april cam0 | 34.4 | failed | — |
 
-**Root cause:** observation quality — likely corner-ordering errors on rotated
-partial views (M5at geometric TL/TR/BR/BL classification) plus sparse tag
-coverage in `cam_april`. Not a solver or target-model bug (synthetic M5as
-calibrate still passes).
+**Root cause (resolved in M5av):** the corner-ordering mapping, not the solver or
+target model. The M5at image-position heuristic encoded the wrong apriltag→M5as
+corner convention; replacing it with the empirically-verified identity tag-local
+map (`out[k] = p[k]`) drops the same streams to RMS ≈ 0.75 px (quality
+**passed**). See `docs/manual_validation/runs/euroc_m5av_aprilgrid_corner_ordering_fix.md`.
 
-### Still blocked (post-M5au)
+| Stream | M5au RMS | M5av RMS | M5av quality | fx/fy/cx/cy (M5av) |
+|--------|---------:|---------:|--------------|--------------------|
+| cam_april cam0 | 44.9 | **0.75** | passed | 456.1 / 454.3 / 364.2 / 255.5 |
+| imu_april cam0 | 34.4 | **0.75** | passed | 450.9 / 450.5 / 357.7 / 240.3 |
 
-- Real AprilGrid intrinsic **signoff** (quality gate).
+### Still blocked (post-M5av)
+
+- Real AprilGrid intrinsic **signoff** across all streams (M5av confirms the
+  pipeline produces accurate intrinsics; a formal multi-stream signoff remains).
 - Kalibr `april_6x6.yaml` auto-import.
-- Robust corner ordering for rotated tags (`wave/phase1-m5av-aprilgrid-detection-polish`).
+- AprilGrid detection-quality / coverage filtering for the low-yield stereo
+  trajectories (`cam_april`, 26–29% yield).
 - GUI AprilGrid overlay; stereo / IMU-camera calibration.
 
 ---

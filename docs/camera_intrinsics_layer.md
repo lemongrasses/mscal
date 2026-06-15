@@ -77,9 +77,14 @@ target_config:
   --target aprilgrid --detector apriltag_aprilgrid` emits
   `mscal.target_observations.v1` with `target_type: aprilgrid`, consumable
   directly by `camera-calibrate`. Built behind `MSCAL_WITH_APRILGRID=ON`
-  (AprilRobotics `apriltag`, `tag36h11`). Real EuRoC detection works; calibration
-  quality fails on tested streams ([M5au smoke](manual_validation/runs/euroc_m5au_aprilgrid_real_smoke.md)).
-  See [`aprilgrid_detector_design.md`](aprilgrid_detector_design.md).
+  (AprilRobotics `apriltag`, `tag36h11`).
+- **Corner ordering fixed (M5av):** the detector maps apriltag's tag-local
+  corner array to `corner_k` by **identity** (`out[k] = p[k]`), verified on real
+  EuRoC data. Real AprilGrid calibration now **passes**: `cam_april`/`imu_april`
+  cam0 reach RMS ≈ 0.75 px (was 44.9 / 34.4 px, failed), intrinsics close to the
+  known EuRoC values. See
+  [M5av corner-ordering fix](manual_validation/runs/euroc_m5av_aprilgrid_corner_ordering_fix.md)
+  and [`aprilgrid_detector_design.md`](aprilgrid_detector_design.md).
 
 ### Target observation view selection (M5aq)
 

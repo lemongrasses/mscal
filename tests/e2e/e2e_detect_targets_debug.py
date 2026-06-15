@@ -497,6 +497,96 @@ def test_aprilgrid_detection(cli, fixture_dir):
     return 0
 
 
+def parse_views(obs_text):
+    """Split observations YAML into per-view dicts of {corner_id: (x, y)}."""
+    views = []
+    current = None
+    for line in obs_text.splitlines():
+        if re.match(r'\s*-\s*frame_index:', line):
+            current = {}
+            views.append(current)
+            continue
+        if current is None:
+            continue
+        m = re.match(r'\s*-\s*id:\s*(\d+)\s*$', line)
+        if m:
+            current['_pending'] = int(m.group(1))
+            continue
+        mx = re.match(r'\s+image_x:\s*(\S+)', line)
+        if mx and '_pending' in current:
+            current.setdefault('_x', {})[current['_pending']] = float(mx.group(1))
+            continue
+        my = re.match(r'\s+image_y:\s*(\S+)', line)
+        if my and '_pending' in current:
+            current.setdefault('_y', {})[current['_pending']] = float(my.group(1))
+    out = []
+    for v in views:
+        xs, ys = v.get('_x', {}), v.get('_y', {})
+        out.append({cid: (xs[cid], ys[cid]) for cid in xs if cid in ys})
+    return out
+
+
+def test_aprilgrid_rotation_invariance(cli, fixture_dir):
+    """M5av: rotated synthetic AprilGrid views (rot0/90/180/270) must each
+    detect the full grid, with no duplicate corner ids per view and the same
+    tag-id set across all rotations (tag-local corner ordering)."""
+    png_count = len([f for f in os.listdir(fixture_dir)
+                     if f.lower().endswith('.png')])
+    with tempfile.TemporaryDirectory(prefix='mscal_dbg_out_') as out:
+        proc = run_cli(cli, aprilgrid_args(fixture_dir, out))
+        if proc.returncode == 4:
+            print('[ok] M aprilgrid rotation (backend unavailable)')
+            return 0
+        if proc.returncode != 0:
+            print('[fail] M: exit %d' % proc.returncode, file=sys.stderr)
+            sys.stderr.write(proc.stderr)
+            return 1
+        if not assert_expected_output_files(out):
+            return 1
+        summary = read_summary(out)
+        succ = int(grep(summary, 'successful_frame_count'))
+        # Every rotated image is a fully-detectable grid.
+        if succ != png_count:
+            print('[fail] M: successful_frame_count %d != png_count %d'
+                  % (succ, png_count), file=sys.stderr)
+            return 1
+
+        obs = read_observations(out)
+        if 'target_type: aprilgrid' not in obs:
+            print('[fail] M: observations target_type', file=sys.stderr)
+            return 1
+        views = parse_views(obs)
+        if len(views) != png_count:
+            print('[fail] M: parsed %d views, want %d'
+                  % (len(views), png_count), file=sys.stderr)
+            return 1
+
+        tag_id_sets = []
+        for vi, view in enumerate(views):
+            ids = list(view.keys())
+            if not ids:
+                print('[fail] M: empty view %d' % vi, file=sys.stderr)
+                return 1
+            if len(ids) != len(set(ids)):
+                print('[fail] M: duplicate corner ids in view %d' % vi,
+                      file=sys.stderr)
+                return 1
+            # 3x3 grid -> valid global ids 0..35.
+            if any(cid < 0 or cid >= 36 for cid in ids):
+                print('[fail] M: out-of-range corner id in view %d' % vi,
+                      file=sys.stderr)
+                return 1
+            tag_id_sets.append(frozenset(cid // 4 for cid in ids))
+
+        # Same tag-id set must appear in every rotated view.
+        if len(set(tag_id_sets)) != 1:
+            print('[fail] M: tag-id set differs across rotations: %r'
+                  % (tag_id_sets,), file=sys.stderr)
+            return 1
+    print('[ok] M aprilgrid rotation invariance')
+    return 0
+
+
 def test_aprilgrid_detector_target_mismatch(cli):
     with tempfile.TemporaryDirectory(prefix='mscal_dbg_img_') as img, \
          tempfile.TemporaryDirectory(prefix='mscal_dbg_out_') as out:
@@ -539,6 +629,7 @@ def main():
         rc |= fn(cli)
     if aprilgrid_dir is not None:
         rc |= test_aprilgrid_detection(cli, aprilgrid_dir)
+        rc |= test_aprilgrid_rotation_invariance(cli, aprilgrid_dir)
     return rc
 
 

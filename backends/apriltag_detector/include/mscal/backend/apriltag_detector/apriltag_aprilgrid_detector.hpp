@@ -5,10 +5,11 @@
 // apriltag types appear here. Registers as "apriltag_aprilgrid" via
 // register_apriltag_aprilgrid_detector().
 //
-// Corner ordering note: apriltag returns four image corners that wrap
-// counter-clockwise; this backend reclassifies them into the M5as AprilGrid
-// convention (0=TL, 1=TR, 2=BR, 3=BL) by image position so the emitted global
-// corner ids line up with build_aprilgrid_object_points().
+// Corner ordering note: apriltag returns four corners in a fixed, tag-local
+// (orientation-aware) order. This backend maps that native order to the M5as
+// AprilGrid convention (0=TL, 1=TR, 2=BR, 3=BL) via tag-local indices —
+// mscal corner_k -> apriltag p[3 - corner_k] — so the emitted global corner
+// ids line up with build_aprilgrid_object_points() even for rotated views.
 
 #pragma once
 

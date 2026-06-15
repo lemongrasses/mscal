@@ -9,6 +9,12 @@
 | Work root (`/tmp` only) | `/tmp/mscal_euroc_review/m5au` |
 | CLI | `build/headless-ci/apps/mscal_cli/mscal-cli` |
 
+> **Resolved in M5av.** The calibration failures recorded below were caused by
+> the AprilGrid corner-ordering map, not the solver. Replacing the M5at
+> image-position heuristic with the identity tag-local map drops these streams to
+> RMS ≈ 0.75 px (quality **passed**). See
+> [M5av corner-ordering fix](euroc_m5av_aprilgrid_corner_ordering_fix.md).
+
 No EuRoC images, CSV files, or generated artifacts from `/tmp` are committed. This note
 records **actual command results** on real EuRoC AprilGrid sequences using the
 `apriltag_aprilgrid` backend from M5at.

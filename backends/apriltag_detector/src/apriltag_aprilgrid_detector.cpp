@@ -117,28 +117,37 @@ struct ImageU8 {
   ImageU8& operator=(const ImageU8&) = delete;
 };
 
-// Reclassify apriltag's four (counter-clockwise) corners into the M5as order
-// 0=TL, 1=TR, 2=BR, 3=BL using image position. Robust for near-frontal /
-// moderately rotated views (rotation < 45 deg), which covers synthetic grids
-// and EuRoC-style captures.
+// Map AprilRobotics apriltag's native corner array det->p[0..3] to the M5as
+// AprilGrid global-corner index corner_k (0,1,2,3).
+//
+// apriltag's p[] is a fixed, tag-local (orientation-aware) ordering: the
+// detector decodes the tag payload (hence orientation), so p[] indices are
+// locked to the tag's own frame regardless of how the tag is rotated/skewed in
+// the image. Verified empirically (M5av) against rendered tag36h11 at
+// 0/90/180/270 deg: each p[k] tracks the same physical tag corner through every
+// rotation, so any fixed index map is rotation-invariant (unlike the old
+// min/max(x+-y) image-space heuristic, which mislabeled rotated corners).
+//
+// The index map itself is pinned to the EuRoC / Kalibr AprilGrid convention
+// that the M5as object-point builder encodes (global_corner_id -> tag-local
+// corner, see calibration/.../aprilgrid_object_points.cpp). It was determined
+// empirically against real EuRoC cam_april / imu_april data (M5av): of all
+// eight dihedral assignments, only the IDENTITY map
+//   corner_k = j  for apriltag p[j]
+// yields a geometrically consistent object<->image correspondence (planar
+// homography residual ~1-3 px, i.e. lens distortion only); every other
+// assignment leaves a ~30-100 px residual and destroys calibration. We
+// therefore pass apriltag's corners through unchanged: out[k] = p[k].
+//
+// Note: a tag rendered upright by apriltag_to_image is the vertical mirror of
+// how it sits on a real Kalibr board relative to the M5as (row 0 = top, y-down)
+// global-id layout, so the committed synthetic fixtures lay tags out bottom-row
+// first to match this same convention.
 void order_corners_tl_tr_br_bl(const double p[4][2], double out[4][2]) {
-  int tl = 0, tr = 0, br = 0, bl = 0;
-  double min_sum = p[0][0] + p[0][1];
-  double max_sum = min_sum;
-  double min_diff = p[0][0] - p[0][1];
-  double max_diff = min_diff;
-  for (int k = 1; k < 4; ++k) {
-    const double sum  = p[k][0] + p[k][1];
-    const double diff = p[k][0] - p[k][1];
-    if (sum < min_sum)  { min_sum = sum;  tl = k; }
-    if (sum > max_sum)  { max_sum = sum;  br = k; }
-    if (diff > max_diff) { max_diff = diff; tr = k; }
-    if (diff < min_diff) { min_diff = diff; bl = k; }
+  for (int k = 0; k < 4; ++k) {
+    out[k][0] = p[k][0];
+    out[k][1] = p[k][1];
   }
-  out[0][0] = p[tl][0]; out[0][1] = p[tl][1];  // TL: min(x+y)
-  out[1][0] = p[tr][0]; out[1][1] = p[tr][1];  // TR: max(x-y)
-  out[2][0] = p[br][0]; out[2][1] = p[br][1];  // BR: max(x+y)
-  out[3][0] = p[bl][0]; out[3][1] = p[bl][1];  // BL: min(x-y)
 }
 
 // M5as AprilGrid object-point convention (z=0 plane, +x across columns,
