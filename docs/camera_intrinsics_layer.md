@@ -80,10 +80,12 @@ target_config:
   (AprilRobotics `apriltag`, `tag36h11`).
 - **Corner ordering fixed (M5av):** the detector maps apriltag's tag-local
   corner array to `corner_k` by **identity** (`out[k] = p[k]`), verified on real
-  EuRoC data. Real AprilGrid calibration now **passes**: `cam_april`/`imu_april`
-  cam0 reach RMS ≈ 0.75 px (was 44.9 / 34.4 px, failed), intrinsics close to the
-  known EuRoC values. See
-  [M5av corner-ordering fix](manual_validation/runs/euroc_m5av_aprilgrid_corner_ordering_fix.md)
+  EuRoC data.
+- **Real EuRoC AprilGrid calibration signoff (M5aw):** all evaluated streams
+  pass with RMS ≈ 0.75 px (was 34–45 px, failed). Intrinsics within ~1% of
+  checkerboard reference. See
+  [M5aw calibration review](manual_validation/runs/euroc_m5aw_aprilgrid_calibration_review.md),
+  [M5av corner-ordering fix](manual_validation/runs/euroc_m5av_aprilgrid_corner_ordering_fix.md),
   and [`aprilgrid_detector_design.md`](aprilgrid_detector_design.md).
 
 ### Target observation view selection (M5aq)

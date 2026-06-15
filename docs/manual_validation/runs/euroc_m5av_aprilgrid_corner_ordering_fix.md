@@ -132,7 +132,9 @@ EuRoC cam0 values (~458/457/367/248).
 | cam_april cam0 | 44.9 | failed | **0.749** | **passed** |
 | imu_april cam0 | 34.4 | failed | **0.749** | **passed** |
 
-A ~45×–47× reduction in RMS; both streams now pass the `default` quality gate.
+A ~45×–47× reduction in RMS; all three evaluated streams now pass the `default`
+quality gate. Formal multi-stream signoff:
+[euroc_m5aw_aprilgrid_calibration_review.md](euroc_m5aw_aprilgrid_calibration_review.md).
 
 ## 9. Remaining limitations
 

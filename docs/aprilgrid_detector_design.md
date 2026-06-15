@@ -614,32 +614,35 @@ IDs, no duplicates).
 
 ### Calibration (real data)
 
-`camera-calibrate` runs end-to-end on real AprilGrid detections (100-view
-uniform subsets) but **quality fails** on all tested streams:
+**M5au (pre-fix):** `camera-calibrate` ran end-to-end but **quality failed** on
+all tested streams (RMS 34–45 px). Root cause: wrong corner-ordering map (M5at
+image-position heuristic).
 
-| Stream | RMS (px) | Quality | Checkerboard reference (M5ao) |
-|--------|----------:|---------|-------------------------------|
-| cam_april cam0 | 44.9 | failed | fx/fy ≈ 461/460, RMS ≈ 0.56 px |
-| cam_april cam1 | 44.0 | failed | — |
-| imu_april cam0 | 34.4 | failed | — |
+**M5av/M5aw (post-fix):** all evaluated streams **pass** with RMS ≈ 0.75 px.
+Formal signoff review:
+[`euroc_m5aw_aprilgrid_calibration_review.md`](manual_validation/runs/euroc_m5aw_aprilgrid_calibration_review.md).
+
+| Stream | M5au RMS | M5au quality | M5aw RMS | M5aw quality | fx/fy/cx/cy (M5aw) |
+|--------|---------:|--------------|---------:|--------------|--------------------|
+| cam_april cam0 | 44.9 | failed | **0.749** | **passed** | 456.1 / 454.3 / 364.2 / 255.5 |
+| cam_april cam1 | 44.0 | failed | **0.746** | **passed** | 453.1 / 451.2 / 377.0 / 262.7 |
+| imu_april cam0 | 34.4 | failed | **0.749** | **passed** | 450.9 / 450.5 / 357.7 / 240.3 |
+
+Checkerboard reference (M5ao, same hardware): cam_april cam0 fx/fy ≈ 461/460,
+RMS ≈ 0.56 px. AprilGrid intrinsics within ~1%.
 
 **Root cause (resolved in M5av):** the corner-ordering mapping, not the solver or
 target model. The M5at image-position heuristic encoded the wrong apriltag→M5as
 corner convention; replacing it with the empirically-verified identity tag-local
-map (`out[k] = p[k]`) drops the same streams to RMS ≈ 0.75 px (quality
-**passed**). See `docs/manual_validation/runs/euroc_m5av_aprilgrid_corner_ordering_fix.md`.
+map (`out[k] = p[k]`) drops RMS from 34–45 px to ≈ 0.75 px. See
+[`euroc_m5av_aprilgrid_corner_ordering_fix.md`](manual_validation/runs/euroc_m5av_aprilgrid_corner_ordering_fix.md).
 
-| Stream | M5au RMS | M5av RMS | M5av quality | fx/fy/cx/cy (M5av) |
-|--------|---------:|---------:|--------------|--------------------|
-| cam_april cam0 | 44.9 | **0.75** | passed | 456.1 / 454.3 / 364.2 / 255.5 |
-| imu_april cam0 | 34.4 | **0.75** | passed | 450.9 / 450.5 / 357.7 / 240.3 |
+### Still blocked (post-M5aw)
 
-### Still blocked (post-M5av)
-
-- Real AprilGrid intrinsic **signoff** across all streams (M5av confirms the
-  pipeline produces accurate intrinsics; a formal multi-stream signoff remains).
+- Formal multi-stream signoff: **done** (M5aw); remaining gap is `imu_april/cam1`
+  dataset (0 images).
 - Kalibr `april_6x6.yaml` auto-import.
-- AprilGrid detection-quality / coverage filtering for the low-yield stereo
+- AprilGrid detection-quality / coverage filtering for low-yield stereo
   trajectories (`cam_april`, 26–29% yield).
 - GUI AprilGrid overlay; stereo / IMU-camera calibration.
 

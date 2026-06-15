@@ -381,19 +381,22 @@ auto sniff parity.
 | File | Target | mscal today |
 |------|--------|-------------|
 | `checkerboard_7x6.yaml` | 7×6 inner corners, 0.06 m | Manual `--checkerboard-rows 7 --checkerboard-cols 6 --square-size 0.06` |
-| `april_6x6.yaml` | 6×6 AprilGrid | Manual `--aprilgrid-*` flags + `apriltag_aprilgrid` (M5at). Real detect works; calibrate quality fails ([M5au smoke](../manual_validation/runs/euroc_m5au_aprilgrid_real_smoke.md)). |
+| `april_6x6.yaml` | 6×6 AprilGrid | Manual `--aprilgrid-*` flags + `apriltag_aprilgrid` (M5at). Real detect + calibrate **pass** post-M5av ([M5aw review](../manual_validation/runs/euroc_m5aw_aprilgrid_calibration_review.md)). |
 
 **Design:**
 
 - **v1 EuRoC adapters do not parse** sequence-level target YAML.
 - Future `target_config` reader may map Kalibr checkerboard fields →
   `CheckerboardConfig` / CLI defaults.
-- **AprilGrid** detector implemented (M5at); real EuRoC smoke done (M5au).
-  Calibration quality on real data still fails — see
-  [`euroc_m5au_aprilgrid_real_smoke.md`](../manual_validation/runs/euroc_m5au_aprilgrid_real_smoke.md).
+- **AprilGrid** detector implemented (M5at); real EuRoC smoke (M5au); corner
+  ordering fixed (M5av); formal calibration signoff (M5aw). All evaluated
+  streams pass with RMS ≈ 0.75 px — see
+  [`euroc_m5aw_aprilgrid_calibration_review.md`](../manual_validation/runs/euroc_m5aw_aprilgrid_calibration_review.md).
 
-**AprilGrid conclusion:** EuRoC camera adapter enables **inspect + timestamps** on
-April sequences; **calibration remains blocked** until detector exists.
+**AprilGrid conclusion:** EuRoC camera adapter enables **inspect + detect +
+calibrate** on April sequences. Calibration is **usable** on all evaluated
+streams post-M5av. Remaining gaps: Kalibr YAML parser, low `cam_april` detection
+yield, `imu_april/cam1` dataset gap.
 
 ---
 

@@ -118,11 +118,13 @@ CLI `select-target-observations`; EuRoC smoke
 [`docs/manual_validation/runs/euroc_m5aq_selector_cli_smoke.md`](docs/manual_validation/runs/euroc_m5aq_selector_cli_smoke.md).
 AprilGrid detector design (M5ar) and apriltag backend (M5at):
 [`docs/aprilgrid_detector_design.md`](docs/aprilgrid_detector_design.md).
-EuRoC AprilGrid real-data smoke (M5au) and corner-ordering fix (M5av):
+EuRoC AprilGrid real-data smoke (M5au), corner-ordering fix (M5av), and formal
+calibration review (M5aw):
 [`docs/manual_validation/runs/euroc_m5au_aprilgrid_real_smoke.md`](docs/manual_validation/runs/euroc_m5au_aprilgrid_real_smoke.md),
-[`docs/manual_validation/runs/euroc_m5av_aprilgrid_corner_ordering_fix.md`](docs/manual_validation/runs/euroc_m5av_aprilgrid_corner_ordering_fix.md).
-With the M5av fix, real EuRoC AprilGrid intrinsic calibration passes
-(`cam_april`/`imu_april` cam0 RMS ≈ 0.75 px).
+[`docs/manual_validation/runs/euroc_m5av_aprilgrid_corner_ordering_fix.md`](docs/manual_validation/runs/euroc_m5av_aprilgrid_corner_ordering_fix.md),
+[`docs/manual_validation/runs/euroc_m5aw_aprilgrid_calibration_review.md`](docs/manual_validation/runs/euroc_m5aw_aprilgrid_calibration_review.md).
+With the M5av fix, real EuRoC AprilGrid intrinsic calibration passes on all
+evaluated streams (RMS ≈ 0.75 px).
 Use `inspect-dataset --images <seq>/mav0/cam0 --image-format euroc_camera` and
 `inspect-dataset --imu <seq>/mav0/imu0 --imu-format euroc_imu`.
 The JS viewer remains useful for quick inspection.
@@ -353,8 +355,8 @@ and manifest template
 [`examples/camera_checkerboard_dataset.yaml`](examples/camera_checkerboard_dataset.yaml).
 Optional helper: `python3 tools/run_camera_checkerboard_smoke.py --manifest <yaml>`.
 
-**Planned next:** AprilGrid detection-quality / coverage filtering, Kalibr
-target-config parser, fisheye, ArUco / ChArUco.
+**Planned next:** AprilGrid Kalibr target-config parser, detection-quality /
+coverage filtering, GUI AprilGrid review, fisheye, ArUco / ChArUco.
 
 ## Public-header boundary
 
