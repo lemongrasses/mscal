@@ -254,3 +254,14 @@ add_test(
 set_tests_properties(e2e_native_gui_skeleton PROPERTIES
   LABELS "e2e;gui"
 )
+
+# M6d1: native GUI target observation review doc presence.
+add_test(
+  NAME e2e_native_gui_target_observation_review
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_target_observation_review.py
+)
+set_tests_properties(e2e_native_gui_target_observation_review PROPERTIES
+  LABELS "e2e;gui;manual_validation"
+)

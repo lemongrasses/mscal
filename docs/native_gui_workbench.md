@@ -2,6 +2,8 @@
 
 Phase 1 camera review MVP signoff:
 [`manual_validation/camera_phase1_gui_signoff.md`](manual_validation/camera_phase1_gui_signoff.md).
+Post-M6 target observation / artifact review (M6d1):
+[`manual_validation/runs/m6d1_native_gui_target_observation_review.md`](manual_validation/runs/m6d1_native_gui_target_observation_review.md).
 Session format:
 [`native_gui_session_file_design.md`](native_gui_session_file_design.md).
 

@@ -102,6 +102,8 @@ M5ah documents Phase 1 camera + native GUI MVP signoff:
 [`docs/manual_validation/camera_phase1_gui_signoff.md`](docs/manual_validation/camera_phase1_gui_signoff.md)
 (frozen real-data reference:
 [`camera_checkerboard_smoke_002_reference_freeze.md`](docs/manual_validation/runs/camera_checkerboard_smoke_002_reference_freeze.md)).
+Native GUI target observation review after M6 pipeline updates (M6d1):
+[`docs/manual_validation/runs/m6d1_native_gui_target_observation_review.md`](docs/manual_validation/runs/m6d1_native_gui_target_observation_review.md).
 EuRoC MAV calibration bundle compatibility:
 [`docs/manual_validation/euroc_calibration_dataset_review.md`](docs/manual_validation/euroc_calibration_dataset_review.md).
 EuRoC adapter design (M5aj), `euroc_camera` (M5ak), `euroc_imu` (M5al):
