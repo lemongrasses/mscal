@@ -438,6 +438,13 @@ def target_config_path(fixture_dir):
                      'aprilgrid_3x3.yaml'))
 
 
+def checkerboard_config_path(fixture_dir):
+    # Same root as target_config_path; points to checkerboard_7x10.yaml.
+    return os.path.normpath(
+        os.path.join(fixture_dir, '..', '..', 'target_configs',
+                     'checkerboard_7x10.yaml'))
+
+
 def test_aprilgrid_target_config(cli, fixture_dir):
     cfg = target_config_path(fixture_dir)
     if not os.path.exists(cfg):
@@ -548,6 +555,84 @@ def test_target_config_invalid(cli, fixture_dir):
                   file=sys.stderr)
             return 1
     print('[ok] R invalid target-config rejected')
+    return 0
+
+
+def test_checkerboard_target_config(cli, fixture_dir):
+    cfg = checkerboard_config_path(fixture_dir)
+    if not os.path.exists(cfg):
+        print('[fail] S: missing fixture %s' % cfg, file=sys.stderr)
+        return 1
+    with tempfile.TemporaryDirectory(prefix='mscal_dbg_img_') as img, \
+         tempfile.TemporaryDirectory(prefix='mscal_dbg_out_') as out:
+        write_checkerboard_bmp(os.path.join(img, 'board.bmp'), 7, 10)
+        proc = run_cli(cli, [
+            '--images', img,
+            '--sensor-id', 'cam0',
+            '--target-config', cfg,
+            '--out', out,
+        ])
+        sys.stdout.write(proc.stdout)
+        sys.stderr.write(proc.stderr)
+        if proc.returncode != 0:
+            print('[fail] S: exit %d' % proc.returncode, file=sys.stderr)
+            return 1
+        if not assert_expected_output_files(out):
+            return 1
+        summary = read_summary(out)
+        for key, val in (
+            ('target_type', 'checkerboard'),
+            ('detector_name', 'opencv_checkerboard'),
+            ('checkerboard_rows', '7'),
+            ('checkerboard_cols', '10'),
+            ('frame_count', '1'),
+            ('successful_frame_count', '1'),
+        ):
+            got = grep(summary, key)
+            if got != val:
+                print('[fail] S: %s got %r want %s' % (key, got, val),
+                      file=sys.stderr)
+                return 1
+        sq = grep(summary, 'square_size')
+        try:
+            if abs(float(sq) - 0.04) > 1e-9:
+                print('[fail] S: square_size got %r want ~0.04' % sq,
+                      file=sys.stderr)
+                return 1
+        except (TypeError, ValueError):
+            print('[fail] S: square_size not parseable: %r' % sq,
+                  file=sys.stderr)
+            return 1
+        obs = read_observations(out)
+        if 'mscal.target_observations.v1' not in obs:
+            print('[fail] S: missing observations schema', file=sys.stderr)
+            return 1
+        if count_observations_blocks(obs) != 1:
+            print('[fail] S: expected 1 observation block', file=sys.stderr)
+            return 1
+    print('[ok] S checkerboard target-config')
+    return 0
+
+
+def test_checkerboard_target_config_type_mismatch(cli, fixture_dir):
+    # --target aprilgrid with a checkerboard target-config must fail (exit 1).
+    cfg = checkerboard_config_path(fixture_dir)
+    with tempfile.TemporaryDirectory(prefix='mscal_dbg_img_') as img, \
+         tempfile.TemporaryDirectory(prefix='mscal_dbg_out_') as out:
+        write_checkerboard_bmp(os.path.join(img, 'board.bmp'), 7, 10)
+        proc = run_cli(cli, [
+            '--images', img,
+            '--sensor-id', 'cam0',
+            '--target', 'aprilgrid',
+            '--target-config', cfg,
+            '--out', out,
+        ])
+        if proc.returncode != 1:
+            print('[fail] T: expected exit 1, got %d' % proc.returncode,
+                  file=sys.stderr)
+            sys.stderr.write(proc.stderr)
+            return 1
+    print('[ok] T checkerboard target-config / --target aprilgrid mismatch rejected')
     return 0
 
 
@@ -756,6 +841,8 @@ def main():
         rc |= test_target_config_mixing_rejected(cli, aprilgrid_dir)
         rc |= test_target_config_missing_file(cli, aprilgrid_dir)
         rc |= test_target_config_invalid(cli, aprilgrid_dir)
+        rc |= test_checkerboard_target_config(cli, aprilgrid_dir)
+        rc |= test_checkerboard_target_config_type_mismatch(cli, aprilgrid_dir)
     return rc
 
 
