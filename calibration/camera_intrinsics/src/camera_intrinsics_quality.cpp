@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <fstream>
+#include <optional>
 #include <sstream>
 
 #include "mscal/core/error_codes.hpp"
@@ -446,6 +447,274 @@ void evaluate_residual_reprojection_consistency(
   }
 }
 
+std::string find_gate_reason(const CameraCalibrationQualityReport& report,
+                             const std::vector<std::string>& needles) {
+  for (const auto& reason : report.rejection_reasons) {
+    for (const auto& needle : needles) {
+      if (reason.find(needle) != std::string::npos) {
+        return reason;
+      }
+    }
+  }
+  for (const auto& warning : report.warnings) {
+    for (const auto& needle : needles) {
+      if (warning.find(needle) != std::string::npos) {
+        return warning;
+      }
+    }
+  }
+  return {};
+}
+
+void add_gate_result(CameraCalibrationQualityReport& report,
+                     std::string name,
+                     std::string decision,
+                     std::optional<double> value,
+                     std::optional<double> warning_threshold,
+                     std::optional<double> failure_threshold,
+                     std::string reason) {
+  CameraCalibrationQualityGateResult gate;
+  gate.name              = std::move(name);
+  gate.decision          = std::move(decision);
+  gate.value             = value;
+  gate.warning_threshold = warning_threshold;
+  gate.failure_threshold = failure_threshold;
+  gate.reason            = std::move(reason);
+  report.gate_results.push_back(std::move(gate));
+}
+
+void populate_quality_summary(CameraCalibrationQualityReport& report) {
+  auto& summary = report.quality_summary;
+  summary.view_count                = report.view_count;
+  summary.correspondence_count      = report.observation_count;
+  summary.rms_reprojection_error_px = report.rms_reprojection_error;
+
+  if (report.reprojection_metrics.populated) {
+    const auto& m = report.reprojection_metrics;
+    if (m.reprojection_total_point_count > 0) {
+      summary.correspondence_count = m.reprojection_total_point_count;
+    }
+    summary.max_reprojection_error_px   = m.reprojection_max_error_px;
+    summary.mean_reprojection_error_px  = m.reprojection_mean_error_px;
+    summary.median_reprojection_error_px = m.reprojection_median_error_px;
+  }
+
+  if (report.residual_metrics.populated) {
+    const auto& m = report.residual_metrics;
+    summary.severe_residual_count = m.residual_corners_over_severe_threshold;
+    if (m.residual_corner_count > 0) {
+      summary.severe_residual_fraction =
+          static_cast<double>(summary.severe_residual_count) /
+          static_cast<double>(m.residual_corner_count);
+    }
+  }
+
+  switch (report.status) {
+    case QualityStatus::Passed:
+      summary.decision_summary = "All quality gates passed.";
+      break;
+    case QualityStatus::PassedWithWarnings:
+      summary.decision_summary =
+          "Calibration passed with warnings; review gate_results and warnings.";
+      break;
+    case QualityStatus::Failed:
+      if (!report.rejection_reasons.empty()) {
+        summary.decision_summary =
+            "Quality failed: " + report.rejection_reasons.front();
+      } else {
+        summary.decision_summary = "Quality failed; review gate_results.";
+      }
+      break;
+    default:
+      summary.decision_summary = "Quality status unknown.";
+      break;
+  }
+}
+
+void populate_gate_results(CameraCalibrationQualityReport& report,
+                           CameraCalibrationQualityProfile profile) {
+  const auto lim      = thresholds_for(profile);
+  const auto repr_lim = reprojection_limits_for(profile);
+  const auto res_lim  = residual_limits_for(profile);
+  const auto& c       = report.checks;
+
+  auto pass_reason = [](const std::string& msg) { return msg; };
+
+  add_gate_result(
+      report, "result_success",
+      c.result_success_ok ? "pass" : "fail", std::nullopt, std::nullopt,
+      std::nullopt,
+      c.result_success_ok
+          ? pass_reason("calibration result success is true")
+          : find_gate_reason(report, {"calibration result success", "solver rejected"}));
+
+  add_gate_result(
+      report, "intrinsics_finite",
+      c.intrinsics_finite_ok ? "pass" : "fail", std::nullopt, std::nullopt,
+      std::nullopt,
+      c.intrinsics_finite_ok
+          ? pass_reason("camera intrinsics are finite")
+          : find_gate_reason(report, {"intrinsics contain non-finite"}));
+
+  add_gate_result(
+      report, "focal_length_positive",
+      c.focal_length_positive_ok ? "pass" : "fail", report.fx, std::nullopt,
+      std::nullopt,
+      c.focal_length_positive_ok
+          ? pass_reason("focal lengths are positive")
+          : find_gate_reason(report, {"focal lengths must be positive"}));
+
+  add_gate_result(
+      report, "distortion_finite",
+      c.distortion_finite_ok ? "pass" : "fail", std::nullopt, std::nullopt,
+      std::nullopt,
+      c.distortion_finite_ok
+          ? pass_reason("distortion coefficients are finite")
+          : find_gate_reason(report, {"distortion coefficients must be finite"}));
+
+  add_gate_result(
+      report, "rms_reprojection_error",
+      c.rms_reprojection_error_ok ? "pass" : "fail",
+      report.rms_reprojection_error, std::nullopt, lim.max_rms_px,
+      c.rms_reprojection_error_ok
+          ? pass_reason("solver RMS reprojection error within profile limit")
+          : find_gate_reason(report, {"rms_reprojection_error"}));
+
+  {
+    const bool warn_only = lim.principal_outside_is_warning;
+    const std::string decision =
+        c.principal_point_in_image_ok ? "pass"
+        : warn_only                 ? "warning"
+                                    : "fail";
+    add_gate_result(
+        report, "principal_point_in_image", decision, report.cx,
+        std::nullopt, std::nullopt,
+        c.principal_point_in_image_ok
+            ? pass_reason("principal point lies inside the image bounds")
+            : find_gate_reason(report, {"principal point"}));
+  }
+
+  add_gate_result(
+      report, "minimum_view_count",
+      c.minimum_view_count_ok ? "pass" : "fail",
+      static_cast<double>(report.view_count), std::nullopt,
+      static_cast<double>(lim.min_views),
+      c.minimum_view_count_ok
+          ? pass_reason("view count meets profile minimum")
+          : find_gate_reason(report, {"view_count"}));
+
+  add_gate_result(
+      report, "minimum_observation_count",
+      c.minimum_observation_count_ok ? "pass" : "fail",
+      static_cast<double>(report.observation_count), std::nullopt,
+      static_cast<double>(lim.min_observations),
+      c.minimum_observation_count_ok
+          ? pass_reason("observation count meets profile minimum")
+          : find_gate_reason(report, {"observation_count"}));
+
+  if (report.reprojection_metrics.populated) {
+    const auto& m = report.reprojection_metrics;
+
+    add_gate_result(
+        report, "reprojection_rmse",
+        c.reprojection_rmse_ok ? "pass" : "fail", m.reprojection_rmse_px,
+        std::nullopt, repr_lim.max_global_rmse_px,
+        c.reprojection_rmse_ok
+            ? pass_reason("global reprojection RMSE within profile limit")
+            : find_gate_reason(report, {"reprojection_rmse_px"}));
+
+    {
+      const bool severe =
+          m.reprojection_max_error_px > repr_lim.severe_max_error_px;
+      const std::string decision =
+          c.reprojection_max_error_ok ? "pass" : (severe ? "fail" : "warning");
+      add_gate_result(
+          report, "reprojection_max_error", decision,
+          m.reprojection_max_error_px, repr_lim.max_report_max_error_px,
+          repr_lim.severe_max_error_px,
+          c.reprojection_max_error_ok
+              ? pass_reason("global reprojection max error within profile limit")
+              : find_gate_reason(report, {"reprojection_max_error_px"}));
+    }
+
+    add_gate_result(
+        report, "reprojection_worst_view_rmse",
+        c.reprojection_worst_view_rmse_ok ? "pass" : "warning",
+        m.worst_view_rmse_px, repr_lim.max_worst_view_rmse_px, std::nullopt,
+        c.reprojection_worst_view_rmse_ok
+            ? pass_reason("worst-view RMSE within profile limit")
+            : find_gate_reason(report, {"worst_view_rmse_px"}));
+
+    add_gate_result(
+        report, "reprojection_outlier_view_count",
+        c.reprojection_outlier_view_count_ok ? "pass" : "warning",
+        static_cast<double>(m.views_over_max_error_threshold),
+        repr_lim.max_outlier_view_fraction, std::nullopt,
+        c.reprojection_outlier_view_count_ok
+            ? pass_reason("outlier view fraction within profile limit")
+            : find_gate_reason(report, {"views exceed per-view max error"}));
+  }
+
+  if (report.residual_metrics.populated) {
+    const auto& m = report.residual_metrics;
+
+    {
+      const bool severe = m.residual_max_error_px > res_lim.max_severe_fail_px;
+      const std::string decision =
+          c.residual_max_error_ok ? "pass" : (severe ? "fail" : "warning");
+      add_gate_result(
+          report, "residual_max_error", decision, m.residual_max_error_px,
+          res_lim.max_warning_px, res_lim.max_severe_fail_px,
+          c.residual_max_error_ok
+              ? pass_reason("global residual max error within profile limit")
+              : find_gate_reason(report, {"residual_max_error_px"}));
+    }
+
+    const double outlier_fraction =
+        m.residual_corner_count > 0
+            ? static_cast<double>(m.residual_corners_over_warning_threshold) /
+                  static_cast<double>(m.residual_corner_count)
+            : 0.0;
+    add_gate_result(
+        report, "residual_corner_outlier_fraction",
+        c.residual_corner_outlier_count_ok ? "pass" : "warning",
+        outlier_fraction, res_lim.max_outlier_corner_fraction, std::nullopt,
+        c.residual_corner_outlier_count_ok
+            ? pass_reason("corner outlier fraction within profile limit")
+            : find_gate_reason(report, {"corners exceed residual outlier"}));
+
+    const double severe_fraction =
+        m.residual_corner_count > 0
+            ? static_cast<double>(m.residual_corners_over_severe_threshold) /
+                  static_cast<double>(m.residual_corner_count)
+            : 0.0;
+    add_gate_result(
+        report, "residual_severe_corner_fraction",
+        c.residual_severe_corner_count_ok ? "pass" : "fail", severe_fraction,
+        std::nullopt, res_lim.max_severe_fail_corner_fraction,
+        c.residual_severe_corner_count_ok
+            ? pass_reason("severe corner fraction within profile limit")
+            : find_gate_reason(report, {"severe residual threshold"}));
+
+    if (report.reprojection_metrics.populated) {
+      add_gate_result(
+          report, "residual_metrics_match_reprojection",
+          c.residual_metrics_match_reprojection_ok ? "pass" : "fail",
+          std::nullopt, std::nullopt, std::nullopt,
+          c.residual_metrics_match_reprojection_ok
+              ? pass_reason("residual metrics match reprojection report")
+              : find_gate_reason(report, {"residual metrics mismatch"}));
+    }
+  }
+}
+
+void write_optional_double(YAML::Node* node, const char* key,
+                           const std::optional<double>& value) {
+  if (value.has_value()) {
+    (*node)[key] = *value;
+  }
+}
+
 }  // namespace
 
 constexpr const char* camera_calibration_quality_profile_name(
@@ -613,6 +882,9 @@ CameraCalibrationQualityReport evaluate_camera_intrinsics_quality(
     report.status = QualityStatus::PassedWithWarnings;
   }
 
+  populate_quality_summary(report);
+  populate_gate_results(report, profile);
+
   return report;
 }
 
@@ -626,6 +898,25 @@ Expected<std::string> save_camera_intrinsics_quality_to_string(
   root["camera_model"]      = report.camera_model;
   root["profile"]           = report.profile;
   root["status"]            = quality_status_name(report.status);
+
+  YAML::Node quality_summary;
+  quality_summary["view_count"] = static_cast<int>(report.quality_summary.view_count);
+  quality_summary["correspondence_count"] =
+      static_cast<int>(report.quality_summary.correspondence_count);
+  quality_summary["rms_reprojection_error_px"] =
+      report.quality_summary.rms_reprojection_error_px;
+  write_optional_double(&quality_summary, "max_reprojection_error_px",
+                        report.quality_summary.max_reprojection_error_px);
+  write_optional_double(&quality_summary, "mean_reprojection_error_px",
+                        report.quality_summary.mean_reprojection_error_px);
+  write_optional_double(&quality_summary, "median_reprojection_error_px",
+                        report.quality_summary.median_reprojection_error_px);
+  quality_summary["severe_residual_count"] =
+      static_cast<int>(report.quality_summary.severe_residual_count);
+  write_optional_double(&quality_summary, "severe_residual_fraction",
+                        report.quality_summary.severe_residual_fraction);
+  quality_summary["decision_summary"] = report.quality_summary.decision_summary;
+  root["quality_summary"]             = quality_summary;
 
   YAML::Node input_metrics;
   input_metrics["image_width"]        = report.image_width;
@@ -739,6 +1030,29 @@ Expected<std::string> save_camera_intrinsics_quality_to_string(
     }
   }
   root["checks"] = checks;
+
+  if (!report.gate_results.empty()) {
+    YAML::Node gate_results{YAML::NodeType::Sequence};
+    for (const auto& gate : report.gate_results) {
+      YAML::Node entry;
+      entry["name"]     = gate.name;
+      entry["decision"] = gate.decision;
+      if (gate.value.has_value()) {
+        entry["value"] = *gate.value;
+      }
+      if (gate.warning_threshold.has_value()) {
+        entry["warning_threshold"] = *gate.warning_threshold;
+      }
+      if (gate.failure_threshold.has_value()) {
+        entry["failure_threshold"] = *gate.failure_threshold;
+      }
+      if (!gate.reason.empty()) {
+        entry["reason"] = gate.reason;
+      }
+      gate_results.push_back(entry);
+    }
+    root["gate_results"] = gate_results;
+  }
 
   YAML::Node warns{YAML::NodeType::Sequence};
   for (const auto& w : report.warnings) {

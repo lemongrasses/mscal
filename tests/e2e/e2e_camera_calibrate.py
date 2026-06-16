@@ -238,6 +238,24 @@ def verify_quality(quality_text):
         if key not in quality_text:
             print("[fail] quality missing " + key, file=sys.stderr)
             return False
+    if "quality_summary:" not in quality_text:
+        print("[fail] quality_summary block missing", file=sys.stderr)
+        return False
+    for key in (
+        "view_count:",
+        "correspondence_count:",
+        "rms_reprojection_error_px:",
+        "decision_summary:",
+    ):
+        if key not in quality_text:
+            print("[fail] quality_summary missing " + key, file=sys.stderr)
+            return False
+    if "gate_results:" not in quality_text:
+        print("[fail] gate_results block missing", file=sys.stderr)
+        return False
+    if "decision:" not in quality_text:
+        print("[fail] gate_results missing decision entries", file=sys.stderr)
+        return False
     return True
 
 
@@ -304,7 +322,7 @@ def verify_reprojection(reproj_text):
     return True
 
 
-def verify_calibration_report(md_text, target_type=None):
+def verify_calibration_report(md_text, target_type=None, expect_failed=False):
     for heading in (
         "Camera Calibration Report",
         "## Quality",
@@ -315,6 +333,32 @@ def verify_calibration_report(md_text, target_type=None):
     ):
         if heading not in md_text:
             print("[fail] calibration_report.md missing: " + heading,
+                  file=sys.stderr)
+            return False
+    for token in (
+        "view_count:",
+        "correspondence_count:",
+        "rms_reprojection_error_px:",
+        "decision:",
+    ):
+        if token not in md_text:
+            print("[fail] calibration_report.md missing " + token, file=sys.stderr)
+            return False
+    if "## Quality Gate Decisions" not in md_text:
+        print("[fail] calibration_report.md missing Quality Gate Decisions",
+              file=sys.stderr)
+        return False
+    if "| gate | measured | threshold | decision | reason |" not in md_text:
+        print("[fail] calibration_report.md missing gate decision table",
+              file=sys.stderr)
+        return False
+    if expect_failed:
+        if "failed" not in md_text.lower():
+            print("[fail] failed calibration report missing failed status",
+                  file=sys.stderr)
+            return False
+        if "**QUALITY GATE FAILED**" not in md_text:
+            print("[fail] failed calibration report missing failure banner",
                   file=sys.stderr)
             return False
     if target_type is not None and ("target_type: " + target_type) not in md_text:
@@ -690,6 +734,14 @@ def main():
                 print("[fail] quality fail case should still emit residual_metrics",
                       file=sys.stderr)
                 return 1
+            if "gate_results:" not in qtext:
+                print("[fail] quality fail case should emit gate_results",
+                      file=sys.stderr)
+                return 1
+            if "decision: fail" not in qtext:
+                print("[fail] quality fail case should include failed gate decision",
+                      file=sys.stderr)
+                return 1
         with open(os.path.join(out, "reprojection_report.yaml")) as f:
             if not verify_reprojection(f.read()):
                 return 1
@@ -697,7 +749,7 @@ def main():
             if not verify_residuals(f.read()):
                 return 1
         with open(os.path.join(out, "calibration_report.md")) as f:
-            if not verify_calibration_report(f.read()):
+            if not verify_calibration_report(f.read(), expect_failed=True):
                 return 1
         with open(os.path.join(out, "artifacts.yaml")) as f:
             if not verify_artifacts(out, f.read()):

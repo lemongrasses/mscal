@@ -19,6 +19,7 @@
 using mscal::QualityStatus;
 using mscal::SensorId;
 using mscal::SensorKind;
+using mscal::calibration::camera_intrinsics::CameraCalibrationQualityGateResult;
 using mscal::calibration::camera_intrinsics::CameraCalibrationQualityReport;
 using mscal::calibration::camera_intrinsics::CameraIntrinsicsCalibrationResult;
 using mscal::calibration::camera_intrinsics::CameraReprojectionReport;
@@ -86,6 +87,18 @@ CameraCalibrationQualityReport make_quality(QualityStatus status) {
   q.residual_metrics.worst_corner_row = 4;
   q.residual_metrics.worst_corner_col = 7;
   q.residual_metrics.worst_corner_residual_norm_px = 1.1;
+  q.quality_summary.view_count = 8;
+  q.quality_summary.correspondence_count = 560;
+  q.quality_summary.rms_reprojection_error_px = 0.25;
+  q.quality_summary.max_reprojection_error_px = 1.2;
+  q.quality_summary.decision_summary = "All quality gates passed.";
+  CameraCalibrationQualityGateResult pass_gate;
+  pass_gate.name              = "minimum_view_count";
+  pass_gate.decision          = "pass";
+  pass_gate.value             = 8.0;
+  pass_gate.failure_threshold = 5.0;
+  pass_gate.reason            = "view count meets profile minimum";
+  q.gate_results.push_back(pass_gate);
   return q;
 }
 
@@ -141,6 +154,8 @@ int main() {
   // 5. Quality status.
   REQUIRE_CONTAINS(text, "## Quality");
   REQUIRE_CONTAINS(text, "passed");
+  REQUIRE_CONTAINS(text, "## Quality Gate Decisions");
+  REQUIRE_CONTAINS(text, "correspondence_count:");
 
   // 6. Reprojection metrics.
   REQUIRE_CONTAINS(text, "## Reprojection Metrics");
@@ -191,12 +206,24 @@ int main() {
   // 12. Failed quality status appears clearly.
   auto q_fail = make_quality(QualityStatus::Failed);
   q_fail.rejection_reasons.push_back("minimum_view_count_ok failed");
+  q_fail.quality_summary.decision_summary =
+      "Quality failed: view_count 3 below profile minimum 5";
+  q_fail.gate_results.clear();
+  CameraCalibrationQualityGateResult fail_gate;
+  fail_gate.name              = "minimum_view_count";
+  fail_gate.decision          = "fail";
+  fail_gate.value             = 3.0;
+  fail_gate.failure_threshold = 5.0;
+  fail_gate.reason            = "view_count 3 below profile minimum 5";
+  q_fail.gate_results.push_back(fail_gate);
   auto md_fail = save_camera_calibration_report_markdown_to_string(
       result, q_fail, &reproj, nullptr);
   MSCAL_CHECK(md_fail.ok());
   REQUIRE_CONTAINS(md_fail.value(), "failed");
   REQUIRE_CONTAINS(md_fail.value(), "**QUALITY GATE FAILED**");
   REQUIRE_CONTAINS(md_fail.value(), "minimum_view_count_ok failed");
+  REQUIRE_CONTAINS(md_fail.value(), "## Quality Gate Decisions");
+  REQUIRE_CONTAINS(md_fail.value(), "| minimum_view_count |");
 
   MSCAL_TEST_REPORT("camera_calibration_report_markdown");
 }

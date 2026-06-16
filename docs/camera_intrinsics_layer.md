@@ -151,8 +151,10 @@ summary derived from in-memory result, quality, reprojection, and residual data
 after calibration — **not** reparsed from YAML. YAML artifacts remain the
 authoritative machine-readable outputs; the markdown report is for manual
 review, signoff, and documentation. Sections: summary, intrinsics, dataset counts,
-quality (including failed status and rejection reasons), reprojection metrics,
-residual metrics (or unavailable note), top five views by max error, and notes.
+quality summary (status, view/correspondence counts, RMS, decision explanation),
+quality gate decisions table (measured value, threshold, pass/warning/fail, reason),
+reprojection metrics, residual metrics (or unavailable note), top five views by max
+error, and notes.
 Writer: `save_camera_calibration_report_markdown_to_string` /
 `save_camera_calibration_report_markdown_to_file` in
 `camera_calibration_report_markdown.hpp`. The native GUI (M5ad) can auto-load and show a
@@ -222,6 +224,19 @@ report omits residual metrics or notes unavailability when residual data is abse
 
 `quality.yaml` schema: `mscal.quality_report.v1` with canonical `status`:
 `passed` | `passed_with_warnings` | `failed` (same as IMU calibration).
+
+`quality.yaml` also includes **`quality_summary`** (view count, correspondence count,
+solver RMS, optional reprojection/residual aggregates, severe-residual fraction,
+and a short `decision_summary`) and **`gate_results`** (per-gate measured value,
+threshold, `pass`/`warning`/`fail` decision, and reason). Existing `checks`,
+`reprojection_metrics`, `residual_metrics`, `warnings`, and `rejection_reasons`
+fields are preserved.
+
+`calibration_report.md` mirrors the summary and gate decisions so operators can
+see why calibration passed, warned, or failed without reading source code.
+Exit codes are unchanged: exit **0** for `passed` or `passed_with_warnings`,
+exit **2** for dataset/input/artifact errors, exit **3** when calibration ran but
+quality `failed`.
 
 **Reprojection report** (`reprojection_report.yaml`, schema
 `mscal.camera_reprojection_report.v1`): diagnostic only — does not modify

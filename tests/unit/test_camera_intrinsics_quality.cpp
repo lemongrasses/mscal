@@ -283,6 +283,9 @@ int main() {
     MSCAL_CHECK(contains(yaml, "result_success_ok: true"));
     MSCAL_CHECK(contains(yaml, "minimum_view_count_ok: true"));
     MSCAL_CHECK(contains(yaml, "rejection_reasons:"));
+    MSCAL_CHECK(contains(yaml, "quality_summary:"));
+    MSCAL_CHECK(contains(yaml, "gate_results:"));
+    MSCAL_CHECK(contains(yaml, "decision: pass"));
   }
 
   {
@@ -556,6 +559,21 @@ int main() {
     MSCAL_CHECK(contains(yaml, "residual_metrics_match_reprojection_ok: true"));
     MSCAL_CHECK(contains(yaml, "residual_max_error_ok: true"));
     MSCAL_CHECK(contains(yaml, "worst_corner_residual_norm_px:"));
+    MSCAL_CHECK(contains(yaml, "gate_results:"));
+    MSCAL_CHECK(contains(yaml, "decision_summary:"));
+  }
+
+  {
+    auto r = make_valid_result();
+    r.view_count = 3;
+    const auto reproj   = make_good_reprojection_report(3);
+    const auto residual = make_good_residual_report(3);
+    auto q = evaluate_camera_intrinsics_quality(
+        r, CameraCalibrationQualityProfile::Default, &reproj, &residual);
+    auto txt = save_camera_intrinsics_quality_to_string(q);
+    MSCAL_CHECK(txt.ok());
+    MSCAL_CHECK(contains(txt.value(), "decision: fail"));
+    MSCAL_CHECK(contains(txt.value(), "minimum_view_count"));
   }
 
   MSCAL_TEST_REPORT("camera_intrinsics_quality");

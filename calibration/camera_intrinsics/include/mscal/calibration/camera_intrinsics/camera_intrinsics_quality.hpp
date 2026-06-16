@@ -6,6 +6,7 @@
 
 #include <filesystem>
 #include <map>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -83,6 +84,27 @@ struct CameraCalibrationResidualMetrics {
   int         worst_corner_col{-1};
 };
 
+struct CameraCalibrationQualityGateResult {
+  std::string              name;
+  std::string              decision;  // pass | warning | fail
+  std::optional<double>    value;
+  std::optional<double>    warning_threshold;
+  std::optional<double>    failure_threshold;
+  std::string              reason;
+};
+
+struct CameraCalibrationQualitySummary {
+  std::size_t           view_count{0};
+  std::size_t           correspondence_count{0};
+  double                rms_reprojection_error_px{0.0};
+  std::optional<double> max_reprojection_error_px;
+  std::optional<double> mean_reprojection_error_px;
+  std::optional<double> median_reprojection_error_px;
+  std::size_t           severe_residual_count{0};
+  std::optional<double> severe_residual_fraction;
+  std::string           decision_summary;
+};
+
 struct CameraCalibrationQualityReport {
   std::string schema{"mscal.quality_report.v1"};
   SensorId    sensor_id{SensorKind::Camera, ""};
@@ -108,6 +130,8 @@ struct CameraCalibrationQualityReport {
   CameraCalibrationReprojectionMetrics reprojection_metrics{};
   CameraCalibrationResidualMetrics   residual_metrics{};
   CameraCalibrationQualityChecks     checks{};
+  CameraCalibrationQualitySummary    quality_summary{};
+  std::vector<CameraCalibrationQualityGateResult> gate_results;
   std::vector<std::string>           warnings;
   std::vector<std::string>           rejection_reasons;
 };

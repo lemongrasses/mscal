@@ -193,18 +193,65 @@ void append_quality_checks_table(std::ostringstream& out,
   out << '\n';
 }
 
+void append_gate_decisions_table(std::ostringstream& out,
+                                 const CameraCalibrationQualityReport& quality) {
+  if (quality.gate_results.empty()) {
+    return;
+  }
+  append_heading(out, "Quality Gate Decisions", 2);
+  out << "| gate | measured | threshold | decision | reason |\n";
+  out << "| --- | --- | --- | --- | --- |\n";
+  for (const auto& gate : quality.gate_results) {
+    const std::string measured =
+        gate.value.has_value() ? fmt_double(*gate.value) : "n/a";
+    std::string threshold = "n/a";
+    if (gate.failure_threshold.has_value() && gate.warning_threshold.has_value()) {
+      threshold = "warn " + fmt_double(*gate.warning_threshold) + " / fail " +
+                  fmt_double(*gate.failure_threshold);
+    } else if (gate.failure_threshold.has_value()) {
+      threshold = "<= " + fmt_double(*gate.failure_threshold);
+    } else if (gate.warning_threshold.has_value()) {
+      threshold = "<= " + fmt_double(*gate.warning_threshold);
+    }
+    const std::string reason =
+        gate.reason.empty() ? "n/a" : gate.reason;
+    out << "| " << gate.name << " | " << measured << " | " << threshold << " | "
+        << gate.decision << " | " << reason << " |\n";
+  }
+  out << '\n';
+}
+
 void append_quality_section(std::ostringstream& out,
                             const CameraCalibrationQualityReport& quality) {
   append_heading(out, "Quality", 2);
   append_bullet(out, std::string("status: ") + quality_status_name(quality.status));
+  if (!quality.quality_summary.decision_summary.empty()) {
+    append_bullet(out, "decision: " + quality.quality_summary.decision_summary);
+  }
+  append_bullet(out, "view_count: " + fmt_size(quality.quality_summary.view_count));
+  append_bullet(out, "correspondence_count: " +
+                  fmt_size(quality.quality_summary.correspondence_count));
+  append_bullet(out, "rms_reprojection_error_px: " +
+                  fmt_double(quality.quality_summary.rms_reprojection_error_px));
+  if (quality.quality_summary.max_reprojection_error_px.has_value()) {
+    append_bullet(out, "max_reprojection_error_px: " +
+                    fmt_double(*quality.quality_summary.max_reprojection_error_px));
+  }
+  if (quality.quality_summary.severe_residual_fraction.has_value()) {
+    append_bullet(out, "severe_residual_fraction: " +
+                    fmt_double(*quality.quality_summary.severe_residual_fraction));
+  }
   if (quality.status == QualityStatus::Failed) {
     append_bullet(out, "**QUALITY GATE FAILED**");
+    append_bullet(out,
+                  "camera-calibrate exits with code 3 when quality status is failed");
   }
   out << '\n';
   append_bullet(out, "warnings:");
   append_bullet_list(out, quality.warnings, "(none)");
   append_bullet(out, "rejection_reasons:");
   append_bullet_list(out, quality.rejection_reasons, "(none)");
+  append_gate_decisions_table(out, quality);
   append_quality_checks_table(out, quality);
 }
 
