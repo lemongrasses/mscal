@@ -183,6 +183,52 @@ def fixture_path(name):
                         "target_observations", name)
 
 
+def bump_checkerboard_corner_in_yaml(text, view_index, corner_id, dx, dy):
+    """Shift one corner's image coordinates (deterministic warning trigger)."""
+    lines = text.splitlines()
+    out = []
+    cur_view = -1
+    state = None
+    for line in lines:
+        m = re.match(r"^\s+- frame_index:\s*(\d+)", line)
+        if m:
+            cur_view = int(m.group(1))
+            state = None
+        if cur_view == view_index and re.match(
+                r"^\s+- id:\s*%d" % corner_id, line):
+            state = "id"
+            out.append(line)
+            continue
+        if state == "id" and cur_view == view_index:
+            mx = re.match(r"^(\s+image_x:\s*)([0-9.+-]+)", line)
+            if mx:
+                val = float(mx.group(2)) + dx
+                out.append("%s%.6f" % (mx.group(1), val))
+                state = "x"
+                continue
+        if state == "x" and cur_view == view_index:
+            my = re.match(r"^(\s+image_y:\s*)([0-9.+-]+)", line)
+            if my:
+                val = float(my.group(2)) + dy
+                out.append("%s%.6f" % (my.group(1), val))
+                state = None
+                continue
+        out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def make_warning_observations_yaml():
+    """Synthetic checkerboard obs with a mild outlier for passed_with_warnings.
+
+    Starts from checkerboard_calibration_synthetic.yaml and shifts view 0 /
+    corner 0 by +8 px in image_x. On default profile this triggers
+    residual_max_error_px warning (>5 px) without severe failure (<15 px).
+    """
+    base = open(fixture_path("checkerboard_calibration_synthetic.yaml"),
+                encoding="utf-8").read()
+    return bump_checkerboard_corner_in_yaml(base, 0, 0, 8.0, 0.0)
+
+
 def assert_exact_output_dir(out_dir):
     names = set(os.listdir(out_dir))
     if names != PRODUCTION_OUTPUTS:
@@ -338,7 +384,8 @@ def verify_reprojection(reproj_text):
     return True
 
 
-def verify_calibration_report(md_text, target_type=None, expect_failed=False):
+def verify_calibration_report(md_text, target_type=None, expect_failed=False,
+                              expect_warnings=False):
     for heading in (
         "Camera Calibration Report",
         "## Quality",
@@ -375,6 +422,15 @@ def verify_calibration_report(md_text, target_type=None, expect_failed=False):
             return False
         if "**QUALITY GATE FAILED**" not in md_text:
             print("[fail] failed calibration report missing failure banner",
+                  file=sys.stderr)
+            return False
+    if expect_warnings:
+        if "passed_with_warnings" not in md_text:
+            print("[fail] warning calibration report missing passed_with_warnings",
+                  file=sys.stderr)
+            return False
+        if "warning" not in md_text.lower():
+            print("[fail] warning calibration report missing warning wording",
                   file=sys.stderr)
             return False
     if target_type is not None and ("target_type: " + target_type) not in md_text:
@@ -987,6 +1043,66 @@ observations: []
                     return 1
     finally:
         os.unlink(large_ts_path)
+
+    # M. passed_with_warnings — full solver artifact set (exit 0)
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False,
+                                      encoding="utf-8") as f:
+        f.write(make_warning_observations_yaml())
+        warning_obs = f.name
+    try:
+        with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_warn_") as out:
+            r = run_cli(cli, [
+                "--observations", warning_obs,
+                "--image-width", "640",
+                "--image-height", "480",
+                "--solver", "opencv_pinhole",
+                "--camera-model", "pinhole",
+                "--profile", "default",
+                "--sensor-id", "cam0",
+                "--out", out,
+            ])
+            if r.returncode != 0:
+                print("[fail] warning case expected exit 0, got " +
+                      str(r.returncode), file=sys.stderr)
+                print(r.stderr, file=sys.stderr)
+                return 1
+            if not assert_exact_output_dir(out):
+                return 1
+            with open(os.path.join(out, "quality.yaml")) as f:
+                qtext = f.read()
+                if not verify_quality(qtext):
+                    return 1
+                qstatus = grep(qtext, "status")
+                if qstatus != "passed_with_warnings":
+                    print("[fail] warning case expected passed_with_warnings, "
+                          "got " + str(qstatus), file=sys.stderr)
+                    return 1
+                if "residual_max_error_ok: false" not in qtext:
+                    print("[fail] warning case should flag residual_max_error",
+                          file=sys.stderr)
+                    return 1
+                if "decision: warning" not in qtext:
+                    print("[fail] warning case should include gate warning "
+                          "decision", file=sys.stderr)
+                    return 1
+            with open(os.path.join(out, "reprojection_report.yaml")) as f:
+                if not verify_reprojection(f.read()):
+                    return 1
+            with open(os.path.join(out, "reprojection_residuals.yaml")) as f:
+                if not verify_residuals(f.read()):
+                    return 1
+            with open(os.path.join(out, "calibration_report.md")) as f:
+                md = f.read()
+                if not verify_calibration_report(md, expect_warnings=True):
+                    return 1
+                if ("status: " + qstatus) not in md:
+                    print("[fail] warning report status mismatch", file=sys.stderr)
+                    return 1
+            with open(os.path.join(out, "artifacts.yaml")) as f:
+                if not verify_artifacts(out, f.read()):
+                    return 1
+    finally:
+        os.unlink(warning_obs)
 
     # K. Relaxed profile — same production outputs
     with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_rel_") as out:

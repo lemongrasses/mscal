@@ -265,6 +265,12 @@ Exit codes are unchanged: exit **0** for `passed` or `passed_with_warnings`,
 exit **2** for dataset/input/artifact errors, exit **3** when calibration ran but
 quality `failed`.
 
+**`passed_with_warnings` (exit 0):** solver-run path — writes the same six-file
+production artifact set as `passed` and post-solve `failed`. Warning gate details
+appear in `quality.yaml` (`gate_results`, `warnings`) and `calibration_report.md`
+(Quality Gate Decisions table). E2E case M in `e2e_camera_calibrate.py` covers
+this path with a deterministic synthetic outlier fixture.
+
 **Reprojection report** (`reprojection_report.yaml`, schema
 `mscal.camera_reprojection_report.v1`): diagnostic only — does not modify
 calibration result. Uses pinhole/radtan intrinsics from `result.yaml`, estimates
