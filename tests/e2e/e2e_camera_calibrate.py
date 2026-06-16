@@ -83,6 +83,15 @@ EXPECTED_ARTIFACT_KEYS = frozenset([
     "calibration_report",
 ])
 
+SOLVER_ARTIFACT_FILES = [
+    "result.yaml",
+    "quality.yaml",
+    "reprojection_report.yaml",
+    "reprojection_residuals.yaml",
+    "calibration_report.md",
+    "artifacts.yaml",
+]
+
 
 def grep(text, key):
     m = re.search(r'^\s*' + re.escape(key) + r'\s*:\s*(.+?)\s*$', text,
@@ -157,6 +166,9 @@ def run_obs_preflight_case(cli, obs_yaml, label, expected_exit=2):
                 print("[fail] %s should mention observations phase" % label,
                       file=sys.stderr)
                 return False
+            if expected_exit == 2:
+                if not assert_no_solver_artifacts(out):
+                    return False
     finally:
         os.unlink(path)
     return True
@@ -353,8 +365,8 @@ def verify_calibration_report(md_text, target_type=None, expect_failed=False):
               file=sys.stderr)
         return False
     if expect_failed:
-        if "failed" not in md_text.lower():
-            print("[fail] failed calibration report missing failed status",
+        if "status: failed" not in md_text:
+            print("[fail] failed calibration report missing status: failed",
                   file=sys.stderr)
             return False
         if "**QUALITY GATE FAILED**" not in md_text:
@@ -379,9 +391,29 @@ def verify_artifacts(out_dir, arts_text, expected_keys=EXPECTED_ARTIFACT_KEYS):
         if not rel:
             print("[fail] artifacts.yaml missing " + key, file=sys.stderr)
             return False
+        if os.path.dirname(rel) not in ("", "."):
+            print("[fail] artifacts.yaml indexed path is not a direct file: "
+                  + rel, file=sys.stderr)
+            return False
         path = os.path.join(out_dir, rel)
         if not os.path.isfile(path):
             print("[fail] indexed artifact missing: " + path, file=sys.stderr)
+            return False
+    return True
+
+
+def assert_no_solver_artifacts(output_dir):
+    """Contract check for dataset/input error paths (exit 2).
+
+    We expect camera-calibrate to fail before solver/writer, so none of the
+    solver-run artifacts should exist, and artifacts.yaml should not be
+    written.
+    """
+    for fname in SOLVER_ARTIFACT_FILES:
+        path = os.path.join(output_dir, fname)
+        if os.path.exists(path):
+            print("[fail] unexpected solver artifact written on input error: "
+                  + fname, file=sys.stderr)
             return False
     return True
 
@@ -495,9 +527,10 @@ def main():
             qtext = f.read()
             if not verify_quality(qtext):
                 return 1
-            if grep(qtext, "status") != "passed":
+            qstatus = grep(qtext, "status")
+            if qstatus != "passed":
                 print("[fail] expected quality status passed, got " +
-                      str(grep(qtext, "status")), file=sys.stderr)
+                      str(qstatus), file=sys.stderr)
                 return 1
             if "unsupported option ignored: checkerboard_cols" in qtext:
                 print("[fail] checkerboard_cols must not trigger solver warning",
@@ -514,7 +547,11 @@ def main():
             if not verify_residuals(f.read()):
                 return 1
         with open(os.path.join(out, "calibration_report.md")) as f:
-            if not verify_calibration_report(f.read()):
+            md = f.read()
+            if not verify_calibration_report(md):
+                return 1
+            if ("status: " + qstatus) not in md:
+                print("[fail] calibration_report.md status mismatch", file=sys.stderr)
                 return 1
         with open(os.path.join(out, "artifacts.yaml")) as f:
             if not verify_artifacts(out, f.read()):
@@ -549,7 +586,8 @@ def main():
             qtext = f.read()
             if not verify_quality(qtext):
                 return 1
-            if grep(qtext, "status") == "failed":
+            qstatus = grep(qtext, "status")
+            if qstatus == "failed":
                 print("[fail] aprilgrid quality must not be failed", file=sys.stderr)
                 return 1
         with open(os.path.join(out, "reprojection_report.yaml")) as f:
@@ -559,7 +597,11 @@ def main():
             if not verify_residuals(f.read()):
                 return 1
         with open(os.path.join(out, "calibration_report.md")) as f:
-            if not verify_calibration_report(f.read(), target_type="aprilgrid"):
+            md = f.read()
+            if not verify_calibration_report(md, target_type="aprilgrid"):
+                return 1
+            if ("status: " + qstatus) not in md:
+                print("[fail] calibration_report.md status mismatch", file=sys.stderr)
                 return 1
         with open(os.path.join(out, "artifacts.yaml")) as f:
             if not verify_artifacts(out, f.read()):
@@ -664,6 +706,8 @@ def main():
                 print("[fail] bad schema expected exit 2, got " +
                       str(r.returncode), file=sys.stderr)
                 return 1
+            if not assert_no_solver_artifacts(out):
+                return 1
     finally:
         os.unlink(bad_yaml)
 
@@ -727,8 +771,13 @@ def main():
             return 1
         with open(os.path.join(out, "quality.yaml")) as f:
             qtext = f.read()
-            if grep(qtext, "status") != "failed":
+            qstatus = grep(qtext, "status")
+            if qstatus != "failed":
                 print("[fail] expected quality status failed", file=sys.stderr)
+                return 1
+            if "quality_summary:" not in qtext:
+                print("[fail] quality fail case should include quality_summary",
+                      file=sys.stderr)
                 return 1
             if "residual_metrics:" not in qtext:
                 print("[fail] quality fail case should still emit residual_metrics",
@@ -749,7 +798,16 @@ def main():
             if not verify_residuals(f.read()):
                 return 1
         with open(os.path.join(out, "calibration_report.md")) as f:
-            if not verify_calibration_report(f.read(), expect_failed=True):
+            md = f.read()
+            if not verify_calibration_report(md, expect_failed=True):
+                return 1
+            if "status: " + qstatus not in md:
+                print("[fail] calibration_report.md status mismatch",
+                      file=sys.stderr)
+                return 1
+            if "code 3" not in md:
+                print("[fail] failed report should mention exit code 3",
+                      file=sys.stderr)
                 return 1
         with open(os.path.join(out, "artifacts.yaml")) as f:
             if not verify_artifacts(out, f.read()):
@@ -787,6 +845,8 @@ observations: []
                 return 1
             if "no target observations" not in r.stderr.lower():
                 print("[fail] empty observations message unclear", file=sys.stderr)
+                return 1
+            if not assert_no_solver_artifacts(out):
                 return 1
     finally:
         os.unlink(empty_obs)

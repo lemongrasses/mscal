@@ -146,6 +146,11 @@ indexes only files produced by this run (`result`, `quality`,
 `reprojection_report`, `reprojection_residuals`, and `calibration_report` when
 written).
 
+For solver-run paths (including quality `failed` / exit code 3), camera-calibrate
+writes and indexes the complete solver artifact set. For dataset/input errors
+before solving (exit code 2), solver artifacts are not expected and
+`artifacts.yaml` should not be written or should index no missing files.
+
 **Human-readable report** (`calibration_report.md`, M5ac): concise markdown
 summary derived from in-memory result, quality, reprojection, and residual data
 after calibration — **not** reparsed from YAML. YAML artifacts remain the
