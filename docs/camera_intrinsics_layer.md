@@ -217,14 +217,32 @@ under default thresholds.
 | 2 | Observations file read/parse/schema error, malformed observation content, empty observation set, or artifact write failure (result/quality/reprojection/residuals/report) |
 | 3 | Solver failure, calibration quality `failed`, or reprojection/residual computation failure (partial artifacts may be written) |
 | 4 | Backend unavailable |
+| 5 | Unexpected internal failure |
+
+**CLI diagnostics** (`camera-calibrate` stderr/stdout phase labels):
+
+| Phase | When | Typical exit |
+|-------|------|--------------|
+| `(arguments)` | Missing/invalid CLI options, bad `--out` creation, sensor-id mismatch | 1 |
+| `(dataset)` | Unreadable observations path, malformed YAML, empty observations, invalid observation content | 2 |
+| `(solver)` | Backend/solver execution failure | 3 or 4 |
+| `(quality)` | Calibration completed but quality gates failed; artifacts were written | 3 |
+| `(artifacts)` | Output write or artifact indexing failure after solving | 2 |
+| `(internal)` | Unexpected request/build failure | 5 |
+| `(done)` | Successful completion summary on stdout | 0 |
+
+Dataset/input errors before solving (exit **2**) do **not** write solver artifacts
+or `artifacts.yaml`. Quality-gate failure after solving (exit **3**) writes the
+full six-file artifact set; stderr directs operators to `quality.yaml` and
+`calibration_report.md` for gate decisions.
 
 Quality `failed` still writes all six production files when calibration
 succeeds (including `calibration_report.md` when report data exists).
 Reprojection or residual report failure writes `result.yaml` and
 `quality.yaml` (and the other report when available) and indexes only artifacts
-that exist. Markdown report write failure logs `camera-calibrate (report): ...`
+that exist. Markdown report write failure logs `camera-calibrate (artifacts): ...`
 on stderr and exits **2** while leaving other artifacts indexed when written.
-Residual failure logs `camera-calibrate (residuals): ...` on stderr; the markdown
+Residual failure logs `camera-calibrate (solver): ...` on stderr; the markdown
 report omits residual metrics or notes unavailability when residual data is absent.
 
 `quality.yaml` schema: `mscal.quality_report.v1` with canonical `status`:

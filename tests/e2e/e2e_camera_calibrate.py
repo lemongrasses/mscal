@@ -162,8 +162,12 @@ def run_obs_preflight_case(cli, obs_yaml, label, expected_exit=2):
                       (label, expected_exit, r.returncode), file=sys.stderr)
                 print(r.stderr, file=sys.stderr)
                 return False
-            if expected_exit == 2 and "(observations)" not in r.stderr:
-                print("[fail] %s should mention observations phase" % label,
+            if expected_exit == 2 and "(dataset)" not in r.stderr:
+                print("[fail] %s should mention dataset phase" % label,
+                      file=sys.stderr)
+                return False
+            if expected_exit == 2 and "dataset" not in r.stderr.lower():
+                print("[fail] %s should use dataset-style wording" % label,
                       file=sys.stderr)
                 return False
             if expected_exit == 2:
@@ -556,6 +560,14 @@ def main():
         with open(os.path.join(out, "artifacts.yaml")) as f:
             if not verify_artifacts(out, f.read()):
                 return 1
+        combined_log = r.stdout + r.stderr
+        if "(done)" not in combined_log:
+            print("[fail] success case should mention done phase", file=sys.stderr)
+            return 1
+        if "artifacts written" not in combined_log.lower():
+            print("[fail] success case should mention artifacts written",
+                  file=sys.stderr)
+            return 1
 
     # A1b. Synthetic AprilGrid target observations calibrate successfully
     april = fixture_path("aprilgrid_synthetic.yaml")
@@ -674,8 +686,12 @@ def main():
         print("[fail] missing file expected exit 2, got " + str(r.returncode),
               file=sys.stderr)
         return 1
-    if "(observations)" not in r.stderr:
-        print("[fail] missing file should mention observations phase", file=sys.stderr)
+    if "(dataset)" not in r.stderr:
+        print("[fail] missing file should mention dataset phase", file=sys.stderr)
+        return 1
+    if "target observations" not in r.stderr.lower():
+        print("[fail] missing file should mention target observations",
+              file=sys.stderr)
         return 1
 
     # D. Invalid image size
@@ -705,6 +721,15 @@ def main():
             if r.returncode != 2:
                 print("[fail] bad schema expected exit 2, got " +
                       str(r.returncode), file=sys.stderr)
+                return 1
+            if "(dataset)" not in r.stderr:
+                print("[fail] bad schema should mention dataset phase",
+                      file=sys.stderr)
+                return 1
+            if ("invalid target observations" not in r.stderr.lower() and
+                    "dataset" not in r.stderr.lower()):
+                print("[fail] bad schema should use dataset-style wording",
+                      file=sys.stderr)
                 return 1
             if not assert_no_solver_artifacts(out):
                 return 1
@@ -815,6 +840,21 @@ def main():
         if "(quality)" not in r.stderr:
             print("[fail] quality failure should mention quality phase", file=sys.stderr)
             return 1
+        if "quality gates failed" not in r.stderr.lower():
+            print("[fail] quality failure should state gates failed", file=sys.stderr)
+            return 1
+        if "artifacts were written" not in r.stderr.lower():
+            print("[fail] quality failure should note artifacts were written",
+                  file=sys.stderr)
+            return 1
+        if "quality.yaml" not in r.stderr:
+            print("[fail] quality failure should reference quality.yaml",
+                  file=sys.stderr)
+            return 1
+        if "calibration_report.md" not in r.stderr:
+            print("[fail] quality failure should reference calibration_report.md",
+                  file=sys.stderr)
+            return 1
 
     # J. Empty observations → dataset/input error (exit 2), not quality failure
     empty_obs = write_temp_obs_yaml("""schema: mscal.target_observations.v1
@@ -839,8 +879,12 @@ observations: []
                 print("[fail] empty observations expected exit 2, got " +
                       str(r.returncode), file=sys.stderr)
                 return 1
-            if "(observations)" not in r.stderr:
-                print("[fail] empty observations should mention observations phase",
+            if "(dataset)" not in r.stderr:
+                print("[fail] empty observations should mention dataset phase",
+                      file=sys.stderr)
+                return 1
+            if "dataset" not in r.stderr.lower():
+                print("[fail] empty observations should use dataset-style wording",
                       file=sys.stderr)
                 return 1
             if "no target observations" not in r.stderr.lower():

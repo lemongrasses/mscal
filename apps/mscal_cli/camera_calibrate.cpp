@@ -45,6 +45,10 @@ void log_error(const char* phase, const std::string& message) {
   std::cerr << kCmd << " (" << phase << "): " << message << "\n";
 }
 
+void log_done(const std::string& message) {
+  std::cout << kCmd << " (done): " << message << "\n";
+}
+
 ExitCode exit_code_for(mscal::ErrorCode c) {
   using mscal::ErrorCode;
   switch (c) {
@@ -93,51 +97,56 @@ int run_camera_calibrate(const std::string& observations_path,
                          const std::string& profile_name,
                          const std::string& sensor_id_cli) {
   if (observations_path.empty()) {
-    log_error("args", "--observations is required.");
+    log_error("arguments", "--observations is required.");
     return static_cast<int>(ExitCode::UserError);
   }
   if (out_dir.empty()) {
-    log_error("args", "--out is required.");
+    log_error("arguments", "--out is required.");
     return static_cast<int>(ExitCode::UserError);
   }
   if (image_width <= 0 || image_height <= 0) {
-    log_error("args", "--image-width and --image-height must be positive.");
+    log_error("arguments", "--image-width and --image-height must be positive.");
     return static_cast<int>(ExitCode::UserError);
   }
 
   auto profile_parsed = ci::parse_camera_calibration_quality_profile(profile_name);
   if (!profile_parsed.ok()) {
-    log_error("args", profile_parsed.error().message());
+    log_error("arguments", profile_parsed.error().message());
     return static_cast<int>(ExitCode::UserError);
   }
 
   if (!fs::exists(observations_path)) {
-    log_error("observations", "file not found: " + observations_path);
+    log_error("dataset",
+              "failed to read target observations: " + observations_path +
+                  ": file not found");
     return static_cast<int>(ExitCode::DatasetError);
   }
 
   std::error_code ec;
   fs::create_directories(out_dir, ec);
   if (ec) {
-    log_error("args", "cannot create --out '" + out_dir + "': " + ec.message());
+    log_error("arguments",
+              "cannot create --out '" + out_dir + "': " + ec.message());
     return static_cast<int>(ExitCode::UserError);
   }
 
   auto doc = ci::read_target_observations_yaml(observations_path);
   if (!doc.ok()) {
-    log_error("observations", doc.error().message());
+    log_error("dataset",
+              "invalid target observations in " + observations_path + ": " +
+                  doc.error().message());
     return static_cast<int>(exit_code_for(doc.error().code()));
   }
 
   if (!sensor_id_matches_cli(doc.value().sensor_id, sensor_id_cli)) {
-    log_error("args",
+    log_error("arguments",
               "--sensor-id '" + sensor_id_cli + "' does not match observations "
               "sensor_id '" + doc.value().sensor_id.to_string() + "'.");
     return static_cast<int>(ExitCode::UserError);
   }
 
   if (doc.value().observations.empty()) {
-    log_error("observations",
+    log_error("dataset",
               "no target observations available for calibration");
     return static_cast<int>(ExitCode::DatasetError);
   }
@@ -145,7 +154,7 @@ int run_camera_calibrate(const std::string& observations_path,
   auto req = ci::make_camera_intrinsics_request(doc.value(), image_width,
                                                 image_height, camera_model);
   if (!req.ok()) {
-    log_error("request", req.error().message());
+    log_error("internal", req.error().message());
     return static_cast<int>(exit_code_for(req.error().code()));
   }
 
@@ -211,8 +220,9 @@ int run_camera_calibrate(const std::string& observations_path,
   auto quality = ci::evaluate_camera_intrinsics_quality(
       result, profile_parsed.value(), reproj_ptr, residual_ptr);
   if (!reproj.ok()) {
-    log_error("reprojection",
-              "report generation failed: " + reproj.error().message());
+    log_error("solver",
+              "reprojection report generation failed: " +
+                  reproj.error().message());
     quality.warnings.push_back(
         "reprojection report unavailable: " + reproj.error().message());
     if (quality.status == QualityStatus::Passed) {
@@ -220,8 +230,9 @@ int run_camera_calibrate(const std::string& observations_path,
     }
   }
   if (!residuals.ok()) {
-    log_error("residuals",
-              "report generation failed: " + residuals.error().message());
+    log_error("solver",
+              "reprojection residuals generation failed: " +
+                  residuals.error().message());
     quality.warnings.push_back(
         "reprojection residuals unavailable: " + residuals.error().message());
     if (quality.status == QualityStatus::Passed) {
@@ -231,13 +242,17 @@ int run_camera_calibrate(const std::string& observations_path,
 
   if (auto s = ci::save_camera_intrinsics_result_to_file(result, result_path);
       !s.ok()) {
-    log_error("result", "failed to write " + result_path + ": " + s.message());
+    log_error("artifacts",
+              "failed to write calibration artifacts to " + out_dir + ": " +
+                  result_path + ": " + s.message());
     return static_cast<int>(exit_code_for(s.code()));
   }
 
   if (auto s = ci::save_camera_intrinsics_quality_to_file(quality, quality_path);
       !s.ok()) {
-    log_error("quality", "failed to write " + quality_path + ": " + s.message());
+    log_error("artifacts",
+              "failed to write calibration artifacts to " + out_dir + ": " +
+                  quality_path + ": " + s.message());
     return static_cast<int>(exit_code_for(s.code()));
   }
 
@@ -248,8 +263,9 @@ int run_camera_calibrate(const std::string& observations_path,
     if (auto s = ci::save_camera_reprojection_report_to_file(reproj_storage,
                                                             reproj_path);
         !s.ok()) {
-      log_error("reprojection",
-                "failed to write " + reproj_path + ": " + s.message());
+      log_error("artifacts",
+                "failed to write calibration artifacts to " + out_dir + ": " +
+                    reproj_path + ": " + s.message());
       artifact_io_failed = true;
     } else {
       reproj_written = true;
@@ -261,8 +277,9 @@ int run_camera_calibrate(const std::string& observations_path,
     if (auto s = ci::save_camera_reprojection_residual_report_to_file(
             residuals_storage, residuals_path);
         !s.ok()) {
-      log_error("residuals",
-                "failed to write " + residuals_path + ": " + s.message());
+      log_error("artifacts",
+                "failed to write calibration artifacts to " + out_dir + ": " +
+                    residuals_path + ": " + s.message());
       artifact_io_failed = true;
     } else {
       residuals_written = true;
@@ -273,7 +290,9 @@ int run_camera_calibrate(const std::string& observations_path,
   if (auto s = ci::save_camera_calibration_report_markdown_to_file(
           result, quality, reproj_ptr, residual_ptr, report_md_path);
       !s.ok()) {
-    log_error("report", "failed to write " + report_md_path + ": " + s.message());
+    log_error("artifacts",
+              "failed to write calibration artifacts to " + out_dir + ": " +
+                  report_md_path + ": " + s.message());
     artifact_io_failed = true;
   } else {
     report_written = true;
@@ -293,7 +312,9 @@ int run_camera_calibrate(const std::string& observations_path,
     artifacts.named["calibration_report"] = "calibration_report.md";
   }
   if (auto s = io::save_artifact_index_to_file(artifacts, art_path); !s.ok()) {
-    log_error("artifacts", "failed to write " + art_path + ": " + s.message());
+    log_error("artifacts",
+              "failed to write calibration artifacts to " + out_dir + ": " +
+                  art_path + ": " + s.message());
     return static_cast<int>(exit_code_for(s.code()));
   }
 
@@ -336,13 +357,19 @@ int run_camera_calibrate(const std::string& observations_path,
 
   if (!ci::camera_calibration_quality_passed(quality)) {
     log_error("quality",
-              "gate failed (profile=" + quality.profile + ").");
+              "calibration completed but quality gates failed; artifacts "
+              "were written to " +
+                  out_dir);
+    log_error("quality",
+              "see quality.yaml and calibration_report.md for gate decisions "
+              "(exit code 3)");
     for (const auto& r : quality.rejection_reasons) {
       std::cerr << "  " << r << "\n";
     }
     return static_cast<int>(ExitCode::QualityGateFailure);
   }
 
+  log_done("camera calibration completed; artifacts written to " + out_dir);
   return static_cast<int>(ExitCode::Ok);
 }
 
