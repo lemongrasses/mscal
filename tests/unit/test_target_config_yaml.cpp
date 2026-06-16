@@ -1,8 +1,12 @@
-// Unit tests for the Kalibr-style AprilGrid target-config YAML parser (M5ax).
+// Unit tests for the Kalibr-style target-config YAML parser.
+//
+// M5ax: AprilGrid parser (cases 1–15).
+// M5ay: Checkerboard parser (cases 16–26).
 //
 // Writes small YAML files at runtime and parses them via
-// load_target_config_from_file. Also parses the committed fixture
-// tests/fixtures/target_configs/aprilgrid_3x3.yaml.
+// load_target_config_from_file. Also parses committed fixtures:
+//   tests/fixtures/target_configs/aprilgrid_3x3.yaml
+//   tests/fixtures/target_configs/checkerboard_7x10.yaml
 
 #include "check_macros.hpp"
 
@@ -22,6 +26,7 @@
 namespace fs = std::filesystem;
 
 using mscal::AprilGridConfig;
+using mscal::CheckerboardConfig;
 using mscal::ErrorCode;
 using mscal::TargetType;
 using mscal::target_type_of;
@@ -84,13 +89,14 @@ int main() {
     MSCAL_CHECK_EQ(r.code(), ErrorCode::TargetTypeUnsupported);
   }
 
-  // 4b. Checkerboard target-config is explicitly out of scope -> rejects.
+  // 4b. Checkerboard with targetType alias and no size -> TargetConfigInvalid
+  //     (parser dispatches to parse_checkerboard; fails on missing square size).
   {
-    const auto p = write_tmp(tmp, "checker.yaml",
+    const auto p = write_tmp(tmp, "checker_no_size.yaml",
         "targetType: 'checkerboard'\ntargetCols: 6\ntargetRows: 7\n");
     auto r = load_target_config_from_file(p.string());
     MSCAL_CHECK(!r.ok());
-    MSCAL_CHECK_EQ(r.code(), ErrorCode::TargetTypeUnsupported);
+    MSCAL_CHECK_EQ(r.code(), ErrorCode::TargetConfigInvalid);
   }
 
   // 5-8. Each missing required geometry field rejects.
@@ -188,6 +194,133 @@ int main() {
     MSCAL_CHECK_EQ(cfg.tag_rows, 3);
     MSCAL_CHECK_EQ(cfg.tag_cols, 3);
     MSCAL_CHECK(cfg.tag_family == "tag36h11");
+  }
+
+  // ── Checkerboard parser (M5ay) ──────────────────────────────────────────────
+
+  // 16. Valid Kalibr checkerboard: rowSpacingMeters + colSpacingMeters (equal).
+  {
+    const auto p = write_tmp(tmp, "cb_ok.yaml",
+        "target_type: 'checkerboard'\n"
+        "targetRows: 7\n"
+        "targetCols: 10\n"
+        "rowSpacingMeters: 0.040\n"
+        "colSpacingMeters: 0.040\n");
+    auto r = load_target_config_from_file(p.string());
+    MSCAL_CHECK(r.ok());
+    MSCAL_CHECK(target_type_of(r.value()) == TargetType::Checkerboard);
+    const auto& cfg = std::get<CheckerboardConfig>(r.value());
+    MSCAL_CHECK_EQ(cfg.rows, 7);
+    MSCAL_CHECK_EQ(cfg.cols, 10);
+    MSCAL_CHECK_NEAR(cfg.square_size_m, 0.040, 1e-12);
+  }
+
+  // 17. Valid: squareSizeMeters alias.
+  {
+    const auto p = write_tmp(tmp, "cb_ssm.yaml",
+        "target_type: 'checkerboard'\n"
+        "targetRows: 5\ntargetCols: 8\n"
+        "squareSizeMeters: 0.025\n");
+    auto r = load_target_config_from_file(p.string());
+    MSCAL_CHECK(r.ok());
+    MSCAL_CHECK_NEAR(std::get<CheckerboardConfig>(r.value()).square_size_m, 0.025, 1e-12);
+  }
+
+  // 18. Valid: squareSize alias.
+  {
+    const auto p = write_tmp(tmp, "cb_ss.yaml",
+        "target_type: 'checkerboard'\n"
+        "targetRows: 6\ntargetCols: 9\n"
+        "squareSize: 0.030\n");
+    auto r = load_target_config_from_file(p.string());
+    MSCAL_CHECK(r.ok());
+    MSCAL_CHECK_NEAR(std::get<CheckerboardConfig>(r.value()).square_size_m, 0.030, 1e-12);
+  }
+
+  // 19. Valid: snake_case aliases (target_rows, target_cols, square_size).
+  {
+    const auto p = write_tmp(tmp, "cb_snake.yaml",
+        "target_type: 'checkerboard'\n"
+        "target_rows: 4\ntarget_cols: 5\n"
+        "square_size: 0.050\n");
+    auto r = load_target_config_from_file(p.string());
+    MSCAL_CHECK(r.ok());
+    const auto& cfg = std::get<CheckerboardConfig>(r.value());
+    MSCAL_CHECK_EQ(cfg.rows, 4);
+    MSCAL_CHECK_EQ(cfg.cols, 5);
+    MSCAL_CHECK_NEAR(cfg.square_size_m, 0.050, 1e-12);
+  }
+
+  // 20. Non-equal row/col spacing -> TargetConfigInvalid.
+  {
+    const auto p = write_tmp(tmp, "cb_unequal.yaml",
+        "target_type: 'checkerboard'\n"
+        "targetRows: 6\ntargetCols: 9\n"
+        "rowSpacingMeters: 0.040\n"
+        "colSpacingMeters: 0.050\n");
+    auto r = load_target_config_from_file(p.string());
+    MSCAL_CHECK(!r.ok());
+    MSCAL_CHECK_EQ(r.code(), ErrorCode::TargetConfigInvalid);
+  }
+
+  // 21. Missing targetRows -> TargetConfigInvalid.
+  {
+    const auto p = write_tmp(tmp, "cb_no_rows.yaml",
+        "target_type: 'checkerboard'\ntargetCols: 9\nsquareSizeMeters: 0.04\n");
+    auto r = load_target_config_from_file(p.string());
+    MSCAL_CHECK(!r.ok());
+    MSCAL_CHECK_EQ(r.code(), ErrorCode::TargetConfigInvalid);
+  }
+
+  // 22. Missing targetCols -> TargetConfigInvalid.
+  {
+    const auto p = write_tmp(tmp, "cb_no_cols.yaml",
+        "target_type: 'checkerboard'\ntargetRows: 6\nsquareSizeMeters: 0.04\n");
+    auto r = load_target_config_from_file(p.string());
+    MSCAL_CHECK(!r.ok());
+    MSCAL_CHECK_EQ(r.code(), ErrorCode::TargetConfigInvalid);
+  }
+
+  // 23. Missing all size fields -> TargetConfigInvalid.
+  {
+    const auto p = write_tmp(tmp, "cb_no_size.yaml",
+        "target_type: 'checkerboard'\ntargetRows: 6\ntargetCols: 9\n");
+    auto r = load_target_config_from_file(p.string());
+    MSCAL_CHECK(!r.ok());
+    MSCAL_CHECK_EQ(r.code(), ErrorCode::TargetConfigInvalid);
+  }
+
+  // 24. Rows < 2 fails validate().
+  {
+    const auto p = write_tmp(tmp, "cb_one_row.yaml",
+        "target_type: 'checkerboard'\ntargetRows: 1\ntargetCols: 9\n"
+        "squareSizeMeters: 0.04\n");
+    auto r = load_target_config_from_file(p.string());
+    MSCAL_CHECK(!r.ok());
+    MSCAL_CHECK_EQ(r.code(), ErrorCode::TargetConfigInvalid);
+  }
+
+  // 25. Zero square size fails validate().
+  {
+    const auto p = write_tmp(tmp, "cb_zero_size.yaml",
+        "target_type: 'checkerboard'\ntargetRows: 6\ntargetCols: 9\n"
+        "squareSizeMeters: 0.0\n");
+    auto r = load_target_config_from_file(p.string());
+    MSCAL_CHECK(!r.ok());
+    MSCAL_CHECK_EQ(r.code(), ErrorCode::TargetConfigInvalid);
+  }
+
+  // 26. Committed fixture checkerboard_7x10.yaml parses correctly.
+  {
+    const fs::path fixture = fs::path{MSCAL_TEST_FIXTURE_ROOT} /
+                             "target_configs" / "checkerboard_7x10.yaml";
+    MSCAL_CHECK(fs::exists(fixture));
+    auto r = load_target_config_from_file(fixture.string());
+    MSCAL_CHECK(r.ok());
+    const auto& cfg = std::get<CheckerboardConfig>(r.value());
+    MSCAL_CHECK_EQ(cfg.rows, 7);
+    MSCAL_CHECK_EQ(cfg.cols, 10);
+    MSCAL_CHECK_NEAR(cfg.square_size_m, 0.040, 1e-12);
   }
 
   fs::remove_all(tmp, ec);

@@ -1,0 +1,7 @@
+# Kalibr-style checkerboard target config — 7x10 inner corners, 40 mm squares.
+# Used by tests/unit/test_target_config_yaml.cpp (M5ay fixture).
+target_type: 'checkerboard'
+targetRows: 7    # number of inner corner rows
+targetCols: 10   # number of inner corners per row
+rowSpacingMeters: 0.040
+colSpacingMeters: 0.040

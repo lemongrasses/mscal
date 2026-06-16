@@ -842,8 +842,8 @@ int main(int argc, char** argv) {
       ->capture_default_str();
   detect_dbg->add_option(
       "--target-config", dbg_target_config,
-      "Kalibr-style target-config YAML (AprilGrid). Supplies target geometry "
-      "instead of manual --aprilgrid-* flags; cannot be combined with them.");
+      "Kalibr-style target-config YAML (AprilGrid and Checkerboard). Supplies "
+      "target geometry instead of manual geometry flags; cannot be combined with them.");
   auto* opt_cb_rows = detect_dbg->add_option(
       "--checkerboard-rows", dbg_cb_rows,
       "Inner corner rows (OpenCV pattern height; checkerboard target)");

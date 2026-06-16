@@ -247,10 +247,10 @@ int run_detect_targets_debug(const std::string& images_path,
 
   // Resolve target geometry: either from a Kalibr-style --target-config YAML or
   // from manual flags. Policy (v1): the two are mutually exclusive to avoid
-  // ambiguous precedence. --target-config currently supports AprilGrid only.
-  std::string     effective_target = target_name;
-  AprilGridConfig config_april;
-  bool            from_target_config = false;
+  // ambiguous precedence.
+  std::string  effective_target   = target_name;
+  TargetConfig parsed_target_cfg;          // valid only when from_target_config
+  bool         from_target_config = false;
   if (!target_config_path.empty()) {
     if (geometry_flags_set) {
       std::cerr << "detect-targets-debug: --target-config cannot be combined "
@@ -271,7 +271,7 @@ int run_detect_targets_debug(const std::string& images_path,
                 << effective_target << "'.\n";
       return static_cast<int>(ExitCode::UserError);
     }
-    config_april       = std::get<AprilGridConfig>(parsed.value());
+    parsed_target_cfg  = parsed.value();
     from_target_config = true;
   }
 
@@ -312,31 +312,49 @@ int run_detect_targets_debug(const std::string& images_path,
   CheckerboardConfig board_cfg;
   AprilGridConfig    april_cfg;
   if (is_checkerboard) {
-    if (checkerboard_rows < 2 || checkerboard_cols < 2) {
-      std::cerr << "detect-targets-debug: --checkerboard-rows and "
-                   "--checkerboard-cols must each be >= 2 (inner-corner counts).\n";
-      return static_cast<int>(ExitCode::UserError);
-    }
-    if (square_size_m <= 0.0) {
-      std::cerr << "detect-targets-debug: --square-size must be > 0.\n";
-      return static_cast<int>(ExitCode::UserError);
-    }
-    if (!checkerboard_profile.empty() && checkerboard_profile != "default" &&
-        checkerboard_profile != "robust") {
-      std::cerr << "detect-targets-debug: unsupported --checkerboard-profile '"
-                << checkerboard_profile << "' (expected default or robust).\n";
-      return static_cast<int>(ExitCode::UserError);
-    }
-    board_cfg = CheckerboardConfig{checkerboard_rows, checkerboard_cols, square_size_m};
-    if (auto v = board_cfg.validate(); !v.ok()) {
-      std::cerr << "detect-targets-debug: " << v.message() << "\n";
-      return static_cast<int>(exit_code_for(v.code()));
+    if (from_target_config) {
+      const auto* bc = std::get_if<CheckerboardConfig>(&parsed_target_cfg);
+      if (!bc) {
+        std::cerr << "detect-targets-debug: internal error: target-config type mismatch.\n";
+        return static_cast<int>(ExitCode::Internal);
+      }
+      board_cfg = *bc;
+      if (auto v = board_cfg.validate(); !v.ok()) {
+        std::cerr << "detect-targets-debug: " << v.message() << "\n";
+        return static_cast<int>(exit_code_for(v.code()));
+      }
+    } else {
+      if (checkerboard_rows < 2 || checkerboard_cols < 2) {
+        std::cerr << "detect-targets-debug: --checkerboard-rows and "
+                     "--checkerboard-cols must each be >= 2 (inner-corner counts).\n";
+        return static_cast<int>(ExitCode::UserError);
+      }
+      if (square_size_m <= 0.0) {
+        std::cerr << "detect-targets-debug: --square-size must be > 0.\n";
+        return static_cast<int>(ExitCode::UserError);
+      }
+      if (!checkerboard_profile.empty() && checkerboard_profile != "default" &&
+          checkerboard_profile != "robust") {
+        std::cerr << "detect-targets-debug: unsupported --checkerboard-profile '"
+                  << checkerboard_profile << "' (expected default or robust).\n";
+        return static_cast<int>(ExitCode::UserError);
+      }
+      board_cfg = CheckerboardConfig{checkerboard_rows, checkerboard_cols, square_size_m};
+      if (auto v = board_cfg.validate(); !v.ok()) {
+        std::cerr << "detect-targets-debug: " << v.message() << "\n";
+        return static_cast<int>(exit_code_for(v.code()));
+      }
     }
     target_cfg = board_cfg;
   } else if (from_target_config) {
     // Geometry already parsed and validated from the YAML; only set the
     // debug-detection threshold (one decoded tag per frame).
-    april_cfg = config_april;
+    const auto* ac = std::get_if<AprilGridConfig>(&parsed_target_cfg);
+    if (!ac) {
+      std::cerr << "detect-targets-debug: internal error: target-config type mismatch.\n";
+      return static_cast<int>(ExitCode::Internal);
+    }
+    april_cfg = *ac;
     april_cfg.min_detected_tags = 1;
     if (auto v = april_cfg.validate(); !v.ok()) {
       std::cerr << "detect-targets-debug: " << v.message() << "\n";
@@ -443,8 +461,8 @@ int run_detect_targets_debug(const std::string& images_path,
   Status summary_status =
       is_checkerboard
           ? write_target_detection_summary(summary_path, result, images_path,
-                                           detected_format, checkerboard_rows,
-                                           checkerboard_cols, square_size_m)
+                                           detected_format, board_cfg.rows,
+                                           board_cfg.cols, board_cfg.square_size_m)
           : write_aprilgrid_detection_summary(summary_path, result, images_path,
                                               detected_format, april_cfg);
   if (!summary_status.ok()) {
