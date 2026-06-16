@@ -1,9 +1,7 @@
-// target_config_yaml.hpp — parse Kalibr-style target-config YAML (M5ax).
+// target_config_yaml.hpp — parse Kalibr-style target-config YAML (M5ax/M5ay).
 //
-// v1 supports AprilGrid only. The parser maps the Kalibr AprilGrid fields onto
-// AprilGridConfig so callers can avoid manual --aprilgrid-* flags. yaml-cpp is
-// confined to backends/target_detection/src; this header exposes only core
-// types.
+// Supports AprilGrid (M5ax) and Checkerboard (M5ay). yaml-cpp is confined to
+// backends/target_detection/src; this header exposes only core types.
 //
 // Kalibr AprilGrid YAML (as shipped with EuRoC cam_april / imu_april):
 //
@@ -13,15 +11,26 @@
 //   tagSize: 0.088              # edge length of one tag [m]
 //   tagSpacing: 0.3             # ratio of inter-tag gap to tagSize
 //
-// Field mapping:
+// AprilGrid field mapping:
 //   tagRows    -> AprilGridConfig::tag_rows
 //   tagCols    -> AprilGridConfig::tag_cols
 //   tagSize    -> AprilGridConfig::tag_size_m
 //   tagSpacing -> AprilGridConfig::tag_spacing
 //   tagFamily  -> AprilGridConfig::tag_family   (optional; default tag36h11)
 //
-// Checkerboard target-config parsing is intentionally out of scope for this
-// wave; an unsupported target_type is rejected with a clear error.
+// Kalibr Checkerboard YAML:
+//
+//   target_type: 'checkerboard'
+//   targetRows: 7               # inner corner rows   (alias: target_rows)
+//   targetCols: 10              # inner corners/row   (alias: target_cols)
+//   rowSpacingMeters: 0.04      # square size [m]     (alias: colSpacingMeters;
+//                               #   must be equal — non-square not supported)
+//
+// Checkerboard field mapping:
+//   targetRows / target_rows       -> CheckerboardConfig::rows
+//   targetCols / target_cols       -> CheckerboardConfig::cols
+//   squareSizeMeters / squareSize / square_size_meters / square_size
+//     or rowSpacingMeters == colSpacingMeters  -> CheckerboardConfig::square_size_m
 
 #pragma once
 
@@ -36,7 +45,7 @@ namespace mscal::backend::target_detection {
 inline constexpr const char* kDefaultAprilGridFamily = "tag36h11";
 
 // Parses a Kalibr-style target-config YAML file and returns the corresponding
-// TargetConfig. v1 only resolves target_type 'aprilgrid' (an AprilGridConfig).
+// TargetConfig (AprilGridConfig or CheckerboardConfig).
 //
 // Errors:
 //   - IoError      : file missing / unreadable.
