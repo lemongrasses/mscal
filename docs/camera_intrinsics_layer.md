@@ -112,6 +112,8 @@ Writes `target_observations.yaml`, `selection_report.yaml`, `artifacts.yaml`.
 Strategies: `uniform_by_observation_order`, `uniform_by_frame_index`,
 `uniform_by_timestamp`. Design: [`target_observation_view_selection_design.md`](target_observation_view_selection_design.md).
 EuRoC smoke: [`euroc_m5aq_selector_cli_smoke.md`](manual_validation/runs/euroc_m5aq_selector_cli_smoke.md).
+Checkerboard `--target-config` EuRoC smoke (M6b2):
+[`euroc_m6b2_checkerboard_target_config_smoke.md`](manual_validation/runs/euroc_m6b2_checkerboard_target_config_smoke.md).
 
 ### camera-calibrate CLI (M4e–M4h)
 

@@ -100,7 +100,7 @@ Passing `mav0/cam0` to `image_folder` today finds **no images** (only `data.csv`
 | Images under `data/*.png` | yes | other extensions if present |
 | `sensor.yaml` | optional sniff hint only | intrinsics / extrinsics import |
 | IMU `imu0/data.csv` | yes | — |
-| Target YAML (`checkerboard_7x6.yaml`, `april_6x6.yaml`) | read-only doc mapping | auto-wire to detect/calibrate |
+| Target YAML (`checkerboard_7x6.yaml`, `april_6x6.yaml`) | `--target-config` on detect/inspect (M5ax/M6b1) | auto-wire beyond CLI flags |
 | ROS bag | no | separate future adapter |
 | AprilGrid detect | no | `wave/phase1-m5an-aprilgrid-detector-design` |
 
@@ -112,7 +112,7 @@ Verified on the user bundle (see compatibility review). Expected paths:
 
 ```text
 <sequence>/
-  checkerboard_7x6.yaml | april_6x6.yaml   # Kalibr target (not parsed in v1)
+  checkerboard_7x6.yaml | april_6x6.yaml   # Kalibr target (--target-config)
   <sequence>.bag                              # ignored
   mav0/
     cam0/
@@ -525,5 +525,6 @@ No new `mscal_core` public headers required.
 - [`euroc_m5am_real_dataset_smoke.md`](manual_validation/runs/euroc_m5am_real_dataset_smoke.md) — M5am real-data validation
 - [`euroc_m5an_int64_timestamp_fix.md`](manual_validation/runs/euroc_m5an_int64_timestamp_fix.md) — M5an timestamp reader fix
 - [`euroc_m5ao_checkerboard_calibration_review.md`](manual_validation/runs/euroc_m5ao_checkerboard_calibration_review.md) — M5ao subset calibration review
+- [`euroc_m6b2_checkerboard_target_config_smoke.md`](manual_validation/runs/euroc_m6b2_checkerboard_target_config_smoke.md) — M6b2 checkerboard `--target-config` smoke
 - [`target_observation_view_selection_design.md`](target_observation_view_selection_design.md) — M5ap view selection design
 - [`aprilgrid_detector_design.md`](aprilgrid_detector_design.md) — M5ar AprilGrid detector design

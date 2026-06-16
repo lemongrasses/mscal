@@ -112,6 +112,8 @@ EuRoC `timestamp_ns` int64 fix (M5an):
 [`docs/manual_validation/runs/euroc_m5an_int64_timestamp_fix.md`](docs/manual_validation/runs/euroc_m5an_int64_timestamp_fix.md).
 EuRoC checkerboard calibration review (M5ao):
 [`docs/manual_validation/runs/euroc_m5ao_checkerboard_calibration_review.md`](docs/manual_validation/runs/euroc_m5ao_checkerboard_calibration_review.md).
+EuRoC checkerboard `--target-config` smoke (M6b2):
+[`docs/manual_validation/runs/euroc_m6b2_checkerboard_target_config_smoke.md`](docs/manual_validation/runs/euroc_m6b2_checkerboard_target_config_smoke.md).
 Target observation view selection (M5aq):
 [`docs/target_observation_view_selection_design.md`](docs/target_observation_view_selection_design.md),
 CLI `select-target-observations`; EuRoC smoke
