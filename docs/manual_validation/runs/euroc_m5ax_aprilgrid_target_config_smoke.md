@@ -72,7 +72,7 @@ the geometry itself.
 | `--target checkerboard` + aprilgrid config | exit 1 (mismatch) |
 | `--target-config` + `--aprilgrid-tag-rows` | exit 1 (mixing disallowed) |
 | missing config file | exit 2 |
-| invalid/incomplete config | exit 2 |
+| invalid/incomplete config | exit 1 |
 | no-AprilGrid build + `--target-config` | parses, then exit 4 (backend unavailable) |
 
 ## 5. Conclusion

@@ -235,6 +235,8 @@ int run_camera_calibrate(const std::string& observations_path,
     return static_cast<int>(exit_code_for(s.code()));
   }
 
+  bool artifact_io_failed = false;
+
   bool reproj_written = false;
   if (reproj.ok()) {
     if (auto s = ci::save_camera_reprojection_report_to_file(reproj_storage,
@@ -242,6 +244,7 @@ int run_camera_calibrate(const std::string& observations_path,
         !s.ok()) {
       log_error("reprojection",
                 "failed to write " + reproj_path + ": " + s.message());
+      artifact_io_failed = true;
     } else {
       reproj_written = true;
     }
@@ -254,6 +257,7 @@ int run_camera_calibrate(const std::string& observations_path,
         !s.ok()) {
       log_error("residuals",
                 "failed to write " + residuals_path + ": " + s.message());
+      artifact_io_failed = true;
     } else {
       residuals_written = true;
     }
@@ -264,6 +268,7 @@ int run_camera_calibrate(const std::string& observations_path,
           result, quality, reproj_ptr, residual_ptr, report_md_path);
       !s.ok()) {
     log_error("report", "failed to write " + report_md_path + ": " + s.message());
+    artifact_io_failed = true;
   } else {
     report_written = true;
   }
@@ -286,7 +291,11 @@ int run_camera_calibrate(const std::string& observations_path,
     return static_cast<int>(exit_code_for(s.code()));
   }
 
-  bool pipeline_incomplete = !reproj.ok() || !residuals.ok() || !report_written;
+  if (artifact_io_failed) {
+    return static_cast<int>(ExitCode::DatasetError);
+  }
+
+  bool pipeline_incomplete = !reproj.ok() || !residuals.ok();
   if (pipeline_incomplete) {
     return static_cast<int>(ExitCode::QualityGateFailure);
   }

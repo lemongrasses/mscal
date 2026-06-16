@@ -207,8 +207,8 @@ under default thresholds.
 |------|---------|
 | 0 | Calibration succeeded; quality `passed` or `passed_with_warnings` |
 | 1 | User/argument error (bad dimensions, profile, sensor-id mismatch, unknown solver) |
-| 2 | Observations file read/parse/schema error |
-| 3 | Request validation, solver failure, result/quality write failure, quality `failed`, or reprojection / residual report failure (partial artifacts may be written) |
+| 2 | Observations file read/parse/schema error, or artifact write failure (result/quality/reprojection/residuals/report) |
+| 3 | Request validation, solver failure, quality `failed`, or reprojection/residual computation failure (partial artifacts may be written) |
 | 4 | Backend unavailable |
 
 Quality `failed` still writes all six production files when calibration
@@ -216,7 +216,7 @@ succeeds (including `calibration_report.md` when report data exists).
 Reprojection or residual report failure writes `result.yaml` and
 `quality.yaml` (and the other report when available) and indexes only artifacts
 that exist. Markdown report write failure logs `camera-calibrate (report): ...`
-on stderr and exits **3** while leaving other artifacts indexed when written.
+on stderr and exits **2** while leaving other artifacts indexed when written.
 Residual failure logs `camera-calibrate (residuals): ...` on stderr; the markdown
 report omits residual metrics or notes unavailability when residual data is absent.
 
@@ -315,7 +315,7 @@ Registration matches IMU/camera/target-detector registries:
 
 - Supports camera model `pinhole`
 - Returns deterministic fx/fy/cx/cy and zero distortion
-- `rms_reprojection_error = 0.25` (placeholder, not computed)
+- `rms_reprojection_error = 0.25` (fixed test value; the production `opencv_pinhole` solver stores the actual `cv::calibrateCamera()` return value)
 
 ## OpenCV solver (M4b)
 

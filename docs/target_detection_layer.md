@@ -7,8 +7,8 @@ loading and from camera intrinsic calibration.
 |-------|----------------|
 | `adapters/camera_image_folder` | Index `CameraFrame` locators (paths, timestamps) |
 | `backends/target_detection` | Detect calibration targets in frames |
-| `backends/opencv_intrinsics` (future wiring) | Fit intrinsics from observations |
-| `mscal-cli camera-calibrate` (future) | Orchestrate load → detect → calibrate |
+| `backends/opencv_intrinsics` | Fit intrinsics from observations (M4b) |
+| `mscal-cli camera-calibrate` | Orchestrate detect output → calibrate (M4e–M4h) |
 
 ## Library
 
@@ -58,8 +58,8 @@ Registration: `register_opencv_checkerboard_detector(registry)`
 | Detection | `cv::findChessboardCorners` + `cv::cornerSubPix` |
 | Profiles | `request.options["checkerboard_profile"]`: `default` (adaptive thresh + normalize) or `robust` (+ filter quads + clustering). Optional per-flag overrides: `adaptive_threshold`, `normalize_image`, `fast_check` (`true`/`false`). Does not guarantee detection. |
 | Output | `TargetDetectionResult` with `TargetObservation` corners (row-major ids) |
-| Calibration | **Not performed** — detection only |
-| CLI | `detect-targets-debug` only (M3h); not in `camera-calibrate` |
+| Calibration | **Not performed** — detection only; pass `target_observations.yaml` to `camera-calibrate` |
+| CLI | `detect-targets-debug` (M3h); `camera-calibrate` consumes the resulting `target_observations.yaml` |
 
 ### CheckerboardConfig → OpenCV `patternSize`
 

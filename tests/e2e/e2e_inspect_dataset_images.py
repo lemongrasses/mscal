@@ -341,11 +341,27 @@ def test_target_config_with_images(cli, tc_dir):
     with tempfile.TemporaryDirectory(prefix='mscal_img_') as img:
         write_dummy_images(img, ['a.png'])
         proc = run_cli(cli, ['--target-config', yaml_path, '--images', img])
-        if proc.returncode != 5:
-            print('[fail] L: expected exit 5, got %d' % proc.returncode,
+        if proc.returncode != 1:
+            print('[fail] L: expected exit 1, got %d' % proc.returncode,
                   file=sys.stderr)
             return 1
     print('[ok] L target-config with images')
+    return 0
+
+
+def test_target_config_invalid_yaml(cli):
+    with tempfile.NamedTemporaryFile(suffix='.yaml', mode='w', delete=False) as f:
+        f.write("target_type: 'aprilgrid'\ntagRows: 6\n")
+        tmp = f.name
+    try:
+        proc = run_cli(cli, ['--target-config', tmp])
+        if proc.returncode != 1:
+            print('[fail] N: expected exit 1, got %d' % proc.returncode,
+                  file=sys.stderr)
+            return 1
+    finally:
+        os.unlink(tmp)
+    print('[ok] N target-config invalid/incomplete YAML')
     return 0
 
 
@@ -392,13 +408,14 @@ def main():
             rc |= test_target_config_missing_file(cli)
             rc |= test_target_config_unsupported_type(cli)
             rc |= test_target_config_with_images(cli, tc_dir)
+            rc |= test_target_config_invalid_yaml(cli)
             rc |= test_target_config_with_out(cli, tc_dir)
         else:
-            for letter in ('H', 'I', 'J', 'K', 'L', 'M'):
+            for letter in ('H', 'I', 'J', 'K', 'L', 'M', 'N'):
                 print('[skip] %s target-config (no fixtures dir)' % letter)
     else:
         print('[skip] G both imu and images (no fixture)')
-        for letter in ('H', 'I', 'J', 'K', 'L', 'M'):
+        for letter in ('H', 'I', 'J', 'K', 'L', 'M', 'N'):
             print('[skip] %s target-config (no fixture)' % letter)
     return rc
 

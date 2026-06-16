@@ -737,7 +737,7 @@ int main(int argc, char** argv) {
         std::cerr << "inspect-dataset: --target-config with --images/--imu is "
                      "not yet implemented; use detect-targets-debug for target "
                      "detection\n";
-        std::exit(static_cast<int>(ExitCode::Internal));
+        std::exit(static_cast<int>(ExitCode::UserError));
       }
       if (!inspect_out.empty()) {
         std::cerr << "inspect-dataset: --target-config is stdout-only; "

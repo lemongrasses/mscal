@@ -5,15 +5,28 @@
 | Date | 2026-06-12 |
 | Branch | `wave/phase1-m5ar-aprilgrid-detector-design` |
 | Base | `0a62c11` (`wave/phase1-m5aq-target-observation-selector-cli`) |
-| Status | **Design only** — no detector implementation in this wave |
+| Status | **Implemented** (M5ar design; M5as target model; M5at detector; M5ax target-config parsing) |
 
 > **Update (M5as — `wave/phase1-m5as-aprilgrid-target-model`):** The AprilGrid
 > *target model* path is now implemented (object point builder, reader/writer,
-> synthetic `camera-calibrate`). The image **detector** is still not implemented
-> (deferred to M5at), so real EuRoC `cam_april` / `imu_april` calibration remains
-> blocked. See [§14 Implemented in M5as](#14-implemented-in-m5as-target-model-only)
+> synthetic `camera-calibrate`). See [§14 Implemented in M5as](#14-implemented-in-m5as-target-model-only)
 > for the as-built field names and conventions, which take precedence over the
 > proposals in §5/§8.
+
+> **Update (M5at — `wave/phase1-m5at-aprilgrid-detector`):** The AprilGrid image
+> detector is now implemented (`apriltag_aprilgrid` backend,
+> `detect-targets-debug --target aprilgrid --detector apriltag_aprilgrid`). Real
+> EuRoC `cam_april` / `imu_april` calibration is unblocked. Built behind
+> `MSCAL_WITH_APRILGRID=ON` (AprilRobotics `apriltag`, `tag36h11`).
+
+> **Update (M5ax — `wave/phase1-m5ax-aprilgrid-target-config-parser`):**
+> Kalibr-style `--target-config` YAML parsing added to `detect-targets-debug`;
+> manual `--aprilgrid-*` flags are no longer required (they remain available but
+> mutually exclusive with `--target-config`). Field mapping:
+> `tagRows/tagCols/tagSize/tagSpacing` → `AprilGridConfig`; default family
+> `tag36h11`. Real EuRoC cam_april cam0: 378/1450 frames, RMS 0.749 px,
+> byte-identical to the manual-flag path. See
+> [`euroc_m5ax_aprilgrid_target_config_smoke.md`](manual_validation/runs/euroc_m5ax_aprilgrid_target_config_smoke.md).
 
 Related:
 
