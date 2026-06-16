@@ -4,9 +4,60 @@
 import math
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
+
+
+def _write_gray_bmp(path, width, height, pixel_fn):
+    """Write 24-bit BGR BMP; pixel_fn(x, y) -> 0..255, y=0 top row."""
+    row_stride = ((width * 3 + 3) // 4) * 4
+    pixel_data_size = row_stride * height
+    file_size = 14 + 40 + pixel_data_size
+    with open(path, 'wb') as f:
+        f.write(b'BM')
+        f.write(struct.pack('<I', file_size))
+        f.write(struct.pack('<HH', 0, 0))
+        f.write(struct.pack('<I', 14 + 40))
+        f.write(struct.pack('<I', 40))
+        f.write(struct.pack('<i', width))
+        f.write(struct.pack('<i', height))
+        f.write(struct.pack('<HH', 1, 24))
+        f.write(struct.pack('<I', 0))
+        f.write(struct.pack('<I', pixel_data_size))
+        f.write(struct.pack('<i', 2835))
+        f.write(struct.pack('<i', 2835))
+        f.write(struct.pack('<I', 0))
+        f.write(struct.pack('<I', 0))
+        pad = row_stride - width * 3
+        for y in range(height - 1, -1, -1):
+            row = bytearray()
+            for x in range(width):
+                v = pixel_fn(x, y) & 0xFF
+                row.extend((v, v, v))
+            row.extend(b'\x00' * pad)
+            f.write(row)
+
+
+def _write_checkerboard_bmp(path, inner_rows, inner_cols,
+                            square_px=48, border_px=64):
+    """Write a synthetic checkerboard BMP; returns (width, height) in pixels."""
+    width = border_px * 2 + (inner_cols + 1) * square_px
+    height = border_px * 2 + (inner_rows + 1) * square_px
+
+    def pixel(x, y):
+        bx, by = x - border_px, y - border_px
+        if bx < 0 or by < 0:
+            return 255
+        sc = bx // square_px
+        sr = by // square_px
+        if sc > inner_cols or sr > inner_rows:
+            return 255
+        return 0 if (sr + sc) % 2 == 0 else 255
+
+    _write_gray_bmp(path, width, height, pixel)
+    return width, height
 
 
 PRODUCTION_OUTPUTS = frozenset([
@@ -231,6 +282,78 @@ def verify_artifacts(out_dir, arts_text, expected_keys=EXPECTED_ARTIFACT_KEYS):
             print("[fail] indexed artifact missing: " + path, file=sys.stderr)
             return False
     return True
+
+
+def test_detect_calibrate_pipeline_smoke(cli):
+    """L. Pipeline smoke: detect-targets-debug → camera-calibrate handoff.
+
+    Verifies that target_observations.yaml written by detect-targets-debug can
+    be consumed by camera-calibrate without a schema or format error.  The
+    synthetic single-view geometry is intentionally degenerate so calibration
+    quality is not asserted; only the CLI handoff and artifact generation are
+    checked.  Exit 3 (quality gate failure) is accepted alongside exit 0.
+    """
+    with tempfile.TemporaryDirectory(prefix="mscal_pipe_img_") as img_dir, \
+         tempfile.TemporaryDirectory(prefix="mscal_pipe_det_") as det_out, \
+         tempfile.TemporaryDirectory(prefix="mscal_pipe_cal_") as cal_out:
+
+        # Write one synthetic 7×10 inner-corner checkerboard image.
+        bmp_path = os.path.join(img_dir, "board.bmp")
+        img_w, img_h = _write_checkerboard_bmp(bmp_path,
+                                               inner_rows=7, inner_cols=10,
+                                               square_px=48, border_px=64)
+
+        # Step 1: detect-targets-debug
+        det = subprocess.run(
+            [cli, "detect-targets-debug",
+             "--images", img_dir,
+             "--image-format", "image_folder",
+             "--sensor-id", "cam0",
+             "--target", "checkerboard",
+             "--checkerboard-rows", "7",
+             "--checkerboard-cols", "10",
+             "--square-size", "0.04",
+             "--out", det_out],
+            capture_output=True, text=True)
+        sys.stdout.write(det.stdout)
+        sys.stderr.write(det.stderr)
+        if det.returncode != 0:
+            print("[fail] L: detect exit %d" % det.returncode, file=sys.stderr)
+            return 1
+
+        obs_path = os.path.join(det_out, "target_observations.yaml")
+        if not os.path.isfile(obs_path):
+            print("[fail] L: target_observations.yaml missing", file=sys.stderr)
+            return 1
+        obs_text = open(obs_path, encoding="utf-8").read()
+        if "mscal.target_observations.v1" not in obs_text:
+            print("[fail] L: observations schema missing", file=sys.stderr)
+            return 1
+        if "frame_index:" not in obs_text:
+            print("[fail] L: no observation block in output", file=sys.stderr)
+            return 1
+
+        # Step 2: camera-calibrate (relaxed profile; single-view geometry is
+        # degenerate so exit 0 or 3 are both acceptable)
+        cal = run_cli(cli, [
+            "--observations", obs_path,
+            "--image-width",  str(img_w),
+            "--image-height", str(img_h),
+            "--profile", "relaxed",
+            "--out", cal_out,
+        ])
+        sys.stdout.write(cal.stdout)
+        sys.stderr.write(cal.stderr)
+        if cal.returncode not in (0, 3):
+            print("[fail] L: calibrate exit %d (expected 0 or 3)"
+                  % cal.returncode, file=sys.stderr)
+            return 1
+        if not assert_production_outputs_present(cal_out):
+            return 1
+
+    print("[ok] L pipeline smoke: detect → calibrate handoff verified "
+          "(calibrate exit %d)" % cal.returncode)
+    return 0
 
 
 def main():
@@ -615,6 +738,10 @@ observations: []
             if grep(f.read(), "profile") != "relaxed":
                 print("[fail] relaxed profile field", file=sys.stderr)
                 return 1
+
+    rc = test_detect_calibrate_pipeline_smoke(cli)
+    if rc != 0:
+        return rc
 
     print("[pass] e2e_camera_calibrate")
     return 0
