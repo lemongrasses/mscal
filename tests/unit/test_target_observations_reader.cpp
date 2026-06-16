@@ -635,7 +635,7 @@ observations:
       - id: 16
         image_x: 1.0
         image_y: 2.0
-)").code(), ErrorCode::InvalidArgument);
+)").code(), ErrorCode::ParseError);
   }
 
   // Partial AprilGrid observation (few corners) is allowed.

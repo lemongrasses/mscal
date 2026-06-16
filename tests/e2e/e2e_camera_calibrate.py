@@ -104,6 +104,64 @@ def run_cli(cli, args):
                           capture_output=True, text=True)
 
 
+def minimal_checkerboard_obs_yaml(corner_blocks, corner_count=None):
+    """Build a minimal valid checkerboard target_observations YAML string."""
+    if corner_count is None:
+        corner_count = len(corner_blocks)
+    corners_yaml = "\n".join(corner_blocks)
+    return f"""schema: mscal.target_observations.v1
+sensor_id: camera:cam0
+detector_name: synthetic_fixture
+target_type: checkerboard
+target_config:
+  checkerboard_rows: 7
+  checkerboard_cols: 10
+  square_size: 0.04
+observations:
+  - frame_index: 0
+    frame_path: /tmp/frame.bmp
+    timestamp_ns: 1000000
+    target_type: checkerboard
+    success: true
+    corner_count: {corner_count}
+    corners:
+{corners_yaml}
+"""
+
+
+def write_temp_obs_yaml(content):
+    f = tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False,
+                                    encoding="utf-8")
+    f.write(content)
+    f.close()
+    return f.name
+
+
+def run_obs_preflight_case(cli, obs_yaml, label, expected_exit=2):
+    """Run camera-calibrate with temporary observations; expect dataset error."""
+    path = write_temp_obs_yaml(obs_yaml)
+    try:
+        with tempfile.TemporaryDirectory() as out:
+            r = run_cli(cli, [
+                "--observations", path,
+                "--image-width", "640",
+                "--image-height", "480",
+                "--out", out,
+            ])
+            if r.returncode != expected_exit:
+                print("[fail] %s expected exit %d, got %d" %
+                      (label, expected_exit, r.returncode), file=sys.stderr)
+                print(r.stderr, file=sys.stderr)
+                return False
+            if expected_exit == 2 and "(observations)" not in r.stderr:
+                print("[fail] %s should mention observations phase" % label,
+                      file=sys.stderr)
+                return False
+    finally:
+        os.unlink(path)
+    return True
+
+
 def fixture_path(name):
     return os.path.join(os.path.dirname(__file__), "..", "fixtures",
                         "target_observations", name)
@@ -648,9 +706,8 @@ def main():
             print("[fail] quality failure should mention quality phase", file=sys.stderr)
             return 1
 
-    # J. Empty observations → validation failure (exit 3)
-    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as f:
-        f.write("""schema: mscal.target_observations.v1
+    # J. Empty observations → dataset/input error (exit 2), not quality failure
+    empty_obs = write_temp_obs_yaml("""schema: mscal.target_observations.v1
 sensor_id: camera:cam0
 detector_name: synthetic_fixture
 target_type: checkerboard
@@ -660,7 +717,6 @@ target_config:
   square_size: 0.04
 observations: []
 """)
-        empty_obs = f.name
     try:
         with tempfile.TemporaryDirectory() as out:
             r = run_cli(cli, [
@@ -669,12 +725,69 @@ observations: []
                 "--image-height", "480",
                 "--out", out,
             ])
-            if r.returncode != 3:
-                print("[fail] empty observations expected exit 3, got " +
+            if r.returncode != 2:
+                print("[fail] empty observations expected exit 2, got " +
                       str(r.returncode), file=sys.stderr)
+                return 1
+            if "(observations)" not in r.stderr:
+                print("[fail] empty observations should mention observations phase",
+                      file=sys.stderr)
+                return 1
+            if "no target observations" not in r.stderr.lower():
+                print("[fail] empty observations message unclear", file=sys.stderr)
                 return 1
     finally:
         os.unlink(empty_obs)
+
+    # J1. corner_count mismatch with corners sequence size → exit 2
+    corner_line = """      - id: 0
+        image_x: 100.0
+        image_y: 100.0
+        object_x: 0.0
+        object_y: 0.0
+        object_z: 0.0"""
+    mismatch_yaml = minimal_checkerboard_obs_yaml([corner_line], corner_count=2)
+    if not run_obs_preflight_case(cli, mismatch_yaml,
+                                  "corner_count mismatch"):
+        return 1
+
+    # J2. negative corner id → exit 2 (not CLI argument error)
+    neg_yaml = minimal_checkerboard_obs_yaml(["""      - id: -1
+        image_x: 100.0
+        image_y: 100.0
+        object_x: 0.0
+        object_y: 0.0
+        object_z: 0.0"""])
+    if not run_obs_preflight_case(cli, neg_yaml, "negative corner id"):
+        return 1
+
+    # J3. duplicate corner id within a view → exit 2
+    dup_yaml = minimal_checkerboard_obs_yaml([
+        """      - id: 0
+        image_x: 100.0
+        image_y: 100.0
+        object_x: 0.0
+        object_y: 0.0
+        object_z: 0.0""",
+        """      - id: 0
+        image_x: 120.0
+        image_y: 100.0
+        object_x: 0.04
+        object_y: 0.0
+        object_z: 0.0""",
+    ])
+    if not run_obs_preflight_case(cli, dup_yaml, "duplicate corner id"):
+        return 1
+
+    # J4. non-finite image coordinate → exit 2
+    nan_yaml = minimal_checkerboard_obs_yaml(["""      - id: 0
+        image_x: .nan
+        image_y: 100.0
+        object_x: 0.0
+        object_y: 0.0
+        object_z: 0.0"""])
+    if not run_obs_preflight_case(cli, nan_yaml, "non-finite image coordinate"):
+        return 1
 
     # K2. EuRoC-scale int64 timestamp_ns (observations reader regression)
     euroc_ts = 1403708994187836928

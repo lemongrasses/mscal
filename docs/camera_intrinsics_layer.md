@@ -207,8 +207,8 @@ under default thresholds.
 |------|---------|
 | 0 | Calibration succeeded; quality `passed` or `passed_with_warnings` |
 | 1 | User/argument error (bad dimensions, profile, sensor-id mismatch, unknown solver) |
-| 2 | Observations file read/parse/schema error, or artifact write failure (result/quality/reprojection/residuals/report) |
-| 3 | Request validation, solver failure, quality `failed`, or reprojection/residual computation failure (partial artifacts may be written) |
+| 2 | Observations file read/parse/schema error, malformed observation content, empty observation set, or artifact write failure (result/quality/reprojection/residuals/report) |
+| 3 | Solver failure, calibration quality `failed`, or reprojection/residual computation failure (partial artifacts may be written) |
 | 4 | Backend unavailable |
 
 Quality `failed` still writes all six production files when calibration

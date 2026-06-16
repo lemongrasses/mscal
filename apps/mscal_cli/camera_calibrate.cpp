@@ -136,6 +136,12 @@ int run_camera_calibrate(const std::string& observations_path,
     return static_cast<int>(ExitCode::UserError);
   }
 
+  if (doc.value().observations.empty()) {
+    log_error("observations",
+              "no target observations available for calibration");
+    return static_cast<int>(ExitCode::DatasetError);
+  }
+
   auto req = ci::make_camera_intrinsics_request(doc.value(), image_width,
                                                 image_height, camera_model);
   if (!req.ok()) {

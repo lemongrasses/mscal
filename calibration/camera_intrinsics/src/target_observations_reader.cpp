@@ -81,8 +81,7 @@ Status require_int64(const YAML::Node& node, const char* field, std::int64_t* ou
   try {
     const std::int64_t value = node.as<std::int64_t>();
     if (!allow_negative && value < 0) {
-      return Status::fail(ErrorCode::InvalidArgument,
-                          std::string{field} + " must be >= 0");
+      return Status::fail(code, std::string{field} + " must be >= 0");
     }
     *out = value;
     return Status{};
@@ -113,8 +112,7 @@ Status parse_sensor_id(const std::string& text, SensorId* out) {
   const std::string kind = text.substr(0, colon);
   const std::string id   = text.substr(colon + 1);
   if (id.empty()) {
-    return Status::fail(ErrorCode::InvalidArgument,
-                        "sensor_id must not be empty");
+    return Status::fail(ErrorCode::ParseError, "sensor_id must not be empty");
   }
   if (kind == "camera") {
     *out = SensorId{SensorKind::Camera, id};
@@ -195,7 +193,7 @@ Status parse_observation(const YAML::Node& entry, const SensorId& sensor_id,
     return yaml_parse_error("success", e);
   }
   if (!success) {
-    return Status::fail(ErrorCode::InvalidArgument,
+    return Status::fail(ErrorCode::ParseError,
                         "observation success=false is not a calibration view");
   }
 
@@ -237,10 +235,10 @@ Status parse_observation(const YAML::Node& entry, const SensorId& sensor_id,
       return st;
     }
     if (id < 0) {
-      return Status::fail(ErrorCode::InvalidArgument, "corner id must be >= 0");
+      return Status::fail(ErrorCode::ParseError, "corner id must be >= 0");
     }
     if (!corner_ids.insert(id).second) {
-      return Status::fail(ErrorCode::InvalidArgument,
+      return Status::fail(ErrorCode::ParseError,
                           "duplicate corner id " + std::to_string(id) +
                               " in observation");
     }
@@ -259,7 +257,7 @@ Status parse_observation(const YAML::Node& entry, const SensorId& sensor_id,
       return st;
     }
     if (!is_finite(image_x) || !is_finite(image_y)) {
-      return Status::fail(ErrorCode::InvalidArgument,
+      return Status::fail(ErrorCode::ParseError,
                           "corner image coordinates must be finite");
     }
 
@@ -272,7 +270,11 @@ Status parse_observation(const YAML::Node& entry, const SensorId& sensor_id,
       // target_config geometry; per-corner object_x/y/z in YAML are ignored.
       auto pt = aprilgrid_object_point(*aprilgrid_geom, id);
       if (!pt.ok()) {
-        return pt.error();
+        const auto& err = pt.error();
+        if (err.code() == ErrorCode::InvalidArgument) {
+          return Status::fail(ErrorCode::ParseError, err.message());
+        }
+        return err;
       }
       object_x = pt.value().x();
       object_y = pt.value().y();
@@ -297,7 +299,7 @@ Status parse_observation(const YAML::Node& entry, const SensorId& sensor_id,
         return st;
       }
       if (!is_finite(object_x) || !is_finite(object_y) || !is_finite(object_z)) {
-        return Status::fail(ErrorCode::InvalidArgument,
+        return Status::fail(ErrorCode::ParseError,
                             "corner object coordinates must be finite");
       }
 
@@ -366,7 +368,7 @@ Expected<TargetObservationsYamlDocument> read_target_observations_yaml_from_stri
     return st;
   }
   if (doc.sensor_id.kind() != SensorKind::Camera) {
-    return Status::fail(ErrorCode::InvalidArgument,
+    return Status::fail(ErrorCode::ParseError,
                         "target_observations sensor_id must be a camera");
   }
 
