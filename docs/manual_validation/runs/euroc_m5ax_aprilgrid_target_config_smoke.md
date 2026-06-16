@@ -15,6 +15,7 @@ This note records the optional real-data smoke confirming that the new
 
 Related: [M5aw calibration review](euroc_m5aw_aprilgrid_calibration_review.md),
 [AprilGrid detector design](../../aprilgrid_detector_design.md).
+Phase 1 signoff (M6b3): [target-config signoff](../target_config_phase1_signoff.md).
 
 ---
 
@@ -79,4 +80,6 @@ the geometry itself.
 
 `--target-config` removes the main AprilGrid workflow friction (manual geometry
 flags) without changing detection or calibration behavior. Real EuRoC results
-are identical to M5aw. Checkerboard target-config parsing remains future work.
+are identical to M5aw. Checkerboard target-config is validated in
+[M6b2](euroc_m6b2_checkerboard_target_config_smoke.md); see
+[Phase 1 signoff](../target_config_phase1_signoff.md).

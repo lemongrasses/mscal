@@ -526,5 +526,6 @@ No new `mscal_core` public headers required.
 - [`euroc_m5an_int64_timestamp_fix.md`](manual_validation/runs/euroc_m5an_int64_timestamp_fix.md) — M5an timestamp reader fix
 - [`euroc_m5ao_checkerboard_calibration_review.md`](manual_validation/runs/euroc_m5ao_checkerboard_calibration_review.md) — M5ao subset calibration review
 - [`euroc_m6b2_checkerboard_target_config_smoke.md`](manual_validation/runs/euroc_m6b2_checkerboard_target_config_smoke.md) — M6b2 checkerboard `--target-config` smoke
+- [`target_config_phase1_signoff.md`](manual_validation/target_config_phase1_signoff.md) — M6b3 Phase 1 signoff (AprilGrid + checkerboard)
 - [`target_observation_view_selection_design.md`](target_observation_view_selection_design.md) — M5ap view selection design
 - [`aprilgrid_detector_design.md`](aprilgrid_detector_design.md) — M5ar AprilGrid detector design

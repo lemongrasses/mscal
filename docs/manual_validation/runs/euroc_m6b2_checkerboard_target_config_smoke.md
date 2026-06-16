@@ -18,7 +18,8 @@ Related: [M5am real smoke](euroc_m5am_real_dataset_smoke.md),
 [M5ao calibration review](euroc_m5ao_checkerboard_calibration_review.md),
 [M5aq selector smoke](euroc_m5aq_selector_cli_smoke.md),
 [M5ax AprilGrid target-config smoke](euroc_m5ax_aprilgrid_target_config_smoke.md),
-[Checkerboard target-config parser (M6b1)](../target_detection_layer.md).
+[Checkerboard target-config parser (M6b1)](../../target_detection_layer.md).
+Phase 1 signoff (M6b3): [target-config signoff](../target_config_phase1_signoff.md).
 
 ---
 

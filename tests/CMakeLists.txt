@@ -233,6 +233,17 @@ set_tests_properties(e2e_aprilgrid_detector_design PROPERTIES
   LABELS "e2e;manual_validation"
 )
 
+# M6b3: target-config Phase 1 signoff doc presence.
+add_test(
+  NAME e2e_target_config_phase1_signoff
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_target_config_phase1_signoff.py
+)
+set_tests_properties(e2e_target_config_phase1_signoff PROPERTIES
+  LABELS "e2e;manual_validation"
+)
+
 # M5f: native GUI workbench skeleton (sources/docs only; no window).
 add_test(
   NAME e2e_native_gui_skeleton

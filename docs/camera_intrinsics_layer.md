@@ -114,6 +114,8 @@ Strategies: `uniform_by_observation_order`, `uniform_by_frame_index`,
 EuRoC smoke: [`euroc_m5aq_selector_cli_smoke.md`](manual_validation/runs/euroc_m5aq_selector_cli_smoke.md).
 Checkerboard `--target-config` EuRoC smoke (M6b2):
 [`euroc_m6b2_checkerboard_target_config_smoke.md`](manual_validation/runs/euroc_m6b2_checkerboard_target_config_smoke.md).
+Target-config Phase 1 signoff (M6b3):
+[`target_config_phase1_signoff.md`](manual_validation/target_config_phase1_signoff.md).
 
 ### camera-calibrate CLI (M4e–M4h)
 

@@ -167,6 +167,7 @@ mscal-cli detect-targets-debug --images frames/ --sensor-id cam0 \
   single `square_size_m`; `rowSpacingMeters ≠ colSpacingMeters` → `TargetConfigInvalid`.
 - `inspect-dataset --target-config` validates and prints target geometry (M5bb); it does not run detection — use `detect-targets-debug` for that.
 - EuRoC real-data smoke: [AprilGrid M5ax](../manual_validation/runs/euroc_m5ax_aprilgrid_target_config_smoke.md), [checkerboard M6b2](../manual_validation/runs/euroc_m6b2_checkerboard_target_config_smoke.md).
+- Phase 1 signoff (M6b3): [target-config signoff](../manual_validation/target_config_phase1_signoff.md).
 
 ## Reading observations for calibration (M4c)
 
