@@ -297,7 +297,9 @@ non-empty `rejection_reasons`. yaml-cpp is private to `camera_intrinsics_result_
 - Finite image and object coordinates
 - No duplicate corner ids within a view
 
-No minimum view count quality gate yet (later wave).
+Quality gates check minimum view count: `default` profile requires ≥ 5 views;
+`relaxed` profile requires ≥ 1 view. Both emit a rejection reason and exit 3 when
+the gate fails.
 
 ## Registry
 
@@ -326,7 +328,7 @@ Registration matches IMU/camera/target-detector registries:
 | Validation | `validate_camera_intrinsics_request()` before OpenCV |
 | OpenCV | `cv::calibrateCamera()` with default flags; pinhole only |
 | Models | `pinhole` supported; `fisheye` rejected (`CameraModelUnsupported`) |
-| Registration | Explicit only — unit tests register; **no CLI wiring** in M4b |
+| Registration | Explicit only — unit tests register; wired into `camera-calibrate` CLI via `camera_calibrate.cpp` (M4e) |
 | Exceptions | `cv::Exception` → `IntrinsicsBackendFailed` |
 
 Conversion: each non-empty observation → one view of `cv::Point3f` /
@@ -351,9 +353,11 @@ recover ground-truth intrinsics within tolerance.
 [`docs/manual_validation/euroc_calibration_dataset_review.md`](../docs/manual_validation/euroc_calibration_dataset_review.md)
 
 - Fisheye intrinsics model
-- AprilGrid target **model** implemented (M5as): object points + reader/writer +
-  synthetic `camera-calibrate`. AprilGrid image **detector** still pending (M5at);
-  see [`aprilgrid_detector_design.md`](aprilgrid_detector_design.md). ArUco / ChArUco remain design-only.
+- AprilGrid target model and image detector implemented (M5as/M5at): object
+  points, reader/writer, AprilRobotics apriltag backend, and Kalibr-style
+  `--target-config` YAML (M5ax). See
+  [`aprilgrid_detector_design.md`](aprilgrid_detector_design.md).
+  ArUco / ChArUco remain design-only.
 
 ## Boundaries
 

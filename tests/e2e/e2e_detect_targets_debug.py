@@ -533,11 +533,11 @@ def test_target_config_missing_file(cli, fixture_dir):
             '--sensor-id', 'cam0', '--target-config',
             os.path.join(out, 'does_not_exist.yaml'), '--out', out,
         ])
-        if proc.returncode == 0:
-            print('[fail] Q: expected nonzero for missing config',
-                  file=sys.stderr)
+        if proc.returncode != 2:
+            print('[fail] Q: expected exit 2 (IoError/DatasetError), got %d'
+                  % proc.returncode, file=sys.stderr)
             return 1
-    print('[ok] Q missing target-config file rejected')
+    print('[ok] Q missing target-config file rejected (exit 2)')
     return 0
 
 
