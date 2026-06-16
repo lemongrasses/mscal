@@ -550,11 +550,34 @@ def test_target_config_invalid(cli, fixture_dir):
             '--images', fixture_dir, '--image-format', 'image_folder',
             '--sensor-id', 'cam0', '--target-config', bad, '--out', out,
         ])
-        if proc.returncode == 0:
-            print('[fail] R: expected nonzero for invalid config',
+        if proc.returncode != 1:
+            print('[fail] R: expected exit 1 (user error), got %d' % proc.returncode,
                   file=sys.stderr)
             return 1
     print('[ok] R invalid target-config rejected')
+    return 0
+
+
+def test_target_config_unsupported_type(cli):
+    with tempfile.TemporaryDirectory(prefix='mscal_dbg_img_') as img, \
+         tempfile.TemporaryDirectory(prefix='mscal_dbg_out_') as out:
+        with tempfile.NamedTemporaryFile(suffix='.yaml', mode='w',
+                                         delete=False) as f:
+            f.write("target_type: 'aruco'\n")
+            tmp = f.name
+        try:
+            proc = run_cli(cli, [
+                '--images', img, '--sensor-id', 'cam0',
+                '--target-config', tmp, '--out', out,
+            ])
+            if proc.returncode != 1:
+                print('[fail] U: expected exit 1 (user error), got %d'
+                      % proc.returncode, file=sys.stderr)
+                sys.stderr.write(proc.stderr)
+                return 1
+        finally:
+            os.unlink(tmp)
+    print('[ok] U unsupported target type in --target-config rejected')
     return 0
 
 
@@ -831,6 +854,7 @@ def main():
         test_auto_format,
         test_robust_profile,
         test_aprilgrid_detector_target_mismatch,
+        test_target_config_unsupported_type,
     ):
         rc |= fn(cli)
     if aprilgrid_dir is not None:

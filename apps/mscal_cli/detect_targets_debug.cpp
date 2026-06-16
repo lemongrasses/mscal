@@ -54,6 +54,8 @@ ExitCode exit_code_for(mscal::ErrorCode c) {
     case ErrorCode::DatasetError:
     case ErrorCode::ParseError:                  return ExitCode::DatasetError;
     case ErrorCode::QualityGateFailure:          return ExitCode::QualityGateFailure;
+    case ErrorCode::TargetConfigInvalid:
+    case ErrorCode::TargetTypeUnsupported:        return ExitCode::UserError;
     case ErrorCode::BackendUnavailable:
     case ErrorCode::TargetDetectorUnavailable:
     case ErrorCode::CapabilityMissing:
