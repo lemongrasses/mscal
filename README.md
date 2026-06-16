@@ -343,7 +343,11 @@ supplies all geometry; it is mutually exclusive with manual geometry flags. If
 
 **Limitation:** non-square checkerboard patterns are rejected (`CheckerboardConfig`
 stores a single `square_size_m`; unequal row/column spacing → `TargetConfigInvalid`).
-`inspect-dataset --target` is not yet implemented (exit 5).
+
+`inspect-dataset --target-config <yaml>` (M5bb) parses and prints the target
+geometry summary to stdout (exit 0 on success, exit 2 on I/O or parse error,
+exit 1 on invalid/unsupported type). It does not run detection; use
+`detect-targets-debug --target-config` for that.
 
 When `MSCAL_WITH_APRILGRID=OFF`, `--target aprilgrid` fails loudly (exit 4,
 *rebuild with MSCAL_WITH_APRILGRID=ON*). Inner-corner rows/cols match OpenCV

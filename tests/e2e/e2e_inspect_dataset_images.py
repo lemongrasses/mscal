@@ -253,6 +253,114 @@ def test_both_imu_and_images(cli, imu_fixture):
     return 0
 
 
+def test_target_config_checkerboard(cli, tc_dir):
+    yaml_path = os.path.join(tc_dir, 'checkerboard_7x10.yaml')
+    proc = run_cli(cli, ['--target-config', yaml_path])
+    sys.stdout.write(proc.stdout)
+    sys.stderr.write(proc.stderr)
+    if proc.returncode != 0:
+        print('[fail] H: exit %d' % proc.returncode, file=sys.stderr)
+        return 1
+    if grep(proc.stdout, 'target_type') != 'checkerboard':
+        print('[fail] H: target_type', file=sys.stderr)
+        return 1
+    if grep(proc.stdout, 'checkerboard_rows') != '7':
+        print('[fail] H: checkerboard_rows', file=sys.stderr)
+        return 1
+    if grep(proc.stdout, 'checkerboard_cols') != '10':
+        print('[fail] H: checkerboard_cols', file=sys.stderr)
+        return 1
+    sq = grep(proc.stdout, 'square_size_m')
+    if sq is None or abs(float(sq) - 0.04) > 1e-9:
+        print('[fail] H: square_size_m got %r' % sq, file=sys.stderr)
+        return 1
+    print('[ok] H target-config checkerboard')
+    return 0
+
+
+def test_target_config_aprilgrid(cli, tc_dir):
+    yaml_path = os.path.join(tc_dir, 'aprilgrid_3x3.yaml')
+    proc = run_cli(cli, ['--target-config', yaml_path])
+    sys.stdout.write(proc.stdout)
+    sys.stderr.write(proc.stderr)
+    if proc.returncode != 0:
+        print('[fail] I: exit %d' % proc.returncode, file=sys.stderr)
+        return 1
+    if grep(proc.stdout, 'target_type') != 'aprilgrid':
+        print('[fail] I: target_type', file=sys.stderr)
+        return 1
+    if grep(proc.stdout, 'tag_rows') != '3':
+        print('[fail] I: tag_rows', file=sys.stderr)
+        return 1
+    if grep(proc.stdout, 'tag_cols') != '3':
+        print('[fail] I: tag_cols', file=sys.stderr)
+        return 1
+    ts = grep(proc.stdout, 'tag_size_m')
+    if ts is None or abs(float(ts) - 0.088) > 1e-9:
+        print('[fail] I: tag_size_m got %r' % ts, file=sys.stderr)
+        return 1
+    tsp = grep(proc.stdout, 'tag_spacing')
+    if tsp is None or abs(float(tsp) - 0.3) > 1e-9:
+        print('[fail] I: tag_spacing got %r' % tsp, file=sys.stderr)
+        return 1
+    if grep(proc.stdout, 'tag_family') != 'tag36h11':
+        print('[fail] I: tag_family', file=sys.stderr)
+        return 1
+    print('[ok] I target-config aprilgrid')
+    return 0
+
+
+def test_target_config_missing_file(cli):
+    proc = run_cli(cli, ['--target-config',
+                         '/nonexistent/mscal_target_config_12345.yaml'])
+    if proc.returncode != 2:
+        print('[fail] J: expected exit 2, got %d' % proc.returncode, file=sys.stderr)
+        return 1
+    print('[ok] J target-config missing file')
+    return 0
+
+
+def test_target_config_unsupported_type(cli):
+    with tempfile.NamedTemporaryFile(suffix='.yaml', mode='w', delete=False) as f:
+        f.write("target_type: 'aruco'\n")
+        tmp = f.name
+    try:
+        proc = run_cli(cli, ['--target-config', tmp])
+        if proc.returncode != 1:
+            print('[fail] K: expected exit 1, got %d' % proc.returncode,
+                  file=sys.stderr)
+            return 1
+    finally:
+        os.unlink(tmp)
+    print('[ok] K target-config unsupported type')
+    return 0
+
+
+def test_target_config_with_images(cli, tc_dir):
+    yaml_path = os.path.join(tc_dir, 'checkerboard_7x10.yaml')
+    with tempfile.TemporaryDirectory(prefix='mscal_img_') as img:
+        write_dummy_images(img, ['a.png'])
+        proc = run_cli(cli, ['--target-config', yaml_path, '--images', img])
+        if proc.returncode != 5:
+            print('[fail] L: expected exit 5, got %d' % proc.returncode,
+                  file=sys.stderr)
+            return 1
+    print('[ok] L target-config with images')
+    return 0
+
+
+def test_target_config_with_out(cli, tc_dir):
+    yaml_path = os.path.join(tc_dir, 'checkerboard_7x10.yaml')
+    with tempfile.TemporaryDirectory(prefix='mscal_out_') as out:
+        proc = run_cli(cli, ['--target-config', yaml_path, '--out', out])
+        if proc.returncode != 1:
+            print('[fail] M: expected exit 1, got %d' % proc.returncode,
+                  file=sys.stderr)
+            return 1
+    print('[ok] M target-config with out')
+    return 0
+
+
 def main():
     if len(sys.argv) not in (2, 3):
         print('usage: e2e_inspect_dataset_images.py <mscal-cli> [<imu_fixture>]',
@@ -276,8 +384,22 @@ def main():
         rc |= fn(cli)
     if imu_fixture and os.path.isfile(imu_fixture):
         rc |= test_both_imu_and_images(cli, imu_fixture)
+        tc_dir = os.path.normpath(
+            os.path.join(imu_fixture, '..', '..', 'target_configs'))
+        if os.path.isdir(tc_dir):
+            rc |= test_target_config_checkerboard(cli, tc_dir)
+            rc |= test_target_config_aprilgrid(cli, tc_dir)
+            rc |= test_target_config_missing_file(cli)
+            rc |= test_target_config_unsupported_type(cli)
+            rc |= test_target_config_with_images(cli, tc_dir)
+            rc |= test_target_config_with_out(cli, tc_dir)
+        else:
+            for letter in ('H', 'I', 'J', 'K', 'L', 'M'):
+                print('[skip] %s target-config (no fixtures dir)' % letter)
     else:
         print('[skip] G both imu and images (no fixture)')
+        for letter in ('H', 'I', 'J', 'K', 'L', 'M'):
+            print('[skip] %s target-config (no fixture)' % letter)
     return rc
 
 

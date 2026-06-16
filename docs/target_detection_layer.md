@@ -165,7 +165,7 @@ mscal-cli detect-targets-debug --images frames/ --sensor-id cam0 \
 
 - Non-square checkerboard patterns are rejected: `CheckerboardConfig` stores a
   single `square_size_m`; `rowSpacingMeters ≠ colSpacingMeters` → `TargetConfigInvalid`.
-- `inspect-dataset --target` is not yet implemented (exits with code 5 today).
+- `inspect-dataset --target-config` validates and prints target geometry (M5bb); it does not run detection — use `detect-targets-debug` for that.
 
 ## Reading observations for calibration (M4c)
 

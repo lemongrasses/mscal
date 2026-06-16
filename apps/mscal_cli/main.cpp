@@ -54,6 +54,9 @@
 #include <mscal/reports/quality_report.hpp>
 #include <mscal/sensors/sensor_id.hpp>
 #include <mscal/time/time_unit.hpp>
+#include <mscal/backend/target_detection/target_config_yaml.hpp>
+#include <mscal/targets/target_config.hpp>
+#include <mscal/targets/target_type.hpp>
 
 #include "camera_calibrate.hpp"
 #include "detect_targets_debug.hpp"
@@ -698,7 +701,7 @@ int main(int argc, char** argv) {
   std::string inspect_image_format = "auto";
   std::string inspect_timestamp_source;
   std::string inspect_timestamp_file;
-  std::string inspect_target;
+  std::string inspect_target_config;
   std::string inspect_sensor_id = "imu0";
   std::string inspect_out;
   inspect->add_option("--imu",        inspect_imu,
@@ -719,16 +722,59 @@ int main(int argc, char** argv) {
   inspect->add_option("--timestamp-file", inspect_timestamp_file,
                       "Sidecar CSV path (filename,t). With --timestamp-file "
                       "and no --timestamp-source, sidecar_csv is inferred.");
-  inspect->add_option("--target",     inspect_target,
-                      "Path to target config YAML (later milestone)");
+  inspect->add_option("--target-config", inspect_target_config,
+                      "Kalibr-style target-config YAML to validate and print "
+                      "(standalone only; use detect-targets-debug for detection)");
   inspect->add_option("--sensor-id",  inspect_sensor_id,
                       "Sensor id for the dataset input")
       ->capture_default_str();
   inspect->add_option("--out",        inspect_out, "Output directory");
   inspect->callback([&]() {
-    if (!inspect_target.empty()) {
-      std::cerr << "inspect-dataset: --target is not implemented yet.\n";
-      std::exit(static_cast<int>(ExitCode::Internal));
+    if (!inspect_target_config.empty()) {
+      const bool has_imu    = !inspect_imu.empty();
+      const bool has_images = !inspect_images.empty();
+      if (has_imu || has_images) {
+        std::cerr << "inspect-dataset: --target-config with --images/--imu is "
+                     "not yet implemented; use detect-targets-debug for target "
+                     "detection\n";
+        std::exit(static_cast<int>(ExitCode::Internal));
+      }
+      if (!inspect_out.empty()) {
+        std::cerr << "inspect-dataset: --target-config is stdout-only; "
+                     "--out is not supported in this mode.\n";
+        std::exit(static_cast<int>(ExitCode::UserError));
+      }
+      namespace td = mscal::backend::target_detection;
+      auto parsed = td::load_target_config_from_file(inspect_target_config);
+      if (!parsed.ok()) {
+        std::cerr << "inspect-dataset: " << parsed.error().message() << "\n";
+        const auto ec = parsed.error().code();
+        if (ec == mscal::ErrorCode::TargetConfigInvalid ||
+            ec == mscal::ErrorCode::TargetTypeUnsupported) {
+          std::exit(static_cast<int>(ExitCode::UserError));
+        }
+        std::exit(static_cast<int>(exit_code_for(ec)));
+      }
+      const auto& tc = parsed.value();
+      std::cout << "inspect-dataset (target-config)\n"
+                << "  path            : " << inspect_target_config << "\n";
+      if (const auto* ac = std::get_if<mscal::AprilGridConfig>(&tc)) {
+        std::cout << "  target_type     : aprilgrid\n"
+                  << "  tag_rows        : " << ac->tag_rows << "\n"
+                  << "  tag_cols        : " << ac->tag_cols << "\n"
+                  << "  tag_size_m      : " << ac->tag_size_m << "\n"
+                  << "  tag_spacing     : " << ac->tag_spacing << "\n"
+                  << "  tag_family      : " << ac->tag_family << "\n";
+      } else if (const auto* cc = std::get_if<mscal::CheckerboardConfig>(&tc)) {
+        std::cout << "  target_type     : checkerboard\n"
+                  << "  checkerboard_rows : " << cc->rows << "\n"
+                  << "  checkerboard_cols : " << cc->cols << "\n"
+                  << "  square_size_m   : " << cc->square_size_m << "\n";
+      } else {
+        std::cerr << "inspect-dataset: internal error: unknown target type.\n";
+        std::exit(static_cast<int>(ExitCode::Internal));
+      }
+      std::exit(static_cast<int>(ExitCode::Ok));
     }
     const bool has_imu    = !inspect_imu.empty();
     const bool has_images = !inspect_images.empty();
