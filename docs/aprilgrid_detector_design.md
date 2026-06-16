@@ -584,17 +584,20 @@ mscal-cli detect-targets-debug \
 - New options: `--target aprilgrid`, `--aprilgrid-tag-rows`,
   `--aprilgrid-tag-cols`, `--aprilgrid-tag-size`, `--aprilgrid-tag-spacing`,
   `--aprilgrid-family`. `--detector` now defaults per target.
-- **`--target-config <path>` (M5ax):** parses a Kalibr-style AprilGrid YAML and
-  supplies the geometry. Field mapping: `tagRows→tag_rows`, `tagCols→tag_cols`,
-  `tagSize→tag_size_m`, `tagSpacing→tag_spacing`, optional `tagFamily→tag_family`
-  (default `tag36h11`). Target type is inferred from the config, so `--target`
-  may be omitted; if given it must match the config's `target_type`.
-  **Precedence policy (v1): `--target-config` and manual geometry flags are
-  mutually exclusive** (mixing → exit 1). Checkerboard target-config parsing is
-  out of scope; an unsupported `target_type` is rejected. The parser lives in
-  `backends/target_detection` and is built in every preset, so in a
-  no-AprilGrid build `--target-config` still parses, then the AprilGrid backend
-  check returns exit 4.
+- **`--target-config <path>` (M5ax/M5ay):** parses a Kalibr-style target YAML
+  and supplies the geometry. Supported `target_type` values: `aprilgrid` (M5ax)
+  and `checkerboard` (M5ay). AprilGrid field mapping: `tagRows→tag_rows`,
+  `tagCols→tag_cols`, `tagSize→tag_size_m`, `tagSpacing→tag_spacing`, optional
+  `tagFamily→tag_family` (default `tag36h11`). Checkerboard field mapping:
+  `targetRows/target_rows`, `targetCols/target_cols`, and either a unified size
+  key (`squareSizeMeters`/`squareSize`/`square_size`) or the Kalibr spacing pair
+  `rowSpacingMeters`+`colSpacingMeters` (must be equal; unequal → `TargetConfigInvalid`).
+  Target type is inferred from the config, so `--target` may be omitted; if given
+  it must match the config's `target_type`. **Precedence policy (v1):
+  `--target-config` and manual geometry flags are mutually exclusive** (mixing →
+  exit 1). The parser lives in `backends/target_detection` and is built in every
+  preset, so in a no-AprilGrid build `--target-config` still parses, then the
+  AprilGrid backend check returns exit 4.
 - Errors: `--target aprilgrid` without the AprilGrid backend → exit 4 with
   *rebuild with MSCAL_WITH_APRILGRID=ON*; `--detector apriltag_aprilgrid` with a
   non-aprilgrid target → exit 1; missing/invalid `--target-config` → exit 2;
@@ -667,10 +670,74 @@ map (`out[k] = p[k]`) drops RMS from 34–45 px to ≈ 0.75 px. See
 
 - Formal multi-stream signoff: **done** (M5aw); remaining gap is `imu_april/cam1`
   dataset (0 images).
-- Kalibr `april_6x6.yaml` auto-import.
+- Kalibr target-config YAML auto-import: **done** — M5ax (AprilGrid) and M5ay
+  (Checkerboard); see [Update (M5ax/M5ay)](#update-m5axm5ay-target-config-yaml-parser)
+  below.
 - AprilGrid detection-quality / coverage filtering for low-yield stereo
   trajectories (`cam_april`, 26–29% yield).
 - GUI AprilGrid overlay; stereo / IMU-camera calibration.
+
+---
+
+## Update (M5ax/M5ay): target-config YAML parser
+
+### M5ax — AprilGrid target-config parser
+
+`load_target_config_from_file()` (in `backends/target_detection`) parses a
+Kalibr-style YAML and returns `Expected<TargetConfig>`. For `target_type:
+aprilgrid`, field mapping:
+
+| YAML key | `AprilGridConfig` field | Aliases |
+|----------|------------------------|---------|
+| `tagRows` | `tag_rows` | `tag_rows` |
+| `tagCols` | `tag_cols` | `tag_cols` |
+| `tagSize` | `tag_size_m` | `tagSize_m` |
+| `tagSpacing` | `tag_spacing` | `tag_spacing` |
+| `tagFamily` | `tag_family` | `tag_family`, `family`; default `tag36h11` |
+
+`detect-targets-debug --target-config april_6x6.yaml` infers `target_type:
+aprilgrid` and selects the `apriltag_aprilgrid` backend automatically. Manual
+`--aprilgrid-*` flags cannot be combined with `--target-config` (exit 1).
+
+Committed fixture: `tests/fixtures/target_configs/aprilgrid_3x3.yaml`
+(3×3, `tag36h11`, `tagSize 0.088 m`, `tagSpacing 0.3`).
+
+### M5ay — Checkerboard target-config parser
+
+Extended `load_target_config_from_file()` to handle `target_type: checkerboard`.
+Field aliases accepted (priority order):
+
+| Category | Aliases |
+|----------|---------|
+| Rows (inner corners) | `targetRows`, `target_rows` |
+| Cols (inner corners) | `targetCols`, `target_cols` |
+| Unified size key | `squareSizeMeters`, `squareSize`, `square_size_meters`, `square_size` |
+| Spacing pair (Kalibr) | `rowSpacingMeters` + `colSpacingMeters` (must be equal) |
+
+Non-square patterns (`rowSpacingMeters ≠ colSpacingMeters`) are rejected with
+`TargetConfigInvalid`. `CheckerboardConfig::validate()` enforces rows ≥ 2,
+cols ≥ 2, `square_size_m > 0`.
+
+`detect-targets-debug --target-config checkerboard.yaml` infers the checkerboard
+target type and selects `opencv_checkerboard` automatically. Available in the
+`system-deps` preset (no vcpkg required).
+
+Committed fixture: `tests/fixtures/target_configs/checkerboard_7x10.yaml`
+(7 inner-corner rows × 10 inner-corner cols, 40 mm squares, Kalibr spacing-pair
+format).
+
+### M5az — e2e CLI smoke
+
+E2e tests S and T in `tests/e2e/e2e_detect_targets_debug.py` verify:
+
+- **S**: `--target-config checkerboard_7x10.yaml` on a synthetic BMP → exit 0;
+  summary `target_type: checkerboard`, `checkerboard_rows: 7`,
+  `checkerboard_cols: 10`, `square_size ≈ 0.04`.
+- **T**: `--target aprilgrid --target-config checkerboard_7x10.yaml` →
+  exit 1 (type mismatch).
+
+No binary image fixture was added; the existing `write_checkerboard_bmp()`
+helper generates the synthetic image at test runtime.
 
 ---
 

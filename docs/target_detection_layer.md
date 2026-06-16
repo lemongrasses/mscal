@@ -132,6 +132,41 @@ dataset load (empty folder).
 
 Does **not** calibrate intrinsics or compute reprojection error.
 
+### `--target-config` (M5ax AprilGrid / M5ay Checkerboard)
+
+A Kalibr-style YAML file can supply all target geometry instead of manual flags.
+The `target_type:` field in the YAML controls which parser runs; `--target` may
+be omitted (inferred from the config) or given (must match).
+`--target-config` and any manual geometry flag are mutually exclusive (→ exit 1).
+
+**Supported `target_type` values:**
+
+| `target_type` | Required fields | Aliases accepted |
+|---------------|-----------------|------------------|
+| `aprilgrid` | `tagRows`, `tagCols`, `tagSize`, `tagSpacing` | `tag_rows`, `tag_cols`, `tagSize_m`; optional `tagFamily`/`tag_family`/`family` (default `tag36h11`) |
+| `checkerboard` | rows, cols, square size | `targetRows`/`target_rows`; `targetCols`/`target_cols`; `squareSizeMeters`/`squareSize`/`square_size`/`square_size_meters` or `rowSpacingMeters`+`colSpacingMeters` (must be equal) |
+
+**Committed fixture examples:**
+
+```bash
+# AprilGrid 3×3 synthetic fixture:
+mscal-cli detect-targets-debug --images tests/fixtures/images/aprilgrid_synthetic \
+  --sensor-id cam0 \
+  --target-config tests/fixtures/target_configs/aprilgrid_3x3.yaml \
+  --out out/
+
+# Checkerboard 7×10 fixture (40 mm squares):
+mscal-cli detect-targets-debug --images frames/ --sensor-id cam0 \
+  --target-config tests/fixtures/target_configs/checkerboard_7x10.yaml \
+  --out out/
+```
+
+**Known limitations:**
+
+- Non-square checkerboard patterns are rejected: `CheckerboardConfig` stores a
+  single `square_size_m`; `rowSpacingMeters ≠ colSpacingMeters` → `TargetConfigInvalid`.
+- `inspect-dataset --target` is not yet implemented (exits with code 5 today).
+
 ## Reading observations for calibration (M4c)
 
 `calibration/camera_intrinsics` provides
