@@ -92,6 +92,7 @@ a mismatch exits 1 with `(arguments)`.
 | GUI AprilGrid corner labels | **documented** | [m6d2_native_gui_aprilgrid_overlay_polish.md](runs/m6d2_native_gui_aprilgrid_overlay_polish.md) |
 | GUI quality summary widgets | **documented** | [m6d3_native_gui_quality_summary_widgets.md](runs/m6d3_native_gui_quality_summary_widgets.md) |
 | Example artifact bundles: full six-file set | **refreshed M6d4** | [m6d4_refresh_camera_example_bundles.md](runs/m6d4_refresh_camera_example_bundles.md) |
+| Native GUI EuRoC demo baseline | **documented M6g1** | [m6g1_native_gui_euroc_demo_baseline.md](runs/m6g1_native_gui_euroc_demo_baseline.md) |
 | Developer environment baseline | **enforced M6env1** | [developer_environment.md](../developer_environment.md) |
 
 ---

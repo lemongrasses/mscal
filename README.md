@@ -129,6 +129,8 @@ Camera calibration Phase 1 consolidation (M6f1):
 [`docs/manual_validation/camera_calibration_phase1_consolidation.md`](docs/manual_validation/camera_calibration_phase1_consolidation.md).
 **Camera calibration Phase 1 release note (M6f2):**
 [`docs/manual_validation/camera_calibration_phase1_release_note.md`](docs/manual_validation/camera_calibration_phase1_release_note.md).
+**Native GUI EuRoC demo baseline (M6g1):**
+[`docs/manual_validation/runs/m6g1_native_gui_euroc_demo_baseline.md`](docs/manual_validation/runs/m6g1_native_gui_euroc_demo_baseline.md).
 Target observation view selection (M5aq):
 [`docs/target_observation_view_selection_design.md`](docs/target_observation_view_selection_design.md),
 CLI `select-target-observations`; EuRoC smoke

@@ -342,3 +342,13 @@ add_test(
 set_tests_properties(e2e_camera_calibration_phase1_release_note PROPERTIES
   LABELS "e2e;manual_validation"
 )
+
+add_test(
+  NAME e2e_native_gui_euroc_demo_baseline
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_euroc_demo_baseline.py
+)
+set_tests_properties(e2e_native_gui_euroc_demo_baseline PROPERTIES
+  LABELS "e2e;manual_validation"
+)

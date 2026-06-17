@@ -12,6 +12,8 @@ Phase 1 pipeline consolidation (M6f1):
 [`manual_validation/camera_calibration_phase1_consolidation.md`](manual_validation/camera_calibration_phase1_consolidation.md).
 Phase 1 release note (M6f2):
 [`manual_validation/camera_calibration_phase1_release_note.md`](manual_validation/camera_calibration_phase1_release_note.md).
+M6g1 EuRoC demo baseline:
+[`manual_validation/runs/m6g1_native_gui_euroc_demo_baseline.md`](manual_validation/runs/m6g1_native_gui_euroc_demo_baseline.md).
 Session format:
 [`native_gui_session_file_design.md`](native_gui_session_file_design.md).
 
