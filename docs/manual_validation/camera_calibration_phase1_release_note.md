@@ -214,3 +214,9 @@ restore the full CLI test suite.
 | **C** | **M7c1** — ROS bag / dataset ingestion design | Broader hardware support |
 | **D** | **M7d1** — camera-config intrinsics/distortion as optional solver priors | Only if needed |
 | **E** | **M7e1** — native GUI session workflow polish | Smooth end-to-end GUI UX |
+
+**GUI workflow architecture (M6h0):** The native GUI direction has been clarified as a
+calibration workflow workbench (not only artifact review). See
+[`../native_gui_calibration_workflow_design.md`](../native_gui_calibration_workflow_design.md)
+for proposed camera and IMU workflow stages, missing GUI models, and the M6h1–M6j1
+implementation roadmap.

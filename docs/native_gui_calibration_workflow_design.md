@@ -1,0 +1,365 @@
+# Native GUI calibration workflow design
+
+## 1. Purpose
+
+The native GUI (`mscal-gui`) has reached a solid Phase 1 artifact review baseline
+(M6d1–M6g4). The next phase expands it from an artifact review workbench into a
+**calibration workflow workbench** — guiding the user from raw data selection through
+calibration execution to result export.
+
+The current Phase 1 artifact review capability (load `artifacts.yaml`, inspect result,
+quality summary, gate results, residuals, calibration report) remains useful and is
+preserved as the **Artifact Review** mode. New workflow modes are added alongside it.
+
+The guiding principle from `docs/09_gui_direction.md`:
+
+> GUI 不是 solver。GUI 是 dataset inspector, calibration runner, report viewer,
+> visualization workbench, interactive quality diagnosis tool.
+
+This document records the agreed direction and proposed implementation waves.
+
+---
+
+## 2. Top-level GUI modes
+
+Five top-level modes are proposed:
+
+| # | Mode | Status |
+|---|------|--------|
+| 1 | **Home / Session** | planned — M6h1 |
+| 2 | **Camera Calibration** | planned — M6h2–M6h5 |
+| 3 | **IMU Calibration** | planned — M6i2–M6i3 |
+| 4 | **Artifact Review** | **exists** (current GUI, M5f–M6g4) |
+| 5 | **Reports / Export** | planned — M6j1 |
+
+Mode 4 (Artifact Review) corresponds to the current GUI. It is the entry point when
+loading an existing artifact bundle or reviewing results from a previous CLI run.
+
+Modes 1–3 and 5 are new; they guide the user through data selection, backend execution,
+and result export.
+
+---
+
+## 3. Calibration session model
+
+A future `CalibrationSession` structure represents a single calibration job from data
+source through artifact output. It is **not implemented** in this wave.
+
+Proposed fields:
+
+```text
+CalibrationSession
+  session_id           string
+  session_root         path
+  calibration_type     camera_intrinsics | imu_allan | camera_imu | stereo
+  sensor_id            string
+  data_source          DataSourceConfig
+  target_config        path | inline YAML
+  camera_config        path (sensor.yaml)
+  imu_config           path
+  output_dir           path
+  current_stage        enum (DataSource | Setup | Preview | Detection | ... | Done)
+  artifact_bundle_path path (output, filled after calibration run)
+  warnings             []string
+  errors               []string
+```
+
+The session model owns the full lifecycle. GUI panels read from the session model via
+view models; they do not own calibration state themselves.
+
+Sessions may be saved and resumed (extending the existing `mscal.gui_session.v1` format
+or replacing it with a richer schema).
+
+---
+
+## 4. Camera calibration workflow
+
+### Stages
+
+**Stage 1 — Data Source**
+
+User selects:
+- `image_folder` — plain directory of images (JPEG/PNG)
+- `euroc_camera` — EuRoC MAV dataset format (timestamped frames in `data/` subdirectory)
+- future: live camera / USB / RTSP stream (deferred)
+
+Outputs: `DataSourceConfig` with resolved image list and format.
+
+**Stage 2 — Sensor / Target Setup**
+
+User provides:
+- sensor ID (string label for the camera)
+- target-config YAML (`april_6x6.yaml`, `checkerboard_7x6.yaml`, etc.)
+- camera-config `sensor.yaml` (for image resolution; EuRoC or custom)
+- target preview: show expected target pattern and grid size
+
+Maps to existing CLI inputs for `detect-targets-debug` and `camera-calibrate`.
+
+**Stage 3 — Image Preview**
+
+- frame browser (thumbnail strip or single-frame viewer)
+- timestamp display (from EuRoC or file metadata)
+- image metadata (resolution, count, format)
+- dataset diagnostics: gap detection, duplicate timestamps, frame rate estimate
+
+Backend: `inspect-dataset --images` already produces a diagnostics YAML.
+
+**Stage 4 — Target Detection**
+
+- run `detect-targets-debug` backend
+- show detected checkerboard corners / AprilGrid tags overlaid on each image
+- show failed frames (detection count = 0)
+- show detection rate (e.g., 378 / 1450 frames)
+- show per-tag / per-corner counts
+
+Backend: `detect-targets-debug` → `target_observations.yaml`.
+Output feeds Stage 6 (View Selection) directly.
+
+**Stage 5 — Coverage Guidance**
+
+Before committing to view selection:
+- image-space coverage heatmap: which image regions have detected corners
+- board pose diversity: estimated tilt/rotation variety
+- distance/scale diversity: close vs. far frames
+- edge/corner-of-image coverage: boards touching all four sides
+- warnings for insufficient views or poor coverage
+- suggestion: "need more views tilted >30° to improve tangential distortion fit"
+
+This stage is advisory. The user proceeds to selection after reviewing hints.
+
+**Stage 6 — View Selection**
+
+- run `select-target-observations` with chosen strategy and `--max-views N`
+- show selected view count vs. total
+- show rejected view list
+- allow user to override strategy or max-views and re-run
+
+Backend: `select-target-observations` → filtered `target_observations.yaml`.
+
+**Stage 7 — Calibration Run**
+
+- run `camera-calibrate` with solver config
+- progress indicator / log stream
+- show output artifact bundle path
+- handle exit 0 (passed), exit 0 with warnings (passed_with_warnings), exit 3 (failed)
+
+Backend: `camera-calibrate` → six-file artifact bundle.
+
+**Stage 8 — Result Review**
+
+Same as current Artifact Review mode, auto-loaded from the calibration output:
+- intrinsics (fx, fy, cx, cy)
+- distortion coefficients
+- residuals (reprojection_residuals.yaml)
+- quality_summary and gate_results
+- calibration_report.md preview
+- artifact bundle export / copy
+
+---
+
+## 5. IMU calibration workflow
+
+### Stages
+
+**Stage 1 — Data Source**
+
+User selects:
+- CSV file (default IMU parser format)
+- future: vendor-specific formats (EuRoC ASL, VectorNav, etc.)
+- sensor ID
+
+Backend: `inspect-dataset --imu` parses and validates the IMU CSV.
+
+**Stage 2 — IMU Raw Data Preview**
+
+Display six-axis time series:
+- gyro x / y / z (rad/s or deg/s depending on unit assumption)
+- accel x / y / z (m/s² or g)
+- sample rate estimate
+- total duration
+- gap / duplicate-timestamp detection
+- unit assumption confirmation (user must confirm before calibration)
+
+Backend: `inspect-dataset --imu` outputs `diagnostics.yaml` with sample count, rate,
+duration, and monotonicity checks.
+
+**Stage 3 — Allan Analysis**
+
+- run `imu-calibrate` (wraps `imu-allan-debug` internally)
+- Allan deviation curves for gyro x/y/z and accel x/y/z on log-log axes
+- fitting region markers (white-noise region, random-walk region, bias instability)
+- cluster time / tau axis
+
+Backend: `imu-calibrate` → CSV Allan curves + noise summary YAML.
+`imu-allan-debug` is the debug-mode equivalent (useful for standalone analysis).
+
+**Stage 4 — Noise Parameter Review**
+
+Tabular display:
+- gyro noise density (rad/s/√Hz or deg/s/√Hz)
+- accel noise density (m/s²/√Hz or g/√Hz)
+- gyro angular random walk (rad/√s or deg/√s)
+- accel velocity random walk (m/s/√s)
+- gyro bias instability
+- accel bias instability
+- units column (confirm expected unit vs. actual)
+
+**Stage 5 — IMU Quality / Export**
+
+- quality gate results (pass / warning / fail per parameter)
+- report preview
+- artifact bundle export
+
+---
+
+## 6. Artifact bundle role
+
+**Artifact bundles are the output and review format, not the primary workflow entry point.**
+
+They serve as:
+
+- **persisted calibration outputs**: written by `camera-calibrate` and `imu-calibrate`
+- **review packages**: loaded into GUI Artifact Review mode or `mscal_viewer`
+- **regression-test fixtures**: `examples/artifacts/` committed examples
+- **demo inputs**: EuRoC bundles generated for demonstration
+- **exchange format**: sharable with colleagues for report review
+
+The camera six-file artifact bundle (`result.yaml`, `quality.yaml`,
+`reprojection_report.yaml`, `reprojection_residuals.yaml`, `calibration_report.md`,
+`artifacts.yaml`) already exists and is stable.
+
+An IMU artifact bundle schema should be defined before building the IMU GUI review
+(M6i1). Do not assume the IMU review GUI can be built directly from `imu-calibrate`
+outputs without first auditing and stabilizing what those outputs contain.
+
+---
+
+## 7. Existing backend capabilities
+
+### Camera pipeline (all implemented, Phase 1)
+
+- `inspect-dataset --images` → dataset diagnostics YAML
+- `detect-targets-debug` → `target_observations.yaml` (checkerboard + AprilGrid)
+- `select-target-observations` → filtered observations
+- `camera-calibrate` → six-file artifact bundle
+- Target-config YAML parser (checkerboard / AprilGrid)
+- camera-config `sensor.yaml` image resolution parser (EuRoC and custom)
+- Native GUI: artifact bundle review (M6d1–M6g4)
+
+### IMU pipeline (implemented, Phase 1)
+
+- `inspect-dataset --imu` → IMU diagnostics YAML (sample count, rate, gap check)
+- `imu-allan-debug` → Allan curves CSV and noise summary (debug/analysis mode)
+- `imu-calibrate` → full Allan variance calibration with quality gates
+- Allan variance algorithm (`backend::allan_variance`) — MATLAB-parity verified
+- IMU parser registry (CSV; extensible to vendor formats)
+- `mscal_viewer` (JS): Allan curve display, noise parameter table
+
+### What does NOT yet exist
+
+- GUI panels for data source selection, image preview, target detection control
+- GUI panels for IMU raw time series or Allan curve plots
+- GUI for coverage guidance or pose diversity
+- GUI for live progress / log streaming from CLI subprocesses
+- Portable IMU artifact bundle schema (needs M6i1 audit)
+
+---
+
+## 8. Missing GUI view models
+
+Proposed models for future implementation. **Not implemented in M6h0.**
+
+```text
+CalibrationSession          — owns full session lifecycle
+DataSourceConfig            — image folder / EuRoC / IMU CSV path + format
+CameraWorkflowState         — current stage, paths, config, error state
+CameraDatasetPreview        — frame list, timestamps, metadata, diagnostics
+TargetDetectionPreview      — detection count, per-frame status, observations path
+CoverageSummary             — heatmap data, diversity hint strings, warning flags
+CalibrationRunState         — subprocess handle, stdout/stderr log, exit code
+ImuWorkflowState            — current stage, paths, unit assumptions
+ImuRawDataPreview           — six-axis arrays, sample rate, duration, gaps
+AllanCurveViewModel         — tau[], adev[], fit curves, fitting region markers
+NoiseParameterSummary       — per-axis noise params, units, pass/warn/fail
+ArtifactReviewState         — currently loaded bundle, camera or IMU
+```
+
+---
+
+## 9. Plotting and visualization requirements
+
+### Camera
+
+- image display (OpenGL texture, already partially implemented)
+- detected-point overlay (crosses / circles on detected corners/tags)
+- residual vector overlay (already implemented, M6d1)
+- coverage heatmap (2D grid of detected regions — new)
+- board pose diversity summary (tilt angle histogram — new)
+
+### IMU
+
+- six-axis raw time series (line plot: time vs. gyro_x, gyro_y, gyro_z, accel_x/y/z)
+- Allan deviation log-log curves (log-log line plot per axis)
+- fitting-region markers (vertical span overlay on Allan plot)
+- noise parameter table with units
+
+**Plotting library**: ImPlot is already included in the `desktop-dev` vcpkg manifest
+(`implot:x64-linux@1.0`). ImPlot supports line plots, log-log axes, and scatter plots
+via its ImGui-native API. No additional plotting library is needed. OpenGL textures
+handle image display.
+
+---
+
+## 10. Proposed implementation waves
+
+| Wave | Title | Scope |
+|------|-------|-------|
+| **M6h1** | Native GUI session shell | Top-level mode navigation, session state model skeleton, no backend yet |
+| **M6h2** | Camera data source selector + image preview | Choose folder / EuRoC, dataset diagnostics, frame thumbnail browser |
+| **M6h3** | Camera target detection preview | Run or load target_observations, overlay detected corners/tags, failed-frame summary |
+| **M6h4** | Camera coverage guidance prototype | Image-space coverage hints, selected-view quality summary, diversity warnings |
+| **M6h5** | Camera workflow run integration | Run detect/select/calibrate from GUI, progress/log panel, output artifact |
+| **M6i1** | IMU artifact contract and output review | Audit `imu-calibrate` outputs, define IMU artifact bundle schema, docs/tests only |
+| **M6i2** | IMU raw six-axis preview | Load IMU CSV, plot gyro/accel x/y/z time series, sample rate/duration/gap diagnostics |
+| **M6i3** | IMU Allan curve GUI | Load or compute Allan curves, log-log plot, noise parameter table with units |
+| **M6j1** | Unified calibration dashboard | Camera + IMU session overview, export report package |
+
+Waves M6h1–M6h5 form the camera workflow track.
+Waves M6i1–M6i3 form the IMU workflow track; M6i1 is a prerequisite.
+M6j1 ties both tracks together.
+
+---
+
+## 11. Risks and constraints
+
+- **Scope creep**: GUI scope can grow too large. Each wave must be bounded and shippable.
+- **Live streams deferred**: real-time camera/IMU streaming requires threading and is not
+  in Phase 1 or early Phase 2 scope. All data sources are file-based.
+- **Long-running subprocesses**: `detect-targets-debug` on 2000 frames and
+  `camera-calibrate` on 100 views take 1–10 minutes. GUI must not block the render thread.
+  Async subprocess execution with progress callbacks must be designed before M6h5.
+- **Plotting library**: ImPlot is already available in `desktop-dev`. Do not introduce
+  additional plotting dependencies.
+- **Artifact schema stability**: camera artifact schemas are frozen (six-file set). IMU
+  schema must be audited (M6i1) before building the IMU GUI review.
+- **CLI parity**: GUI-launched calibrations must produce identical artifacts to CLI runs.
+  The GUI should call the same backend functions (or run the same CLI binary) rather than
+  reimplementing solver logic.
+- **No real datasets committed**: EuRoC images, IMU CSVs, and large generated outputs
+  must never be committed to the repository.
+
+---
+
+## 12. Immediate recommendation
+
+**Implement M6h1 (native GUI session shell) next.**
+
+The session shell establishes the top-level navigation structure that all subsequent
+camera and IMU workflow panels will plug into. Without it, adding workflow panels
+incrementally requires repeated restructuring of the main workbench shell.
+
+M6g4 fixed the last known blocking GUI crash. The artifact review baseline is stable.
+The next development priority is the session shell, not more artifact viewer polish.
+
+IMU track (M6i1) can begin in parallel with M6h2 if engineering capacity allows, since
+M6i1 is docs/audit only and does not conflict with camera workflow development.

@@ -18,6 +18,8 @@ M6g2 demo polish and headless smoke:
 [`manual_validation/runs/m6g2_native_gui_demo_polish.md`](manual_validation/runs/m6g2_native_gui_demo_polish.md).
 M6g4 fix report preview BeginChild/EndChild crash:
 [`manual_validation/runs/m6g4_fix_gui_report_preview_child_crash.md`](manual_validation/runs/m6g4_fix_gui_report_preview_child_crash.md).
+M6h0 calibration workflow architecture:
+[`native_gui_calibration_workflow_design.md`](native_gui_calibration_workflow_design.md).
 Session format:
 [`native_gui_session_file_design.md`](native_gui_session_file_design.md).
 

@@ -344,3 +344,8 @@ bundle refresh), not basic pipeline viability.
 | **C** | **M7b1** — IMU-camera calibration design | Extrinsic calibration path |
 | **D** | **M7c1** — camera-config parser extension | Only if solver priors from `sensor.yaml` are needed |
 | **E** | **M7d1** — ROS bag / dataset ingestion design | Broader dataset support |
+
+**GUI direction (M6h0):** Current GUI is Phase 1 artifact review baseline. Planned
+direction is a full calibration workflow workbench (data source selection → detection →
+calibration run → result export). See
+[`../native_gui_calibration_workflow_design.md`](../native_gui_calibration_workflow_design.md).
