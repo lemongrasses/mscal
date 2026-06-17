@@ -1,4 +1,4 @@
-// artifact_bundle_model.hpp — GUI-side artifact bundle summary (M5g/M5h).
+// artifact_bundle_model.hpp — GUI-side artifact bundle summary (M5g/M5h/M6d3).
 #pragma once
 
 #include <cstddef>
@@ -43,6 +43,29 @@ struct CameraReprojectionViewSummary {
   std::vector<std::string> warnings;
 };
 
+// quality_summary block from quality.yaml (M6a2 / M6d3).
+struct CameraQualitySummary {
+  std::optional<int>    view_count;
+  std::optional<int>    correspondence_count;
+  std::optional<double> rms_reprojection_error_px;
+  std::optional<double> max_reprojection_error_px;
+  std::optional<double> mean_reprojection_error_px;
+  std::optional<double> median_reprojection_error_px;
+  std::optional<int>    severe_residual_count;
+  std::optional<double> severe_residual_fraction;
+  std::string           decision_summary;
+};
+
+// One entry from gate_results in quality.yaml (M6a2 / M6d3).
+struct CameraQualityGateResult {
+  std::string           name;
+  std::string           decision;  // "pass" | "warning" | "fail"
+  std::optional<double> value;
+  std::optional<double> warning_threshold;
+  std::optional<double> failure_threshold;
+  std::string           reason;
+};
+
 struct CameraArtifactSummary {
   // result.yaml
   std::string schema;
@@ -75,6 +98,8 @@ struct CameraArtifactSummary {
   std::vector<std::string> warnings;
   std::vector<std::string> rejection_reasons;
   std::map<std::string, bool> checks;
+  std::optional<CameraQualitySummary>    quality_summary_data;
+  std::vector<CameraQualityGateResult>   gate_results;
   double      reprojection_rmse_px{0.0};
   double      reprojection_mean_error_px{0.0};
   double      reprojection_median_error_px{0.0};

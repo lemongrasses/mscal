@@ -6,6 +6,8 @@ Post-M6 target observation / artifact review (M6d1):
 [`manual_validation/runs/m6d1_native_gui_target_observation_review.md`](manual_validation/runs/m6d1_native_gui_target_observation_review.md).
 M6d2 AprilGrid overlay polish:
 [`manual_validation/runs/m6d2_native_gui_aprilgrid_overlay_polish.md`](manual_validation/runs/m6d2_native_gui_aprilgrid_overlay_polish.md).
+M6d3 Quality Summary widgets:
+[`manual_validation/runs/m6d3_native_gui_quality_summary_widgets.md`](manual_validation/runs/m6d3_native_gui_quality_summary_widgets.md).
 Session format:
 [`native_gui_session_file_design.md`](native_gui_session_file_design.md).
 
@@ -357,6 +359,46 @@ the fallback numeric label is used — no crash.
 tag-aware labeling does not apply there.
 
 Validation: label logic is covered by `e2e_native_gui_aprilgrid_overlay_label`.
+Compiled GUI tests require `MSCAL_WITH_GUI=ON` (desktop-dev preset).
+
+## M6d3: Quality Summary widgets
+
+The **Quality summary** section in the camera artifact panel now shows structured
+fields from the `quality_summary` and `gate_results` blocks in `quality.yaml`
+(added in M6a2), in addition to the existing status badge, checks table, and
+markdown report preview.
+
+**Quality Summary table** (from `quality_summary:`):
+
+| Field | Source key |
+|-------|-----------|
+| decision | `decision_summary` |
+| view_count | `view_count` |
+| correspondence_count | `correspondence_count` |
+| rms_reprojection_error_px | `rms_reprojection_error_px` |
+| max_reprojection_error_px | `max_reprojection_error_px` (optional) |
+| mean_reprojection_error_px | `mean_reprojection_error_px` (optional) |
+| median_reprojection_error_px | `median_reprojection_error_px` (optional) |
+| severe_residual_count | `severe_residual_count` |
+| severe_residual_fraction | `severe_residual_fraction` (optional) |
+
+**Quality Gate Decisions table** (from `gate_results:` sequence):
+
+Columns: `gate`, `decision` (color-coded pass/warning/fail), `value`,
+`warn threshold`, `fail threshold`, `reason`.
+
+Decision colors: pass (green), warning (yellow), fail (red) — visual only;
+`draw_status_badge` / `gate_decision_color` in `camera_panel.cpp`.
+
+**Backward compatibility:** Old bundles without `quality_summary` or
+`gate_results` (e.g., `examples/artifacts/camera_calibrate_minimal`) continue
+to load; missing blocks are silently skipped. No required field changes.
+
+Parser: `parse_quality_summary` / `parse_gate_results` in
+`artifact_bundle_loader.cpp`. Model: `CameraQualitySummary`,
+`CameraQualityGateResult` in `artifact_bundle_model.hpp`.
+
+Validation: source and doc checks by `e2e_native_gui_quality_summary_widgets`.
 Compiled GUI tests require `MSCAL_WITH_GUI=ON` (desktop-dev preset).
 
 ## Future native features

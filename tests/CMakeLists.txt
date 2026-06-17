@@ -276,3 +276,14 @@ add_test(
 set_tests_properties(e2e_native_gui_aprilgrid_overlay_label PROPERTIES
   LABELS "e2e;gui"
 )
+
+# M6d3: Quality summary / gate_results widgets source/doc checks.
+add_test(
+  NAME e2e_native_gui_quality_summary_widgets
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_quality_summary_widgets.py
+)
+set_tests_properties(e2e_native_gui_quality_summary_widgets PROPERTIES
+  LABELS "e2e;gui"
+)

@@ -138,6 +138,19 @@ void draw_intrinsics_section(const CameraArtifactSummary& c) {
   }
 }
 
+ImVec4 gate_decision_color(const std::string& decision) {
+  if (decision == "pass") {
+    return ImVec4(0.25f, 0.82f, 0.38f, 1.0f);
+  }
+  if (decision == "warning") {
+    return ImVec4(0.92f, 0.78f, 0.22f, 1.0f);
+  }
+  if (decision == "fail") {
+    return ImVec4(0.92f, 0.32f, 0.32f, 1.0f);
+  }
+  return ImGui::GetStyle().Colors[ImGuiCol_Text];
+}
+
 void draw_quality_section(const CameraArtifactSummary& c) {
   ImGui::Spacing();
   ImGui::TextUnformatted("Quality summary");
@@ -167,6 +180,105 @@ void draw_quality_section(const CameraArtifactSummary& c) {
       ImGui::TextUnformatted(entry.second ? "true" : "false");
     }
     ImGui::EndTable();
+  }
+
+  if (c.quality_summary_data) {
+    const auto& qs = *c.quality_summary_data;
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Quality Summary");
+    ImGui::Separator();
+    if (ImGui::BeginTable("quality_summary_table", 2,
+                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+      if (!qs.decision_summary.empty()) {
+        draw_scalar_row("decision", qs.decision_summary.c_str());
+      }
+      if (qs.view_count) {
+        draw_size_row("view_count", static_cast<std::size_t>(*qs.view_count),
+                      true);
+      }
+      if (qs.correspondence_count) {
+        draw_size_row("correspondence_count",
+                      static_cast<std::size_t>(*qs.correspondence_count), true);
+      }
+      if (qs.rms_reprojection_error_px) {
+        draw_double_row("rms_reprojection_error_px",
+                        *qs.rms_reprojection_error_px, true);
+      }
+      if (qs.max_reprojection_error_px) {
+        draw_double_row("max_reprojection_error_px",
+                        *qs.max_reprojection_error_px, true);
+      }
+      if (qs.mean_reprojection_error_px) {
+        draw_double_row("mean_reprojection_error_px",
+                        *qs.mean_reprojection_error_px, true);
+      }
+      if (qs.median_reprojection_error_px) {
+        draw_double_row("median_reprojection_error_px",
+                        *qs.median_reprojection_error_px, true);
+      }
+      if (qs.severe_residual_count) {
+        draw_size_row("severe_residual_count",
+                      static_cast<std::size_t>(*qs.severe_residual_count), true);
+      }
+      if (qs.severe_residual_fraction) {
+        draw_double_row("severe_residual_fraction",
+                        *qs.severe_residual_fraction, true);
+      }
+      ImGui::EndTable();
+    }
+  }
+
+  if (!c.gate_results.empty()) {
+    ImGui::Spacing();
+    ImGui::TextUnformatted("Quality Gate Decisions");
+    ImGui::Separator();
+    if (ImGui::BeginTable("gate_results_table", 6,
+                          ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                              ImGuiTableFlags_ScrollX,
+                          ImVec2(0.0f, 0.0f))) {
+      ImGui::TableSetupColumn("gate");
+      ImGui::TableSetupColumn("decision");
+      ImGui::TableSetupColumn("value");
+      ImGui::TableSetupColumn("warn threshold");
+      ImGui::TableSetupColumn("fail threshold");
+      ImGui::TableSetupColumn("reason");
+      ImGui::TableHeadersRow();
+      char buf[64];
+      for (const auto& gate : c.gate_results) {
+        ImGui::TableNextRow();
+        ImGui::TableSetColumnIndex(0);
+        ImGui::TextUnformatted(gate.name.c_str());
+        ImGui::TableSetColumnIndex(1);
+        ImGui::PushStyleColor(ImGuiCol_Text, gate_decision_color(gate.decision));
+        ImGui::TextUnformatted(gate.decision.empty() ? "n/a"
+                                                      : gate.decision.c_str());
+        ImGui::PopStyleColor();
+        ImGui::TableSetColumnIndex(2);
+        if (gate.value) {
+          std::snprintf(buf, sizeof(buf), "%.4f", *gate.value);
+          ImGui::TextUnformatted(buf);
+        } else {
+          ImGui::TextDisabled("n/a");
+        }
+        ImGui::TableSetColumnIndex(3);
+        if (gate.warning_threshold) {
+          std::snprintf(buf, sizeof(buf), "%.4f", *gate.warning_threshold);
+          ImGui::TextUnformatted(buf);
+        } else {
+          ImGui::TextDisabled("n/a");
+        }
+        ImGui::TableSetColumnIndex(4);
+        if (gate.failure_threshold) {
+          std::snprintf(buf, sizeof(buf), "%.4f", *gate.failure_threshold);
+          ImGui::TextUnformatted(buf);
+        } else {
+          ImGui::TextDisabled("n/a");
+        }
+        ImGui::TableSetColumnIndex(5);
+        ImGui::TextUnformatted(gate.reason.c_str());
+      }
+      ImGui::EndTable();
+    }
   }
 }
 

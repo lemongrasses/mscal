@@ -241,6 +241,43 @@ void yaml_image_size(const YAML::Node& result, CameraArtifactSummary* summary) {
   }
 }
 
+void parse_quality_summary(const YAML::Node& node, CameraArtifactSummary* summary) {
+  if (!node || !node.IsMap()) {
+    return;
+  }
+  CameraQualitySummary qs;
+  qs.view_count             = yaml_int(node, "view_count");
+  qs.correspondence_count   = yaml_int(node, "correspondence_count");
+  qs.rms_reprojection_error_px  = yaml_double(node, "rms_reprojection_error_px");
+  qs.max_reprojection_error_px  = yaml_double(node, "max_reprojection_error_px");
+  qs.mean_reprojection_error_px = yaml_double(node, "mean_reprojection_error_px");
+  qs.median_reprojection_error_px = yaml_double(node, "median_reprojection_error_px");
+  qs.severe_residual_count  = yaml_int(node, "severe_residual_count");
+  qs.severe_residual_fraction = yaml_double(node, "severe_residual_fraction");
+  qs.decision_summary       = yaml_string(node, "decision_summary");
+  summary->quality_summary_data = std::move(qs);
+}
+
+void parse_gate_results(const YAML::Node& node, CameraArtifactSummary* summary) {
+  if (!node || !node.IsSequence()) {
+    return;
+  }
+  for (std::size_t i = 0; i < node.size(); ++i) {
+    const YAML::Node& entry = node[static_cast<int>(i)];
+    if (!entry || !entry.IsMap()) {
+      continue;
+    }
+    CameraQualityGateResult gate;
+    gate.name               = yaml_string(entry, "name");
+    gate.decision           = yaml_string(entry, "decision");
+    gate.value              = yaml_double(entry, "value");
+    gate.warning_threshold  = yaml_double(entry, "warning_threshold");
+    gate.failure_threshold  = yaml_double(entry, "failure_threshold");
+    gate.reason             = yaml_string(entry, "reason");
+    summary->gate_results.push_back(std::move(gate));
+  }
+}
+
 void yaml_checks_map(const YAML::Node& quality, CameraArtifactSummary* summary) {
   const YAML::Node checks = quality["checks"];
   if (!checks || !checks.IsMap()) {
@@ -740,6 +777,8 @@ void parse_camera_summary(const std::filesystem::path& dir,
     yaml_checks_map(*quality, &summary);
     yaml_reprojection_metrics_block((*quality)["reprojection_metrics"],
                                     &summary);
+    parse_quality_summary((*quality)["quality_summary"], &summary);
+    parse_gate_results((*quality)["gate_results"], &summary);
   }
 
   if (const auto reproj =
