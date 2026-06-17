@@ -276,5 +276,5 @@ The following known limitations apply to Phase 1 target-config support:
 | **A** | **M6c1** — dedicated `passed_with_warnings` fixture | Checkerboard target-config calibrate returns warnings; direct artifact/report coverage |
 | **B** | **M6d1** — native GUI target observation review | Visual review of AprilGrid/checkerboard observations and residuals |
 | **C** | ~~**M6e1** — `camera-calibrate` image-size defaults from EuRoC `sensor.yaml`~~ | **Done** — `--camera-config` reads `resolution: [w, h]` from EuRoC/Kalibr `sensor.yaml` |
-| **D** | **M6e2** — real EuRoC camera-config smoke | Validate `--camera-config` on real EuRoC `sensor.yaml` (752×480) |
+| **D** | ~~**M6e2** — real EuRoC camera-config smoke~~ | **Done** — byte-identical results to explicit dims on `cam_april` and `cam_checkerboard`; see [`euroc_m6e2_camera_config_smoke.md`](runs/euroc_m6e2_camera_config_smoke.md) |
 | **E** | **M6f1** — calibration pipeline Phase 1 consolidation | Tie together target-config + camera-config + GUI review |

@@ -170,6 +170,8 @@ std::optional<bool> yaml_bool(const YAML::Node& n, const char* key) {
   }
 }
 
+std::optional<int> yaml_int(const YAML::Node& n, const char* key);
+
 std::optional<int64_t> yaml_int64(const YAML::Node& n, const char* key) {
   const YAML::Node v = n[key];
   if (!v || !v.IsScalar()) {

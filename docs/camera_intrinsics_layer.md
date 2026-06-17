@@ -118,6 +118,8 @@ Target-config Phase 1 signoff (M6b3):
 [`target_config_phase1_signoff.md`](manual_validation/target_config_phase1_signoff.md).
 Native GUI target observation review (M6d1):
 [`runs/m6d1_native_gui_target_observation_review.md`](manual_validation/runs/m6d1_native_gui_target_observation_review.md).
+EuRoC camera-config real smoke (M6e2):
+[`runs/euroc_m6e2_camera_config_smoke.md`](manual_validation/runs/euroc_m6e2_camera_config_smoke.md).
 
 ### camera-calibrate CLI (M4e–M4h)
 

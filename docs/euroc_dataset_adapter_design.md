@@ -463,6 +463,7 @@ No real EuRoC images or full CSVs committed.
 | `e2e_imu_calibrate_euroc` or extend `e2e_inspect_dataset_imu_formats` | `imu-calibrate --imu-format euroc_imu` on fixture |
 
 **Real-data smoke (M5am):** [`docs/manual_validation/runs/euroc_m5am_real_dataset_smoke.md`](manual_validation/runs/euroc_m5am_real_dataset_smoke.md) — `/tmp` outputs only, not committed.
+**Camera-config smoke (M6e2):** [`docs/manual_validation/runs/euroc_m6e2_camera_config_smoke.md`](manual_validation/runs/euroc_m6e2_camera_config_smoke.md) — validates `--camera-config` reads `resolution: [752, 480]` from real `sensor.yaml` and produces byte-identical results to explicit dimensions.
 
 ---
 

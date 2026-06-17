@@ -287,3 +287,14 @@ add_test(
 set_tests_properties(e2e_native_gui_quality_summary_widgets PROPERTIES
   LABELS "e2e;gui"
 )
+
+# M6e2: EuRoC camera-config real smoke doc presence.
+add_test(
+  NAME e2e_camera_config_real_smoke_doc
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_camera_config_real_smoke_doc.py
+)
+set_tests_properties(e2e_camera_config_real_smoke_doc PROPERTIES
+  LABELS "e2e;manual_validation"
+)
