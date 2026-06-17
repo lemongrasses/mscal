@@ -120,6 +120,8 @@ Target-config Phase 1 signoff (M6b3):
 [`docs/manual_validation/target_config_phase1_signoff.md`](docs/manual_validation/target_config_phase1_signoff.md).
 EuRoC camera-config real smoke (M6e2):
 [`docs/manual_validation/runs/euroc_m6e2_camera_config_smoke.md`](docs/manual_validation/runs/euroc_m6e2_camera_config_smoke.md).
+Camera calibration Phase 1 consolidation (M6f1):
+[`docs/manual_validation/camera_calibration_phase1_consolidation.md`](docs/manual_validation/camera_calibration_phase1_consolidation.md).
 Target observation view selection (M5aq):
 [`docs/target_observation_view_selection_design.md`](docs/target_observation_view_selection_design.md),
 CLI `select-target-observations`; EuRoC smoke

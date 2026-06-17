@@ -120,6 +120,8 @@ Native GUI target observation review (M6d1):
 [`runs/m6d1_native_gui_target_observation_review.md`](manual_validation/runs/m6d1_native_gui_target_observation_review.md).
 EuRoC camera-config real smoke (M6e2):
 [`runs/euroc_m6e2_camera_config_smoke.md`](manual_validation/runs/euroc_m6e2_camera_config_smoke.md).
+Phase 1 pipeline consolidation (M6f1):
+[`camera_calibration_phase1_consolidation.md`](manual_validation/camera_calibration_phase1_consolidation.md).
 
 ### camera-calibrate CLI (M4e–M4h)
 

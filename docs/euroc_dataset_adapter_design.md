@@ -464,6 +464,7 @@ No real EuRoC images or full CSVs committed.
 
 **Real-data smoke (M5am):** [`docs/manual_validation/runs/euroc_m5am_real_dataset_smoke.md`](manual_validation/runs/euroc_m5am_real_dataset_smoke.md) — `/tmp` outputs only, not committed.
 **Camera-config smoke (M6e2):** [`docs/manual_validation/runs/euroc_m6e2_camera_config_smoke.md`](manual_validation/runs/euroc_m6e2_camera_config_smoke.md) — validates `--camera-config` reads `resolution: [752, 480]` from real `sensor.yaml` and produces byte-identical results to explicit dimensions.
+**Phase 1 consolidation (M6f1):** [`docs/manual_validation/camera_calibration_phase1_consolidation.md`](manual_validation/camera_calibration_phase1_consolidation.md) — end-to-end workflow, artifact contract, validation matrix, and signoff.
 
 ---
 
