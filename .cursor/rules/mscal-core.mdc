@@ -1,0 +1,103 @@
+---
+description: mscal project workflow, validation, branch, artifact, and commit rules
+alwaysApply: true
+---
+
+# mscal core agent rules
+
+## Repository workflow
+
+- Work only inside this mscal repository.
+- Use one bounded wave per branch.
+- Do not push unless the user explicitly says to push.
+- Do not make unrelated edits.
+- Do not rewrite history.
+- Do not commit generated `/tmp` artifacts or real dataset files.
+- Stop and report if the task requires broad architecture changes, public schema changes, calibration math changes, test threshold weakening, or unexpected large file churn.
+
+## Branch workflow
+
+Before edits, always run:
+
+```bash
+git status -sb
+git branch --show-current
+git log -1 --oneline
+
+Create the requested wave branch from the stated base branch only if the working tree is clean.
+
+Implementation workflow
+
+Use this order:
+
+Inspect relevant files with rg.
+Read the closest existing implementation and tests.
+Produce a short plan.
+Implement the smallest scoped change.
+Run narrow tests.
+Run full system-deps.
+Review git diff.
+Commit only if validation passes.
+Validation
+
+Prefer narrow validation first.
+
+Common filters:
+
+camera-calibrate:
+ctest --test-dir build/system-deps --output-on-failure -R e2e_camera_calibrate
+ctest --test-dir build/system-deps --output-on-failure -R camera
+target detection:
+ctest --test-dir build/system-deps --output-on-failure -R target_config
+ctest --test-dir build/system-deps --output-on-failure -R e2e_detect_targets_debug
+native GUI:
+ctest --test-dir build/system-deps --output-on-failure -R gui
+ctest --test-dir build/system-deps --output-on-failure -R camera
+
+Always finish with:
+
+bash scripts/build_and_test.sh system-deps
+camera-calibrate contracts
+
+Preserve these exit codes unless the wave explicitly changes them:
+
+0: success or passed_with_warnings
+1: CLI argument misuse
+2: dataset/input/artifact write failure
+3: quality gate failure after solving
+4: backend unavailable
+5: internal/unexpected
+
+Preserve solver-run artifact set:
+
+result.yaml
+quality.yaml
+reprojection_report.yaml
+reprojection_residuals.yaml
+calibration_report.md
+artifacts.yaml
+
+Input/dataset errors should not write solver artifacts.
+
+CLI diagnostics
+
+Use existing phase labels:
+
+(arguments)
+(dataset)
+(validation)
+(solver)
+(artifacts)
+(quality)
+(done)
+Commit format
+
+Commit only intended files.
+
+Use a concise subject and a body that includes:
+
+behavior added,
+behavior preserved,
+tests/validation result.
+
+Do not push.
