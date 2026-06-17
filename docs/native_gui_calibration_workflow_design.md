@@ -317,8 +317,8 @@ handle image display.
 |------|-------|-------|
 | **M6h1** | Native GUI session shell | **Done** — top-level mode navigation, `CalibrationSession`/`CalibrationWorkflowMode` types, placeholder panels, `workbench_set_mode()` |
 | **M6h2** | Camera data source selector + image preview | **Done** — image_folder/euroc_camera scan, dataset diagnostics, frame slider, inline image preview |
-| **M6h2** | Camera data source selector + image preview | Choose folder / EuRoC, dataset diagnostics, frame thumbnail browser |
-| **M6h3** | Camera target detection preview | Run or load target_observations, overlay detected corners/tags, failed-frame summary |
+| **M6h3** | Camera target observation preview | **Done** — load target_observations.yaml, basename association, checkerboard/AprilGrid corner overlay, per-frame detection status, summary counts |
+| **M6h4** | Camera coverage guidance prototype | Image-space coverage hints, selected-view quality summary, diversity warnings |
 | **M6h4** | Camera coverage guidance prototype | Image-space coverage hints, selected-view quality summary, diversity warnings |
 | **M6h5** | Camera workflow run integration | Run detect/select/calibrate from GUI, progress/log panel, output artifact |
 | **M6i1** | IMU artifact contract and output review | Audit `imu-calibrate` outputs, define IMU artifact bundle schema, docs/tests only |
@@ -363,10 +363,16 @@ ArtifactReview mode automatically.
 (`image_folder` / `euroc_camera`), dataset diagnostics panel, frame slider, and
 inline image preview (OpenGL texture). Binary smoke with committed fixtures passes.
 
-**Next: M6h3 — camera target detection preview and overlay.**
+**M6h3 is done.** Camera Calibration mode now supports loading a
+`target_observations.yaml` file alongside the dataset. Observations are associated
+by filename basename. Detected corners / AprilGrid tags are drawn over the selected
+image preview. Per-frame detection status and summary counts are shown.
 
-M6h3 wires the Camera Calibration mode to `detect-targets-debug` output, shows
-detected corners/tags overlaid on the image preview, and provides a failed-frame summary.
+**Next: M6h4 — camera coverage guidance prototype.**
 
-IMU track (M6i1) can begin in parallel with M6h2 if engineering capacity allows, since
+M6h4 adds image-space coverage hints (which image regions have detected corners),
+selected-view diversity summary, and coverage warnings. Alternatively, M6h4a can
+wire the GUI to run `detect-targets-debug` directly if that is the priority.
+
+IMU track (M6i1) can begin in parallel with camera workflow work, since
 M6i1 is docs/audit only and does not conflict with camera workflow development.

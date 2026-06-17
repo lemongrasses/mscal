@@ -38,6 +38,7 @@ add_library(mscal_gui_workbench STATIC
   allan_plot.cpp
   ui_util.cpp
   camera_data_source_panel.cpp
+  camera_target_observation_panel.cpp
 )
 
 add_library(mscal::gui::workbench ALIAS mscal_gui_workbench)

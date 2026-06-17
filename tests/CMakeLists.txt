@@ -396,3 +396,14 @@ add_test(
 set_tests_properties(e2e_native_gui_camera_data_source_preview PROPERTIES
   LABELS "e2e;gui"
 )
+
+# M6h3: native GUI camera target observation preview and overlay.
+add_test(
+  NAME e2e_native_gui_camera_target_observation_preview
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_camera_target_observation_preview.py
+)
+set_tests_properties(e2e_native_gui_camera_target_observation_preview PROPERTIES
+  LABELS "e2e;gui"
+)

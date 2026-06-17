@@ -1,8 +1,10 @@
 // camera_data_source_panel.cpp — M6h2 camera data source selector and image preview.
+// M6h3: added target observation overlay and section.
 
 #include "workbench/camera_data_source_panel.hpp"
 
 #include "workbench/camera_image_loader.hpp"
+#include "workbench/camera_target_observation_panel.hpp"
 
 #include "mscal/adapters/common/camera_adapter_registry.hpp"
 #include "mscal/adapters/common/camera_data_source_config.hpp"
@@ -266,6 +268,18 @@ void draw_image_preview_section() {
     ImGui::Image(
         static_cast<ImTextureID>(static_cast<std::uintptr_t>(img.texture_id)),
         ImVec2(disp_w, disp_h));
+    // Draw detected corner/tag overlay on top of the image (M6h3).
+    {
+      const ImVec2 img_tl = ImGui::GetItemRectMin();
+      const ImVec2 img_br = ImGui::GetItemRectMax();
+      const std::string& fp =
+          ps.preview.frames[static_cast<std::size_t>(idx)].path;
+      draw_target_obs_frame_overlay(
+          ImGui::GetWindowDrawList(),
+          OverlayDisplayPoint{img_tl.x, img_tl.y},
+          OverlayDisplaySize{img_br.x - img_tl.x, img_br.y - img_tl.y},
+          img.width, img.height, fp);
+    }
     ImGui::Text("%d x %d px", img.width, img.height);
   } else {
     ImGui::TextDisabled("Loading image...");
@@ -275,17 +289,16 @@ void draw_image_preview_section() {
 void draw_next_steps_section() {
   ImGui::SeparatorText("Next Steps  (placeholders)");
   ImGui::BeginDisabled(true);
-  ImGui::Button("Target Setup (M6h3)");
-  ImGui::SameLine();
-  ImGui::Button("Detection Preview (M6h3)");
+  ImGui::Button("Target Setup (M6h3+)");
   ImGui::SameLine();
   ImGui::Button("Coverage Guidance (M6h4)");
   ImGui::SameLine();
   ImGui::Button("Calibration Run (M6h5)");
   ImGui::EndDisabled();
   ImGui::TextDisabled(
-      "Camera data source and image preview are available (M6h2). "
-      "Detection and calibration will be wired in M6h3–M6h5.");
+      "Data source, image preview, and target observation overlay are "
+      "available (M6h2/M6h3). "
+      "Coverage guidance and calibration will be wired in M6h4–M6h5.");
 }
 
 }  // namespace
@@ -335,6 +348,16 @@ void draw_camera_data_source_panel() {
   draw_image_preview_section();
   ImGui::Spacing();
   draw_next_steps_section();
+  ImGui::Spacing();
+  // Target observation loading, overlay controls, and per-frame status (M6h3).
+  {
+    const auto& state = panel_state();
+    const std::string cur_path =
+        (state.preview.loaded && !state.preview.frames.empty())
+            ? state.preview.frames[state.preview.selected_index].path
+            : "";
+    draw_camera_target_observation_section(cur_path, state.preview.loaded);
+  }
 
   ImGui::End();
 }

@@ -11,6 +11,8 @@
 // launch. Default mode is Home / Session.
 // M6h2: --camera-data-source <path> --camera-data-source-format <fmt>
 // --smoke-exit-after-camera-load — headless dataset scan smoke.
+// M6h3: --target-observations <path> --smoke-exit-after-target-load — headless
+// target_observations.yaml parse smoke.
 
 #include <cstdio>
 #include <cstdlib>
@@ -28,6 +30,7 @@
 #include "workbench/artifact_bundle_loader.hpp"
 #include "workbench/artifact_bundle_model.hpp"
 #include "workbench/camera_data_source_panel.hpp"
+#include "workbench/camera_target_observation_panel.hpp"
 #include "workbench/workbench_shell.hpp"
 
 namespace {
@@ -39,13 +42,15 @@ void glfw_error_callback(int error, const char* description) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  bool        smoke_exit                   = false;
-  bool        smoke_exit_after_load        = false;
-  bool        smoke_exit_after_camera_load = false;
-  const char* open_artifacts               = nullptr;
-  const char* camera_data_source           = nullptr;
-  const char* camera_data_source_format    = nullptr;
-  int         smoke_render_frames          = 0;
+  bool        smoke_exit                    = false;
+  bool        smoke_exit_after_load         = false;
+  bool        smoke_exit_after_camera_load  = false;
+  bool        smoke_exit_after_target_load  = false;
+  const char* open_artifacts                = nullptr;
+  const char* camera_data_source            = nullptr;
+  const char* camera_data_source_format     = nullptr;
+  const char* target_observations           = nullptr;
+  int         smoke_render_frames           = 0;
 
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--smoke-exit") == 0) {
@@ -62,6 +67,10 @@ int main(int argc, char** argv) {
       camera_data_source_format = argv[++i];
     } else if (std::strcmp(argv[i], "--smoke-render-frames") == 0 && i + 1 < argc) {
       smoke_render_frames = std::atoi(argv[++i]);
+    } else if (std::strcmp(argv[i], "--target-observations") == 0 && i + 1 < argc) {
+      target_observations = argv[++i];
+    } else if (std::strcmp(argv[i], "--smoke-exit-after-target-load") == 0) {
+      smoke_exit_after_target_load = true;
     }
   }
 
@@ -85,6 +94,22 @@ int main(int argc, char** argv) {
     for (const auto& e : bundle.errors) {
       std::fprintf(stderr, "  error: %s\n", e.c_str());
     }
+    return EXIT_FAILURE;
+  }
+
+  // Headless target_observations.yaml parse smoke: no display required.
+  if (target_observations && smoke_exit_after_target_load) {
+    namespace wb = mscal::gui::workbench;
+    const auto r = wb::smoke_scan_target_observations(target_observations);
+    if (r.ok) {
+      std::fprintf(stdout,
+                   "smoke-exit-after-target-load: ok"
+                   " (frames=%zu obs=%zu target=%s)\n",
+                   r.frame_count, r.obs_count, r.target_type.c_str());
+      return EXIT_SUCCESS;
+    }
+    std::fprintf(stderr, "smoke-exit-after-target-load: failed: %s\n",
+                 r.error.c_str());
     return EXIT_FAILURE;
   }
 
