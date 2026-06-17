@@ -26,11 +26,11 @@ Five top-level modes are proposed:
 
 | # | Mode | Status |
 |---|------|--------|
-| 1 | **Home / Session** | planned — M6h1 |
-| 2 | **Camera Calibration** | planned — M6h2–M6h5 |
-| 3 | **IMU Calibration** | planned — M6i2–M6i3 |
-| 4 | **Artifact Review** | **exists** (current GUI, M5f–M6g4) |
-| 5 | **Reports / Export** | planned — M6j1 |
+| 1 | **Home / Session** | **implemented** (M6h1 — navigation sidebar + landing panel) |
+| 2 | **Camera Calibration** | placeholder (M6h1) — full implementation M6h2–M6h5 |
+| 3 | **IMU Calibration** | placeholder (M6h1) — full implementation M6i2–M6i3 |
+| 4 | **Artifact Review** | **exists** (current GUI, M5f–M6g4; accessible via mode nav) |
+| 5 | **Reports / Export** | placeholder (M6h1) — full implementation M6j1 |
 
 Mode 4 (Artifact Review) corresponds to the current GUI. It is the entry point when
 loading an existing artifact bundle or reviewing results from a previous CLI run.
@@ -42,8 +42,9 @@ and result export.
 
 ## 3. Calibration session model
 
-A future `CalibrationSession` structure represents a single calibration job from data
-source through artifact output. It is **not implemented** in this wave.
+A `CalibrationSession` structure represents a single calibration job from data
+source through artifact output. The type skeleton was introduced in M6h1; file
+persistence is not yet implemented.
 
 Proposed fields:
 
@@ -314,7 +315,7 @@ handle image display.
 
 | Wave | Title | Scope |
 |------|-------|-------|
-| **M6h1** | Native GUI session shell | Top-level mode navigation, session state model skeleton, no backend yet |
+| **M6h1** | Native GUI session shell | **Done** — top-level mode navigation, `CalibrationSession`/`CalibrationWorkflowMode` types, placeholder panels, `workbench_set_mode()` |
 | **M6h2** | Camera data source selector + image preview | Choose folder / EuRoC, dataset diagnostics, frame thumbnail browser |
 | **M6h3** | Camera target detection preview | Run or load target_observations, overlay detected corners/tags, failed-frame summary |
 | **M6h4** | Camera coverage guidance prototype | Image-space coverage hints, selected-view quality summary, diversity warnings |
@@ -352,14 +353,16 @@ M6j1 ties both tracks together.
 
 ## 12. Immediate recommendation
 
-**Implement M6h1 (native GUI session shell) next.**
+**M6h1 is done.** The session shell is implemented — top-level navigation sidebar,
+`CalibrationSession`/`CalibrationWorkflowMode` types, placeholder panels for Camera
+Calibration, IMU Calibration, and Reports/Export, and `--open-artifacts` now sets the
+ArtifactReview mode automatically.
 
-The session shell establishes the top-level navigation structure that all subsequent
-camera and IMU workflow panels will plug into. Without it, adding workflow panels
-incrementally requires repeated restructuring of the main workbench shell.
+**Next: M6h2 — camera data source selector and image preview.**
 
-M6g4 fixed the last known blocking GUI crash. The artifact review baseline is stable.
-The next development priority is the session shell, not more artifact viewer polish.
+The session shell navigation structure is in place. M6h2 wires the Camera Calibration
+mode to a real data source selector (image folder / EuRoC path input) and dataset
+diagnostics panel.
 
 IMU track (M6i1) can begin in parallel with M6h2 if engineering capacity allows, since
 M6i1 is docs/audit only and does not conflict with camera workflow development.

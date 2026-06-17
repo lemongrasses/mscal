@@ -374,3 +374,14 @@ add_test(
 set_tests_properties(e2e_native_gui_calibration_workflow_design PROPERTIES
   LABELS "e2e;gui"
 )
+
+# M6h1: native GUI session shell source/docs/smoke presence.
+add_test(
+  NAME e2e_native_gui_session_shell
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_session_shell.py
+)
+set_tests_properties(e2e_native_gui_session_shell PROPERTIES
+  LABELS "e2e;gui"
+)

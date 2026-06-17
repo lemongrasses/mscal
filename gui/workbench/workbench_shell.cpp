@@ -1,8 +1,9 @@
-// workbench_shell.cpp — native mscal workbench (M5f–M5l).
+// workbench_shell.cpp — native mscal workbench (M5f–M6h1).
 
 #include "workbench/workbench_shell.hpp"
 
 #include "workbench/artifact_bundle_loader.hpp"
+#include "workbench/calibration_session.hpp"
 #include "workbench/workbench_status.hpp"
 #include "workbench/artifact_load_ux.hpp"
 #include "workbench/camera_panel.hpp"
@@ -34,6 +35,8 @@ enum class GuiSessionSaveStatus {
 };
 
 struct WorkbenchState {
+  CalibrationWorkflowMode active_mode{CalibrationWorkflowMode::Home};
+
   char path_input[512]{};
   LoadedArtifactBundle bundle{};
   bool                 has_bundle{false};
@@ -483,6 +486,187 @@ void draw_session_file_controls() {
   }
 }
 
+void draw_nav_sidebar() {
+  ImGui::SetNextWindowSize(ImVec2(200.0f, 220.0f), ImGuiCond_FirstUseEver);
+  ImGui::SetNextWindowPos(ImVec2(10.0f, 30.0f), ImGuiCond_FirstUseEver);
+  const ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
+  if (!ImGui::Begin("Workflow Mode", nullptr, flags)) {
+    ImGui::End();
+    return;
+  }
+
+  const auto make_item = [](const char* label, CalibrationWorkflowMode mode) {
+    const bool selected = (state().active_mode == mode);
+    if (ImGui::Selectable(label, selected)) {
+      state().active_mode = mode;
+    }
+  };
+
+  make_item("Home / Session",            CalibrationWorkflowMode::Home);
+  make_item("Camera Calibration",        CalibrationWorkflowMode::CameraCalibration);
+  make_item("IMU Calibration",           CalibrationWorkflowMode::ImuCalibration);
+  make_item("Existing Artifact Review",  CalibrationWorkflowMode::ArtifactReview);
+  make_item("Reports / Export",          CalibrationWorkflowMode::ReportsExport);
+
+  ImGui::End();
+}
+
+void draw_home_panel() {
+  if (!ImGui::Begin("Home / Session")) {
+    ImGui::End();
+    return;
+  }
+
+  ImGui::TextUnformatted("mscal Calibration Workbench");
+  ImGui::Separator();
+  ImGui::Spacing();
+  ImGui::TextWrapped(
+      "Start a calibration workflow or review existing artifacts. "
+      "Select a mode from the Workflow Mode panel.");
+  ImGui::Spacing();
+
+  ImGui::TextUnformatted("Available modes:");
+  ImGui::Spacing();
+
+  if (ImGui::Button("Camera Calibration")) {
+    state().active_mode = CalibrationWorkflowMode::CameraCalibration;
+  }
+  ImGui::SameLine();
+  ImGui::TextDisabled("(placeholder — M6h2+)");
+
+  if (ImGui::Button("IMU Calibration")) {
+    state().active_mode = CalibrationWorkflowMode::ImuCalibration;
+  }
+  ImGui::SameLine();
+  ImGui::TextDisabled("(placeholder — M6i1+)");
+
+  if (ImGui::Button("Existing Artifact Review")) {
+    state().active_mode = CalibrationWorkflowMode::ArtifactReview;
+  }
+  ImGui::SameLine();
+  ImGui::TextDisabled("(available now)");
+
+  ImGui::Spacing();
+  ImGui::Separator();
+  ImGui::TextDisabled(
+      "Phase 1 baseline: artifact review is fully implemented. "
+      "Camera and IMU workflow panels are placeholders for M6h2+ and M6i1+.");
+
+  ImGui::End();
+}
+
+void draw_camera_workflow_placeholder() {
+  if (!ImGui::Begin("Camera Calibration")) {
+    ImGui::End();
+    return;
+  }
+
+  ImGui::TextUnformatted("Camera Calibration Workflow");
+  ImGui::Separator();
+  ImGui::Spacing();
+  ImGui::TextWrapped(
+      "Full camera calibration workflow (data source to result review). "
+      "Stages will be implemented in M6h2–M6h5.");
+  ImGui::Spacing();
+
+  ImGui::TextUnformatted("Workflow stages:");
+  const char* stages[] = {
+      "1. Data Source            (M6h2 — not yet implemented)",
+      "2. Sensor / Target Setup  (M6h2 — not yet implemented)",
+      "3. Image Preview          (M6h3 — not yet implemented)",
+      "4. Target Detection       (M6h3 — not yet implemented)",
+      "5. Coverage Guidance      (M6h4 — not yet implemented)",
+      "6. View Selection         (M6h4 — not yet implemented)",
+      "7. Calibration Run        (M6h5 — not yet implemented)",
+      "8. Result Review          (use Existing Artifact Review now)",
+  };
+  for (const auto* s : stages) {
+    ImGui::BulletText("%s", s);
+  }
+
+  ImGui::Spacing();
+  ImGui::Separator();
+  ImGui::TextWrapped(
+      "Backend CLI stages are already implemented: "
+      "detect-targets-debug, select-target-observations, camera-calibrate. "
+      "GUI integration is planned for M6h2–M6h5.");
+  ImGui::Spacing();
+  if (ImGui::Button("Go to Existing Artifact Review")) {
+    state().active_mode = CalibrationWorkflowMode::ArtifactReview;
+  }
+
+  ImGui::End();
+}
+
+void draw_imu_workflow_placeholder() {
+  if (!ImGui::Begin("IMU Calibration")) {
+    ImGui::End();
+    return;
+  }
+
+  ImGui::TextUnformatted("IMU Calibration Workflow");
+  ImGui::Separator();
+  ImGui::Spacing();
+  ImGui::TextWrapped(
+      "Full IMU Allan-deviation calibration workflow. "
+      "Stages will be implemented in M6i1–M6i3.");
+  ImGui::Spacing();
+
+  ImGui::TextUnformatted("Workflow stages:");
+  const char* stages[] = {
+      "1. Data Source            (M6i1 — artifact contract audit first)",
+      "2. Raw Six-Axis Preview   (M6i2 — not yet implemented)",
+      "3. Allan Analysis         (M6i3 — Allan curve GUI)",
+      "4. Noise Parameter Review (M6i3 — not yet implemented)",
+      "5. Quality / Export       (M6i3 — not yet implemented)",
+  };
+  for (const auto* s : stages) {
+    ImGui::BulletText("%s", s);
+  }
+
+  ImGui::Spacing();
+  ImGui::Separator();
+  ImGui::TextWrapped(
+      "Backend CLI stages are already implemented: "
+      "imu-calibrate, imu-allan-debug. "
+      "GUI integration requires IMU artifact contract audit (M6i1) first.");
+
+  ImGui::End();
+}
+
+void draw_reports_export_placeholder() {
+  if (!ImGui::Begin("Reports / Export")) {
+    ImGui::End();
+    return;
+  }
+
+  ImGui::TextUnformatted("Reports / Export");
+  ImGui::Separator();
+  ImGui::Spacing();
+  ImGui::TextWrapped(
+      "Reports and artifact export are produced by backend calibration workflows. "
+      "Outputs include calibration_report.md, quality.yaml, and artifacts.yaml.");
+  ImGui::Spacing();
+  ImGui::TextUnformatted("Current artifacts:");
+  ImGui::BulletText("result.yaml — intrinsics and solver summary");
+  ImGui::BulletText("quality.yaml — quality gates and gate_results");
+  ImGui::BulletText("reprojection_report.yaml — compact diagnostics");
+  ImGui::BulletText("reprojection_residuals.yaml — per-corner residuals");
+  ImGui::BulletText("calibration_report.md — human-readable summary");
+  ImGui::BulletText("artifacts.yaml — indexes all files from this run");
+  ImGui::Spacing();
+  ImGui::Separator();
+  ImGui::TextDisabled(
+      "Unified dashboard and export controls are planned for M6j1. "
+      "To view current artifacts, use Existing Artifact Review.");
+  ImGui::Spacing();
+  if (ImGui::Button("Go to Existing Artifact Review")) {
+    state().active_mode = CalibrationWorkflowMode::ArtifactReview;
+  }
+
+  ImGui::End();
+}
+
 void draw_sessions_panel() {
   ImGui::SetNextWindowSize(ImVec2(360.0f, -1.0f), ImGuiCond_FirstUseEver);
   const ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
@@ -617,6 +801,10 @@ void workbench_load_artifact_directory(const char* path) {
   set_path_and_load(path);
 }
 
+void workbench_set_mode(CalibrationWorkflowMode mode) {
+  state().active_mode = mode;
+}
+
 bool workbench_has_loaded_camera_bundle() {
   const auto& b = state().bundle;
   return state().has_bundle && bundle_load_ok(b) &&
@@ -633,6 +821,7 @@ workbench_camera_reprojection_views() {
 
 void initialize() {
   workbench_register_set_status(set_status);
+  state().active_mode = CalibrationWorkflowMode::Home;
   state().has_bundle = false;
   state().bundle     = LoadedArtifactBundle{};
   set_path_input(kCameraArtifactSamplePath);
@@ -660,8 +849,27 @@ void render_frame() {
                                ImGuiDockNodeFlags_PassthruCentralNode);
 #endif
 
-  draw_sessions_panel();
-  draw_welcome_panel();
+  draw_nav_sidebar();
+
+  switch (state().active_mode) {
+    case CalibrationWorkflowMode::Home:
+      draw_home_panel();
+      break;
+    case CalibrationWorkflowMode::CameraCalibration:
+      draw_camera_workflow_placeholder();
+      break;
+    case CalibrationWorkflowMode::ImuCalibration:
+      draw_imu_workflow_placeholder();
+      break;
+    case CalibrationWorkflowMode::ArtifactReview:
+      draw_sessions_panel();
+      draw_welcome_panel();
+      break;
+    case CalibrationWorkflowMode::ReportsExport:
+      draw_reports_export_placeholder();
+      break;
+  }
+
   draw_status_bar();
 }
 

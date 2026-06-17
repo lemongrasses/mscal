@@ -4,6 +4,7 @@
 struct GLFWwindow;
 
 #include "workbench/artifact_bundle_model.hpp"
+#include "workbench/calibration_session.hpp"
 
 namespace mscal::gui::workbench {
 
@@ -15,6 +16,9 @@ void initialize();
 
 /// Load artifact directory (same as Sessions panel Load).
 void workbench_load_artifact_directory(const char* path);
+
+/// Switch top-level workflow mode (e.g. from --open-artifacts CLI argument).
+void workbench_set_mode(CalibrationWorkflowMode mode);
 
 /// True when a camera-calibrate bundle loaded successfully.
 bool workbench_has_loaded_camera_bundle();

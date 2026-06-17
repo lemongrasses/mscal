@@ -7,6 +7,8 @@
 // headless CI smoke validation without requiring a display.
 // M6g4: --smoke-render-frames N (requires display/Xvfb) renders N frames with
 // a loaded artifact bundle to catch ImGui Begin/End pairing bugs.
+// M6h1: --open-artifacts sets mode to Existing Artifact Review on interactive
+// launch. Default mode is Home / Session.
 
 #include <cstdio>
 #include <cstdlib>
@@ -120,15 +122,17 @@ int main(int argc, char** argv) {
 
   mscal::gui::workbench::initialize();
 
-  // --smoke-render-frames: load artifact bundle then render N frames and exit.
-  // Requires a display (use with Xvfb for headless CI). Exercises the full
-  // ImGui render path including BeginChild/EndChild pairs.
-  if (open_artifacts && smoke_render_frames > 0) {
+  // --open-artifacts: load bundle and switch to Existing Artifact Review mode.
+  // Applies for interactive launch and --smoke-render-frames; both need the
+  // artifact loaded and mode set before the render loop starts.
+  if (open_artifacts) {
     std::filesystem::path p(open_artifacts);
     if (std::filesystem::is_regular_file(p) && p.filename() == "artifacts.yaml") {
       p = p.parent_path();
     }
     mscal::gui::workbench::workbench_load_artifact_directory(p.string().c_str());
+    mscal::gui::workbench::workbench_set_mode(
+        mscal::gui::workbench::CalibrationWorkflowMode::ArtifactReview);
   }
 
   int frames_rendered = 0;
