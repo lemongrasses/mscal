@@ -126,12 +126,22 @@ offers richer multi-axis overlays, sorting/filtering, and interactive charts.
 ### Example paths
 
 ```text
-examples/artifacts/camera_calibrate_minimal
+examples/artifacts/camera_checkerboard_synthetic   # full six-file bundle (M6d4)
+examples/artifacts/camera_aprilgrid_synthetic      # full six-file bundle (M6d4)
+examples/artifacts/camera_calibrate_minimal        # legacy synthetic bundle (no quality_summary)
 examples/artifacts/imu_calibrate_minimal
 /tmp/mscal_camera_smoke/<run>/calibration
 ```
 
 Paths are resolved from the current working directory when relative.
+
+The `camera_checkerboard_synthetic` and `camera_aprilgrid_synthetic` bundles are generated
+from committed synthetic fixtures (`tests/fixtures/target_observations/`) and contain the
+full Phase 1 six-file solver-run set: `result.yaml`, `quality.yaml`,
+`reprojection_report.yaml`, `reprojection_residuals.yaml`, `calibration_report.md`,
+`artifacts.yaml`. They include `quality_summary` and `gate_results` fields for the quality
+summary widgets. The `camera_calibrate_minimal` bundle is a legacy handcrafted sample used
+for backward-compatibility testing of the GUI loader (no `quality_summary` field).
 
 ## M5f: Workbench shell
 

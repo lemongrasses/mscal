@@ -158,7 +158,9 @@ Does **not** run calibration.
 ```bash
 python3 tools/serve_mscal_viewer.py
 # open http://127.0.0.1:8765/apps/mscal_viewer/
-# samples: examples/artifacts/camera_calibrate_minimal
+# samples: examples/artifacts/camera_checkerboard_synthetic  (full six-file bundle)
+#           examples/artifacts/camera_aprilgrid_synthetic    (full six-file bundle)
+#           examples/artifacts/camera_calibrate_minimal      (legacy, no quality_summary)
 #           examples/artifacts/imu_calibrate_minimal
 ```
 

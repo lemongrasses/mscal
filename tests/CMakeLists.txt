@@ -320,3 +320,14 @@ add_test(
 set_tests_properties(e2e_developer_environment_baseline PROPERTIES
   LABELS "e2e;manual_validation"
 )
+
+# M6d4: camera example artifact bundle completeness and portability.
+add_test(
+  NAME e2e_camera_example_artifacts
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_camera_example_artifacts.py
+)
+set_tests_properties(e2e_camera_example_artifacts PROPERTIES
+  LABELS "e2e;manual_validation"
+)

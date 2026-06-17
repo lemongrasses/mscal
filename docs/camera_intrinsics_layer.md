@@ -433,6 +433,26 @@ recover ground-truth intrinsics within tolerance.
   (not in public headers)
 - `mscal_core` public headers remain free of OpenCV / Ceres / AprilTag
 
+## Example artifact bundles (M6d4)
+
+Committed example bundles under `examples/artifacts/` demonstrate the full Phase 1
+six-file `camera-calibrate` output contract:
+
+- `examples/artifacts/camera_checkerboard_synthetic/` — generated from
+  `tests/fixtures/target_observations/checkerboard_calibration_synthetic.yaml`
+- `examples/artifacts/camera_aprilgrid_synthetic/` — generated from
+  `tests/fixtures/target_observations/aprilgrid_synthetic.yaml`
+
+Both bundles contain `result.yaml`, `quality.yaml` (with `quality_summary` +
+`gate_results`), `reprojection_report.yaml`, `reprojection_residuals.yaml`,
+`calibration_report.md`, and `artifacts.yaml`. They are suitable for loading in the
+native GUI workbench to test artifact display, quality summary widgets, and residual
+overlays without real EuRoC data.
+
+The `examples/artifacts/camera_calibrate_minimal/` bundle is a legacy handcrafted sample
+(pre-M6d4) retained for GUI backward-compatibility testing; it lacks `quality_summary`
+and `gate_results`.
+
 ## Related docs
 
 - [`docs/target_detection_layer.md`](target_detection_layer.md)

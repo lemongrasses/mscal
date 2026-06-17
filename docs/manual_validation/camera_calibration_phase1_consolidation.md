@@ -312,7 +312,7 @@ detection count differences do not affect usability.
 - GUI runtime validation depends on `desktop-dev` / GUI dependencies.
 - `system-deps` preset may lack AprilGrid detector backend depending on build options
   (parse succeeds; detect may exit 4 if backend unavailable).
-- Example artifact bundles under `examples/artifacts/` may predate the current six-file output set.
+- ~~Example artifact bundles under `examples/artifacts/` may predate the current six-file output set.~~ **Fixed in M6d4** — `camera_checkerboard_synthetic/` and `camera_aprilgrid_synthetic/` are now committed with the full six-file set.
 - Developer machines must satisfy the [environment baseline](../developer_environment.md)
   (CMake >= 3.23, system-deps validation). Do not downgrade `CMakePresets.json`.
 
@@ -338,7 +338,7 @@ bundle refresh), not basic pipeline viability.
 
 | Priority | Wave | Rationale |
 |----------|------|-----------|
-| **A** | **M6d4** — refresh `examples/artifacts` camera bundles | Align sample bundles to current six-file output |
+| **A** | ~~**M6d4** — refresh `examples/artifacts` camera bundles~~ | **Done** — `camera_checkerboard_synthetic/` and `camera_aprilgrid_synthetic/` committed with full six-file set; see [`m6d4_refresh_camera_example_bundles.md`](runs/m6d4_refresh_camera_example_bundles.md) |
 | **B** | **M7a1** — stereo / multi-camera calibration design | Next calibration expansion |
 | **C** | **M7b1** — IMU-camera calibration design | Extrinsic calibration path |
 | **D** | **M7c1** — camera-config parser extension | Only if solver priors from `sensor.yaml` are needed |

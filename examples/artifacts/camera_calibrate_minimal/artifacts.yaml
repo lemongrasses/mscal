@@ -1,4 +1,4 @@
-# Synthetic minimal camera-calibrate artifact index (M5a viewer sample).
+# Synthetic minimal camera-calibrate artifact index (M5a viewer sample, refreshed M6d4).
 schema: mscal.artifacts.v1
 run_id: sample_cam_minimal
 out_dir: examples/artifacts/camera_calibrate_minimal
@@ -6,5 +6,5 @@ named:
   result: result.yaml
   quality: quality.yaml
   reprojection_report: reprojection_report.yaml
-  # reprojection_residuals.yaml is produced by camera-calibrate (M5u); omitted here
-  # because a full per-corner file would be large for this static viewer sample.
+  reprojection_residuals: reprojection_residuals.yaml
+  calibration_report: calibration_report.md

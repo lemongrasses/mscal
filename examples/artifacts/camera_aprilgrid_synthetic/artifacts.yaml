@@ -1,0 +1,11 @@
+schema: mscal.artifacts.v1
+run_id: ""
+out_dir: examples/artifacts/camera_aprilgrid_synthetic
+named:
+  calibration_report: calibration_report.md
+  quality: quality.yaml
+  reprojection_report: reprojection_report.yaml
+  reprojection_residuals: reprojection_residuals.yaml
+  result: result.yaml
+extras:
+  []
