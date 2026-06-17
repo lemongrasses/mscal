@@ -206,3 +206,4 @@ export VCPKG_ROOT=$HOME/vcpkg
 - [`README.md`](../README.md) — build presets overview
 - [`AGENTS.md`](../AGENTS.md) — agent wave validation policy
 - [`camera_calibration_phase1_consolidation.md`](manual_validation/camera_calibration_phase1_consolidation.md) — Phase 1 pipeline signoff
+- [`camera_calibration_phase1_release_note.md`](manual_validation/camera_calibration_phase1_release_note.md) — Phase 1 release note and merge readiness

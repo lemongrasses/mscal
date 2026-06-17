@@ -458,3 +458,5 @@ and `gate_results`.
 - [`docs/target_detection_layer.md`](target_detection_layer.md)
 - [`docs/camera_adapter_layer.md`](camera_adapter_layer.md)
 - [`schema/mscal.camera_intrinsics.v1.yaml`](../schema/mscal.camera_intrinsics.v1.yaml)
+- [`docs/manual_validation/camera_calibration_phase1_consolidation.md`](manual_validation/camera_calibration_phase1_consolidation.md)
+- [`docs/manual_validation/camera_calibration_phase1_release_note.md`](manual_validation/camera_calibration_phase1_release_note.md)

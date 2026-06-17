@@ -18,7 +18,8 @@ Related wave notes:
 [GUI quality widgets M6d3](runs/m6d3_native_gui_quality_summary_widgets.md),
 [camera intrinsics layer](../camera_intrinsics_layer.md),
 [target detection layer](../target_detection_layer.md),
-[native GUI workbench](../native_gui_workbench.md).
+[native GUI workbench](../native_gui_workbench.md),
+[**Phase 1 release note (M6f2)**](camera_calibration_phase1_release_note.md).
 
 ---
 

@@ -10,6 +10,8 @@ M6d3 Quality Summary widgets:
 [`manual_validation/runs/m6d3_native_gui_quality_summary_widgets.md`](manual_validation/runs/m6d3_native_gui_quality_summary_widgets.md).
 Phase 1 pipeline consolidation (M6f1):
 [`manual_validation/camera_calibration_phase1_consolidation.md`](manual_validation/camera_calibration_phase1_consolidation.md).
+Phase 1 release note (M6f2):
+[`manual_validation/camera_calibration_phase1_release_note.md`](manual_validation/camera_calibration_phase1_release_note.md).
 Session format:
 [`native_gui_session_file_design.md`](native_gui_session_file_design.md).
 

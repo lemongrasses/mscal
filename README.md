@@ -127,6 +127,8 @@ EuRoC camera-config real smoke (M6e2):
 [`docs/manual_validation/runs/euroc_m6e2_camera_config_smoke.md`](docs/manual_validation/runs/euroc_m6e2_camera_config_smoke.md).
 Camera calibration Phase 1 consolidation (M6f1):
 [`docs/manual_validation/camera_calibration_phase1_consolidation.md`](docs/manual_validation/camera_calibration_phase1_consolidation.md).
+**Camera calibration Phase 1 release note (M6f2):**
+[`docs/manual_validation/camera_calibration_phase1_release_note.md`](docs/manual_validation/camera_calibration_phase1_release_note.md).
 Target observation view selection (M5aq):
 [`docs/target_observation_view_selection_design.md`](docs/target_observation_view_selection_design.md),
 CLI `select-target-observations`; EuRoC smoke
