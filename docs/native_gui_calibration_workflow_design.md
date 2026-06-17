@@ -27,7 +27,7 @@ Five top-level modes are proposed:
 | # | Mode | Status |
 |---|------|--------|
 | 1 | **Home / Session** | **implemented** (M6h1 — navigation sidebar + landing panel) |
-| 2 | **Camera Calibration** | placeholder (M6h1) — full implementation M6h2–M6h5 |
+| 2 | **Camera Calibration** | **data source + preview implemented** (M6h2) — detection/calibration M6h3–M6h5 |
 | 3 | **IMU Calibration** | placeholder (M6h1) — full implementation M6i2–M6i3 |
 | 4 | **Artifact Review** | **exists** (current GUI, M5f–M6g4; accessible via mode nav) |
 | 5 | **Reports / Export** | placeholder (M6h1) — full implementation M6j1 |
@@ -316,6 +316,7 @@ handle image display.
 | Wave | Title | Scope |
 |------|-------|-------|
 | **M6h1** | Native GUI session shell | **Done** — top-level mode navigation, `CalibrationSession`/`CalibrationWorkflowMode` types, placeholder panels, `workbench_set_mode()` |
+| **M6h2** | Camera data source selector + image preview | **Done** — image_folder/euroc_camera scan, dataset diagnostics, frame slider, inline image preview |
 | **M6h2** | Camera data source selector + image preview | Choose folder / EuRoC, dataset diagnostics, frame thumbnail browser |
 | **M6h3** | Camera target detection preview | Run or load target_observations, overlay detected corners/tags, failed-frame summary |
 | **M6h4** | Camera coverage guidance prototype | Image-space coverage hints, selected-view quality summary, diversity warnings |
@@ -358,11 +359,14 @@ M6j1 ties both tracks together.
 Calibration, IMU Calibration, and Reports/Export, and `--open-artifacts` now sets the
 ArtifactReview mode automatically.
 
-**Next: M6h2 — camera data source selector and image preview.**
+**M6h2 is done.** Camera Calibration mode now has a real data source selector
+(`image_folder` / `euroc_camera`), dataset diagnostics panel, frame slider, and
+inline image preview (OpenGL texture). Binary smoke with committed fixtures passes.
 
-The session shell navigation structure is in place. M6h2 wires the Camera Calibration
-mode to a real data source selector (image folder / EuRoC path input) and dataset
-diagnostics panel.
+**Next: M6h3 — camera target detection preview and overlay.**
+
+M6h3 wires the Camera Calibration mode to `detect-targets-debug` output, shows
+detected corners/tags overlaid on the image preview, and provides a failed-frame summary.
 
 IMU track (M6i1) can begin in parallel with M6h2 if engineering capacity allows, since
 M6i1 is docs/audit only and does not conflict with camera workflow development.

@@ -1,0 +1,342 @@
+// camera_data_source_panel.cpp — M6h2 camera data source selector and image preview.
+
+#include "workbench/camera_data_source_panel.hpp"
+
+#include "workbench/camera_image_loader.hpp"
+
+#include "mscal/adapters/common/camera_adapter_registry.hpp"
+#include "mscal/adapters/common/camera_data_source_config.hpp"
+#include "mscal/adapters/common/camera_dataset_reader.hpp"
+#include "mscal/adapters/common/camera_diagnostics.hpp"
+#include "mscal/adapters/common/camera_diagnostics_builder.hpp"
+#include "mscal/adapters/euroc_camera/euroc_camera_reader.hpp"
+#include "mscal/adapters/camera_image_folder/camera_image_folder_reader.hpp"
+
+#include <algorithm>
+#include <cinttypes>
+#include <cstdio>
+#include <cstring>
+#include <string>
+
+#include <imgui.h>
+
+namespace mscal::gui::workbench {
+namespace {
+
+struct CameraDataSourcePanelState {
+  // User inputs
+  int  source_type_index{2};   // 0=None, 1=Image Folder, 2=EuRoC Camera (default)
+  char path_input[512]{};
+  char sensor_id_input[64]{"cam0"};
+
+  // Loaded dataset frames
+  CameraDatasetPreviewState preview;
+
+  // Diagnostics
+  adapters::common::CameraDatasetDiagnostics diag;
+  bool has_diag{false};
+
+  // Image preview (OpenGL texture)
+  LoadedCameraImage current_image;
+  int loaded_image_index{-1};
+};
+
+CameraDataSourcePanelState& panel_state() {
+  static CameraDataSourcePanelState s;
+  return s;
+}
+
+void scan_camera_dataset() {
+  auto& ps = panel_state();
+
+  // Release any previous texture
+  release_camera_image_texture(ps.current_image);
+  ps.loaded_image_index = -1;
+  ps.preview             = CameraDatasetPreviewState{};
+  ps.has_diag            = false;
+
+  if (ps.path_input[0] == '\0') {
+    ps.preview.error_message = "Path is empty — enter a directory path.";
+    return;
+  }
+
+  adapters::common::CameraDataSourceConfig cfg;
+  cfg.input_path  = ps.path_input;
+  cfg.sensor_id   = ps.sensor_id_input[0] != '\0' ? ps.sensor_id_input : "cam0";
+
+  switch (ps.source_type_index) {
+    case 1:  cfg.requested_format = "image_folder";  break;
+    case 2:  cfg.requested_format = "euroc_camera";  break;
+    default: cfg.requested_format = "auto";          break;
+  }
+
+  adapters::common::CameraAdapterRegistry registry;
+  adapters::euroc_camera::register_euroc_camera_adapter(registry);
+  adapters::camera_image_folder::register_camera_image_folder_adapter(registry);
+
+  auto result = adapters::common::load_camera_dataset(registry, cfg);
+  if (!result) {
+    ps.preview.error_message = result.error().message();
+    return;
+  }
+
+  const auto& dataset = result.value();
+  const bool has_ts =
+      !dataset.frames.empty() && dataset.frames[0].t.nanoseconds() != 0;
+
+  ps.preview.frames.reserve(dataset.frames.size());
+  for (std::size_t i = 0; i < dataset.frames.size(); ++i) {
+    const auto& f = dataset.frames[i];
+    CameraFramePreview fp;
+    fp.index         = i;
+    fp.path          = f.image.path;
+    fp.has_timestamp = has_ts;
+    fp.timestamp_s   = f.t.seconds();
+    ps.preview.frames.push_back(fp);
+  }
+  ps.preview.selected_index = 0;
+  ps.preview.loaded         = true;
+
+  if (dataset.frames.empty()) {
+    ps.preview.error_message = "No image frames found at that path.";
+    ps.preview.loaded        = false;
+    return;
+  }
+
+  char buf[256];
+  std::snprintf(buf, sizeof(buf), "%zu frame(s) loaded via %s",
+                dataset.frames.size(), dataset.metadata.adapter_name.c_str());
+  ps.preview.status_message = buf;
+
+  ps.diag     = adapters::common::build_camera_diagnostics(dataset, dataset.metadata);
+  ps.has_diag = true;
+}
+
+void maybe_reload_image() {
+  auto& ps  = panel_state();
+  int   idx = static_cast<int>(ps.preview.selected_index);
+
+  if (idx == ps.loaded_image_index) {
+    return;
+  }
+
+  release_camera_image_texture(ps.current_image);
+  ps.current_image       = {};
+  ps.loaded_image_index  = -1;
+
+  if (!ps.preview.loaded || ps.preview.frames.empty()) {
+    return;
+  }
+  if (idx < 0 || idx >= static_cast<int>(ps.preview.frames.size())) {
+    return;
+  }
+
+  // frame_path is an absolute path from the adapter; pass "" as image_dir
+  const std::string& fp = ps.preview.frames[static_cast<std::size_t>(idx)].path;
+  ps.current_image      = load_camera_image_to_texture("", fp);
+  ps.loaded_image_index = idx;
+}
+
+void draw_data_source_section() {
+  auto& ps = panel_state();
+
+  ImGui::SeparatorText("Data Source");
+
+  const char* types[] = {"None", "Image Folder", "EuRoC Camera"};
+  ImGui::SetNextItemWidth(160.0f);
+  ImGui::Combo("Source type", &ps.source_type_index, types, 3);
+
+  ImGui::TextUnformatted("Path");
+  ImGui::SetNextItemWidth(-1.0f);
+  ImGui::InputText("##cam_path", ps.path_input, sizeof(ps.path_input));
+
+  ImGui::TextUnformatted("Sensor ID");
+  ImGui::SetNextItemWidth(120.0f);
+  ImGui::InputText("##cam_sensor_id", ps.sensor_id_input,
+                   sizeof(ps.sensor_id_input));
+
+  ImGui::Spacing();
+  if (ImGui::Button("Scan / Load Dataset")) {
+    scan_camera_dataset();
+  }
+
+  if (!ps.preview.error_message.empty()) {
+    ImGui::Spacing();
+    ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f), "Error:");
+    ImGui::TextWrapped("%s", ps.preview.error_message.c_str());
+  } else if (!ps.preview.status_message.empty()) {
+    ImGui::Spacing();
+    ImGui::TextUnformatted(ps.preview.status_message.c_str());
+  }
+}
+
+void draw_dataset_summary_section() {
+  auto& ps = panel_state();
+  if (!ps.preview.loaded || !ps.has_diag) {
+    ImGui::SeparatorText("Dataset Summary");
+    ImGui::TextDisabled("Load a dataset to see diagnostics.");
+    return;
+  }
+
+  const auto& d = ps.diag;
+
+  ImGui::SeparatorText("Dataset Summary");
+
+  ImGui::Text("Adapter:     %s", d.adapter_name.c_str());
+  ImGui::Text("Format:      %s", d.detected_format.c_str());
+  ImGui::Text("Frame count: %" PRId64, d.frame_count);
+
+  if (!d.first_frame_path.empty()) {
+    ImGui::TextUnformatted("First frame:");
+    ImGui::SameLine();
+    ImGui::TextWrapped("%s", d.first_frame_path.c_str());
+  }
+  if (!d.last_frame_path.empty()) {
+    ImGui::TextUnformatted("Last frame:");
+    ImGui::SameLine();
+    ImGui::TextWrapped("%s", d.last_frame_path.c_str());
+  }
+
+  if (d.timestamps_provided && !d.timestamps_placeholder) {
+    ImGui::Text("Timestamp source: %s", d.timestamp_source.c_str());
+    ImGui::Text("Duration:    %.3f s", d.duration_s);
+    if (d.sample_rate_hz > 0.0) {
+      ImGui::Text("Rate:        %.1f Hz", d.sample_rate_hz);
+    }
+    if (!d.timestamp_monotonic) {
+      ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f),
+                         "Warning: non-monotonic timestamps");
+    }
+    if (d.gap_count > 0) {
+      ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f),
+                         "Warning: %" PRId64 " gap(s) > %.2f s",
+                         d.gap_count, d.gap_threshold_s);
+    }
+  } else {
+    ImGui::TextDisabled("Timestamps: not provided (filenames used as order)");
+  }
+
+  for (const auto& w : d.warnings) {
+    ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f), "Warning: %s", w.c_str());
+  }
+}
+
+void draw_image_preview_section() {
+  auto& ps = panel_state();
+
+  ImGui::SeparatorText("Image Preview");
+
+  if (!ps.preview.loaded || ps.preview.frames.empty()) {
+    ImGui::TextDisabled("No dataset loaded.");
+    return;
+  }
+
+  int idx = static_cast<int>(ps.preview.selected_index);
+  const int n = static_cast<int>(ps.preview.frames.size());
+
+  ImGui::SetNextItemWidth(-1.0f);
+  if (ImGui::SliderInt("##frame_idx", &idx, 0, n - 1, "Frame %d")) {
+    ps.preview.selected_index = static_cast<std::size_t>(idx);
+  }
+
+  if (idx >= 0 && idx < n) {
+    const auto& fp = ps.preview.frames[static_cast<std::size_t>(idx)];
+    ImGui::TextWrapped("File: %s", fp.path.c_str());
+    if (fp.has_timestamp) {
+      ImGui::Text("Timestamp: %.6f s", fp.timestamp_s);
+    } else {
+      ImGui::TextDisabled("Timestamp: n/a");
+    }
+  }
+
+  maybe_reload_image();
+
+  ImGui::Spacing();
+  const auto& img = ps.current_image;
+  if (!img.error.empty()) {
+    ImGui::TextColored(ImVec4(1.0f, 0.45f, 0.45f, 1.0f),
+                       "Image load error: %s", img.error.c_str());
+  } else if (img.texture_valid && img.width > 0 && img.height > 0) {
+    const float avail_w = ImGui::GetContentRegionAvail().x;
+    const float max_w   = std::min(avail_w, 640.0f);
+    const float aspect  = static_cast<float>(img.height) /
+                          static_cast<float>(img.width);
+    const float disp_w = max_w;
+    const float disp_h = max_w * aspect;
+    ImGui::Image(
+        static_cast<ImTextureID>(static_cast<std::uintptr_t>(img.texture_id)),
+        ImVec2(disp_w, disp_h));
+    ImGui::Text("%d x %d px", img.width, img.height);
+  } else {
+    ImGui::TextDisabled("Loading image...");
+  }
+}
+
+void draw_next_steps_section() {
+  ImGui::SeparatorText("Next Steps  (placeholders)");
+  ImGui::BeginDisabled(true);
+  ImGui::Button("Target Setup (M6h3)");
+  ImGui::SameLine();
+  ImGui::Button("Detection Preview (M6h3)");
+  ImGui::SameLine();
+  ImGui::Button("Coverage Guidance (M6h4)");
+  ImGui::SameLine();
+  ImGui::Button("Calibration Run (M6h5)");
+  ImGui::EndDisabled();
+  ImGui::TextDisabled(
+      "Camera data source and image preview are available (M6h2). "
+      "Detection and calibration will be wired in M6h3–M6h5.");
+}
+
+}  // namespace
+
+CameraDatasetScanResult smoke_scan_camera_dataset(const char* path,
+                                                  const char* format) {
+  CameraDatasetScanResult out;
+  if (path == nullptr || path[0] == '\0') {
+    out.error = "path is empty";
+    return out;
+  }
+
+  adapters::common::CameraDataSourceConfig cfg;
+  cfg.input_path       = path;
+  cfg.requested_format = (format != nullptr && format[0] != '\0') ? format : "auto";
+
+  adapters::common::CameraAdapterRegistry registry;
+  adapters::euroc_camera::register_euroc_camera_adapter(registry);
+  adapters::camera_image_folder::register_camera_image_folder_adapter(registry);
+
+  auto result = adapters::common::load_camera_dataset(registry, cfg);
+  if (!result) {
+    out.error = result.error().message();
+    return out;
+  }
+
+  out.ok           = true;
+  out.frame_count  = result.value().frames.size();
+  out.adapter_name = result.value().metadata.adapter_name;
+  return out;
+}
+
+void draw_camera_data_source_panel() {
+  if (!ImGui::Begin("Camera Calibration")) {
+    ImGui::End();
+    return;
+  }
+
+  ImGui::TextUnformatted("Camera Calibration — Data Source and Image Preview");
+  ImGui::Separator();
+  ImGui::Spacing();
+
+  draw_data_source_section();
+  ImGui::Spacing();
+  draw_dataset_summary_section();
+  ImGui::Spacing();
+  draw_image_preview_section();
+  ImGui::Spacing();
+  draw_next_steps_section();
+
+  ImGui::End();
+}
+
+}  // namespace mscal::gui::workbench

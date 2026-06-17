@@ -1,9 +1,10 @@
-// workbench_shell.cpp — native mscal workbench (M5f–M6h1).
+// workbench_shell.cpp — native mscal workbench (M5f–M6h2).
 
 #include "workbench/workbench_shell.hpp"
 
 #include "workbench/artifact_bundle_loader.hpp"
 #include "workbench/calibration_session.hpp"
+#include "workbench/camera_data_source_panel.hpp"
 #include "workbench/workbench_status.hpp"
 #include "workbench/artifact_load_ux.hpp"
 #include "workbench/camera_panel.hpp"
@@ -555,48 +556,8 @@ void draw_home_panel() {
   ImGui::End();
 }
 
-void draw_camera_workflow_placeholder() {
-  if (!ImGui::Begin("Camera Calibration")) {
-    ImGui::End();
-    return;
-  }
-
-  ImGui::TextUnformatted("Camera Calibration Workflow");
-  ImGui::Separator();
-  ImGui::Spacing();
-  ImGui::TextWrapped(
-      "Full camera calibration workflow (data source to result review). "
-      "Stages will be implemented in M6h2–M6h5.");
-  ImGui::Spacing();
-
-  ImGui::TextUnformatted("Workflow stages:");
-  const char* stages[] = {
-      "1. Data Source            (M6h2 — not yet implemented)",
-      "2. Sensor / Target Setup  (M6h2 — not yet implemented)",
-      "3. Image Preview          (M6h3 — not yet implemented)",
-      "4. Target Detection       (M6h3 — not yet implemented)",
-      "5. Coverage Guidance      (M6h4 — not yet implemented)",
-      "6. View Selection         (M6h4 — not yet implemented)",
-      "7. Calibration Run        (M6h5 — not yet implemented)",
-      "8. Result Review          (use Existing Artifact Review now)",
-  };
-  for (const auto* s : stages) {
-    ImGui::BulletText("%s", s);
-  }
-
-  ImGui::Spacing();
-  ImGui::Separator();
-  ImGui::TextWrapped(
-      "Backend CLI stages are already implemented: "
-      "detect-targets-debug, select-target-observations, camera-calibrate. "
-      "GUI integration is planned for M6h2–M6h5.");
-  ImGui::Spacing();
-  if (ImGui::Button("Go to Existing Artifact Review")) {
-    state().active_mode = CalibrationWorkflowMode::ArtifactReview;
-  }
-
-  ImGui::End();
-}
+// draw_camera_workflow_placeholder() replaced by draw_camera_data_source_panel()
+// in M6h2 — see gui/workbench/camera_data_source_panel.cpp.
 
 void draw_imu_workflow_placeholder() {
   if (!ImGui::Begin("IMU Calibration")) {
@@ -856,7 +817,7 @@ void render_frame() {
       draw_home_panel();
       break;
     case CalibrationWorkflowMode::CameraCalibration:
-      draw_camera_workflow_placeholder();
+      draw_camera_data_source_panel();
       break;
     case CalibrationWorkflowMode::ImuCalibration:
       draw_imu_workflow_placeholder();

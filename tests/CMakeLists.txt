@@ -385,3 +385,14 @@ add_test(
 set_tests_properties(e2e_native_gui_session_shell PROPERTIES
   LABELS "e2e;gui"
 )
+
+# M6h2: native GUI camera data source selector and image preview.
+add_test(
+  NAME e2e_native_gui_camera_data_source_preview
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_camera_data_source_preview.py
+)
+set_tests_properties(e2e_native_gui_camera_data_source_preview PROPERTIES
+  LABELS "e2e;gui"
+)

@@ -9,6 +9,8 @@
 // a loaded artifact bundle to catch ImGui Begin/End pairing bugs.
 // M6h1: --open-artifacts sets mode to Existing Artifact Review on interactive
 // launch. Default mode is Home / Session.
+// M6h2: --camera-data-source <path> --camera-data-source-format <fmt>
+// --smoke-exit-after-camera-load — headless dataset scan smoke.
 
 #include <cstdio>
 #include <cstdlib>
@@ -25,6 +27,7 @@
 #include <mscal/capabilities.hpp>
 #include "workbench/artifact_bundle_loader.hpp"
 #include "workbench/artifact_bundle_model.hpp"
+#include "workbench/camera_data_source_panel.hpp"
 #include "workbench/workbench_shell.hpp"
 
 namespace {
@@ -36,18 +39,27 @@ void glfw_error_callback(int error, const char* description) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  bool        smoke_exit            = false;
-  bool        smoke_exit_after_load = false;
-  const char* open_artifacts        = nullptr;
-  int         smoke_render_frames   = 0;
+  bool        smoke_exit                   = false;
+  bool        smoke_exit_after_load        = false;
+  bool        smoke_exit_after_camera_load = false;
+  const char* open_artifacts               = nullptr;
+  const char* camera_data_source           = nullptr;
+  const char* camera_data_source_format    = nullptr;
+  int         smoke_render_frames          = 0;
 
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--smoke-exit") == 0) {
       smoke_exit = true;
     } else if (std::strcmp(argv[i], "--smoke-exit-after-load") == 0) {
       smoke_exit_after_load = true;
+    } else if (std::strcmp(argv[i], "--smoke-exit-after-camera-load") == 0) {
+      smoke_exit_after_camera_load = true;
     } else if (std::strcmp(argv[i], "--open-artifacts") == 0 && i + 1 < argc) {
       open_artifacts = argv[++i];
+    } else if (std::strcmp(argv[i], "--camera-data-source") == 0 && i + 1 < argc) {
+      camera_data_source = argv[++i];
+    } else if (std::strcmp(argv[i], "--camera-data-source-format") == 0 && i + 1 < argc) {
+      camera_data_source_format = argv[++i];
     } else if (std::strcmp(argv[i], "--smoke-render-frames") == 0 && i + 1 < argc) {
       smoke_render_frames = std::atoi(argv[++i]);
     }
@@ -73,6 +85,22 @@ int main(int argc, char** argv) {
     for (const auto& e : bundle.errors) {
       std::fprintf(stderr, "  error: %s\n", e.c_str());
     }
+    return EXIT_FAILURE;
+  }
+
+  // Headless camera dataset scan smoke: no display required.
+  if (camera_data_source && smoke_exit_after_camera_load) {
+    namespace wb = mscal::gui::workbench;
+    const auto r = wb::smoke_scan_camera_dataset(camera_data_source,
+                                                  camera_data_source_format);
+    if (r.ok) {
+      std::fprintf(stdout,
+                   "smoke-exit-after-camera-load: ok (frames=%zu format=%s)\n",
+                   r.frame_count, r.adapter_name.c_str());
+      return EXIT_SUCCESS;
+    }
+    std::fprintf(stderr, "smoke-exit-after-camera-load: failed: %s\n",
+                 r.error.c_str());
     return EXIT_FAILURE;
   }
 

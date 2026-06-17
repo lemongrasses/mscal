@@ -139,6 +139,8 @@ Camera calibration Phase 1 consolidation (M6f1):
 [`docs/native_gui_calibration_workflow_design.md`](docs/native_gui_calibration_workflow_design.md).
 **Native GUI session shell — top-level mode navigation (M6h1):**
 [`docs/manual_validation/runs/m6h1_native_gui_session_shell.md`](docs/manual_validation/runs/m6h1_native_gui_session_shell.md).
+**Native GUI camera data source selector and image preview (M6h2):**
+[`docs/manual_validation/runs/m6h2_camera_data_source_image_preview.md`](docs/manual_validation/runs/m6h2_camera_data_source_image_preview.md).
 Target observation view selection (M5aq):
 [`docs/target_observation_view_selection_design.md`](docs/target_observation_view_selection_design.md),
 CLI `select-target-observations`; EuRoC smoke

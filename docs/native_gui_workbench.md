@@ -22,6 +22,8 @@ M6h0 calibration workflow architecture:
 [`native_gui_calibration_workflow_design.md`](native_gui_calibration_workflow_design.md).
 M6h1 session shell (top-level navigation, mode dispatch, placeholder panels):
 [`manual_validation/runs/m6h1_native_gui_session_shell.md`](manual_validation/runs/m6h1_native_gui_session_shell.md).
+M6h2 camera data source selector and image preview:
+[`manual_validation/runs/m6h2_camera_data_source_image_preview.md`](manual_validation/runs/m6h2_camera_data_source_image_preview.md).
 Session format:
 [`native_gui_session_file_design.md`](native_gui_session_file_design.md).
 

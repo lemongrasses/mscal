@@ -37,6 +37,7 @@ add_library(mscal_gui_workbench STATIC
   imu_panel.cpp
   allan_plot.cpp
   ui_util.cpp
+  camera_data_source_panel.cpp
 )
 
 add_library(mscal::gui::workbench ALIAS mscal_gui_workbench)
@@ -51,6 +52,9 @@ target_link_libraries(mscal_gui_workbench
     mscal::core
   PRIVATE
     mscal::options
+    mscal::adapters::common
+    mscal::adapters::euroc_camera
+    mscal::adapters::camera_image_folder
     imgui::imgui
     implot::implot
     ${MSCAL_YAML_CPP_TARGET}
