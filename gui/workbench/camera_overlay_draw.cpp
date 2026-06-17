@@ -1,10 +1,11 @@
-// camera_overlay_draw.cpp — detected corner overlay drawing (M5p).
+// camera_overlay_draw.cpp — detected corner overlay drawing (M5p/M6d2).
 
 #include "workbench/camera_overlay_draw.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <string>
 
 #include <imgui.h>
 
@@ -29,7 +30,26 @@ bool pixel_in_image_bounds(int image_width, int image_height, double image_x,
          image_y < static_cast<double>(image_height);
 }
 
+constexpr const char* kAprilCornerNames[] = {"TL", "TR", "BR", "BL"};
+
 }  // namespace
+
+int aprilgrid_corner_label(int corner_id, int tag_rows, int tag_cols,
+                           char* buf, int buf_size) {
+  if (corner_id < 0 || tag_rows <= 0 || tag_cols <= 0 || buf_size <= 0) {
+    return -1;
+  }
+  const int tag_id   = corner_id / 4;
+  const int corner_k = corner_id % 4;
+  if (tag_id >= tag_rows * tag_cols) {
+    return -1;
+  }
+  const int tag_row = tag_id / tag_cols;
+  const int tag_col = tag_id % tag_cols;
+  return std::snprintf(buf, static_cast<std::size_t>(buf_size),
+                       "t%d r%dc%d %s",
+                       tag_id, tag_row, tag_col, kAprilCornerNames[corner_k]);
+}
 
 OverlayDisplayPoint map_image_pixel_to_display(
     OverlayDisplayPoint image_top_left, OverlayDisplaySize image_display_size,
@@ -84,8 +104,18 @@ CameraOverlayDrawStats draw_camera_corner_overlay(
     draw_list->AddCircleFilled(pos, radius, kCornerMarkerColor);
 
     if (options.show_corner_ids) {
-      char label[16];
-      std::snprintf(label, sizeof(label), "%d", corner.id);
+      char label[32];
+      bool tag_label = false;
+      if (options.aprilgrid_config && frame.target_type == "aprilgrid") {
+        tag_label = aprilgrid_corner_label(
+                        corner.id,
+                        options.aprilgrid_config->tag_rows,
+                        options.aprilgrid_config->tag_cols,
+                        label, static_cast<int>(sizeof(label))) >= 0;
+      }
+      if (!tag_label) {
+        std::snprintf(label, sizeof(label), "%d", corner.id);
+      }
       draw_list->AddText(ImVec2(pos.x + radius + 1.0f, pos.y - radius),
                          kCornerIdTextColor, label);
     }

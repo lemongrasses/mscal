@@ -265,3 +265,14 @@ add_test(
 set_tests_properties(e2e_native_gui_target_observation_review PROPERTIES
   LABELS "e2e;gui;manual_validation"
 )
+
+# M6d2: AprilGrid overlay label formula and source/doc checks.
+add_test(
+  NAME e2e_native_gui_aprilgrid_overlay_label
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_aprilgrid_overlay_label.py
+)
+set_tests_properties(e2e_native_gui_aprilgrid_overlay_label PROPERTIES
+  LABELS "e2e;gui"
+)

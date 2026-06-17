@@ -1,4 +1,4 @@
-// camera_overlay_draw.hpp — detected corner overlay on image preview (M5p).
+// camera_overlay_draw.hpp — detected corner overlay on image preview (M5p/M6d2).
 #pragma once
 
 #include "workbench/camera_overlay_model.hpp"
@@ -26,6 +26,7 @@ struct CameraOverlayRenderOptions {
   bool  show_corner_ids{false};
   bool  color_by_row_col{false};
   float marker_radius{3.0f};
+  std::optional<AprilGridLabelConfig> aprilgrid_config;
 };
 
 struct CameraOverlayDrawStats {
@@ -39,6 +40,14 @@ OverlayDisplayPoint map_image_pixel_to_display(OverlayDisplayPoint image_top_lef
                                                OverlayDisplaySize image_display_size,
                                                int image_width, int image_height,
                                                double image_x, double image_y);
+
+// Format a tag-aware overlay label for an AprilGrid corner.
+// Derives tag_id, tag_row, tag_col, and corner name (TL/TR/BR/BL) from the
+// global corner_id using the convention: global_id = tag_id*4 + corner_k.
+// Writes "t<tag_id> r<tag_row>c<tag_col> <TL|TR|BR|BL>" into buf.
+// Returns the number of characters written (as snprintf), or -1 on invalid input.
+int aprilgrid_corner_label(int corner_id, int tag_rows, int tag_cols,
+                           char* buf, int buf_size);
 
 CameraOverlayDrawStats draw_camera_corner_overlay(
     ImDrawList* draw_list, OverlayDisplayPoint image_top_left,

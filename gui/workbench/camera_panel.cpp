@@ -1729,9 +1729,10 @@ void draw_image_overlay_section(
         img_ui.residual_overlay_block_reason.empty();
 
     CameraOverlayRenderOptions corner_opts;
-    corner_opts.show_corners    = img_ui.show_corners;
-    corner_opts.show_corner_ids = img_ui.show_corner_ids;
-    corner_opts.marker_radius   = img_ui.marker_radius;
+    corner_opts.show_corners       = img_ui.show_corners;
+    corner_opts.show_corner_ids    = img_ui.show_corner_ids;
+    corner_opts.marker_radius      = img_ui.marker_radius;
+    corner_opts.aprilgrid_config   = ui.loaded.aprilgrid_label_config;
 
     CameraResidualOverlayRenderOptions residual_opts;
     residual_opts.show_projected_points  = img_ui.show_projected_points;

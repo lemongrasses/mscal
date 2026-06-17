@@ -215,6 +215,17 @@ CameraTargetObservations load_camera_target_observations(
   doc.detector_name = yaml_string(root, "detector_name");
   doc.target_type   = yaml_string(root, "target_type");
 
+  if (doc.target_type == "aprilgrid") {
+    const YAML::Node cfg = root["target_config"];
+    if (cfg && cfg.IsMap()) {
+      const auto rows = yaml_int(cfg, "aprilgrid_tag_rows");
+      const auto cols = yaml_int(cfg, "aprilgrid_tag_cols");
+      if (rows && cols && *rows > 0 && *cols > 0) {
+        doc.aprilgrid_label_config = AprilGridLabelConfig{*rows, *cols};
+      }
+    }
+  }
+
   if (const auto v = yaml_size(root, "frame_count")) {
     doc.frame_count = *v;
   }

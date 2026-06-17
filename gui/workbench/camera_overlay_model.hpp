@@ -1,4 +1,4 @@
-// camera_overlay_model.hpp — camera overlay / target observations (M5m/M5n).
+// camera_overlay_model.hpp — camera overlay / target observations (M5m/M5n/M6d2).
 #pragma once
 
 #include "workbench/artifact_bundle_model.hpp"
@@ -10,6 +10,14 @@
 #include <vector>
 
 namespace mscal::gui::workbench {
+
+// AprilGrid tag-grid dimensions extracted from target_config in
+// target_observations.yaml. Used by the overlay to format tag-aware corner
+// labels (M6d2).
+struct AprilGridLabelConfig {
+  int tag_rows{0};
+  int tag_cols{0};
+};
 
 struct CameraCornerObservation {
   int    id{0};
@@ -45,6 +53,7 @@ struct CameraTargetObservations {
   std::size_t              successful_frame_count{0};
   std::size_t              failed_frame_count{0};
   std::size_t              observation_count{0};
+  std::optional<AprilGridLabelConfig> aprilgrid_label_config;
   std::vector<CameraObservationFrame> frames;
   std::vector<std::string> warnings;
   std::vector<std::string> errors;

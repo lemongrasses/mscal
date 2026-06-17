@@ -4,6 +4,8 @@ Phase 1 camera review MVP signoff:
 [`manual_validation/camera_phase1_gui_signoff.md`](manual_validation/camera_phase1_gui_signoff.md).
 Post-M6 target observation / artifact review (M6d1):
 [`manual_validation/runs/m6d1_native_gui_target_observation_review.md`](manual_validation/runs/m6d1_native_gui_target_observation_review.md).
+M6d2 AprilGrid overlay polish:
+[`manual_validation/runs/m6d2_native_gui_aprilgrid_overlay_polish.md`](manual_validation/runs/m6d2_native_gui_aprilgrid_overlay_polish.md).
 Session format:
 [`native_gui_session_file_design.md`](native_gui_session_file_design.md).
 
@@ -324,6 +326,38 @@ overlay toggles, and selected reprojection view (image **not** auto-loaded — u
 **Use selected view and load image**). Relative paths resolve from the session file
 directory. Missing optional paths → warnings. **No CLI commands** are run from session
 files.
+
+## M6d2: AprilGrid overlay corner labels
+
+When **Show corner IDs** is enabled in the Image overlay section and the loaded
+`target_observations.yaml` has `target_type: aprilgrid`, the GUI shows
+**tag-aware labels** instead of bare numeric global IDs.
+
+Label format: `t<tag_id> r<tag_row>c<tag_col> <TL|TR|BR|BL>`
+
+Examples:
+- global id 0 → `t0 r0c0 TL` (tag 0, row 0, col 0, top-left corner)
+- global id 3 → `t0 r0c0 BL`
+- global id 35 on a 3×3 grid → `t8 r2c2 BL`
+
+Derivation (mirrors AprilGrid convention from M5as/M5av):
+- `tag_id = corner_id / 4`
+- `corner_k = corner_id % 4` (0=TL, 1=TR, 2=BR, 3=BL)
+- `tag_row = tag_id / tag_cols`, `tag_col = tag_id % tag_cols`
+
+The config (`aprilgrid_tag_rows`, `aprilgrid_tag_cols`) is parsed from the
+`target_config:` block in the YAML and stored in `AprilGridLabelConfig`
+(`camera_overlay_model.hpp`). Label formatting is in `aprilgrid_corner_label`
+(`camera_overlay_draw.cpp`). If the config is absent or the id is out of range,
+the fallback numeric label is used — no crash.
+
+**Checkerboard** overlay is unchanged: IDs are formatted as plain integers.
+
+**Residual overlay** renders visual circles/vectors only (no text labels);
+tag-aware labeling does not apply there.
+
+Validation: label logic is covered by `e2e_native_gui_aprilgrid_overlay_label`.
+Compiled GUI tests require `MSCAL_WITH_GUI=ON` (desktop-dev preset).
 
 ## Future native features
 - Session file load/save (M5af+)
