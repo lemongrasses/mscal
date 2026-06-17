@@ -309,3 +309,14 @@ add_test(
 set_tests_properties(e2e_camera_calibration_phase1_consolidation PROPERTIES
   LABELS "e2e;manual_validation"
 )
+
+# M6env1: developer environment baseline doc/script presence.
+add_test(
+  NAME e2e_developer_environment_baseline
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_developer_environment_baseline.py
+)
+set_tests_properties(e2e_developer_environment_baseline PROPERTIES
+  LABELS "e2e;manual_validation"
+)

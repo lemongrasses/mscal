@@ -313,6 +313,8 @@ detection count differences do not affect usability.
 - `system-deps` preset may lack AprilGrid detector backend depending on build options
   (parse succeeds; detect may exit 4 if backend unavailable).
 - Example artifact bundles under `examples/artifacts/` may predate the current six-file output set.
+- Developer machines must satisfy the [environment baseline](../developer_environment.md)
+  (CMake >= 3.23, system-deps validation). Do not downgrade `CMakePresets.json`.
 
 ---
 

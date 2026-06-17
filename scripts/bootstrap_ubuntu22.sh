@@ -18,6 +18,91 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 SKIP_APT=0
 SKIP_VCPKG=0
 
+# version_ge <installed> <required> — returns 0 if installed >= required
+version_ge() {
+  local inst="$1" req="$2"
+  IFS='.' read -ra _iv <<< "$inst"
+  IFS='.' read -ra _rv <<< "$req"
+  local i
+  for i in 0 1 2; do
+    local a="${_iv[$i]:-0}"
+    local b="${_rv[$i]:-0}"
+    a="${a%%[^0-9]*}"
+    b="${b%%[^0-9]*}"
+    if   [[ "$a" -gt "$b" ]]; then return 0
+    elif [[ "$a" -lt "$b" ]]; then return 1
+    fi
+  done
+  return 0
+}
+
+# install_kitware_cmake_if_needed — upgrade cmake via Kitware APT main repo when < 3.23
+install_kitware_cmake_if_needed() {
+  local required="3.23.0"
+  if command -v cmake &>/dev/null; then
+    local current
+    current=$(cmake --version | head -1 | awk '{print $3}')
+    if version_ge "$current" "$required"; then
+      echo "    cmake ${current} already meets >= ${required} requirement."
+      return 0
+    fi
+    echo "    cmake ${current} is too old; installing >= ${required} from Kitware APT."
+  else
+    echo "    cmake not found; installing >= ${required} from Kitware APT."
+  fi
+
+  local codename="${DISTRIB_CODENAME:-}"
+  if [[ -z "$codename" && -f /etc/os-release ]]; then
+  # shellcheck source=/dev/null
+    codename=$(. /etc/os-release && echo "${VERSION_CODENAME:-}")
+  fi
+  case "$codename" in
+    jammy|noble) ;;
+    *)
+      echo "WARNING: Ubuntu codename '${codename:-unknown}' not recognized."
+      echo "         Using 'jammy' Kitware repository. Adjust manually if needed."
+      codename=jammy
+      ;;
+  esac
+
+  echo "==> Configuring Kitware APT repository (${codename} main)..."
+  if [[ ! -f /usr/share/keyrings/kitware-archive-keyring.gpg ]]; then
+    wget -O - https://apt.kitware.com/keys/kitware-archive-latest.asc 2>/dev/null \
+      | gpg --dearmor \
+      | sudo tee /usr/share/keyrings/kitware-archive-keyring.gpg >/dev/null
+  else
+    echo "    Kitware keyring already present; skipping key install."
+  fi
+
+  local kitware_list=/etc/apt/sources.list.d/kitware.list
+  local desired_line="deb [signed-by=/usr/share/keyrings/kitware-archive-keyring.gpg] https://apt.kitware.com/ubuntu/ ${codename} main"
+  if [[ -f "$kitware_list" ]] && grep -qF "$desired_line" "$kitware_list" 2>/dev/null; then
+    echo "    Kitware APT source already configured."
+  else
+    echo "$desired_line" | sudo tee "$kitware_list" >/dev/null
+  fi
+
+  echo "==> Installing cmake from Kitware APT..."
+  sudo apt-get update -qq
+  sudo apt-get install -y --no-install-recommends cmake
+
+  if command -v cmake &>/dev/null; then
+    local after
+    after=$(cmake --version | head -1 | awk '{print $3}')
+    if version_ge "$after" "$required"; then
+      echo "    cmake ${after} installed successfully."
+    else
+      echo "ERROR: cmake ${after} still below ${required} after Kitware install." >&2
+      echo "Do not downgrade CMakePresets.json. Fix CMake manually." >&2
+      echo "See docs/developer_environment.md" >&2
+      exit 1
+    fi
+  else
+    echo "ERROR: cmake still not found after Kitware install." >&2
+    exit 1
+  fi
+}
+
 for _arg in "$@"; do
   case "$_arg" in
     --skip-apt)   SKIP_APT=1   ;;
@@ -166,36 +251,13 @@ else
   sudo apt-get install -y --no-install-recommends "${AVAILABLE[@]}"
   echo "==> apt install complete."
 
-  # ── CMake version check ─────────────────────────────────────────────────────
-  # Ubuntu 22.04 apt ships cmake 3.22.1.  CMakePresets.json uses schema
-  # version 4, which requires cmake >= 3.23.  Warn if the installed version
-  # is still too old so the user knows to install from Kitware APT.
-  if command -v cmake &>/dev/null; then
-    _CMAKE_VER=$(cmake --version | head -1 | awk '{print $3}')
-    echo ""
-    echo "==> cmake version installed: ${_CMAKE_VER}"
-    if dpkg --compare-versions "${_CMAKE_VER}" lt "3.23.0" 2>/dev/null; then
-      echo ""
-      echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-      echo " WARNING: cmake ${_CMAKE_VER} is insufficient."
-      echo ""
-      echo " Ubuntu 22.04 apt provides cmake 3.22.1.  This project's"
-      echo " CMakePresets.json uses schema version 4, which requires cmake >= 3.23."
-      echo " The cmake package installed above from apt is NOT sufficient."
-      echo ""
-      echo " Install cmake >= 3.23 from Kitware APT:"
-      echo "   wget -O - https://apt.kitware.com/keys/kitware-archive-latest.asc \\"
-      echo "     2>/dev/null | gpg --dearmor - \\"
-      echo "     | sudo tee /usr/share/keyrings/kitware-archive-keyring.gpg >/dev/null"
-      echo "   echo 'deb [signed-by=/usr/share/keyrings/kitware-archive-keyring.gpg]" \
-           "https://apt.kitware.com/ubuntu/ jammy main' \\"
-      echo "     | sudo tee /etc/apt/sources.list.d/kitware.list"
-      echo "   sudo apt-get update && sudo apt-get install cmake"
-      echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
-    else
-      echo "    cmake ${_CMAKE_VER} meets the >= 3.23 requirement. OK."
-    fi
-  fi
+  # ── CMake >= 3.23 (Kitware APT) ─────────────────────────────────────────────
+  # Ubuntu apt ships cmake 3.22.1.  CMakePresets.json uses schema version 4,
+  # which requires cmake >= 3.23.  Do not downgrade CMakePresets.json — upgrade
+  # CMake instead.
+  echo ""
+  echo "==> Ensuring cmake >= 3.23 (Kitware APT if needed)..."
+  install_kitware_cmake_if_needed
 fi
 
 # ── 3. vcpkg setup ─────────────────────────────────────────────────────────────
@@ -247,9 +309,17 @@ fi
 echo ""
 echo "==> Bootstrap complete."
 echo ""
+if command -v cmake &>/dev/null; then
+  echo "    cmake version: $(cmake --version | head -1)"
+else
+  echo "    cmake: not found (run with apt enabled or install manually)"
+fi
+echo ""
 echo "    Repository root : ${REPO_ROOT}"
 echo ""
 echo "    Next steps:"
 echo "      1. Export VCPKG_ROOT if prompted above."
-echo "      2. bash scripts/check_env.sh        # verify environment"
-echo "      3. bash scripts/build_and_test.sh   # configure, build, test"
+echo "      2. bash scripts/check_env.sh        # verify system-deps baseline"
+echo "      3. bash scripts/build_and_test.sh system-deps"
+echo ""
+echo "    Environment guide: docs/developer_environment.md"

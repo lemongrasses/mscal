@@ -32,6 +32,7 @@ $ARGUMENTS
 * Do not delete user files.
 * Do not modify generated dataset artifacts unless explicitly instructed.
 * Do not use real EuRoC data in automated tests unless the wave explicitly says it is a manual/real-smoke wave.
+* Do not downgrade `CMakePresets.json` to work around old CMake; upgrade CMake instead.
 * Stop and report before continuing if the task requires:
 
   * broad architecture refactor,
@@ -107,7 +108,7 @@ Keep the plan concrete. Do not over-plan.
 
 ## Validation policy
 
-Run narrow validation first, then full validation.
+Run environment check first, then narrow validation, then full system-deps baseline.
 
 Minimum:
 
@@ -116,6 +117,9 @@ bash scripts/check_env.sh || true
 ctest --test-dir build/system-deps --output-on-failure -R <narrow-filter>
 bash scripts/build_and_test.sh system-deps
 ```
+
+Developer environment baseline: `docs/developer_environment.md`.
+Do not downgrade `CMakePresets.json` to satisfy old local CMake.
 
 Choose `<narrow-filter>` based on changed area:
 

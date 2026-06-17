@@ -48,7 +48,12 @@ docs/        product and architecture documentation
 - `headless-ci` — CI. GUI OFF, AprilGrid ON, Release, `-Werror`.
 - `no-aprilgrid` — capability-off proof. GUI OFF, AprilGrid OFF.
 - `system-deps` — advanced override that bypasses vcpkg and uses
-  `find_package` only. Not exercised by CI in Phase 1.
+  `find_package` only. **Project validation baseline** for development waves.
+
+Developer environment baseline (CMake >= 3.23, Eigen, yaml-cpp, OpenCV):
+[`docs/developer_environment.md`](docs/developer_environment.md).
+Run `bash scripts/check_env.sh` before validation. Do not downgrade
+`CMakePresets.json` to satisfy old local CMake.
 
 Set `VCPKG_ROOT` to your vcpkg checkout, then:
 

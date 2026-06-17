@@ -13,7 +13,11 @@ alwaysApply: true
 - Do not make unrelated edits.
 - Do not rewrite history.
 - Do not commit generated `/tmp` artifacts or real dataset files.
+- Do not downgrade `CMakePresets.json` to work around old CMake; upgrade CMake instead.
 - Stop and report if the task requires broad architecture changes, public schema changes, calibration math changes, test threshold weakening, or unexpected large file churn.
+
+Developer environment baseline: [`docs/developer_environment.md`](docs/developer_environment.md).
+Run `bash scripts/check_env.sh` before validation.
 
 ## Branch workflow
 
