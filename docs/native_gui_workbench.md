@@ -14,6 +14,8 @@ Phase 1 release note (M6f2):
 [`manual_validation/camera_calibration_phase1_release_note.md`](manual_validation/camera_calibration_phase1_release_note.md).
 M6g1 EuRoC demo baseline:
 [`manual_validation/runs/m6g1_native_gui_euroc_demo_baseline.md`](manual_validation/runs/m6g1_native_gui_euroc_demo_baseline.md).
+M6g2 demo polish and headless smoke:
+[`manual_validation/runs/m6g2_native_gui_demo_polish.md`](manual_validation/runs/m6g2_native_gui_demo_polish.md).
 Session format:
 [`native_gui_session_file_design.md`](native_gui_session_file_design.md).
 

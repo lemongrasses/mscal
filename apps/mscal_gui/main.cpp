@@ -2,9 +2,14 @@
 //
 // M5f: menu bar, sessions panel, welcome summary, status bar (mock data).
 // Does not run calibration or load real artifacts yet.
+//
+// M6g2: --smoke-exit and --open-artifacts <path> --smoke-exit-after-load for
+// headless CI smoke validation without requiring a display.
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
+#include <filesystem>
 
 #include <GLFW/glfw3.h>
 
@@ -14,6 +19,8 @@
 #include <implot.h>
 
 #include <mscal/capabilities.hpp>
+#include "workbench/artifact_bundle_loader.hpp"
+#include "workbench/artifact_bundle_model.hpp"
 #include "workbench/workbench_shell.hpp"
 
 namespace {
@@ -24,7 +31,50 @@ void glfw_error_callback(int error, const char* description) {
 
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
+  bool        smoke_exit            = false;
+  bool        smoke_exit_after_load = false;
+  const char* open_artifacts        = nullptr;
+
+  for (int i = 1; i < argc; ++i) {
+    if (std::strcmp(argv[i], "--smoke-exit") == 0) {
+      smoke_exit = true;
+    } else if (std::strcmp(argv[i], "--smoke-exit-after-load") == 0) {
+      smoke_exit_after_load = true;
+    } else if (std::strcmp(argv[i], "--open-artifacts") == 0 && i + 1 < argc) {
+      open_artifacts = argv[++i];
+    }
+  }
+
+  // Headless artifact load smoke: no display required.
+  if (open_artifacts && smoke_exit_after_load) {
+    namespace wb = mscal::gui::workbench;
+    std::filesystem::path p(open_artifacts);
+    // Accept either the directory or the artifacts.yaml file inside it.
+    if (std::filesystem::is_regular_file(p) && p.filename() == "artifacts.yaml") {
+      p = p.parent_path();
+    }
+    auto bundle = wb::load_artifact_bundle_summary(p);
+    if (wb::bundle_load_ok(bundle)) {
+      std::fprintf(stdout, "smoke-exit-after-load: ok (type=%s dir=%s)\n",
+                   wb::artifact_bundle_type_name(bundle.type),
+                   bundle.directory.string().c_str());
+      return EXIT_SUCCESS;
+    }
+    std::fprintf(stderr, "smoke-exit-after-load: failed (%zu error(s))\n",
+                 bundle.errors.size());
+    for (const auto& e : bundle.errors) {
+      std::fprintf(stderr, "  error: %s\n", e.c_str());
+    }
+    return EXIT_FAILURE;
+  }
+
+  // Binary startup smoke: no display required.
+  if (smoke_exit) {
+    std::fprintf(stdout, "smoke-exit: ok\n");
+    return EXIT_SUCCESS;
+  }
+
   glfwSetErrorCallback(&glfw_error_callback);
 
   if (!glfwInit()) {

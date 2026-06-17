@@ -352,3 +352,14 @@ add_test(
 set_tests_properties(e2e_native_gui_euroc_demo_baseline PROPERTIES
   LABELS "e2e;manual_validation"
 )
+
+# M6g2: native GUI --smoke-exit and --open-artifacts headless smoke.
+add_test(
+  NAME e2e_native_gui_xvfb_smoke
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_xvfb_smoke.py
+)
+set_tests_properties(e2e_native_gui_xvfb_smoke PROPERTIES
+  LABELS "e2e;gui"
+)
