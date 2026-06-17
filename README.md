@@ -133,6 +133,8 @@ Camera calibration Phase 1 consolidation (M6f1):
 [`docs/manual_validation/runs/m6g1_native_gui_euroc_demo_baseline.md`](docs/manual_validation/runs/m6g1_native_gui_euroc_demo_baseline.md).
 **Native GUI demo polish + headless smoke (M6g2):**
 [`docs/manual_validation/runs/m6g2_native_gui_demo_polish.md`](docs/manual_validation/runs/m6g2_native_gui_demo_polish.md).
+**Native GUI report preview child window crash fix (M6g4):**
+[`docs/manual_validation/runs/m6g4_fix_gui_report_preview_child_crash.md`](docs/manual_validation/runs/m6g4_fix_gui_report_preview_child_crash.md).
 Target observation view selection (M5aq):
 [`docs/target_observation_view_selection_design.md`](docs/target_observation_view_selection_design.md),
 CLI `select-target-observations`; EuRoC smoke

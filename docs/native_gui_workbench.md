@@ -16,6 +16,8 @@ M6g1 EuRoC demo baseline:
 [`manual_validation/runs/m6g1_native_gui_euroc_demo_baseline.md`](manual_validation/runs/m6g1_native_gui_euroc_demo_baseline.md).
 M6g2 demo polish and headless smoke:
 [`manual_validation/runs/m6g2_native_gui_demo_polish.md`](manual_validation/runs/m6g2_native_gui_demo_polish.md).
+M6g4 fix report preview BeginChild/EndChild crash:
+[`manual_validation/runs/m6g4_fix_gui_report_preview_child_crash.md`](manual_validation/runs/m6g4_fix_gui_report_preview_child_crash.md).
 Session format:
 [`native_gui_session_file_design.md`](native_gui_session_file_design.md).
 

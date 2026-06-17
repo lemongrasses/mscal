@@ -5,6 +5,8 @@
 //
 // M6g2: --smoke-exit and --open-artifacts <path> --smoke-exit-after-load for
 // headless CI smoke validation without requiring a display.
+// M6g4: --smoke-render-frames N (requires display/Xvfb) renders N frames with
+// a loaded artifact bundle to catch ImGui Begin/End pairing bugs.
 
 #include <cstdio>
 #include <cstdlib>
@@ -35,6 +37,7 @@ int main(int argc, char** argv) {
   bool        smoke_exit            = false;
   bool        smoke_exit_after_load = false;
   const char* open_artifacts        = nullptr;
+  int         smoke_render_frames   = 0;
 
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--smoke-exit") == 0) {
@@ -43,6 +46,8 @@ int main(int argc, char** argv) {
       smoke_exit_after_load = true;
     } else if (std::strcmp(argv[i], "--open-artifacts") == 0 && i + 1 < argc) {
       open_artifacts = argv[++i];
+    } else if (std::strcmp(argv[i], "--smoke-render-frames") == 0 && i + 1 < argc) {
+      smoke_render_frames = std::atoi(argv[++i]);
     }
   }
 
@@ -115,6 +120,18 @@ int main(int argc, char** argv) {
 
   mscal::gui::workbench::initialize();
 
+  // --smoke-render-frames: load artifact bundle then render N frames and exit.
+  // Requires a display (use with Xvfb for headless CI). Exercises the full
+  // ImGui render path including BeginChild/EndChild pairs.
+  if (open_artifacts && smoke_render_frames > 0) {
+    std::filesystem::path p(open_artifacts);
+    if (std::filesystem::is_regular_file(p) && p.filename() == "artifacts.yaml") {
+      p = p.parent_path();
+    }
+    mscal::gui::workbench::workbench_load_artifact_directory(p.string().c_str());
+  }
+
+  int frames_rendered = 0;
   while (!glfwWindowShouldClose(window)) {
     glfwPollEvents();
 
@@ -134,6 +151,12 @@ int main(int argc, char** argv) {
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
 
     glfwSwapBuffers(window);
+
+    if (smoke_render_frames > 0 && ++frames_rendered >= smoke_render_frames) {
+      std::fprintf(stdout, "smoke-render-frames: ok (%d frame(s) rendered)\n",
+                   frames_rendered);
+      break;
+    }
   }
 
   ImGui_ImplOpenGL3_Shutdown();

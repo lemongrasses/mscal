@@ -1936,8 +1936,8 @@ void draw_calibration_report_text_preview(const std::string& text) {
         ImGui::TextUnformatted(line.c_str());
       }
     }
-    ImGui::EndChild();
   }
+  ImGui::EndChild();  // must be called regardless of BeginChild return value
 }
 
 void draw_calibration_report_section() {

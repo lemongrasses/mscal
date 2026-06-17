@@ -203,6 +203,12 @@ for demonstration.
 
 No GUI layout redesign. No calibration code changes. No schema changes.
 
+**M6g4 follow-up**: M6g2 shipped with a latent `ImGui::BeginChild`/`EndChild` mismatch in
+the calibration report preview that crashed on interactive Load. Fixed in
+[m6g4_fix_gui_report_preview_child_crash.md](m6g4_fix_gui_report_preview_child_crash.md).
+M6g2 `--smoke-exit-after-load` did not catch this because it bypasses ImGui rendering;
+M6g4 added `--smoke-render-frames N` to exercise the full render path under Xvfb.
+
 ---
 
 ## 10. Remaining limitations
