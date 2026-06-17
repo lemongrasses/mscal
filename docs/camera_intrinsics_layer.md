@@ -135,12 +135,24 @@ mscal-cli camera-calibrate \
   [--camera-model pinhole] \
   [--profile default|relaxed] \
   --out <out_dir>
+
+# EuRoC/Kalibr sensor.yaml alternative (M6e1):
+mscal-cli camera-calibrate \
+  --observations <target_observations.yaml> \
+  --camera-config <DATASET_ROOT>/mav0/cam0/sensor.yaml \
+  [--sensor-id cam0] \
+  [--solver opencv_pinhole] \
+  [--camera-model pinhole] \
+  [--profile default|relaxed] \
+  --out <out_dir>
 ```
 
 | Behavior | Detail |
 |----------|--------|
 | Input | `mscal.target_observations.v1` only (no image folder, no detection) |
-| Image size | Required CLI args (not read from YAML) |
+| Image size | `--image-width`/`--image-height` (explicit) **or** `--camera-config` (reads `resolution: [w, h]`) — one source required |
+| `--camera-config` | Path to EuRoC/Kalibr `sensor.yaml`; Phase 1 reads `resolution` only (no intrinsics/distortion/extrinsics used as solver priors) |
+| Both explicit + config | Allowed; explicit dimensions must match YAML resolution or exit 1 |
 | `--sensor-id` | Optional; if set, must match observations YAML or exit 1 |
 | Output | `result.yaml`, `quality.yaml`, `reprojection_report.yaml`, `reprojection_residuals.yaml`, `calibration_report.md`, `artifacts.yaml` |
 | Defaults | `--solver opencv_pinhole`, `--camera-model pinhole`, `--profile default` |
@@ -219,8 +231,8 @@ under default thresholds.
 | Code | Meaning |
 |------|---------|
 | 0 | Calibration succeeded; quality `passed` or `passed_with_warnings` |
-| 1 | User/argument error (bad dimensions, profile, sensor-id mismatch, unknown solver) |
-| 2 | Observations file read/parse/schema error, malformed observation content, empty observation set, or artifact write failure (result/quality/reprojection/residuals/report) |
+| 1 | User/argument error (bad/partial dimensions, profile, sensor-id mismatch, unknown solver, dimension/config mismatch) |
+| 2 | Observations file read/parse/schema error, malformed observation content, empty observation set, `--camera-config` read/parse/content error, or artifact write failure (result/quality/reprojection/residuals/report) |
 | 3 | Solver failure, calibration quality `failed`, or reprojection/residual computation failure (partial artifacts may be written) |
 | 4 | Backend unavailable |
 | 5 | Unexpected internal failure |
@@ -229,8 +241,8 @@ under default thresholds.
 
 | Phase | When | Typical exit |
 |-------|------|--------------|
-| `(arguments)` | Missing/invalid CLI options, bad `--out` creation, sensor-id mismatch | 1 |
-| `(dataset)` | Unreadable observations path, malformed YAML, empty observations, invalid observation content | 2 |
+| `(arguments)` | Missing/invalid CLI options, partial dimensions, dimension/config mismatch, bad `--out` creation, sensor-id mismatch | 1 |
+| `(dataset)` | Unreadable observations path, malformed YAML, empty observations, invalid observation content, `--camera-config` file missing/invalid | 2 |
 | `(solver)` | Backend/solver execution failure | 3 or 4 |
 | `(quality)` | Calibration completed but quality gates failed; artifacts were written | 3 |
 | `(artifacts)` | Output write or artifact indexing failure after solving | 2 |

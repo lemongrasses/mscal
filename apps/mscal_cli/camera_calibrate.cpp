@@ -5,6 +5,9 @@
 #include <filesystem>
 #include <iostream>
 #include <string>
+#include <utility>
+
+#include <yaml-cpp/yaml.h>
 
 #include <mscal/backend/opencv_intrinsics/opencv_camera_intrinsics_solver.hpp>
 #include <mscal/backend/opencv_intrinsics/opencv_camera_reprojection_report.hpp>
@@ -31,6 +34,55 @@ namespace fs = std::filesystem;
 namespace ocv = mscal::backend::opencv_intrinsics;
 
 constexpr const char* kCmd = "camera-calibrate";
+
+// Parse resolution: [width, height] from a EuRoC/Kalibr sensor.yaml.
+// Returns (width, height) on success; exits via Status on error.
+struct SensorResolution { int width; int height; };
+
+Expected<SensorResolution> parse_sensor_yaml_resolution(const std::string& path) {
+  if (!fs::exists(path)) {
+    return Status::fail(ErrorCode::IoError,
+                        "failed to read camera config: " + path + ": file not found");
+  }
+  YAML::Node root;
+  try {
+    root = YAML::LoadFile(path);
+  } catch (const std::exception& e) {
+    return Status::fail(ErrorCode::ParseError,
+                        "invalid camera config in " + path + ": " + e.what());
+  }
+  if (!root.IsMap()) {
+    return Status::fail(ErrorCode::ParseError,
+                        "invalid camera config in " + path +
+                            ": root must be a YAML map");
+  }
+  const YAML::Node res = root["resolution"];
+  if (!res) {
+    return Status::fail(ErrorCode::ParseError,
+                        "invalid camera config in " + path +
+                            ": resolution must be [width, height]");
+  }
+  if (!res.IsSequence() || res.size() != 2) {
+    return Status::fail(ErrorCode::ParseError,
+                        "invalid camera config in " + path +
+                            ": resolution must be [width, height]");
+  }
+  int w = 0, h = 0;
+  try {
+    w = res[0].as<int>();
+    h = res[1].as<int>();
+  } catch (const std::exception&) {
+    return Status::fail(ErrorCode::ParseError,
+                        "invalid camera config in " + path +
+                            ": resolution must be [width, height]");
+  }
+  if (w <= 0 || h <= 0) {
+    return Status::fail(ErrorCode::ParseError,
+                        "invalid camera config in " + path +
+                            ": resolution must be [width, height]");
+  }
+  return SensorResolution{w, h};
+}
 
 enum class ExitCode : int {
   Ok                 = 0,
@@ -91,6 +143,7 @@ bool sensor_id_matches_cli(const SensorId& from_yaml,
 int run_camera_calibrate(const std::string& observations_path,
                          int                image_width,
                          int                image_height,
+                         const std::string& camera_config_path,
                          const std::string& out_dir,
                          const std::string& solver_name,
                          const std::string& camera_model,
@@ -104,9 +157,51 @@ int run_camera_calibrate(const std::string& observations_path,
     log_error("arguments", "--out is required.");
     return static_cast<int>(ExitCode::UserError);
   }
-  if (image_width <= 0 || image_height <= 0) {
-    log_error("arguments", "--image-width and --image-height must be positive.");
+
+  // --- Resolve image dimensions from explicit flags or --camera-config -------
+  const bool has_width  = (image_width > 0);
+  const bool has_height = (image_height > 0);
+  const bool has_config = !camera_config_path.empty();
+
+  if (has_width != has_height) {
+    log_error("arguments",
+              "--image-width and --image-height must be provided together.");
     return static_cast<int>(ExitCode::UserError);
+  }
+
+  int resolved_width  = image_width;
+  int resolved_height = image_height;
+
+  if (!has_width) {
+    // Neither explicit dimension provided.
+    if (!has_config) {
+      log_error("arguments",
+                "provide either --image-width/--image-height or --camera-config.");
+      return static_cast<int>(ExitCode::UserError);
+    }
+    auto res = parse_sensor_yaml_resolution(camera_config_path);
+    if (!res.ok()) {
+      log_error("dataset", res.error().message());
+      return static_cast<int>(ExitCode::DatasetError);
+    }
+    resolved_width  = res.value().width;
+    resolved_height = res.value().height;
+  } else if (has_config) {
+    // Both explicit dimensions and --camera-config: they must agree.
+    auto res = parse_sensor_yaml_resolution(camera_config_path);
+    if (!res.ok()) {
+      log_error("dataset", res.error().message());
+      return static_cast<int>(ExitCode::DatasetError);
+    }
+    if (res.value().width != image_width || res.value().height != image_height) {
+      log_error("arguments",
+                "explicit image dimensions do not match --camera-config resolution ("
+                    + std::to_string(res.value().width) + "x"
+                    + std::to_string(res.value().height) + " vs "
+                    + std::to_string(image_width) + "x"
+                    + std::to_string(image_height) + ").");
+      return static_cast<int>(ExitCode::UserError);
+    }
   }
 
   auto profile_parsed = ci::parse_camera_calibration_quality_profile(profile_name);
@@ -151,8 +246,8 @@ int run_camera_calibrate(const std::string& observations_path,
     return static_cast<int>(ExitCode::DatasetError);
   }
 
-  auto req = ci::make_camera_intrinsics_request(doc.value(), image_width,
-                                                image_height, camera_model);
+  auto req = ci::make_camera_intrinsics_request(doc.value(), resolved_width,
+                                                resolved_height, camera_model);
   if (!req.ok()) {
     log_error("internal", req.error().message());
     return static_cast<int>(exit_code_for(req.error().code()));

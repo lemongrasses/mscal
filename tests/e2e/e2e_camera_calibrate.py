@@ -1128,6 +1128,204 @@ observations: []
     if rc != 0:
         return rc
 
+    # --camera-config cases (M6e1) -------------------------------------------
+
+    def write_sensor_yaml(path, width, height):
+        with open(path, "w") as f:
+            f.write("resolution: [%d, %d]\n" % (width, height))
+
+    # N-A. Success with --camera-config only (no explicit dimensions).
+    with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_cfg_") as cfg_dir, \
+         tempfile.TemporaryDirectory(prefix="mscal_cam_cal_cfgout_") as out:
+        cfg = os.path.join(cfg_dir, "sensor.yaml")
+        write_sensor_yaml(cfg, 640, 480)
+        r = run_cli(cli, [
+            "--observations", obs,
+            "--camera-config", cfg,
+            "--sensor-id", "cam0",
+            "--out", out,
+        ])
+        if r.returncode != 0:
+            print("[fail] N-A: camera-config only exit " + str(r.returncode),
+                  file=sys.stderr)
+            print(r.stderr, file=sys.stderr)
+            return 1
+        if not assert_exact_output_dir(out):
+            return 1
+        with open(os.path.join(out, "result.yaml")) as f:
+            if not verify_result(f.read()):
+                return 1
+    print("[ok] N-A: --camera-config only (no explicit dimensions)")
+
+    # N-B. Explicit dimensions + matching --camera-config → success.
+    with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_cfg_match_") as cfg_dir, \
+         tempfile.TemporaryDirectory(prefix="mscal_cam_cal_matchout_") as out:
+        cfg = os.path.join(cfg_dir, "sensor.yaml")
+        write_sensor_yaml(cfg, 640, 480)
+        r = run_cli(cli, [
+            "--observations", obs,
+            "--image-width", "640",
+            "--image-height", "480",
+            "--camera-config", cfg,
+            "--sensor-id", "cam0",
+            "--out", out,
+        ])
+        if r.returncode != 0:
+            print("[fail] N-B: matching config exit " + str(r.returncode),
+                  file=sys.stderr)
+            print(r.stderr, file=sys.stderr)
+            return 1
+        if not assert_exact_output_dir(out):
+            return 1
+    print("[ok] N-B: explicit dimensions + matching --camera-config")
+
+    # N-C. Explicit dimensions mismatch --camera-config → exit 1.
+    with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_cfg_mism_") as cfg_dir, \
+         tempfile.TemporaryDirectory(prefix="mscal_cam_cal_mismout_") as out:
+        cfg = os.path.join(cfg_dir, "sensor.yaml")
+        write_sensor_yaml(cfg, 640, 480)
+        r = run_cli(cli, [
+            "--observations", obs,
+            "--image-width", "752",
+            "--image-height", "480",
+            "--camera-config", cfg,
+            "--sensor-id", "cam0",
+            "--out", out,
+        ])
+        if r.returncode != 1:
+            print("[fail] N-C: mismatch expected exit 1, got " +
+                  str(r.returncode), file=sys.stderr)
+            return 1
+        combined = r.stderr + r.stdout
+        if "(arguments)" not in combined:
+            print("[fail] N-C: mismatch should mention (arguments)",
+                  file=sys.stderr)
+            return 1
+        if "camera-config" not in combined and "mismatch" not in combined.lower() \
+                and "match" not in combined.lower():
+            print("[fail] N-C: mismatch wording unclear", file=sys.stderr)
+            return 1
+    print("[ok] N-C: dimension mismatch with --camera-config → exit 1")
+
+    # N-D. Neither dimensions nor config → exit 1; message mentions --camera-config.
+    with tempfile.TemporaryDirectory() as out:
+        r = run_cli(cli, [
+            "--observations", obs,
+            "--out", out,
+        ])
+        if r.returncode != 1:
+            print("[fail] N-D: no dimensions expected exit 1, got " +
+                  str(r.returncode), file=sys.stderr)
+            return 1
+        if "camera-config" not in (r.stderr + r.stdout):
+            print("[fail] N-D: no dimensions should mention --camera-config",
+                  file=sys.stderr)
+            return 1
+    print("[ok] N-D: neither dimensions nor config → exit 1")
+
+    # N-E. Partial explicit dimension (--image-width only, no config) → exit 1.
+    with tempfile.TemporaryDirectory() as out:
+        r = run_cli(cli, [
+            "--observations", obs,
+            "--image-width", "640",
+            "--out", out,
+        ])
+        if r.returncode != 1:
+            print("[fail] N-E: partial width expected exit 1, got " +
+                  str(r.returncode), file=sys.stderr)
+            return 1
+        if "(arguments)" not in (r.stderr + r.stdout):
+            print("[fail] N-E: partial width should mention (arguments)",
+                  file=sys.stderr)
+            return 1
+    print("[ok] N-E: partial --image-width only → exit 1")
+
+    # N-F. Partial explicit dimension with --camera-config → exit 1.
+    with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_part_cfg_") as cfg_dir, \
+         tempfile.TemporaryDirectory(prefix="mscal_cam_cal_partout_") as out:
+        cfg = os.path.join(cfg_dir, "sensor.yaml")
+        write_sensor_yaml(cfg, 640, 480)
+        r = run_cli(cli, [
+            "--observations", obs,
+            "--image-width", "640",
+            "--camera-config", cfg,
+            "--out", out,
+        ])
+        if r.returncode != 1:
+            print("[fail] N-F: partial width + config expected exit 1, got " +
+                  str(r.returncode), file=sys.stderr)
+            return 1
+        if "(arguments)" not in (r.stderr + r.stdout):
+            print("[fail] N-F: partial + config should mention (arguments)",
+                  file=sys.stderr)
+            return 1
+    print("[ok] N-F: partial --image-width + --camera-config → exit 1")
+
+    # N-G. Missing camera config file → exit 2 with (dataset) wording.
+    with tempfile.TemporaryDirectory() as out:
+        r = run_cli(cli, [
+            "--observations", obs,
+            "--camera-config", "/nonexistent/mscal_sensor.yaml",
+            "--out", out,
+        ])
+        if r.returncode != 2:
+            print("[fail] N-G: missing config expected exit 2, got " +
+                  str(r.returncode), file=sys.stderr)
+            return 1
+        combined = r.stderr + r.stdout
+        if "(dataset)" not in combined:
+            print("[fail] N-G: missing config should mention (dataset)",
+                  file=sys.stderr)
+            return 1
+        if "camera config" not in combined.lower():
+            print("[fail] N-G: missing config should mention camera config",
+                  file=sys.stderr)
+            return 1
+        if "file not found" not in combined.lower() and \
+                "not found" not in combined.lower():
+            print("[fail] N-G: missing config should mention file not found",
+                  file=sys.stderr)
+            return 1
+    print("[ok] N-G: missing --camera-config file → exit 2 (dataset)")
+
+    # N-H. Invalid camera config content → exit 2.
+    def run_invalid_config(label, content, out_dir):
+        cfg = os.path.join(out_dir, "sensor.yaml")
+        with open(cfg, "w") as f:
+            f.write(content)
+        r = run_cli(cli, [
+            "--observations", obs,
+            "--camera-config", cfg,
+            "--out", out_dir,
+        ])
+        if r.returncode != 2:
+            print("[fail] N-H %s: expected exit 2, got %d" %
+                  (label, r.returncode), file=sys.stderr)
+            return False
+        if "(dataset)" not in (r.stderr + r.stdout):
+            print("[fail] N-H %s: should mention (dataset)" % label,
+                  file=sys.stderr)
+            return False
+        return True
+
+    with tempfile.TemporaryDirectory(prefix="mscal_cam_cal_invcfg_") as out:
+        if not run_invalid_config("missing resolution",
+                                  "camera_model: pinhole\n", out):
+            return 1
+        if not run_invalid_config("wrong sequence length",
+                                  "resolution: [640]\n", out):
+            return 1
+        if not run_invalid_config("zero width",
+                                  "resolution: [0, 480]\n", out):
+            return 1
+        if not run_invalid_config("negative height",
+                                  "resolution: [640, -1]\n", out):
+            return 1
+        if not run_invalid_config("non-numeric resolution",
+                                  "resolution: [wide, tall]\n", out):
+            return 1
+    print("[ok] N-H: invalid --camera-config content → exit 2 (dataset)")
+
     print("[pass] e2e_camera_calibrate")
     return 0
 

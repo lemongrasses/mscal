@@ -241,7 +241,7 @@ See [camera intrinsics layer](../camera_intrinsics_layer.md) for CLI diagnostics
 The following known limitations apply to Phase 1 target-config support:
 
 - Checkerboard **profile** is CLI-only (`--checkerboard-profile`).
-- **Image size** must be passed to `camera-calibrate` (752×480 for EuRoC cam0).
+- **Image size** can now be read from EuRoC/Kalibr `sensor.yaml` via `camera-calibrate --camera-config` (M6e1); explicit `--image-width`/`--image-height` still work. Phase 1 reads `resolution` only; intrinsics/extrinsics are not used as solver priors.
 - **Full-sequence** calibration is impractical (checkerboard 1700+ views, ≥45 min); use selector.
 - AprilGrid detector supports **tag36h11** only in Phase 1.
 - No native GUI observation/residual review for target-config workflows.
@@ -275,4 +275,6 @@ The following known limitations apply to Phase 1 target-config support:
 |----------|------|-----------|
 | **A** | **M6c1** — dedicated `passed_with_warnings` fixture | Checkerboard target-config calibrate returns warnings; direct artifact/report coverage |
 | **B** | **M6d1** — native GUI target observation review | Visual review of AprilGrid/checkerboard observations and residuals |
-| **C** | **M6e1** — `camera-calibrate` image-size defaults from EuRoC `sensor.yaml` | Reduce manual `--image-width` / `--image-height` friction |
+| **C** | ~~**M6e1** — `camera-calibrate` image-size defaults from EuRoC `sensor.yaml`~~ | **Done** — `--camera-config` reads `resolution: [w, h]` from EuRoC/Kalibr `sensor.yaml` |
+| **D** | **M6e2** — real EuRoC camera-config smoke | Validate `--camera-config` on real EuRoC `sensor.yaml` (752×480) |
+| **E** | **M6f1** — calibration pipeline Phase 1 consolidation | Tie together target-config + camera-config + GUI review |

@@ -968,6 +968,7 @@ int main(int argc, char** argv) {
   std::string cam_observations;
   int         cam_image_width  = 0;
   int         cam_image_height = 0;
+  std::string cam_camera_config;
   std::string cam_out;
   std::string cam_solver       = "opencv_pinhole";
   std::string cam_camera_model = "pinhole";
@@ -978,11 +979,16 @@ int main(int argc, char** argv) {
                      "(from detect-targets or an external export).")
       ->required();
   camera->add_option("--image-width", cam_image_width,
-                     "REQUIRED. Image width in pixels (not read from YAML).")
-      ->required();
+                     "Image width in pixels. Required unless --camera-config "
+                     "is provided.");
   camera->add_option("--image-height", cam_image_height,
-                     "REQUIRED. Image height in pixels (not read from YAML).")
-      ->required();
+                     "Image height in pixels. Required unless --camera-config "
+                     "is provided.");
+  camera->add_option("--camera-config", cam_camera_config,
+                     "Path to a EuRoC/Kalibr sensor.yaml. Reads "
+                     "resolution: [width, height] to supply image dimensions. "
+                     "If --image-width/--image-height are also given they "
+                     "must match the YAML resolution.");
   camera->add_option("--out", cam_out,
                      "Output directory (created if missing). Writes "
                      "result.yaml, quality.yaml, reprojection_report.yaml, "
@@ -1003,8 +1009,8 @@ int main(int argc, char** argv) {
                      "observations YAML.");
   camera->callback([&]() {
     std::exit(mscal::cli::run_camera_calibrate(
-        cam_observations, cam_image_width, cam_image_height, cam_out, cam_solver,
-        cam_camera_model, cam_profile, cam_sensor_id));
+        cam_observations, cam_image_width, cam_image_height, cam_camera_config,
+        cam_out, cam_solver, cam_camera_model, cam_profile, cam_sensor_id));
   });
 
   try {

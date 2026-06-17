@@ -373,11 +373,19 @@ explicitly). Solver results can be written to `result.yaml`
 ```bash
 mscal-cli camera-calibrate --observations target_observations.yaml \
   --image-width 640 --image-height 480 --sensor-id cam0 --out out/
+
+# EuRoC/Kalibr sensor.yaml alternative (M6e1) — reads resolution: [w, h]:
+mscal-cli camera-calibrate --observations target_observations.yaml \
+  --camera-config mav0/cam0/sensor.yaml --sensor-id cam0 --out out/
 ```
 
 `camera-calibrate` reads **`target_observations.yaml` only** — it does not load
-image folders or run target detection. Image width/height are required CLI
-arguments. Writes `result.yaml`, `quality.yaml` (`--profile default|relaxed`),
+image folders or run target detection. Image dimensions can be supplied via
+`--image-width`/`--image-height` (explicit) or `--camera-config` (reads
+`resolution: [width, height]` from a EuRoC/Kalibr `sensor.yaml`); one source is
+required. If both are provided they must match. Phase 1 reads only `resolution`
+from the config; intrinsics, distortion, and extrinsics are not used as solver
+priors. Writes `result.yaml`, `quality.yaml` (`--profile default|relaxed`),
 `reprojection_report.yaml` (diagnostic; pinhole/radtan, solvePnP per view),
 `reprojection_residuals.yaml` (per-corner residuals; projected − observed),
 `calibration_report.md` (human-readable summary for review/signoff; derived from
@@ -387,8 +395,9 @@ the YAML artifacts, which remain authoritative), and `artifacts.yaml`. Creates
 
 Quality status: `passed` | `passed_with_warnings` | `failed`. Exit **0** when
 quality passes or warns; **1** argument/user errors; **2** observations
-read/parse; **3** validation, solver, quality failed, or reprojection / residual
-report failure (partial outputs may remain).
+read/parse or `--camera-config` read/parse error; **3** validation, solver,
+quality failed, or reprojection / residual report failure (partial outputs may
+remain).
 
 **Manual real-data smoke test** (checkerboard images on disk, two-step pipeline):
 [`docs/manual_validation/camera_checkerboard_smoke.md`](docs/manual_validation/camera_checkerboard_smoke.md)

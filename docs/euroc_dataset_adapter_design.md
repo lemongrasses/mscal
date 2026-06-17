@@ -98,7 +98,7 @@ Passing `mav0/cam0` to `image_folder` today finds **no images** (only `data.csv`
 | Camera stream `mav0/cam0` or `cam1` | yes | sequence-root magic paths in v1 |
 | EuRoC `data.csv` timestamps | yes | — |
 | Images under `data/*.png` | yes | other extensions if present |
-| `sensor.yaml` | optional sniff hint only | intrinsics / extrinsics import |
+| `sensor.yaml` | optional sniff hint; `resolution: [w,h]` consumed by `camera-calibrate --camera-config` (M6e1) | intrinsics / extrinsics import as solver priors |
 | IMU `imu0/data.csv` | yes | — |
 | Target YAML (`checkerboard_7x6.yaml`, `april_6x6.yaml`) | `--target-config` on detect/inspect (M5ax/M6b1) | auto-wire beyond CLI flags |
 | ROS bag | no | separate future adapter |
@@ -357,6 +357,22 @@ mscal-cli detect-targets-debug \
 ```
 
 Target geometry remains **manual CLI flags** (see §8).
+
+**Camera calibration with `sensor.yaml` image-size (M6e1):** pass
+`--camera-config` to `camera-calibrate` to read `resolution: [width, height]`
+from EuRoC `sensor.yaml` instead of requiring `--image-width`/`--image-height`:
+
+```bash
+mscal-cli camera-calibrate \
+  --observations <selected_out>/target_observations.yaml \
+  --camera-config /path/to/.../mav0/cam0/sensor.yaml \
+  --sensor-id cam0 \
+  --profile default \
+  --out <calib_out>
+```
+
+Phase 1 reads `resolution` only; intrinsics and extrinsics from `sensor.yaml`
+are **not** used as solver priors.
 
 ### IMU
 
