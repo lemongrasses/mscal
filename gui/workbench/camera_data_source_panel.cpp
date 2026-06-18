@@ -406,11 +406,6 @@ CameraDatasetScanResult smoke_scan_camera_dataset(const char* path,
 }
 
 void draw_camera_data_source_panel() {
-  if (!ImGui::Begin("Camera Calibration")) {
-    ImGui::End();
-    return;
-  }
-
   ImGui::TextUnformatted("Camera Calibration — Data Source and Image Preview");
   ImGui::Separator();
   ImGui::Spacing();
@@ -457,8 +452,6 @@ void draw_camera_data_source_panel() {
   ImGui::Spacing();
   // Calibration run section (M6h5): select-target-observations + camera-calibrate.
   draw_camera_calibration_run_section();
-
-  ImGui::End();
 }
 
 }  // namespace mscal::gui::workbench

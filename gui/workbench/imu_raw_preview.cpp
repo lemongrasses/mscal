@@ -334,18 +334,11 @@ void draw_raw_six_axis_preview_section() {
 // ---------------------------------------------------------------------------
 
 void draw_imu_raw_preview_panel() {
-  if (!ImGui::Begin("IMU Calibration")) {
-    ImGui::End();
-    return;
-  }
-
   draw_data_source_section();
   draw_dataset_summary_section();
   draw_raw_six_axis_preview_section();
   draw_imu_calibration_execution_section();
   draw_imu_allan_curve_preview_panel();
-
-  ImGui::End();
 }
 
 const ImuRawPreviewState* get_imu_raw_preview_state() {

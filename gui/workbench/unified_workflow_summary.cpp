@@ -310,11 +310,6 @@ void draw_artifact_card(const char* label, const UnifiedArtifactSummary& s) {
 // ---------------------------------------------------------------------------
 
 void draw_unified_workflow_summary_panel() {
-  if (!ImGui::Begin("Reports / Export")) {
-    ImGui::End();
-    return;
-  }
-
   auto& ps = panel_state();
 
   // Refresh summaries from live run state each frame.
@@ -442,8 +437,6 @@ void draw_unified_workflow_summary_panel() {
     ImGui::BulletText("%s", state.generated_manifest_path.c_str());
     ImGui::BulletText("%s", state.generated_markdown_report_path.c_str());
   }
-
-  ImGui::End();
 }
 
 // ---------------------------------------------------------------------------

@@ -400,9 +400,9 @@ int main(int argc, char** argv) {
   ImGui::CreateContext();
   ImGuiIO& io = ImGui::GetIO();
   io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
-#ifdef IMGUI_HAS_DOCK
-  io.ConfigFlags |= ImGuiConfigFlags_DockingEnable;
-#endif
+  // Fixed-layout application: disable docking, disable ini layout persistence.
+  // DockingEnable and ViewportsEnable are intentionally not set.
+  io.IniFilename = nullptr;
 
   ImGui::StyleColorsDark();
 

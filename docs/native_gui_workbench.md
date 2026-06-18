@@ -53,6 +53,8 @@ M6i5 IMU artifact bundle normalization (calibration_type, allan_noise_summary.ya
 [`manual_validation/runs/m6i5_imu_artifact_bundle_normalization.md`](manual_validation/runs/m6i5_imu_artifact_bundle_normalization.md).
 M6j1 unified Camera + IMU workflow demo pass (Reports / Export panel, manifest + Markdown export):
 [`manual_validation/runs/m6j1_unified_camera_imu_demo_pass.md`](manual_validation/runs/m6j1_unified_camera_imu_demo_pass.md).
+M6j3 fixed-layout GUI shell (tab navigation, no docking/floating workflow windows, IniFilename=nullptr):
+[`manual_validation/runs/m6j3_fixed_layout_gui_shell.md`](manual_validation/runs/m6j3_fixed_layout_gui_shell.md).
 Session format:
 [`native_gui_session_file_design.md`](native_gui_session_file_design.md).
 

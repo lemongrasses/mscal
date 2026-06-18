@@ -1,4 +1,4 @@
-// workbench_shell.cpp — native mscal workbench (M5f–M6j1).
+// workbench_shell.cpp — native mscal workbench (M5f–M6j3).
 
 #include "workbench/workbench_shell.hpp"
 
@@ -489,43 +489,13 @@ void draw_session_file_controls() {
   }
 }
 
-void draw_nav_sidebar() {
-  ImGui::SetNextWindowSize(ImVec2(200.0f, 220.0f), ImGuiCond_FirstUseEver);
-  ImGui::SetNextWindowPos(ImVec2(10.0f, 30.0f), ImGuiCond_FirstUseEver);
-  const ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
-  if (!ImGui::Begin("Workflow Mode", nullptr, flags)) {
-    ImGui::End();
-    return;
-  }
-
-  const auto make_item = [](const char* label, CalibrationWorkflowMode mode) {
-    const bool selected = (state().active_mode == mode);
-    if (ImGui::Selectable(label, selected)) {
-      state().active_mode = mode;
-    }
-  };
-
-  make_item("Home / Session",            CalibrationWorkflowMode::Home);
-  make_item("Camera Calibration",        CalibrationWorkflowMode::CameraCalibration);
-  make_item("IMU Calibration",           CalibrationWorkflowMode::ImuCalibration);
-  make_item("Existing Artifact Review",  CalibrationWorkflowMode::ArtifactReview);
-  make_item("Reports / Export",          CalibrationWorkflowMode::ReportsExport);
-
-  ImGui::End();
-}
-
-void draw_home_panel() {
-  if (!ImGui::Begin("Home / Session")) {
-    ImGui::End();
-    return;
-  }
-
+void draw_home_content() {
   ImGui::TextUnformatted("mscal Calibration Workbench");
   ImGui::Separator();
   ImGui::Spacing();
   ImGui::TextWrapped(
       "Start a calibration workflow or review existing artifacts. "
-      "Select a mode from the Workflow Mode panel.");
+      "Select a tab above to switch modes.");
   ImGui::Spacing();
 
   ImGui::TextUnformatted("Available modes:");
@@ -534,28 +504,19 @@ void draw_home_panel() {
   if (ImGui::Button("Camera Calibration")) {
     state().active_mode = CalibrationWorkflowMode::CameraCalibration;
   }
-  ImGui::SameLine();
-  ImGui::TextDisabled("(placeholder — M6h2+)");
 
   if (ImGui::Button("IMU Calibration")) {
     state().active_mode = CalibrationWorkflowMode::ImuCalibration;
   }
-  ImGui::SameLine();
-  ImGui::TextDisabled("(placeholder — M6i1+)");
 
   if (ImGui::Button("Existing Artifact Review")) {
     state().active_mode = CalibrationWorkflowMode::ArtifactReview;
   }
-  ImGui::SameLine();
-  ImGui::TextDisabled("(available now)");
 
   ImGui::Spacing();
   ImGui::Separator();
   ImGui::TextDisabled(
-      "Phase 1 baseline: artifact review is fully implemented. "
-      "Camera and IMU workflow panels are placeholders for M6h2+ and M6i1+.");
-
-  ImGui::End();
+      "Phase 1: camera intrinsics + IMU Allan-variance calibration.");
 }
 
 // draw_camera_workflow_placeholder() replaced by draw_camera_data_source_panel()
@@ -567,113 +528,95 @@ void draw_home_panel() {
 // draw_reports_export_placeholder() replaced by draw_unified_workflow_summary_panel()
 // in M6j1 — see gui/workbench/unified_workflow_summary.cpp.
 
-void draw_sessions_panel() {
-  ImGui::SetNextWindowSize(ImVec2(360.0f, -1.0f), ImGuiCond_FirstUseEver);
-  const ImGuiWindowFlags flags = ImGuiWindowFlags_NoCollapse;
-  if (!ImGui::Begin("Sessions / Artifacts", nullptr, flags)) {
-    ImGui::End();
-    return;
-  }
+void draw_artifact_review_content() {
+  // Left child: artifact load controls and file list.
+  const float left_w = 340.0f;
+  if (ImGui::BeginChild("##artifact_left", ImVec2(left_w, 0.0f),
+                         ImGuiChildFlags_Borders)) {
+    ImGui::SeparatorText("Sessions / Artifacts");
 
-  draw_load_controls();
-  draw_session_file_controls();
-  ImGui::Separator();
+    draw_load_controls();
+    draw_session_file_controls();
+    ImGui::Separator();
 
-  if (!state().has_bundle) {
-    ImGui::TextDisabled("No bundle loaded.");
-    ImGui::End();
-    return;
-  }
+    if (!state().has_bundle) {
+      ImGui::TextDisabled("No bundle loaded.");
+    } else {
+      const auto& b = state().bundle;
+      draw_bundle_load_feedback(b);
 
-  const auto& b = state().bundle;
-  draw_bundle_load_feedback(b);
+      if (bundle_load_ok(b)) {
+        ImGui::Spacing();
+        ImGui::Separator();
+        ImGui::Text("Type: %s", artifact_bundle_type_name(b.type));
 
-  if (!bundle_load_ok(b)) {
-    ImGui::End();
-    return;
-  }
+        if (ImGui::BeginTable("artifact_files", 2,
+                              ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+          ImGui::TableSetupColumn("File");
+          ImGui::TableSetupColumn("Status");
+          ImGui::TableHeadersRow();
+          for (const auto& f : b.files) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            if (f.optional) {
+              ImGui::Text("%s (optional)", f.name.c_str());
+            } else {
+              ImGui::TextUnformatted(f.name.c_str());
+            }
+            ImGui::TableSetColumnIndex(1);
+            if (f.exists) {
+              ImGui::TextUnformatted("present");
+            } else if (f.optional) {
+              ImGui::TextUnformatted("absent (optional)");
+            } else {
+              ImGui::TextUnformatted("missing");
+            }
+          }
+          ImGui::EndTable();
+        }
 
-  ImGui::Spacing();
-  ImGui::Separator();
-  ImGui::Text("Type: %s", artifact_bundle_type_name(b.type));
-
-  if (ImGui::BeginTable("artifact_files", 2,
-                        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
-    ImGui::TableSetupColumn("File");
-    ImGui::TableSetupColumn("Status");
-    ImGui::TableHeadersRow();
-    for (const auto& f : b.files) {
-      ImGui::TableNextRow();
-      ImGui::TableSetColumnIndex(0);
-      if (f.optional) {
-        ImGui::Text("%s (optional)", f.name.c_str());
-      } else {
-        ImGui::TextUnformatted(f.name.c_str());
-      }
-      ImGui::TableSetColumnIndex(1);
-      if (f.exists) {
-        ImGui::TextUnformatted("present");
-      } else if (f.optional) {
-        ImGui::TextUnformatted("absent (optional)");
-      } else {
-        ImGui::TextUnformatted("missing");
+        if (!b.warnings.empty()) {
+          ImGui::Separator();
+          ImGui::TextUnformatted("Warnings:");
+          for (const auto& w : b.warnings) {
+            ImGui::BulletText("%s", w.c_str());
+          }
+        }
       }
     }
-    ImGui::EndTable();
   }
+  ImGui::EndChild();
 
-  if (!b.warnings.empty()) {
-    ImGui::Separator();
-    ImGui::TextUnformatted("Warnings:");
-    for (const auto& w : b.warnings) {
-      ImGui::BulletText("%s", w.c_str());
+  // Right child: artifact summary panel.
+  ImGui::SameLine();
+  if (ImGui::BeginChild("##artifact_right", ImVec2(0.0f, 0.0f),
+                         ImGuiChildFlags_None)) {
+    if (!state().has_bundle) {
+      ImGui::TextUnformatted("Welcome to mscal Workbench");
+      ImGui::Separator();
+      ImGui::TextWrapped(
+          "Load an artifact directory using the left panel: type a path, use "
+          "sample buttons, or pick a recent path. File \xe2\x86\x92 Open Artifact "
+          "Directory loads the current path text.");
+    } else {
+      const auto& b = state().bundle;
+      if (!bundle_load_ok(b)) {
+        ImGui::TextUnformatted("Artifact load failed");
+        ImGui::Separator();
+        draw_bundle_load_feedback(b);
+      } else if (b.type == ArtifactBundleType::CameraCalibrate && b.camera) {
+        draw_camera_artifact_panel(*b.camera, &b.camera->views);
+      } else if (b.type == ArtifactBundleType::ImuCalibrate && b.imu) {
+        draw_imu_artifact_panel(*b.imu);
+      } else {
+        ImGui::TextUnformatted("No summary available for this bundle.");
+      }
+      ImGui::Spacing();
+      ImGui::TextDisabled(
+          "Read-only artifact inspection. Does not run calibration.");
     }
   }
-
-  ImGui::End();
-}
-
-void draw_welcome_panel() {
-  if (!ImGui::Begin("Welcome / Artifact Summary")) {
-    ImGui::End();
-    return;
-  }
-
-  if (!state().has_bundle) {
-    ImGui::TextUnformatted("Welcome to mscal Workbench");
-    ImGui::Separator();
-    ImGui::TextWrapped(
-        "Load an artifact directory using the left panel: type a path, use "
-        "sample buttons, or pick a recent path. File → Open Artifact Directory "
-        "loads the current path text.");
-    ImGui::End();
-    return;
-  }
-
-  const auto& b = state().bundle;
-
-  if (!bundle_load_ok(b)) {
-    ImGui::TextUnformatted("Artifact load failed");
-    ImGui::Separator();
-    draw_bundle_load_feedback(b);
-    ImGui::End();
-    return;
-  }
-
-  if (b.type == ArtifactBundleType::CameraCalibrate && b.camera) {
-    draw_camera_artifact_panel(*b.camera, &b.camera->views);
-  } else if (b.type == ArtifactBundleType::ImuCalibrate && b.imu) {
-    draw_imu_artifact_panel(*b.imu);
-  } else {
-    ImGui::TextUnformatted("No summary available for this bundle.");
-  }
-
-  ImGui::Spacing();
-  ImGui::TextDisabled(
-      "Read-only artifact inspection. Does not run calibration. "
-      "apps/mscal_viewer/ still offers richer tables, sorting, and plots.");
-
-  ImGui::End();
+  ImGui::EndChild();
 }
 
 void draw_status_bar() {
@@ -743,34 +686,90 @@ void initialize() {
 void render_frame() {
   draw_main_menu_bar();
   draw_about_modal();
+  draw_status_bar();
 
-#ifdef IMGUI_HAS_DOCK
-  ImGui::DockSpaceOverViewport(0, ImGui::GetMainViewport(),
-                               ImGuiDockNodeFlags_PassthruCentralNode);
-#endif
+  // Single fixed root window: fills the viewport between menu bar and status bar.
+  const ImGuiViewport* vp = ImGui::GetMainViewport();
+  const float status_h   = 26.0f;
+  const ImVec2 root_pos  = vp->WorkPos;
+  const ImVec2 root_size = ImVec2(vp->WorkSize.x,
+                                   vp->WorkSize.y - status_h);
+  ImGui::SetNextWindowPos(root_pos);
+  ImGui::SetNextWindowSize(root_size);
 
-  draw_nav_sidebar();
+  constexpr ImGuiWindowFlags kRootFlags =
+      ImGuiWindowFlags_NoTitleBar       |
+      ImGuiWindowFlags_NoResize         |
+      ImGuiWindowFlags_NoMove           |
+      ImGuiWindowFlags_NoBringToFrontOnFocus |
+      ImGuiWindowFlags_NoNavFocus       |
+      ImGuiWindowFlags_NoDocking        |
+      ImGuiWindowFlags_NoSavedSettings  |
+      ImGuiWindowFlags_NoCollapse       |
+      ImGuiWindowFlags_NoScrollbar      |
+      ImGuiWindowFlags_NoScrollWithMouse;
 
-  switch (state().active_mode) {
-    case CalibrationWorkflowMode::Home:
-      draw_home_panel();
-      break;
-    case CalibrationWorkflowMode::CameraCalibration:
-      draw_camera_data_source_panel();
-      break;
-    case CalibrationWorkflowMode::ImuCalibration:
-      draw_imu_raw_preview_panel();
-      break;
-    case CalibrationWorkflowMode::ArtifactReview:
-      draw_sessions_panel();
-      draw_welcome_panel();
-      break;
-    case CalibrationWorkflowMode::ReportsExport:
-      draw_unified_workflow_summary_panel();
-      break;
+  if (!ImGui::Begin("##mscal_root", nullptr, kRootFlags)) {
+    ImGui::End();
+    return;
   }
 
-  draw_status_bar();
+  // Tab bar — maps to CalibrationWorkflowMode.
+  struct TabEntry {
+    const char*             label;
+    CalibrationWorkflowMode mode;
+  };
+  constexpr TabEntry kTabs[] = {
+    { "Home / Session",            CalibrationWorkflowMode::Home               },
+    { "Camera Calibration",        CalibrationWorkflowMode::CameraCalibration  },
+    { "IMU Calibration",           CalibrationWorkflowMode::ImuCalibration     },
+    { "Artifact Review",           CalibrationWorkflowMode::ArtifactReview     },
+    { "Reports / Export",          CalibrationWorkflowMode::ReportsExport      },
+  };
+
+  // Force tab selection to match external mode changes (e.g. --open-artifacts).
+  int active_tab = 0;
+  for (int i = 0; i < 5; ++i) {
+    if (kTabs[i].mode == state().active_mode) { active_tab = i; break; }
+  }
+
+  if (ImGui::BeginTabBar("##nav_tabs",
+        ImGuiTabBarFlags_NoTabListScrollingButtons)) {
+    for (int i = 0; i < 5; ++i) {
+      ImGuiTabItemFlags tab_flags =
+          (i == active_tab) ? ImGuiTabItemFlags_SetSelected : 0;
+      if (ImGui::BeginTabItem(kTabs[i].label, nullptr, tab_flags)) {
+        state().active_mode = kTabs[i].mode;
+        ImGui::EndTabItem();
+      }
+    }
+    ImGui::EndTabBar();
+  }
+
+  // Page content — scrollable child region.
+  if (ImGui::BeginChild("##page_content", ImVec2(0.0f, 0.0f),
+                         ImGuiChildFlags_None)) {
+    switch (state().active_mode) {
+      case CalibrationWorkflowMode::Home:
+        draw_home_content();
+        break;
+      case CalibrationWorkflowMode::CameraCalibration:
+        draw_camera_data_source_panel();
+        break;
+      case CalibrationWorkflowMode::ImuCalibration:
+        draw_imu_raw_preview_panel();
+        break;
+      case CalibrationWorkflowMode::ArtifactReview:
+        draw_artifact_review_content();
+        break;
+      case CalibrationWorkflowMode::ReportsExport:
+        draw_unified_workflow_summary_panel();
+        break;
+    }
+  }
+  ImGui::EndChild();
+
+  ImGui::End();
 }
 
 }  // namespace mscal::gui::workbench

@@ -47,16 +47,12 @@ SHELL_NEEDLES = [
     "Home / Session",
     "Camera Calibration",
     "IMU Calibration",
-    "Existing Artifact Review",
     "Reports / Export",
-    "draw_home_panel",
-    "draw_camera_workflow_placeholder",
-    "draw_imu_workflow_placeholder",
-    "draw_reports_export_placeholder",
-    "draw_nav_sidebar",
+    # M6j3: draw_home_panel → draw_home_content, draw_nav_sidebar → BeginTabBar
+    "draw_home_content",
+    "BeginTabBar",
     "workbench_set_mode",
     "M6h2",
-    "M6i1",
 ]
 
 WAVE_DOC_NEEDLES = [

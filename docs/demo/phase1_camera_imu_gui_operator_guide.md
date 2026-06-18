@@ -52,7 +52,7 @@ Display requirement:
 
 Step-by-step in the GUI:
 
-1. Open **Camera Calibration** from the sidebar.
+1. Open **Camera Calibration** from the tab bar.
 2. Load a camera data source (`image_folder` or `euroc_camera`).
 3. Confirm the **image preview** renders the first frame.
 4. Confirm the **sensor.yaml** and **target-config** selections in the
@@ -105,7 +105,7 @@ camera config: tests/fixtures/camera_configs/sensor_640x480.yaml
 
 Step-by-step in the GUI:
 
-1. Open **IMU Calibration** from the sidebar.
+1. Open **IMU Calibration** from the tab bar.
 2. Load an **IMU CSV** data source.
 3. Confirm the **raw gyro/accel six-axis preview**.
 4. Set the `imu-calibrate` **output directory**.
@@ -137,7 +137,7 @@ The IMU bundle written by `imu-calibrate` contains `result.yaml`, `quality.yaml`
 
 Step-by-step in the GUI:
 
-1. Open **Reports / Export** from the sidebar.
+1. Open **Reports / Export** from the tab bar.
 2. Confirm the **Camera artifact summary** (status, calibration_type, sensor_id,
    artifact path, report path).
 3. Confirm the **IMU artifact summary** (same layout).
