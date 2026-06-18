@@ -42,6 +42,8 @@ add_library(mscal_gui_workbench STATIC
   camera_coverage_guidance.cpp
   camera_detector_execution.cpp
   camera_workflow_config.cpp
+  camera_cli_utils.cpp
+  camera_calibration_run.cpp
 )
 
 add_library(mscal::gui::workbench ALIAS mscal_gui_workbench)

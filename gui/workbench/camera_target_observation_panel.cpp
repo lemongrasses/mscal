@@ -239,6 +239,12 @@ const CameraTargetObservations* get_loaded_camera_observations() {
   return &ps.doc;
 }
 
+std::string get_loaded_observations_path() {
+  const auto& ps = panel_state();
+  if (!ps.loaded) return "";
+  return ps.path_input;
+}
+
 bool trigger_load_camera_target_observations(const std::string& path) {
   auto& ps = panel_state();
   // Copy path into the InputText buffer so the UI reflects the auto-loaded path.

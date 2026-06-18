@@ -321,7 +321,7 @@ handle image display.
 | **M6h4** | Camera coverage guidance prototype | **Done** — 3×3 image-space coverage grid, detected-frame ratio, per-cell coverage counts, guidance messages, coverage grid overlay |
 | **M6h4a** | GUI detector execution hook | **Done** — synchronous detect-targets-debug execution from GUI, command preview, stdout/stderr capture, auto-load generated observations |
 | **M6h4b** | GUI camera config picker | **Done** — Sensor/Target Config section, sensor.yaml inference, target-config candidate search, shared state for detector + future calibration run |
-| **M6h5** | Camera workflow run integration | Run detect/select/calibrate from GUI, progress/log panel, output artifact |
+| **M6h5** | Camera calibration run integration | **Done** — synchronous select-target-observations + camera-calibrate from GUI; command previews, stdout/stderr capture, auto-load artifacts into Artifact Review |
 | **M6i1** | IMU artifact contract and output review | Audit `imu-calibrate` outputs, define IMU artifact bundle schema, docs/tests only |
 | **M6i2** | IMU raw six-axis preview | Load IMU CSV, plot gyro/accel x/y/z time series, sample rate/duration/gap diagnostics |
 | **M6i3** | IMU Allan curve GUI | Load or compute Allan curves, log-log plot, noise parameter table with units |
@@ -384,7 +384,14 @@ loaded EuRoC camera sources and discovers nearby target-config YAML candidates.
 The detector execution panel reads `target_config_path` from the shared
 `CameraWorkflowConfigState`, eliminating the duplicate input field.
 
-**Next: M6h5 — calibration run integration** (call `camera-calibrate` from GUI),
+**M6h5 is done.** The Camera Calibration mode now has a Calibration Run section
+that runs `select-target-observations` then `camera-calibrate` from the GUI.
+Command lines, exit codes, and stdout/stderr are shown. On success or quality-gate
+failure (exit 3) with `artifacts.yaml` present, the result can be auto-loaded
+into Existing Artifact Review mode. The workflow is now usable end-to-end:
+data source → sensor/target config → detect → coverage → calibration run → artifact review.
+
+**Next: M6h6 — end-to-end camera workflow demo pass**
 or **M6i1 — IMU artifact contract audit** (prerequisite for IMU GUI).
 
 IMU track (M6i1) can begin in parallel with camera workflow work, since

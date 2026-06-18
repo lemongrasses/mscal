@@ -32,6 +32,8 @@ M6h4a GUI detector execution hook (run detect-targets-debug from GUI):
 [`manual_validation/runs/m6h4a_gui_detector_execution_hook.md`](manual_validation/runs/m6h4a_gui_detector_execution_hook.md).
 M6h4b GUI camera config picker (target-config / sensor.yaml inference and shared state):
 [`manual_validation/runs/m6h4b_gui_camera_config_picker.md`](manual_validation/runs/m6h4b_gui_camera_config_picker.md).
+M6h5 GUI camera calibration run integration (select-target-observations + camera-calibrate + auto-load artifacts):
+[`manual_validation/runs/m6h5_gui_camera_calibration_run.md`](manual_validation/runs/m6h5_gui_camera_calibration_run.md).
 Session format:
 [`native_gui_session_file_design.md`](native_gui_session_file_design.md).
 

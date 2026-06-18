@@ -2,9 +2,11 @@
 // M6h3: added target observation overlay and section.
 // M6h4: added coverage guidance section and optional coverage grid overlay.
 // M6h4a: added detector execution section and get_camera_data_source_info().
+// M6h5: added calibration run section (select-target-observations + camera-calibrate).
 
 #include "workbench/camera_data_source_panel.hpp"
 
+#include "workbench/camera_calibration_run.hpp"
 #include "workbench/camera_coverage_guidance.hpp"
 #include "workbench/camera_detector_execution.hpp"
 #include "workbench/camera_image_loader.hpp"
@@ -419,6 +421,9 @@ void draw_camera_data_source_panel() {
     const std::size_t total_frames = state.preview.frames.size();
     draw_camera_coverage_section(obs, total_frames, img_w, img_h);
   }
+  ImGui::Spacing();
+  // Calibration run section (M6h5): select-target-observations + camera-calibrate.
+  draw_camera_calibration_run_section();
 
   ImGui::End();
 }

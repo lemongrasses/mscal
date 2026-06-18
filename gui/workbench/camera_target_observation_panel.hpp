@@ -71,4 +71,9 @@ const CameraTargetObservations* get_loaded_camera_observations();
 // Returns true if the file was loaded without errors.
 bool trigger_load_camera_target_observations(const std::string& path);
 
+// Return the path of the currently loaded target_observations.yaml.
+// Returns an empty string if no observations are loaded.
+// Used by the calibration run panel (M6h5) to auto-populate the input path.
+std::string get_loaded_observations_path();
+
 }  // namespace mscal::gui::workbench

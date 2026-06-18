@@ -17,6 +17,9 @@
 // — headless coverage computation smoke.
 // M6h4b: --smoke-exit-after-config-load [--camera-data-source <path>
 //   --camera-data-source-format <fmt>] — headless config candidate refresh smoke.
+// M6h5: --calibration-input-observations <path> --calibration-camera-config <path>
+//   --selection-output-dir <path> --calibration-output-dir <path>
+//   --smoke-exit-after-calibration-run — headless selection + calibration smoke.
 
 #include <cstdio>
 #include <cstdlib>
@@ -33,6 +36,7 @@
 #include <mscal/capabilities.hpp>
 #include "workbench/artifact_bundle_loader.hpp"
 #include "workbench/artifact_bundle_model.hpp"
+#include "workbench/camera_calibration_run.hpp"
 #include "workbench/camera_coverage_guidance.hpp"
 #include "workbench/camera_data_source_panel.hpp"
 #include "workbench/camera_target_observation_panel.hpp"
@@ -48,19 +52,24 @@ void glfw_error_callback(int error, const char* description) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  bool        smoke_exit                    = false;
-  bool        smoke_exit_after_load         = false;
-  bool        smoke_exit_after_camera_load  = false;
-  bool        smoke_exit_after_target_load  = false;
-  bool        smoke_exit_after_coverage     = false;
-  bool        smoke_exit_after_config_load  = false;
-  const char* open_artifacts                = nullptr;
-  const char* camera_data_source            = nullptr;
-  const char* camera_data_source_format     = nullptr;
-  const char* target_observations           = nullptr;
-  int         smoke_image_width             = 0;
-  int         smoke_image_height            = 0;
-  int         smoke_render_frames           = 0;
+  bool        smoke_exit                         = false;
+  bool        smoke_exit_after_load              = false;
+  bool        smoke_exit_after_camera_load       = false;
+  bool        smoke_exit_after_target_load       = false;
+  bool        smoke_exit_after_coverage          = false;
+  bool        smoke_exit_after_config_load       = false;
+  bool        smoke_exit_after_calibration_run   = false;
+  const char* open_artifacts                     = nullptr;
+  const char* camera_data_source                 = nullptr;
+  const char* camera_data_source_format          = nullptr;
+  const char* target_observations                = nullptr;
+  const char* calibration_input_observations     = nullptr;
+  const char* calibration_camera_config          = nullptr;
+  const char* calibration_selection_output_dir   = nullptr;
+  const char* calibration_output_dir             = nullptr;
+  int         smoke_image_width                  = 0;
+  int         smoke_image_height                 = 0;
+  int         smoke_render_frames                = 0;
 
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--smoke-exit") == 0) {
@@ -89,7 +98,41 @@ int main(int argc, char** argv) {
       smoke_image_height = std::atoi(argv[++i]);
     } else if (std::strcmp(argv[i], "--smoke-exit-after-config-load") == 0) {
       smoke_exit_after_config_load = true;
+    } else if (std::strcmp(argv[i], "--smoke-exit-after-calibration-run") == 0) {
+      smoke_exit_after_calibration_run = true;
+    } else if (std::strcmp(argv[i], "--calibration-input-observations") == 0 && i + 1 < argc) {
+      calibration_input_observations = argv[++i];
+    } else if (std::strcmp(argv[i], "--calibration-camera-config") == 0 && i + 1 < argc) {
+      calibration_camera_config = argv[++i];
+    } else if (std::strcmp(argv[i], "--selection-output-dir") == 0 && i + 1 < argc) {
+      calibration_selection_output_dir = argv[++i];
+    } else if (std::strcmp(argv[i], "--calibration-output-dir") == 0 && i + 1 < argc) {
+      calibration_output_dir = argv[++i];
     }
+  }
+
+  // Headless calibration run smoke (M6h5): runs select-target-observations
+  // then camera-calibrate; no display required.
+  if (smoke_exit_after_calibration_run) {
+    namespace wb = mscal::gui::workbench;
+    const auto r = wb::smoke_run_calibration(
+        calibration_input_observations,
+        calibration_camera_config,
+        calibration_selection_output_dir,
+        calibration_output_dir);
+    if (r.ok) {
+      std::fprintf(stdout,
+                   "smoke-exit-after-calibration-run: ok"
+                   " (sel_exit=%d cal_exit=%d artifacts=%s)\n",
+                   r.selection_exit_code,
+                   r.calibration_exit_code,
+                   r.artifacts_exist ? "found" : "not_found");
+      return EXIT_SUCCESS;
+    }
+    std::fprintf(stderr,
+                 "smoke-exit-after-calibration-run: failed: %s\n",
+                 r.error.c_str());
+    return EXIT_FAILURE;
   }
 
   // Headless artifact load smoke: no display required.

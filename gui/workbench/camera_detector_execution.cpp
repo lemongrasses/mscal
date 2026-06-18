@@ -4,19 +4,22 @@
 // captures combined stdout+stderr, shows status + exit code in the panel.
 // On success, sets generated_observations_path and optionally triggers
 // auto-load via trigger_load_camera_target_observations().
+//
+// M6h5: subprocess helpers (find_mscal_cli_binary, shell_quote,
+// run_command_capture) moved to camera_cli_utils.cpp to be shared with
+// camera_calibration_run.cpp.
 
 #include "workbench/camera_detector_execution.hpp"
+#include "workbench/camera_cli_utils.hpp"
 #include "workbench/camera_data_source_panel.hpp"
 #include "workbench/camera_target_observation_panel.hpp"
 #include "workbench/camera_workflow_config.hpp"
 
-#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <string>
-#include <sys/wait.h>
 
 #include <imgui.h>
 
@@ -37,40 +40,6 @@ struct DetectorPanelState {
 DetectorPanelState& panel_state() {
   static DetectorPanelState s;
   return s;
-}
-
-// Find the mscal-cli binary next to mscal-gui in the build tree.
-std::string find_mscal_cli_binary() {
-  std::error_code ec;
-  auto self = std::filesystem::read_symlink("/proc/self/exe", ec);
-  if (!ec) {
-    // Build layout: .../apps/mscal_gui/mscal-gui → .../apps/mscal_cli/mscal-cli
-    auto candidate = self.parent_path().parent_path() / "mscal_cli" / "mscal-cli";
-    if (std::filesystem::is_regular_file(candidate)) {
-      return candidate.string();
-    }
-    // Same directory (installed layout)
-    candidate = self.parent_path() / "mscal-cli";
-    if (std::filesystem::is_regular_file(candidate)) {
-      return candidate.string();
-    }
-  }
-  return "mscal-cli";  // fall back to PATH
-}
-
-// Single-quote-wrap a string for safe shell argument passing.
-// Internal single quotes are replaced with '\''.
-std::string shell_quote(const std::string& s) {
-  std::string out = "'";
-  for (char c : s) {
-    if (c == '\'') {
-      out += "'\\''";
-    } else {
-      out += c;
-    }
-  }
-  out += "'";
-  return out;
 }
 
 // Build the detect-targets-debug command line from loaded data source state
@@ -96,24 +65,6 @@ std::string build_detect_command(const CameraDetectorExecutionState& exec,
   cmd += " --out ";
   cmd += shell_quote(exec.output_dir);
   return cmd;
-}
-
-// Run command via popen (blocking). Combined stdout+stderr are returned in
-// `output`. Returns the process exit code (0 = success).
-int run_command_capture(const std::string& cmd, std::string& output) {
-  output.clear();
-  std::string full_cmd = cmd + " 2>&1";
-  FILE* pipe = popen(full_cmd.c_str(), "r");
-  if (!pipe) {
-    output = "(popen failed)";
-    return -1;
-  }
-  std::array<char, 256> buf{};
-  while (fgets(buf.data(), static_cast<int>(buf.size()), pipe) != nullptr) {
-    output += buf.data();
-  }
-  const int rc = pclose(pipe);
-  return WIFEXITED(rc) ? WEXITSTATUS(rc) : -1;
 }
 
 void do_run_detection() {

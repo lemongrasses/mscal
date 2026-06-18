@@ -149,6 +149,8 @@ Camera calibration Phase 1 consolidation (M6f1):
 [`docs/manual_validation/runs/m6h4a_gui_detector_execution_hook.md`](docs/manual_validation/runs/m6h4a_gui_detector_execution_hook.md).
 **Native GUI camera config picker workflow (M6h4b):**
 [`docs/manual_validation/runs/m6h4b_gui_camera_config_picker.md`](docs/manual_validation/runs/m6h4b_gui_camera_config_picker.md).
+**Native GUI camera calibration run integration (M6h5):**
+[`docs/manual_validation/runs/m6h5_gui_camera_calibration_run.md`](docs/manual_validation/runs/m6h5_gui_camera_calibration_run.md).
 Target observation view selection (M5aq):
 [`docs/target_observation_view_selection_design.md`](docs/target_observation_view_selection_design.md),
 CLI `select-target-observations`; EuRoC smoke

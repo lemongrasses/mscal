@@ -440,3 +440,14 @@ add_test(
 set_tests_properties(e2e_native_gui_camera_config_picker PROPERTIES
   LABELS "e2e;gui"
 )
+
+# M6h5: native GUI camera calibration run integration.
+add_test(
+  NAME e2e_native_gui_camera_calibration_run
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_camera_calibration_run.py
+)
+set_tests_properties(e2e_native_gui_camera_calibration_run PROPERTIES
+  LABELS "e2e;gui"
+)
