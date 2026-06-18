@@ -407,3 +407,14 @@ add_test(
 set_tests_properties(e2e_native_gui_camera_target_observation_preview PROPERTIES
   LABELS "e2e;gui"
 )
+
+# M6h4: native GUI camera coverage guidance prototype.
+add_test(
+  NAME e2e_native_gui_camera_coverage_guidance
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_camera_coverage_guidance.py
+)
+set_tests_properties(e2e_native_gui_camera_coverage_guidance PROPERTIES
+  LABELS "e2e;gui"
+)

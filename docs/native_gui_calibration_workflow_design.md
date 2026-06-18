@@ -318,7 +318,7 @@ handle image display.
 | **M6h1** | Native GUI session shell | **Done** — top-level mode navigation, `CalibrationSession`/`CalibrationWorkflowMode` types, placeholder panels, `workbench_set_mode()` |
 | **M6h2** | Camera data source selector + image preview | **Done** — image_folder/euroc_camera scan, dataset diagnostics, frame slider, inline image preview |
 | **M6h3** | Camera target observation preview | **Done** — load target_observations.yaml, basename association, checkerboard/AprilGrid corner overlay, per-frame detection status, summary counts |
-| **M6h4** | Camera coverage guidance prototype | Image-space coverage hints, selected-view quality summary, diversity warnings |
+| **M6h4** | Camera coverage guidance prototype | **Done** — 3×3 image-space coverage grid, detected-frame ratio, per-cell coverage counts, guidance messages, coverage grid overlay |
 | **M6h4** | Camera coverage guidance prototype | Image-space coverage hints, selected-view quality summary, diversity warnings |
 | **M6h5** | Camera workflow run integration | Run detect/select/calibrate from GUI, progress/log panel, output artifact |
 | **M6i1** | IMU artifact contract and output review | Audit `imu-calibrate` outputs, define IMU artifact bundle schema, docs/tests only |
@@ -368,11 +368,13 @@ inline image preview (OpenGL texture). Binary smoke with committed fixtures pass
 by filename basename. Detected corners / AprilGrid tags are drawn over the selected
 image preview. Per-frame detection status and summary counts are shown.
 
-**Next: M6h4 — camera coverage guidance prototype.**
+**M6h4 is done.** Coverage Guidance panel shows a 3×3 image-space grid of detected
+corner coverage, detected-frame ratio, and per-region guidance messages. A "Show
+coverage grid" overlay draws the dividing lines on the image preview. This is a
+GUI guidance tool, not a calibration quality gate.
 
-M6h4 adds image-space coverage hints (which image regions have detected corners),
-selected-view diversity summary, and coverage warnings. Alternatively, M6h4a can
-wire the GUI to run `detect-targets-debug` directly if that is the priority.
+**Next: M6h4a — GUI detector execution hook** (run `detect-targets-debug` from GUI),
+or **M6h5 — calibration run integration** (call `camera-calibrate` from GUI).
 
 IMU track (M6i1) can begin in parallel with camera workflow work, since
 M6i1 is docs/audit only and does not conflict with camera workflow development.

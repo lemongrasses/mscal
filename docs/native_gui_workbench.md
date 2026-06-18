@@ -26,6 +26,8 @@ M6h2 camera data source selector and image preview:
 [`manual_validation/runs/m6h2_camera_data_source_image_preview.md`](manual_validation/runs/m6h2_camera_data_source_image_preview.md).
 M6h3 camera target observation preview and overlay:
 [`manual_validation/runs/m6h3_camera_target_observation_preview.md`](manual_validation/runs/m6h3_camera_target_observation_preview.md).
+M6h4 camera coverage guidance prototype:
+[`manual_validation/runs/m6h4_camera_coverage_guidance.md`](manual_validation/runs/m6h4_camera_coverage_guidance.md).
 Session format:
 [`native_gui_session_file_design.md`](native_gui_session_file_design.md).
 

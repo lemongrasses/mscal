@@ -60,4 +60,9 @@ struct TargetObsScanResult {
 
 TargetObsScanResult smoke_scan_target_observations(const char* path);
 
+// Returns a pointer to the currently loaded CameraTargetObservations document,
+// or nullptr if no observations have been loaded.
+// Used by the Coverage Guidance panel (M6h4) to access loaded observations.
+const CameraTargetObservations* get_loaded_camera_observations();
+
 }  // namespace mscal::gui::workbench

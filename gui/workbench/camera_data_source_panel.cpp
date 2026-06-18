@@ -1,8 +1,10 @@
 // camera_data_source_panel.cpp — M6h2 camera data source selector and image preview.
 // M6h3: added target observation overlay and section.
+// M6h4: added coverage guidance section and optional coverage grid overlay.
 
 #include "workbench/camera_data_source_panel.hpp"
 
+#include "workbench/camera_coverage_guidance.hpp"
 #include "workbench/camera_image_loader.hpp"
 #include "workbench/camera_target_observation_panel.hpp"
 
@@ -41,6 +43,9 @@ struct CameraDataSourcePanelState {
   // Image preview (OpenGL texture)
   LoadedCameraImage current_image;
   int loaded_image_index{-1};
+
+  // Coverage grid overlay toggle (M6h4)
+  bool show_coverage_grid{false};
 };
 
 CameraDataSourcePanelState& panel_state() {
@@ -268,18 +273,31 @@ void draw_image_preview_section() {
     ImGui::Image(
         static_cast<ImTextureID>(static_cast<std::uintptr_t>(img.texture_id)),
         ImVec2(disp_w, disp_h));
-    // Draw detected corner/tag overlay on top of the image (M6h3).
+    // Draw overlays on top of the image.
     {
       const ImVec2 img_tl = ImGui::GetItemRectMin();
       const ImVec2 img_br = ImGui::GetItemRectMax();
+      const OverlayDisplayPoint tl{img_tl.x, img_tl.y};
+      const OverlayDisplaySize  ds{img_br.x - img_tl.x, img_br.y - img_tl.y};
+      ImDrawList* dl = ImGui::GetWindowDrawList();
+
+      // Detected corner/tag overlay (M6h3).
       const std::string& fp =
           ps.preview.frames[static_cast<std::size_t>(idx)].path;
-      draw_target_obs_frame_overlay(
-          ImGui::GetWindowDrawList(),
-          OverlayDisplayPoint{img_tl.x, img_tl.y},
-          OverlayDisplaySize{img_br.x - img_tl.x, img_br.y - img_tl.y},
-          img.width, img.height, fp);
+      draw_target_obs_frame_overlay(dl, tl, ds, img.width, img.height, fp);
+
+      // Coverage grid overlay (M6h4, optional).
+      if (ps.show_coverage_grid) {
+        const auto* obs = get_loaded_camera_observations();
+        if (obs != nullptr) {
+          const CameraCoverageSummary cov = compute_camera_coverage(
+              *obs, ps.preview.frames.size(), img.width, img.height);
+          draw_coverage_grid_overlay(dl, tl, ds, cov);
+        }
+      }
     }
+    ImGui::SameLine();
+    ImGui::Checkbox("Show coverage grid", &ps.show_coverage_grid);
     ImGui::Text("%d x %d px", img.width, img.height);
   } else {
     ImGui::TextDisabled("Loading image...");
@@ -357,6 +375,16 @@ void draw_camera_data_source_panel() {
             ? state.preview.frames[state.preview.selected_index].path
             : "";
     draw_camera_target_observation_section(cur_path, state.preview.loaded);
+  }
+  ImGui::Spacing();
+  // Coverage guidance section (M6h4).
+  {
+    const auto& state  = panel_state();
+    const auto*  obs   = get_loaded_camera_observations();
+    const int    img_w = state.current_image.width;
+    const int    img_h = state.current_image.height;
+    const std::size_t total_frames = state.preview.frames.size();
+    draw_camera_coverage_section(obs, total_frames, img_w, img_h);
   }
 
   ImGui::End();

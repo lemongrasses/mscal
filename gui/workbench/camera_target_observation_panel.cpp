@@ -233,6 +233,12 @@ void draw_target_obs_frame_overlay(ImDrawList*         draw_list,
                              image_width, image_height, *obs, opts);
 }
 
+const CameraTargetObservations* get_loaded_camera_observations() {
+  const auto& ps = panel_state();
+  if (!ps.loaded) return nullptr;
+  return &ps.doc;
+}
+
 TargetObsScanResult smoke_scan_target_observations(const char* path) {
   TargetObsScanResult out;
   if (path == nullptr || path[0] == '\0') {

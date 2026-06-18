@@ -13,6 +13,8 @@
 // --smoke-exit-after-camera-load — headless dataset scan smoke.
 // M6h3: --target-observations <path> --smoke-exit-after-target-load — headless
 // target_observations.yaml parse smoke.
+// M6h4: --smoke-exit-after-coverage [--smoke-image-width W --smoke-image-height H]
+// — headless coverage computation smoke.
 
 #include <cstdio>
 #include <cstdlib>
@@ -29,6 +31,7 @@
 #include <mscal/capabilities.hpp>
 #include "workbench/artifact_bundle_loader.hpp"
 #include "workbench/artifact_bundle_model.hpp"
+#include "workbench/camera_coverage_guidance.hpp"
 #include "workbench/camera_data_source_panel.hpp"
 #include "workbench/camera_target_observation_panel.hpp"
 #include "workbench/workbench_shell.hpp"
@@ -46,10 +49,13 @@ int main(int argc, char** argv) {
   bool        smoke_exit_after_load         = false;
   bool        smoke_exit_after_camera_load  = false;
   bool        smoke_exit_after_target_load  = false;
+  bool        smoke_exit_after_coverage     = false;
   const char* open_artifacts                = nullptr;
   const char* camera_data_source            = nullptr;
   const char* camera_data_source_format     = nullptr;
   const char* target_observations           = nullptr;
+  int         smoke_image_width             = 0;
+  int         smoke_image_height            = 0;
   int         smoke_render_frames           = 0;
 
   for (int i = 1; i < argc; ++i) {
@@ -71,6 +77,12 @@ int main(int argc, char** argv) {
       target_observations = argv[++i];
     } else if (std::strcmp(argv[i], "--smoke-exit-after-target-load") == 0) {
       smoke_exit_after_target_load = true;
+    } else if (std::strcmp(argv[i], "--smoke-exit-after-coverage") == 0) {
+      smoke_exit_after_coverage = true;
+    } else if (std::strcmp(argv[i], "--smoke-image-width") == 0 && i + 1 < argc) {
+      smoke_image_width = std::atoi(argv[++i]);
+    } else if (std::strcmp(argv[i], "--smoke-image-height") == 0 && i + 1 < argc) {
+      smoke_image_height = std::atoi(argv[++i]);
     }
   }
 
@@ -94,6 +106,31 @@ int main(int argc, char** argv) {
     for (const auto& e : bundle.errors) {
       std::fprintf(stderr, "  error: %s\n", e.c_str());
     }
+    return EXIT_FAILURE;
+  }
+
+  // Headless coverage computation smoke: no display required.
+  if (target_observations && smoke_exit_after_coverage) {
+    namespace wb = mscal::gui::workbench;
+    const auto r = wb::smoke_compute_coverage(
+        target_observations, smoke_image_width, smoke_image_height);
+    if (r.ok) {
+      if (smoke_image_width > 0 && smoke_image_height > 0) {
+        std::fprintf(stdout,
+                     "smoke-exit-after-coverage: ok"
+                     " (covered_cells=%zu coverage=%.0f%% status=%s)\n",
+                     r.covered_cells,
+                     r.coverage_ratio * 100.0,
+                     r.status.c_str());
+      } else {
+        std::fprintf(stdout,
+                     "smoke-exit-after-coverage: ok (status=%s)\n",
+                     r.status.c_str());
+      }
+      return EXIT_SUCCESS;
+    }
+    std::fprintf(stderr, "smoke-exit-after-coverage: failed: %s\n",
+                 r.error.c_str());
     return EXIT_FAILURE;
   }
 
