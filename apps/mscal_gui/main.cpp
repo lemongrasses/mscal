@@ -22,6 +22,8 @@
 //   --smoke-exit-after-calibration-run — headless selection + calibration smoke.
 // M6i2: --imu-data-source <path> --imu-data-source-format <fmt>
 //   --smoke-exit-after-imu-load — headless IMU CSV load smoke.
+// M6i3: --imu-allan-artifact-dir <path>
+//   --smoke-exit-after-imu-allan-load — headless Allan artifact load smoke.
 
 #include <cstdio>
 #include <cstdlib>
@@ -43,6 +45,7 @@
 #include "workbench/camera_data_source_panel.hpp"
 #include "workbench/camera_target_observation_panel.hpp"
 #include "workbench/camera_workflow_config.hpp"
+#include "workbench/imu_allan_curve_preview.hpp"
 #include "workbench/imu_raw_preview.hpp"
 #include "workbench/workbench_shell.hpp"
 
@@ -63,8 +66,10 @@ int main(int argc, char** argv) {
   bool        smoke_exit_after_config_load       = false;
   bool        smoke_exit_after_calibration_run   = false;
   bool        smoke_exit_after_imu_load          = false;
+  bool        smoke_exit_after_imu_allan_load    = false;
   const char* imu_data_source                    = nullptr;
   const char* imu_data_source_format             = nullptr;
+  const char* imu_allan_artifact_dir             = nullptr;
   const char* open_artifacts                     = nullptr;
   const char* camera_data_source                 = nullptr;
   const char* camera_data_source_format          = nullptr;
@@ -120,6 +125,10 @@ int main(int argc, char** argv) {
       imu_data_source = argv[++i];
     } else if (std::strcmp(argv[i], "--imu-data-source-format") == 0 && i + 1 < argc) {
       imu_data_source_format = argv[++i];
+    } else if (std::strcmp(argv[i], "--smoke-exit-after-imu-allan-load") == 0) {
+      smoke_exit_after_imu_allan_load = true;
+    } else if (std::strcmp(argv[i], "--imu-allan-artifact-dir") == 0 && i + 1 < argc) {
+      imu_allan_artifact_dir = argv[++i];
     }
   }
 
@@ -138,6 +147,23 @@ int main(int argc, char** argv) {
       return EXIT_SUCCESS;
     }
     std::fprintf(stderr, "smoke-exit-after-imu-load: failed: %s\n",
+                 r.error.c_str());
+    return EXIT_FAILURE;
+  }
+
+  // Headless IMU Allan artifact load smoke (M6i3): loads allan_curve.csv.
+  if (imu_allan_artifact_dir && smoke_exit_after_imu_allan_load) {
+    namespace wb = mscal::gui::workbench;
+    const auto r = wb::smoke_load_imu_allan(imu_allan_artifact_dir);
+    if (r.ok) {
+      std::fprintf(
+          stdout,
+          "smoke-exit-after-imu-allan-load: ok"
+          " (rows=%zu tau=[%.4f,%.4f]s noise_summary=%zu)\n",
+          r.row_count, r.min_tau_s, r.max_tau_s, r.noise_summary_count);
+      return EXIT_SUCCESS;
+    }
+    std::fprintf(stderr, "smoke-exit-after-imu-allan-load: failed: %s\n",
                  r.error.c_str());
     return EXIT_FAILURE;
   }

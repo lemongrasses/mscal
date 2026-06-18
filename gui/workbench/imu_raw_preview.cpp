@@ -1,6 +1,7 @@
 // imu_raw_preview.cpp — IMU raw six-axis preview panel (M6i2).
 
 #include "workbench/imu_raw_preview.hpp"
+#include "workbench/imu_allan_curve_preview.hpp"
 
 #include <algorithm>
 #include <array>
@@ -325,14 +326,6 @@ void draw_raw_six_axis_preview_section() {
   }
 }
 
-void draw_next_steps_section() {
-  ImGui::SeparatorText("IMU Workflow — Next Steps");
-  ImGui::BulletText("M6i3: Allan curve review panel (log-log ImPlot)");
-  ImGui::BulletText("M6i4: IMU calibration execution hook (run imu-calibrate)");
-  ImGui::BulletText("M6i5: IMU artifact bundle writer"
-                    " (calibration_report.md, format harmonization)");
-}
-
 }  // namespace
 
 // ---------------------------------------------------------------------------
@@ -348,7 +341,7 @@ void draw_imu_raw_preview_panel() {
   draw_data_source_section();
   draw_dataset_summary_section();
   draw_raw_six_axis_preview_section();
-  draw_next_steps_section();
+  draw_imu_allan_curve_preview_panel();
 
   ImGui::End();
 }

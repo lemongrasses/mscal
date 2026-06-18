@@ -325,7 +325,7 @@ handle image display.
 | **M6h6** | End-to-end camera workflow demo pass | **Done** — output directory auto-creation, live step guidance, E2E demo-pass test |
 | **M6i1** | IMU artifact contract audit | **Done** — audit `imu-calibrate` outputs, define IMU artifact bundle contract, docs/tests only |
 | **M6i2** | IMU raw six-axis preview | **Done** — load IMU CSV, plot gyro/accel x/y/z time series with ImPlot, dataset diagnostics panel |
-| **M6i3** | IMU Allan curve review panel | Load `allan_curve.csv`, log-log ImPlot, noise parameter table with units, quality gate display |
+| **M6i3** | IMU Allan curve review panel | **Done** — load `allan_curve.csv`, log-log ImPlot gyro/accel, noise summary table (CSV+YAML) |
 | **M6i4** | IMU calibration execution hook | Run `imu-calibrate` from GUI, capture stdout/stderr, auto-load artifact bundle |
 | **M6i5** | IMU artifact bundle writer | Add `calibration_report.md`, harmonize `allan_noise_summary` format, add `calibration_type` field |
 | **M6j1** | Unified calibration dashboard | Camera + IMU session overview, export report package |
@@ -410,5 +410,9 @@ missing `calibration_report.md` — addressed in M6i5.
 gyro x/y/z and accel x/y/z time series in ImPlot, plus a dataset diagnostics
 summary (row count, duration, sample rate, gap count, etc.).
 
-**Next: M6i3 — IMU Allan curve review panel** — load `allan_curve.csv`,
-log-log ImPlot, noise parameter table, quality gate display.
+**M6i3 is done.** The IMU Calibration mode now shows Allan deviation curves
+(log-log ImPlot, gyro x/y/z + accel x/y/z) and a noise summary table
+(noise density / random walk / bias instability, CSV and YAML format support).
+
+**Next: M6i4 — IMU calibration execution hook** — run `imu-calibrate` from
+the GUI, capture stdout/stderr, auto-load the generated artifact bundle.

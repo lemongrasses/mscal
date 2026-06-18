@@ -42,6 +42,8 @@ IMU artifact contract design:
 [`imu_artifact_contract.md`](imu_artifact_contract.md).
 M6i2 IMU raw six-axis preview (CSV load, gyro/accel ImPlot, dataset diagnostics):
 [`manual_validation/runs/m6i2_imu_raw_six_axis_preview.md`](manual_validation/runs/m6i2_imu_raw_six_axis_preview.md).
+M6i3 IMU Allan curve GUI (load Allan artifacts, log-log ImPlot, noise summary table):
+[`manual_validation/runs/m6i3_imu_allan_curve_gui.md`](manual_validation/runs/m6i3_imu_allan_curve_gui.md).
 Session format:
 [`native_gui_session_file_design.md`](native_gui_session_file_design.md).
 
