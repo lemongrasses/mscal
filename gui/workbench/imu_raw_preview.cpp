@@ -2,6 +2,7 @@
 
 #include "workbench/imu_raw_preview.hpp"
 #include "workbench/imu_allan_curve_preview.hpp"
+#include "workbench/imu_calibration_execution.hpp"
 
 #include <algorithm>
 #include <array>
@@ -341,6 +342,7 @@ void draw_imu_raw_preview_panel() {
   draw_data_source_section();
   draw_dataset_summary_section();
   draw_raw_six_axis_preview_section();
+  draw_imu_calibration_execution_section();
   draw_imu_allan_curve_preview_panel();
 
   ImGui::End();

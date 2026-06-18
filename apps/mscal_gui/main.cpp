@@ -24,6 +24,9 @@
 //   --smoke-exit-after-imu-load — headless IMU CSV load smoke.
 // M6i3: --imu-allan-artifact-dir <path>
 //   --smoke-exit-after-imu-allan-load — headless Allan artifact load smoke.
+// M6i4: --imu-calibrate-input <path> --imu-calibrate-output-dir <path>
+//   --imu-calibrate-sensor-id <id> --imu-calibrate-profile <profile>
+//   --smoke-exit-after-imu-calibrate — headless imu-calibrate execution smoke.
 
 #include <cstdio>
 #include <cstdlib>
@@ -46,6 +49,7 @@
 #include "workbench/camera_target_observation_panel.hpp"
 #include "workbench/camera_workflow_config.hpp"
 #include "workbench/imu_allan_curve_preview.hpp"
+#include "workbench/imu_calibration_execution.hpp"
 #include "workbench/imu_raw_preview.hpp"
 #include "workbench/workbench_shell.hpp"
 
@@ -67,9 +71,14 @@ int main(int argc, char** argv) {
   bool        smoke_exit_after_calibration_run   = false;
   bool        smoke_exit_after_imu_load          = false;
   bool        smoke_exit_after_imu_allan_load    = false;
+  bool        smoke_exit_after_imu_calibrate     = false;
   const char* imu_data_source                    = nullptr;
   const char* imu_data_source_format             = nullptr;
   const char* imu_allan_artifact_dir             = nullptr;
+  const char* imu_calibrate_input                = nullptr;
+  const char* imu_calibrate_output_dir           = nullptr;
+  const char* imu_calibrate_sensor_id            = nullptr;
+  const char* imu_calibrate_profile              = nullptr;
   const char* open_artifacts                     = nullptr;
   const char* camera_data_source                 = nullptr;
   const char* camera_data_source_format          = nullptr;
@@ -129,6 +138,16 @@ int main(int argc, char** argv) {
       smoke_exit_after_imu_allan_load = true;
     } else if (std::strcmp(argv[i], "--imu-allan-artifact-dir") == 0 && i + 1 < argc) {
       imu_allan_artifact_dir = argv[++i];
+    } else if (std::strcmp(argv[i], "--smoke-exit-after-imu-calibrate") == 0) {
+      smoke_exit_after_imu_calibrate = true;
+    } else if (std::strcmp(argv[i], "--imu-calibrate-input") == 0 && i + 1 < argc) {
+      imu_calibrate_input = argv[++i];
+    } else if (std::strcmp(argv[i], "--imu-calibrate-output-dir") == 0 && i + 1 < argc) {
+      imu_calibrate_output_dir = argv[++i];
+    } else if (std::strcmp(argv[i], "--imu-calibrate-sensor-id") == 0 && i + 1 < argc) {
+      imu_calibrate_sensor_id = argv[++i];
+    } else if (std::strcmp(argv[i], "--imu-calibrate-profile") == 0 && i + 1 < argc) {
+      imu_calibrate_profile = argv[++i];
     }
   }
 
@@ -164,6 +183,28 @@ int main(int argc, char** argv) {
       return EXIT_SUCCESS;
     }
     std::fprintf(stderr, "smoke-exit-after-imu-allan-load: failed: %s\n",
+                 r.error.c_str());
+    return EXIT_FAILURE;
+  }
+
+  // Headless IMU calibration execution smoke (M6i4): runs imu-calibrate.
+  if (imu_calibrate_input && imu_calibrate_output_dir && smoke_exit_after_imu_calibrate) {
+    namespace wb = mscal::gui::workbench;
+    const auto r = wb::smoke_run_imu_calibrate(
+        imu_calibrate_input,
+        imu_calibrate_output_dir,
+        imu_calibrate_sensor_id,
+        imu_calibrate_profile);
+    if (r.ok) {
+      std::fprintf(stdout,
+                   "smoke-exit-after-imu-calibrate: ok"
+                   " (exit=%d allan_curve=%s dir=%s)\n",
+                   r.exit_code,
+                   r.allan_curve_exists ? "found" : "not_found",
+                   r.artifact_dir.c_str());
+      return EXIT_SUCCESS;
+    }
+    std::fprintf(stderr, "smoke-exit-after-imu-calibrate: failed: %s\n",
                  r.error.c_str());
     return EXIT_FAILURE;
   }

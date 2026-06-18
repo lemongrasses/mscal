@@ -28,7 +28,7 @@ Five top-level modes are proposed:
 |---|------|--------|
 | 1 | **Home / Session** | **implemented** (M6h1 — navigation sidebar + landing panel) |
 | 2 | **Camera Calibration** | **data source + preview implemented** (M6h2) — detection/calibration M6h3–M6h5 |
-| 3 | **IMU Calibration** | placeholder (M6h1) — full implementation M6i2–M6i3 |
+| 3 | **IMU Calibration** | **M6i2–M6i4 done** — raw preview, Allan review, imu-calibrate execution hook |
 | 4 | **Artifact Review** | **exists** (current GUI, M5f–M6g4; accessible via mode nav) |
 | 5 | **Reports / Export** | placeholder (M6h1) — full implementation M6j1 |
 

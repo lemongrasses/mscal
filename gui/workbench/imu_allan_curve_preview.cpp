@@ -477,6 +477,16 @@ const ImuAllanCurvePreviewState* get_imu_allan_curve_preview_state() {
   return &curve_state();
 }
 
+bool trigger_imu_allan_load_from_dir(const std::string& artifact_dir) {
+  auto& st = curve_state();
+  std::snprintf(st.artifact_dir_input, sizeof(st.artifact_dir_input),
+                "%s", artifact_dir.c_str());
+  st.allan_curve_path_input[0]  = '\0';  // auto-fill from artifact_dir
+  st.noise_summary_path_input[0] = '\0';
+  trigger_load();
+  return st.loaded;
+}
+
 ImuAllanSmokeResult smoke_load_imu_allan(const char* artifact_dir) {
   ImuAllanSmokeResult out;
   if (!artifact_dir || artifact_dir[0] == '\0') {

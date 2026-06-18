@@ -59,6 +59,11 @@ void draw_imu_allan_curve_preview_panel();
 
 const ImuAllanCurvePreviewState* get_imu_allan_curve_preview_state();
 
+// Called by imu_calibration_execution after a successful imu-calibrate run.
+// Fills artifact_dir input, clears sub-path overrides, and triggers a load.
+// Returns true if the load succeeded.
+bool trigger_imu_allan_load_from_dir(const std::string& artifact_dir);
+
 // ---------------------------------------------------------------------------
 // Headless smoke
 // ---------------------------------------------------------------------------

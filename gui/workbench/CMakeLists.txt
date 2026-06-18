@@ -46,6 +46,7 @@ add_library(mscal_gui_workbench STATIC
   camera_calibration_run.cpp
   imu_raw_preview.cpp
   imu_allan_curve_preview.cpp
+  imu_calibration_execution.cpp
 )
 
 add_library(mscal::gui::workbench ALIAS mscal_gui_workbench)

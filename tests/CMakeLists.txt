@@ -491,3 +491,14 @@ add_test(
 set_tests_properties(e2e_native_gui_imu_allan_curve_preview PROPERTIES
   LABELS "e2e;gui;imu;allan"
 )
+
+add_test(
+  NAME e2e_native_gui_imu_calibration_execution
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_imu_calibration_execution.py
+)
+set_tests_properties(e2e_native_gui_imu_calibration_execution PROPERTIES
+  LABELS "e2e;gui;imu;calibration"
+  TIMEOUT 300
+)
