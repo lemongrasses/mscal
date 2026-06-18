@@ -8,6 +8,7 @@
 #include "workbench/camera_detector_execution.hpp"
 #include "workbench/camera_data_source_panel.hpp"
 #include "workbench/camera_target_observation_panel.hpp"
+#include "workbench/camera_workflow_config.hpp"
 
 #include <array>
 #include <cstdio>
@@ -23,11 +24,12 @@ namespace mscal::gui::workbench {
 namespace {
 
 // Per-session detector execution state.
+// target_config_path is now owned by CameraWorkflowConfigState (M6h4b);
+// the detector reads it from get_camera_workflow_config().
 struct DetectorPanelState {
   CameraDetectorExecutionState exec;
 
   // ImGui InputText buffers (null-terminated)
-  char target_config_input[512]{};
   char output_dir_input[512]{};
   char checkerboard_profile_input[32]{"robust"};
 };
@@ -118,8 +120,9 @@ void do_run_detection() {
   auto& ps  = panel_state();
   auto& ex  = ps.exec;
 
-  // Sync input buffers → state
-  ex.target_config_path   = ps.target_config_input;
+  // Sync input buffers → state (target config comes from CameraWorkflowConfigState)
+  const auto* wfg = get_camera_workflow_config();
+  ex.target_config_path   = (wfg != nullptr) ? wfg->target_config_path : "";
   ex.output_dir           = ps.output_dir_input;
   ex.checkerboard_profile = ps.checkerboard_profile_input[0] != '\0'
                                 ? ps.checkerboard_profile_input
@@ -249,12 +252,18 @@ void draw_camera_detector_section(bool dataset_loaded) {
         "Load a camera data source first to enable target detection.");
   }
 
-  // Target config path
-  ImGui::TextUnformatted("Target config path");
-  ImGui::SetNextItemWidth(-1.0f);
-  if (ImGui::InputText("##det_target_cfg", ps.target_config_input,
-                       sizeof(ps.target_config_input))) {
-    ex.target_config_path = ps.target_config_input;
+  // Show selected target-config from the shared Sensor / Target Config state.
+  const auto* wfg = get_camera_workflow_config();
+  const std::string cur_target =
+      (wfg != nullptr && !wfg->target_config_path.empty())
+          ? wfg->target_config_path
+          : "";
+  if (cur_target.empty()) {
+    ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f),
+                       "Select a target-config YAML in Sensor / Target Config first.");
+  } else {
+    ImGui::TextDisabled("Target config:");
+    ImGui::TextWrapped("%s", cur_target.c_str());
   }
 
   // Output directory

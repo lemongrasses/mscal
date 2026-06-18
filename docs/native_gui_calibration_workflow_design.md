@@ -320,6 +320,7 @@ handle image display.
 | **M6h3** | Camera target observation preview | **Done** — load target_observations.yaml, basename association, checkerboard/AprilGrid corner overlay, per-frame detection status, summary counts |
 | **M6h4** | Camera coverage guidance prototype | **Done** — 3×3 image-space coverage grid, detected-frame ratio, per-cell coverage counts, guidance messages, coverage grid overlay |
 | **M6h4a** | GUI detector execution hook | **Done** — synchronous detect-targets-debug execution from GUI, command preview, stdout/stderr capture, auto-load generated observations |
+| **M6h4b** | GUI camera config picker | **Done** — Sensor/Target Config section, sensor.yaml inference, target-config candidate search, shared state for detector + future calibration run |
 | **M6h5** | Camera workflow run integration | Run detect/select/calibrate from GUI, progress/log panel, output artifact |
 | **M6i1** | IMU artifact contract and output review | Audit `imu-calibrate` outputs, define IMU artifact bundle schema, docs/tests only |
 | **M6i2** | IMU raw six-axis preview | Load IMU CSV, plot gyro/accel x/y/z time series, sample rate/duration/gap diagnostics |
@@ -377,6 +378,11 @@ GUI guidance tool, not a calibration quality gate.
 that constructs and runs `detect-targets-debug` from the loaded data source. On
 success, the generated `target_observations.yaml` is auto-loaded into the
 Target Observations panel and Coverage Guidance updates automatically.
+
+**M6h4b is done.** A Sensor / Target Config section infers `sensor.yaml` from
+loaded EuRoC camera sources and discovers nearby target-config YAML candidates.
+The detector execution panel reads `target_config_path` from the shared
+`CameraWorkflowConfigState`, eliminating the duplicate input field.
 
 **Next: M6h5 — calibration run integration** (call `camera-calibrate` from GUI),
 or **M6i1 — IMU artifact contract audit** (prerequisite for IMU GUI).

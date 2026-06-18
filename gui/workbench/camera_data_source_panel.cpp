@@ -9,6 +9,7 @@
 #include "workbench/camera_detector_execution.hpp"
 #include "workbench/camera_image_loader.hpp"
 #include "workbench/camera_target_observation_panel.hpp"
+#include "workbench/camera_workflow_config.hpp"
 
 #include "mscal/adapters/common/camera_adapter_registry.hpp"
 #include "mscal/adapters/common/camera_data_source_config.hpp"
@@ -119,6 +120,10 @@ void scan_camera_dataset() {
 
   ps.diag     = adapters::common::build_camera_diagnostics(dataset, dataset.metadata);
   ps.has_diag = true;
+
+  // Refresh config candidates (sensor.yaml, target-config YAMLs) from the
+  // new data source path (M6h4b).
+  refresh_config_candidates();
 }
 
 void maybe_reload_image() {
@@ -382,6 +387,12 @@ void draw_camera_data_source_panel() {
   draw_image_preview_section();
   ImGui::Spacing();
   draw_next_steps_section();
+  ImGui::Spacing();
+  // Sensor / Target Config section (M6h4b): config path picker and candidate inference.
+  {
+    const auto& state = panel_state();
+    draw_camera_workflow_config_section(state.preview.loaded);
+  }
   ImGui::Spacing();
   // Detector execution section (M6h4a): run detect-targets-debug from GUI.
   {

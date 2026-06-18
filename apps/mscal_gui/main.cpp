@@ -15,6 +15,8 @@
 // target_observations.yaml parse smoke.
 // M6h4: --smoke-exit-after-coverage [--smoke-image-width W --smoke-image-height H]
 // — headless coverage computation smoke.
+// M6h4b: --smoke-exit-after-config-load [--camera-data-source <path>
+//   --camera-data-source-format <fmt>] — headless config candidate refresh smoke.
 
 #include <cstdio>
 #include <cstdlib>
@@ -34,6 +36,7 @@
 #include "workbench/camera_coverage_guidance.hpp"
 #include "workbench/camera_data_source_panel.hpp"
 #include "workbench/camera_target_observation_panel.hpp"
+#include "workbench/camera_workflow_config.hpp"
 #include "workbench/workbench_shell.hpp"
 
 namespace {
@@ -50,6 +53,7 @@ int main(int argc, char** argv) {
   bool        smoke_exit_after_camera_load  = false;
   bool        smoke_exit_after_target_load  = false;
   bool        smoke_exit_after_coverage     = false;
+  bool        smoke_exit_after_config_load  = false;
   const char* open_artifacts                = nullptr;
   const char* camera_data_source            = nullptr;
   const char* camera_data_source_format     = nullptr;
@@ -83,6 +87,8 @@ int main(int argc, char** argv) {
       smoke_image_width = std::atoi(argv[++i]);
     } else if (std::strcmp(argv[i], "--smoke-image-height") == 0 && i + 1 < argc) {
       smoke_image_height = std::atoi(argv[++i]);
+    } else if (std::strcmp(argv[i], "--smoke-exit-after-config-load") == 0) {
+      smoke_exit_after_config_load = true;
     }
   }
 
@@ -106,6 +112,24 @@ int main(int argc, char** argv) {
     for (const auto& e : bundle.errors) {
       std::fprintf(stderr, "  error: %s\n", e.c_str());
     }
+    return EXIT_FAILURE;
+  }
+
+  // Headless config candidate refresh smoke (M6h4b): no display required.
+  if (camera_data_source && smoke_exit_after_config_load) {
+    namespace wb = mscal::gui::workbench;
+    const auto r = wb::smoke_refresh_config_candidates(
+        camera_data_source, camera_data_source_format);
+    if (r.ok) {
+      std::fprintf(stdout,
+                   "smoke-exit-after-config-load: ok"
+                   " (sensor_yaml=%s target_configs=%zu)\n",
+                   r.sensor_yaml_found ? "found" : "not_found",
+                   r.target_config_count);
+      return EXIT_SUCCESS;
+    }
+    std::fprintf(stderr, "smoke-exit-after-config-load: failed: %s\n",
+                 r.error.c_str());
     return EXIT_FAILURE;
   }
 
