@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
+#include <optional>
 #include <string>
 
 #include <imgui.h>
@@ -38,7 +39,8 @@ enum class GuiSessionSaveStatus {
 };
 
 struct WorkbenchState {
-  CalibrationWorkflowMode active_mode{CalibrationWorkflowMode::Home};
+  CalibrationWorkflowMode                active_mode{CalibrationWorkflowMode::Home};
+  std::optional<CalibrationWorkflowMode> pending_mode;
 
   char path_input[512]{};
   LoadedArtifactBundle bundle{};
@@ -502,15 +504,15 @@ void draw_home_content() {
   ImGui::Spacing();
 
   if (ImGui::Button("Camera Calibration")) {
-    state().active_mode = CalibrationWorkflowMode::CameraCalibration;
+    state().pending_mode = CalibrationWorkflowMode::CameraCalibration;
   }
 
   if (ImGui::Button("IMU Calibration")) {
-    state().active_mode = CalibrationWorkflowMode::ImuCalibration;
+    state().pending_mode = CalibrationWorkflowMode::ImuCalibration;
   }
 
   if (ImGui::Button("Existing Artifact Review")) {
-    state().active_mode = CalibrationWorkflowMode::ArtifactReview;
+    state().pending_mode = CalibrationWorkflowMode::ArtifactReview;
   }
 
   ImGui::Spacing();
@@ -645,7 +647,7 @@ void workbench_load_artifact_directory(const char* path) {
 }
 
 void workbench_set_mode(CalibrationWorkflowMode mode) {
-  state().active_mode = mode;
+  state().pending_mode = mode;
 }
 
 bool workbench_has_loaded_camera_bundle() {
@@ -727,17 +729,23 @@ void render_frame() {
     { "Reports / Export",          CalibrationWorkflowMode::ReportsExport      },
   };
 
-  // Force tab selection to match external mode changes (e.g. --open-artifacts).
-  int active_tab = 0;
-  for (int i = 0; i < 5; ++i) {
-    if (kTabs[i].mode == state().active_mode) { active_tab = i; break; }
+  // Consume a pending external mode change (e.g. from --open-artifacts or home
+  // buttons). SetSelected is applied only in the one frame the pending mode is
+  // consumed — not every frame — so ImGui's internal tab tracking stays stable.
+  int force_tab_idx = -1;
+  if (state().pending_mode.has_value()) {
+    state().active_mode  = state().pending_mode.value();
+    state().pending_mode.reset();
+    for (int i = 0; i < 5; ++i) {
+      if (kTabs[i].mode == state().active_mode) { force_tab_idx = i; break; }
+    }
   }
 
   if (ImGui::BeginTabBar("##nav_tabs",
         ImGuiTabBarFlags_NoTabListScrollingButtons)) {
     for (int i = 0; i < 5; ++i) {
       ImGuiTabItemFlags tab_flags =
-          (i == active_tab) ? ImGuiTabItemFlags_SetSelected : 0;
+          (i == force_tab_idx) ? ImGuiTabItemFlags_SetSelected : 0;
       if (ImGui::BeginTabItem(kTabs[i].label, nullptr, tab_flags)) {
         state().active_mode = kTabs[i].mode;
         ImGui::EndTabItem();
