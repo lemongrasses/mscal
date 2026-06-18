@@ -1,10 +1,12 @@
 // camera_data_source_panel.cpp — M6h2 camera data source selector and image preview.
 // M6h3: added target observation overlay and section.
 // M6h4: added coverage guidance section and optional coverage grid overlay.
+// M6h4a: added detector execution section and get_camera_data_source_info().
 
 #include "workbench/camera_data_source_panel.hpp"
 
 #include "workbench/camera_coverage_guidance.hpp"
+#include "workbench/camera_detector_execution.hpp"
 #include "workbench/camera_image_loader.hpp"
 #include "workbench/camera_target_observation_panel.hpp"
 
@@ -321,6 +323,20 @@ void draw_next_steps_section() {
 
 }  // namespace
 
+CameraDataSourceInfo get_camera_data_source_info() {
+  const auto& ps = panel_state();
+  CameraDataSourceInfo info;
+  info.loaded       = ps.preview.loaded;
+  info.images_path  = ps.path_input;
+  info.sensor_id    = ps.sensor_id_input[0] != '\0' ? ps.sensor_id_input : "cam0";
+  switch (ps.source_type_index) {
+    case 1:  info.image_format = "image_folder"; break;
+    case 2:  info.image_format = "euroc_camera"; break;
+    default: info.image_format = "auto";         break;
+  }
+  return info;
+}
+
 CameraDatasetScanResult smoke_scan_camera_dataset(const char* path,
                                                   const char* format) {
   CameraDatasetScanResult out;
@@ -366,6 +382,12 @@ void draw_camera_data_source_panel() {
   draw_image_preview_section();
   ImGui::Spacing();
   draw_next_steps_section();
+  ImGui::Spacing();
+  // Detector execution section (M6h4a): run detect-targets-debug from GUI.
+  {
+    const auto& state = panel_state();
+    draw_camera_detector_section(state.preview.loaded);
+  }
   ImGui::Spacing();
   // Target observation loading, overlay controls, and per-frame status (M6h3).
   {

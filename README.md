@@ -145,6 +145,8 @@ Camera calibration Phase 1 consolidation (M6f1):
 [`docs/manual_validation/runs/m6h3_camera_target_observation_preview.md`](docs/manual_validation/runs/m6h3_camera_target_observation_preview.md).
 **Native GUI camera coverage guidance prototype (M6h4):**
 [`docs/manual_validation/runs/m6h4_camera_coverage_guidance.md`](docs/manual_validation/runs/m6h4_camera_coverage_guidance.md).
+**Native GUI camera detector execution hook (M6h4a):**
+[`docs/manual_validation/runs/m6h4a_gui_detector_execution_hook.md`](docs/manual_validation/runs/m6h4a_gui_detector_execution_hook.md).
 Target observation view selection (M5aq):
 [`docs/target_observation_view_selection_design.md`](docs/target_observation_view_selection_design.md),
 CLI `select-target-observations`; EuRoC smoke

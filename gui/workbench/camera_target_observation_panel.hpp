@@ -65,4 +65,10 @@ TargetObsScanResult smoke_scan_target_observations(const char* path);
 // Used by the Coverage Guidance panel (M6h4) to access loaded observations.
 const CameraTargetObservations* get_loaded_camera_observations();
 
+// Programmatically load a target_observations.yaml from the given path.
+// Used by the detector execution panel (M6h4a) to auto-load after a successful
+// detect-targets-debug run. Sets the panel path input and triggers a load.
+// Returns true if the file was loaded without errors.
+bool trigger_load_camera_target_observations(const std::string& path);
+
 }  // namespace mscal::gui::workbench

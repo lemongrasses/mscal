@@ -418,3 +418,14 @@ add_test(
 set_tests_properties(e2e_native_gui_camera_coverage_guidance PROPERTIES
   LABELS "e2e;gui"
 )
+
+# M6h4a: native GUI camera detector execution hook.
+add_test(
+  NAME e2e_native_gui_detector_execution_hook
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_detector_execution_hook.py
+)
+set_tests_properties(e2e_native_gui_detector_execution_hook PROPERTIES
+  LABELS "e2e;gui"
+)

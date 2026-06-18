@@ -239,6 +239,16 @@ const CameraTargetObservations* get_loaded_camera_observations() {
   return &ps.doc;
 }
 
+bool trigger_load_camera_target_observations(const std::string& path) {
+  auto& ps = panel_state();
+  // Copy path into the InputText buffer so the UI reflects the auto-loaded path.
+  const std::size_t n = std::min(path.size(), sizeof(ps.path_input) - 1);
+  std::memcpy(ps.path_input, path.c_str(), n);
+  ps.path_input[n] = '\0';
+  do_load_observations();
+  return ps.loaded;
+}
+
 TargetObsScanResult smoke_scan_target_observations(const char* path) {
   TargetObsScanResult out;
   if (path == nullptr || path[0] == '\0') {

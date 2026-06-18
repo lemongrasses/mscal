@@ -51,4 +51,15 @@ struct CameraDatasetScanResult {
 CameraDatasetScanResult smoke_scan_camera_dataset(const char* path,
                                                   const char* format);
 
+/// Read-only snapshot of the currently loaded data source configuration.
+/// Used by the detector execution panel to build the detect-targets-debug command.
+struct CameraDataSourceInfo {
+  std::string images_path;
+  std::string image_format;  // "image_folder" | "euroc_camera" | "auto"
+  std::string sensor_id;
+  bool        loaded{false};
+};
+
+CameraDataSourceInfo get_camera_data_source_info();
+
 }  // namespace mscal::gui::workbench
