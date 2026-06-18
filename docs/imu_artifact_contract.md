@@ -394,4 +394,4 @@ changes are required for those waves to begin.
 | **M6i3** | IMU Allan curve review panel | **Done** — log-log ImPlot gyro/accel curves, noise summary table (CSV + YAML), smoke coverage |
 | **M6i4** | IMU calibration execution hook | **Done** — run imu-calibrate from GUI, create output dir, capture stdout/stderr, auto-load Allan artifacts into M6i3 panel |
 | **M6i5** | IMU artifact bundle writer | **Done** — add `calibration_report.md`, add `allan_noise_summary.yaml` to imu-calibrate output, add `calibration_type: imu_allan` to artifacts.yaml |
-| **M6j1** | Unified Camera + IMU dashboard | Side-by-side camera and IMU artifact review, export report package |
+| **M6j1** | Unified Camera + IMU dashboard | **Done** — Reports / Export panel, `UnifiedArtifactSummary`, manifest YAML + Markdown export |

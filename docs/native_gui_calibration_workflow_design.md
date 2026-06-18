@@ -30,7 +30,7 @@ Five top-level modes are proposed:
 | 2 | **Camera Calibration** | **data source + preview implemented** (M6h2) — detection/calibration M6h3–M6h5 |
 | 3 | **IMU Calibration** | **M6i2–M6i4 done** — raw preview, Allan review, imu-calibrate execution hook |
 | 4 | **Artifact Review** | **exists** (current GUI, M5f–M6g4; accessible via mode nav) |
-| 5 | **Reports / Export** | placeholder (M6h1) — full implementation M6j1 |
+| 5 | **Reports / Export** | **Done** (M6j1) — unified Camera + IMU summary panel, manifest + Markdown export |
 
 Mode 4 (Artifact Review) corresponds to the current GUI. It is the entry point when
 loading an existing artifact bundle or reviewing results from a previous CLI run.
@@ -326,9 +326,9 @@ handle image display.
 | **M6i1** | IMU artifact contract audit | **Done** — audit `imu-calibrate` outputs, define IMU artifact bundle contract, docs/tests only |
 | **M6i2** | IMU raw six-axis preview | **Done** — load IMU CSV, plot gyro/accel x/y/z time series with ImPlot, dataset diagnostics panel |
 | **M6i3** | IMU Allan curve review panel | **Done** — load `allan_curve.csv`, log-log ImPlot gyro/accel, noise summary table (CSV+YAML) |
-| **M6i4** | IMU calibration execution hook | Run `imu-calibrate` from GUI, capture stdout/stderr, auto-load artifact bundle |
+| **M6i4** | IMU calibration execution hook | **Done** — run `imu-calibrate` from GUI, capture stdout/stderr, auto-load artifact bundle |
 | **M6i5** | IMU artifact bundle writer | **Done** — `calibration_report.md`, `allan_noise_summary.yaml`, `calibration_type: imu_allan` in artifacts.yaml |
-| **M6j1** | Unified calibration dashboard | Camera + IMU session overview, export report package |
+| **M6j1** | Unified calibration dashboard | **Done** — Reports / Export panel, Camera + IMU artifact summary side by side, unified manifest + Markdown export |
 
 Waves M6h1–M6h5 form the camera workflow track.
 Waves M6i1–M6i3 form the IMU workflow track; M6i1 is a prerequisite.

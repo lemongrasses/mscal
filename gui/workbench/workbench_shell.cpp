@@ -1,4 +1,4 @@
-// workbench_shell.cpp — native mscal workbench (M5f–M6h2).
+// workbench_shell.cpp — native mscal workbench (M5f–M6j1).
 
 #include "workbench/workbench_shell.hpp"
 
@@ -13,6 +13,7 @@
 #include "workbench/camera_overlay_session_status.hpp"
 #include "workbench/session_file_loader.hpp"
 #include "workbench/session_file_writer.hpp"
+#include "workbench/unified_workflow_summary.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -563,38 +564,8 @@ void draw_home_panel() {
 // in M6i2 — see gui/workbench/imu_raw_preview.cpp.
 
 
-void draw_reports_export_placeholder() {
-  if (!ImGui::Begin("Reports / Export")) {
-    ImGui::End();
-    return;
-  }
-
-  ImGui::TextUnformatted("Reports / Export");
-  ImGui::Separator();
-  ImGui::Spacing();
-  ImGui::TextWrapped(
-      "Reports and artifact export are produced by backend calibration workflows. "
-      "Outputs include calibration_report.md, quality.yaml, and artifacts.yaml.");
-  ImGui::Spacing();
-  ImGui::TextUnformatted("Current artifacts:");
-  ImGui::BulletText("result.yaml — intrinsics and solver summary");
-  ImGui::BulletText("quality.yaml — quality gates and gate_results");
-  ImGui::BulletText("reprojection_report.yaml — compact diagnostics");
-  ImGui::BulletText("reprojection_residuals.yaml — per-corner residuals");
-  ImGui::BulletText("calibration_report.md — human-readable summary");
-  ImGui::BulletText("artifacts.yaml — indexes all files from this run");
-  ImGui::Spacing();
-  ImGui::Separator();
-  ImGui::TextDisabled(
-      "Unified dashboard and export controls are planned for M6j1. "
-      "To view current artifacts, use Existing Artifact Review.");
-  ImGui::Spacing();
-  if (ImGui::Button("Go to Existing Artifact Review")) {
-    state().active_mode = CalibrationWorkflowMode::ArtifactReview;
-  }
-
-  ImGui::End();
-}
+// draw_reports_export_placeholder() replaced by draw_unified_workflow_summary_panel()
+// in M6j1 — see gui/workbench/unified_workflow_summary.cpp.
 
 void draw_sessions_panel() {
   ImGui::SetNextWindowSize(ImVec2(360.0f, -1.0f), ImGuiCond_FirstUseEver);
@@ -795,7 +766,7 @@ void render_frame() {
       draw_welcome_panel();
       break;
     case CalibrationWorkflowMode::ReportsExport:
-      draw_reports_export_placeholder();
+      draw_unified_workflow_summary_panel();
       break;
   }
 

@@ -48,6 +48,8 @@ M6i4 IMU calibration execution hook (run imu-calibrate from GUI, capture stdout/
 [`manual_validation/runs/m6i4_imu_calibration_execution_hook.md`](manual_validation/runs/m6i4_imu_calibration_execution_hook.md).
 M6i5 IMU artifact bundle normalization (calibration_type, allan_noise_summary.yaml, calibration_report.md):
 [`manual_validation/runs/m6i5_imu_artifact_bundle_normalization.md`](manual_validation/runs/m6i5_imu_artifact_bundle_normalization.md).
+M6j1 unified Camera + IMU workflow demo pass (Reports / Export panel, manifest + Markdown export):
+[`manual_validation/runs/m6j1_unified_camera_imu_demo_pass.md`](manual_validation/runs/m6j1_unified_camera_imu_demo_pass.md).
 Session format:
 [`native_gui_session_file_design.md`](native_gui_session_file_design.md).
 

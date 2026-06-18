@@ -27,6 +27,9 @@
 // M6i4: --imu-calibrate-input <path> --imu-calibrate-output-dir <path>
 //   --imu-calibrate-sensor-id <id> --imu-calibrate-profile <profile>
 //   --smoke-exit-after-imu-calibrate — headless imu-calibrate execution smoke.
+// M6j1: --unified-camera-artifacts <path> --unified-imu-artifacts <path-or-dir>
+//   --unified-export-dir <path> --smoke-exit-after-unified-export — headless
+//   unified manifest + Markdown export smoke.
 
 #include <cstdio>
 #include <cstdlib>
@@ -51,6 +54,7 @@
 #include "workbench/imu_allan_curve_preview.hpp"
 #include "workbench/imu_calibration_execution.hpp"
 #include "workbench/imu_raw_preview.hpp"
+#include "workbench/unified_workflow_summary.hpp"
 #include "workbench/workbench_shell.hpp"
 
 namespace {
@@ -72,6 +76,7 @@ int main(int argc, char** argv) {
   bool        smoke_exit_after_imu_load          = false;
   bool        smoke_exit_after_imu_allan_load    = false;
   bool        smoke_exit_after_imu_calibrate     = false;
+  bool        smoke_exit_after_unified_export    = false;
   const char* imu_data_source                    = nullptr;
   const char* imu_data_source_format             = nullptr;
   const char* imu_allan_artifact_dir             = nullptr;
@@ -79,6 +84,9 @@ int main(int argc, char** argv) {
   const char* imu_calibrate_output_dir           = nullptr;
   const char* imu_calibrate_sensor_id            = nullptr;
   const char* imu_calibrate_profile              = nullptr;
+  const char* unified_camera_artifacts           = nullptr;
+  const char* unified_imu_artifacts              = nullptr;
+  const char* unified_export_dir                 = nullptr;
   const char* open_artifacts                     = nullptr;
   const char* camera_data_source                 = nullptr;
   const char* camera_data_source_format          = nullptr;
@@ -148,7 +156,35 @@ int main(int argc, char** argv) {
       imu_calibrate_sensor_id = argv[++i];
     } else if (std::strcmp(argv[i], "--imu-calibrate-profile") == 0 && i + 1 < argc) {
       imu_calibrate_profile = argv[++i];
+    } else if (std::strcmp(argv[i], "--smoke-exit-after-unified-export") == 0) {
+      smoke_exit_after_unified_export = true;
+    } else if (std::strcmp(argv[i], "--unified-camera-artifacts") == 0 && i + 1 < argc) {
+      unified_camera_artifacts = argv[++i];
+    } else if (std::strcmp(argv[i], "--unified-imu-artifacts") == 0 && i + 1 < argc) {
+      unified_imu_artifacts = argv[++i];
+    } else if (std::strcmp(argv[i], "--unified-export-dir") == 0 && i + 1 < argc) {
+      unified_export_dir = argv[++i];
     }
+  }
+
+  // Headless unified export smoke (M6j1): writes manifest + Markdown summary.
+  if (smoke_exit_after_unified_export) {
+    namespace wb = mscal::gui::workbench;
+    const auto r = wb::smoke_run_unified_export(
+        unified_camera_artifacts,
+        unified_imu_artifacts,
+        unified_export_dir);
+    if (r.ok) {
+      std::fprintf(stdout,
+                   "smoke-exit-after-unified-export: ok"
+                   " (manifest=%s markdown=%s)\n",
+                   r.manifest_written ? "written" : "not_written",
+                   r.markdown_written ? "written" : "not_written");
+      return EXIT_SUCCESS;
+    }
+    std::fprintf(stderr, "smoke-exit-after-unified-export: failed: %s\n",
+                 r.error.c_str());
+    return EXIT_FAILURE;
   }
 
   // Headless IMU load smoke (M6i2): parses CSV, reports diagnostics.
