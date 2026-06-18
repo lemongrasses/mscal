@@ -166,6 +166,9 @@ Camera calibration Phase 1 consolidation (M6f1):
 [`docs/manual_validation/runs/m6i5_imu_artifact_bundle_normalization.md`](docs/manual_validation/runs/m6i5_imu_artifact_bundle_normalization.md).
 **Unified Camera + IMU workflow demo pass (M6j1):**
 [`docs/manual_validation/runs/m6j1_unified_camera_imu_demo_pass.md`](docs/manual_validation/runs/m6j1_unified_camera_imu_demo_pass.md).
+**Phase 1 Camera + IMU GUI demo guide (M6j2):**
+[`docs/demo/phase1_camera_imu_gui_operator_guide.md`](docs/demo/phase1_camera_imu_gui_operator_guide.md),
+[`docs/demo/phase1_camera_imu_gui_demo_checklist.md`](docs/demo/phase1_camera_imu_gui_demo_checklist.md).
 Target observation view selection (M5aq):
 [`docs/target_observation_view_selection_design.md`](docs/target_observation_view_selection_design.md),
 CLI `select-target-observations`; EuRoC smoke

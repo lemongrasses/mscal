@@ -18,6 +18,10 @@ The guiding principle from `docs/09_gui_direction.md`:
 
 This document records the agreed direction and proposed implementation waves.
 
+Operator demo guide for the completed Phase 1 GUI workflow (M6j2):
+[`demo/phase1_camera_imu_gui_operator_guide.md`](demo/phase1_camera_imu_gui_operator_guide.md),
+[`demo/phase1_camera_imu_gui_demo_checklist.md`](demo/phase1_camera_imu_gui_demo_checklist.md).
+
 ---
 
 ## 2. Top-level GUI modes

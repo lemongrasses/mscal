@@ -524,3 +524,14 @@ set_tests_properties(e2e_native_gui_unified_camera_imu_demo PROPERTIES
   LABELS "e2e;gui;imu;camera;unified"
   TIMEOUT 300
 )
+
+# M6j2: Phase 1 Camera + IMU GUI demo guide doc presence.
+add_test(
+  NAME e2e_phase1_camera_imu_demo_guide
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_phase1_camera_imu_demo_guide.py
+)
+set_tests_properties(e2e_phase1_camera_imu_demo_guide PROPERTIES
+  LABELS "e2e;manual_validation;gui"
+)

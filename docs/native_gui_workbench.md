@@ -12,6 +12,9 @@ Phase 1 pipeline consolidation (M6f1):
 [`manual_validation/camera_calibration_phase1_consolidation.md`](manual_validation/camera_calibration_phase1_consolidation.md).
 Phase 1 release note (M6f2):
 [`manual_validation/camera_calibration_phase1_release_note.md`](manual_validation/camera_calibration_phase1_release_note.md).
+Phase 1 Camera + IMU GUI demo guide (M6j2):
+[`demo/phase1_camera_imu_gui_operator_guide.md`](demo/phase1_camera_imu_gui_operator_guide.md),
+[`demo/phase1_camera_imu_gui_demo_checklist.md`](demo/phase1_camera_imu_gui_demo_checklist.md).
 M6g1 EuRoC demo baseline:
 [`manual_validation/runs/m6g1_native_gui_euroc_demo_baseline.md`](manual_validation/runs/m6g1_native_gui_euroc_demo_baseline.md).
 M6g2 demo polish and headless smoke:

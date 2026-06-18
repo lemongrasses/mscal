@@ -1,0 +1,288 @@
+# Phase 1 Camera + IMU GUI operator guide
+
+This guide walks an operator through demonstrating the completed Phase 1 native GUI
+(`mscal-gui`) calibration workflow. It covers the Camera intrinsics workflow, the
+IMU Allan workflow, and the unified Reports / Export panel.
+
+See also:
+[demo checklist](phase1_camera_imu_gui_demo_checklist.md),
+[native GUI workbench](../native_gui_workbench.md),
+[calibration workflow design](../native_gui_calibration_workflow_design.md),
+[Phase 1 consolidation](../manual_validation/camera_calibration_phase1_consolidation.md).
+
+---
+
+## 1. Purpose
+
+This guide demonstrates the Phase 1 GUI calibration workflow:
+
+- **Camera intrinsics workflow** — load a camera dataset, detect targets, review
+  observations and coverage, run selection + calibration, review artifacts.
+- **IMU Allan workflow** — load IMU CSV, preview raw six-axis data, run
+  `imu-calibrate`, review Allan deviation curves and the noise summary.
+- **Unified Reports / Export** — summarize Camera and IMU artifact bundles side by
+  side and export a manifest + Markdown summary package.
+
+This is a **Phase 1** workflow. It does **not** include stereo calibration,
+camera-IMU extrinsic calibration, live streaming, or asynchronous execution.
+
+---
+
+## 2. Build and launch
+
+```bash
+bash scripts/check_env.sh
+bash scripts/build_and_test.sh system-deps
+cmake --build build/desktop-dev
+./build/desktop-dev/apps/mscal_gui/mscal-gui
+```
+
+Display requirement:
+
+- The interactive GUI requires a **real display** — native desktop, WSLg, VNC, or
+  X11 forwarding that genuinely supports GLFW/OpenGL.
+- If no OpenGL-capable display is available, use the **headless smoke commands**
+  (Section 6) to validate the non-visual paths.
+- `build/desktop-dev` is the GUI build (vcpkg, `MSCAL_WITH_GUI=ON`); `build/system-deps`
+  is the baseline build used for the headless smoke binary in Section 6.
+
+---
+
+## 3. Camera workflow demo
+
+Step-by-step in the GUI:
+
+1. Open **Camera Calibration** from the sidebar.
+2. Load a camera data source (`image_folder` or `euroc_camera`).
+3. Confirm the **image preview** renders the first frame.
+4. Confirm the **sensor.yaml** and **target-config** selections in the
+   Sensor / Target Config section.
+5. Run **target detection** (sets an output dir; it is auto-created if missing).
+6. Confirm `target_observations.yaml` **auto-loads** after detection.
+7. Confirm the detected-corner **overlay** appears on the image preview
+   (checkerboard numeric IDs or AprilGrid tag-aware labels).
+8. Confirm **coverage guidance** (3×3 image-space grid) is shown.
+9. Run **Selection + Calibration** (`select-target-observations` then
+   `camera-calibrate`).
+10. Confirm `artifacts.yaml` **auto-loads** into Artifact Review on success.
+11. Review **result**, **quality** gate results, **residuals**, and the
+    **calibration report** in Artifact Review.
+
+### Example real-data paths (local-only — not committed, may not exist on this machine)
+
+```text
+DATASET_ROOT=/home/point-3050/lemongrass/datasets/mscal/calibration_datasets
+
+Checkerboard:
+  camera source: $DATASET_ROOT/cam_checkerboard/mav0/cam0
+  target config: $DATASET_ROOT/cam_checkerboard/checkerboard_7x6.yaml
+  sensor config: $DATASET_ROOT/cam_checkerboard/mav0/cam0/sensor.yaml
+  output root:   /tmp/mscal_phase1_demo/camera_checkerboard
+
+AprilGrid:
+  camera source: $DATASET_ROOT/cam_april/mav0/cam0
+  target config: matching AprilGrid YAML under $DATASET_ROOT/cam_april
+  sensor config: $DATASET_ROOT/cam_april/mav0/cam0/sensor.yaml
+  output root:   /tmp/mscal_phase1_demo/camera_april
+```
+
+These paths are **local examples only**. Do not assume they exist on every machine,
+and do not commit real EuRoC data or `/tmp` outputs.
+
+### Committed fixtures (no real data required)
+
+For a demo without real datasets, the committed synthetic observations work with
+the headless calibration smoke:
+
+```text
+observations: tests/fixtures/target_observations/checkerboard_calibration_synthetic.yaml
+camera config: tests/fixtures/camera_configs/sensor_640x480.yaml
+```
+
+---
+
+## 4. IMU workflow demo
+
+Step-by-step in the GUI:
+
+1. Open **IMU Calibration** from the sidebar.
+2. Load an **IMU CSV** data source.
+3. Confirm the **raw gyro/accel six-axis preview**.
+4. Set the `imu-calibrate` **output directory**.
+5. Run **IMU calibration**.
+6. Confirm the **Allan artifacts auto-load**.
+7. Confirm the **gyro/accel Allan deviation curves** render.
+8. Confirm the **noise summary table**.
+
+### Committed fixture
+
+```text
+tests/fixtures/imu_allan/matlab_reference_input.csv
+```
+
+### Output
+
+```text
+/tmp/mscal_phase1_demo/imu_allan
+```
+
+The IMU bundle written by `imu-calibrate` contains `result.yaml`, `quality.yaml`,
+`diagnostics.yaml`, `allan_curve.csv`, `allan_noise_summary.csv`,
+`allan_noise_summary.yaml`, `calibration_report.md`, and `artifacts.yaml`
+(with `calibration_type: imu_allan` and `sensor_id`).
+
+---
+
+## 5. Reports / Export demo
+
+Step-by-step in the GUI:
+
+1. Open **Reports / Export** from the sidebar.
+2. Confirm the **Camera artifact summary** (status, calibration_type, sensor_id,
+   artifact path, report path).
+3. Confirm the **IMU artifact summary** (same layout).
+4. Set the **export directory**.
+5. Click **Generate Summary Package**.
+6. Inspect the generated files:
+
+   - `unified_calibration_manifest.yaml`
+   - `unified_calibration_summary.md`
+
+### Output
+
+```text
+/tmp/mscal_phase1_demo/unified_report
+```
+
+The export only writes a lightweight manifest and Markdown summary referencing
+existing on-disk artifact paths; no large artifact files are copied.
+
+---
+
+## 6. Headless validation commands
+
+These run without a GUI display where possible (the GUI binary exits after the
+requested smoke step). Use the `build/system-deps` binary for the baseline build.
+
+```bash
+bash scripts/check_env.sh
+bash scripts/build_and_test.sh system-deps
+
+# Basic launch smoke (no workflow)
+./build/system-deps/apps/mscal_gui/mscal-gui --smoke-exit
+
+# IMU CSV load smoke
+./build/system-deps/apps/mscal_gui/mscal-gui \
+  --imu-data-source tests/fixtures/imu_allan/matlab_reference_input.csv \
+  --imu-data-source-format auto \
+  --smoke-exit-after-imu-load
+```
+
+Representative IMU calibration smoke:
+
+```bash
+rm -rf /tmp/mscal_phase1_demo_imu_smoke
+
+./build/system-deps/apps/mscal_gui/mscal-gui \
+  --imu-calibrate-input tests/fixtures/imu_allan/matlab_reference_input.csv \
+  --imu-calibrate-output-dir /tmp/mscal_phase1_demo_imu_smoke \
+  --imu-calibrate-sensor-id imu0 \
+  --imu-calibrate-profile default \
+  --smoke-exit-after-imu-calibrate
+```
+
+Unified export smoke using the generated IMU output and the committed camera
+artifact example:
+
+```bash
+rm -rf /tmp/mscal_phase1_demo_unified
+
+./build/system-deps/apps/mscal_gui/mscal-gui \
+  --unified-camera-artifacts examples/artifacts/camera_checkerboard_synthetic/artifacts.yaml \
+  --unified-imu-artifacts /tmp/mscal_phase1_demo_imu_smoke \
+  --unified-export-dir /tmp/mscal_phase1_demo_unified \
+  --smoke-exit-after-unified-export
+```
+
+> Note: if `build/system-deps` was configured with `MSCAL_BUILD_APPS=OFF` (no
+> `libcli11-dev`) or `MSCAL_WITH_GUI=OFF`, the `mscal-gui` binary may not be present
+> in that tree. In that case use `build/desktop-dev/apps/mscal_gui/mscal-gui` for the
+> headless smoke commands.
+
+---
+
+## 7. Presentation script
+
+A concise 3–5 minute speaking script.
+
+**Problem statement (~30s).**
+"Multi-sensor calibration normally means juggling several command-line tools and
+hand-checking YAML. mscal Phase 1 brings the monocular camera and IMU calibration
+workflows into a single guided GUI: load data, run calibration, review results,
+and export a combined report."
+
+**Camera workflow (~60s).**
+"In Camera Calibration I load a dataset and immediately see the image preview.
+I pick the sensor.yaml and target-config, run detection, and the detected corners
+overlay on the image with coverage guidance telling me where the board still needs
+to appear. One click runs selection plus calibration, and the artifacts load straight
+into the review panel — intrinsics, quality gates, residuals, and a calibration report."
+
+**IMU workflow (~60s).**
+"In IMU Calibration I load an IMU CSV and preview the raw six-axis data. I run
+imu-calibrate and the Allan deviation curves and noise summary load automatically,
+so I can read off the gyro and accel noise parameters."
+
+**Unified report (~45s).**
+"Reports / Export shows the camera and IMU results side by side, and exports a
+manifest plus a Markdown summary that references every artifact — a single handoff
+artifact for a calibration session."
+
+**Current limitations (~30s).**
+"This is Phase 1: monocular camera and IMU only. Execution is synchronous — when you
+click Run the GUI waits for the tool to finish. There is no stereo, no camera-IMU
+extrinsics, no live streaming, and no session persistence yet."
+
+**Next phase (~15s).**
+"Phase 2 starts with stereo / multi-camera calibration design, then camera-IMU
+extrinsics."
+
+---
+
+## 8. Known limitations
+
+- Detector / camera calibration / `imu-calibrate` execution is currently **blocking**
+  (the GUI thread waits for the subprocess to finish).
+- No cancel button or progress bar.
+- No one-click full pipeline ("Run All").
+- No persistent session file; input paths and run state are in-memory only.
+- No live camera stream.
+- No live IMU stream.
+- No stereo calibration.
+- No camera-IMU extrinsic calibration.
+- Real dataset paths are **local** and **not committed**.
+- Old artifact bundles may not contain `calibration_type` and are shown as `unknown`
+  (graceful degradation; no migration).
+
+---
+
+## 9. Troubleshooting
+
+| Symptom | Likely cause / fix |
+|---------|--------------------|
+| GUI will not open (X11/GLFW/OpenGL error) | No OpenGL-capable display. Use a real desktop, WSLg, or VNC; otherwise use the headless smoke commands in Section 6. |
+| Detection produces no `target_observations` | Wrong target-config geometry, wrong target type, or AprilGrid backend not built in this preset. Verify the target-config matches the board and that detection exit code is 0. |
+| Camera calibration fails with quality **exit 3** | Calibration solved but quality gates failed. Artifacts are still written — open `quality.yaml` and `calibration_report.md` to read the gate decisions. Try more/better-distributed views. |
+| IMU Allan artifacts do not load | Confirm the output directory contains `artifacts.yaml` (or `allan_curve.csv` + summary). Re-run `imu-calibrate` and check its exit code. |
+| Reports / Export missing a Camera or IMU section | That sensor has not been run in this session, or the run state has no `artifacts.yaml`. Run the corresponding workflow first; the panel reads the most recent run state per sensor type. |
+| Output directory permission errors | Choose a writable output directory (e.g., under `/tmp` or your home). Output dirs are auto-created but cannot override permission failures. |
+
+---
+
+## 10. Do not claim during a demo
+
+- Do not claim stereo calibration is implemented.
+- Do not claim camera-IMU extrinsic calibration is implemented.
+- Do not claim live streaming is implemented.
+- Do not claim execution is asynchronous.
+- Do not claim all real datasets are committed.
