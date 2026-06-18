@@ -322,6 +322,7 @@ handle image display.
 | **M6h4a** | GUI detector execution hook | **Done** — synchronous detect-targets-debug execution from GUI, command preview, stdout/stderr capture, auto-load generated observations |
 | **M6h4b** | GUI camera config picker | **Done** — Sensor/Target Config section, sensor.yaml inference, target-config candidate search, shared state for detector + future calibration run |
 | **M6h5** | Camera calibration run integration | **Done** — synchronous select-target-observations + camera-calibrate from GUI; command previews, stdout/stderr capture, auto-load artifacts into Artifact Review |
+| **M6h6** | End-to-end camera workflow demo pass | **Done** — output directory auto-creation, live step guidance, E2E demo-pass test |
 | **M6i1** | IMU artifact contract and output review | Audit `imu-calibrate` outputs, define IMU artifact bundle schema, docs/tests only |
 | **M6i2** | IMU raw six-axis preview | Load IMU CSV, plot gyro/accel x/y/z time series, sample rate/duration/gap diagnostics |
 | **M6i3** | IMU Allan curve GUI | Load or compute Allan curves, log-log plot, noise parameter table with units |
@@ -391,8 +392,14 @@ failure (exit 3) with `artifacts.yaml` present, the result can be auto-loaded
 into Existing Artifact Review mode. The workflow is now usable end-to-end:
 data source → sensor/target config → detect → coverage → calibration run → artifact review.
 
-**Next: M6h6 — end-to-end camera workflow demo pass**
-or **M6i1 — IMU artifact contract audit** (prerequisite for IMU GUI).
+**M6h6 is done.** Output directories are now auto-created before running
+detector, selection, and calibration commands. A live step-by-step guidance
+section shows the current completion state for each workflow step. The full
+end-to-end Camera Calibration workflow (dataset load → detection → coverage →
+selection + calibration → artifact review) is now usable without pre-creating
+any directories.
+
+**Next: M6i1 — IMU artifact contract audit** (prerequisite for IMU GUI).
 
 IMU track (M6i1) can begin in parallel with camera workflow work, since
 M6i1 is docs/audit only and does not conflict with camera workflow development.

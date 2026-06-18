@@ -314,18 +314,51 @@ void draw_image_preview_section() {
 }
 
 void draw_next_steps_section() {
-  ImGui::SeparatorText("Next Steps  (placeholders)");
-  ImGui::BeginDisabled(true);
-  ImGui::Button("Target Setup (M6h3+)");
-  ImGui::SameLine();
-  ImGui::Button("Coverage Guidance (M6h4)");
-  ImGui::SameLine();
-  ImGui::Button("Calibration Run (M6h5)");
-  ImGui::EndDisabled();
-  ImGui::TextDisabled(
-      "Data source, image preview, and target observation overlay are "
-      "available (M6h2/M6h3). "
-      "Coverage guidance and calibration will be wired in M6h4–M6h5.");
+  ImGui::SeparatorText("Camera Calibration Workflow");
+
+  const auto& state = panel_state();
+  const ImVec4 green {0.4f, 1.0f, 0.5f, 1.0f};
+  const ImVec4 amber {1.0f, 0.8f, 0.4f, 1.0f};
+
+  // Step 1 — data source.
+  if (state.preview.loaded) {
+    ImGui::TextColored(green, "1 Camera data source loaded (%zu frame(s)).",
+                       state.preview.frames.size());
+  } else {
+    ImGui::TextColored(amber, "1 Load a camera data source above.");
+  }
+
+  // Step 2 — sensor.yaml + target-config.
+  const auto* wfg        = get_camera_workflow_config();
+  const bool  has_sensor = wfg && !wfg->camera_config_path.empty();
+  const bool  has_target = wfg && !wfg->target_config_path.empty();
+  if (has_sensor && has_target) {
+    ImGui::TextColored(green, "2 Sensor / Target Config selected.");
+  } else {
+    ImGui::TextColored(amber,
+        "2 Select sensor.yaml and target-config in Sensor / Target Config.");
+  }
+
+  // Step 3 — target observations.
+  const std::string obs_path = get_loaded_observations_path();
+  if (!obs_path.empty()) {
+    ImGui::TextColored(green, "3 Target observations loaded.");
+  } else {
+    ImGui::TextColored(amber,
+        "3 Run target detection or load target_observations.yaml.");
+  }
+
+  // Step 4 — calibration run.
+  const auto* cal      = get_calibration_run_state();
+  const bool  cal_done = cal &&
+      cal->status == CameraCalibrationRunStatus::Succeeded;
+  if (cal_done) {
+    ImGui::TextColored(green,
+        "4 Calibration complete. Review results in Artifact Review.");
+  } else {
+    ImGui::TextColored(amber,
+        "4 Set output directories and click Run Selection + Calibration.");
+  }
 }
 
 }  // namespace

@@ -133,6 +133,28 @@ void do_run_calibration() {
     return;
   }
 
+  // Create output directories if they do not yet exist.
+  {
+    std::error_code ec;
+    std::filesystem::create_directories(run.selection_output_dir, ec);
+    if (ec) {
+      run.status        = CameraCalibrationRunStatus::Failed;
+      run.error_message = "Failed to create selection output directory: " +
+                          run.selection_output_dir + " (" + ec.message() + ")";
+      return;
+    }
+  }
+  {
+    std::error_code ec;
+    std::filesystem::create_directories(run.calibration_output_dir, ec);
+    if (ec) {
+      run.status        = CameraCalibrationRunStatus::Failed;
+      run.error_message = "Failed to create calibration output directory: " +
+                          run.calibration_output_dir + " (" + ec.message() + ")";
+      return;
+    }
+  }
+
   // Reset run state.
   run.selection_exit_code          = -1;
   run.calibration_exit_code        = -1;
@@ -440,6 +462,26 @@ CalibrationRunSmokeResult smoke_run_calibration(
   if (!calibration_output_dir || calibration_output_dir[0] == '\0') {
     out.error = "calibration_output_dir is empty";
     return out;
+  }
+
+  // Create output directories if missing (mirrors do_run_calibration behaviour).
+  {
+    std::error_code ec;
+    std::filesystem::create_directories(selection_output_dir, ec);
+    if (ec) {
+      out.error = "failed to create selection output directory: " +
+                  std::string(selection_output_dir) + " (" + ec.message() + ")";
+      return out;
+    }
+  }
+  {
+    std::error_code ec;
+    std::filesystem::create_directories(calibration_output_dir, ec);
+    if (ec) {
+      out.error = "failed to create calibration output directory: " +
+                  std::string(calibration_output_dir) + " (" + ec.message() + ")";
+      return out;
+    }
   }
 
   // Step 1 — select-target-observations (max 100 views, default strategy).

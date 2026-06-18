@@ -98,6 +98,18 @@ void do_run_detection() {
     return;
   }
 
+  // Create output directory if it does not exist.
+  {
+    std::error_code ec;
+    std::filesystem::create_directories(ex.output_dir, ec);
+    if (ec) {
+      ex.status        = CameraDetectorRunStatus::Failed;
+      ex.error_message = "Failed to create output directory: " +
+                         ex.output_dir + " (" + ec.message() + ")";
+      return;
+    }
+  }
+
   // Build command and run.
   ex.command_line   = build_detect_command(ex, src);
   ex.status         = CameraDetectorRunStatus::Running;

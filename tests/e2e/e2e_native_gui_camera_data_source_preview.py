@@ -65,7 +65,7 @@ SHELL_NEEDLES = [
     "Scan / Load Dataset",
     "Image Folder",
     "EuRoC Camera",
-    "Next Steps",
+    "Camera Calibration Workflow",
     "M6h3",
     "M6h4",
     "M6h5",
