@@ -40,6 +40,8 @@ M6i1 IMU artifact contract audit (imu-calibrate output audit, IMU GUI bundle con
 [`manual_validation/runs/m6i1_imu_artifact_contract_audit.md`](manual_validation/runs/m6i1_imu_artifact_contract_audit.md).
 IMU artifact contract design:
 [`imu_artifact_contract.md`](imu_artifact_contract.md).
+M6i2 IMU raw six-axis preview (CSV load, gyro/accel ImPlot, dataset diagnostics):
+[`manual_validation/runs/m6i2_imu_raw_six_axis_preview.md`](manual_validation/runs/m6i2_imu_raw_six_axis_preview.md).
 Session format:
 [`native_gui_session_file_design.md`](native_gui_session_file_design.md).
 

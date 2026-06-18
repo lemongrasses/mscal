@@ -471,3 +471,13 @@ add_test(
 set_tests_properties(e2e_imu_artifact_contract PROPERTIES
   LABELS "e2e;imu"
 )
+
+add_test(
+  NAME e2e_native_gui_imu_raw_preview
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_imu_raw_preview.py
+)
+set_tests_properties(e2e_native_gui_imu_raw_preview PROPERTIES
+  LABELS "e2e;gui;imu"
+)

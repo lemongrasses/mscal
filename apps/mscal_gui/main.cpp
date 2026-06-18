@@ -20,6 +20,8 @@
 // M6h5: --calibration-input-observations <path> --calibration-camera-config <path>
 //   --selection-output-dir <path> --calibration-output-dir <path>
 //   --smoke-exit-after-calibration-run — headless selection + calibration smoke.
+// M6i2: --imu-data-source <path> --imu-data-source-format <fmt>
+//   --smoke-exit-after-imu-load — headless IMU CSV load smoke.
 
 #include <cstdio>
 #include <cstdlib>
@@ -41,6 +43,7 @@
 #include "workbench/camera_data_source_panel.hpp"
 #include "workbench/camera_target_observation_panel.hpp"
 #include "workbench/camera_workflow_config.hpp"
+#include "workbench/imu_raw_preview.hpp"
 #include "workbench/workbench_shell.hpp"
 
 namespace {
@@ -59,6 +62,9 @@ int main(int argc, char** argv) {
   bool        smoke_exit_after_coverage          = false;
   bool        smoke_exit_after_config_load       = false;
   bool        smoke_exit_after_calibration_run   = false;
+  bool        smoke_exit_after_imu_load          = false;
+  const char* imu_data_source                    = nullptr;
+  const char* imu_data_source_format             = nullptr;
   const char* open_artifacts                     = nullptr;
   const char* camera_data_source                 = nullptr;
   const char* camera_data_source_format          = nullptr;
@@ -108,7 +114,32 @@ int main(int argc, char** argv) {
       calibration_selection_output_dir = argv[++i];
     } else if (std::strcmp(argv[i], "--calibration-output-dir") == 0 && i + 1 < argc) {
       calibration_output_dir = argv[++i];
+    } else if (std::strcmp(argv[i], "--smoke-exit-after-imu-load") == 0) {
+      smoke_exit_after_imu_load = true;
+    } else if (std::strcmp(argv[i], "--imu-data-source") == 0 && i + 1 < argc) {
+      imu_data_source = argv[++i];
+    } else if (std::strcmp(argv[i], "--imu-data-source-format") == 0 && i + 1 < argc) {
+      imu_data_source_format = argv[++i];
     }
+  }
+
+  // Headless IMU load smoke (M6i2): parses CSV, reports diagnostics.
+  if (imu_data_source && smoke_exit_after_imu_load) {
+    namespace wb = mscal::gui::workbench;
+    const auto r = wb::smoke_load_imu(imu_data_source, imu_data_source_format);
+    if (r.ok) {
+      std::fprintf(
+          stdout,
+          "smoke-exit-after-imu-load: ok"
+          " (rows=%zu duration=%.3fs rate=%.1fHz"
+          " gaps=%zu dup=%zu nonfinite=%zu)\n",
+          r.row_count, r.duration_s, r.sample_rate_hz,
+          r.gap_count, r.duplicate_timestamp_count, r.nonfinite_sample_count);
+      return EXIT_SUCCESS;
+    }
+    std::fprintf(stderr, "smoke-exit-after-imu-load: failed: %s\n",
+                 r.error.c_str());
+    return EXIT_FAILURE;
   }
 
   // Headless calibration run smoke (M6h5): runs select-target-observations

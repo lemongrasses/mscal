@@ -324,7 +324,7 @@ handle image display.
 | **M6h5** | Camera calibration run integration | **Done** — synchronous select-target-observations + camera-calibrate from GUI; command previews, stdout/stderr capture, auto-load artifacts into Artifact Review |
 | **M6h6** | End-to-end camera workflow demo pass | **Done** — output directory auto-creation, live step guidance, E2E demo-pass test |
 | **M6i1** | IMU artifact contract audit | **Done** — audit `imu-calibrate` outputs, define IMU artifact bundle contract, docs/tests only |
-| **M6i2** | IMU raw six-axis preview | Load IMU CSV, plot gyro/accel x/y/z time series, sample rate/duration/gap diagnostics |
+| **M6i2** | IMU raw six-axis preview | **Done** — load IMU CSV, plot gyro/accel x/y/z time series with ImPlot, dataset diagnostics panel |
 | **M6i3** | IMU Allan curve review panel | Load `allan_curve.csv`, log-log ImPlot, noise parameter table with units, quality gate display |
 | **M6i4** | IMU calibration execution hook | Run `imu-calibrate` from GUI, capture stdout/stderr, auto-load artifact bundle |
 | **M6i5** | IMU artifact bundle writer | Add `calibration_report.md`, harmonize `allan_noise_summary` format, add `calibration_type` field |
@@ -406,5 +406,9 @@ any directories.
 `allan_curve.csv`) is sufficient for M6i2 and M6i3. The primary gap is a
 missing `calibration_report.md` — addressed in M6i5.
 
-**Next: M6i2 — IMU raw six-axis preview** — load IMU CSV, plot gyro/accel
-time series, show diagnostics metadata panel.
+**M6i2 is done.** The IMU Calibration mode now loads IMU CSV data and shows
+gyro x/y/z and accel x/y/z time series in ImPlot, plus a dataset diagnostics
+summary (row count, duration, sample rate, gap count, etc.).
+
+**Next: M6i3 — IMU Allan curve review panel** — load `allan_curve.csv`,
+log-log ImPlot, noise parameter table, quality gate display.

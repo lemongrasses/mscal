@@ -390,7 +390,7 @@ changes are required for those waves to begin.
 | Wave | Title | Scope |
 |------|-------|-------|
 | **M6i1** | IMU artifact contract audit | **Done** — this document |
-| **M6i2** | IMU raw six-axis preview | Load IMU CSV, plot gyro/accel x/y/z time series, show diagnostics metadata |
+| **M6i2** | IMU raw six-axis preview | **Done** — load IMU CSV, plot gyro/accel x/y/z time series with ImPlot, dataset diagnostics panel |
 | **M6i3** | IMU Allan curve review panel | Load allan_curve.csv, log-log ImPlot, noise parameter table, quality gate display |
 | **M6i4** | IMU calibration execution hook | Run imu-calibrate from GUI, capture output, auto-load artifacts |
 | **M6i5** | IMU artifact bundle writer | Add calibration_report.md, harmonize allan_noise_summary format, add calibration_type field |

@@ -9,6 +9,7 @@
 #include "workbench/artifact_load_ux.hpp"
 #include "workbench/camera_panel.hpp"
 #include "workbench/imu_panel.hpp"
+#include "workbench/imu_raw_preview.hpp"
 #include "workbench/camera_overlay_session_status.hpp"
 #include "workbench/session_file_loader.hpp"
 #include "workbench/session_file_writer.hpp"
@@ -558,42 +559,9 @@ void draw_home_panel() {
 
 // draw_camera_workflow_placeholder() replaced by draw_camera_data_source_panel()
 // in M6h2 — see gui/workbench/camera_data_source_panel.cpp.
+// draw_imu_workflow_placeholder() replaced by draw_imu_raw_preview_panel()
+// in M6i2 — see gui/workbench/imu_raw_preview.cpp.
 
-void draw_imu_workflow_placeholder() {
-  if (!ImGui::Begin("IMU Calibration")) {
-    ImGui::End();
-    return;
-  }
-
-  ImGui::TextUnformatted("IMU Calibration Workflow");
-  ImGui::Separator();
-  ImGui::Spacing();
-  ImGui::TextWrapped(
-      "Full IMU Allan-deviation calibration workflow. "
-      "Stages will be implemented in M6i1–M6i3.");
-  ImGui::Spacing();
-
-  ImGui::TextUnformatted("Workflow stages:");
-  const char* stages[] = {
-      "1. Data Source            (M6i1 — artifact contract audit first)",
-      "2. Raw Six-Axis Preview   (M6i2 — not yet implemented)",
-      "3. Allan Analysis         (M6i3 — Allan curve GUI)",
-      "4. Noise Parameter Review (M6i3 — not yet implemented)",
-      "5. Quality / Export       (M6i3 — not yet implemented)",
-  };
-  for (const auto* s : stages) {
-    ImGui::BulletText("%s", s);
-  }
-
-  ImGui::Spacing();
-  ImGui::Separator();
-  ImGui::TextWrapped(
-      "Backend CLI stages are already implemented: "
-      "imu-calibrate, imu-allan-debug. "
-      "GUI integration requires IMU artifact contract audit (M6i1) first.");
-
-  ImGui::End();
-}
 
 void draw_reports_export_placeholder() {
   if (!ImGui::Begin("Reports / Export")) {
@@ -820,7 +788,7 @@ void render_frame() {
       draw_camera_data_source_panel();
       break;
     case CalibrationWorkflowMode::ImuCalibration:
-      draw_imu_workflow_placeholder();
+      draw_imu_raw_preview_panel();
       break;
     case CalibrationWorkflowMode::ArtifactReview:
       draw_sessions_panel();

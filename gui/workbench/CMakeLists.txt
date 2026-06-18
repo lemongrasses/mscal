@@ -44,6 +44,7 @@ add_library(mscal_gui_workbench STATIC
   camera_workflow_config.cpp
   camera_cli_utils.cpp
   camera_calibration_run.cpp
+  imu_raw_preview.cpp
 )
 
 add_library(mscal::gui::workbench ALIAS mscal_gui_workbench)
@@ -59,6 +60,7 @@ target_link_libraries(mscal_gui_workbench
   PRIVATE
     mscal::options
     mscal::adapters::common
+    mscal::adapters::imu_csv
     mscal::adapters::euroc_camera
     mscal::adapters::camera_image_folder
     imgui::imgui
