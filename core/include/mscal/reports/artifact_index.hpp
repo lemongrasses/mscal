@@ -26,7 +26,9 @@ struct ArtifactEntry {
 
 struct ArtifactIndex {
   std::string                  schema{"mscal.artifacts.v1"};
+  std::string                  calibration_type;  // e.g. "imu_allan", "camera_intrinsics"
   std::string                  run_id;
+  std::string                  sensor_id;
   std::string                  out_dir;     // absolute or workspace-relative
   std::map<std::string, std::string> named; // e.g. "result" -> "result.yaml"
   std::vector<ArtifactEntry>   extras;

@@ -179,9 +179,11 @@ Expected<ArtifactIndex> load_artifact_index_from_string(const std::string& yaml_
   }
 
   ArtifactIndex out;
-  out.schema  = n["schema"]  .as<std::string>("mscal.artifacts.v1");
-  out.run_id  = n["run_id"]  .as<std::string>("");
-  out.out_dir = n["out_dir"] .as<std::string>("");
+  out.schema           = n["schema"]           .as<std::string>("mscal.artifacts.v1");
+  out.calibration_type = n["calibration_type"] .as<std::string>("");
+  out.run_id           = n["run_id"]           .as<std::string>("");
+  out.sensor_id        = n["sensor_id"]        .as<std::string>("");
+  out.out_dir          = n["out_dir"]          .as<std::string>("");
 
   if (out.schema != "mscal.artifacts.v1") {
     return Status::fail(ErrorCode::SchemaMismatch,
@@ -215,6 +217,8 @@ Expected<ArtifactIndex> load_artifact_index_from_file(const std::string& path) {
 Expected<std::string> save_artifact_index_to_string(const ArtifactIndex& a) {
   YAML::Node root;
   root["schema"]  = a.schema;
+  if (!a.calibration_type.empty()) root["calibration_type"] = a.calibration_type;
+  if (!a.sensor_id.empty())        root["sensor_id"]        = a.sensor_id;
   root["run_id"]  = a.run_id;
   root["out_dir"] = a.out_dir;
 

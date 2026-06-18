@@ -547,7 +547,9 @@ int run_imu_allan_debug(const std::string& imu_path,
     return static_cast<int>(exit_code_for(s.code()));
   }
   mscal::ArtifactIndex artifacts;
-  artifacts.out_dir = out_dir;
+  artifacts.calibration_type = "imu_allan";
+  artifacts.sensor_id        = dataset.sensor_id.id();
+  artifacts.out_dir          = out_dir;
   artifacts.named["allan_curve"]         = "allan_curve.csv";
   artifacts.named["allan_noise_summary"] = "allan_noise_summary.yaml";
   artifacts.named["diagnostics"]         = "diagnostics.yaml";

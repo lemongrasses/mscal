@@ -473,6 +473,17 @@ set_tests_properties(e2e_imu_artifact_contract PROPERTIES
 )
 
 add_test(
+  NAME e2e_imu_artifact_bundle_normalization
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_imu_artifact_bundle_normalization.py
+)
+set_tests_properties(e2e_imu_artifact_bundle_normalization PROPERTIES
+  LABELS "e2e;imu;artifacts"
+  TIMEOUT 300
+)
+
+add_test(
   NAME e2e_native_gui_imu_raw_preview
   COMMAND
     ${Python3_EXECUTABLE}

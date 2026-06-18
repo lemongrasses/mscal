@@ -327,7 +327,7 @@ handle image display.
 | **M6i2** | IMU raw six-axis preview | **Done** — load IMU CSV, plot gyro/accel x/y/z time series with ImPlot, dataset diagnostics panel |
 | **M6i3** | IMU Allan curve review panel | **Done** — load `allan_curve.csv`, log-log ImPlot gyro/accel, noise summary table (CSV+YAML) |
 | **M6i4** | IMU calibration execution hook | Run `imu-calibrate` from GUI, capture stdout/stderr, auto-load artifact bundle |
-| **M6i5** | IMU artifact bundle writer | Add `calibration_report.md`, harmonize `allan_noise_summary` format, add `calibration_type` field |
+| **M6i5** | IMU artifact bundle writer | **Done** — `calibration_report.md`, `allan_noise_summary.yaml`, `calibration_type: imu_allan` in artifacts.yaml |
 | **M6j1** | Unified calibration dashboard | Camera + IMU session overview, export report package |
 
 Waves M6h1–M6h5 form the camera workflow track.

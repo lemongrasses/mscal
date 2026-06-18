@@ -162,6 +162,8 @@ Camera calibration Phase 1 consolidation (M6f1):
 [`docs/manual_validation/runs/m6i3_imu_allan_curve_gui.md`](docs/manual_validation/runs/m6i3_imu_allan_curve_gui.md).
 **Native GUI IMU calibration execution hook (M6i4):**
 [`docs/manual_validation/runs/m6i4_imu_calibration_execution_hook.md`](docs/manual_validation/runs/m6i4_imu_calibration_execution_hook.md).
+**IMU artifact bundle normalization (M6i5):**
+[`docs/manual_validation/runs/m6i5_imu_artifact_bundle_normalization.md`](docs/manual_validation/runs/m6i5_imu_artifact_bundle_normalization.md).
 Target observation view selection (M5aq):
 [`docs/target_observation_view_selection_design.md`](docs/target_observation_view_selection_design.md),
 CLI `select-target-observations`; EuRoC smoke

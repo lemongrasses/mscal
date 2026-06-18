@@ -15,6 +15,8 @@ EXPECTED_ARTIFACTS = frozenset([
     "artifacts.yaml",
     "allan_curve.csv",
     "allan_noise_summary.csv",
+    "allan_noise_summary.yaml",   # M6i5: added alongside CSV
+    "calibration_report.md",      # M6i5: human-readable report
 ])
 
 ARTIFACT_INDEX_KEYS = (
@@ -38,7 +40,7 @@ def run_cli(cli, args):
 
 
 def assert_exact_output_dir(out):
-    """Output directory must contain exactly the six production artifacts."""
+    """Output directory must contain exactly the expected production artifacts."""
     names = set(os.listdir(out))
     if names != EXPECTED_ARTIFACTS:
         extra = sorted(names - EXPECTED_ARTIFACTS)
