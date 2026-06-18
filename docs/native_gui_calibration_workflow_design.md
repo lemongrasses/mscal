@@ -323,9 +323,11 @@ handle image display.
 | **M6h4b** | GUI camera config picker | **Done** — Sensor/Target Config section, sensor.yaml inference, target-config candidate search, shared state for detector + future calibration run |
 | **M6h5** | Camera calibration run integration | **Done** — synchronous select-target-observations + camera-calibrate from GUI; command previews, stdout/stderr capture, auto-load artifacts into Artifact Review |
 | **M6h6** | End-to-end camera workflow demo pass | **Done** — output directory auto-creation, live step guidance, E2E demo-pass test |
-| **M6i1** | IMU artifact contract and output review | Audit `imu-calibrate` outputs, define IMU artifact bundle schema, docs/tests only |
+| **M6i1** | IMU artifact contract audit | **Done** — audit `imu-calibrate` outputs, define IMU artifact bundle contract, docs/tests only |
 | **M6i2** | IMU raw six-axis preview | Load IMU CSV, plot gyro/accel x/y/z time series, sample rate/duration/gap diagnostics |
-| **M6i3** | IMU Allan curve GUI | Load or compute Allan curves, log-log plot, noise parameter table with units |
+| **M6i3** | IMU Allan curve review panel | Load `allan_curve.csv`, log-log ImPlot, noise parameter table with units, quality gate display |
+| **M6i4** | IMU calibration execution hook | Run `imu-calibrate` from GUI, capture stdout/stderr, auto-load artifact bundle |
+| **M6i5** | IMU artifact bundle writer | Add `calibration_report.md`, harmonize `allan_noise_summary` format, add `calibration_type` field |
 | **M6j1** | Unified calibration dashboard | Camera + IMU session overview, export report package |
 
 Waves M6h1–M6h5 form the camera workflow track.
@@ -399,7 +401,10 @@ end-to-end Camera Calibration workflow (dataset load → detection → coverage 
 selection + calibration → artifact review) is now usable without pre-creating
 any directories.
 
-**Next: M6i1 — IMU artifact contract audit** (prerequisite for IMU GUI).
+**M6i1 is done.** The IMU artifact contract is defined. The current
+`imu-calibrate` output (`result.yaml`, `quality.yaml`, `diagnostics.yaml`,
+`allan_curve.csv`) is sufficient for M6i2 and M6i3. The primary gap is a
+missing `calibration_report.md` — addressed in M6i5.
 
-IMU track (M6i1) can begin in parallel with camera workflow work, since
-M6i1 is docs/audit only and does not conflict with camera workflow development.
+**Next: M6i2 — IMU raw six-axis preview** — load IMU CSV, plot gyro/accel
+time series, show diagnostics metadata panel.

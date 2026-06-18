@@ -36,6 +36,10 @@ M6h5 GUI camera calibration run integration (select-target-observations + camera
 [`manual_validation/runs/m6h5_gui_camera_calibration_run.md`](manual_validation/runs/m6h5_gui_camera_calibration_run.md).
 M6h6 end-to-end camera workflow demo pass (output dir auto-create, step guidance):
 [`manual_validation/runs/m6h6_camera_workflow_demo_pass.md`](manual_validation/runs/m6h6_camera_workflow_demo_pass.md).
+M6i1 IMU artifact contract audit (imu-calibrate output audit, IMU GUI bundle contract):
+[`manual_validation/runs/m6i1_imu_artifact_contract_audit.md`](manual_validation/runs/m6i1_imu_artifact_contract_audit.md).
+IMU artifact contract design:
+[`imu_artifact_contract.md`](imu_artifact_contract.md).
 Session format:
 [`native_gui_session_file_design.md`](native_gui_session_file_design.md).
 

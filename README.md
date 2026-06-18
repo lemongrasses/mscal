@@ -153,6 +153,9 @@ Camera calibration Phase 1 consolidation (M6f1):
 [`docs/manual_validation/runs/m6h5_gui_camera_calibration_run.md`](docs/manual_validation/runs/m6h5_gui_camera_calibration_run.md).
 **Native GUI end-to-end camera workflow demo pass (M6h6):**
 [`docs/manual_validation/runs/m6h6_camera_workflow_demo_pass.md`](docs/manual_validation/runs/m6h6_camera_workflow_demo_pass.md).
+**IMU artifact contract audit (M6i1):**
+[`docs/imu_artifact_contract.md`](docs/imu_artifact_contract.md),
+[`docs/manual_validation/runs/m6i1_imu_artifact_contract_audit.md`](docs/manual_validation/runs/m6i1_imu_artifact_contract_audit.md).
 Target observation view selection (M5aq):
 [`docs/target_observation_view_selection_design.md`](docs/target_observation_view_selection_design.md),
 CLI `select-target-observations`; EuRoC smoke
