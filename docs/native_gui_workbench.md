@@ -57,6 +57,8 @@ M6j3 fixed-layout GUI shell (tab navigation, no docking/floating workflow window
 [`manual_validation/runs/m6j3_fixed_layout_gui_shell.md`](manual_validation/runs/m6j3_fixed_layout_gui_shell.md).
 M6j4 fix fixed-layout tab switching flicker (pending_mode, one-shot SetSelected, stable tab selection):
 [`manual_validation/runs/m6j4_fix_tab_switch_flicker.md`](manual_validation/runs/m6j4_fix_tab_switch_flicker.md).
+M6j5 mockup-driven GUI layout redesign (left sidebar navigation, card-style pages, workflow steppers):
+[`manual_validation/runs/m6j5_mockup_gui_layout_redesign.md`](manual_validation/runs/m6j5_mockup_gui_layout_redesign.md).
 Session format:
 [`native_gui_session_file_design.md`](native_gui_session_file_design.md).
 

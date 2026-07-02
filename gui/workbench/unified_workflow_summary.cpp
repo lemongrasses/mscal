@@ -4,6 +4,7 @@
 
 #include "workbench/camera_calibration_run.hpp"
 #include "workbench/imu_calibration_execution.hpp"
+#include "workbench/ui_util.hpp"
 
 #include <mscal/io/yaml_io.hpp>
 #include <mscal/reports/artifact_index.hpp>
@@ -317,22 +318,34 @@ void draw_unified_workflow_summary_panel() {
   state.camera = collect_camera_summary();
   state.imu    = collect_imu_summary();
 
-  // ---- Workflow Overview --------------------------------------------------
+  draw_page_title(
+      "Reports / Export",
+      "Generate a unified summary from Camera and IMU calibration results.");
+
+  // ---- Workflow Overview: side-by-side status cards (M6j5) ----------------
   ImGui::SeparatorText("Workflow Overview");
 
-  ImGui::TextUnformatted("Camera Calibration:");
-  ImGui::SameLine();
-  ImGui::TextColored(
-      state.camera.available ? ImVec4(0.4f, 0.9f, 0.4f, 1.0f)
-                              : ImVec4(0.7f, 0.7f, 0.7f, 1.0f),
-      "%s", camera_status_label());
+  if (ImGui::BeginTable("##overview_cards", 2,
+                        ImGuiTableFlags_SizingStretchSame)) {
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(0);
+    draw_section_card_begin("##overview_cam", "Camera Calibration");
+    ImGui::TextColored(
+        state.camera.available ? ImVec4(0.4f, 0.9f, 0.4f, 1.0f)
+                               : ImVec4(0.7f, 0.7f, 0.7f, 1.0f),
+        "%s", camera_status_label());
+    draw_section_card_end();
 
-  ImGui::TextUnformatted("IMU Calibration:   ");
-  ImGui::SameLine();
-  ImGui::TextColored(
-      state.imu.available ? ImVec4(0.4f, 0.9f, 0.4f, 1.0f)
-                          : ImVec4(0.7f, 0.7f, 0.7f, 1.0f),
-      "%s", imu_status_label());
+    ImGui::TableSetColumnIndex(1);
+    draw_section_card_begin("##overview_imu", "IMU Calibration");
+    ImGui::TextColored(
+        state.imu.available ? ImVec4(0.4f, 0.9f, 0.4f, 1.0f)
+                            : ImVec4(0.7f, 0.7f, 0.7f, 1.0f),
+        "%s", imu_status_label());
+    draw_section_card_end();
+
+    ImGui::EndTable();
+  }
 
   ImGui::Spacing();
 
@@ -362,17 +375,16 @@ void draw_unified_workflow_summary_panel() {
   ImGui::Spacing();
 
   // ---- Export Summary Package --------------------------------------------
-  ImGui::SeparatorText("Export Summary Package");
+  draw_section_card_begin("##export_card", "Export Summary Package");
   ImGui::TextWrapped(
       "Writes a lightweight manifest YAML and Markdown summary referencing "
       "existing artifact paths. No data files are copied.");
   ImGui::Spacing();
 
+  ImGui::TextUnformatted("Output directory");
   ImGui::SetNextItemWidth(-1.0f);
   ImGui::InputText("##export_dir", ps.export_output_dir_input,
                     sizeof(ps.export_output_dir_input));
-  ImGui::SameLine(0.0f, 0.0f);
-  ImGui::TextDisabled(" output directory");
 
   ImGui::Spacing();
 
@@ -381,7 +393,7 @@ void draw_unified_workflow_summary_panel() {
       (state.camera.available || state.imu.available);
 
   if (!can_export) ImGui::BeginDisabled();
-  if (ImGui::Button("Generate Summary Package")) {
+  if (draw_primary_button("Generate Summary Package")) {
     state.error_message.clear();
     state.status_message.clear();
     state.generated_manifest_path.clear();
@@ -437,6 +449,7 @@ void draw_unified_workflow_summary_panel() {
     ImGui::BulletText("%s", state.generated_manifest_path.c_str());
     ImGui::BulletText("%s", state.generated_markdown_report_path.c_str());
   }
+  draw_section_card_end();
 }
 
 // ---------------------------------------------------------------------------

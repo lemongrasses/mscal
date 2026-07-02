@@ -12,10 +12,11 @@ A concise checklist for running the Phase 1 GUI demo. Full detail is in the
 - [ ] `cmake --build build/desktop-dev` succeeds.
 - [ ] `./build/desktop-dev/apps/mscal_gui/mscal-gui --smoke-exit` prints `smoke-exit: ok`.
 - [ ] Display available (native / WSLg / VNC / X11 with OpenGL), or fall back to headless.
+- [ ] GUI launches with the fixed left sidebar and Home dashboard cards (M6j5 layout).
 
 ## Camera demo steps
 
-- [ ] Open **Camera Calibration**.
+- [ ] Open **Camera Calibration** from the left sidebar.
 - [ ] Load camera data source; image preview renders.
 - [ ] Confirm sensor.yaml + target-config selected.
 - [ ] Run target detection; `target_observations.yaml` auto-loads.
@@ -25,7 +26,7 @@ A concise checklist for running the Phase 1 GUI demo. Full detail is in the
 
 ## IMU demo steps
 
-- [ ] Open **IMU Calibration**.
+- [ ] Open **IMU Calibration** from the left sidebar.
 - [ ] Load `tests/fixtures/imu_allan/matlab_reference_input.csv`.
 - [ ] Raw gyro/accel six-axis preview renders.
 - [ ] Set output directory; run IMU calibration.
@@ -35,7 +36,7 @@ A concise checklist for running the Phase 1 GUI demo. Full detail is in the
 
 ## Reports / Export steps
 
-- [ ] Open **Reports / Export**.
+- [ ] Open **Reports / Export** from the left sidebar.
 - [ ] Camera artifact summary present.
 - [ ] IMU artifact summary present.
 - [ ] Set export directory; click **Generate Summary Package**.

@@ -48,9 +48,10 @@ SHELL_NEEDLES = [
     "Camera Calibration",
     "IMU Calibration",
     "Reports / Export",
-    # M6j3: draw_home_panel → draw_home_content, draw_nav_sidebar → BeginTabBar
+    # M6j3: draw_home_panel → draw_home_content, draw_nav_sidebar → tab bar.
+    # M6j5: tab bar → fixed left sidebar navigation (##sidebar_nav).
     "draw_home_content",
-    "BeginTabBar",
+    "##sidebar_nav",
     "workbench_set_mode",
     "M6h2",
 ]

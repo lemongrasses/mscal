@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""E2E: M6j3 fixed-layout GUI shell.
+"""E2E: M6j3 fixed-layout GUI shell (navigation widget updated in M6j5).
 
 Validates:
-  - source contains fixed-layout shell constructs (no docking, tab bar)
+  - source contains fixed-layout shell constructs (no docking)
   - DockingEnable is not set in main.cpp
   - ViewportsEnable is not set
   - IniFilename = nullptr is present (disable layout persistence)
-  - BeginTabBar is used for navigation
-  - all five mode tabs are present
+  - left sidebar navigation is used (M6j5; replaced the M6j3 tab bar)
+  - all five mode entries are present
   - existing smoke tests still pass (regression)
 """
 
@@ -80,7 +80,7 @@ def check_source_needles():
 
     shell_cpp = read_file("gui", "workbench", "workbench_shell.cpp")
     for needle in [
-        "BeginTabBar",
+        "##sidebar_nav",
         "Home / Session",
         "Camera Calibration",
         "IMU Calibration",

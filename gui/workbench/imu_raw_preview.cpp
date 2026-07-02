@@ -3,6 +3,7 @@
 #include "workbench/imu_raw_preview.hpp"
 #include "workbench/imu_allan_curve_preview.hpp"
 #include "workbench/imu_calibration_execution.hpp"
+#include "workbench/ui_util.hpp"
 
 #include <algorithm>
 #include <array>
@@ -333,12 +334,59 @@ void draw_raw_six_axis_preview_section() {
 // Public API
 // ---------------------------------------------------------------------------
 
+// M6j5 mockup-driven layout: two-zone page — left Workflow Controls,
+// right raw plots, Allan curves, and noise summary.
 void draw_imu_raw_preview_panel() {
-  draw_data_source_section();
-  draw_dataset_summary_section();
-  draw_raw_six_axis_preview_section();
-  draw_imu_calibration_execution_section();
-  draw_imu_allan_curve_preview_panel();
+  draw_page_title("IMU Calibration",
+                  "Estimate IMU noise parameters using Allan variance.");
+
+  // Workflow stepper.
+  {
+    const auto& ps = panel_state();
+    const auto* exec = get_imu_calibration_execution_state();
+    const bool  cal_done =
+        exec && exec->status == ImuCalibrationRunStatus::Succeeded;
+    const auto* allan = get_imu_allan_curve_preview_state();
+    const bool  allan_loaded = allan && allan->loaded;
+    const char* const step_labels[] = {"Data", "Raw Preview", "Calibrate",
+                                       "Allan Review"};
+    const bool step_done[] = {ps.loaded, ps.loaded, cal_done, allan_loaded};
+    draw_stepper(step_labels, step_done, 4);
+  }
+
+  const float left_w = 340.0f;
+
+  // Left column: data source, dataset summary, calibration run, Allan loader.
+  if (ImGui::BeginChild("##imu_controls", ImVec2(left_w, 0.0f),
+                        ImGuiChildFlags_Borders |
+                            ImGuiChildFlags_AlwaysUseWindowPadding)) {
+    ImGui::SeparatorText("Workflow Controls");
+    draw_data_source_section();
+    ImGui::Spacing();
+    draw_dataset_summary_section();
+    ImGui::Spacing();
+    draw_imu_calibration_execution_section();
+    ImGui::Spacing();
+    draw_imu_allan_artifact_source_section();
+  }
+  ImGui::EndChild();
+
+  ImGui::SameLine();
+
+  // Right column: raw six-axis plots, Allan deviation plots, noise summary.
+  if (ImGui::BeginChild("##imu_review", ImVec2(0.0f, 0.0f),
+                        ImGuiChildFlags_Borders |
+                            ImGuiChildFlags_AlwaysUseWindowPadding)) {
+    draw_raw_six_axis_preview_section();
+    ImGui::Spacing();
+    draw_imu_allan_review_sections();
+    if (!panel_state().loaded) {
+      ImGui::TextDisabled(
+          "Load an IMU CSV on the left to preview raw data and run "
+          "Allan-variance calibration.");
+    }
+  }
+  ImGui::EndChild();
 }
 
 const ImuRawPreviewState* get_imu_raw_preview_state() {

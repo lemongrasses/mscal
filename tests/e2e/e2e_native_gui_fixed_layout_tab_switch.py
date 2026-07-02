@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
-"""E2E: M6j4 fixed-layout tab switching stability.
+"""E2E: M6j4 fixed-layout navigation switching stability
+(navigation widget updated to a sidebar in M6j5).
 
 Validates:
-  - pending_mode is used to consume external mode changes (not SetSelected every frame)
-  - active_mode is updated from BeginTabItem, not unconditionally from SetSelected
+  - pending_mode is used to consume external mode changes exactly once
+  - active_mode is the single navigation source of truth
   - workbench_set_mode() sets pending_mode, not active_mode directly
+  - no tab bar / SetSelected flicker mechanism remains (M6j5 sidebar)
   - no docking re-enabled
-  - all five tab names present
+  - all five navigation entry names present
   - existing smoke tests pass (regression)
 """
 
@@ -98,11 +100,12 @@ def check_source_needles():
     if not check_absent("workbench_shell.cpp", shell_cpp, "DockSpaceOverViewport"):
         ok = False
 
-    # The stable-selection pattern: SetSelected only when force_tab_idx matches,
-    # not unconditionally for active_tab every frame.
-    # We verify the code uses force_tab_idx (or equivalent) and NOT a pattern
-    # where SetSelected is driven unconditionally from active_mode every frame.
-    if not check_needle("workbench_shell.cpp", shell_cpp, "force_tab_idx"):
+    # M6j5: main navigation is a sidebar; the tab bar and its SetSelected
+    # forcing mechanism must be gone entirely.
+    if not check_absent("workbench_shell.cpp", shell_cpp, "BeginTabBar"):
+        ok = False
+    if not check_absent("workbench_shell.cpp", shell_cpp,
+                        "ImGuiTabItemFlags_SetSelected"):
         ok = False
 
     # pending_mode.reset() must appear (consumed once).

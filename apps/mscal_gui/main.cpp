@@ -406,6 +406,18 @@ int main(int argc, char** argv) {
 
   ImGui::StyleColorsDark();
 
+  // M6j5 mockup-driven layout: soften the raw debug look — rounded widgets
+  // and roomier padding. Theme colors stay dark.
+  {
+    ImGuiStyle& style     = ImGui::GetStyle();
+    style.FrameRounding   = 4.0f;
+    style.GrabRounding    = 4.0f;
+    style.ChildRounding   = 6.0f;
+    style.WindowPadding   = ImVec2(12.0f, 12.0f);
+    style.FramePadding    = ImVec2(8.0f, 5.0f);
+    style.ItemSpacing     = ImVec2(8.0f, 7.0f);
+  }
+
   ImPlot::CreateContext();
 
   ImGui_ImplGlfw_InitForOpenGL(window, true);

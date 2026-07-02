@@ -473,6 +473,18 @@ void draw_imu_allan_curve_preview_panel() {
   draw_noise_summary_section();
 }
 
+// M6j5 split renderers: loader controls and plot/review sections can be
+// placed in different layout columns.
+void draw_imu_allan_artifact_source_section() {
+  draw_allan_artifact_source_section();
+}
+
+void draw_imu_allan_review_sections() {
+  draw_gyroscope_allan_deviation_section();
+  draw_accelerometer_allan_deviation_section();
+  draw_noise_summary_section();
+}
+
 const ImuAllanCurvePreviewState* get_imu_allan_curve_preview_state() {
   return &curve_state();
 }

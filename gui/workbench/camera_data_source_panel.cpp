@@ -12,6 +12,7 @@
 #include "workbench/camera_image_loader.hpp"
 #include "workbench/camera_target_observation_panel.hpp"
 #include "workbench/camera_workflow_config.hpp"
+#include "workbench/ui_util.hpp"
 
 #include "mscal/adapters/common/camera_adapter_registry.hpp"
 #include "mscal/adapters/common/camera_data_source_config.hpp"
@@ -405,53 +406,96 @@ CameraDatasetScanResult smoke_scan_camera_dataset(const char* path,
   return out;
 }
 
+// M6j5 mockup-driven layout: three-zone page — left Workflow Controls,
+// center Image Preview / Coverage, right Dataset Status.
 void draw_camera_data_source_panel() {
-  ImGui::TextUnformatted("Camera Calibration — Data Source and Image Preview");
-  ImGui::Separator();
-  ImGui::Spacing();
+  const auto& state = panel_state();
 
-  draw_data_source_section();
-  ImGui::Spacing();
-  draw_dataset_summary_section();
-  ImGui::Spacing();
-  draw_image_preview_section();
-  ImGui::Spacing();
-  draw_next_steps_section();
-  ImGui::Spacing();
-  // Sensor / Target Config section (M6h4b): config path picker and candidate inference.
+  draw_page_title(
+      "Camera Calibration",
+      "Calibrate camera intrinsics from checkerboard / AprilGrid images.");
+
+  // Workflow stepper.
   {
-    const auto& state = panel_state();
+    const auto* wfg        = get_camera_workflow_config();
+    const bool  has_config = wfg && !wfg->camera_config_path.empty() &&
+                             !wfg->target_config_path.empty();
+    const bool  has_obs    = !get_loaded_observations_path().empty();
+    const auto* cal        = get_calibration_run_state();
+    const bool  cal_done   = cal &&
+        cal->status == CameraCalibrationRunStatus::Succeeded;
+    const char* const step_labels[] = {"Data", "Config", "Detect", "Coverage",
+                                       "Calibrate"};
+    const bool step_done[] = {state.preview.loaded, has_config, has_obs,
+                              has_obs, cal_done};
+    draw_stepper(step_labels, step_done, 5);
+  }
+
+  const float spacing_x = ImGui::GetStyle().ItemSpacing.x;
+  const float left_w    = 340.0f;
+  const float right_w   = 280.0f;
+  const float avail_w   = ImGui::GetContentRegionAvail().x;
+  const float center_w  =
+      std::max(avail_w - left_w - right_w - 2.0f * spacing_x, 200.0f);
+
+  // Left column: workflow controls.
+  if (ImGui::BeginChild("##cam_controls", ImVec2(left_w, 0.0f),
+                        ImGuiChildFlags_Borders |
+                            ImGuiChildFlags_AlwaysUseWindowPadding)) {
+    ImGui::SeparatorText("Workflow Controls");
+    draw_data_source_section();
+    ImGui::Spacing();
+    // Sensor / Target Config section (M6h4b): config path picker + inference.
     draw_camera_workflow_config_section(state.preview.loaded);
-  }
-  ImGui::Spacing();
-  // Detector execution section (M6h4a): run detect-targets-debug from GUI.
-  {
-    const auto& state = panel_state();
+    ImGui::Spacing();
+    // Detector execution section (M6h4a): run detect-targets-debug from GUI.
     draw_camera_detector_section(state.preview.loaded);
+    ImGui::Spacing();
+    // Target observation loading, overlay controls, per-frame status (M6h3).
+    {
+      const std::string cur_path =
+          (state.preview.loaded && !state.preview.frames.empty())
+              ? state.preview.frames[state.preview.selected_index].path
+              : "";
+      draw_camera_target_observation_section(cur_path, state.preview.loaded);
+    }
+    ImGui::Spacing();
+    // Calibration run section (M6h5): selection + camera-calibrate.
+    draw_camera_calibration_run_section();
   }
-  ImGui::Spacing();
-  // Target observation loading, overlay controls, and per-frame status (M6h3).
-  {
-    const auto& state = panel_state();
-    const std::string cur_path =
-        (state.preview.loaded && !state.preview.frames.empty())
-            ? state.preview.frames[state.preview.selected_index].path
-            : "";
-    draw_camera_target_observation_section(cur_path, state.preview.loaded);
+  ImGui::EndChild();
+
+  ImGui::SameLine();
+
+  // Center column: image preview, overlays, and coverage guidance.
+  if (ImGui::BeginChild("##cam_preview", ImVec2(center_w, 0.0f),
+                        ImGuiChildFlags_Borders |
+                            ImGuiChildFlags_AlwaysUseWindowPadding)) {
+    draw_image_preview_section();
+    ImGui::Spacing();
+    // Coverage guidance section (M6h4).
+    {
+      const auto*       obs   = get_loaded_camera_observations();
+      const int         img_w = state.current_image.width;
+      const int         img_h = state.current_image.height;
+      const std::size_t total_frames = state.preview.frames.size();
+      draw_camera_coverage_section(obs, total_frames, img_w, img_h);
+    }
   }
-  ImGui::Spacing();
-  // Coverage guidance section (M6h4).
-  {
-    const auto& state  = panel_state();
-    const auto*  obs   = get_loaded_camera_observations();
-    const int    img_w = state.current_image.width;
-    const int    img_h = state.current_image.height;
-    const std::size_t total_frames = state.preview.frames.size();
-    draw_camera_coverage_section(obs, total_frames, img_w, img_h);
+  ImGui::EndChild();
+
+  ImGui::SameLine();
+
+  // Right column: dataset status and workflow progress.
+  if (ImGui::BeginChild("##cam_status", ImVec2(0.0f, 0.0f),
+                        ImGuiChildFlags_Borders |
+                            ImGuiChildFlags_AlwaysUseWindowPadding)) {
+    ImGui::SeparatorText("Dataset Status");
+    draw_dataset_summary_section();
+    ImGui::Spacing();
+    draw_next_steps_section();
   }
-  ImGui::Spacing();
-  // Calibration run section (M6h5): select-target-observations + camera-calibrate.
-  draw_camera_calibration_run_section();
+  ImGui::EndChild();
 }
 
 }  // namespace mscal::gui::workbench

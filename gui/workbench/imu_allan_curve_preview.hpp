@@ -57,6 +57,11 @@ struct ImuAllanCurvePreviewState {
 
 void draw_imu_allan_curve_preview_panel();
 
+// M6j5 split renderers for the two-column IMU page layout:
+// loader controls (left column) and plots/noise review (right column).
+void draw_imu_allan_artifact_source_section();
+void draw_imu_allan_review_sections();
+
 const ImuAllanCurvePreviewState* get_imu_allan_curve_preview_state();
 
 // Called by imu_calibration_execution after a successful imu-calibrate run.

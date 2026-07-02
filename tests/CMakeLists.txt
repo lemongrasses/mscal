@@ -557,3 +557,15 @@ set_tests_properties(e2e_native_gui_fixed_layout_tab_switch PROPERTIES
   LABELS "e2e;gui;layout"
   TIMEOUT 300
 )
+
+# M6j5: mockup-driven GUI layout redesign (sidebar navigation + card pages).
+add_test(
+  NAME e2e_native_gui_mockup_layout_redesign
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_mockup_layout_redesign.py
+)
+set_tests_properties(e2e_native_gui_mockup_layout_redesign PROPERTIES
+  LABELS "e2e;gui;layout"
+  TIMEOUT 300
+)

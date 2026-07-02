@@ -169,6 +169,8 @@ Camera calibration Phase 1 consolidation (M6f1):
 **Phase 1 Camera + IMU GUI demo guide (M6j2):**
 [`docs/demo/phase1_camera_imu_gui_operator_guide.md`](docs/demo/phase1_camera_imu_gui_operator_guide.md),
 [`docs/demo/phase1_camera_imu_gui_demo_checklist.md`](docs/demo/phase1_camera_imu_gui_demo_checklist.md).
+**Native GUI mockup-driven layout redesign (M6j5):**
+[`docs/manual_validation/runs/m6j5_mockup_gui_layout_redesign.md`](docs/manual_validation/runs/m6j5_mockup_gui_layout_redesign.md).
 Target observation view selection (M5aq):
 [`docs/target_observation_view_selection_design.md`](docs/target_observation_view_selection_design.md),
 CLI `select-target-observations`; EuRoC smoke

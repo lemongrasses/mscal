@@ -1,18 +1,23 @@
-// workbench_shell.cpp — native mscal workbench (M5f–M6j3).
+// workbench_shell.cpp — native mscal workbench (M5f–M6j5).
+// M6j5: mockup-driven GUI layout — fixed root window with left sidebar
+// navigation and card-style pages (no docking, no floating workflow windows).
 
 #include "workbench/workbench_shell.hpp"
 
 #include "workbench/artifact_bundle_loader.hpp"
 #include "workbench/calibration_session.hpp"
+#include "workbench/camera_calibration_run.hpp"
 #include "workbench/camera_data_source_panel.hpp"
 #include "workbench/workbench_status.hpp"
 #include "workbench/artifact_load_ux.hpp"
 #include "workbench/camera_panel.hpp"
+#include "workbench/imu_calibration_execution.hpp"
 #include "workbench/imu_panel.hpp"
 #include "workbench/imu_raw_preview.hpp"
 #include "workbench/camera_overlay_session_status.hpp"
 #include "workbench/session_file_loader.hpp"
 #include "workbench/session_file_writer.hpp"
+#include "workbench/ui_util.hpp"
 #include "workbench/unified_workflow_summary.hpp"
 
 #include <cstdio>
@@ -491,34 +496,86 @@ void draw_session_file_controls() {
   }
 }
 
+const char* home_camera_status_label() {
+  const auto* run = get_calibration_run_state();
+  if (run == nullptr) return "not started";
+  if (run->status == CameraCalibrationRunStatus::Succeeded) return "calibrated";
+  if (run->status == CameraCalibrationRunStatus::Failed) return "failed";
+  if (!run->generated_artifacts_path.empty()) return "artifacts available";
+  return "not started";
+}
+
+const char* home_imu_status_label() {
+  const auto* exec = get_imu_calibration_execution_state();
+  if (exec == nullptr) return "not started";
+  if (exec->status == ImuCalibrationRunStatus::Succeeded) return "calibrated";
+  if (exec->status == ImuCalibrationRunStatus::Failed) return "failed";
+  if (!exec->generated_artifact_dir.empty()) return "artifacts available";
+  return "not started";
+}
+
+void draw_home_workflow_card(const char* id, const char* title,
+                             const char* workflow_text, const char* status,
+                             const char* button_label,
+                             CalibrationWorkflowMode target_mode) {
+  draw_section_card_begin(id, title);
+  ImGui::TextWrapped("%s", workflow_text);
+  ImGui::Spacing();
+  if (status != nullptr) {
+    draw_key_value("Status", status);
+    ImGui::Spacing();
+  }
+  if (draw_primary_button(button_label)) {
+    state().pending_mode = target_mode;
+  }
+  draw_section_card_end();
+}
+
 void draw_home_content() {
-  ImGui::TextUnformatted("mscal Calibration Workbench");
-  ImGui::Separator();
-  ImGui::Spacing();
-  ImGui::TextWrapped(
-      "Start a calibration workflow or review existing artifacts. "
-      "Select a tab above to switch modes.");
-  ImGui::Spacing();
+  draw_page_title("Welcome to mscal Workbench",
+                  "Start a calibration workflow or review existing results.");
 
-  ImGui::TextUnformatted("Available modes:");
-  ImGui::Spacing();
+  // 2x2 dashboard cards.
+  if (ImGui::BeginTable("##home_cards", 2,
+                        ImGuiTableFlags_SizingStretchSame)) {
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(0);
+    draw_home_workflow_card(
+        "##home_cam", "Camera Calibration",
+        "Dataset \xe2\x86\x92 Detect \xe2\x86\x92 Coverage \xe2\x86\x92 "
+        "Calibrate camera intrinsics.",
+        home_camera_status_label(), "Open Camera Workflow",
+        CalibrationWorkflowMode::CameraCalibration);
+    ImGui::TableSetColumnIndex(1);
+    draw_home_workflow_card(
+        "##home_imu", "IMU Calibration",
+        "CSV \xe2\x86\x92 Raw Preview \xe2\x86\x92 Allan variance noise "
+        "estimation.",
+        home_imu_status_label(), "Open IMU Workflow",
+        CalibrationWorkflowMode::ImuCalibration);
 
-  if (ImGui::Button("Camera Calibration")) {
-    state().pending_mode = CalibrationWorkflowMode::CameraCalibration;
+    ImGui::TableNextRow();
+    ImGui::TableSetColumnIndex(0);
+    draw_home_workflow_card(
+        "##home_art", "Artifact Review",
+        "Load and inspect existing calibration artifact bundles.", nullptr,
+        "Open Artifact Review", CalibrationWorkflowMode::ArtifactReview);
+    ImGui::TableSetColumnIndex(1);
+    draw_home_workflow_card(
+        "##home_rep", "Reports / Export",
+        "Generate a unified Camera + IMU summary package.", nullptr,
+        "Open Reports / Export", CalibrationWorkflowMode::ReportsExport);
+
+    ImGui::EndTable();
   }
 
-  if (ImGui::Button("IMU Calibration")) {
-    state().pending_mode = CalibrationWorkflowMode::ImuCalibration;
-  }
-
-  if (ImGui::Button("Existing Artifact Review")) {
-    state().pending_mode = CalibrationWorkflowMode::ArtifactReview;
-  }
-
+  draw_section_card_begin("##home_session", "Current Session Summary");
+  draw_key_value("Camera", home_camera_status_label());
+  draw_key_value("IMU", home_imu_status_label());
   ImGui::Spacing();
-  ImGui::Separator();
   ImGui::TextDisabled(
       "Phase 1: camera intrinsics + IMU Allan-variance calibration.");
+  draw_section_card_end();
 }
 
 // draw_camera_workflow_placeholder() replaced by draw_camera_data_source_panel()
@@ -531,14 +588,20 @@ void draw_home_content() {
 // in M6j1 — see gui/workbench/unified_workflow_summary.cpp.
 
 void draw_artifact_review_content() {
-  // Left child: artifact load controls and file list.
+  draw_page_title("Artifact Review",
+                  "Load and inspect existing calibration artifact bundles.");
+
+  // Left child: bundle loader, recent paths, and file list.
   const float left_w = 340.0f;
   if (ImGui::BeginChild("##artifact_left", ImVec2(left_w, 0.0f),
                          ImGuiChildFlags_Borders)) {
-    ImGui::SeparatorText("Sessions / Artifacts");
+    ImGui::SeparatorText("Bundle Loader");
 
     draw_load_controls();
-    draw_session_file_controls();
+    ImGui::Spacing();
+    if (ImGui::CollapsingHeader("Advanced / Session File")) {
+      draw_session_file_controls();
+    }
     ImGui::Separator();
 
     if (!state().has_bundle) {
@@ -589,13 +652,12 @@ void draw_artifact_review_content() {
   }
   ImGui::EndChild();
 
-  // Right child: artifact summary panel.
+  // Right child: artifact details panel.
   ImGui::SameLine();
   if (ImGui::BeginChild("##artifact_right", ImVec2(0.0f, 0.0f),
                          ImGuiChildFlags_None)) {
     if (!state().has_bundle) {
-      ImGui::TextUnformatted("Welcome to mscal Workbench");
-      ImGui::Separator();
+      ImGui::SeparatorText("Artifact Details");
       ImGui::TextWrapped(
           "Load an artifact directory using the left panel: type a path, use "
           "sample buttons, or pick a recent path. File \xe2\x86\x92 Open Artifact "
@@ -716,12 +778,14 @@ void render_frame() {
     return;
   }
 
-  // Tab bar — maps to CalibrationWorkflowMode.
-  struct TabEntry {
+  // Left sidebar navigation — maps to CalibrationWorkflowMode.
+  // Main workflow navigation uses no tab bar and no forced tab selection;
+  // active_mode is the single source of truth.
+  struct NavEntry {
     const char*             label;
     CalibrationWorkflowMode mode;
   };
-  constexpr TabEntry kTabs[] = {
+  constexpr NavEntry kNavEntries[] = {
     { "Home / Session",            CalibrationWorkflowMode::Home               },
     { "Camera Calibration",        CalibrationWorkflowMode::CameraCalibration  },
     { "IMU Calibration",           CalibrationWorkflowMode::ImuCalibration     },
@@ -730,33 +794,45 @@ void render_frame() {
   };
 
   // Consume a pending external mode change (e.g. from --open-artifacts or home
-  // buttons). SetSelected is applied only in the one frame the pending mode is
-  // consumed — not every frame — so ImGui's internal tab tracking stays stable.
-  int force_tab_idx = -1;
+  // buttons) exactly once. Sidebar clicks below update the same active_mode.
   if (state().pending_mode.has_value()) {
-    state().active_mode  = state().pending_mode.value();
+    state().active_mode = state().pending_mode.value();
     state().pending_mode.reset();
-    for (int i = 0; i < 5; ++i) {
-      if (kTabs[i].mode == state().active_mode) { force_tab_idx = i; break; }
-    }
   }
 
-  if (ImGui::BeginTabBar("##nav_tabs",
-        ImGuiTabBarFlags_NoTabListScrollingButtons)) {
-    for (int i = 0; i < 5; ++i) {
-      ImGuiTabItemFlags tab_flags =
-          (i == force_tab_idx) ? ImGuiTabItemFlags_SetSelected : 0;
-      if (ImGui::BeginTabItem(kTabs[i].label, nullptr, tab_flags)) {
-        state().active_mode = kTabs[i].mode;
-        ImGui::EndTabItem();
+  // Fixed-width, non-resizable dark sidebar.
+  const float sidebar_w = 180.0f;
+  ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.09f, 0.10f, 0.12f, 1.0f));
+  if (ImGui::BeginChild("##sidebar_nav", ImVec2(sidebar_w, 0.0f),
+                        ImGuiChildFlags_Borders |
+                            ImGuiChildFlags_AlwaysUseWindowPadding)) {
+    ImGui::TextUnformatted("mscal Workbench");
+    ImGui::Separator();
+    ImGui::Spacing();
+    for (const auto& entry : kNavEntries) {
+      const bool active = (state().active_mode == entry.mode);
+      if (active) {
+        ImGui::PushStyleColor(ImGuiCol_Header,
+                              ImVec4(0.16f, 0.42f, 0.83f, 0.85f));
+        ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
       }
+      if (ImGui::Selectable(entry.label, active)) {
+        state().active_mode = entry.mode;
+      }
+      if (active) {
+        ImGui::PopStyleColor(2);
+      }
+      ImGui::Spacing();
     }
-    ImGui::EndTabBar();
   }
+  ImGui::EndChild();
+  ImGui::PopStyleColor();
 
-  // Page content — scrollable child region.
+  ImGui::SameLine();
+
+  // Page content — scrollable child region filling the rest of the frame.
   if (ImGui::BeginChild("##page_content", ImVec2(0.0f, 0.0f),
-                         ImGuiChildFlags_None)) {
+                         ImGuiChildFlags_AlwaysUseWindowPadding)) {
     switch (state().active_mode) {
       case CalibrationWorkflowMode::Home:
         draw_home_content();
