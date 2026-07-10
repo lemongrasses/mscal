@@ -154,9 +154,9 @@ def main():
         if needle not in main_src:
             errors.append("main.cpp missing: " + needle)
 
+    # M6j7: the M5f "View" menu placeholders ("Sessions / Artifacts",
+    # "Welcome / Artifact Summary") were removed with the menu itself.
     for needle in (
-        "Sessions / Artifacts",
-        "Welcome / Artifact Summary",
         "Artifact directory path",
         "load_artifact_bundle_summary",
         "draw_camera_artifact_panel",
@@ -279,7 +279,7 @@ def main():
         "Vector scale",
         "Warning threshold",
         "Severe threshold",
-        "observed → projected",
+        "observed -> projected",
         "draw_camera_residual_overlay",
         "residual artifact loaded",
         "matched residual view",
@@ -311,7 +311,7 @@ def main():
         "M5w",
         "load",
         "draw",
-        "observed → projected",
+        "observed → projected",  # design doc (Markdown) keeps the arrow
     ):
         if needle not in residual_design:
             errors.append("residual design doc missing: " + needle)

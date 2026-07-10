@@ -234,6 +234,9 @@ static void draw_candidate_lists(ConfigPanelState& ps) {
           if (ImGui::Selectable(cands[static_cast<std::size_t>(i)].c_str(), sel)) {
             ps.selected_target_idx = i;
           }
+          if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", cands[static_cast<std::size_t>(i)].c_str());
+          }
         }
         ImGui::EndListBox();
       }
@@ -264,6 +267,9 @@ static void draw_candidate_lists(ConfigPanelState& ps) {
           const bool sel = (ps.selected_camera_idx == i);
           if (ImGui::Selectable(cands[static_cast<std::size_t>(i)].c_str(), sel)) {
             ps.selected_camera_idx = i;
+          }
+          if (ImGui::IsItemHovered()) {
+            ImGui::SetTooltip("%s", cands[static_cast<std::size_t>(i)].c_str());
           }
         }
         ImGui::EndListBox();

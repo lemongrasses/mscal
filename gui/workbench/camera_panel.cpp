@@ -1552,7 +1552,7 @@ void draw_image_overlay_section(
   ImGui::Spacing();
   ImGui::TextUnformatted("Selected reprojection view");
   if (selected_view == nullptr) {
-    ImGui::TextDisabled("  (none — select a row in Reprojection views)");
+    ImGui::TextDisabled("  (none - select a row in Reprojection views)");
   } else {
     if (ImGui::BeginTable("selected_reproj_view", 2,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
@@ -1758,7 +1758,7 @@ void draw_image_overlay_section(
 
   ImGui::TextDisabled(
       "Cyan circles = detected target corners (target_observations.yaml). "
-      "Colored circles/lines = residual overlay (observed → projected, "
+      "Colored circles/lines = residual overlay (observed -> projected, "
       "reprojection_residuals.yaml). Visual-only threshold colors.");
 
   ImGui::Checkbox("Show detected corners", &img_ui.show_corners);
@@ -2115,7 +2115,7 @@ void draw_residual_overlay_section(
 
   draw_string_list("Residual warnings", doc.warnings);
   ImGui::TextDisabled(
-      "Residual vectors: observed circle → projected (line). Convention: projected - observed.");
+      "Residual vectors: observed circle -> projected (line). Convention: projected - observed.");
 
   const CameraReprojectionViewSummary* selected_view =
       reproj_views == nullptr ? nullptr : selected_reprojection_view(reproj_views);

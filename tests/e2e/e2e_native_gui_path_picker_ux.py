@@ -114,7 +114,7 @@ def check_path_picker_row():
 
     cpp = read_file("gui", "workbench", "ui_util.cpp")
     for needle in [
-        "Browse\\xe2\\x80\\xa6",       # "Browse…" UTF-8 literal
+        "Browse...",                   # font-safe Browse label (M6j7)
         "Use Default",
         "File found",
         "Folder found",

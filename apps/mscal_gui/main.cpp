@@ -30,11 +30,15 @@
 // M6j1: --unified-camera-artifacts <path> --unified-imu-artifacts <path-or-dir>
 //   --unified-export-dir <path> --smoke-exit-after-unified-export — headless
 //   unified manifest + Markdown export smoke.
+// M6j7: --window-size <WxH> --start-page <home|camera|imu|artifact|reports> —
+//   interactive/Xvfb window overrides for visual inspection (narrow-viewport
+//   screenshots). Defaults unchanged; headless smoke behavior unaffected.
 
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
+#include <vector>
 
 #include <GLFW/glfw3.h>
 
@@ -53,6 +57,7 @@
 #include "workbench/camera_workflow_config.hpp"
 #include "workbench/imu_allan_curve_preview.hpp"
 #include "workbench/imu_calibration_execution.hpp"
+#include "workbench/frame_capture.hpp"
 #include "workbench/imu_raw_preview.hpp"
 #include "workbench/native_file_dialog.hpp"
 #include "workbench/unified_workflow_summary.hpp"
@@ -99,6 +104,12 @@ int main(int argc, char** argv) {
   int         smoke_image_width                  = 0;
   int         smoke_image_height                 = 0;
   int         smoke_render_frames                = 0;
+  // M6j7: window size / start page overrides for visual inspection under
+  // Xvfb (narrow-viewport screenshots). Interactive defaults are unchanged.
+  int         window_width                       = 1280;
+  int         window_height                      = 800;
+  const char* start_page                         = nullptr;
+  const char* screenshot_path                    = nullptr;
 
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--smoke-exit") == 0) {
@@ -165,6 +176,17 @@ int main(int argc, char** argv) {
       unified_imu_artifacts = argv[++i];
     } else if (std::strcmp(argv[i], "--unified-export-dir") == 0 && i + 1 < argc) {
       unified_export_dir = argv[++i];
+    } else if (std::strcmp(argv[i], "--window-size") == 0 && i + 1 < argc) {
+      int w = 0;
+      int h = 0;
+      if (std::sscanf(argv[++i], "%dx%d", &w, &h) == 2 && w > 0 && h > 0) {
+        window_width  = w;
+        window_height = h;
+      }
+    } else if (std::strcmp(argv[i], "--start-page") == 0 && i + 1 < argc) {
+      start_page = argv[++i];
+    } else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
+      screenshot_path = argv[++i];
     }
   }
 
@@ -386,8 +408,8 @@ int main(int argc, char** argv) {
   glfwWindowHint(GLFW_OPENGL_PROFILE, GLFW_OPENGL_CORE_PROFILE);
   glfwWindowHint(GLFW_OPENGL_FORWARD_COMPAT, GL_TRUE);
 
-  GLFWwindow* window =
-      glfwCreateWindow(1280, 800, "mscal Workbench", nullptr, nullptr);
+  GLFWwindow* window = glfwCreateWindow(window_width, window_height,
+                                        "mscal Workbench", nullptr, nullptr);
   if (!window) {
     glfwTerminate();
     std::fprintf(stderr, "Failed to create GLFW window.\n");
@@ -409,14 +431,22 @@ int main(int argc, char** argv) {
 
   // M6j5 mockup-driven layout: soften the raw debug look — rounded widgets
   // and roomier padding. Theme colors stay dark.
+  // M6j7 polish: readable disabled controls, consistent table/scrollbar
+  // metrics, and rounded popups/tooltips.
   {
-    ImGuiStyle& style     = ImGui::GetStyle();
-    style.FrameRounding   = 4.0f;
-    style.GrabRounding    = 4.0f;
-    style.ChildRounding   = 6.0f;
-    style.WindowPadding   = ImVec2(12.0f, 12.0f);
-    style.FramePadding    = ImVec2(8.0f, 5.0f);
-    style.ItemSpacing     = ImVec2(8.0f, 7.0f);
+    ImGuiStyle& style       = ImGui::GetStyle();
+    style.FrameRounding     = 4.0f;
+    style.GrabRounding      = 4.0f;
+    style.ChildRounding     = 6.0f;
+    style.PopupRounding     = 4.0f;
+    style.WindowPadding     = ImVec2(12.0f, 12.0f);
+    style.FramePadding      = ImVec2(8.0f, 5.0f);
+    style.ItemSpacing       = ImVec2(8.0f, 7.0f);
+    style.ItemInnerSpacing  = ImVec2(6.0f, 5.0f);
+    style.CellPadding       = ImVec2(6.0f, 4.0f);
+    style.ScrollbarSize     = 13.0f;
+    style.ScrollbarRounding = 6.0f;
+    style.DisabledAlpha     = 0.45f;
   }
 
   ImPlot::CreateContext();
@@ -439,6 +469,22 @@ int main(int argc, char** argv) {
         mscal::gui::workbench::CalibrationWorkflowMode::ArtifactReview);
   }
 
+  // --start-page: open a specific workflow page (M6j7 visual inspection).
+  if (start_page) {
+    namespace wb = mscal::gui::workbench;
+    if (std::strcmp(start_page, "camera") == 0) {
+      wb::workbench_set_mode(wb::CalibrationWorkflowMode::CameraCalibration);
+    } else if (std::strcmp(start_page, "imu") == 0) {
+      wb::workbench_set_mode(wb::CalibrationWorkflowMode::ImuCalibration);
+    } else if (std::strcmp(start_page, "artifact") == 0) {
+      wb::workbench_set_mode(wb::CalibrationWorkflowMode::ArtifactReview);
+    } else if (std::strcmp(start_page, "reports") == 0) {
+      wb::workbench_set_mode(wb::CalibrationWorkflowMode::ReportsExport);
+    } else if (std::strcmp(start_page, "home") == 0) {
+      wb::workbench_set_mode(wb::CalibrationWorkflowMode::Home);
+    }
+  }
+
   int frames_rendered = 0;
   while (!glfwWindowShouldClose(window)) {
     glfwPollEvents();
@@ -457,6 +503,22 @@ int main(int argc, char** argv) {
     glClearColor(0.10f, 0.11f, 0.13f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT);
     ImGui_ImplOpenGL3_RenderDrawData(ImGui::GetDrawData());
+
+    // --screenshot: capture the final smoke frame from the back buffer
+    // before it is swapped out (M6j7 Xvfb visual inspection).
+    const bool final_smoke_frame =
+        smoke_render_frames > 0 && frames_rendered + 1 >= smoke_render_frames;
+    if (final_smoke_frame && screenshot_path) {
+      std::vector<unsigned char> rgb(static_cast<std::size_t>(display_w) *
+                                     static_cast<std::size_t>(display_h) * 3u);
+      glPixelStorei(GL_PACK_ALIGNMENT, 1);
+      glReadPixels(0, 0, display_w, display_h, GL_RGB, GL_UNSIGNED_BYTE,
+                   rgb.data());
+      const bool ok = mscal::gui::workbench::save_rgb_frame_png(
+          screenshot_path, display_w, display_h, rgb.data());
+      std::fprintf(ok ? stdout : stderr, "screenshot: %s (%s)\n",
+                   ok ? "written" : "failed", screenshot_path);
+    }
 
     glfwSwapBuffers(window);
 

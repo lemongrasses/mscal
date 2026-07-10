@@ -340,7 +340,11 @@ void draw_allan_artifact_source_section() {
     draw_path_picker_row("Artifact Dir", st.artifact_dir_input,
                          sizeof(st.artifact_dir_input), opt);
   }
-  if (ImGui::Button("Load Allan Artifacts")) {
+  if (draw_action_button(
+          "Load Allan Artifacts",
+          st.artifact_dir_input[0] != '\0' ||
+              st.allan_curve_path_input[0] != '\0',
+          "Enter or browse an Allan artifact directory first.")) {
     if (st.artifact_dir_input[0] != '\0' &&
         st.allan_curve_path_input[0] == '\0') {
       std::snprintf(st.allan_curve_path_input,
@@ -470,7 +474,7 @@ void draw_noise_summary_section() {
       ImGui::TableSetColumnIndex(1); ImGui::TextUnformatted(v.axis.c_str());
       ImGui::TableSetColumnIndex(2); ImGui::Text("%.6g", v.value);
       ImGui::TableSetColumnIndex(3);
-      ImGui::TextUnformatted(v.unit.empty() ? "\xe2\x80\x94" : v.unit.c_str());
+      ImGui::TextUnformatted(v.unit.empty() ? "-" : v.unit.c_str());
     }
     ImGui::EndTable();
   }

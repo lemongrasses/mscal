@@ -55,6 +55,7 @@ add_library(mscal_gui_workbench STATIC
   imu_calibration_execution.cpp
   unified_workflow_summary.cpp
   native_file_dialog.cpp
+  frame_capture.cpp
 )
 
 add_library(mscal::gui::workbench ALIAS mscal_gui_workbench)

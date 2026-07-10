@@ -1,4 +1,8 @@
-// ui_util.hpp — shared ImGui helpers for workbench panels (M5i, M6j5, M6j6).
+// ui_util.hpp — shared ImGui helpers for workbench panels (M5i, M6j5–M6j7).
+//
+// M6j7 glyph policy: user-visible strings must stay within the ImGui default
+// font's glyph range (Basic Latin + Latin-1). No U+2000+ characters (arrows,
+// ellipsis, check marks, em dashes) - they render as "?" placeholders.
 #pragma once
 
 #include <cstddef>
@@ -13,6 +17,30 @@ namespace mscal::gui::workbench {
 
 ImVec4 status_text_color(const std::string& status);
 void   draw_status_badge(const std::string& status);
+
+// --- M6j7 shared visual system ----------------------------------------------
+
+/// Filled "pill" badge: readable text on a tinted background. The text itself
+/// carries the meaning; color is reinforcement only.
+void draw_badge(const char* text, const ImVec4& color);
+
+/// True when the current content region is narrower than min_width. Pages use
+/// this for a deterministic stacked (single-column) layout fallback.
+bool use_narrow_layout(float min_width);
+
+/// Button that explains itself when blocked: rendered disabled with a
+/// tooltip showing disabled_reason while enabled is false.
+/// Returns true only when clicked while enabled.
+bool draw_action_button(const char* label, bool enabled,
+                        const char* disabled_reason);
+
+/// Primary (blue) variant of draw_action_button.
+bool draw_primary_action_button(const char* label, bool enabled,
+                                const char* disabled_reason);
+
+/// Single-line value clipped to the available width (leading "..." keeps the
+/// informative tail of long paths); full value shown in a hover tooltip.
+void draw_value_ellipsized(const char* value);
 
 // --- M6j5 mockup-driven layout helpers -------------------------------------
 
@@ -37,9 +65,9 @@ void draw_key_value(const char* label, const char* value);
 // --- M6j6 native path picker row --------------------------------------------
 
 enum class PathPickerMode {
-  OpenFile,      ///< Browse… opens a native open-file dialog.
-  SaveFile,      ///< Browse… opens a native save-file dialog.
-  SelectFolder,  ///< Browse… opens a native folder chooser.
+  OpenFile,      ///< Browse... opens a native open-file dialog.
+  SaveFile,      ///< Browse... opens a native save-file dialog.
+  SelectFolder,  ///< Browse... opens a native folder chooser.
 };
 
 struct PathPickerOptions {
@@ -53,12 +81,12 @@ struct PathPickerOptions {
 
 /// One labeled path row:
 ///   Label
-///   [ editable path input          ] [ Browse… ] [ Use Default ]
+///   [ editable path input          ] [ Browse... ] [ Use Default ]
 ///   validation/status message
 ///
 /// Manual typing always works; a leading "~"/"~/" is expanded to $HOME when
 /// the edit is committed (so a literal "./~" directory can never be created
-/// from this row). Browse… fills the field from a native dialog; cancelling
+/// from this row). Browse... fills the field from a native dialog; cancelling
 /// the dialog leaves the previous value unchanged. Dialog errors are shown
 /// under the row and copied to error_message when non-null.
 ///

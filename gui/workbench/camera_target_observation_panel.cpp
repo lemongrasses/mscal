@@ -140,7 +140,8 @@ void draw_camera_target_observation_section(const std::string& frame_path,
   }
 
   ImGui::Spacing();
-  if (ImGui::Button("Load Observations")) {
+  if (draw_action_button("Load Observations", ps.path_input[0] != '\0',
+                         "Enter or browse a target_observations.yaml first.")) {
     do_load_observations();
   }
   ImGui::SameLine();

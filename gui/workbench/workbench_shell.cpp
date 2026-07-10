@@ -29,6 +29,8 @@
 
 #include <imgui.h>
 
+#include <mscal/capabilities.hpp>
+
 namespace mscal::gui::workbench {
 namespace {
 
@@ -286,11 +288,8 @@ void draw_main_menu_bar() {
     ImGui::EndMenu();
   }
 
-  if (ImGui::BeginMenu("View")) {
-    ImGui::MenuItem("Sessions / Artifacts", nullptr, true, false);
-    ImGui::MenuItem("Welcome / Artifact Summary", nullptr, true, false);
-    ImGui::EndMenu();
-  }
+  // M6j7: the M5f-era "View" menu (docking-panel placeholders) is gone; the
+  // fixed sidebar is the only navigation surface.
 
   if (ImGui::BeginMenu("Help")) {
     if (ImGui::MenuItem("About mscal Workbench")) {
@@ -328,7 +327,7 @@ void draw_recent_paths_controls() {
   const auto& recent = state().recent_paths.paths();
   ImGui::TextUnformatted("Recent artifact directories");
   if (recent.empty()) {
-    ImGui::TextDisabled("  (none yet — load a bundle to populate)");
+    ImGui::TextDisabled("  (none yet - load a bundle to populate)");
     return;
   }
 
@@ -346,6 +345,10 @@ void draw_recent_paths_controls() {
       if (ImGui::Selectable(recent[static_cast<std::size_t>(i)].c_str(),
                             selected)) {
         state().recent_combo_index = i;
+      }
+      // Long paths clip inside the combo; show the full value on hover.
+      if (ImGui::IsItemHovered()) {
+        ImGui::SetTooltip("%s", recent[static_cast<std::size_t>(i)].c_str());
       }
       if (selected) {
         ImGui::SetItemDefaultFocus();
@@ -375,14 +378,15 @@ void draw_load_controls() {
                          sizeof(state().path_input), opt);
   }
 
-  if (ImGui::Button("Load")) {
+  if (draw_action_button("Load", state().path_input[0] != '\0',
+                         "Enter or browse an artifact directory first.")) {
     load_from_path_input();
   }
   ImGui::SameLine();
   {
     const bool dialogs_ok = native_file_dialogs_available();
     if (!dialogs_ok) ImGui::BeginDisabled(true);
-    if (ImGui::Button("Open artifacts.yaml\xe2\x80\xa6")) {
+    if (ImGui::Button("Open artifacts.yaml...")) {
       const FileDialogFilter yaml{"YAML", "yaml,yml"};
       const auto res = choose_open_file({&yaml, 1}, state().path_input);
       if (res.accepted) {
@@ -427,7 +431,8 @@ void draw_session_file_controls() {
                          sizeof(state().session_path_input), opt);
   }
 
-  if (ImGui::Button("Load session")) {
+  if (draw_action_button("Load session", state().session_path_input[0] != '\0',
+                         "Enter or browse a session file first.")) {
     std::string norm_error;
     const std::string norm =
         normalized_picker_path(state().session_path_input, &norm_error);
@@ -498,21 +503,11 @@ void draw_session_file_controls() {
 
   const bool can_save = workbench_has_loaded_camera_bundle() &&
                         state().session_save_path_input[0] != '\0';
-  if (!can_save) {
-    ImGui::BeginDisabled();
-  }
-  if (ImGui::Button("Save session")) {
+  const char* save_reason = !workbench_has_loaded_camera_bundle()
+                                ? "Load a camera-calibrate bundle first."
+                                : "Enter a save session path.";
+  if (draw_action_button("Save session", can_save, save_reason)) {
     save_gui_session_from_inputs();
-  }
-  if (!can_save) {
-    ImGui::EndDisabled();
-    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-      if (!workbench_has_loaded_camera_bundle()) {
-        ImGui::SetTooltip("Load a camera-calibrate bundle first.");
-      } else {
-        ImGui::SetTooltip("Enter a save session path.");
-      }
-    }
   }
 
   switch (state().save_status) {
@@ -593,32 +588,32 @@ void draw_home_content() {
   draw_page_title("Welcome to mscal Workbench",
                   "Start a calibration workflow or review existing results.");
 
-  // 2x2 dashboard cards.
-  if (ImGui::BeginTable("##home_cards", 2,
+  // Dashboard cards: 2x2 grid, stacking to one column on narrow viewports
+  // (M6j7 deterministic narrow-layout fallback).
+  const int home_columns = use_narrow_layout(640.0f) ? 1 : 2;
+  if (ImGui::BeginTable("##home_cards", home_columns,
                         ImGuiTableFlags_SizingStretchSame)) {
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
+    ImGui::TableNextColumn();
     draw_home_workflow_card(
         "##home_cam", "Camera Calibration",
-        "Dataset \xe2\x86\x92 Detect \xe2\x86\x92 Coverage \xe2\x86\x92 "
+        "Dataset -> Detect -> Coverage -> "
         "Calibrate camera intrinsics.",
         home_camera_status_label(), "Open Camera Workflow",
         CalibrationWorkflowMode::CameraCalibration);
-    ImGui::TableSetColumnIndex(1);
+    ImGui::TableNextColumn();
     draw_home_workflow_card(
         "##home_imu", "IMU Calibration",
-        "CSV \xe2\x86\x92 Raw Preview \xe2\x86\x92 Allan variance noise "
+        "CSV -> Raw Preview -> Allan variance noise "
         "estimation.",
         home_imu_status_label(), "Open IMU Workflow",
         CalibrationWorkflowMode::ImuCalibration);
 
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
+    ImGui::TableNextColumn();
     draw_home_workflow_card(
         "##home_art", "Artifact Review",
         "Load and inspect existing calibration artifact bundles.", nullptr,
         "Open Artifact Review", CalibrationWorkflowMode::ArtifactReview);
-    ImGui::TableSetColumnIndex(1);
+    ImGui::TableNextColumn();
     draw_home_workflow_card(
         "##home_rep", "Reports / Export",
         "Generate a unified Camera + IMU summary package.", nullptr,
@@ -650,9 +645,15 @@ void draw_artifact_review_content() {
                   "Load and inspect existing calibration artifact bundles.");
 
   // Left child: bundle loader, recent paths, and file list.
-  const float left_w = 340.0f;
+  // M6j7: below the narrow threshold the two panels stack vertically instead
+  // of overflowing horizontally.
+  const bool  narrow = use_narrow_layout(720.0f);
+  const float left_w = narrow ? 0.0f : 340.0f;
+  const ImGuiChildFlags left_flags =
+      narrow ? (ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY)
+             : ImGuiChildFlags_Borders;
   if (ImGui::BeginChild("##artifact_left", ImVec2(left_w, 0.0f),
-                         ImGuiChildFlags_Borders)) {
+                        left_flags)) {
     ImGui::SeparatorText("Bundle Loader");
 
     draw_load_controls();
@@ -711,14 +712,16 @@ void draw_artifact_review_content() {
   ImGui::EndChild();
 
   // Right child: artifact details panel.
-  ImGui::SameLine();
+  if (!narrow) {
+    ImGui::SameLine();
+  }
   if (ImGui::BeginChild("##artifact_right", ImVec2(0.0f, 0.0f),
                          ImGuiChildFlags_None)) {
     if (!state().has_bundle) {
       ImGui::SeparatorText("Artifact Details");
       ImGui::TextWrapped(
           "Load an artifact directory using the left panel: type a path, use "
-          "sample buttons, or pick a recent path. File \xe2\x86\x92 Open Artifact "
+          "sample buttons, or pick a recent path. File -> Open Artifact "
           "Directory loads the current path text.");
     } else {
       const auto& b = state().bundle;
@@ -868,15 +871,27 @@ void render_frame() {
     state().pending_mode.reset();
   }
 
-  // Fixed-width, non-resizable dark sidebar.
+  // Fixed-width, non-resizable dark sidebar with explicit hover / pressed /
+  // active feedback (M6j7). active_mode stays the single source of truth.
   const float sidebar_w = 180.0f;
   ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.09f, 0.10f, 0.12f, 1.0f));
   if (ImGui::BeginChild("##sidebar_nav", ImVec2(sidebar_w, 0.0f),
                         ImGuiChildFlags_Borders |
                             ImGuiChildFlags_AlwaysUseWindowPadding)) {
+    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.95f, 0.96f, 0.98f, 1.0f));
     ImGui::TextUnformatted("mscal Workbench");
+    ImGui::PopStyleColor();
+    ImGui::TextDisabled("Phase 1");
     ImGui::Separator();
     ImGui::Spacing();
+
+    // Shared nav-entry feedback: dim hover, blue press, blue active row.
+    ImGui::PushStyleColor(ImGuiCol_HeaderHovered,
+                          ImVec4(0.22f, 0.28f, 0.40f, 0.55f));
+    ImGui::PushStyleColor(ImGuiCol_HeaderActive,
+                          ImVec4(0.16f, 0.42f, 0.83f, 1.00f));
+    ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign,
+                        ImVec2(0.0f, 0.5f));
     for (const auto& entry : kNavEntries) {
       const bool active = (state().active_mode == entry.mode);
       if (active) {
@@ -884,13 +899,27 @@ void render_frame() {
                               ImVec4(0.16f, 0.42f, 0.83f, 0.85f));
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
       }
-      if (ImGui::Selectable(entry.label, active)) {
+      if (ImGui::Selectable(entry.label, active,
+                            ImGuiSelectableFlags_None,
+                            ImVec2(0.0f, 26.0f))) {
         state().active_mode = entry.mode;
       }
       if (active) {
         ImGui::PopStyleColor(2);
       }
       ImGui::Spacing();
+    }
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor(2);
+
+    // Version footer pinned to the sidebar bottom.
+    {
+      const float footer_h = ImGui::GetTextLineHeightWithSpacing();
+      const float free_y   = ImGui::GetContentRegionAvail().y;
+      if (free_y > footer_h) {
+        ImGui::Dummy(ImVec2(0.0f, free_y - footer_h));
+      }
+      ImGui::TextDisabled("mscal %s", MSCAL_VERSION_STRING);
     }
   }
   ImGui::EndChild();

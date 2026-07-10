@@ -69,7 +69,7 @@ void scan_camera_dataset() {
   ps.has_diag            = false;
 
   if (ps.path_input[0] == '\0') {
-    ps.preview.error_message = "Path is empty — enter a directory path.";
+    ps.preview.error_message = "Path is empty - enter a directory path.";
     return;
   }
 
@@ -185,7 +185,8 @@ void draw_data_source_section() {
                    sizeof(ps.sensor_id_input));
 
   ImGui::Spacing();
-  if (ImGui::Button("Scan / Load Dataset")) {
+  if (draw_action_button("Scan / Load Dataset", ps.path_input[0] != '\0',
+                         "Enter or browse a dataset folder first.")) {
     scan_camera_dataset();
   }
 
@@ -215,15 +216,15 @@ void draw_dataset_summary_section() {
   ImGui::Text("Format:      %s", d.detected_format.c_str());
   ImGui::Text("Frame count: %" PRId64, d.frame_count);
 
+  // Long frame paths are clipped with a full-value hover tooltip so they
+  // cannot stretch the status column (M6j7).
   if (!d.first_frame_path.empty()) {
-    ImGui::TextUnformatted("First frame:");
-    ImGui::SameLine();
-    ImGui::TextWrapped("%s", d.first_frame_path.c_str());
+    ImGui::TextDisabled("First frame:");
+    draw_value_ellipsized(d.first_frame_path.c_str());
   }
   if (!d.last_frame_path.empty()) {
-    ImGui::TextUnformatted("Last frame:");
-    ImGui::SameLine();
-    ImGui::TextWrapped("%s", d.last_frame_path.c_str());
+    ImGui::TextDisabled("Last frame:");
+    draw_value_ellipsized(d.last_frame_path.c_str());
   }
 
   if (d.timestamps_provided && !d.timestamps_placeholder) {
@@ -333,12 +334,22 @@ void draw_next_steps_section() {
   const ImVec4 green {0.4f, 1.0f, 0.5f, 1.0f};
   const ImVec4 amber {1.0f, 0.8f, 0.4f, 1.0f};
 
+  // M6j7: step lines wrap inside the status column instead of clipping.
+  auto step_line = [](const ImVec4& color, const char* text) {
+    ImGui::PushStyleColor(ImGuiCol_Text, color);
+    ImGui::TextWrapped("%s", text);
+    ImGui::PopStyleColor();
+  };
+
   // Step 1 — data source.
   if (state.preview.loaded) {
-    ImGui::TextColored(green, "1 Camera data source loaded (%zu frame(s)).",
-                       state.preview.frames.size());
+    char buf[96];
+    std::snprintf(buf, sizeof(buf),
+                  "1 Camera data source loaded (%zu frame(s)).",
+                  state.preview.frames.size());
+    step_line(green, buf);
   } else {
-    ImGui::TextColored(amber, "1 Load a camera data source above.");
+    step_line(amber, "1 Load a camera data source above.");
   }
 
   // Step 2 — sensor.yaml + target-config.
@@ -346,18 +357,18 @@ void draw_next_steps_section() {
   const bool  has_sensor = wfg && !wfg->camera_config_path.empty();
   const bool  has_target = wfg && !wfg->target_config_path.empty();
   if (has_sensor && has_target) {
-    ImGui::TextColored(green, "2 Sensor / Target Config selected.");
+    step_line(green, "2 Sensor / Target Config selected.");
   } else {
-    ImGui::TextColored(amber,
+    step_line(amber,
         "2 Select sensor.yaml and target-config in Sensor / Target Config.");
   }
 
   // Step 3 — target observations.
   const std::string obs_path = get_loaded_observations_path();
   if (!obs_path.empty()) {
-    ImGui::TextColored(green, "3 Target observations loaded.");
+    step_line(green, "3 Target observations loaded.");
   } else {
-    ImGui::TextColored(amber,
+    step_line(amber,
         "3 Run target detection or load target_observations.yaml.");
   }
 
@@ -366,10 +377,10 @@ void draw_next_steps_section() {
   const bool  cal_done = cal &&
       cal->status == CameraCalibrationRunStatus::Succeeded;
   if (cal_done) {
-    ImGui::TextColored(green,
+    step_line(green,
         "4 Calibration complete. Review results in Artifact Review.");
   } else {
-    ImGui::TextColored(amber,
+    step_line(amber,
         "4 Set output directories and click Run Selection + Calibration.");
   }
 }
@@ -443,17 +454,23 @@ void draw_camera_data_source_panel() {
     draw_stepper(step_labels, step_done, 5);
   }
 
+  // M6j7: deterministic narrow fallback — below the threshold the three
+  // zones stack vertically (controls, preview, status) at full width.
+  const bool  narrow    = use_narrow_layout(880.0f);
   const float spacing_x = ImGui::GetStyle().ItemSpacing.x;
-  const float left_w    = 340.0f;
+  const float left_w    = narrow ? 0.0f : 340.0f;
   const float right_w   = 280.0f;
   const float avail_w   = ImGui::GetContentRegionAvail().x;
-  const float center_w  =
-      std::max(avail_w - left_w - right_w - 2.0f * spacing_x, 200.0f);
+  const float center_w  = narrow
+      ? 0.0f
+      : std::max(avail_w - left_w - right_w - 2.0f * spacing_x, 200.0f);
+  const ImGuiChildFlags column_flags =
+      ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding |
+      (narrow ? ImGuiChildFlags_AutoResizeY : ImGuiChildFlags_None);
 
   // Left column: workflow controls.
   if (ImGui::BeginChild("##cam_controls", ImVec2(left_w, 0.0f),
-                        ImGuiChildFlags_Borders |
-                            ImGuiChildFlags_AlwaysUseWindowPadding)) {
+                        column_flags)) {
     ImGui::SeparatorText("Workflow Controls");
     draw_data_source_section();
     ImGui::Spacing();
@@ -477,12 +494,13 @@ void draw_camera_data_source_panel() {
   }
   ImGui::EndChild();
 
-  ImGui::SameLine();
+  if (!narrow) {
+    ImGui::SameLine();
+  }
 
   // Center column: image preview, overlays, and coverage guidance.
   if (ImGui::BeginChild("##cam_preview", ImVec2(center_w, 0.0f),
-                        ImGuiChildFlags_Borders |
-                            ImGuiChildFlags_AlwaysUseWindowPadding)) {
+                        column_flags)) {
     draw_image_preview_section();
     ImGui::Spacing();
     // Coverage guidance section (M6h4).
@@ -496,12 +514,13 @@ void draw_camera_data_source_panel() {
   }
   ImGui::EndChild();
 
-  ImGui::SameLine();
+  if (!narrow) {
+    ImGui::SameLine();
+  }
 
   // Right column: dataset status and workflow progress.
   if (ImGui::BeginChild("##cam_status", ImVec2(0.0f, 0.0f),
-                        ImGuiChildFlags_Borders |
-                            ImGuiChildFlags_AlwaysUseWindowPadding)) {
+                        column_flags)) {
     ImGui::SeparatorText("Dataset Status");
     draw_dataset_summary_section();
     ImGui::Spacing();

@@ -583,6 +583,19 @@ set_tests_properties(e2e_native_gui_path_picker_ux PROPERTIES
   TIMEOUT 300
 )
 
+# M6j7: global visual polish pass (shared badges/buttons, glyph policy,
+# sidebar feedback, narrow-viewport fallback, menu cleanup).
+add_test(
+  NAME e2e_native_gui_visual_polish
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_visual_polish.py
+)
+set_tests_properties(e2e_native_gui_visual_polish PROPERTIES
+  LABELS "e2e;gui;visual_polish"
+  TIMEOUT 300
+)
+
 # Agent workflow contract v2: one canonical protocol with thin wrappers.
 add_test(
   NAME e2e_agent_workflow_contract

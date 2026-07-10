@@ -95,7 +95,7 @@ void do_run_calibration() {
   auto& ps  = panel_state();
   auto& run = ps.run;
 
-  // Sync buffers → state, normalizing every path (expand "~", resolve
+  // Sync buffers -> state, normalizing every path (expand "~", resolve
   // relative) so no literal "./~" directory can be created on run.
   {
     std::string norm_error;
@@ -471,7 +471,7 @@ void draw_camera_calibration_run_section() {
     ImGui::EndDisabled();
     if (running) {
       ImGui::SameLine();
-      ImGui::TextDisabled("(running…)");
+      ImGui::TextDisabled("(running...)");
     } else if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       if (!has_obs) {
         ImGui::SetTooltip("Load or generate target_observations.yaml first.");
@@ -494,7 +494,7 @@ void draw_camera_calibration_run_section() {
 
   ImGui::Spacing();
   ImGui::TextDisabled(
-      "(M6h5 prototype — calibration blocks the GUI while running)");
+      "(M6h5 prototype - calibration blocks the GUI while running)");
 }
 
 const CameraCalibrationRunState* get_calibration_run_state() {

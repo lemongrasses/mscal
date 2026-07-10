@@ -208,7 +208,8 @@ void draw_data_source_section() {
     draw_path_picker_row("IMU input CSV", ps.path_input,
                          sizeof(ps.path_input), opt);
   }
-  if (ImGui::Button("Load IMU Data")) {
+  if (draw_action_button("Load IMU Data", ps.path_input[0] != '\0',
+                         "Enter or browse an IMU CSV file first.")) {
     trigger_load();
   }
 
@@ -366,12 +367,17 @@ void draw_imu_raw_preview_panel() {
     draw_stepper(step_labels, step_done, 4);
   }
 
-  const float left_w = 340.0f;
+  // M6j7: deterministic narrow fallback — the two zones stack vertically
+  // below the threshold instead of overflowing horizontally.
+  const bool  narrow = use_narrow_layout(720.0f);
+  const float left_w = narrow ? 0.0f : 340.0f;
+  const ImGuiChildFlags column_flags =
+      ImGuiChildFlags_Borders | ImGuiChildFlags_AlwaysUseWindowPadding |
+      (narrow ? ImGuiChildFlags_AutoResizeY : ImGuiChildFlags_None);
 
   // Left column: data source, dataset summary, calibration run, Allan loader.
   if (ImGui::BeginChild("##imu_controls", ImVec2(left_w, 0.0f),
-                        ImGuiChildFlags_Borders |
-                            ImGuiChildFlags_AlwaysUseWindowPadding)) {
+                        column_flags)) {
     ImGui::SeparatorText("Workflow Controls");
     draw_data_source_section();
     ImGui::Spacing();
@@ -383,12 +389,13 @@ void draw_imu_raw_preview_panel() {
   }
   ImGui::EndChild();
 
-  ImGui::SameLine();
+  if (!narrow) {
+    ImGui::SameLine();
+  }
 
   // Right column: raw six-axis plots, Allan deviation plots, noise summary.
   if (ImGui::BeginChild("##imu_review", ImVec2(0.0f, 0.0f),
-                        ImGuiChildFlags_Borders |
-                            ImGuiChildFlags_AlwaysUseWindowPadding)) {
+                        column_flags)) {
     draw_raw_six_axis_preview_section();
     ImGui::Spacing();
     draw_imu_allan_review_sections();

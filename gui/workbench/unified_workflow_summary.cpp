@@ -70,9 +70,9 @@ UnifiedArtifactSummary collect_camera_summary() {
   s.available     = true;
 
   if (run->status == CameraCalibrationRunStatus::Succeeded) {
-    s.status_message = "calibrated — artifacts available";
+    s.status_message = "calibrated - artifacts available";
   } else if (run->status == CameraCalibrationRunStatus::Failed) {
-    s.status_message = "calibration failed — partial artifacts may exist";
+    s.status_message = "calibration failed - partial artifacts may exist";
   } else {
     s.status_message = "artifacts available";
   }
@@ -110,9 +110,9 @@ UnifiedArtifactSummary collect_imu_summary() {
   s.calibration_type = "imu_allan";
 
   if (exec->status == ImuCalibrationRunStatus::Succeeded) {
-    s.status_message = "calibrated — artifacts available";
+    s.status_message = "calibrated - artifacts available";
   } else if (exec->status == ImuCalibrationRunStatus::Failed) {
-    s.status_message = "calibration failed — partial artifacts may exist";
+    s.status_message = "calibration failed - partial artifacts may exist";
   } else {
     s.status_message = "artifacts available";
   }
@@ -152,7 +152,7 @@ const char* camera_status_label() {
     case CameraCalibrationRunStatus::Ready:          return "ready to calibrate";
     case CameraCalibrationRunStatus::RunningSelection:  return "running selection...";
     case CameraCalibrationRunStatus::RunningCalibration: return "running calibration...";
-    case CameraCalibrationRunStatus::Succeeded:      return "calibrated — artifacts available";
+    case CameraCalibrationRunStatus::Succeeded:      return "calibrated - artifacts available";
     case CameraCalibrationRunStatus::Failed:         return "calibration failed";
   }
   return "unknown";
@@ -166,7 +166,7 @@ const char* imu_status_label() {
       return exec->generated_artifact_dir.empty() ? "not started"
                                                    : "artifacts available";
     case ImuCalibrationRunStatus::Running:    return "running imu-calibrate...";
-    case ImuCalibrationRunStatus::Succeeded:  return "calibrated — artifacts available";
+    case ImuCalibrationRunStatus::Succeeded:  return "calibrated - artifacts available";
     case ImuCalibrationRunStatus::Failed:     return "calibration failed";
   }
   return "unknown";
@@ -323,25 +323,25 @@ void draw_unified_workflow_summary_panel() {
       "Generate a unified summary from Camera and IMU calibration results.");
 
   // ---- Workflow Overview: side-by-side status cards (M6j5) ----------------
+  // M6j7: status shown as a readable text badge; cards stack on narrow
+  // viewports.
   ImGui::SeparatorText("Workflow Overview");
 
-  if (ImGui::BeginTable("##overview_cards", 2,
+  const int overview_columns = use_narrow_layout(560.0f) ? 1 : 2;
+  if (ImGui::BeginTable("##overview_cards", overview_columns,
                         ImGuiTableFlags_SizingStretchSame)) {
-    ImGui::TableNextRow();
-    ImGui::TableSetColumnIndex(0);
+    ImGui::TableNextColumn();
     draw_section_card_begin("##overview_cam", "Camera Calibration");
-    ImGui::TextColored(
-        state.camera.available ? ImVec4(0.4f, 0.9f, 0.4f, 1.0f)
-                               : ImVec4(0.7f, 0.7f, 0.7f, 1.0f),
-        "%s", camera_status_label());
+    draw_badge(camera_status_label(),
+               state.camera.available ? ImVec4(0.4f, 0.9f, 0.4f, 1.0f)
+                                      : ImVec4(0.7f, 0.7f, 0.7f, 1.0f));
     draw_section_card_end();
 
-    ImGui::TableSetColumnIndex(1);
+    ImGui::TableNextColumn();
     draw_section_card_begin("##overview_imu", "IMU Calibration");
-    ImGui::TextColored(
-        state.imu.available ? ImVec4(0.4f, 0.9f, 0.4f, 1.0f)
-                            : ImVec4(0.7f, 0.7f, 0.7f, 1.0f),
-        "%s", imu_status_label());
+    draw_badge(imu_status_label(),
+               state.imu.available ? ImVec4(0.4f, 0.9f, 0.4f, 1.0f)
+                                   : ImVec4(0.7f, 0.7f, 0.7f, 1.0f));
     draw_section_card_end();
 
     ImGui::EndTable();
@@ -395,9 +395,13 @@ void draw_unified_workflow_summary_panel() {
   const bool can_export =
       ps.export_output_dir_input[0] != '\0' &&
       (state.camera.available || state.imu.available);
+  const char* export_reason =
+      ps.export_output_dir_input[0] == '\0'
+          ? "Set an output directory first."
+          : "Run a Camera or IMU calibration first - no artifacts available.";
 
-  if (!can_export) ImGui::BeginDisabled();
-  if (draw_primary_button("Generate Summary Package")) {
+  if (draw_primary_action_button("Generate Summary Package", can_export,
+                                 export_reason)) {
     state.error_message.clear();
     state.status_message.clear();
     state.generated_manifest_path.clear();
@@ -436,7 +440,6 @@ void draw_unified_workflow_summary_panel() {
     }
   }
   if (!can_export) {
-    ImGui::EndDisabled();
     ImGui::SameLine();
     ImGui::TextDisabled(
         ps.export_output_dir_input[0] == '\0'

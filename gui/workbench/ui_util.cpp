@@ -1,4 +1,4 @@
-// ui_util.cpp — shared ImGui helpers for workbench panels (M5i, M6j5, M6j6).
+// ui_util.cpp - shared ImGui helpers for workbench panels (M5i, M6j5, M6j6).
 
 #include "workbench/ui_util.hpp"
 
@@ -34,11 +34,29 @@ ImVec4 status_text_color(const std::string& status) {
   return ImGui::GetStyle().Colors[ImGuiCol_Text];
 }
 
+// M6j7: pill badge - tinted background + readable text. Meaning never relies
+// on color alone; the status word itself is always rendered.
+void draw_badge(const char* text, const ImVec4& color) {
+  const char* label = (text != nullptr && text[0] != '\0') ? text : "unknown";
+  ImDrawList* dl    = ImGui::GetWindowDrawList();
+  const ImVec2 pad(6.0f, 2.0f);
+  const ImVec2 size = ImGui::CalcTextSize(label);
+  const ImVec2 pos  = ImGui::GetCursorScreenPos();
+
+  ImVec4 bg = color;
+  bg.w      = 0.18f;
+  dl->AddRectFilled(pos,
+                    ImVec2(pos.x + size.x + 2.0f * pad.x,
+                           pos.y + size.y + 2.0f * pad.y),
+                    ImGui::GetColorU32(bg), 4.0f);
+  dl->AddText(ImVec2(pos.x + pad.x, pos.y + pad.y),
+              ImGui::GetColorU32(color), label);
+  ImGui::Dummy(ImVec2(size.x + 2.0f * pad.x, size.y + 2.0f * pad.y));
+}
+
 void draw_status_badge(const std::string& status) {
   const char* label = status.empty() ? "unknown" : status.c_str();
-  ImGui::PushStyleColor(ImGuiCol_Text, status_text_color(status));
-  ImGui::TextUnformatted(label);
-  ImGui::PopStyleColor();
+  draw_badge(label, status_text_color(status));
 }
 
 // --- M6j5 mockup-driven layout helpers -------------------------------------
@@ -83,31 +101,102 @@ bool draw_primary_button(const char* label) {
   return clicked;
 }
 
+// M6j7: font-safe stepper - "[x] 1 Data > [ ] 2 Config ...". ASCII only (the
+// default ImGui font has no check-mark/circle glyphs) and wraps to a new line
+// instead of overflowing when the page is narrow.
 void draw_stepper(const char* const* labels, const bool* completed, int count) {
   const ImVec4 done_col{0.30f, 0.85f, 0.45f, 1.0f};
   const ImVec4 todo_col{0.60f, 0.62f, 0.66f, 1.0f};
+  char item[96];
   for (int i = 0; i < count; ++i) {
+    const bool done = completed != nullptr && completed[i];
+    std::snprintf(item, sizeof(item), "[%s] %d %s", done ? "x" : " ", i + 1,
+                  labels[i]);
     if (i > 0) {
+      // Keep "> item" on the same line only when it still fits.
       ImGui::SameLine();
+      const float needed = ImGui::CalcTextSize("> ").x +
+                           ImGui::CalcTextSize(item).x +
+                           2.0f * ImGui::GetStyle().ItemSpacing.x;
+      if (needed > ImGui::GetContentRegionAvail().x) {
+        ImGui::NewLine();
+      }
       ImGui::TextDisabled(">");
       ImGui::SameLine();
     }
-    const bool done = completed != nullptr && completed[i];
     ImGui::PushStyleColor(ImGuiCol_Text, done ? done_col : todo_col);
-    ImGui::Text("%s %d %s", done ? "\xe2\x9c\x93" : "\xe2\x97\x8b", i + 1,
-                labels[i]);
+    ImGui::TextUnformatted(item);
     ImGui::PopStyleColor();
   }
   ImGui::Spacing();
 }
 
+// M6j7: values start at a shared column so stacked key-value rows align;
+// labels longer than the column simply push the value right.
 void draw_key_value(const char* label, const char* value) {
+  constexpr float kValueColumnX = 110.0f;
   ImGui::TextDisabled("%s:", label);
-  ImGui::SameLine(0.0f, 6.0f);
+  ImGui::SameLine(kValueColumnX, 6.0f);
   if (value != nullptr && value[0] != '\0') {
     ImGui::TextWrapped("%s", value);
   } else {
     ImGui::TextDisabled("(none)");
+  }
+}
+
+// --- M6j7 shared visual system ----------------------------------------------
+
+bool use_narrow_layout(float min_width) {
+  return ImGui::GetContentRegionAvail().x < min_width;
+}
+
+bool draw_action_button(const char* label, bool enabled,
+                        const char* disabled_reason) {
+  if (!enabled) {
+    ImGui::BeginDisabled(true);
+  }
+  const bool clicked = ImGui::Button(label);
+  if (!enabled) {
+    ImGui::EndDisabled();
+    if (disabled_reason != nullptr && disabled_reason[0] != '\0' &&
+        ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      ImGui::SetTooltip("%s", disabled_reason);
+    }
+    return false;
+  }
+  return clicked;
+}
+
+bool draw_primary_action_button(const char* label, bool enabled,
+                                const char* disabled_reason) {
+  ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.16f, 0.42f, 0.83f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.22f, 0.50f, 0.92f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.12f, 0.34f, 0.70f, 1.0f));
+  ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+  const bool clicked = draw_action_button(label, enabled, disabled_reason);
+  ImGui::PopStyleColor(4);
+  return clicked;
+}
+
+void draw_value_ellipsized(const char* value) {
+  if (value == nullptr || value[0] == '\0') {
+    ImGui::TextDisabled("(none)");
+    return;
+  }
+  const float avail = ImGui::GetContentRegionAvail().x;
+  if (ImGui::CalcTextSize(value).x <= avail) {
+    ImGui::TextUnformatted(value);
+    return;
+  }
+  // Clip from the front - the tail of a long path is the informative part.
+  std::string tail(value);
+  while (tail.size() > 12 &&
+         ImGui::CalcTextSize(("..." + tail).c_str()).x > avail) {
+    tail.erase(0, 8);
+  }
+  ImGui::TextUnformatted(("..." + tail).c_str());
+  if (ImGui::IsItemHovered()) {
+    ImGui::SetTooltip("%s", value);
   }
 }
 
@@ -192,7 +281,7 @@ PathStatus compute_path_status(const char* path_buf,
 
   if (path_buf[0] == '\0') {
     if (options.require_existing) {
-      st.text  = "Missing — enter or browse a path";
+      st.text  = "Missing - enter or browse a path";
       st.level = PathStatusLevel::Warn;
     } else {
       st.text  = "Ready";
@@ -213,7 +302,7 @@ PathStatus compute_path_status(const char* path_buf,
   std::error_code ec;
   const bool exists    = std::filesystem::exists(p, ec);
   if (ec && ec != std::errc::no_such_file_or_directory) {
-    st.text  = "Permission error — " + ec.message();
+    st.text  = "Permission error - " + ec.message();
     st.level = PathStatusLevel::Error;
     return st;
   }
@@ -227,31 +316,31 @@ PathStatus compute_path_status(const char* path_buf,
           st.text  = "File found";
           st.level = PathStatusLevel::Ok;
         } else {
-          st.text  = "Wrong file type — expected: " +
+          st.text  = "Wrong file type - expected: " +
                      filter_extension_summary(options.filters);
           st.level = PathStatusLevel::Warn;
         }
       } else if (is_dir) {
-        st.text  = "Wrong file type — path is a folder";
+        st.text  = "Wrong file type - path is a folder";
         st.level = PathStatusLevel::Warn;
       } else {
-        st.text  = "Missing — file not found";
+        st.text  = "Missing - file not found";
         st.level = PathStatusLevel::Warn;
       }
       break;
 
     case PathPickerMode::SaveFile:
       if (is_file) {
-        st.text  = "File found — will overwrite";
+        st.text  = "File found - will overwrite";
         st.level = PathStatusLevel::Ok;
       } else if (is_dir) {
-        st.text  = "Wrong file type — path is a folder";
+        st.text  = "Wrong file type - path is a folder";
         st.level = PathStatusLevel::Warn;
       } else if (ancestor_writable(p)) {
         st.text  = "Will be created";
         st.level = PathStatusLevel::Ok;
       } else {
-        st.text  = "Permission error — cannot write here";
+        st.text  = "Permission error - cannot write here";
         st.level = PathStatusLevel::Error;
       }
       break;
@@ -261,16 +350,16 @@ PathStatus compute_path_status(const char* path_buf,
         st.text  = "Folder found";
         st.level = PathStatusLevel::Ok;
       } else if (exists) {
-        st.text  = "Wrong file type — path is a file";
+        st.text  = "Wrong file type - path is a file";
         st.level = PathStatusLevel::Warn;
       } else if (options.require_existing) {
-        st.text  = "Missing — folder not found";
+        st.text  = "Missing - folder not found";
         st.level = PathStatusLevel::Warn;
       } else if (ancestor_writable(p)) {
         st.text  = "Will be created";
         st.level = PathStatusLevel::Ok;
       } else {
-        st.text  = "Permission error — cannot create here";
+        st.text  = "Permission error - cannot create here";
         st.level = PathStatusLevel::Error;
       }
       break;
@@ -348,7 +437,7 @@ bool draw_path_picker_row(const char* label,
 
   bool changed = false;
 
-  // A "##…" label is used only as the row's ID (no visible caption).
+  // A "##" label prefix is used only as the row's ID (no visible caption).
   if (label != nullptr && label[0] != '\0' &&
       !(label[0] == '#' && label[1] == '#')) {
     ImGui::TextUnformatted(label);
@@ -357,7 +446,7 @@ bool draw_path_picker_row(const char* label,
   // Bounded button widths; the input takes the remaining row width.
   const ImGuiStyle& style   = ImGui::GetStyle();
   const float browse_w      =
-      ImGui::CalcTextSize("Browse\xe2\x80\xa6").x + 2.0f * style.FramePadding.x;
+      ImGui::CalcTextSize("Browse...").x + 2.0f * style.FramePadding.x;
   const float use_default_w =
       options.show_use_default
           ? ImGui::CalcTextSize("Use Default").x + 2.0f * style.FramePadding.x
@@ -396,7 +485,7 @@ bool draw_path_picker_row(const char* label,
   if (!dialogs_ok) {
     ImGui::BeginDisabled(true);
   }
-  if (ImGui::Button("Browse\xe2\x80\xa6")) {
+  if (ImGui::Button("Browse...")) {
     if (run_browse_dialog(path_buf, path_buf_size, options, row)) {
       changed = true;
     }

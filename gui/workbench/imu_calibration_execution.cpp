@@ -233,7 +233,7 @@ void draw_status_section() {
 
   switch (st.status) {
     case ImuCalibrationRunStatus::Running:
-      ImGui::TextColored({1.0f, 0.8f, 0.3f, 1.0f}, "Running imu-calibrate…");
+      ImGui::TextColored({1.0f, 0.8f, 0.3f, 1.0f}, "Running imu-calibrate...");
       break;
     case ImuCalibrationRunStatus::Succeeded:
       ImGui::TextColored({0.4f, 1.0f, 0.5f, 1.0f}, "%s",
@@ -252,9 +252,11 @@ void draw_status_section() {
   }
 
   if (!st.generated_artifact_dir.empty()) {
-    ImGui::TextDisabled("Artifacts: %s", st.generated_artifact_dir.c_str());
-    ImGui::TextDisabled("allan_curve.csv: %s",
-                        st.generated_allan_curve_path.c_str());
+    // Long output paths are clipped with a full-value tooltip (M6j7).
+    ImGui::TextDisabled("Artifacts:");
+    draw_value_ellipsized(st.generated_artifact_dir.c_str());
+    ImGui::TextDisabled("allan_curve.csv:");
+    draw_value_ellipsized(st.generated_allan_curve_path.c_str());
   }
 
   if (!st.stdout_text.empty()) {
@@ -281,7 +283,7 @@ void draw_imu_calibration_execution_section() {
   maybe_prefill_imu_input();
 
   ImGui::SeparatorText("IMU Calibration Run");
-  ImGui::TextDisabled("Blocking — GUI freezes while imu-calibrate runs.");
+  ImGui::TextDisabled("Blocking - GUI freezes while imu-calibrate runs.");
 
   draw_run_inputs_section();
   draw_command_preview_and_button();

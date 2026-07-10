@@ -176,7 +176,7 @@ void draw_run_button_and_status(bool dataset_loaded) {
     ImGui::EndDisabled();
     if (running) {
       ImGui::SameLine();
-      ImGui::TextDisabled("(running…)");
+      ImGui::TextDisabled("(running...)");
     } else if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       if (!dataset_loaded) {
         ImGui::SetTooltip("Load a camera data source first.");
@@ -194,7 +194,7 @@ void draw_run_button_and_status(bool dataset_loaded) {
   }
 
   if (ex.status == CameraDetectorRunStatus::Running) {
-    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Running…");
+    ImGui::TextColored(ImVec4(1.0f, 0.8f, 0.2f, 1.0f), "Running...");
     return;
   }
 
@@ -288,7 +288,7 @@ void draw_camera_detector_section(bool dataset_loaded) {
   draw_run_button_and_status(dataset_loaded);
   ImGui::Spacing();
   ImGui::TextDisabled(
-      "(M6h4a prototype — detection blocks the GUI while running)");
+      "(M6h4a prototype - detection blocks the GUI while running)");
 }
 
 const CameraDetectorExecutionState* get_detector_execution_state() {
