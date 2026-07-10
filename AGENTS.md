@@ -1,40 +1,30 @@
 # mscal Agent Instructions
 
-This repository uses bounded development waves.
+These are permanent repository-wide guardrails. Bounded wave execution is
+defined once in
+[`docs/agent_prompts/mscal_wave_protocol.md`](docs/agent_prompts/mscal_wave_protocol.md).
 
-## Core workflow
+## Repository guardrails
 
-- One wave per branch.
-- Do not push unless explicitly instructed.
-- Do not make unrelated edits.
-- Do not modify real datasets or generated `/tmp` outputs.
-- Prefer small, testable changes.
-- Stop and report before broad refactors, public schema changes, calibration math changes, or test threshold weakening.
-- Do not downgrade `CMakePresets.json` to work around old CMake; upgrade CMake instead (see `docs/developer_environment.md`).
+- Work only inside this repository and keep each change narrowly scoped.
+- Do not push without explicit user approval.
+- Do not make unrelated edits or rewrite history.
+- Do not commit datasets, generated `/tmp` outputs, `imgui.ini`, generated GUI
+  outputs, or a literal repo-local `./~` path.
+- Stop and report unexpected dirty files or unexpected large file churn.
+- Stop before broad refactors, public API changes, schema changes, or
+  calibration-math changes unless the task contract explicitly scopes them.
+- Do not weaken test thresholds or downgrade `CMakePresets.json` to work around
+  an old local CMake; follow `docs/developer_environment.md`.
 
-## Required preflight
+## Validation and commit integrity
 
-Before editing:
-
-```bash
-git status -sb
-git branch --show-current
-git log -1 --oneline
-```
-
-## Validation
-
-Run environment check first, then narrow tests, then full system-deps baseline:
-
-```bash
-bash scripts/check_env.sh || true
-ctest --test-dir build/system-deps --output-on-failure -R <narrow-filter>
-bash scripts/build_and_test.sh system-deps
-```
-
-Developer environment baseline: [`docs/developer_environment.md`](docs/developer_environment.md).
-
-## Commit
-
-Commit only after validation passes.
-Do not push.
+- Validation is required before commit.
+- Review both unstaged and staged diffs.
+- Stage exact intended files only; never use broad staging to absorb unrelated
+  work.
+- Commit only when required validation passes and the staged diff matches the
+  task scope.
+- Never claim that tests, builds, smoke checks, hardware checks, or visual
+  validation passed unless they were actually performed and their result was
+  observed.

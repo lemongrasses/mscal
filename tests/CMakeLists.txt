@@ -582,3 +582,14 @@ set_tests_properties(e2e_native_gui_path_picker_ux PROPERTIES
   LABELS "e2e;gui;path"
   TIMEOUT 300
 )
+
+# Agent workflow contract v2: one canonical protocol with thin wrappers.
+add_test(
+  NAME e2e_agent_workflow_contract
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_agent_workflow_contract.py
+)
+set_tests_properties(e2e_agent_workflow_contract PROPERTIES
+  LABELS "e2e;agent;workflow"
+)

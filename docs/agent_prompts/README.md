@@ -1,23 +1,47 @@
-# Agent Prompt Archive
+# mscal Agent Prompt Contracts
 
-This folder stores reusable prompts and wave instructions used with Claude Code and Cursor Agent.
+The repository uses one canonical workflow plus compact per-wave task
+contracts. This avoids maintaining separate execution procedures for Claude
+Code and Cursor Agent.
 
-Recommended naming:
+## Ownership model
 
-- m6e1_camera_config_sensor_yaml.md
-- m6e2_euroc_camera_config_smoke.md
-- m6f1_calibration_pipeline_phase1_consolidation.md
+- `AGENTS.md` — permanent repository guardrails.
+- `mscal_wave_protocol.md` — canonical execution workflow.
+- `WAVE_TASK_TEMPLATE.md` — compact task-contract format.
+- `tasks/*.md` — individual wave requirements.
+- Claude and Cursor `mscal-wave` skills — thin wrappers that load the same
+  guardrails, protocol, and task contract.
 
-Each prompt should include:
+Task contracts should contain only requirements that differ from the canonical
+protocol.
 
-1. Base branch and commit
-2. New branch
-3. Goal
-4. Non-goals
-5. Relevant files
-6. Required behavior
-7. Tests
-8. Docs
-9. Validation
-10. Commit policy
-11. Final report format
+## Claude Code
+
+Run a checked-in task contract with:
+
+```text
+/mscal-wave docs/agent_prompts/tasks/M6j6_native_path_picker.md
+```
+
+The command also accepts a complete inline compact task contract through the
+standard command arguments mechanism.
+
+## Cursor Agent
+
+Invoke the `mscal-wave` skill and supply either the same task-file path:
+
+```text
+docs/agent_prompts/tasks/M6j6_native_path_picker.md
+```
+
+or a complete inline contract following `WAVE_TASK_TEMPLATE.md`. The Cursor
+wrapper reads `AGENTS.md`, `mscal_wave_protocol.md`, and the supplied contract;
+it does not maintain another copy of the workflow.
+
+## One-off work
+
+For work that does not need a checked-in task file, paste an inline contract
+using every field from `WAVE_TASK_TEMPLATE.md`. Use `None` for fields without
+wave-specific content. Missing or inconsistent required fields must stop
+execution.
