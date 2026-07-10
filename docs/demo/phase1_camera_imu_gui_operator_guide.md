@@ -46,6 +46,16 @@ Display requirement:
 - `build/desktop-dev` is the GUI build (vcpkg, `MSCAL_WITH_GUI=ON`); `build/system-deps`
   is the baseline build used for the headless smoke binary in Section 6.
 
+Path entry (M6j6): every workflow path row has an editable text field plus a
+**Browse…** button that opens a native open-file / save-file / folder dialog
+(NFD-Extended). Output rows also offer **Use Default**, which fills a
+`/tmp/mscal/<session-name>/…` path without creating it. Manual typing and
+pasting keep working; a leading `~` expands to `$HOME` when the edit is
+committed (it never creates a repo-local `./~` directory). Cancelling a
+dialog keeps the previous value. A status line under each row reports
+`File found`, `Folder found`, `Will be created`, `Missing`, `Wrong file
+type`, or `Permission error`.
+
 ---
 
 ## 3. Camera workflow demo
@@ -53,7 +63,8 @@ Display requirement:
 Step-by-step in the GUI:
 
 1. Open **Camera Calibration** from the left sidebar.
-2. Load a camera data source (`image_folder` or `euroc_camera`).
+2. Load a camera data source (`image_folder` or `euroc_camera`) — pick the
+   dataset folder with **Browse…** or type the path.
 3. Confirm the **image preview** renders the first frame.
 4. Confirm the **sensor.yaml** and **target-config** selections in the
    Sensor / Target Config section.

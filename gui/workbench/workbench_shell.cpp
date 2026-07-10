@@ -15,6 +15,7 @@
 #include "workbench/imu_panel.hpp"
 #include "workbench/imu_raw_preview.hpp"
 #include "workbench/camera_overlay_session_status.hpp"
+#include "workbench/native_file_dialog.hpp"
 #include "workbench/session_file_loader.hpp"
 #include "workbench/session_file_writer.hpp"
 #include "workbench/ui_util.hpp"
@@ -81,7 +82,20 @@ void set_path_input(const char* path) {
 }
 
 void load_from_path_input() {
-  const std::filesystem::path path(state().path_input);
+  // Normalize the typed path (expand "~", resolve relative against cwd).
+  std::string norm_error;
+  const std::string norm =
+      normalized_picker_path(state().path_input, &norm_error);
+  if (!norm_error.empty()) {
+    set_status(("Artifact path error: " + norm_error).c_str());
+    return;
+  }
+  std::filesystem::path path(norm);
+  // Accept either the bundle directory or its artifacts.yaml file.
+  if (std::filesystem::is_regular_file(path) &&
+      path.filename() == "artifacts.yaml") {
+    path = path.parent_path();
+  }
   state().bundle     = load_artifact_bundle_summary(path);
   state().has_bundle = true;
 
@@ -170,7 +184,16 @@ void save_gui_session_from_inputs() {
     return;
   }
 
-  const std::filesystem::path out_path(state().session_save_path_input);
+  std::string norm_error;
+  const std::string norm =
+      normalized_picker_path(state().session_save_path_input, &norm_error);
+  if (!norm_error.empty()) {
+    state().last_save_result.errors.push_back("save session path: " +
+                                              norm_error);
+    set_status("Session save failed: bad path");
+    return;
+  }
+  const std::filesystem::path out_path(norm);
   auto save = save_gui_session_file(doc, out_path, state().prefer_relative_paths);
   state().last_save_result = save;
   if (!save.ok) {
@@ -290,7 +313,8 @@ void draw_about_modal() {
     ImGui::Separator();
     ImGui::TextUnformatted("Native C++ calibration workbench (Phase 1).");
     ImGui::TextUnformatted(
-        "M5l: sample/recent path UX (no native folder picker dependency).");
+        "M6j6: native file/folder dialogs (NFD-Extended) with editable "
+        "path fields.");
     ImGui::Spacing();
     if (ImGui::Button("Close")) {
       state().show_about = false;
@@ -341,22 +365,40 @@ void draw_recent_paths_controls() {
 }
 
 void draw_load_controls() {
-  ImGui::TextUnformatted("Artifact directory path");
-  ImGui::SetNextItemWidth(-1.0f);
-  ImGui::InputText("##artifact_dir", state().path_input,
-                   sizeof(state().path_input));
+  // Artifact bundle: browse for the bundle directory, or open its
+  // artifacts.yaml directly (resolves to the parent bundle directory).
+  {
+    PathPickerOptions opt;
+    opt.mode             = PathPickerMode::SelectFolder;
+    opt.require_existing = true;
+    draw_path_picker_row("Artifact directory path", state().path_input,
+                         sizeof(state().path_input), opt);
+  }
 
   if (ImGui::Button("Load")) {
     load_from_path_input();
   }
   ImGui::SameLine();
-  ImGui::BeginDisabled(true);
-  ImGui::Button("Browse...");
-  ImGui::EndDisabled();
-  if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
-    ImGui::SetTooltip(
-        "Native folder picker is not configured (M5l).\n"
-        "Use sample buttons, recent paths, or type a path.");
+  {
+    const bool dialogs_ok = native_file_dialogs_available();
+    if (!dialogs_ok) ImGui::BeginDisabled(true);
+    if (ImGui::Button("Open artifacts.yaml\xe2\x80\xa6")) {
+      const FileDialogFilter yaml{"YAML", "yaml,yml"};
+      const auto res = choose_open_file({&yaml, 1}, state().path_input);
+      if (res.accepted) {
+        set_path_and_load(res.path.c_str());
+      } else if (!res.cancelled && !res.error.empty()) {
+        set_status(("Dialog error: " + res.error).c_str());
+      }
+    }
+    if (!dialogs_ok) {
+      ImGui::EndDisabled();
+      if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+        ImGui::SetTooltip(
+            "Native file dialogs are not available in this build.\n"
+            "Type the bundle path manually.");
+      }
+    }
   }
 
   ImGui::Spacing();
@@ -375,13 +417,25 @@ void draw_load_controls() {
 void draw_session_file_controls() {
   ImGui::Spacing();
   ImGui::Separator();
-  ImGui::TextUnformatted("Session file");
-  ImGui::SetNextItemWidth(-1.0f);
-  ImGui::InputText("##session_file_path", state().session_path_input,
-                   sizeof(state().session_path_input));
+  {
+    PathPickerOptions opt;
+    opt.mode             = PathPickerMode::OpenFile;
+    opt.filters          = {{"mscal session (*.mscal-session.yaml)",
+                             "yaml,yml"}};
+    opt.require_existing = true;
+    draw_path_picker_row("Session file", state().session_path_input,
+                         sizeof(state().session_path_input), opt);
+  }
 
   if (ImGui::Button("Load session")) {
-    load_gui_session_from_path(state().session_path_input);
+    std::string norm_error;
+    const std::string norm =
+        normalized_picker_path(state().session_path_input, &norm_error);
+    if (!norm_error.empty()) {
+      set_status(("Session path error: " + norm_error).c_str());
+    } else {
+      load_gui_session_from_path(norm.c_str());
+    }
   }
   ImGui::SameLine();
   if (ImGui::Button("Load sample session")) {
@@ -428,10 +482,14 @@ void draw_session_file_controls() {
   }
 
   ImGui::Spacing();
-  ImGui::TextUnformatted("Save session path");
-  ImGui::SetNextItemWidth(-1.0f);
-  ImGui::InputText("##session_save_path", state().session_save_path_input,
-                   sizeof(state().session_save_path_input));
+  {
+    PathPickerOptions opt;
+    opt.mode         = PathPickerMode::SaveFile;
+    opt.filters      = {{"mscal session (*.mscal-session.yaml)", "yaml,yml"}};
+    opt.default_name = "session.mscal-session.yaml";
+    draw_path_picker_row("Save session path", state().session_save_path_input,
+                         sizeof(state().session_save_path_input), opt);
+  }
   ImGui::TextUnformatted("Session name (optional)");
   ImGui::SetNextItemWidth(-1.0f);
   ImGui::InputText("##session_save_name", state().session_save_name_input,
@@ -724,6 +782,16 @@ workbench_camera_reprojection_views() {
     return nullptr;
   }
   return &state().bundle.camera->views;
+}
+
+const char* workbench_session_name() {
+  if (state().session_save_name_input[0] != '\0') {
+    return state().session_save_name_input;
+  }
+  if (!state().last_session.document.name.empty()) {
+    return state().last_session.document.name.c_str();
+  }
+  return "";
 }
 
 void initialize() {

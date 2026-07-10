@@ -569,3 +569,16 @@ set_tests_properties(e2e_native_gui_mockup_layout_redesign PROPERTIES
   LABELS "e2e;gui;layout"
   TIMEOUT 300
 )
+
+# M6j6: native path picker and path safety UX (NFD-Extended dialogs,
+# draw_path_picker_row, expand_user_path / normalize_user_path).
+add_test(
+  NAME e2e_native_gui_path_picker_ux
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_path_picker_ux.py
+)
+set_tests_properties(e2e_native_gui_path_picker_ux PROPERTIES
+  LABELS "e2e;gui;path"
+  TIMEOUT 300
+)

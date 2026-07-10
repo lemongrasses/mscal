@@ -5,6 +5,7 @@
 #include "workbench/camera_cli_utils.hpp"
 #include "workbench/imu_allan_curve_preview.hpp"
 #include "workbench/imu_raw_preview.hpp"
+#include "workbench/ui_util.hpp"
 
 #include <imgui.h>
 
@@ -55,6 +56,31 @@ void do_run_imu_calibrate() {
     st.status      = ImuCalibrationRunStatus::Failed;
     st.error_message = "Output directory is empty.";
     return;
+  }
+
+  // Normalize paths (expand "~", resolve relative) before any directory is
+  // created, so a literal "./~" output directory can never appear (M6j6).
+  {
+    std::string norm_error;
+    const std::string in_norm =
+        normalized_picker_path(st.imu_input_path_input, &norm_error);
+    if (!norm_error.empty()) {
+      st.status        = ImuCalibrationRunStatus::Failed;
+      st.error_message = "IMU input path error: " + norm_error;
+      return;
+    }
+    std::snprintf(st.imu_input_path_input, sizeof(st.imu_input_path_input),
+                  "%s", in_norm.c_str());
+
+    const std::string out_norm =
+        normalized_picker_path(st.output_dir_input, &norm_error);
+    if (!norm_error.empty()) {
+      st.status        = ImuCalibrationRunStatus::Failed;
+      st.error_message = "Output directory error: " + norm_error;
+      return;
+    }
+    std::snprintf(st.output_dir_input, sizeof(st.output_dir_input), "%s",
+                  out_norm.c_str());
   }
 
   // Create output directory.
@@ -124,9 +150,14 @@ void maybe_prefill_imu_input() {
 void draw_run_inputs_section() {
   auto& st = exec_state();
 
-  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-  ImGui::InputText("IMU Input Path##cal_exe_imu",
-                   st.imu_input_path_input, sizeof(st.imu_input_path_input));
+  {
+    PathPickerOptions opt;
+    opt.mode             = PathPickerMode::OpenFile;
+    opt.filters          = {{"CSV", "csv"}};
+    opt.require_existing = true;
+    draw_path_picker_row("IMU Input Path", st.imu_input_path_input,
+                         sizeof(st.imu_input_path_input), opt);
+  }
 
   ImGui::SetNextItemWidth(80.0f);
   ImGui::InputText("Format##cal_exe_fmt",
@@ -140,9 +171,14 @@ void draw_run_inputs_section() {
   ImGui::InputText("Profile##cal_exe_prof",
                    st.profile_input, sizeof(st.profile_input));
 
-  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x);
-  ImGui::InputText("Output Dir##cal_exe_out",
-                   st.output_dir_input, sizeof(st.output_dir_input));
+  {
+    PathPickerOptions opt;
+    opt.mode             = PathPickerMode::SelectFolder;
+    opt.default_path     = default_session_output_dir("imu/calibration");
+    opt.show_use_default = true;
+    draw_path_picker_row("Output Dir", st.output_dir_input,
+                         sizeof(st.output_dir_input), opt);
+  }
 
   ImGui::SetNextItemWidth(200.0f);
   ImGui::InputText("Run ID##cal_exe_rid",
@@ -174,7 +210,18 @@ void draw_command_preview_and_button() {
   if (ImGui::Button("Run IMU Calibration")) {
     do_run_imu_calibrate();
   }
-  if (!can_run) ImGui::EndDisabled();
+  if (!can_run) {
+    ImGui::EndDisabled();
+    if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      if (st.status == ImuCalibrationRunStatus::Running) {
+        ImGui::SetTooltip("imu-calibrate is running.");
+      } else if (st.imu_input_path_input[0] == '\0') {
+        ImGui::SetTooltip("Set the IMU input CSV path first.");
+      } else {
+        ImGui::SetTooltip("Set an output directory.");
+      }
+    }
+  }
 }
 
 void draw_status_section() {

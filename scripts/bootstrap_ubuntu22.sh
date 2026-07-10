@@ -164,9 +164,16 @@ else
   # ── Group B: vcpkg prerequisites ────────────────────────────────────────────
   # vcpkg bootstraps its own downloader binary; these headers are used when
   # vcpkg compiles packages that link against the system OpenSSL/curl.
+  # The autotools group is required by autoconf-based vcpkg ports (e.g.
+  # libxcrypt, a dependency of dbus pulled in by nativefiledialog-extended
+  # for the M6j6 native file dialogs).
   GROUP_B=(
     libssl-dev
     libcurl4-openssl-dev
+    autoconf
+    autoconf-archive
+    automake
+    libtool
   )
 
   # ── Group C: Core system dev libs (minimum for system-deps sanity check) ────

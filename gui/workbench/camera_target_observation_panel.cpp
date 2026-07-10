@@ -13,6 +13,7 @@
 #include "workbench/camera_overlay_draw.hpp"
 #include "workbench/camera_overlay_model.hpp"
 #include "workbench/camera_target_observations_loader.hpp"
+#include "workbench/ui_util.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -68,7 +69,14 @@ void do_load_observations() {
     return;
   }
 
-  ps.doc = load_camera_target_observations(ps.path_input);
+  std::string norm_error;
+  const std::string norm = normalized_picker_path(ps.path_input, &norm_error);
+  if (!norm_error.empty()) {
+    ps.error_message = "Path error: " + norm_error;
+    return;
+  }
+
+  ps.doc = load_camera_target_observations(norm);
   if (!ps.doc.errors.empty()) {
     ps.error_message = ps.doc.errors[0];
     for (std::size_t i = 1; i < ps.doc.errors.size(); ++i) {
@@ -122,9 +130,14 @@ void draw_camera_target_observation_section(const std::string& frame_path,
                        "Load a camera data source first.");
   }
 
-  ImGui::TextUnformatted("Observations path (target_observations.yaml)");
-  ImGui::SetNextItemWidth(-1.0f);
-  ImGui::InputText("##obs_path", ps.path_input, sizeof(ps.path_input));
+  {
+    PathPickerOptions opt;
+    opt.mode             = PathPickerMode::OpenFile;
+    opt.filters          = {{"YAML", "yaml,yml"}};
+    opt.require_existing = true;
+    draw_path_picker_row("Observations path (target_observations.yaml)",
+                         ps.path_input, sizeof(ps.path_input), opt);
+  }
 
   ImGui::Spacing();
   if (ImGui::Button("Load Observations")) {

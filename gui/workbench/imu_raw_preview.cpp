@@ -137,7 +137,14 @@ void trigger_load() {
   ps.duplicate_timestamp_count = 0;
   ps.nonfinite_sample_count    = 0;
 
-  auto r = do_load_imu(ps.path_input, ps.sensor_id_input, ps.format_input);
+  std::string norm_error;
+  const std::string norm = normalized_picker_path(ps.path_input, &norm_error);
+  if (!norm_error.empty()) {
+    ps.error_message = "Path error: " + norm_error;
+    return;
+  }
+
+  auto r = do_load_imu(norm.c_str(), ps.sensor_id_input, ps.format_input);
   if (!r.ok) {
     ps.error_message = r.error;
     return;
@@ -193,9 +200,14 @@ void draw_data_source_section() {
 
   ImGui::SeparatorText("IMU Data Source");
 
-  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 80.0f);
-  ImGui::InputText("##imu_path", ps.path_input, sizeof(ps.path_input));
-  ImGui::SameLine();
+  {
+    PathPickerOptions opt;
+    opt.mode             = PathPickerMode::OpenFile;
+    opt.filters          = {{"CSV", "csv"}};
+    opt.require_existing = true;
+    draw_path_picker_row("IMU input CSV", ps.path_input,
+                         sizeof(ps.path_input), opt);
+  }
   if (ImGui::Button("Load IMU Data")) {
     trigger_load();
   }

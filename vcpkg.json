@@ -37,7 +37,8 @@
             "opengl3-binding"
           ]
         },
-        "implot"
+        "implot",
+        "nativefiledialog-extended"
       ]
     },
     "aprilgrid": {

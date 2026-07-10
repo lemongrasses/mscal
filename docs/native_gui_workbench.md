@@ -462,9 +462,38 @@ Parser: `parse_quality_summary` / `parse_gate_results` in
 Validation: source and doc checks by `e2e_native_gui_quality_summary_widgets`.
 Compiled GUI tests require `MSCAL_WITH_GUI=ON` (desktop-dev preset).
 
+## Native file dialogs and path safety (M6j6)
+
+Every workflow path field is a shared **path picker row**
+(`draw_path_picker_row` in `ui_util.hpp`): an editable text input, a
+**Browse…** button that opens a native file/folder dialog, an optional
+**Use Default** button, and a textual validation line (`File found`,
+`Folder found`, `Will be created`, `Missing`, `Wrong file type`,
+`Permission error`, `Ready`). Manual typing/pasting always keeps working.
+
+Dialogs come from **NFD-Extended** (vcpkg port `nativefiledialog-extended`,
+D-Bus portal backend; wrapper in `native_file_dialog.{hpp,cpp}`:
+`choose_open_file`, `choose_save_file`, `choose_folder`). Cancelling a dialog
+preserves the previous value. The CMake capability
+`MSCAL_WITH_NATIVE_FILE_DIALOGS` (default ON with the GUI) can be turned OFF:
+the GUI then builds without the dependency and Browse… renders disabled with
+a tooltip.
+
+Path safety: typed paths run through `mscal::io::expand_user_path` /
+`normalize_user_path` (`core/include/mscal/io/path_utils.hpp`). A leading
+`~` or `~/…` expands to `$HOME` (no shell expansion; `folder/~name` is left
+alone), relative paths are resolved deliberately, and every GUI output
+directory is normalized before `create_directories()` — so entering `~/out`
+can never create a literal `./~` directory in the working tree again.
+Default output paths live under `/tmp/mscal/<session-name>/…`.
+
+Headless smoke arguments never open dialogs (all `--smoke-*` paths exit
+before the render loop). Validation: `unit_path_utils`,
+`e2e_native_gui_path_picker_ux`; wave notes in
+[`manual_validation/runs/m6j6_native_path_picker_ux.md`](manual_validation/runs/m6j6_native_path_picker_ux.md).
+
 ## Future native features
 - Session file load/save (M5af+)
-- Native OS folder picker (optional lightweight dependency)
 - Workflow runner from GUI (explicit user action only)
 - Multi-sensor sessions
 

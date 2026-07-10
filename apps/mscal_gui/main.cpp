@@ -54,6 +54,7 @@
 #include "workbench/imu_allan_curve_preview.hpp"
 #include "workbench/imu_calibration_execution.hpp"
 #include "workbench/imu_raw_preview.hpp"
+#include "workbench/native_file_dialog.hpp"
 #include "workbench/unified_workflow_summary.hpp"
 #include "workbench/workbench_shell.hpp"
 
@@ -470,6 +471,9 @@ int main(int argc, char** argv) {
   ImGui_ImplGlfw_Shutdown();
   ImPlot::DestroyContext();
   ImGui::DestroyContext();
+
+  // M6j6: release the native file dialog backend (no-op if never opened).
+  mscal::gui::workbench::shutdown_native_file_dialogs();
 
   glfwDestroyWindow(window);
   glfwTerminate();

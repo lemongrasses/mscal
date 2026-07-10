@@ -73,8 +73,16 @@ void scan_camera_dataset() {
     return;
   }
 
+  // Expand "~" and normalize before handing the path to the adapter.
+  std::string norm_error;
+  const std::string norm = normalized_picker_path(ps.path_input, &norm_error);
+  if (!norm_error.empty()) {
+    ps.preview.error_message = "Path error: " + norm_error;
+    return;
+  }
+
   adapters::common::CameraDataSourceConfig cfg;
-  cfg.input_path  = ps.path_input;
+  cfg.input_path  = norm;
   cfg.sensor_id   = ps.sensor_id_input[0] != '\0' ? ps.sensor_id_input : "cam0";
 
   switch (ps.source_type_index) {
@@ -163,9 +171,13 @@ void draw_data_source_section() {
   ImGui::SetNextItemWidth(160.0f);
   ImGui::Combo("Source type", &ps.source_type_index, types, 3);
 
-  ImGui::TextUnformatted("Path");
-  ImGui::SetNextItemWidth(-1.0f);
-  ImGui::InputText("##cam_path", ps.path_input, sizeof(ps.path_input));
+  {
+    PathPickerOptions opt;
+    opt.mode             = PathPickerMode::SelectFolder;
+    opt.require_existing = true;
+    draw_path_picker_row("Dataset folder", ps.path_input,
+                         sizeof(ps.path_input), opt);
+  }
 
   ImGui::TextUnformatted("Sensor ID");
   ImGui::SetNextItemWidth(120.0f);

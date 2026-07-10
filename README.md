@@ -171,6 +171,12 @@ Camera calibration Phase 1 consolidation (M6f1):
 [`docs/demo/phase1_camera_imu_gui_demo_checklist.md`](docs/demo/phase1_camera_imu_gui_demo_checklist.md).
 **Native GUI mockup-driven layout redesign (M6j5):**
 [`docs/manual_validation/runs/m6j5_mockup_gui_layout_redesign.md`](docs/manual_validation/runs/m6j5_mockup_gui_layout_redesign.md).
+**Native path picker and path safety UX (M6j6):** native open/save/folder
+dialogs (NFD-Extended via vcpkg) with editable path fields, Browse… /
+Use Default actions, shared `~` expansion + normalization
+(`mscal/io/path_utils.hpp`) so typed paths like `~/out` resolve under HOME
+instead of creating a literal `./~` directory:
+[`docs/manual_validation/runs/m6j6_native_path_picker_ux.md`](docs/manual_validation/runs/m6j6_native_path_picker_ux.md).
 Target observation view selection (M5aq):
 [`docs/target_observation_view_selection_design.md`](docs/target_observation_view_selection_design.md),
 CLI `select-target-observations`; EuRoC smoke

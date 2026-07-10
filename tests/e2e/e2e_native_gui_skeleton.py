@@ -165,8 +165,10 @@ def main():
         "Load camera sample",
         "Load IMU sample",
         "Recent artifact directories",
-        "Browse...",
-        "native folder picker",
+        # M6j6: manual-only Browse placeholder replaced by the native path
+        # picker row (draw_path_picker_row) and an artifacts.yaml dialog.
+        "draw_path_picker_row",
+        "Open artifacts.yaml",
         "kMaxSessionRecentPaths",
         "Resolved path:",
         "Load status: failed",

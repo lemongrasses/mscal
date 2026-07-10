@@ -2,6 +2,8 @@
 
 #include "workbench/imu_allan_curve_preview.hpp"
 
+#include "workbench/ui_util.hpp"
+
 #include <yaml-cpp/yaml.h>
 #include <imgui.h>
 #include <implot.h>
@@ -261,7 +263,18 @@ void trigger_load() {
   st.min_tau_s = 0.0;
   st.max_tau_s = 0.0;
 
-  const std::string art_dir(st.artifact_dir_input);
+  // Normalize the artifact directory (expand "~", resolve relative).
+  std::string art_dir(st.artifact_dir_input);
+  if (!art_dir.empty()) {
+    std::string norm_error;
+    const std::string norm =
+        normalized_picker_path(st.artifact_dir_input, &norm_error);
+    if (!norm_error.empty()) {
+      st.error_message = "Artifact dir error: " + norm_error;
+      return;
+    }
+    art_dir = norm;
+  }
 
   const std::string curve_path =
       st.allan_curve_path_input[0] != '\0'
@@ -320,10 +333,13 @@ void draw_allan_artifact_source_section() {
   auto& st = curve_state();
   ImGui::SeparatorText("Allan Curve Review");
 
-  ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 200.0f);
-  ImGui::InputText("Artifact Dir##ac_dir", st.artifact_dir_input,
-                   sizeof(st.artifact_dir_input));
-  ImGui::SameLine();
+  {
+    PathPickerOptions opt;
+    opt.mode             = PathPickerMode::SelectFolder;
+    opt.require_existing = true;
+    draw_path_picker_row("Artifact Dir", st.artifact_dir_input,
+                         sizeof(st.artifact_dir_input), opt);
+  }
   if (ImGui::Button("Load Allan Artifacts")) {
     if (st.artifact_dir_input[0] != '\0' &&
         st.allan_curve_path_input[0] == '\0') {

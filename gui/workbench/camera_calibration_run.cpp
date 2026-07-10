@@ -10,6 +10,7 @@
 #include "workbench/camera_data_source_panel.hpp"
 #include "workbench/camera_target_observation_panel.hpp"
 #include "workbench/camera_workflow_config.hpp"
+#include "workbench/ui_util.hpp"
 #include "workbench/workbench_shell.hpp"
 
 #include <cstdio>
@@ -94,10 +95,32 @@ void do_run_calibration() {
   auto& ps  = panel_state();
   auto& run = ps.run;
 
-  // Sync buffers → state.
-  run.input_observations_path = ps.observations_input;
-  run.selection_output_dir    = ps.selection_output_dir_input;
-  run.calibration_output_dir  = ps.calibration_output_dir_input;
+  // Sync buffers → state, normalizing every path (expand "~", resolve
+  // relative) so no literal "./~" directory can be created on run.
+  {
+    std::string norm_error;
+    run.input_observations_path =
+        normalized_picker_path(ps.observations_input, &norm_error);
+    if (ps.observations_input[0] != '\0' && !norm_error.empty()) {
+      run.status        = CameraCalibrationRunStatus::Failed;
+      run.error_message = "Observations path error: " + norm_error;
+      return;
+    }
+    run.selection_output_dir =
+        normalized_picker_path(ps.selection_output_dir_input, &norm_error);
+    if (ps.selection_output_dir_input[0] != '\0' && !norm_error.empty()) {
+      run.status        = CameraCalibrationRunStatus::Failed;
+      run.error_message = "Selection output directory error: " + norm_error;
+      return;
+    }
+    run.calibration_output_dir =
+        normalized_picker_path(ps.calibration_output_dir_input, &norm_error);
+    if (ps.calibration_output_dir_input[0] != '\0' && !norm_error.empty()) {
+      run.status        = CameraCalibrationRunStatus::Failed;
+      run.error_message = "Calibration output directory error: " + norm_error;
+      return;
+    }
+  }
   run.max_views               = ps.max_views;
 
   const auto* wfg        = get_camera_workflow_config();
@@ -379,29 +402,46 @@ void draw_camera_calibration_run_section() {
   }
 
   // Input fields.
-  ImGui::TextUnformatted("Input observations");
-  ImGui::SetNextItemWidth(-1.0f);
-  ImGui::InputText("##cal_obs", ps.observations_input,
-                   sizeof(ps.observations_input));
+  {
+    PathPickerOptions opt;
+    opt.mode             = PathPickerMode::OpenFile;
+    opt.filters          = {{"YAML", "yaml,yml"}};
+    opt.require_existing = true;
+    draw_path_picker_row("Input observations", ps.observations_input,
+                         sizeof(ps.observations_input), opt);
+  }
 
   ImGui::TextUnformatted("Camera config (sensor.yaml)");
   if (wfg && !wfg->camera_config_path.empty()) {
     ImGui::TextDisabled("%s", wfg->camera_config_path.c_str());
   } else {
-    ImGui::SetNextItemWidth(-1.0f);
-    ImGui::InputText("##cal_cam_cfg", ps.camera_config_input,
-                     sizeof(ps.camera_config_input));
+    PathPickerOptions opt;
+    opt.mode             = PathPickerMode::OpenFile;
+    opt.filters          = {{"YAML", "yaml,yml"}};
+    opt.require_existing = true;
+    draw_path_picker_row("##cal_cam_cfg", ps.camera_config_input,
+                         sizeof(ps.camera_config_input), opt);
   }
 
-  ImGui::TextUnformatted("Selection output directory");
-  ImGui::SetNextItemWidth(-1.0f);
-  ImGui::InputText("##cal_sel_out", ps.selection_output_dir_input,
-                   sizeof(ps.selection_output_dir_input));
+  {
+    PathPickerOptions opt;
+    opt.mode             = PathPickerMode::SelectFolder;
+    opt.default_path     = default_session_output_dir("camera/selected");
+    opt.show_use_default = true;
+    draw_path_picker_row("Selection output directory",
+                         ps.selection_output_dir_input,
+                         sizeof(ps.selection_output_dir_input), opt);
+  }
 
-  ImGui::TextUnformatted("Calibration output directory");
-  ImGui::SetNextItemWidth(-1.0f);
-  ImGui::InputText("##cal_out", ps.calibration_output_dir_input,
-                   sizeof(ps.calibration_output_dir_input));
+  {
+    PathPickerOptions opt;
+    opt.mode             = PathPickerMode::SelectFolder;
+    opt.default_path     = default_session_output_dir("camera/calibration");
+    opt.show_use_default = true;
+    draw_path_picker_row("Calibration output directory",
+                         ps.calibration_output_dir_input,
+                         sizeof(ps.calibration_output_dir_input), opt);
+  }
 
   ImGui::TextUnformatted("Max views");
   ImGui::SetNextItemWidth(100.0f);
@@ -415,9 +455,13 @@ void draw_camera_calibration_run_section() {
   draw_command_preview(run, cam_cfg);
   ImGui::Spacing();
 
+  const bool running =
+      run.status == CameraCalibrationRunStatus::RunningSelection ||
+      run.status == CameraCalibrationRunStatus::RunningCalibration;
+  const bool has_sel_out = ps.selection_output_dir_input[0] != '\0';
+  const bool has_cal_out = ps.calibration_output_dir_input[0] != '\0';
   const bool can_run =
-      run.status != CameraCalibrationRunStatus::RunningSelection &&
-      run.status != CameraCalibrationRunStatus::RunningCalibration;
+      !running && has_obs && has_cfg && has_sel_out && has_cal_out;
 
   if (!can_run) {
     ImGui::BeginDisabled(true);
@@ -425,8 +469,21 @@ void draw_camera_calibration_run_section() {
   const bool clicked = ImGui::Button("Run Selection + Calibration");
   if (!can_run) {
     ImGui::EndDisabled();
-    ImGui::SameLine();
-    ImGui::TextDisabled("(running…)");
+    if (running) {
+      ImGui::SameLine();
+      ImGui::TextDisabled("(running…)");
+    } else if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      if (!has_obs) {
+        ImGui::SetTooltip("Load or generate target_observations.yaml first.");
+      } else if (!has_cfg) {
+        ImGui::SetTooltip(
+            "Select camera-config sensor.yaml in Sensor / Target Config.");
+      } else if (!has_sel_out) {
+        ImGui::SetTooltip("Set a selection output directory.");
+      } else {
+        ImGui::SetTooltip("Set a calibration output directory.");
+      }
+    }
   }
 
   if (clicked && can_run) {

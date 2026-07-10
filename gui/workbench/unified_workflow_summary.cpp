@@ -381,10 +381,14 @@ void draw_unified_workflow_summary_panel() {
       "existing artifact paths. No data files are copied.");
   ImGui::Spacing();
 
-  ImGui::TextUnformatted("Output directory");
-  ImGui::SetNextItemWidth(-1.0f);
-  ImGui::InputText("##export_dir", ps.export_output_dir_input,
-                    sizeof(ps.export_output_dir_input));
+  {
+    PathPickerOptions opt;
+    opt.mode             = PathPickerMode::SelectFolder;
+    opt.default_path     = default_session_output_dir("unified-report");
+    opt.show_use_default = true;
+    draw_path_picker_row("Output directory", ps.export_output_dir_input,
+                         sizeof(ps.export_output_dir_input), opt);
+  }
 
   ImGui::Spacing();
 
@@ -399,10 +403,16 @@ void draw_unified_workflow_summary_panel() {
     state.generated_manifest_path.clear();
     state.generated_markdown_report_path.clear();
 
-    const std::string out_dir(ps.export_output_dir_input);
+    std::string norm_error;
+    const std::string out_dir =
+        normalized_picker_path(ps.export_output_dir_input, &norm_error);
     std::error_code ec;
-    std::filesystem::create_directories(out_dir, ec);
-    if (ec) {
+    if (norm_error.empty()) {
+      std::filesystem::create_directories(out_dir, ec);
+    }
+    if (!norm_error.empty()) {
+      state.error_message = "output directory error: " + norm_error;
+    } else if (ec) {
       state.error_message =
           "cannot create output directory: " + ec.message();
     } else {

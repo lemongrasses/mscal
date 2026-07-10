@@ -6,6 +6,7 @@
 
 #include "workbench/camera_workflow_config.hpp"
 #include "workbench/camera_data_source_panel.hpp"
+#include "workbench/ui_util.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -190,39 +191,28 @@ static void do_refresh_candidates(const CameraDataSourceInfo& src) {
 // -------------------------------------------------------------------------
 
 static void draw_target_config_field(ConfigPanelState& ps) {
-  ImGui::TextUnformatted("Target-config YAML");
-  ImGui::SetNextItemWidth(-1.0f);
-  if (ImGui::InputText("##wfg_target_cfg", ps.target_config_input,
-                       sizeof(ps.target_config_input))) {
+  PathPickerOptions opt;
+  opt.mode             = PathPickerMode::OpenFile;
+  opt.filters          = {{"YAML", "yaml,yml"}};
+  opt.require_existing = true;
+  if (draw_path_picker_row("Target-config YAML", ps.target_config_input,
+                           sizeof(ps.target_config_input), opt)) {
     set_target_config(ps, ps.target_config_input);
-  }
-  if (!ps.config.target_config_path.empty()) {
-    if (ps.config.target_config_exists) {
-      ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.5f, 1.0f), "exists");
-    } else {
-      ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "file not found");
-    }
   }
 }
 
 static void draw_camera_config_field(ConfigPanelState& ps) {
-  ImGui::TextUnformatted("Camera-config sensor.yaml");
-  ImGui::SetNextItemWidth(-1.0f);
-  if (ImGui::InputText("##wfg_camera_cfg", ps.camera_config_input,
-                       sizeof(ps.camera_config_input))) {
+  PathPickerOptions opt;
+  opt.mode             = PathPickerMode::OpenFile;
+  opt.filters          = {{"YAML", "yaml,yml"}};
+  opt.require_existing = true;
+  if (draw_path_picker_row("Camera-config sensor.yaml", ps.camera_config_input,
+                           sizeof(ps.camera_config_input), opt)) {
     set_camera_config(ps, ps.camera_config_input);
   }
-  if (!ps.config.camera_config_path.empty()) {
-    if (ps.config.camera_config_exists) {
-      if (!ps.camera_resolution.empty()) {
-        ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.5f, 1.0f),
-                           "exists  %s px", ps.camera_resolution.c_str());
-      } else {
-        ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.5f, 1.0f), "exists");
-      }
-    } else {
-      ImGui::TextColored(ImVec4(1.0f, 0.6f, 0.3f, 1.0f), "file not found");
-    }
+  if (ps.config.camera_config_exists && !ps.camera_resolution.empty()) {
+    ImGui::TextColored(ImVec4(0.4f, 1.0f, 0.5f, 1.0f),
+                       "resolution %s px", ps.camera_resolution.c_str());
   }
 }
 

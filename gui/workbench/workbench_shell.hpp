@@ -27,4 +27,8 @@ bool workbench_has_loaded_camera_bundle();
 const std::vector<CameraReprojectionViewSummary>*
 workbench_camera_reprojection_views();
 
+/// Current session name for default output paths (M6j6): the save-session
+/// name when set, else the loaded session's name, else "".
+const char* workbench_session_name();
+
 }  // namespace mscal::gui::workbench

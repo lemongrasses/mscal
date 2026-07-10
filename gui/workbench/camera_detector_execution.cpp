@@ -14,6 +14,7 @@
 #include "workbench/camera_data_source_panel.hpp"
 #include "workbench/camera_target_observation_panel.hpp"
 #include "workbench/camera_workflow_config.hpp"
+#include "workbench/ui_util.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -74,7 +75,19 @@ void do_run_detection() {
   // Sync input buffers → state (target config comes from CameraWorkflowConfigState)
   const auto* wfg = get_camera_workflow_config();
   ex.target_config_path   = (wfg != nullptr) ? wfg->target_config_path : "";
-  ex.output_dir           = ps.output_dir_input;
+  // Normalize the output dir (expand "~", resolve relative) so a literal
+  // "./~" directory can never be created in the working directory.
+  {
+    std::string norm_error;
+    const std::string norm =
+        normalized_picker_path(ps.output_dir_input, &norm_error);
+    if (ps.output_dir_input[0] != '\0' && !norm_error.empty()) {
+      ex.status        = CameraDetectorRunStatus::Failed;
+      ex.error_message = "Output directory error: " + norm_error;
+      return;
+    }
+    ex.output_dir = norm;
+  }
   ex.checkerboard_profile = ps.checkerboard_profile_input[0] != '\0'
                                 ? ps.checkerboard_profile_input
                                 : "robust";
@@ -144,12 +157,16 @@ void do_run_detection() {
   }
 }
 
-void draw_run_button_and_status() {
+void draw_run_button_and_status(bool dataset_loaded) {
   auto& ps = panel_state();
   auto& ex = ps.exec;
 
-  const bool can_run =
-      ex.status != CameraDetectorRunStatus::Running;
+  // Prerequisites (M6j6): dataset loaded, target config exists, output dir set.
+  const auto* wfg = get_camera_workflow_config();
+  const bool  has_target = wfg != nullptr && wfg->target_config_exists;
+  const bool  has_output = ps.output_dir_input[0] != '\0';
+  const bool  running    = ex.status == CameraDetectorRunStatus::Running;
+  const bool  can_run = !running && dataset_loaded && has_target && has_output;
 
   if (!can_run) {
     ImGui::BeginDisabled(true);
@@ -157,8 +174,19 @@ void draw_run_button_and_status() {
   const bool clicked = ImGui::Button("Run Target Detection");
   if (!can_run) {
     ImGui::EndDisabled();
-    ImGui::SameLine();
-    ImGui::TextDisabled("(running…)");
+    if (running) {
+      ImGui::SameLine();
+      ImGui::TextDisabled("(running…)");
+    } else if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
+      if (!dataset_loaded) {
+        ImGui::SetTooltip("Load a camera data source first.");
+      } else if (!has_target) {
+        ImGui::SetTooltip(
+            "Select an existing target-config YAML in Sensor / Target Config.");
+      } else {
+        ImGui::SetTooltip("Set an output directory.");
+      }
+    }
   }
 
   if (clicked && can_run) {
@@ -229,12 +257,17 @@ void draw_camera_detector_section(bool dataset_loaded) {
     ImGui::TextWrapped("%s", cur_target.c_str());
   }
 
-  // Output directory
-  ImGui::TextUnformatted("Output directory");
-  ImGui::SetNextItemWidth(-1.0f);
-  if (ImGui::InputText("##det_output_dir", ps.output_dir_input,
-                       sizeof(ps.output_dir_input))) {
-    ex.output_dir = ps.output_dir_input;
+  // Output directory (folder chooser; parent may be selected — the target
+  // folder is created on run after normalization).
+  {
+    PathPickerOptions opt;
+    opt.mode             = PathPickerMode::SelectFolder;
+    opt.default_path     = default_session_output_dir("camera/detect");
+    opt.show_use_default = true;
+    if (draw_path_picker_row("Output directory", ps.output_dir_input,
+                             sizeof(ps.output_dir_input), opt)) {
+      ex.output_dir = ps.output_dir_input;
+    }
   }
 
   // Detector + profile (read-only display for now; only opencv_checkerboard supported)
@@ -252,7 +285,7 @@ void draw_camera_detector_section(bool dataset_loaded) {
                   &ex.auto_load_observations);
 
   ImGui::Spacing();
-  draw_run_button_and_status();
+  draw_run_button_and_status(dataset_loaded);
   ImGui::Spacing();
   ImGui::TextDisabled(
       "(M6h4a prototype — detection blocks the GUI while running)");

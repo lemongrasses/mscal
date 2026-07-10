@@ -43,6 +43,7 @@ endif()
 
 set(MSCAL_CORE_SOURCES
   src/io/yaml_io.cpp
+  src/io/path_utils.cpp
   src/calibration/capability_registry.cpp
 )
 

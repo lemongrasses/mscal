@@ -5,6 +5,12 @@ find_package(implot CONFIG REQUIRED)
 find_package(yaml-cpp CONFIG REQUIRED)
 find_package(OpenCV CONFIG REQUIRED)
 find_package(OpenGL REQUIRED)
+# M6j6: native file/folder dialogs (NFD-Extended, vcpkg port
+# nativefiledialog-extended). Disable with -DMSCAL_WITH_NATIVE_FILE_DIALOGS=OFF
+# to build the GUI with manual path entry only.
+if(MSCAL_WITH_NATIVE_FILE_DIALOGS)
+  find_package(nfd CONFIG REQUIRED)
+endif()
 if(TARGET yaml-cpp::yaml-cpp)
   set(MSCAL_YAML_CPP_TARGET yaml-cpp::yaml-cpp)
 else()
@@ -48,6 +54,7 @@ add_library(mscal_gui_workbench STATIC
   imu_allan_curve_preview.cpp
   imu_calibration_execution.cpp
   unified_workflow_summary.cpp
+  native_file_dialog.cpp
 )
 
 add_library(mscal::gui::workbench ALIAS mscal_gui_workbench)
@@ -74,3 +81,7 @@ target_link_libraries(mscal_gui_workbench
     opencv_imgproc
     OpenGL::GL
 )
+
+if(MSCAL_WITH_NATIVE_FILE_DIALOGS)
+  target_link_libraries(mscal_gui_workbench PRIVATE nfd::nfd)
+endif()

@@ -14,10 +14,19 @@ A concise checklist for running the Phase 1 GUI demo. Full detail is in the
 - [ ] Display available (native / WSLg / VNC / X11 with OpenGL), or fall back to headless.
 - [ ] GUI launches with the fixed left sidebar and Home dashboard cards (M6j5 layout).
 
+## Path entry (M6j6)
+
+- [ ] Path rows show an editable field, **Browse…**, and (for outputs)
+      **Use Default** with a status line below.
+- [ ] **Browse…** opens a native dialog; **Cancel** keeps the previous value.
+- [ ] Typing `~/mscal_test` resolves under `$HOME` (never a repo-local `./~`).
+- [ ] **Use Default** fills `/tmp/mscal/<session>/…` without creating it.
+
 ## Camera demo steps
 
 - [ ] Open **Camera Calibration** from the left sidebar.
-- [ ] Load camera data source; image preview renders.
+- [ ] Load camera data source (Browse… folder chooser or typed path);
+      image preview renders.
 - [ ] Confirm sensor.yaml + target-config selected.
 - [ ] Run target detection; `target_observations.yaml` auto-loads.
 - [ ] Corner overlay appears; coverage guidance shown.

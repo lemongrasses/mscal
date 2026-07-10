@@ -22,6 +22,7 @@ mscal_add_unit_test(unit_sensors      test_sensors.cpp)
 mscal_add_unit_test(unit_targets      test_targets.cpp)
 mscal_add_unit_test(unit_calibration  test_calibration.cpp)
 mscal_add_unit_test(unit_yaml_io      test_yaml_io.cpp)
+mscal_add_unit_test(unit_path_utils   test_path_utils.cpp)
 mscal_add_unit_test(unit_imu_csv      test_imu_csv.cpp
                     mscal::adapters::imu_csv)
 mscal_add_unit_test(unit_euroc_imu_adapter test_euroc_imu_adapter.cpp
