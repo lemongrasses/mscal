@@ -175,15 +175,49 @@ int main(int argc, char** argv) {
     }
   }
 
-  const auto old_dir = root / "examples/artifacts/camera_calibrate_minimal";
+  const auto example_dir =
+      root / "examples/artifacts/camera_calibrate_minimal";
   {
-    const auto bundle = load_artifact_bundle_summary(old_dir);
+    const auto bundle = load_artifact_bundle_summary(example_dir);
     if (!bundle_load_ok(bundle)) {
-      return fail("old bundle should load");
+      return fail("six-file example bundle should load");
+    }
+    if (bundle.type != ArtifactBundleType::CameraCalibrate) {
+      return fail("example bundle should be camera-calibrate");
+    }
+    bool saw_optional_report = false;
+    for (const auto& file : bundle.files) {
+      if (!file.optional && !file.exists) {
+        return fail("example required file should exist: " + file.name);
+      }
+      if (file.name == "calibration_report.md") {
+        saw_optional_report = file.optional && file.exists;
+      }
+    }
+    if (!saw_optional_report) {
+      return fail("example report should be present and optional");
     }
     const auto discovery = find_calibration_report_path_for_bundle(bundle);
-    if (discovery.source != CalibrationReportDiscoverySource::NotFound) {
-      return fail("old bundle should return NotFound");
+    if (discovery.source != CalibrationReportDiscoverySource::ArtifactIndex) {
+      return fail("example report should use ArtifactIndex discovery");
+    }
+    if (discovery.path.filename() != "calibration_report.md") {
+      return fail("example report path filename");
+    }
+    const auto report = load_camera_calibration_report(discovery.path);
+    if (!camera_calibration_report_load_ok(report)) {
+      return fail("example calibration report should load");
+    }
+    bool has_summary_heading = false;
+    bool has_quality_heading = false;
+    for (const auto& heading : report.headings) {
+      has_summary_heading = has_summary_heading || heading == "## Summary";
+      has_quality_heading =
+          has_quality_heading || heading == "## Quality Gates";
+    }
+    if (!has_summary_heading || !has_quality_heading ||
+        report.text.find("camera:cam0") == std::string::npos) {
+      return fail("example calibration report content");
     }
   }
 

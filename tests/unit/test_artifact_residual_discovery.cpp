@@ -146,15 +146,38 @@ int main(int argc, char** argv) {
     }
   }
 
-  const auto old_dir = root / "examples/artifacts/camera_calibrate_minimal";
+  const auto example_dir =
+      root / "examples/artifacts/camera_calibrate_minimal";
   {
-    const auto bundle = load_artifact_bundle_summary(old_dir);
+    const auto bundle = load_artifact_bundle_summary(example_dir);
     if (!bundle_load_ok(bundle)) {
-      return fail("old four-file bundle should load");
+      return fail("six-file example bundle should load");
+    }
+    if (bundle.type != ArtifactBundleType::CameraCalibrate) {
+      return fail("example bundle should be camera-calibrate");
+    }
+    std::size_t required_count = 0;
+    std::size_t optional_count = 0;
+    for (const auto& file : bundle.files) {
+      if (!file.exists) {
+        return fail("example bundle file should exist: " + file.name);
+      }
+      if (file.optional) {
+        ++optional_count;
+      } else {
+        ++required_count;
+      }
+    }
+    if (required_count != 4 || optional_count != 2) {
+      return fail(
+          "example bundle should expose four required and two optional files");
     }
     const auto discovery = find_residual_artifact_path_for_bundle(bundle);
-    if (discovery.source != ResidualArtifactDiscoverySource::NotFound) {
-      return fail("old bundle should return NotFound");
+    if (discovery.source != ResidualArtifactDiscoverySource::ArtifactIndex) {
+      return fail("example residuals should use ArtifactIndex discovery");
+    }
+    if (discovery.path.filename() != "reprojection_residuals.yaml") {
+      return fail("example residual path filename");
     }
   }
 
