@@ -596,6 +596,19 @@ set_tests_properties(e2e_native_gui_visual_polish PROPERTIES
   TIMEOUT 300
 )
 
+# M6j10: IMU accelerometer raw-preview scale mode (shared / per-axis toggle,
+# visualization-only, gravity never removed).
+add_test(
+  NAME e2e_native_gui_imu_accel_preview_scaling
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_imu_accel_preview_scaling.py
+)
+set_tests_properties(e2e_native_gui_imu_accel_preview_scaling PROPERTIES
+  LABELS "e2e;gui;imu"
+  TIMEOUT 300
+)
+
 # Agent workflow contract v2: one canonical protocol with thin wrappers.
 add_test(
   NAME e2e_agent_workflow_contract

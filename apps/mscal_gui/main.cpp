@@ -33,6 +33,9 @@
 // M6j7: --window-size <WxH> --start-page <home|camera|imu|artifact|reports> —
 //   interactive/Xvfb window overrides for visual inspection (narrow-viewport
 //   screenshots). Defaults unchanged; headless smoke behavior unaffected.
+// M6j10: --imu-data-source without a smoke-exit mode preloads the CSV into
+//   the IMU raw-preview panel; --imu-accel-scale <shared|per-axis> sets the
+//   accelerometer preview scale mode (visualization only) for inspection.
 
 #include <cstdio>
 #include <cstdlib>
@@ -110,6 +113,9 @@ int main(int argc, char** argv) {
   int         window_height                      = 800;
   const char* start_page                         = nullptr;
   const char* screenshot_path                    = nullptr;
+  // M6j10: accelerometer preview scale mode override for screenshot
+  // inspection ("shared" or "per-axis"). Interactive default is unchanged.
+  const char* imu_accel_scale                    = nullptr;
 
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--smoke-exit") == 0) {
@@ -187,6 +193,8 @@ int main(int argc, char** argv) {
       start_page = argv[++i];
     } else if (std::strcmp(argv[i], "--screenshot") == 0 && i + 1 < argc) {
       screenshot_path = argv[++i];
+    } else if (std::strcmp(argv[i], "--imu-accel-scale") == 0 && i + 1 < argc) {
+      imu_accel_scale = argv[++i];
     }
   }
 
@@ -467,6 +475,22 @@ int main(int argc, char** argv) {
     mscal::gui::workbench::workbench_load_artifact_directory(p.string().c_str());
     mscal::gui::workbench::workbench_set_mode(
         mscal::gui::workbench::CalibrationWorkflowMode::ArtifactReview);
+  }
+
+  // --imu-data-source without a smoke-exit mode (M6j10): preload the CSV
+  // into the IMU raw-preview panel for interactive / screenshot runs, like
+  // --open-artifacts. Headless smoke exits above are unaffected.
+  if (imu_data_source) {
+    if (!mscal::gui::workbench::preload_imu_data_source(imu_data_source)) {
+      std::fprintf(stderr, "imu-data-source preload failed: %s\n",
+                   imu_data_source);
+    }
+  }
+  // --imu-accel-scale: accelerometer preview scale mode (M6j10,
+  // visualization only).
+  if (imu_accel_scale) {
+    mscal::gui::workbench::set_imu_accel_scale_per_axis(
+        std::strcmp(imu_accel_scale, "per-axis") == 0);
   }
 
   // --start-page: open a specific workflow page (M6j7 visual inspection).

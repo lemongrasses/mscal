@@ -56,6 +56,12 @@ struct ImuRawPreviewState {
 
   std::string gyro_unit;   // "rad/s"
   std::string accel_unit;  // "m/s²"
+
+  // M6j10: accelerometer preview scale mode. false = one shared auto-fit
+  // y-axis (legacy behavior); true = one sub-plot per axis with independent
+  // auto-fit y-axes. Visualization-only — raw values are never modified and
+  // gravity is not removed.
+  bool accel_scale_per_axis = false;
 };
 
 // ---------------------------------------------------------------------------
@@ -65,6 +71,15 @@ struct ImuRawPreviewState {
 void draw_imu_raw_preview_panel();
 
 const ImuRawPreviewState* get_imu_raw_preview_state();
+
+// M6j10: preload an IMU CSV into the raw-preview panel before the render
+// loop starts (mirrors --open-artifacts; used by --imu-data-source without
+// a smoke-exit mode). Returns false when the load fails.
+bool preload_imu_data_source(const char* path);
+
+// M6j10: set the accelerometer preview scale mode (visualization only;
+// used by --imu-accel-scale for screenshot inspection).
+void set_imu_accel_scale_per_axis(bool per_axis);
 
 // ---------------------------------------------------------------------------
 // Headless smoke

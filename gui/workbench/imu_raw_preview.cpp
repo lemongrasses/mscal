@@ -286,7 +286,7 @@ void draw_dataset_summary_section() {
 }
 
 void draw_raw_six_axis_preview_section() {
-  const auto& ps = panel_state();
+  auto& ps = panel_state();
   if (!ps.loaded || ps.display_samples.empty()) return;
 
   ImGui::SeparatorText("Raw Six-Axis Preview");
@@ -329,15 +329,66 @@ void draw_raw_six_axis_preview_section() {
 
   ImGui::Spacing();
 
-  // Accelerometer plot.
-  if (ImPlot::BeginPlot("Accelerometer (x/y/z)", ImVec2(plot_w, plot_h),
-                         ImPlotFlags_NoLegend)) {
-    ImPlot::SetupAxes("time (s)", "m/s\xc2\xb2", ImPlotAxisFlags_AutoFit,
-                      ImPlotAxisFlags_AutoFit);
-    ImPlot::PlotLine("accel x", xs.data(), ys_ax.data(), isize);
-    ImPlot::PlotLine("accel y", xs.data(), ys_ay.data(), isize);
-    ImPlot::PlotLine("accel z", xs.data(), ys_az.data(), isize);
-    ImPlot::EndPlot();
+  // M6j10: accelerometer y-scale mode. With gravity on one axis
+  // (az ~ 9.8 m/s^2, ax/ay ~ +/-0.04 m/s^2) a shared auto-fit y-axis pins
+  // every trace to the plot edges; per-axis sub-plots make each trace's
+  // structure visible. Raw values are plotted unmodified in both modes —
+  // gravity is not removed.
+  ImGui::TextUnformatted("Accel scale:");
+  ImGui::SameLine();
+  if (ImGui::RadioButton("Shared##accel_scale", !ps.accel_scale_per_axis)) {
+    ps.accel_scale_per_axis = false;
+  }
+  ImGui::SameLine();
+  if (ImGui::RadioButton("Per-axis##accel_scale", ps.accel_scale_per_axis)) {
+    ps.accel_scale_per_axis = true;
+  }
+  ImGui::SameLine();
+  ImGui::TextDisabled("(?)");
+  if (ImGui::IsItemHovered()) {
+    ImGui::SetTooltip(
+        "Per-axis fits each accelerometer trace to its own y-range so small\n"
+        "variations stay visible next to the gravity offset.\n"
+        "Visualization only: raw values are unchanged, gravity is not "
+        "removed.");
+  }
+
+  if (!ps.accel_scale_per_axis) {
+    // Accelerometer plot — shared auto-fit y-axis (legacy default).
+    if (ImPlot::BeginPlot("Accelerometer (x/y/z)", ImVec2(plot_w, plot_h),
+                           ImPlotFlags_NoLegend)) {
+      ImPlot::SetupAxes("time (s)", "m/s\xc2\xb2", ImPlotAxisFlags_AutoFit,
+                        ImPlotAxisFlags_AutoFit);
+      ImPlot::PlotLine("accel x", xs.data(), ys_ax.data(), isize);
+      ImPlot::PlotLine("accel y", xs.data(), ys_ay.data(), isize);
+      ImPlot::PlotLine("accel z", xs.data(), ys_az.data(), isize);
+      ImPlot::EndPlot();
+    }
+  } else {
+    // Accelerometer sub-plots — independent y-axes, linked time axis.
+    ImGui::TextDisabled(
+        "Per-axis y-ranges (visualization only; gravity is not removed).");
+    const char* accel_names[3] = {"accel x", "accel y", "accel z"};
+    const std::vector<float>* accel_series[3] = {&ys_ax, &ys_ay, &ys_az};
+    if (ImPlot::BeginSubplots("##accel_per_axis", 3, 1,
+                              ImVec2(plot_w, plot_h * 2.4f),
+                              ImPlotSubplotFlags_LinkAllX)) {
+      for (int k = 0; k < 3; ++k) {
+        if (ImPlot::BeginPlot(accel_names[k], ImVec2(),
+                              ImPlotFlags_NoLegend)) {
+          ImPlot::SetupAxes(k == 2 ? "time (s)" : nullptr, "m/s\xc2\xb2",
+                            ImPlotAxisFlags_AutoFit,
+                            ImPlotAxisFlags_AutoFit);
+          // Keep x/y/z line colors identical to the shared-scale plot.
+          ImPlotSpec spec;
+          spec.LineColor = ImPlot::GetColormapColor(k);
+          ImPlot::PlotLine(accel_names[k], xs.data(),
+                           accel_series[k]->data(), isize, spec);
+          ImPlot::EndPlot();
+        }
+      }
+      ImPlot::EndSubplots();
+    }
   }
 }
 
@@ -410,6 +461,18 @@ void draw_imu_raw_preview_panel() {
 
 const ImuRawPreviewState* get_imu_raw_preview_state() {
   return &panel_state();
+}
+
+bool preload_imu_data_source(const char* path) {
+  auto& ps = panel_state();
+  std::snprintf(ps.path_input, sizeof(ps.path_input), "%s",
+                path ? path : "");
+  trigger_load();
+  return ps.loaded;
+}
+
+void set_imu_accel_scale_per_axis(bool per_axis) {
+  panel_state().accel_scale_per_axis = per_axis;
 }
 
 ImuLoadSmokeResult smoke_load_imu(const char* path, const char* format) {
