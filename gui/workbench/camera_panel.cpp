@@ -310,6 +310,118 @@ void draw_reprojection_metrics_section(const CameraArtifactSummary& c) {
   }
 }
 
+void draw_quality_diagnostics_section(const CameraArtifactSummary& c) {
+  ImGui::Spacing();
+  ImGui::TextUnformatted("Quality diagnostics");
+  ImGui::Separator();
+  const auto& d = c.quality_diagnostics;
+  if (!d.available) {
+    ImGui::TextDisabled(
+        "Quality diagnostics unavailable (bundle has no quality_summary.yaml).");
+    return;
+  }
+
+  if (ImGui::BeginTable("quality_diagnostics", 2,
+                        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+    if (d.view_count) {
+      draw_size_row("calibrated_view_count",
+                    static_cast<std::size_t>(*d.view_count), true);
+    }
+    if (d.total_observation_count) {
+      draw_size_row("total_observation_count",
+                    static_cast<std::size_t>(*d.total_observation_count), true);
+    }
+    draw_double_row("overall_rmse_px", d.overall_rmse_px.value_or(0.0),
+                    d.overall_rmse_px.has_value());
+    draw_double_row("median_view_rmse_px", d.median_view_rmse_px.value_or(0.0),
+                    d.median_view_rmse_px.has_value());
+    draw_double_row("p95_view_rmse_px", d.p95_view_rmse_px.value_or(0.0),
+                    d.p95_view_rmse_px.has_value());
+    draw_double_row("max_view_rmse_px", d.max_view_rmse_px.value_or(0.0),
+                    d.max_view_rmse_px.has_value());
+    if (d.outlier_candidate_count) {
+      draw_size_row("outlier_candidate_count",
+                    static_cast<std::size_t>(*d.outlier_candidate_count), true);
+    }
+    draw_double_row("outlier_threshold_px", d.outlier_threshold_px.value_or(0.0),
+                    d.outlier_threshold_px.has_value());
+    ImGui::EndTable();
+  }
+  if (!d.outlier_method.empty()) {
+    ImGui::TextDisabled("Outlier candidates (%s) are informational only; "
+                        "no views were removed.",
+                        d.outlier_method.c_str());
+  } else {
+    ImGui::TextDisabled(
+        "Outlier candidates are informational only; no views were removed.");
+  }
+
+  ImGui::Spacing();
+  ImGui::TextUnformatted("Worst views by per-view RMS");
+  if (d.worst_views.empty()) {
+    ImGui::TextDisabled("No per-view diagnostics available.");
+    return;
+  }
+  if (ImGui::BeginTable("quality_diag_worst_views", 7,
+                        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
+                            ImGuiTableFlags_ScrollX)) {
+    ImGui::TableSetupColumn("rank");
+    ImGui::TableSetupColumn("view_index");
+    ImGui::TableSetupColumn("frame_path", ImGuiTableColumnFlags_WidthStretch);
+    ImGui::TableSetupColumn("point_count");
+    ImGui::TableSetupColumn("rmse_px");
+    ImGui::TableSetupColumn("max_error_px");
+    ImGui::TableSetupColumn("outlier_candidate");
+    ImGui::TableHeadersRow();
+    for (const auto& v : d.worst_views) {
+      ImGui::TableNextRow();
+      ImGui::TableSetColumnIndex(0);
+      if (v.worst_rank) {
+        ImGui::Text("%d", *v.worst_rank);
+      } else {
+        ImGui::TextUnformatted("n/a");
+      }
+      ImGui::TableSetColumnIndex(1);
+      if (v.view_index) {
+        ImGui::Text("%d", *v.view_index);
+      } else {
+        ImGui::TextUnformatted("n/a");
+      }
+      ImGui::TableSetColumnIndex(2);
+      if (v.frame_path.empty()) {
+        ImGui::TextUnformatted("n/a");
+      } else {
+        draw_value_ellipsized(v.frame_path.c_str());
+      }
+      ImGui::TableSetColumnIndex(3);
+      if (v.point_count) {
+        ImGui::Text("%d", *v.point_count);
+      } else {
+        ImGui::TextUnformatted("n/a");
+      }
+      ImGui::TableSetColumnIndex(4);
+      if (v.rmse_px) {
+        ImGui::Text("%.4f", *v.rmse_px);
+      } else {
+        ImGui::TextUnformatted("n/a");
+      }
+      ImGui::TableSetColumnIndex(5);
+      if (v.max_error_px) {
+        ImGui::Text("%.4f", *v.max_error_px);
+      } else {
+        ImGui::TextUnformatted("n/a");
+      }
+      ImGui::TableSetColumnIndex(6);
+      if (v.outlier_candidate) {
+        ImGui::TextUnformatted(*v.outlier_candidate ? "true" : "false");
+      } else {
+        ImGui::TextUnformatted("n/a");
+      }
+    }
+    ImGui::EndTable();
+  }
+}
+
 void draw_top_views_section(const CameraArtifactSummary& c) {
   ImGui::Spacing();
   ImGui::TextUnformatted("Top reprojection views");
@@ -2163,6 +2275,7 @@ void draw_camera_artifact_panel(
   draw_intrinsics_section(camera);
   draw_quality_section(camera);
   draw_reprojection_metrics_section(camera);
+  draw_quality_diagnostics_section(camera);
   draw_top_views_section(camera);
   draw_calibration_report_section();
   draw_reprojection_views_section(camera);

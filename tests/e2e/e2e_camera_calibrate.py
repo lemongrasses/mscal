@@ -65,6 +65,8 @@ PRODUCTION_OUTPUTS = frozenset([
     "quality.yaml",
     "reprojection_report.yaml",
     "reprojection_residuals.yaml",
+    "view_quality.csv",
+    "quality_summary.yaml",
     "calibration_report.md",
     "artifacts.yaml",
 ])
@@ -80,6 +82,8 @@ EXPECTED_ARTIFACT_KEYS = frozenset([
     "quality",
     "reprojection_report",
     "reprojection_residuals",
+    "view_quality",
+    "quality_summary",
     "calibration_report",
 ])
 
@@ -88,6 +92,8 @@ SOLVER_ARTIFACT_FILES = [
     "quality.yaml",
     "reprojection_report.yaml",
     "reprojection_residuals.yaml",
+    "view_quality.csv",
+    "quality_summary.yaml",
     "calibration_report.md",
     "artifacts.yaml",
 ]
@@ -384,6 +390,68 @@ def verify_reprojection(reproj_text):
     return True
 
 
+def verify_quality_summary(summary_text):
+    """M7a quality_summary.yaml: aggregates + documented outlier method."""
+    if grep(summary_text, "schema") != "mscal.camera_quality_summary.v1":
+        print("[fail] quality_summary schema mismatch", file=sys.stderr)
+        return False
+    if grep(summary_text, "informational_only") != "true":
+        print("[fail] quality_summary missing informational_only", file=sys.stderr)
+        return False
+    for key in (
+        "view_count:",
+        "total_observation_count:",
+        "overall_rmse_px:",
+        "median_view_rmse_px:",
+        "p95_view_rmse_px:",
+        "max_view_rmse_px:",
+    ):
+        if key not in summary_text:
+            print("[fail] quality_summary missing " + key, file=sys.stderr)
+            return False
+    if "outlier_candidates:" not in summary_text:
+        print("[fail] quality_summary missing outlier_candidates", file=sys.stderr)
+        return False
+    if grep(summary_text, "method") != "median_mad_z3":
+        print("[fail] quality_summary outlier method mismatch", file=sys.stderr)
+        return False
+    if "no views are removed" not in summary_text:
+        print("[fail] quality_summary must document informational-only outliers",
+              file=sys.stderr)
+        return False
+    if "worst_views:" not in summary_text:
+        print("[fail] quality_summary missing worst_views", file=sys.stderr)
+        return False
+    if "worst_rank:" not in summary_text:
+        print("[fail] quality_summary missing worst_rank entries", file=sys.stderr)
+        return False
+    return True
+
+
+def verify_view_quality_csv(csv_text):
+    """M7a view_quality.csv: per-view rows ranked worst-first."""
+    lines = [ln for ln in csv_text.splitlines() if ln.strip()]
+    if not lines:
+        print("[fail] view_quality.csv empty", file=sys.stderr)
+        return False
+    header = lines[0].split(",")
+    for col in ("worst_rank", "view_index", "frame_path", "point_count",
+                "rmse_px", "mean_error_px", "max_error_px",
+                "outlier_candidate"):
+        if col not in header:
+            print("[fail] view_quality.csv missing column " + col,
+                  file=sys.stderr)
+            return False
+    if len(lines) < 2:
+        print("[fail] view_quality.csv has no data rows", file=sys.stderr)
+        return False
+    if not lines[1].startswith("1,"):
+        print("[fail] view_quality.csv first data row should be worst_rank 1",
+              file=sys.stderr)
+        return False
+    return True
+
+
 def verify_calibration_report(md_text, target_type=None, expect_failed=False,
                               expect_warnings=False):
     for heading in (
@@ -393,6 +461,7 @@ def verify_calibration_report(md_text, target_type=None, expect_failed=False,
         "## Reprojection Metrics",
         "## Residual Metrics",
         "## Top Views",
+        "## Quality Diagnostics",
     ):
         if heading not in md_text:
             print("[fail] calibration_report.md missing: " + heading,
@@ -605,6 +674,12 @@ def main():
                 return 1
         with open(os.path.join(out, "reprojection_residuals.yaml")) as f:
             if not verify_residuals(f.read()):
+                return 1
+        with open(os.path.join(out, "quality_summary.yaml")) as f:
+            if not verify_quality_summary(f.read()):
+                return 1
+        with open(os.path.join(out, "view_quality.csv")) as f:
+            if not verify_view_quality_csv(f.read()):
                 return 1
         with open(os.path.join(out, "calibration_report.md")) as f:
             md = f.read()

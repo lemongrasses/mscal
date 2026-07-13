@@ -11,6 +11,7 @@
 #include "mscal/calibration/camera_intrinsics/camera_calibration_report_markdown.hpp"
 #include "mscal/calibration/camera_intrinsics/camera_intrinsics_quality.hpp"
 #include "mscal/calibration/camera_intrinsics/camera_intrinsics_result.hpp"
+#include "mscal/calibration/camera_intrinsics/camera_quality_diagnostics.hpp"
 #include "mscal/calibration/camera_intrinsics/camera_reprojection_report.hpp"
 #include "mscal/calibration/camera_intrinsics/camera_reprojection_residuals.hpp"
 #include "mscal/reports/quality_report.hpp"
@@ -224,6 +225,33 @@ int main() {
   REQUIRE_CONTAINS(md_fail.value(), "minimum_view_count_ok failed");
   REQUIRE_CONTAINS(md_fail.value(), "## Quality Gate Decisions");
   REQUIRE_CONTAINS(md_fail.value(), "| minimum_view_count |");
+
+  // 13. M7a quality-diagnostics section: unavailable without diagnostics.
+  REQUIRE_CONTAINS(text, "## Quality Diagnostics");
+  REQUIRE_CONTAINS(text, "Quality diagnostics unavailable.");
+
+  // 14. Diagnostics render aggregates, worst-view table, informational label.
+  const auto diagnostics =
+      mscal::calibration::camera_intrinsics::compute_camera_quality_diagnostics(
+          reproj);
+  auto md_diag = save_camera_calibration_report_markdown_to_string(
+      result, quality, &reproj, nullptr, &diagnostics);
+  MSCAL_CHECK(md_diag.ok());
+  REQUIRE_CONTAINS(md_diag.value(), "## Quality Diagnostics");
+  REQUIRE_CONTAINS(md_diag.value(), "calibrated_view_count: 6");
+  REQUIRE_CONTAINS(md_diag.value(), "total_observation_count: 560");
+  REQUIRE_CONTAINS(md_diag.value(), "median_view_rmse_px:");
+  REQUIRE_CONTAINS(md_diag.value(), "p95_view_rmse_px:");
+  REQUIRE_CONTAINS(md_diag.value(), "max_view_rmse_px:");
+  REQUIRE_CONTAINS(md_diag.value(),
+                   "(informational only; no views were removed)");
+  REQUIRE_CONTAINS(md_diag.value(), "median_mad_z3");
+  REQUIRE_CONTAINS(md_diag.value(), "### Worst Views by Per-View RMS");
+  REQUIRE_CONTAINS(md_diag.value(), "| worst_rank | view_index | frame_path |");
+  REQUIRE_CONTAINS(md_diag.value(), "/frames/view_0.png");
+  REQUIRE_CONTAINS(md_diag.value(), "view_quality.csv");
+  REQUIRE_CONTAINS(md_diag.value(), "quality_summary.yaml");
+  MSCAL_CHECK(!contains(md_diag.value(), "Quality diagnostics unavailable."));
 
   MSCAL_TEST_REPORT("camera_calibration_report_markdown");
 }

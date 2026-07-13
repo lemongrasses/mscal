@@ -83,7 +83,8 @@ void append_summary(std::ostringstream& out,
                     const CameraIntrinsicsCalibrationResult& result,
                     const CameraCalibrationQualityReport& quality,
                     const CameraReprojectionReport* reproj,
-                    const CameraReprojectionResidualReport* residual) {
+                    const CameraReprojectionResidualReport* residual,
+                    const CameraQualityDiagnostics* diagnostics) {
   append_heading(out, "Summary", 2);
   append_bullet(out, "sensor_id: " + result.sensor_id.to_string());
   append_bullet(out, "solver_name: " + result.solver_name);
@@ -105,6 +106,10 @@ void append_summary(std::ostringstream& out,
   }
   if (residual != nullptr) {
     append_bullet(out, "reprojection_residuals.yaml");
+  }
+  if (diagnostics != nullptr) {
+    append_bullet(out, "view_quality.csv");
+    append_bullet(out, "quality_summary.yaml");
   }
   append_bullet(out, "calibration_report.md");
   out << '\n';
@@ -359,6 +364,46 @@ void append_top_views(std::ostringstream& out,
   out << '\n';
 }
 
+void append_quality_diagnostics(std::ostringstream& out,
+                                const CameraQualityDiagnostics* diag) {
+  append_heading(out, "Quality Diagnostics", 2);
+  if (diag == nullptr || diag->views.empty()) {
+    append_bullet(out, "Quality diagnostics unavailable.");
+    out << '\n';
+    return;
+  }
+
+  append_bullet(out, "calibrated_view_count: " + fmt_size(diag->view_count));
+  append_bullet(out, "total_observation_count: " +
+                  fmt_size(diag->total_observation_count));
+  append_bullet(out, "overall_rmse_px: " + fmt_double(diag->overall_rmse_px));
+  append_bullet(out, "median_view_rmse_px: " +
+                  fmt_double(diag->median_view_rmse_px));
+  append_bullet(out, "p95_view_rmse_px: " + fmt_double(diag->p95_view_rmse_px));
+  append_bullet(out, "max_view_rmse_px: " + fmt_double(diag->max_view_rmse_px));
+  append_bullet(out, "outlier_candidate_count: " +
+                  fmt_size(diag->outlier_candidate_count) +
+                  " (informational only; no views were removed)");
+  append_bullet(out, "outlier method: " + diag->outlier_method +
+                  " - per-view rmse_px > median + 3 * 1.4826 * MAD "
+                  "(threshold " + fmt_double(diag->outlier_threshold_px) +
+                  " px)");
+  out << '\n';
+
+  append_heading(out, "Worst Views by Per-View RMS", 3);
+  out << "| worst_rank | view_index | frame_path | point_count | rmse_px | "
+         "mean_error_px | max_error_px | outlier_candidate |\n";
+  out << "| --- | --- | --- | --- | --- | --- | --- | --- |\n";
+  for (const auto& v : worst_views_by_rmse(*diag, 5)) {
+    out << "| " << v.worst_rank << " | " << v.view_index << " | "
+        << (v.frame_path.empty() ? "n/a" : v.frame_path) << " | "
+        << fmt_size(v.point_count) << " | " << fmt_double(v.rmse_px) << " | "
+        << fmt_double(v.mean_error_px) << " | " << fmt_double(v.max_error_px)
+        << " | " << fmt_bool(v.outlier_candidate) << " |\n";
+  }
+  out << '\n';
+}
+
 void append_notes(std::ostringstream& out) {
   append_heading(out, "Notes", 2);
   append_bullet(out, "Residual convention: projected - observed");
@@ -374,17 +419,20 @@ Expected<std::string> save_camera_calibration_report_markdown_to_string(
     const CameraIntrinsicsCalibrationResult& result,
     const CameraCalibrationQualityReport&    quality,
     const CameraReprojectionReport*          reprojection_report,
-    const CameraReprojectionResidualReport* residual_report) {
+    const CameraReprojectionResidualReport*  residual_report,
+    const CameraQualityDiagnostics*          quality_diagnostics) {
   (void)residual_report;
   std::ostringstream out;
   append_heading(out, "Camera Calibration Report", 1);
-  append_summary(out, result, quality, reprojection_report, residual_report);
+  append_summary(out, result, quality, reprojection_report, residual_report,
+                 quality_diagnostics);
   append_intrinsics(out, result);
   append_dataset_counts(out, result, reprojection_report);
   append_quality_section(out, quality);
   append_reprojection_metrics(out, quality, reprojection_report);
   append_residual_metrics(out, quality, residual_report);
   append_top_views(out, reprojection_report);
+  append_quality_diagnostics(out, quality_diagnostics);
   append_notes(out);
   return out.str();
 }
@@ -394,9 +442,11 @@ Status save_camera_calibration_report_markdown_to_file(
     const CameraCalibrationQualityReport&    quality,
     const CameraReprojectionReport*          reprojection_report,
     const CameraReprojectionResidualReport*  residual_report,
-    const std::filesystem::path&             path) {
+    const std::filesystem::path&             path,
+    const CameraQualityDiagnostics*          quality_diagnostics) {
   auto text = save_camera_calibration_report_markdown_to_string(
-      result, quality, reprojection_report, residual_report);
+      result, quality, reprojection_report, residual_report,
+      quality_diagnostics);
   if (!text.ok()) {
     return text.error();
   }

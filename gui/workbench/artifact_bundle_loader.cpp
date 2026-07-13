@@ -25,6 +25,8 @@ const char* kCameraRequiredFiles[] = {
 const char* kCameraOptionalFiles[] = {
     "reprojection_residuals.yaml",
     "calibration_report.md",
+    "view_quality.csv",
+    "quality_summary.yaml",
 };
 
 const char* kImuFiles[] = {
@@ -376,6 +378,67 @@ void parse_reprojection_views(const YAML::Node& reproj,
     v.warnings = yaml_string_list(item, "warnings");
     summary->views.push_back(std::move(v));
   }
+}
+
+// quality_summary.yaml is an M7a optional artifact; older bundles simply do
+// not have it and keep quality_diagnostics.available == false.
+void parse_quality_diagnostics(const std::filesystem::path& dir,
+                               LoadedArtifactBundle* bundle,
+                               CameraArtifactSummary* summary) {
+  const auto path = dir / "quality_summary.yaml";
+  if (!std::filesystem::is_regular_file(path)) {
+    return;
+  }
+  YAML::Node root;
+  try {
+    root = YAML::LoadFile(path.string());
+  } catch (const YAML::Exception& ex) {
+    bundle->warnings.push_back(path.filename().string() + ": " + ex.what());
+    return;
+  }
+  if (!root.IsMap()) {
+    bundle->warnings.push_back("quality_summary.yaml: root must be a map");
+    return;
+  }
+
+  CameraQualityDiagnosticsSummary diag;
+  diag.available = true;
+  diag.schema    = yaml_string(root, "schema");
+  diag.view_count              = yaml_int(root, "view_count");
+  diag.total_observation_count = yaml_int(root, "total_observation_count");
+  diag.overall_rmse_px     = yaml_double(root, "overall_rmse_px");
+  diag.median_view_rmse_px = yaml_double(root, "median_view_rmse_px");
+  diag.p95_view_rmse_px    = yaml_double(root, "p95_view_rmse_px");
+  diag.max_view_rmse_px    = yaml_double(root, "max_view_rmse_px");
+
+  const YAML::Node outliers = root["outlier_candidates"];
+  if (outliers && outliers.IsMap()) {
+    diag.outlier_method          = yaml_string(outliers, "method");
+    diag.outlier_description     = yaml_string(outliers, "description");
+    diag.outlier_threshold_px    = yaml_double(outliers, "threshold_px");
+    diag.outlier_candidate_count = yaml_int(outliers, "candidate_count");
+  }
+
+  const YAML::Node worst = root["worst_views"];
+  if (worst && worst.IsSequence()) {
+    for (const auto& item : worst) {
+      if (!item.IsMap()) {
+        continue;
+      }
+      CameraQualityDiagnosticsView v;
+      v.worst_rank        = yaml_int(item, "worst_rank");
+      v.view_index        = yaml_int(item, "view_index");
+      v.frame_path        = yaml_string(item, "frame_path");
+      v.point_count       = yaml_int(item, "point_count");
+      v.rmse_px           = yaml_double(item, "rmse_px");
+      v.mean_error_px     = yaml_double(item, "mean_error_px");
+      v.max_error_px      = yaml_double(item, "max_error_px");
+      v.outlier_candidate = yaml_bool(item, "outlier_candidate");
+      diag.worst_views.push_back(std::move(v));
+    }
+  }
+
+  summary->quality_diagnostics = std::move(diag);
 }
 
 std::string format_sensor_id(const YAML::Node& result) {
@@ -832,6 +895,8 @@ void parse_camera_summary(const std::filesystem::path& dir,
     parse_reprojection_views(*reproj, &summary);
   }
 
+  parse_quality_diagnostics(dir, bundle, &summary);
+
   bundle->camera = summary;
 }
 
@@ -955,6 +1020,17 @@ void warn_indexed_missing_optional_files(const std::filesystem::path& dir,
         bundle->warnings.push_back(
             "artifacts.yaml indexes calibration_report but file is missing: " +
             rel);
+      }
+    }
+    for (const char* key : {"view_quality", "quality_summary"}) {
+      const YAML::Node entry = named[key];
+      if (entry && entry.IsScalar()) {
+        const auto rel = entry.as<std::string>();
+        if (!std::filesystem::is_regular_file(dir / rel)) {
+          bundle->warnings.push_back(
+              std::string("artifacts.yaml indexes ") + key +
+              " but file is missing: " + rel);
+        }
       }
     }
   } catch (const YAML::Exception&) {

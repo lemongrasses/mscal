@@ -139,15 +139,22 @@ Fallback: `artifacts.yaml` `named` keys (`reprojection_report` / `allan_curve`).
 2. **Intrinsics** — fx, fy, cx, cy, distortion coefficients
 3. **Quality summary** — status, profile, warnings, rejection reasons, checks table
 4. **Reprojection metrics** — RMSE, mean, median, max, worst-view stats, outlier view counts
-5. **Top reprojection views** — top 5 by `max_error_px` (frame path, errors, pose_ok)
-6. **Calibration report (M5ad)** — plain-text preview of `calibration_report.md`
+5. **Quality diagnostics (M7a)** — aggregates from optional `quality_summary.yaml`
+   (calibrated view count, total observations, overall/median/p95/max per-view RMS),
+   `median_mad_z3` outlier-candidate count/threshold (informational only; no views
+   are removed), and a worst-views-by-per-view-RMS table. Older bundles without
+   `quality_summary.yaml` show a clear "Quality diagnostics unavailable" state.
+6. **Top reprojection views** — top 5 by `max_error_px` (frame path, errors, pose_ok)
+7. **Calibration report (M5ad)** — plain-text preview of `calibration_report.md`
    (headings list + scrollable body; not a formatted markdown renderer)
-7. **Reprojection view table (M5k)** — full sortable/filterable table of all `views[]`
+8. **Reprojection view table (M5k)** — full sortable/filterable table of all `views[]`
    (frame path contains, `max_error_px` / `rmse_px` thresholds, `pose_ok=false` filter;
    default sort worst `max_error_px` first; visual row highlighting is diagnostic-only)
 
 Parsed from `result.yaml`, `quality.yaml`, and `reprojection_report.yaml`
-(including `views[]`; no per-point residuals).
+(including `views[]`; no per-point residuals). Optional M7a artifacts
+`quality_summary.yaml` and `view_quality.csv` are indexed as `quality_summary` /
+`view_quality` in `artifacts.yaml` when present.
 
 Missing optional fields show **n/a**. Missing required files produce clear errors.
 **Does not** run `camera-calibrate` or `imu-calibrate`.

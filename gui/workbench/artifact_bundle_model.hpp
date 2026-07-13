@@ -66,6 +66,36 @@ struct CameraQualityGateResult {
   std::string           reason;
 };
 
+// One worst-view row from quality_summary.yaml (M7a).
+struct CameraQualityDiagnosticsView {
+  std::optional<int>    worst_rank;
+  std::optional<int>    view_index;
+  std::string           frame_path;
+  std::optional<int>    point_count;
+  std::optional<double> rmse_px;
+  std::optional<double> mean_error_px;
+  std::optional<double> max_error_px;
+  std::optional<bool>   outlier_candidate;
+};
+
+// quality_summary.yaml (M7a). Optional artifact: bundles written before M7a
+// do not contain it and must load with available == false.
+struct CameraQualityDiagnosticsSummary {
+  bool                  available{false};
+  std::string           schema;
+  std::optional<int>    view_count;
+  std::optional<int>    total_observation_count;
+  std::optional<double> overall_rmse_px;
+  std::optional<double> median_view_rmse_px;
+  std::optional<double> p95_view_rmse_px;
+  std::optional<double> max_view_rmse_px;
+  std::string           outlier_method;
+  std::string           outlier_description;
+  std::optional<double> outlier_threshold_px;
+  std::optional<int>    outlier_candidate_count;
+  std::vector<CameraQualityDiagnosticsView> worst_views;
+};
+
 struct CameraArtifactSummary {
   // result.yaml
   std::string schema;
@@ -130,6 +160,9 @@ struct CameraArtifactSummary {
   bool        has_report_total_points{false};
 
   std::vector<CameraReprojectionViewSummary> views;
+
+  // quality_summary.yaml (M7a, optional)
+  CameraQualityDiagnosticsSummary quality_diagnostics;
 };
 
 struct ImuAxisNoiseCoeffs {

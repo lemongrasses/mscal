@@ -97,6 +97,115 @@ int check_camera_sample(const std::filesystem::path& camera_dir) {
   if (severe != mscal::gui::workbench::ViewRowHighlight::Severe) {
     return fail("worst view should be severe highlight (>5.0 px)");
   }
+
+  // Legacy bundle predating M7a: must still load, with quality diagnostics
+  // reported unavailable rather than erroring.
+  if (c.quality_diagnostics.available) {
+    return fail("legacy bundle must not report quality diagnostics available");
+  }
+  return 0;
+}
+
+// M7a: a bundle containing quality_summary.yaml exposes parsed diagnostics;
+// a malformed quality_summary.yaml degrades to a warning, not a load error.
+int check_camera_quality_diagnostics() {
+  using mscal::gui::workbench::bundle_load_ok;
+  using mscal::gui::workbench::load_artifact_bundle_summary;
+
+  const auto dir = std::filesystem::temp_directory_path() /
+                   "mscal_unit_camera_quality_diagnostics";
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  std::filesystem::create_directories(dir);
+
+  {
+    std::ofstream out(dir / "artifacts.yaml");
+    out << "named:\n"
+           "  result: result.yaml\n"
+           "  quality: quality.yaml\n"
+           "  reprojection_report: reprojection_report.yaml\n"
+           "  view_quality: view_quality.csv\n"
+           "  quality_summary: quality_summary.yaml\n";
+  }
+  std::ofstream(dir / "result.yaml") << "sensor_id: camera:cam0\n";
+  std::ofstream(dir / "quality.yaml") << "status: passed\n";
+  std::ofstream(dir / "reprojection_report.yaml")
+      << "rmse_px: 0.5\nviews:\n  - view_index: 0\n    rmse_px: 0.5\n";
+  std::ofstream(dir / "view_quality.csv")
+      << "worst_rank,view_index,frame_path\n1,0,/data/f.bmp\n";
+  {
+    std::ofstream out(dir / "quality_summary.yaml");
+    out << "schema: mscal.camera_quality_summary.v1\n"
+           "informational_only: true\n"
+           "view_count: 2\n"
+           "total_observation_count: 140\n"
+           "overall_rmse_px: 0.5\n"
+           "median_view_rmse_px: 0.45\n"
+           "p95_view_rmse_px: 0.9\n"
+           "max_view_rmse_px: 0.9\n"
+           "outlier_candidates:\n"
+           "  method: median_mad_z3\n"
+           "  threshold_px: 0.8\n"
+           "  candidate_count: 1\n"
+           "worst_views:\n"
+           "  - worst_rank: 1\n"
+           "    view_index: 1\n"
+           "    frame_path: /data/frame_worst.bmp\n"
+           "    point_count: 70\n"
+           "    rmse_px: 0.9\n"
+           "    mean_error_px: 0.7\n"
+           "    max_error_px: 1.4\n"
+           "    outlier_candidate: true\n";
+  }
+
+  const auto bundle = load_artifact_bundle_summary(dir);
+  if (!bundle_load_ok(bundle) || !bundle.camera) {
+    std::filesystem::remove_all(dir, ec);
+    return fail("diagnostics bundle load failed");
+  }
+  const auto& d = bundle.camera->quality_diagnostics;
+  if (!d.available) {
+    std::filesystem::remove_all(dir, ec);
+    return fail("quality diagnostics should be available");
+  }
+  if (!d.view_count || *d.view_count != 2 ||
+      !d.total_observation_count || *d.total_observation_count != 140) {
+    std::filesystem::remove_all(dir, ec);
+    return fail("diagnostics counts not parsed");
+  }
+  if (!d.median_view_rmse_px || std::abs(*d.median_view_rmse_px - 0.45) > 1e-9 ||
+      !d.p95_view_rmse_px || std::abs(*d.p95_view_rmse_px - 0.9) > 1e-9 ||
+      !d.max_view_rmse_px || std::abs(*d.max_view_rmse_px - 0.9) > 1e-9) {
+    std::filesystem::remove_all(dir, ec);
+    return fail("diagnostics rms aggregates not parsed");
+  }
+  if (d.outlier_method != "median_mad_z3" || !d.outlier_candidate_count ||
+      *d.outlier_candidate_count != 1) {
+    std::filesystem::remove_all(dir, ec);
+    return fail("diagnostics outlier block not parsed");
+  }
+  if (d.worst_views.size() != 1 ||
+      d.worst_views[0].frame_path != "/data/frame_worst.bmp" ||
+      !d.worst_views[0].outlier_candidate ||
+      !*d.worst_views[0].outlier_candidate) {
+    std::filesystem::remove_all(dir, ec);
+    return fail("diagnostics worst view not parsed");
+  }
+
+  // Malformed diagnostics file: bundle still loads; warning recorded.
+  std::ofstream(dir / "quality_summary.yaml") << "worst_views: [unterminated\n";
+  const auto degraded = load_artifact_bundle_summary(dir);
+  std::filesystem::remove_all(dir, ec);
+  if (!bundle_load_ok(degraded) || !degraded.camera) {
+    return fail("malformed quality_summary.yaml must not break bundle load");
+  }
+  if (degraded.camera->quality_diagnostics.available) {
+    return fail("malformed quality_summary.yaml should leave diagnostics "
+                "unavailable");
+  }
+  if (degraded.warnings.empty()) {
+    return fail("malformed quality_summary.yaml should record a warning");
+  }
   return 0;
 }
 
@@ -207,6 +316,9 @@ int main(int argc, char** argv) {
     return 1;
   }
   if (check_missing_imu_csv() != 0) {
+    return 1;
+  }
+  if (check_camera_quality_diagnostics() != 0) {
     return 1;
   }
 

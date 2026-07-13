@@ -159,7 +159,18 @@ int main(int argc, char** argv) {
     std::size_t required_count = 0;
     std::size_t optional_count = 0;
     for (const auto& file : bundle.files) {
-      if (!file.exists) {
+      // M7a diagnostics files are optional and absent from the legacy
+      // example bundle; every other tracked file must exist.
+      const bool m7a_optional = file.name == "view_quality.csv" ||
+                                file.name == "quality_summary.yaml";
+      if (m7a_optional) {
+        if (file.exists) {
+          return fail("legacy example bundle should not contain " + file.name);
+        }
+        if (!file.optional) {
+          return fail("M7a diagnostics file must be optional: " + file.name);
+        }
+      } else if (!file.exists) {
         return fail("example bundle file should exist: " + file.name);
       }
       if (file.optional) {
@@ -168,9 +179,9 @@ int main(int argc, char** argv) {
         ++required_count;
       }
     }
-    if (required_count != 4 || optional_count != 2) {
+    if (required_count != 4 || optional_count != 4) {
       return fail(
-          "example bundle should expose four required and two optional files");
+          "example bundle should expose four required and four optional files");
     }
     const auto discovery = find_residual_artifact_path_for_bundle(bundle);
     if (discovery.source != ResidualArtifactDiscoverySource::ArtifactIndex) {

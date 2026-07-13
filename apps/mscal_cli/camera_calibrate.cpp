@@ -14,6 +14,7 @@
 #include <mscal/backend/opencv_intrinsics/opencv_camera_reprojection_residual_report.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_calibration_report_markdown.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_intrinsics_quality.hpp>
+#include <mscal/calibration/camera_intrinsics/camera_quality_diagnostics.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_reprojection_report.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_reprojection_residuals_yaml.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_intrinsics_result_yaml.hpp>
@@ -290,6 +291,10 @@ int run_camera_calibrate(const std::string& observations_path,
       (fs::path{out_dir} / "reprojection_residuals.yaml").string();
   const auto report_md_path =
       (fs::path{out_dir} / "calibration_report.md").string();
+  const auto view_quality_path =
+      (fs::path{out_dir} / "view_quality.csv").string();
+  const auto quality_summary_path =
+      (fs::path{out_dir} / "quality_summary.yaml").string();
   const auto art_path = (fs::path{out_dir} / "artifacts.yaml").string();
 
   auto reproj = ocv::compute_camera_reprojection_report_opencv(req.value(), result);
@@ -310,6 +315,15 @@ int run_camera_calibrate(const std::string& observations_path,
   const ci::CameraReprojectionResidualReport* residual_ptr = nullptr;
   if (residuals.ok()) {
     residual_ptr = &residuals_storage;
+  }
+
+  // M7a diagnostics are derived from the reprojection report only; they never
+  // feed back into the solver or the quality gates.
+  ci::CameraQualityDiagnostics        diagnostics_storage;
+  const ci::CameraQualityDiagnostics* diagnostics_ptr = nullptr;
+  if (reproj_ptr != nullptr) {
+    diagnostics_storage = ci::compute_camera_quality_diagnostics(*reproj_ptr);
+    diagnostics_ptr     = &diagnostics_storage;
   }
 
   auto quality = ci::evaluate_camera_intrinsics_quality(
@@ -381,9 +395,35 @@ int run_camera_calibrate(const std::string& observations_path,
     }
   }
 
+  bool view_quality_written = false;
+  bool quality_summary_written = false;
+  if (diagnostics_ptr != nullptr) {
+    if (auto s = ci::save_camera_view_quality_csv_to_file(*diagnostics_ptr,
+                                                          view_quality_path);
+        !s.ok()) {
+      log_error("artifacts",
+                "failed to write calibration artifacts to " + out_dir + ": " +
+                    view_quality_path + ": " + s.message());
+      artifact_io_failed = true;
+    } else {
+      view_quality_written = true;
+    }
+    if (auto s = ci::save_camera_quality_summary_to_file(*diagnostics_ptr,
+                                                         quality_summary_path);
+        !s.ok()) {
+      log_error("artifacts",
+                "failed to write calibration artifacts to " + out_dir + ": " +
+                    quality_summary_path + ": " + s.message());
+      artifact_io_failed = true;
+    } else {
+      quality_summary_written = true;
+    }
+  }
+
   bool report_written = false;
   if (auto s = ci::save_camera_calibration_report_markdown_to_file(
-          result, quality, reproj_ptr, residual_ptr, report_md_path);
+          result, quality, reproj_ptr, residual_ptr, report_md_path,
+          diagnostics_ptr);
       !s.ok()) {
     log_error("artifacts",
               "failed to write calibration artifacts to " + out_dir + ": " +
@@ -402,6 +442,12 @@ int run_camera_calibrate(const std::string& observations_path,
   }
   if (residuals_written) {
     artifacts.named["reprojection_residuals"] = "reprojection_residuals.yaml";
+  }
+  if (view_quality_written) {
+    artifacts.named["view_quality"] = "view_quality.csv";
+  }
+  if (quality_summary_written) {
+    artifacts.named["quality_summary"] = "quality_summary.yaml";
   }
   if (report_written) {
     artifacts.named["calibration_report"] = "calibration_report.md";
@@ -444,6 +490,12 @@ int run_camera_calibrate(const std::string& observations_path,
   }
   if (residuals_written) {
     std::cout << "  reprojection_residuals : " << residuals_path << "\n";
+  }
+  if (view_quality_written) {
+    std::cout << "  view_quality        : " << view_quality_path << "\n";
+  }
+  if (quality_summary_written) {
+    std::cout << "  quality_summary     : " << quality_summary_path << "\n";
   }
   if (report_written) {
     std::cout << "  calibration_report  : " << report_md_path << "\n";
