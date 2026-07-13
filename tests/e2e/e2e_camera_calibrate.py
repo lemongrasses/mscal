@@ -67,6 +67,8 @@ PRODUCTION_OUTPUTS = frozenset([
     "reprojection_residuals.yaml",
     "view_quality.csv",
     "quality_summary.yaml",
+    "dataset_view_quality.csv",
+    "dataset_quality_summary.yaml",
     "calibration_report.md",
     "artifacts.yaml",
 ])
@@ -84,6 +86,8 @@ EXPECTED_ARTIFACT_KEYS = frozenset([
     "reprojection_residuals",
     "view_quality",
     "quality_summary",
+    "dataset_view_quality",
+    "dataset_quality_summary",
     "calibration_report",
 ])
 
@@ -94,6 +98,8 @@ SOLVER_ARTIFACT_FILES = [
     "reprojection_residuals.yaml",
     "view_quality.csv",
     "quality_summary.yaml",
+    "dataset_view_quality.csv",
+    "dataset_quality_summary.yaml",
     "calibration_report.md",
     "artifacts.yaml",
 ]
@@ -452,6 +458,78 @@ def verify_view_quality_csv(csv_text):
     return True
 
 
+def verify_dataset_quality_summary(summary_text):
+    """M7b dataset_quality_summary.yaml: advisory preflight assessment."""
+    if grep(summary_text, "schema") != "mscal.camera_dataset_preflight.v1":
+        print("[fail] dataset_quality_summary schema mismatch", file=sys.stderr)
+        return False
+    if grep(summary_text, "advisory_only") != "true":
+        print("[fail] dataset_quality_summary missing advisory_only",
+              file=sys.stderr)
+        return False
+    for key in (
+        "total_input_frame_count:",
+        "detected_view_count:",
+        "detection_ratio:",
+        "observation_count_distribution:",
+        "coverage:",
+        "covered_cell_count:",
+        "centroid_distribution:",
+        "scale_distribution:",
+        "orientation_diversity:",
+        "redundancy:",
+        "sharpness:",
+        "findings:",
+        "readiness:",
+        "classification:",
+    ):
+        if key not in summary_text:
+            print("[fail] dataset_quality_summary missing " + key,
+                  file=sys.stderr)
+            return False
+    if "no 3D pose is computed" not in summary_text:
+        print("[fail] dataset_quality_summary must label image-space proxies",
+              file=sys.stderr)
+        return False
+    if "no views are removed or deselected" not in summary_text:
+        print("[fail] dataset_quality_summary must document advisory-only "
+              "redundancy", file=sys.stderr)
+        return False
+    if "does not replace or modify the post-calibration quality gate" \
+            not in summary_text:
+        print("[fail] dataset_quality_summary readiness must be advisory",
+              file=sys.stderr)
+        return False
+    classification = grep(summary_text, "classification")
+    if classification not in ("ready", "caution", "insufficient"):
+        print("[fail] dataset_quality_summary classification: "
+              + str(classification), file=sys.stderr)
+        return False
+    return True
+
+
+def verify_dataset_view_quality_csv(csv_text):
+    """M7b dataset_view_quality.csv: one row per input view."""
+    lines = [ln for ln in csv_text.splitlines() if ln.strip()]
+    if not lines:
+        print("[fail] dataset_view_quality.csv empty", file=sys.stderr)
+        return False
+    header = lines[0].split(",")
+    for col in ("view_index", "frame_path", "detected", "observation_count",
+                "centroid_x_norm", "bbox_area_ratio", "orientation_deg",
+                "aspect_ratio", "coverage_cell_count", "sharpness",
+                "redundancy_candidate", "notes"):
+        if col not in header:
+            print("[fail] dataset_view_quality.csv missing column " + col,
+                  file=sys.stderr)
+            return False
+    if len(lines) < 2:
+        print("[fail] dataset_view_quality.csv has no data rows",
+              file=sys.stderr)
+        return False
+    return True
+
+
 def verify_calibration_report(md_text, target_type=None, expect_failed=False,
                               expect_warnings=False):
     for heading in (
@@ -462,6 +540,7 @@ def verify_calibration_report(md_text, target_type=None, expect_failed=False,
         "## Residual Metrics",
         "## Top Views",
         "## Quality Diagnostics",
+        "## Dataset Preflight",
     ):
         if heading not in md_text:
             print("[fail] calibration_report.md missing: " + heading,
@@ -680,6 +759,12 @@ def main():
                 return 1
         with open(os.path.join(out, "view_quality.csv")) as f:
             if not verify_view_quality_csv(f.read()):
+                return 1
+        with open(os.path.join(out, "dataset_quality_summary.yaml")) as f:
+            if not verify_dataset_quality_summary(f.read()):
+                return 1
+        with open(os.path.join(out, "dataset_view_quality.csv")) as f:
+            if not verify_dataset_view_quality_csv(f.read()):
                 return 1
         with open(os.path.join(out, "calibration_report.md")) as f:
             md = f.read()

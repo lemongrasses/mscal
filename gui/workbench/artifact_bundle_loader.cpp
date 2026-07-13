@@ -27,6 +27,8 @@ const char* kCameraOptionalFiles[] = {
     "calibration_report.md",
     "view_quality.csv",
     "quality_summary.yaml",
+    "dataset_view_quality.csv",
+    "dataset_quality_summary.yaml",
 };
 
 const char* kImuFiles[] = {
@@ -439,6 +441,65 @@ void parse_quality_diagnostics(const std::filesystem::path& dir,
   }
 
   summary->quality_diagnostics = std::move(diag);
+}
+
+// dataset_quality_summary.yaml is an M7b optional advisory artifact; older
+// bundles simply do not have it and keep dataset_preflight.available == false.
+void parse_dataset_preflight(const std::filesystem::path& dir,
+                             LoadedArtifactBundle* bundle,
+                             CameraArtifactSummary* summary) {
+  const auto path = dir / "dataset_quality_summary.yaml";
+  if (!std::filesystem::is_regular_file(path)) {
+    return;
+  }
+  YAML::Node root;
+  try {
+    root = YAML::LoadFile(path.string());
+  } catch (const YAML::Exception& ex) {
+    bundle->warnings.push_back(path.filename().string() + ": " + ex.what());
+    return;
+  }
+  if (!root.IsMap()) {
+    bundle->warnings.push_back("dataset_quality_summary.yaml: root must be a map");
+    return;
+  }
+
+  CameraDatasetPreflightSummary pre;
+  pre.available = true;
+  pre.schema    = yaml_string(root, "schema");
+  pre.total_input_frame_count = yaml_int(root, "total_input_frame_count");
+  pre.detected_view_count     = yaml_int(root, "detected_view_count");
+  pre.detection_ratio         = yaml_double(root, "detection_ratio");
+  pre.total_observation_count = yaml_int(root, "total_observation_count");
+  pre.geometry_available      = yaml_bool(root, "geometry_available");
+
+  const YAML::Node coverage = root["coverage"];
+  if (coverage && coverage.IsMap()) {
+    pre.covered_cell_count   = yaml_int(coverage, "covered_cell_count");
+    pre.center_covered       = yaml_bool(coverage, "center_covered");
+    pre.corner_covered_count = yaml_int(coverage, "corner_covered_count");
+  }
+  const YAML::Node scale = root["scale_distribution"];
+  if (scale && scale.IsMap()) {
+    pre.scale_bin_count = yaml_int(scale, "occupied_log2_bins");
+  }
+  const YAML::Node orientation = root["orientation_diversity"];
+  if (orientation && orientation.IsMap()) {
+    pre.orientation_bin_count = yaml_int(orientation, "occupied_30deg_bins");
+  }
+  const YAML::Node redundancy = root["redundancy"];
+  if (redundancy && redundancy.IsMap()) {
+    pre.redundancy_candidate_count = yaml_int(redundancy, "candidate_count");
+  }
+  pre.findings = yaml_string_list(root, "findings");
+  const YAML::Node readiness = root["readiness"];
+  if (readiness && readiness.IsMap()) {
+    pre.readiness = yaml_string(readiness, "classification");
+  } else {
+    pre.readiness = yaml_string(root, "readiness");
+  }
+
+  summary->dataset_preflight = std::move(pre);
 }
 
 std::string format_sensor_id(const YAML::Node& result) {
@@ -896,6 +957,7 @@ void parse_camera_summary(const std::filesystem::path& dir,
   }
 
   parse_quality_diagnostics(dir, bundle, &summary);
+  parse_dataset_preflight(dir, bundle, &summary);
 
   bundle->camera = summary;
 }
@@ -1022,7 +1084,9 @@ void warn_indexed_missing_optional_files(const std::filesystem::path& dir,
             rel);
       }
     }
-    for (const char* key : {"view_quality", "quality_summary"}) {
+    for (const char* key : {"view_quality", "quality_summary",
+                            "dataset_view_quality",
+                            "dataset_quality_summary"}) {
       const YAML::Node entry = named[key];
       if (entry && entry.IsScalar()) {
         const auto rel = entry.as<std::string>();

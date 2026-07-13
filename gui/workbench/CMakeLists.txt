@@ -46,6 +46,7 @@ add_library(mscal_gui_workbench STATIC
   camera_data_source_panel.cpp
   camera_target_observation_panel.cpp
   camera_coverage_guidance.cpp
+  camera_preflight_panel.cpp
   camera_detector_execution.cpp
   camera_workflow_config.cpp
   camera_cli_utils.cpp
@@ -70,6 +71,7 @@ target_link_libraries(mscal_gui_workbench
     mscal::core
   PRIVATE
     mscal::options
+    mscal::calibration::camera_intrinsics
     mscal::adapters::common
     mscal::adapters::imu_csv
     mscal::adapters::euroc_camera

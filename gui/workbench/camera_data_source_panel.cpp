@@ -9,6 +9,7 @@
 #include "workbench/camera_calibration_run.hpp"
 #include "workbench/camera_coverage_guidance.hpp"
 #include "workbench/camera_detector_execution.hpp"
+#include "workbench/camera_preflight_panel.hpp"
 #include "workbench/camera_image_loader.hpp"
 #include "workbench/camera_target_observation_panel.hpp"
 #include "workbench/camera_workflow_config.hpp"
@@ -510,6 +511,8 @@ void draw_camera_data_source_panel() {
       const int         img_h = state.current_image.height;
       const std::size_t total_frames = state.preview.frames.size();
       draw_camera_coverage_section(obs, total_frames, img_w, img_h);
+      // Dataset preflight section (M7b, advisory only).
+      draw_camera_dataset_preflight_section(obs, total_frames, img_w, img_h);
     }
   }
   ImGui::EndChild();

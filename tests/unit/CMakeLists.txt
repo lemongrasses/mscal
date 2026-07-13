@@ -87,6 +87,12 @@ mscal_add_unit_test(unit_camera_intrinsics_quality
 mscal_add_unit_test(unit_camera_quality_diagnostics
                     test_camera_quality_diagnostics.cpp
                     mscal::calibration::camera_intrinsics)
+mscal_add_unit_test(unit_camera_dataset_preflight
+                    test_camera_dataset_preflight.cpp
+                    mscal::calibration::camera_intrinsics)
+mscal_add_unit_test(unit_opencv_image_sharpness
+                    test_opencv_image_sharpness.cpp
+                    mscal::backend::opencv_detectors)
 mscal_add_unit_test(unit_camera_reprojection_report
                     test_camera_reprojection_report.cpp
                     mscal::backend::opencv_intrinsics)

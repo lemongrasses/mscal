@@ -42,6 +42,15 @@ bool draw_primary_action_button(const char* label, bool enabled,
 /// informative tail of long paths); full value shown in a hover tooltip.
 void draw_value_ellipsized(const char* value);
 
+/// Bounded outer height for ScrollX/ScrollY tables inside a scrolling panel.
+/// A scrolling ImGui table with outer_size.y == 0 stretches to the remaining
+/// child height, hiding every section drawn after it (issue documented in the
+/// M7a validation run). Returns a height fitting min(row_count,
+/// max_visible_rows) rows plus the header row; longer tables scroll
+/// vertically inside that box.
+float bounded_table_height(std::size_t row_count,
+                           std::size_t max_visible_rows = 12);
+
 // --- M6j5 mockup-driven layout helpers -------------------------------------
 
 /// Page heading: large title line plus dimmed subtitle.

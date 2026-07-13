@@ -477,6 +477,18 @@ int main(int argc, char** argv) {
         mscal::gui::workbench::CalibrationWorkflowMode::ArtifactReview);
   }
 
+  // --target-observations without a smoke-exit mode (M7b): preload the
+  // observations into the camera panel for interactive / screenshot runs
+  // (coverage guidance + dataset preflight), like --imu-data-source.
+  // Headless smoke exits above are unaffected.
+  if (target_observations) {
+    if (!mscal::gui::workbench::trigger_load_camera_target_observations(
+            target_observations)) {
+      std::fprintf(stderr, "target-observations preload failed: %s\n",
+                   target_observations);
+    }
+  }
+
   // --imu-data-source without a smoke-exit mode (M6j10): preload the CSV
   // into the IMU raw-preview panel for interactive / screenshot runs, like
   // --open-artifacts. Headless smoke exits above are unaffected.

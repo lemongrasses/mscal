@@ -103,6 +103,113 @@ int check_camera_sample(const std::filesystem::path& camera_dir) {
   if (c.quality_diagnostics.available) {
     return fail("legacy bundle must not report quality diagnostics available");
   }
+  // Legacy bundle predating M7b: dataset preflight unavailable, not an error.
+  if (c.dataset_preflight.available) {
+    return fail("legacy bundle must not report dataset preflight available");
+  }
+  return 0;
+}
+
+// M7b: a bundle containing dataset_quality_summary.yaml exposes the parsed
+// advisory preflight; a malformed file degrades to a warning.
+int check_camera_dataset_preflight() {
+  using mscal::gui::workbench::bundle_load_ok;
+  using mscal::gui::workbench::load_artifact_bundle_summary;
+
+  const auto dir = std::filesystem::temp_directory_path() /
+                   "mscal_unit_camera_dataset_preflight";
+  std::error_code ec;
+  std::filesystem::remove_all(dir, ec);
+  std::filesystem::create_directories(dir);
+
+  {
+    std::ofstream out(dir / "artifacts.yaml");
+    out << "named:\n"
+           "  result: result.yaml\n"
+           "  quality: quality.yaml\n"
+           "  reprojection_report: reprojection_report.yaml\n"
+           "  dataset_view_quality: dataset_view_quality.csv\n"
+           "  dataset_quality_summary: dataset_quality_summary.yaml\n";
+  }
+  std::ofstream(dir / "result.yaml") << "sensor_id: camera:cam0\n";
+  std::ofstream(dir / "quality.yaml") << "status: passed\n";
+  std::ofstream(dir / "reprojection_report.yaml")
+      << "rmse_px: 0.5\nviews:\n  - view_index: 0\n    rmse_px: 0.5\n";
+  std::ofstream(dir / "dataset_view_quality.csv")
+      << "view_index,frame_path,detected\n0,/data/f.png,true\n";
+  {
+    std::ofstream out(dir / "dataset_quality_summary.yaml");
+    out << "schema: mscal.camera_dataset_preflight.v1\n"
+           "advisory_only: true\n"
+           "total_input_frame_count: 12\n"
+           "detected_view_count: 9\n"
+           "detection_ratio: 0.75\n"
+           "total_observation_count: 630\n"
+           "geometry_available: true\n"
+           "coverage:\n"
+           "  covered_cell_count: 8\n"
+           "  center_covered: true\n"
+           "  corner_covered_count: 3\n"
+           "scale_distribution:\n"
+           "  occupied_log2_bins: 3\n"
+           "orientation_diversity:\n"
+           "  occupied_30deg_bins: 2\n"
+           "redundancy:\n"
+           "  candidate_count: 1\n"
+           "findings:\n"
+           "  - image coverage is incomplete (8/9 grid cells)\n"
+           "readiness:\n"
+           "  classification: caution\n";
+  }
+
+  const auto bundle = load_artifact_bundle_summary(dir);
+  if (!bundle_load_ok(bundle) || !bundle.camera) {
+    std::filesystem::remove_all(dir, ec);
+    return fail("dataset preflight bundle load failed");
+  }
+  const auto& p = bundle.camera->dataset_preflight;
+  if (!p.available) {
+    std::filesystem::remove_all(dir, ec);
+    return fail("dataset preflight should be available");
+  }
+  if (!p.total_input_frame_count || *p.total_input_frame_count != 12 ||
+      !p.detected_view_count || *p.detected_view_count != 9 ||
+      !p.detection_ratio || std::abs(*p.detection_ratio - 0.75) > 1e-9) {
+    std::filesystem::remove_all(dir, ec);
+    return fail("dataset preflight counts not parsed");
+  }
+  if (!p.covered_cell_count || *p.covered_cell_count != 8 ||
+      !p.center_covered || !*p.center_covered ||
+      !p.corner_covered_count || *p.corner_covered_count != 3) {
+    std::filesystem::remove_all(dir, ec);
+    return fail("dataset preflight coverage not parsed");
+  }
+  if (!p.scale_bin_count || *p.scale_bin_count != 3 ||
+      !p.orientation_bin_count || *p.orientation_bin_count != 2 ||
+      !p.redundancy_candidate_count || *p.redundancy_candidate_count != 1) {
+    std::filesystem::remove_all(dir, ec);
+    return fail("dataset preflight diversity/redundancy not parsed");
+  }
+  if (p.readiness != "caution" || p.findings.size() != 1) {
+    std::filesystem::remove_all(dir, ec);
+    return fail("dataset preflight readiness/findings not parsed");
+  }
+
+  // Malformed file: bundle still loads, warning recorded, unavailable state.
+  std::ofstream(dir / "dataset_quality_summary.yaml")
+      << "findings: [unterminated\n";
+  const auto degraded = load_artifact_bundle_summary(dir);
+  std::filesystem::remove_all(dir, ec);
+  if (!bundle_load_ok(degraded) || !degraded.camera) {
+    return fail("malformed dataset_quality_summary.yaml must not break load");
+  }
+  if (degraded.camera->dataset_preflight.available) {
+    return fail("malformed dataset_quality_summary.yaml should stay "
+                "unavailable");
+  }
+  if (degraded.warnings.empty()) {
+    return fail("malformed dataset_quality_summary.yaml should warn");
+  }
   return 0;
 }
 
@@ -319,6 +426,9 @@ int main(int argc, char** argv) {
     return 1;
   }
   if (check_camera_quality_diagnostics() != 0) {
+    return 1;
+  }
+  if (check_camera_dataset_preflight() != 0) {
     return 1;
   }
 

@@ -9,6 +9,7 @@ find_package(OpenCV CONFIG REQUIRED)
 
 add_library(mscal_backend_opencv_detectors STATIC
   src/checkerboard_detector.cpp
+  src/image_sharpness.cpp
 )
 add_library(mscal::backend::opencv_detectors ALIAS mscal_backend_opencv_detectors)
 

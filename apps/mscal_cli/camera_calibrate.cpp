@@ -9,10 +9,12 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include <mscal/backend/opencv_detectors/image_sharpness.hpp>
 #include <mscal/backend/opencv_intrinsics/opencv_camera_intrinsics_solver.hpp>
 #include <mscal/backend/opencv_intrinsics/opencv_camera_reprojection_report.hpp>
 #include <mscal/backend/opencv_intrinsics/opencv_camera_reprojection_residual_report.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_calibration_report_markdown.hpp>
+#include <mscal/calibration/camera_intrinsics/camera_dataset_preflight.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_intrinsics_quality.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_quality_diagnostics.hpp>
 #include <mscal/calibration/camera_intrinsics/camera_reprojection_report.hpp>
@@ -247,6 +249,23 @@ int run_camera_calibrate(const std::string& observations_path,
     return static_cast<int>(ExitCode::DatasetError);
   }
 
+  // M7b dataset preflight: advisory-only diagnostics computed from the parsed
+  // observations before solving. Never alters the request or solver inputs.
+  auto preflight_input = ci::make_camera_preflight_input(
+      doc.value(), resolved_width, resolved_height);
+  for (auto& view : preflight_input.views) {
+    if (view.frame_path.empty()) {
+      continue;
+    }
+    // Optional sharpness: only when the referenced image file is readable.
+    auto sharp = backend::opencv_detectors::compute_image_sharpness(
+        view.frame_path);
+    if (sharp.ok()) {
+      view.sharpness = sharp.value();
+    }
+  }
+  const auto preflight = ci::compute_camera_dataset_preflight(preflight_input);
+
   auto req = ci::make_camera_intrinsics_request(doc.value(), resolved_width,
                                                 resolved_height, camera_model);
   if (!req.ok()) {
@@ -295,6 +314,10 @@ int run_camera_calibrate(const std::string& observations_path,
       (fs::path{out_dir} / "view_quality.csv").string();
   const auto quality_summary_path =
       (fs::path{out_dir} / "quality_summary.yaml").string();
+  const auto dataset_view_quality_path =
+      (fs::path{out_dir} / "dataset_view_quality.csv").string();
+  const auto dataset_quality_summary_path =
+      (fs::path{out_dir} / "dataset_quality_summary.yaml").string();
   const auto art_path = (fs::path{out_dir} / "artifacts.yaml").string();
 
   auto reproj = ocv::compute_camera_reprojection_report_opencv(req.value(), result);
@@ -395,6 +418,29 @@ int run_camera_calibrate(const std::string& observations_path,
     }
   }
 
+  bool dataset_view_quality_written = false;
+  bool dataset_quality_summary_written = false;
+  if (auto s = ci::save_camera_dataset_view_quality_csv_to_file(
+          preflight, dataset_view_quality_path);
+      !s.ok()) {
+    log_error("artifacts",
+              "failed to write calibration artifacts to " + out_dir + ": " +
+                  dataset_view_quality_path + ": " + s.message());
+    artifact_io_failed = true;
+  } else {
+    dataset_view_quality_written = true;
+  }
+  if (auto s = ci::save_camera_dataset_quality_summary_to_file(
+          preflight, dataset_quality_summary_path);
+      !s.ok()) {
+    log_error("artifacts",
+              "failed to write calibration artifacts to " + out_dir + ": " +
+                  dataset_quality_summary_path + ": " + s.message());
+    artifact_io_failed = true;
+  } else {
+    dataset_quality_summary_written = true;
+  }
+
   bool view_quality_written = false;
   bool quality_summary_written = false;
   if (diagnostics_ptr != nullptr) {
@@ -423,7 +469,7 @@ int run_camera_calibrate(const std::string& observations_path,
   bool report_written = false;
   if (auto s = ci::save_camera_calibration_report_markdown_to_file(
           result, quality, reproj_ptr, residual_ptr, report_md_path,
-          diagnostics_ptr);
+          diagnostics_ptr, &preflight);
       !s.ok()) {
     log_error("artifacts",
               "failed to write calibration artifacts to " + out_dir + ": " +
@@ -448,6 +494,12 @@ int run_camera_calibrate(const std::string& observations_path,
   }
   if (quality_summary_written) {
     artifacts.named["quality_summary"] = "quality_summary.yaml";
+  }
+  if (dataset_view_quality_written) {
+    artifacts.named["dataset_view_quality"] = "dataset_view_quality.csv";
+  }
+  if (dataset_quality_summary_written) {
+    artifacts.named["dataset_quality_summary"] = "dataset_quality_summary.yaml";
   }
   if (report_written) {
     artifacts.named["calibration_report"] = "calibration_report.md";
@@ -496,6 +548,14 @@ int run_camera_calibrate(const std::string& observations_path,
   }
   if (quality_summary_written) {
     std::cout << "  quality_summary     : " << quality_summary_path << "\n";
+  }
+  if (dataset_view_quality_written) {
+    std::cout << "  dataset_view_quality : " << dataset_view_quality_path
+              << "\n";
+  }
+  if (dataset_quality_summary_written) {
+    std::cout << "  dataset_quality_summary : " << dataset_quality_summary_path
+              << "\n";
   }
   if (report_written) {
     std::cout << "  calibration_report  : " << report_md_path << "\n";

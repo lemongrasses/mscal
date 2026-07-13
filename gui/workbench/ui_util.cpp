@@ -200,6 +200,19 @@ void draw_value_ellipsized(const char* value) {
   }
 }
 
+float bounded_table_height(std::size_t row_count,
+                           std::size_t max_visible_rows) {
+  const ImGuiStyle& style = ImGui::GetStyle();
+  const std::size_t visible_rows =
+      row_count < max_visible_rows ? row_count : max_visible_rows;
+  const float row_height =
+      ImGui::GetTextLineHeightWithSpacing() + 2.0f * style.CellPadding.y;
+  // +1 header row; scrollbar margin keeps the last row fully visible when a
+  // horizontal scrollbar appears.
+  return row_height * (static_cast<float>(visible_rows) + 1.0f) +
+         style.ScrollbarSize + 4.0f;
+}
+
 // --- M6j6 native path picker row --------------------------------------------
 
 namespace {

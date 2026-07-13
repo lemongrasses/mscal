@@ -404,6 +404,41 @@ void append_quality_diagnostics(std::ostringstream& out,
   out << '\n';
 }
 
+void append_dataset_preflight(std::ostringstream& out,
+                              const CameraDatasetPreflight* pre) {
+  append_heading(out, "Dataset Preflight", 2);
+  if (pre == nullptr) {
+    append_bullet(out, "Dataset preflight diagnostics unavailable.");
+    out << '\n';
+    return;
+  }
+  append_bullet(out, "readiness: " + pre->readiness +
+                  " (advisory only; does not replace the quality gate)");
+  append_bullet(out, "total_input_frame_count: " +
+                  fmt_size(pre->total_input_frame_count));
+  append_bullet(out, "detected_view_count: " +
+                  fmt_size(pre->detected_view_count));
+  append_bullet(out, "detection_ratio: " + fmt_double(pre->detection_ratio));
+  append_bullet(out, "total_observation_count: " +
+                  fmt_size(pre->total_observation_count));
+  if (pre->geometry_available) {
+    append_bullet(out, "covered_cells_3x3: " +
+                    fmt_size(pre->covered_cell_count) + "/9");
+    append_bullet(out, "scale bins (log2 bbox area): " +
+                    fmt_size(pre->scale_bin_count));
+    append_bullet(out, "orientation bins (30 deg, image-space proxy): " +
+                    fmt_size(pre->orientation_bin_count));
+    append_bullet(out, "redundancy_candidates: " +
+                    fmt_size(pre->redundancy_candidate_count) +
+                    " (advisory; nothing removed)");
+  } else {
+    append_bullet(out, "geometry metrics unavailable (image size unknown)");
+  }
+  out << '\n';
+  append_bullet(out, "advisory findings:");
+  append_bullet_list(out, pre->findings, "(none)");
+}
+
 void append_notes(std::ostringstream& out) {
   append_heading(out, "Notes", 2);
   append_bullet(out, "Residual convention: projected - observed");
@@ -420,7 +455,8 @@ Expected<std::string> save_camera_calibration_report_markdown_to_string(
     const CameraCalibrationQualityReport&    quality,
     const CameraReprojectionReport*          reprojection_report,
     const CameraReprojectionResidualReport*  residual_report,
-    const CameraQualityDiagnostics*          quality_diagnostics) {
+    const CameraQualityDiagnostics*          quality_diagnostics,
+    const CameraDatasetPreflight*            dataset_preflight) {
   (void)residual_report;
   std::ostringstream out;
   append_heading(out, "Camera Calibration Report", 1);
@@ -428,6 +464,7 @@ Expected<std::string> save_camera_calibration_report_markdown_to_string(
                  quality_diagnostics);
   append_intrinsics(out, result);
   append_dataset_counts(out, result, reprojection_report);
+  append_dataset_preflight(out, dataset_preflight);
   append_quality_section(out, quality);
   append_reprojection_metrics(out, quality, reprojection_report);
   append_residual_metrics(out, quality, residual_report);
@@ -443,10 +480,11 @@ Status save_camera_calibration_report_markdown_to_file(
     const CameraReprojectionReport*          reprojection_report,
     const CameraReprojectionResidualReport*  residual_report,
     const std::filesystem::path&             path,
-    const CameraQualityDiagnostics*          quality_diagnostics) {
+    const CameraQualityDiagnostics*          quality_diagnostics,
+    const CameraDatasetPreflight*            dataset_preflight) {
   auto text = save_camera_calibration_report_markdown_to_string(
       result, quality, reprojection_report, residual_report,
-      quality_diagnostics);
+      quality_diagnostics, dataset_preflight);
   if (!text.ok()) {
     return text.error();
   }

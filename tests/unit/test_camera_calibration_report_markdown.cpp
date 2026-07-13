@@ -11,6 +11,7 @@
 #include "mscal/calibration/camera_intrinsics/camera_calibration_report_markdown.hpp"
 #include "mscal/calibration/camera_intrinsics/camera_intrinsics_quality.hpp"
 #include "mscal/calibration/camera_intrinsics/camera_intrinsics_result.hpp"
+#include "mscal/calibration/camera_intrinsics/camera_dataset_preflight.hpp"
 #include "mscal/calibration/camera_intrinsics/camera_quality_diagnostics.hpp"
 #include "mscal/calibration/camera_intrinsics/camera_reprojection_report.hpp"
 #include "mscal/calibration/camera_intrinsics/camera_reprojection_residuals.hpp"
@@ -252,6 +253,45 @@ int main() {
   REQUIRE_CONTAINS(md_diag.value(), "view_quality.csv");
   REQUIRE_CONTAINS(md_diag.value(), "quality_summary.yaml");
   MSCAL_CHECK(!contains(md_diag.value(), "Quality diagnostics unavailable."));
+
+  // 15. M7b dataset-preflight section: unavailable without preflight data.
+  REQUIRE_CONTAINS(text, "## Dataset Preflight");
+  REQUIRE_CONTAINS(text, "Dataset preflight diagnostics unavailable.");
+
+  // 16. Preflight renders readiness, counts, and advisory findings.
+  {
+    namespace ci = mscal::calibration::camera_intrinsics;
+    ci::CameraPreflightInput input;
+    input.sensor_id    = "camera:cam0";
+    input.image_width  = 640;
+    input.image_height = 480;
+    input.total_input_frame_count = 8;
+    for (std::size_t i = 0; i < 6; ++i) {
+      ci::CameraPreflightViewInput v;
+      v.view_index = i;
+      v.frame_path = "/frames/view_" + std::to_string(i) + ".png";
+      v.detected   = true;
+      for (int k = 0; k < 4; ++k) {
+        v.image_points_px.emplace_back(
+            100.0 + 40.0 * static_cast<double>(i) + 10.0 * (k % 2),
+            120.0 + 10.0 * (k / 2));
+      }
+      input.views.push_back(std::move(v));
+    }
+    const auto preflight = ci::compute_camera_dataset_preflight(input);
+    auto md_pre = save_camera_calibration_report_markdown_to_string(
+        result, quality, &reproj, nullptr, nullptr, &preflight);
+    MSCAL_CHECK(md_pre.ok());
+    REQUIRE_CONTAINS(md_pre.value(), "## Dataset Preflight");
+    REQUIRE_CONTAINS(md_pre.value(), "readiness:");
+    REQUIRE_CONTAINS(md_pre.value(),
+                     "(advisory only; does not replace the quality gate)");
+    REQUIRE_CONTAINS(md_pre.value(), "total_input_frame_count: 8");
+    REQUIRE_CONTAINS(md_pre.value(), "detected_view_count: 6");
+    REQUIRE_CONTAINS(md_pre.value(), "advisory findings:");
+    MSCAL_CHECK(
+        !contains(md_pre.value(), "Dataset preflight diagnostics unavailable."));
+  }
 
   MSCAL_TEST_REPORT("camera_calibration_report_markdown");
 }

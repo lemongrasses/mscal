@@ -96,6 +96,27 @@ struct CameraQualityDiagnosticsSummary {
   std::vector<CameraQualityDiagnosticsView> worst_views;
 };
 
+// dataset_quality_summary.yaml (M7b). Optional advisory preflight artifact:
+// bundles written before M7b do not contain it and must load with
+// available == false.
+struct CameraDatasetPreflightSummary {
+  bool                  available{false};
+  std::string           schema;
+  std::string           readiness;  // ready | caution | insufficient
+  std::optional<int>    total_input_frame_count;
+  std::optional<int>    detected_view_count;
+  std::optional<double> detection_ratio;
+  std::optional<int>    total_observation_count;
+  std::optional<bool>   geometry_available;
+  std::optional<int>    covered_cell_count;
+  std::optional<bool>   center_covered;
+  std::optional<int>    corner_covered_count;
+  std::optional<int>    scale_bin_count;
+  std::optional<int>    orientation_bin_count;
+  std::optional<int>    redundancy_candidate_count;
+  std::vector<std::string> findings;
+};
+
 struct CameraArtifactSummary {
   // result.yaml
   std::string schema;
@@ -163,6 +184,9 @@ struct CameraArtifactSummary {
 
   // quality_summary.yaml (M7a, optional)
   CameraQualityDiagnosticsSummary quality_diagnostics;
+
+  // dataset_quality_summary.yaml (M7b, optional)
+  CameraDatasetPreflightSummary dataset_preflight;
 };
 
 struct ImuAxisNoiseCoeffs {

@@ -234,8 +234,9 @@ void draw_quality_section(const CameraArtifactSummary& c) {
     ImGui::Separator();
     if (ImGui::BeginTable("gate_results_table", 6,
                           ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-                              ImGuiTableFlags_ScrollX,
-                          ImVec2(0.0f, 0.0f))) {
+                              ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY,
+                          ImVec2(0.0f,
+                                 bounded_table_height(c.gate_results.size())))) {
       ImGui::TableSetupColumn("gate");
       ImGui::TableSetupColumn("decision");
       ImGui::TableSetupColumn("value");
@@ -310,6 +311,86 @@ void draw_reprojection_metrics_section(const CameraArtifactSummary& c) {
   }
 }
 
+void draw_dataset_preflight_section(const CameraArtifactSummary& c) {
+  ImGui::Spacing();
+  ImGui::TextUnformatted("Dataset preflight");
+  ImGui::Separator();
+  const auto& p = c.dataset_preflight;
+  if (!p.available) {
+    ImGui::TextDisabled(
+        "Dataset diagnostics unavailable (bundle has no "
+        "dataset_quality_summary.yaml).");
+    return;
+  }
+
+  ImGui::TextUnformatted("readiness");
+  ImGui::SameLine();
+  ImVec4 color = ImGui::GetStyle().Colors[ImGuiCol_Text];
+  if (p.readiness == "ready") {
+    color = ImVec4(0.25f, 0.82f, 0.38f, 1.0f);
+  } else if (p.readiness == "caution") {
+    color = ImVec4(0.92f, 0.78f, 0.22f, 1.0f);
+  } else if (p.readiness == "insufficient") {
+    color = ImVec4(0.92f, 0.32f, 0.32f, 1.0f);
+  }
+  draw_badge(p.readiness.empty() ? "n/a" : p.readiness.c_str(), color);
+  ImGui::SameLine();
+  ImGui::TextDisabled("(advisory only; not a quality gate)");
+
+  if (ImGui::BeginTable("dataset_preflight", 2,
+                        ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg)) {
+    if (p.total_input_frame_count) {
+      draw_size_row("total_input_frame_count",
+                    static_cast<std::size_t>(*p.total_input_frame_count), true);
+    }
+    if (p.detected_view_count) {
+      draw_size_row("detected_view_count",
+                    static_cast<std::size_t>(*p.detected_view_count), true);
+    }
+    draw_double_row("detection_ratio", p.detection_ratio.value_or(0.0),
+                    p.detection_ratio.has_value());
+    if (p.total_observation_count) {
+      draw_size_row("total_observation_count",
+                    static_cast<std::size_t>(*p.total_observation_count), true);
+    }
+    if (p.covered_cell_count) {
+      draw_size_row("covered_cells_3x3",
+                    static_cast<std::size_t>(*p.covered_cell_count), true);
+    }
+    if (p.corner_covered_count) {
+      draw_size_row("corner_cells_covered",
+                    static_cast<std::size_t>(*p.corner_covered_count), true);
+    }
+    if (p.scale_bin_count) {
+      draw_size_row("scale_bins",
+                    static_cast<std::size_t>(*p.scale_bin_count), true);
+    }
+    if (p.orientation_bin_count) {
+      draw_size_row("orientation_bins",
+                    static_cast<std::size_t>(*p.orientation_bin_count), true);
+    }
+    if (p.redundancy_candidate_count) {
+      draw_size_row("redundancy_candidates",
+                    static_cast<std::size_t>(*p.redundancy_candidate_count),
+                    true);
+    }
+    ImGui::EndTable();
+  }
+  if (p.findings.empty()) {
+    ImGui::TextDisabled("No dataset findings.");
+  } else {
+    ImGui::TextUnformatted("Advisory findings:");
+    for (const auto& f : p.findings) {
+      ImGui::Bullet();
+      ImGui::SameLine();
+      ImGui::TextWrapped("%s", f.c_str());
+    }
+  }
+  ImGui::TextDisabled(
+      "Advisory pre-calibration assessment; no frames were removed and the "
+      "quality gate is unaffected.");
+}
+
 void draw_quality_diagnostics_section(const CameraArtifactSummary& c) {
   ImGui::Spacing();
   ImGui::TextUnformatted("Quality diagnostics");
@@ -364,7 +445,9 @@ void draw_quality_diagnostics_section(const CameraArtifactSummary& c) {
   }
   if (ImGui::BeginTable("quality_diag_worst_views", 7,
                         ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-                            ImGuiTableFlags_ScrollX)) {
+                            ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY,
+                        ImVec2(0.0f,
+                               bounded_table_height(d.worst_views.size())))) {
     ImGui::TableSetupColumn("rank");
     ImGui::TableSetupColumn("view_index");
     ImGui::TableSetupColumn("frame_path", ImGuiTableColumnFlags_WidthStretch);
@@ -433,7 +516,8 @@ void draw_top_views_section(const CameraArtifactSummary& c) {
   }
   if (ImGui::BeginTable("top_views", 6,
                         ImGuiTableFlags_Borders | ImGuiTableFlags_RowBg |
-                            ImGuiTableFlags_ScrollX)) {
+                            ImGuiTableFlags_ScrollX | ImGuiTableFlags_ScrollY,
+                        ImVec2(0.0f, bounded_table_height(top.size())))) {
     ImGui::TableSetupColumn("frame_path");
     ImGui::TableSetupColumn("view_index");
     ImGui::TableSetupColumn("rmse_px");
@@ -2274,6 +2358,7 @@ void draw_camera_artifact_panel(
   draw_camera_result_section(camera);
   draw_intrinsics_section(camera);
   draw_quality_section(camera);
+  draw_dataset_preflight_section(camera);
   draw_reprojection_metrics_section(camera);
   draw_quality_diagnostics_section(camera);
   draw_top_views_section(camera);
