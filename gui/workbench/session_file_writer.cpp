@@ -7,6 +7,7 @@
 #include <yaml-cpp/yaml.h>
 
 #include "workbench/camera_panel.hpp"
+#include "workbench/camera_workflow_config.hpp"
 #include "workbench/session_file_loader.hpp"
 
 namespace mscal::gui::workbench {
@@ -49,6 +50,55 @@ void emit_overlay(YAML::Emitter& out, const CameraGuiSessionOverlay& overlay) {
       << overlay.residual_projected_radius;
   out << YAML::Key << "residual_vector_thickness" << YAML::Value
       << overlay.residual_vector_thickness;
+  out << YAML::EndMap;
+}
+
+void emit_guided(YAML::Emitter& out,
+                 const GuidedCameraWorkflowState& guided) {
+  out << YAML::Key << "guided" << YAML::Value << YAML::BeginMap;
+  out << YAML::Key << "enabled" << YAML::Value << guided.guided_mode;
+  out << YAML::Key << "session_name" << YAML::Value << guided.session_name;
+  out << YAML::Key << "data_source_type" << YAML::Value
+      << guided.data_source_type;
+  out << YAML::Key << "raw_dataset_path" << YAML::Value
+      << guided.raw_dataset_path;
+  out << YAML::Key << "configuration_source" << YAML::Value
+      << (guided.configuration_source == GuidedConfigurationSource::Imported
+              ? "imported"
+              : "generated");
+  if (!guided.imported_target_config.empty()) {
+    out << YAML::Key << "imported_target_config" << YAML::Value
+        << guided.imported_target_config;
+  }
+  if (!guided.imported_camera_config.empty()) {
+    out << YAML::Key << "imported_camera_config" << YAML::Value
+        << guided.imported_camera_config;
+  }
+  out << YAML::Key << "target" << YAML::Value << YAML::BeginMap;
+  out << YAML::Key << "type" << YAML::Value
+      << (guided.target.type == GuidedTargetType::AprilGrid ? "aprilgrid"
+                                                            : "checkerboard");
+  out << YAML::Key << "rows" << YAML::Value << guided.target.rows;
+  out << YAML::Key << "columns" << YAML::Value << guided.target.columns;
+  out << YAML::Key << "square_size_m" << YAML::Value
+      << guided.target.square_size_m;
+  out << YAML::Key << "tag_family" << YAML::Value << guided.target.tag_family;
+  out << YAML::Key << "tag_size_m" << YAML::Value
+      << guided.target.tag_size_m;
+  out << YAML::Key << "tag_spacing" << YAML::Value
+      << guided.target.tag_spacing;
+  out << YAML::EndMap;
+  out << YAML::Key << "camera" << YAML::Value << YAML::BeginMap;
+  out << YAML::Key << "sensor_id" << YAML::Value << guided.camera.sensor_id;
+  out << YAML::Key << "camera_model" << YAML::Value
+      << guided.camera.camera_model;
+  out << YAML::Key << "distortion_model" << YAML::Value
+      << guided.camera.distortion_model;
+  out << YAML::Key << "image_width" << YAML::Value
+      << guided.camera.image_width;
+  out << YAML::Key << "image_height" << YAML::Value
+      << guided.camera.image_height;
+  out << YAML::EndMap;
   out << YAML::EndMap;
 }
 
@@ -117,6 +167,9 @@ SaveGuiSessionResult build_camera_gui_session_document(
   camera.artifact_bundle_dir.path = artifact_bundle_dir.string();
 
   populate_camera_gui_session_state(&camera, reproj_views);
+  if (const auto* guided = get_guided_camera_workflow()) {
+    camera.guided = *guided;
+  }
   out->camera = camera;
 
   result.ok = true;
@@ -230,6 +283,9 @@ SaveGuiSessionResult save_gui_session_file(const GuiSessionDocument&    document
     }
 
     emit_overlay(emitter, cam.overlay);
+    if (cam.guided) {
+      emit_guided(emitter, *cam.guided);
+    }
     emitter << YAML::EndMap;
     emitter << YAML::EndMap;
 

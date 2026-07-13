@@ -3,6 +3,7 @@
 #include "workbench/unified_workflow_summary.hpp"
 
 #include "workbench/camera_calibration_run.hpp"
+#include "workbench/camera_workflow_config.hpp"
 #include "workbench/imu_calibration_execution.hpp"
 #include "workbench/ui_util.hpp"
 
@@ -11,6 +12,7 @@
 
 #include <imgui.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -380,6 +382,17 @@ void draw_unified_workflow_summary_panel() {
       "Writes a lightweight manifest YAML and Markdown summary referencing "
       "existing artifact paths. No data files are copied.");
   ImGui::Spacing();
+
+  if (state.camera.available && ps.export_output_dir_input[0] == '\0') {
+    if (const auto* guided = get_guided_camera_workflow()) {
+      const std::string reports =
+          managed_camera_workspace(guided->session_name).reports.string();
+      const std::size_t n =
+          std::min(reports.size(), sizeof(ps.export_output_dir_input) - 1);
+      std::memcpy(ps.export_output_dir_input, reports.c_str(), n);
+      ps.export_output_dir_input[n] = '\0';
+    }
+  }
 
   {
     PathPickerOptions opt;

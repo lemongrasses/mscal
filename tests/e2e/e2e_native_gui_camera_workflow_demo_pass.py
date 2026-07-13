@@ -55,9 +55,9 @@ def check_source_needles():
     panel_needles = [
         "Camera Calibration Workflow",
         "Load a camera data source",
-        "Sensor / Target Config",
-        "Run target detection",
-        "Run Selection + Calibration",
+        "Configure Target and Camera settings",
+        "Click Detect",
+        "Review Dataset Quality, then click Calibrate",
         "Artifact Review",
     ]
     for n in panel_needles:

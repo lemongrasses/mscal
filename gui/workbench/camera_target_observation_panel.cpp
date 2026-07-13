@@ -123,30 +123,29 @@ void draw_camera_target_observation_section(const std::string& frame_path,
                                             bool dataset_loaded) {
   auto& ps = panel_state();
 
-  ImGui::SeparatorText("Target Observations");
+  ImGui::SeparatorText("5. Dataset Quality");
 
   if (!dataset_loaded) {
     ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.2f, 1.0f),
                        "Load a camera data source first.");
   }
 
-  {
+  if (ImGui::CollapsingHeader("Advanced / Load existing observations")) {
     PathPickerOptions opt;
     opt.mode             = PathPickerMode::OpenFile;
     opt.filters          = {{"YAML", "yaml,yml"}};
     opt.require_existing = true;
     draw_path_picker_row("Observations path (target_observations.yaml)",
                          ps.path_input, sizeof(ps.path_input), opt);
-  }
-
-  ImGui::Spacing();
-  if (draw_action_button("Load Observations", ps.path_input[0] != '\0',
-                         "Enter or browse a target_observations.yaml first.")) {
-    do_load_observations();
-  }
-  ImGui::SameLine();
-  if (ImGui::Button("Clear Observations")) {
-    do_clear_observations();
+    ImGui::Spacing();
+    if (draw_action_button("Load Observations", ps.path_input[0] != '\0',
+                           "Enter or browse a target_observations.yaml first.")) {
+      do_load_observations();
+    }
+    ImGui::SameLine();
+    if (ImGui::Button("Clear Observations")) {
+      do_clear_observations();
+    }
   }
 
   if (!ps.error_message.empty()) {

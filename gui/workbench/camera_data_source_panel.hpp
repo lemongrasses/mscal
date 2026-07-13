@@ -62,4 +62,9 @@ struct CameraDataSourceInfo {
 
 CameraDataSourceInfo get_camera_data_source_info();
 
+void apply_guided_camera_data_source(const std::string& source_type,
+                                     const std::string& path);
+bool preload_guided_camera_data_source(const std::string& source_type,
+                                       const std::string& path);
+
 }  // namespace mscal::gui::workbench

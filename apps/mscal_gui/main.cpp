@@ -99,6 +99,8 @@ int main(int argc, char** argv) {
   const char* open_artifacts                     = nullptr;
   const char* camera_data_source                 = nullptr;
   const char* camera_data_source_format          = nullptr;
+  const char* guided_target_type                 = nullptr;
+  bool        guided_advanced                    = false;
   const char* target_observations                = nullptr;
   const char* calibration_input_observations     = nullptr;
   const char* calibration_camera_config          = nullptr;
@@ -130,6 +132,10 @@ int main(int argc, char** argv) {
       camera_data_source = argv[++i];
     } else if (std::strcmp(argv[i], "--camera-data-source-format") == 0 && i + 1 < argc) {
       camera_data_source_format = argv[++i];
+    } else if (std::strcmp(argv[i], "--guided-target") == 0 && i + 1 < argc) {
+      guided_target_type = argv[++i];
+    } else if (std::strcmp(argv[i], "--guided-advanced") == 0) {
+      guided_advanced = true;
     } else if (std::strcmp(argv[i], "--smoke-render-frames") == 0 && i + 1 < argc) {
       smoke_render_frames = std::atoi(argv[++i]);
     } else if (std::strcmp(argv[i], "--target-observations") == 0 && i + 1 < argc) {
@@ -463,6 +469,27 @@ int main(int argc, char** argv) {
   ImGui_ImplOpenGL3_Init("#version 150");
 
   mscal::gui::workbench::initialize();
+
+  if (auto* guided =
+          mscal::gui::workbench::get_guided_camera_workflow()) {
+    if (guided_target_type != nullptr &&
+        std::strcmp(guided_target_type, "aprilgrid") == 0) {
+      guided->target.type =
+          mscal::gui::workbench::GuidedTargetType::AprilGrid;
+    }
+    guided->show_advanced = guided_advanced;
+  }
+
+  if (camera_data_source && !smoke_exit_after_camera_load &&
+      !smoke_exit_after_config_load) {
+    if (!mscal::gui::workbench::preload_guided_camera_data_source(
+            camera_data_source_format != nullptr ? camera_data_source_format
+                                                 : "image_folder",
+            camera_data_source)) {
+      std::fprintf(stderr, "camera-data-source preload failed: %s\n",
+                   camera_data_source);
+    }
+  }
 
   // --open-artifacts: load bundle and switch to Existing Artifact Review mode.
   // Applies for interactive launch and --smoke-render-frames; both need the

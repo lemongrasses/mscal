@@ -26,6 +26,7 @@ namespace {
 
 struct ConfigPanelState {
   CameraWorkflowConfigState config;
+  GuidedCameraWorkflowState guided;
 
   // ImGui InputText buffers
   char target_config_input[512]{};
@@ -297,9 +298,27 @@ static void draw_candidate_lists(ConfigPanelState& ps) {
 // -------------------------------------------------------------------------
 
 void draw_camera_workflow_config_section(bool dataset_loaded) {
-  ImGui::SeparatorText("Sensor / Target Config");
+  if (panel_state().guided.show_advanced) {
+    ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+  }
+  if (!ImGui::CollapsingHeader("Advanced / Import Existing")) {
+    return;
+  }
+  ImGui::TextWrapped(
+      "Imported mode uses both YAML files below. Generated and imported "
+      "configurations are never mixed.");
 
   auto& ps = panel_state();
+
+  const bool imported =
+      ps.guided.configuration_source == GuidedConfigurationSource::Imported;
+  if (ImGui::RadioButton("Use generated GUI settings", !imported)) {
+    ps.guided.configuration_source = GuidedConfigurationSource::Generated;
+  }
+  ImGui::SameLine();
+  if (ImGui::RadioButton("Use imported YAML pair", imported)) {
+    ps.guided.configuration_source = GuidedConfigurationSource::Imported;
+  }
 
   if (!dataset_loaded) {
     ImGui::TextDisabled("Load a camera data source to enable config inference.");
@@ -313,13 +332,99 @@ void draw_camera_workflow_config_section(bool dataset_loaded) {
 
   ImGui::Spacing();
   draw_target_config_field(ps);
+  ps.guided.imported_target_config = ps.config.target_config_path;
   ImGui::Spacing();
   draw_camera_config_field(ps);
+  ps.guided.imported_camera_config = ps.config.camera_config_path;
   draw_candidate_lists(ps);
   ImGui::Spacing();
   ImGui::TextDisabled(
       "target-config: required for detect-targets-debug\n"
       "camera-config: required for camera-calibrate (M6h5)");
+}
+
+void draw_guided_camera_config_section(bool dataset_loaded) {
+  auto& guided = panel_state().guided;
+
+  ImGui::SeparatorText("2. Target");
+  int target_type =
+      guided.target.type == GuidedTargetType::Checkerboard ? 0 : 1;
+  const char* target_types[] = {"Checkerboard", "AprilGrid"};
+  ImGui::SetNextItemWidth(160.0f);
+  if (ImGui::Combo("Target type", &target_type, target_types, 2)) {
+    guided.target.type = target_type == 0 ? GuidedTargetType::Checkerboard
+                                          : GuidedTargetType::AprilGrid;
+  }
+  ImGui::SetNextItemWidth(100.0f);
+  ImGui::InputInt("Rows", &guided.target.rows);
+  ImGui::SetNextItemWidth(100.0f);
+  ImGui::InputInt("Columns", &guided.target.columns);
+  if (guided.target.type == GuidedTargetType::Checkerboard) {
+    ImGui::SetNextItemWidth(130.0f);
+    ImGui::InputDouble("Square size (m)", &guided.target.square_size_m,
+                       0.001, 0.01, "%.6f");
+  } else {
+    char family[64]{};
+    std::snprintf(family, sizeof(family), "%s",
+                  guided.target.tag_family.c_str());
+    ImGui::SetNextItemWidth(150.0f);
+    if (ImGui::InputText("Tag family", family, sizeof(family))) {
+      guided.target.tag_family = family;
+    }
+    ImGui::SetNextItemWidth(130.0f);
+    ImGui::InputDouble("Tag size (m)", &guided.target.tag_size_m,
+                       0.001, 0.01, "%.6f");
+    ImGui::SetNextItemWidth(130.0f);
+    ImGui::InputDouble("Tag spacing", &guided.target.tag_spacing,
+                       0.01, 0.1, "%.4f");
+  }
+  const auto target_validation = validate_guided_target(guided.target);
+  for (const auto& error : target_validation.errors) {
+    ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.25f, 1.0f), "%s",
+                       error.c_str());
+  }
+
+  ImGui::SeparatorText("3. Camera");
+  char sensor[64]{};
+  std::snprintf(sensor, sizeof(sensor), "%s", guided.camera.sensor_id.c_str());
+  ImGui::SetNextItemWidth(150.0f);
+  if (ImGui::InputText("Sensor identifier", sensor, sizeof(sensor))) {
+    guided.camera.sensor_id = sensor;
+  }
+  const char* camera_models[] = {"pinhole"};
+  int camera_model = 0;
+  ImGui::SetNextItemWidth(150.0f);
+  ImGui::Combo("Camera model", &camera_model, camera_models, 1);
+  const char* distortion_models[] = {"radtan"};
+  int distortion_model = 0;
+  ImGui::SetNextItemWidth(150.0f);
+  ImGui::Combo("Distortion model", &distortion_model, distortion_models, 1);
+  ImGui::SetNextItemWidth(100.0f);
+  ImGui::InputInt("Image width", &guided.camera.image_width);
+  ImGui::SetNextItemWidth(100.0f);
+  ImGui::InputInt("Image height", &guided.camera.image_height);
+  if (dataset_loaded && guided.camera.image_width > 0 &&
+      guided.camera.image_height > 0) {
+    ImGui::TextDisabled("Dimensions discovered from the first readable image.");
+  }
+  const auto camera_validation = validate_guided_camera(guided.camera);
+  for (const auto& error : camera_validation.errors) {
+    ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.25f, 1.0f), "%s",
+                       error.c_str());
+  }
+
+  const auto workspace = managed_camera_workspace(guided.session_name);
+  ImGui::SeparatorText("Workspace");
+  ImGui::TextDisabled("Managed session workspace");
+  draw_value_ellipsized(workspace.root.string().c_str());
+  if (ImGui::IsItemHovered()) {
+    ImGui::SetTooltip(
+        "Generated configs, detector output, selected observations, "
+        "calibration artifacts, and reports are managed under this folder.");
+  }
+
+  ImGui::Spacing();
+  draw_camera_workflow_config_section(dataset_loaded);
 }
 
 void refresh_config_candidates() {
@@ -329,6 +434,28 @@ void refresh_config_candidates() {
 
 const CameraWorkflowConfigState* get_camera_workflow_config() {
   return &panel_state().config;
+}
+
+GuidedCameraWorkflowState* get_guided_camera_workflow() {
+  return &panel_state().guided;
+}
+
+void set_guided_camera_image_dimensions(int width, int height) {
+  if (width > 0 && height > 0) {
+    panel_state().guided.camera.image_width = width;
+    panel_state().guided.camera.image_height = height;
+  }
+}
+
+GuidedPreparationResult prepare_camera_workflow_configuration() {
+  auto& ps = panel_state();
+  GuidedPreparationResult result = prepare_guided_workspace(ps.guided);
+  if (!result.ok) {
+    return result;
+  }
+  set_target_config(ps, result.target_config_path);
+  set_camera_config(ps, result.camera_config_path);
+  return result;
 }
 
 ConfigCandidateSmokeResult smoke_refresh_config_candidates(

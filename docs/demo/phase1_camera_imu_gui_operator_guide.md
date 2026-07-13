@@ -63,21 +63,24 @@ type`, or `Permission error`.
 Step-by-step in the GUI:
 
 1. Open **Camera Calibration** from the left sidebar.
-2. Load a camera data source (`image_folder` or `euroc_camera`) — pick the
-   dataset folder with **Browse…** or type the path.
-3. Confirm the **image preview** renders the first frame.
-4. Confirm the **sensor.yaml** and **target-config** selections in the
-   Sensor / Target Config section.
-5. Run **target detection** (sets an output dir; it is auto-created if missing).
+2. Enter a session name, select **Image Folder** or **EuRoC Camera**, and choose
+   the raw dataset folder.
+3. Configure the checkerboard or AprilGrid dimensions directly under
+   **Target**.
+4. Set the sensor identifier and confirm the **Camera** image dimensions. The
+   first readable dataset image supplies width and height automatically.
+5. Click **Detect**. The GUI writes compatible target and camera YAML under
+   `/tmp/mscal/<session-name>/generated` and manages detector output itself.
 6. Confirm `target_observations.yaml` **auto-loads** after detection.
 7. Confirm the detected-corner **overlay** appears on the image preview
    (checkerboard numeric IDs or AprilGrid tag-aware labels).
 8. Confirm **coverage guidance** (3×3 image-space grid) is shown.
-9. Run **Selection + Calibration** (`select-target-observations` then
-   `camera-calibrate`).
+9. Click **Calibrate** (`select-target-observations` then `camera-calibrate`).
 10. Confirm `artifacts.yaml` **auto-loads** into Artifact Review on success.
 11. Review **result**, **quality** gate results, **residuals**, and the
     **calibration report** in Artifact Review.
+12. Open **Reports / Export** and generate the summary package. A guided Camera
+    run preselects the managed session `reports/` directory.
 
 ### Example real-data paths (local-only — not committed, may not exist on this machine)
 
@@ -86,15 +89,13 @@ DATASET_ROOT=/home/point-3050/lemongrass/datasets/mscal/calibration_datasets
 
 Checkerboard:
   camera source: $DATASET_ROOT/cam_checkerboard/mav0/cam0
-  target config: $DATASET_ROOT/cam_checkerboard/checkerboard_7x6.yaml
-  sensor config: $DATASET_ROOT/cam_checkerboard/mav0/cam0/sensor.yaml
-  output root:   /tmp/mscal_phase1_demo/camera_checkerboard
+  target settings: enter the checkerboard rows, columns, and square size
+  workspace:      /tmp/mscal/<session-name>
 
 AprilGrid:
   camera source: $DATASET_ROOT/cam_april/mav0/cam0
-  target config: matching AprilGrid YAML under $DATASET_ROOT/cam_april
-  sensor config: $DATASET_ROOT/cam_april/mav0/cam0/sensor.yaml
-  output root:   /tmp/mscal_phase1_demo/camera_april
+  target settings: enter tag rows, columns, size, spacing, and family
+  workspace:      /tmp/mscal/<session-name>
 ```
 
 These paths are **local examples only**. Do not assume they exist on every machine,
@@ -233,8 +234,8 @@ workflows into a single guided GUI: load data, run calibration, review results,
 and export a combined report."
 
 **Camera workflow (~60s).**
-"In Camera Calibration I load a dataset and immediately see the image preview.
-I pick the sensor.yaml and target-config, run detection, and the detected corners
+"In Camera Calibration I name the session, load a dataset, configure the target
+and camera directly, and immediately see the image preview. I run detection, and the detected corners
 overlay on the image with coverage guidance telling me where the board still needs
 to appear. One click runs selection plus calibration, and the artifacts load straight
 into the review panel — intrinsics, quality gates, residuals, and a calibration report."
@@ -267,10 +268,10 @@ extrinsics."
   (the GUI thread waits for the subprocess to finish).
 - No cancel button or progress bar.
 - No one-click full pipeline ("Run All").
-- Session files (`mscal.gui_session.v1`, Artifact Review → Advanced / Session
-  File) persist **review references and UI preferences** only — load and save are
-  both implemented, but workflow **run state** is not persisted and is lost when
-  the window closes.
+- Session files (`mscal.gui_session.v1`, Artifact Review -> Advanced / Session
+  File) retain review references and optionally retain guided Camera
+  configuration. Older files without the optional block remain valid. Process
+  output and in-progress subprocess state are not persisted.
 - No live camera stream.
 - No live IMU stream.
 - No stereo calibration.

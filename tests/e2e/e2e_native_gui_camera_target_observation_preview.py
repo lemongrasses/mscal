@@ -133,7 +133,8 @@ def main():
     # --- Source needles ---
     src_needles = [
         "CameraTargetObservationPreviewState",
-        "Target Observations",
+        "5. Dataset Quality",
+        "Advanced / Load existing observations",
         "Load Observations",
         "show_points",
         "show_labels",

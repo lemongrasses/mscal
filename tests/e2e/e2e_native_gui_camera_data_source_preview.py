@@ -59,7 +59,9 @@ HEADER_NEEDLES = [
 ]
 
 SHELL_NEEDLES = [
-    "Data Source",
+    "1. Source",
+    "Session name",
+    "Raw dataset path",
     "Dataset Summary",
     "Image Preview",
     "Scan / Load Dataset",

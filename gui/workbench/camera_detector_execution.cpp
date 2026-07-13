@@ -72,16 +72,38 @@ void do_run_detection() {
   auto& ps  = panel_state();
   auto& ex  = ps.exec;
 
-  // Sync input buffers → state (target config comes from CameraWorkflowConfigState)
+  const auto prepared = prepare_camera_workflow_configuration();
+  if (!prepared.ok) {
+    ex.status        = CameraDetectorRunStatus::Failed;
+    ex.error_message = "Guided configuration: " + prepared.error;
+    return;
+  }
+
+  const auto* guided = get_guided_camera_workflow();
+  if (guided != nullptr &&
+      guided->configuration_source == GuidedConfigurationSource::Imported) {
+    ex.detector = "configured_by_target_yaml";
+  } else {
+    ex.detector =
+        guided != nullptr &&
+                guided->target.type == GuidedTargetType::AprilGrid
+            ? "apriltag_aprilgrid"
+            : "opencv_checkerboard";
+  }
+
+  // Sync input buffers -> state (target config comes from CameraWorkflowConfigState)
   const auto* wfg = get_camera_workflow_config();
   ex.target_config_path   = (wfg != nullptr) ? wfg->target_config_path : "";
   // Normalize the output dir (expand "~", resolve relative) so a literal
   // "./~" directory can never be created in the working directory.
   {
     std::string norm_error;
+    const std::string requested = ps.output_dir_input[0] != '\0'
+                                      ? ps.output_dir_input
+                                      : prepared.workspace.detect.string();
     const std::string norm =
-        normalized_picker_path(ps.output_dir_input, &norm_error);
-    if (ps.output_dir_input[0] != '\0' && !norm_error.empty()) {
+        normalized_picker_path(requested.c_str(), &norm_error);
+    if (!norm_error.empty()) {
       ex.status        = CameraDetectorRunStatus::Failed;
       ex.error_message = "Output directory error: " + norm_error;
       return;
@@ -162,16 +184,18 @@ void draw_run_button_and_status(bool dataset_loaded) {
   auto& ex = ps.exec;
 
   // Prerequisites (M6j6): dataset loaded, target config exists, output dir set.
-  const auto* wfg = get_camera_workflow_config();
-  const bool  has_target = wfg != nullptr && wfg->target_config_exists;
-  const bool  has_output = ps.output_dir_input[0] != '\0';
+  const auto* guided = get_guided_camera_workflow();
+  const bool  has_target =
+      guided != nullptr &&
+      validate_guided_configuration_choice(*guided).ok;
+  const bool  has_output = true;
   const bool  running    = ex.status == CameraDetectorRunStatus::Running;
   const bool  can_run = !running && dataset_loaded && has_target && has_output;
 
   if (!can_run) {
     ImGui::BeginDisabled(true);
   }
-  const bool clicked = ImGui::Button("Run Target Detection");
+  const bool clicked = ImGui::Button("Detect");
   if (!can_run) {
     ImGui::EndDisabled();
     if (running) {
@@ -182,7 +206,7 @@ void draw_run_button_and_status(bool dataset_loaded) {
         ImGui::SetTooltip("Load a camera data source first.");
       } else if (!has_target) {
         ImGui::SetTooltip(
-            "Select an existing target-config YAML in Sensor / Target Config.");
+            "Complete Target and Camera settings or select both imported YAML files.");
       } else {
         ImGui::SetTooltip("Set an output directory.");
       }
@@ -233,7 +257,7 @@ void draw_run_button_and_status(bool dataset_loaded) {
 }  // namespace
 
 void draw_camera_detector_section(bool dataset_loaded) {
-  ImGui::SeparatorText("Target Detection");
+  ImGui::SeparatorText("4. Detect");
 
   auto& ps = panel_state();
   auto& ex = ps.exec;
@@ -243,23 +267,10 @@ void draw_camera_detector_section(bool dataset_loaded) {
         "Load a camera data source first to enable target detection.");
   }
 
-  // Show selected target-config from the shared Sensor / Target Config state.
-  const auto* wfg = get_camera_workflow_config();
-  const std::string cur_target =
-      (wfg != nullptr && !wfg->target_config_path.empty())
-          ? wfg->target_config_path
-          : "";
-  if (cur_target.empty()) {
-    ImGui::TextColored(ImVec4(1.0f, 0.7f, 0.3f, 1.0f),
-                       "Select a target-config YAML in Sensor / Target Config first.");
-  } else {
-    ImGui::TextDisabled("Target config:");
-    ImGui::TextWrapped("%s", cur_target.c_str());
-  }
+  ImGui::TextDisabled(
+      "Uses the active generated settings or the complete imported YAML pair.");
 
-  // Output directory (folder chooser; parent may be selected — the target
-  // folder is created on run after normalization).
-  {
+  if (ImGui::CollapsingHeader("Advanced detector output override")) {
     PathPickerOptions opt;
     opt.mode             = PathPickerMode::SelectFolder;
     opt.default_path     = default_session_output_dir("camera/detect");
@@ -270,14 +281,25 @@ void draw_camera_detector_section(bool dataset_loaded) {
     }
   }
 
-  // Detector + profile (read-only display for now; only opencv_checkerboard supported)
-  ImGui::TextDisabled("Detector: %s", ex.detector.c_str());
+  const auto* guided = get_guided_camera_workflow();
+  const bool imported =
+      guided != nullptr &&
+      guided->configuration_source == GuidedConfigurationSource::Imported;
+  const bool aprilgrid =
+      guided != nullptr &&
+      guided->target.type == GuidedTargetType::AprilGrid;
+  ImGui::TextDisabled("Detector: %s",
+                      imported ? "selected by imported target YAML"
+                               : (aprilgrid ? "apriltag_aprilgrid"
+                                            : "opencv_checkerboard"));
 
-  ImGui::TextUnformatted("Checkerboard profile");
-  ImGui::SetNextItemWidth(120.0f);
-  if (ImGui::InputText("##det_cb_profile", ps.checkerboard_profile_input,
-                       sizeof(ps.checkerboard_profile_input))) {
-    ex.checkerboard_profile = ps.checkerboard_profile_input;
+  if (!imported && !aprilgrid) {
+    ImGui::TextUnformatted("Checkerboard profile");
+    ImGui::SetNextItemWidth(120.0f);
+    if (ImGui::InputText("##det_cb_profile", ps.checkerboard_profile_input,
+                         sizeof(ps.checkerboard_profile_input))) {
+      ex.checkerboard_profile = ps.checkerboard_profile_input;
+    }
   }
 
   // Auto-load checkbox
@@ -288,7 +310,7 @@ void draw_camera_detector_section(bool dataset_loaded) {
   draw_run_button_and_status(dataset_loaded);
   ImGui::Spacing();
   ImGui::TextDisabled(
-      "(M6h4a prototype - detection blocks the GUI while running)");
+      "Detection uses the existing CLI and blocks the GUI while running.");
 }
 
 const CameraDetectorExecutionState* get_detector_execution_state() {

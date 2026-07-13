@@ -68,6 +68,79 @@ std::optional<int64_t> yaml_int64(const YAML::Node& n, const char* key) {
   }
 }
 
+std::optional<GuidedCameraWorkflowState> parse_guided(
+    const YAML::Node& node, std::vector<std::string>* warnings) {
+  if (!node) {
+    return std::nullopt;
+  }
+  if (!node.IsMap()) {
+    warnings->push_back("camera.guided is not a mapping; ignored");
+    return std::nullopt;
+  }
+  GuidedCameraWorkflowState guided;
+  if (const auto value = yaml_bool(node, "enabled")) {
+    guided.guided_mode = *value;
+  }
+  if (const auto value = yaml_string(node, "session_name"); !value.empty()) {
+    guided.session_name = value;
+  }
+  if (const auto value = yaml_string(node, "data_source_type"); !value.empty()) {
+    guided.data_source_type = value;
+  }
+  guided.raw_dataset_path = yaml_string(node, "raw_dataset_path");
+  const std::string source = yaml_string(node, "configuration_source");
+  guided.configuration_source =
+      source == "imported" ? GuidedConfigurationSource::Imported
+                           : GuidedConfigurationSource::Generated;
+  guided.imported_target_config = yaml_string(node, "imported_target_config");
+  guided.imported_camera_config = yaml_string(node, "imported_camera_config");
+
+  const YAML::Node target = node["target"];
+  if (target && target.IsMap()) {
+    guided.target.type = yaml_string(target, "type") == "aprilgrid"
+                             ? GuidedTargetType::AprilGrid
+                             : GuidedTargetType::Checkerboard;
+    if (const auto value = yaml_int64(target, "rows")) {
+      guided.target.rows = static_cast<int>(*value);
+    }
+    if (const auto value = yaml_int64(target, "columns")) {
+      guided.target.columns = static_cast<int>(*value);
+    }
+    if (const auto value = yaml_double(target, "square_size_m")) {
+      guided.target.square_size_m = *value;
+    }
+    if (const auto value = yaml_string(target, "tag_family"); !value.empty()) {
+      guided.target.tag_family = value;
+    }
+    if (const auto value = yaml_double(target, "tag_size_m")) {
+      guided.target.tag_size_m = *value;
+    }
+    if (const auto value = yaml_double(target, "tag_spacing")) {
+      guided.target.tag_spacing = *value;
+    }
+  }
+  const YAML::Node camera = node["camera"];
+  if (camera && camera.IsMap()) {
+    if (const auto value = yaml_string(camera, "sensor_id"); !value.empty()) {
+      guided.camera.sensor_id = value;
+    }
+    if (const auto value = yaml_string(camera, "camera_model"); !value.empty()) {
+      guided.camera.camera_model = value;
+    }
+    if (const auto value = yaml_string(camera, "distortion_model");
+        !value.empty()) {
+      guided.camera.distortion_model = value;
+    }
+    if (const auto value = yaml_int64(camera, "image_width")) {
+      guided.camera.image_width = static_cast<int>(*value);
+    }
+    if (const auto value = yaml_int64(camera, "image_height")) {
+      guided.camera.image_height = static_cast<int>(*value);
+    }
+  }
+  return guided;
+}
+
 std::filesystem::path resolve_session_path(const std::filesystem::path& base,
                                            const std::string&           path_str) {
   if (path_str.empty()) {
@@ -219,6 +292,7 @@ bool parse_camera_block(const YAML::Node&              camera_node,
                                                &out->warnings);
     camera.overlay = out->overlay;
   }
+  camera.guided = parse_guided(camera_node["guided"], &out->warnings);
 
   out->document.camera = camera;
   return true;

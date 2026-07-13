@@ -9,6 +9,8 @@
 #include <string>
 #include <vector>
 
+#include "workbench/camera_guided_workflow.hpp"
+
 namespace mscal::gui::workbench {
 
 // Shared GUI config state — one instance per session.
@@ -31,6 +33,14 @@ struct CameraWorkflowConfigState {
 // Draw the Sensor / Target Config section (call before Target Detection).
 // dataset_loaded: whether a camera dataset is currently loaded.
 void draw_camera_workflow_config_section(bool dataset_loaded);
+
+// Draw default structured Target and Camera configuration plus workspace
+// summary. File-driven controls remain in the collapsed advanced section.
+void draw_guided_camera_config_section(bool dataset_loaded);
+
+GuidedCameraWorkflowState* get_guided_camera_workflow();
+void set_guided_camera_image_dimensions(int width, int height);
+GuidedPreparationResult prepare_camera_workflow_configuration();
 
 // Refresh config candidates from the currently loaded data source path.
 // Safe to call after every dataset scan; no-op if path is empty.

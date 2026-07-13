@@ -44,6 +44,9 @@ int main(int argc, char** argv) {
   if (!loaded.document.camera) {
     return fail("camera block missing");
   }
+  if (loaded.document.camera->guided) {
+    return fail("legacy example should load without a guided block");
+  }
   if (loaded.document.camera->artifact_bundle_dir.path.empty()) {
     return fail("artifact_bundle_dir original path empty");
   }

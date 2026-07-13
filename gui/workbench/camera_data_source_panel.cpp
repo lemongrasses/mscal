@@ -36,9 +36,8 @@ namespace {
 
 struct CameraDataSourcePanelState {
   // User inputs
-  int  source_type_index{2};   // 0=None, 1=Image Folder, 2=EuRoC Camera (default)
+  int  source_type_index{0};   // 0=Image Folder, 1=EuRoC Camera
   char path_input[512]{};
-  char sensor_id_input[64]{"cam0"};
 
   // Loaded dataset frames
   CameraDatasetPreviewState preview;
@@ -81,15 +80,22 @@ void scan_camera_dataset() {
     ps.preview.error_message = "Path error: " + norm_error;
     return;
   }
+  if (auto* guided = get_guided_camera_workflow()) {
+    guided->raw_dataset_path = norm;
+    guided->data_source_type =
+        ps.source_type_index == 1 ? "euroc_camera" : "image_folder";
+  }
 
   adapters::common::CameraDataSourceConfig cfg;
   cfg.input_path  = norm;
-  cfg.sensor_id   = ps.sensor_id_input[0] != '\0' ? ps.sensor_id_input : "cam0";
+  const auto* guided = get_guided_camera_workflow();
+  cfg.sensor_id = guided != nullptr && !guided->camera.sensor_id.empty()
+                      ? guided->camera.sensor_id
+                      : "cam0";
 
   switch (ps.source_type_index) {
-    case 1:  cfg.requested_format = "image_folder";  break;
-    case 2:  cfg.requested_format = "euroc_camera";  break;
-    default: cfg.requested_format = "auto";          break;
+    case 1:  cfg.requested_format = "euroc_camera"; break;
+    default: cfg.requested_format = "image_folder"; break;
   }
 
   adapters::common::CameraAdapterRegistry registry;
@@ -133,6 +139,17 @@ void scan_camera_dataset() {
   ps.diag     = adapters::common::build_camera_diagnostics(dataset, dataset.metadata);
   ps.has_diag = true;
 
+  std::vector<std::string> image_paths;
+  image_paths.reserve(ps.preview.frames.size());
+  for (const auto& frame : ps.preview.frames) {
+    image_paths.push_back(frame.path);
+  }
+  int width = 0;
+  int height = 0;
+  if (discover_first_image_dimensions(image_paths, &width, &height)) {
+    set_guided_camera_image_dimensions(width, height);
+  }
+
   // Refresh config candidates (sensor.yaml, target-config YAMLs) from the
   // new data source path (M6h4b).
   refresh_config_candidates();
@@ -165,25 +182,38 @@ void maybe_reload_image() {
 
 void draw_data_source_section() {
   auto& ps = panel_state();
+  auto* guided = get_guided_camera_workflow();
 
-  ImGui::SeparatorText("Data Source");
+  ImGui::SeparatorText("1. Source");
 
-  const char* types[] = {"None", "Image Folder", "EuRoC Camera"};
+  if (guided != nullptr) {
+    char session_name[128]{};
+    std::snprintf(session_name, sizeof(session_name), "%s",
+                  guided->session_name.c_str());
+    if (ImGui::InputText("Session name", session_name,
+                         sizeof(session_name))) {
+      guided->session_name = session_name;
+    }
+  }
+
+  const char* types[] = {"Image Folder", "EuRoC Camera"};
   ImGui::SetNextItemWidth(160.0f);
-  ImGui::Combo("Source type", &ps.source_type_index, types, 3);
+  if (ImGui::Combo("Source type", &ps.source_type_index, types, 2) &&
+      guided != nullptr) {
+    guided->data_source_type =
+        ps.source_type_index == 1 ? "euroc_camera" : "image_folder";
+  }
 
   {
     PathPickerOptions opt;
     opt.mode             = PathPickerMode::SelectFolder;
     opt.require_existing = true;
-    draw_path_picker_row("Dataset folder", ps.path_input,
-                         sizeof(ps.path_input), opt);
+    if (draw_path_picker_row("Raw dataset path", ps.path_input,
+                             sizeof(ps.path_input), opt) &&
+        guided != nullptr) {
+      guided->raw_dataset_path = ps.path_input;
+    }
   }
-
-  ImGui::TextUnformatted("Sensor ID");
-  ImGui::SetNextItemWidth(120.0f);
-  ImGui::InputText("##cam_sensor_id", ps.sensor_id_input,
-                   sizeof(ps.sensor_id_input));
 
   ImGui::Spacing();
   if (draw_action_button("Scan / Load Dataset", ps.path_input[0] != '\0',
@@ -358,10 +388,10 @@ void draw_next_steps_section() {
   const bool  has_sensor = wfg && !wfg->camera_config_path.empty();
   const bool  has_target = wfg && !wfg->target_config_path.empty();
   if (has_sensor && has_target) {
-    step_line(green, "2 Sensor / Target Config selected.");
+    step_line(green, "2 Target and Camera configuration ready.");
   } else {
     step_line(amber,
-        "2 Select sensor.yaml and target-config in Sensor / Target Config.");
+        "2 Configure Target and Camera settings.");
   }
 
   // Step 3 — target observations.
@@ -370,7 +400,7 @@ void draw_next_steps_section() {
     step_line(green, "3 Target observations loaded.");
   } else {
     step_line(amber,
-        "3 Run target detection or load target_observations.yaml.");
+        "3 Click Detect, or import existing observations in Advanced.");
   }
 
   // Step 4 — calibration run.
@@ -382,7 +412,7 @@ void draw_next_steps_section() {
         "4 Calibration complete. Review results in Artifact Review.");
   } else {
     step_line(amber,
-        "4 Set output directories and click Run Selection + Calibration.");
+        "4 Review Dataset Quality, then click Calibrate.");
   }
 }
 
@@ -393,13 +423,31 @@ CameraDataSourceInfo get_camera_data_source_info() {
   CameraDataSourceInfo info;
   info.loaded       = ps.preview.loaded;
   info.images_path  = ps.path_input;
-  info.sensor_id    = ps.sensor_id_input[0] != '\0' ? ps.sensor_id_input : "cam0";
+  const auto* guided = get_guided_camera_workflow();
+  info.sensor_id = guided != nullptr && !guided->camera.sensor_id.empty()
+                       ? guided->camera.sensor_id
+                       : "cam0";
   switch (ps.source_type_index) {
-    case 1:  info.image_format = "image_folder"; break;
-    case 2:  info.image_format = "euroc_camera"; break;
-    default: info.image_format = "auto";         break;
+    case 1:  info.image_format = "euroc_camera"; break;
+    default: info.image_format = "image_folder"; break;
   }
   return info;
+}
+
+void apply_guided_camera_data_source(const std::string& source_type,
+                                     const std::string& path) {
+  auto& ps = panel_state();
+  ps.source_type_index = source_type == "euroc_camera" ? 1 : 0;
+  const std::size_t n = std::min(path.size(), sizeof(ps.path_input) - 1);
+  std::memcpy(ps.path_input, path.c_str(), n);
+  ps.path_input[n] = '\0';
+}
+
+bool preload_guided_camera_data_source(const std::string& source_type,
+                                       const std::string& path) {
+  apply_guided_camera_data_source(source_type, path);
+  scan_camera_dataset();
+  return panel_state().preview.loaded;
 }
 
 CameraDatasetScanResult smoke_scan_camera_dataset(const char* path,
@@ -448,11 +496,13 @@ void draw_camera_data_source_panel() {
     const auto* cal        = get_calibration_run_state();
     const bool  cal_done   = cal &&
         cal->status == CameraCalibrationRunStatus::Succeeded;
-    const char* const step_labels[] = {"Data", "Config", "Detect", "Coverage",
-                                       "Calibrate"};
-    const bool step_done[] = {state.preview.loaded, has_config, has_obs,
-                              has_obs, cal_done};
-    draw_stepper(step_labels, step_done, 5);
+    const char* const step_labels[] = {
+        "Source", "Target", "Camera", "Detect", "Dataset Quality",
+        "Calibrate", "Results / Export"};
+    const bool step_done[] = {
+        state.preview.loaded, has_config, has_config, has_obs, has_obs,
+        cal_done, cal_done};
+    draw_stepper(step_labels, step_done, 7);
   }
 
   // M6j7: deterministic narrow fallback — below the threshold the three
@@ -475,8 +525,7 @@ void draw_camera_data_source_panel() {
     ImGui::SeparatorText("Workflow Controls");
     draw_data_source_section();
     ImGui::Spacing();
-    // Sensor / Target Config section (M6h4b): config path picker + inference.
-    draw_camera_workflow_config_section(state.preview.loaded);
+    draw_guided_camera_config_section(state.preview.loaded);
     ImGui::Spacing();
     // Detector execution section (M6h4a): run detect-targets-debug from GUI.
     draw_camera_detector_section(state.preview.loaded);

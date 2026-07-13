@@ -86,7 +86,8 @@ def check_source_needles():
         "--max-views",
         "--strategy",
         "--camera-config",
-        "Run Selection + Calibration",
+        "Calibrate",
+        "prepare_camera_workflow_configuration",
         "auto_load_artifacts",
     ]
     for n in cmd_needles:

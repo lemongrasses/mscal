@@ -299,4 +299,22 @@ if(MSCAL_WITH_GUI AND TARGET mscal_gui_workbench)
            COMMAND unit_camera_overlay_consistency)
   set_tests_properties(unit_camera_overlay_consistency PROPERTIES
     LABELS "unit;gui")
+
+  add_executable(unit_camera_guided_workflow
+                 test_camera_guided_workflow.cpp)
+  target_link_libraries(unit_camera_guided_workflow PRIVATE
+    mscal::gui::workbench
+    mscal::options
+    mscal::backend::target_detection
+    opencv_core
+    opencv_imgcodecs)
+  target_include_directories(unit_camera_guided_workflow PRIVATE
+    ${CMAKE_SOURCE_DIR}/gui)
+  target_compile_features(unit_camera_guided_workflow PRIVATE cxx_std_20)
+  target_compile_definitions(unit_camera_guided_workflow PRIVATE
+    MSCAL_TEST_FIXTURE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures")
+  add_test(NAME unit_camera_guided_workflow
+           COMMAND unit_camera_guided_workflow)
+  set_tests_properties(unit_camera_guided_workflow PROPERTIES
+    LABELS "unit;gui")
 endif()

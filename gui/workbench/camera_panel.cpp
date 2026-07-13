@@ -13,6 +13,8 @@
 #include "workbench/camera_residual_association.hpp"
 #include "workbench/camera_residual_overlay_model.hpp"
 #include "workbench/camera_target_observations_loader.hpp"
+#include "workbench/camera_data_source_panel.hpp"
+#include "workbench/camera_workflow_config.hpp"
 #include "workbench/camera_overlay_session_status.hpp"
 #include "workbench/session_file_loader.hpp"
 #include "workbench/artifact_load_ux.hpp"
@@ -1470,6 +1472,14 @@ bool apply_camera_calibration_review_session(
   auto& img_ui = image_overlay_ui();
   auto& res_ui = residual_overlay_ui();
   auto& rep_ui = calibration_report_ui();
+
+  if (session.document.camera->guided) {
+    if (auto* guided = get_guided_camera_workflow()) {
+      *guided = *session.document.camera->guided;
+      apply_guided_camera_data_source(guided->data_source_type,
+                                      guided->raw_dataset_path);
+    }
+  }
 
   if (session.resolved_target_observations) {
     const std::string path = session.resolved_target_observations->string();

@@ -135,7 +135,8 @@ def main():
     # --- Config picker source needles ---
     src_needles = [
         "CameraWorkflowConfigState",
-        "Sensor / Target Config",
+        "Advanced / Import Existing",
+        "draw_guided_camera_config_section",
         "target_config_path",
         "camera_config_path",
         "candidate_target_configs",
@@ -155,7 +156,8 @@ def main():
     # --- Detector source integration: reads target config from shared state ---
     detector_needles = [
         "get_camera_workflow_config",
-        "Select a target-config YAML in Sensor / Target Config first",
+        "prepare_camera_workflow_configuration",
+        "complete imported YAML pair",
     ]
     if not check_needles(DETECTOR_SRC, detector_needles, "detector source"):
         failures += 1

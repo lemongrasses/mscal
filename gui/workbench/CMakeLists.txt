@@ -49,6 +49,7 @@ add_library(mscal_gui_workbench STATIC
   camera_preflight_panel.cpp
   camera_detector_execution.cpp
   camera_workflow_config.cpp
+  camera_guided_workflow.cpp
   camera_cli_utils.cpp
   camera_calibration_run.cpp
   imu_raw_preview.cpp

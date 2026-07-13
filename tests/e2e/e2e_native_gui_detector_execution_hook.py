@@ -142,7 +142,8 @@ def main():
     src_needles = [
         "CameraDetectorExecutionState",
         "CameraDetectorRunStatus",
-        "Run Target Detection",
+        "Detect",
+        "prepare_camera_workflow_configuration",
         "target_config_path",
         "output_dir",
         "command_line",

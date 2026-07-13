@@ -35,6 +35,11 @@ mscal::gui::workbench::GuiSessionDocument make_sample_document() {
   camera.selected_reprojection.timestamp_ns = 12345;
   camera.overlay.show_residual_overlay = true;
   camera.overlay.marker_radius         = 4.5f;
+  camera.guided = mscal::gui::workbench::GuidedCameraWorkflowState{};
+  camera.guided->session_name = "guided round trip";
+  camera.guided->raw_dataset_path = "/tmp/raw images";
+  camera.guided->camera.image_width = 640;
+  camera.guided->camera.image_height = 480;
   doc.camera = camera;
   return doc;
 }
@@ -104,6 +109,10 @@ int main(int argc, char** argv) {
       text.find("marker_radius:") == std::string::npos) {
     return fail("overlay preferences");
   }
+  if (text.find("guided:") == std::string::npos ||
+      text.find("configuration_source: generated") == std::string::npos) {
+    return fail("guided camera settings");
+  }
 
   const auto rel_dir  = tmp_base / "rel_parent";
   const auto rel_file = rel_dir / "rel_session.mscal-session.yaml";
@@ -147,6 +156,11 @@ int main(int argc, char** argv) {
   }
   if (!loaded.resolved_target_observations) {
     return fail("round-trip target_observations");
+  }
+  if (!loaded.document.camera->guided ||
+      loaded.document.camera->guided->session_name != "guided round trip" ||
+      loaded.document.camera->guided->camera.image_width != 640) {
+    return fail("round-trip guided settings");
   }
 
   mscal::gui::workbench::GuiSessionDocument bad_doc = doc;

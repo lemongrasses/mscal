@@ -8,6 +8,8 @@
 #include <optional>
 #include <string>
 
+#include "workbench/camera_guided_workflow.hpp"
+
 namespace mscal::gui::workbench {
 
 /// Path reference as stored in a session file (relative or absolute string).
@@ -49,6 +51,7 @@ struct CameraGuiSession {
 
   CameraGuiSessionSelectedReprojection selected_reprojection;
   CameraGuiSessionOverlay              overlay;
+  std::optional<GuidedCameraWorkflowState> guided;
 };
 
 /// IMU Allan review session block (reserved — no loader in M5ae).
