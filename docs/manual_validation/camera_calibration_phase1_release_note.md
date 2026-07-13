@@ -4,7 +4,14 @@
 |-------|-------|
 | Date | 2026-06-18 |
 | Based on | `wave/phase1-m6f2-phase1-release-readiness` |
-| Status | **Phase 1 complete — ready to merge** |
+| Status | **Camera CLI pipeline complete** — superseded in scope by the GUI release note |
+
+> **Scope note (M6j11).** This note covers the camera **CLI** pipeline as of
+> M6f2 and predates all native GUI work (M6g–M6j). Its camera content remains
+> accurate, but it is **not** the current Phase 1 release note. For the
+> consolidated Phase 1 scope, validation matrix, and integration strategy — Camera
+> *and* IMU, GUI included — see
+> [Phase 1 release note](phase1_gui_release_note.md).
 
 ---
 
