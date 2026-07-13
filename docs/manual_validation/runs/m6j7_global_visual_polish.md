@@ -98,8 +98,11 @@ Screenshots are inspection artifacts only and are never committed.
 
 - Real native-dialog interaction validation remains pending (no
   display-enabled portal session on this host) — unchanged from M6j6.
+  **Update (M6j9):** completed and passing on a real display-enabled portal
+  session; see [M6j9 §6](m6j9_phase1_gui_final_validation.md).
 - Screenshot capture reads the back buffer of the final smoke frame; it is a
   smoke-path feature, not an interactive one.
 - Two pre-existing desktop-dev full-suite unit failures
   (`unit_artifact_residual_discovery`, `unit_camera_calibration_report_loader`)
   are unrelated to this wave (example-bundle contents changed in `2a35a28`).
+  **Update (M6j8):** both fixed; the desktop-dev suite is back to 100/100.

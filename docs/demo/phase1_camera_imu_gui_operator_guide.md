@@ -252,7 +252,8 @@ artifact for a calibration session."
 **Current limitations (~30s).**
 "This is Phase 1: monocular camera and IMU only. Execution is synchronous — when you
 click Run the GUI waits for the tool to finish. There is no stereo, no camera-IMU
-extrinsics, no live streaming, and no session persistence yet."
+extrinsics, and no live streaming. Session files reopen a review layout, but they
+do not persist workflow run state."
 
 **Next phase (~15s).**
 "Phase 2 starts with stereo / multi-camera calibration design, then camera-IMU
@@ -266,7 +267,10 @@ extrinsics."
   (the GUI thread waits for the subprocess to finish).
 - No cancel button or progress bar.
 - No one-click full pipeline ("Run All").
-- No persistent session file; input paths and run state are in-memory only.
+- Session files (`mscal.gui_session.v1`, Artifact Review → Advanced / Session
+  File) persist **review references and UI preferences** only — load and save are
+  both implemented, but workflow **run state** is not persisted and is lost when
+  the window closes.
 - No live camera stream.
 - No live IMU stream.
 - No stereo calibration.

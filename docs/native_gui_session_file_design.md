@@ -1,7 +1,10 @@
 # Native GUI session file design (M5ae)
 
-**Status:** **Read-only load** implemented in M5af (`session_file_loader.cpp`,
-`apply_camera_calibration_review_session`). **Save** not implemented yet.  
+**Status:** **Load** implemented in M5af (`session_file_loader.cpp`,
+`apply_camera_calibration_review_session`); **save** implemented in M5ag
+(`session_file_writer.cpp`, covered by `unit_session_file_writer`). The GUI
+exposes both under Artifact Review → Advanced / Session File, with native
+open/save dialogs (M6j6).  
 **Target schema:** `mscal.gui_session.v1`  
 **Recommended extension:** `.mscal-session.yaml`
 

@@ -141,6 +141,11 @@ smoke/CLI path arguments (`--open-artifacts`, `--camera-data-source`,
   wave was executed on a headless host (Xvfb render smoke only). The portal
   backend additionally needs a running `xdg-desktop-portal`; see Known
   limitations.
+  **Update (M6j9):** no longer pending. Open-file, save-file, and folder
+  dialogs — plus cancel, Use Default, invalid-path feedback, the
+  dialog-unavailable fallback, and the `./~` guard — were interactively
+  validated on a real display-enabled portal session and all passed. See
+  [M6j9 §6](m6j9_phase1_gui_final_validation.md).
 
 ## Known limitations
 
