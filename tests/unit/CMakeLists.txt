@@ -5,6 +5,13 @@
 # reported via non-zero exit; PASS / FAIL banners go to stdout / stderr.
 #-----------------------------------------------------------------------------
 
+# A handful of tests below include OpenCV headers directly (to generate
+# fixture images); every leaf CMakeLists.txt in this repo that needs OpenCV
+# headers calls find_package() itself (see backends/opencv_intrinsics,
+# sources/live_recording, gui/workbench) rather than relying on directory
+# inheritance from an unrelated subdirectory.
+find_package(OpenCV CONFIG REQUIRED)
+
 function(mscal_add_unit_test name source)
   set(extra_libs ${ARGN})
   add_executable(${name} ${source})
@@ -139,6 +146,21 @@ mscal_add_unit_test(unit_live_camera_recording_replay
 set_tests_properties(
   unit_live_camera_recording unit_live_camera_recording_replay
   PROPERTIES LABELS "unit;live_source;live_recording")
+
+# M8f: OpenCV VideoCapture live Camera backend (generic smoke-test backend;
+# no physical camera required -- deterministic image-sequence fixture).
+if(MSCAL_WITH_OPENCV_CAMERA_BACKEND AND TARGET mscal_sources_live_opencv)
+  mscal_add_unit_test(unit_opencv_live_camera_source
+                      test_opencv_live_camera_source.cpp
+                      mscal::sources::live_opencv
+                      mscal::sources::live_recording
+                      mscal::adapters::camera_image_folder
+                      mscal::adapters::common
+                      opencv_imgcodecs
+                      opencv_core)
+  set_tests_properties(unit_opencv_live_camera_source PROPERTIES
+    LABELS "unit;live_source;opencv_camera_backend")
+endif()
 
 # M8d: live IMU recording pipeline + keystone imu_csv replay E2E.
 mscal_add_unit_test(unit_live_imu_recording
@@ -402,4 +424,24 @@ if(MSCAL_WITH_GUI AND TARGET mscal_gui_workbench)
   add_test(NAME unit_imu_live_capture COMMAND unit_imu_live_capture)
   set_tests_properties(unit_imu_live_capture PROPERTIES
     LABELS "unit;gui;live_source")
+
+  # M8f: guided OpenCV Live Camera capture controller (real backend, tested
+  # against a deterministic image-sequence built from the existing
+  # aprilgrid_synthetic fixture PNGs; no physical camera required).
+  if(MSCAL_WITH_OPENCV_CAMERA_BACKEND AND TARGET mscal_sources_live_opencv)
+    add_executable(unit_camera_opencv_live_capture
+                   test_camera_opencv_live_capture.cpp)
+    target_link_libraries(unit_camera_opencv_live_capture PRIVATE
+      mscal::gui::workbench
+      mscal::options)
+    target_include_directories(unit_camera_opencv_live_capture PRIVATE
+      ${CMAKE_SOURCE_DIR}/gui)
+    target_compile_features(unit_camera_opencv_live_capture PRIVATE cxx_std_20)
+    target_compile_definitions(unit_camera_opencv_live_capture PRIVATE
+      MSCAL_TEST_FIXTURE_ROOT="${CMAKE_CURRENT_SOURCE_DIR}/../fixtures")
+    add_test(NAME unit_camera_opencv_live_capture
+             COMMAND unit_camera_opencv_live_capture)
+    set_tests_properties(unit_camera_opencv_live_capture PROPERTIES
+      LABELS "unit;gui;live_source;opencv_camera_backend")
+  endif()
 endif()

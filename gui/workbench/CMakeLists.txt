@@ -61,6 +61,7 @@ add_library(mscal_gui_workbench STATIC
   frame_capture.cpp
   camera_live_capture.cpp
   imu_live_capture.cpp
+  camera_opencv_live_capture.cpp
 )
 
 add_library(mscal::gui::workbench ALIAS mscal_gui_workbench)
@@ -94,4 +95,12 @@ target_link_libraries(mscal_gui_workbench
 
 if(MSCAL_WITH_NATIVE_FILE_DIALOGS)
   target_link_libraries(mscal_gui_workbench PRIVATE nfd::nfd)
+endif()
+
+# M8f: OpenCV VideoCapture live Camera backend. camera_opencv_live_capture.cpp
+# always compiles (see its top-of-file #if MSCAL_WITH_OPENCV_CAMERA_BACKEND);
+# it links the backend library only when the flag -- and therefore the
+# target -- actually exists.
+if(MSCAL_WITH_OPENCV_CAMERA_BACKEND AND TARGET mscal_sources_live_opencv)
+  target_link_libraries(mscal_gui_workbench PRIVATE mscal::sources::live_opencv)
 endif()

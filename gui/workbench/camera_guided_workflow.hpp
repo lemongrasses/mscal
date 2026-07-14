@@ -44,7 +44,8 @@ struct GuidedCameraWorkflowState {
   bool                       guided_mode{true};
   bool                       show_advanced{false};
   std::string                session_name{"camera-calibration"};
-  // "image_folder" | "euroc_camera" | "live_camera" (M8e).
+  // "image_folder" | "euroc_camera" | "live_camera" | "live_camera_opencv"
+  // (M8e / M8f).
   std::string                data_source_type{"image_folder"};
   std::string                raw_dataset_path;
   GuidedTargetConfiguration  target;
@@ -56,6 +57,10 @@ struct GuidedCameraWorkflowState {
   // M8e: deterministic fake-source test profile - "normal" | "disconnect" |
   // "overflow". Never a real device; see camera_live_capture.hpp.
   std::string live_camera_fake_profile{"normal"};
+  // M8f: OpenCV VideoCapture device selector -- a decimal camera index
+  // (e.g. "0") or a video file/image-sequence path. Never a discovery
+  // list; see camera_opencv_live_capture.hpp.
+  std::string opencv_live_camera_device{"0"};
 };
 
 struct GuidedValidationResult {

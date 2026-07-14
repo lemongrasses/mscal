@@ -26,6 +26,9 @@ CapabilityRegistry CapabilityRegistry::from_build() {
 #if MSCAL_WITH_KALIBR_BRIDGE
   reg.enable(std::string{capability::kKalibrBridge});
 #endif
+#if MSCAL_WITH_OPENCV_CAMERA_BACKEND
+  reg.enable(std::string{capability::kLiveCameraOpenCv});
+#endif
   return reg;
 }
 

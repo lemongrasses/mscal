@@ -19,6 +19,8 @@ option(MSCAL_WITH_CERES          "Enable optional Ceres-based backends (Phase 2+
 option(MSCAL_WITH_KALIBR_BRIDGE  "Enable optional Kalibr bridge backend (Phase 4)." OFF)
 option(MSCAL_WITH_NATIVE_FILE_DIALOGS
   "Enable native file/folder dialogs (NFD-Extended) in the GUI workbench. Only used when MSCAL_WITH_GUI=ON." ON)
+option(MSCAL_WITH_OPENCV_CAMERA_BACKEND
+  "Build the OpenCV VideoCapture live Camera backend (M8f; generic smoke-test backend, not Basler/PTP)." ON)
 
 # Convert each option into a 0/1 macro for C++.
 foreach(_flag IN ITEMS
@@ -27,6 +29,7 @@ foreach(_flag IN ITEMS
   MSCAL_WITH_CERES
   MSCAL_WITH_KALIBR_BRIDGE
   MSCAL_WITH_NATIVE_FILE_DIALOGS
+  MSCAL_WITH_OPENCV_CAMERA_BACKEND
   MSCAL_USE_SYSTEM_DEPS
 )
   if(${_flag})
@@ -57,6 +60,7 @@ file(WRITE "${_capabilities_header}.in" "\
 #define MSCAL_WITH_CERES          @MSCAL_WITH_CERES_INT@
 #define MSCAL_WITH_KALIBR_BRIDGE  @MSCAL_WITH_KALIBR_BRIDGE_INT@
 #define MSCAL_WITH_NATIVE_FILE_DIALOGS @MSCAL_WITH_NATIVE_FILE_DIALOGS_INT@
+#define MSCAL_WITH_OPENCV_CAMERA_BACKEND @MSCAL_WITH_OPENCV_CAMERA_BACKEND_INT@
 #define MSCAL_USE_SYSTEM_DEPS     @MSCAL_USE_SYSTEM_DEPS_INT@
 
 #define MSCAL_VERSION_STRING      \"@PROJECT_VERSION@\"

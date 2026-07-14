@@ -14,3 +14,9 @@
 add_subdirectory(live_common)
 add_subdirectory(live_fakes)
 add_subdirectory(live_recording)
+
+# live_opencv: OpenCV VideoCapture live Camera backend (M8f). Gated so a
+# build can cleanly omit it; see cmake/Capabilities.cmake.
+if(MSCAL_WITH_OPENCV_CAMERA_BACKEND)
+  add_subdirectory(live_opencv)
+endif()

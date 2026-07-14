@@ -51,6 +51,11 @@ inline constexpr std::string_view kKalibrBridge     = "kalibr_bridge";
 // live_imu_backend) are added when a real backend exists (M8f/M8g).
 inline constexpr std::string_view kLiveCameraFakes  = "live_camera_fakes";
 inline constexpr std::string_view kLiveImuFakes     = "live_imu_fakes";
+// M8f: OpenCV VideoCapture live Camera backend. A generic smoke-test
+// backend (real device index or video file/image-sequence), independent of
+// MSCAL_WITH_GUI so headless unit tests can exercise it; the GUI exposes it
+// only when this AND kGui are both present. Not Basler/PTP (M8g+).
+inline constexpr std::string_view kLiveCameraOpenCv = "live_camera_opencv";
 }  // namespace capability
 
 }  // namespace mscal

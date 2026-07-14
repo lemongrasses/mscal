@@ -98,6 +98,10 @@ std::optional<GuidedCameraWorkflowState> parse_guided_camera(
       !value.empty()) {
     guided.live_camera_fake_profile = value;
   }
+  if (const auto value = yaml_string(node, "opencv_live_camera_device");
+      !value.empty()) {
+    guided.opencv_live_camera_device = value;
+  }
 
   const YAML::Node target = node["target"];
   if (target && target.IsMap()) {

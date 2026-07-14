@@ -643,6 +643,18 @@ set_tests_properties(e2e_native_gui_live_capture_integration PROPERTIES
   TIMEOUT 300
 )
 
+# M8f: OpenCV VideoCapture live Camera backend, GUI integration.
+add_test(
+  NAME e2e_native_gui_opencv_camera_backend
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_opencv_camera_backend.py
+)
+set_tests_properties(e2e_native_gui_opencv_camera_backend PROPERTIES
+  LABELS "e2e;gui;live_source;opencv_camera_backend"
+  TIMEOUT 300
+)
+
 # Agent workflow contract v2: one canonical protocol with thin wrappers.
 add_test(
   NAME e2e_agent_workflow_contract

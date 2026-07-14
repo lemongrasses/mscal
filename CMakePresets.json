@@ -28,6 +28,7 @@
         "MSCAL_WITH_APRILGRID": "ON",
         "MSCAL_WITH_CERES": "OFF",
         "MSCAL_WITH_KALIBR_BRIDGE": "OFF",
+        "MSCAL_WITH_OPENCV_CAMERA_BACKEND": "ON",
         "VCPKG_MANIFEST_FEATURES": "gui;aprilgrid"
       }
     },
@@ -43,6 +44,7 @@
         "MSCAL_WITH_APRILGRID": "ON",
         "MSCAL_WITH_CERES": "OFF",
         "MSCAL_WITH_KALIBR_BRIDGE": "OFF",
+        "MSCAL_WITH_OPENCV_CAMERA_BACKEND": "ON",
         "MSCAL_WARNINGS_AS_ERRORS": "ON",
         "VCPKG_MANIFEST_FEATURES": "aprilgrid"
       }
@@ -59,6 +61,7 @@
         "MSCAL_WITH_APRILGRID": "OFF",
         "MSCAL_WITH_CERES": "OFF",
         "MSCAL_WITH_KALIBR_BRIDGE": "OFF",
+        "MSCAL_WITH_OPENCV_CAMERA_BACKEND": "OFF",
         "VCPKG_MANIFEST_FEATURES": ""
       }
     },
@@ -73,7 +76,8 @@
         "MSCAL_WITH_GUI": "OFF",
         "MSCAL_WITH_APRILGRID": "OFF",
         "MSCAL_WITH_CERES": "OFF",
-        "MSCAL_WITH_KALIBR_BRIDGE": "OFF"
+        "MSCAL_WITH_KALIBR_BRIDGE": "OFF",
+        "MSCAL_WITH_OPENCV_CAMERA_BACKEND": "ON"
       }
     }
   ],

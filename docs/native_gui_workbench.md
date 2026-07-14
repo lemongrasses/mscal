@@ -551,13 +551,50 @@ Summary:
   deterministic capture-to-Finalized-handoff sequence before the first
   frame renders, for reproducible Xvfb screenshots.
 
+## M8f: OpenCV live Camera backend (first real backend)
+
+The Camera Calibration Guided page's source-type combo gained a fourth
+option, **OpenCV Live Camera** — the first real live Camera backend
+(`cv::VideoCapture`), sibling to (not a replacement for) M8e's **Live
+Camera (fake)**. It is a generic smoke-test backend, not the final
+Basler/PTP backend. Full detail is in the M8f implementation status of
+[`architecture/live_source_architecture.md`](architecture/live_source_architecture.md)
+and the validation record at
+[`manual_validation/runs/m8f_opencv_camera_backend.md`](manual_validation/runs/m8f_opencv_camera_backend.md).
+
+Summary:
+
+- **Capability-gated, honestly labeled.** Visible only when the build
+  links the backend (`mscal::capability::kLiveCameraOpenCv`, gated by a
+  new `MSCAL_WITH_OPENCV_CAMERA_BACKEND` CMake option, default on, and
+  independent of `MSCAL_WITH_GUI`); otherwise the existing
+  disabled-with-tooltip pattern. Panel text is explicit about
+  capability limits: host timestamps only, no PTP, no hardware trigger,
+  no exposure/gain control, no device discovery.
+- **Device selector**: a decimal camera index (e.g. `0`) or a video
+  file/image-sequence path, entered as free text.
+- **Same lifecycle and recording pipeline as the fake.**
+  `gui/workbench/camera_opencv_live_capture.{hpp,cpp}` is a sibling of the
+  M8e fake panel (unchanged), reusing the identical
+  Configure/Open/Start Recording/Stop Recording/Reset controls,
+  `CameraRecordingSession`, and image-folder handoff.
+- **Session persistence** gained one additive field,
+  `opencv_live_camera_device` (default `"0"`), following the
+  `live_camera_fake_profile` pattern exactly.
+- **Headless + Xvfb validation**: `--smoke-exit-after-opencv-camera-record`
+  runs a full real-backend capture in-process against a device/path (no
+  display); `--guided-camera-source-type live_camera_opencv` +
+  `--live-capture-autorun` (with `--opencv-camera-device`) drives the same
+  deterministic capture-to-Finalized-handoff sequence the fake uses.
+
 ## Future native features
 - Session file load/save (M5af+)
 - Workflow runner from GUI (explicit user action only)
 - Multi-sensor sessions
-- **Real Camera/IMU hardware backends — planned, not implemented (M8f/M8g).**
-  M8e wires only the M8b deterministic fakes into the Guided pages; see the
-  M8e section above and
+- **Real IMU hardware backend — planned, not implemented (M8g).** A real
+  Camera backend (OpenCV `cv::VideoCapture`, a generic smoke-test backend)
+  now exists (M8f); IMU still wires only the M8b deterministic fake into
+  the Guided page. See the M8e/M8f sections above and
   [`architecture/live_source_architecture.md`](architecture/live_source_architecture.md).
 
 See [`09_gui_direction.md`](09_gui_direction.md).
@@ -598,6 +635,17 @@ With **`desktop-dev`** (`MSCAL_WITH_GUI=ON`):
 - `e2e_native_gui_live_capture_integration` (M8e) — headless live-capture
   smoke for both sensors and all three profiles, plus an Xvfb
   `--live-capture-autorun` pass per sensor and a 640px narrow-layout pass
+- `unit_opencv_live_camera_source` (M8f, no GUI/ImGui) — the OpenCV
+  backend's lifecycle, invalid-source handling, frame/timestamp
+  validation, preview/recording independence, and the keystone
+  image-folder replay, all against a deterministic image-sequence (no
+  physical camera required)
+- `unit_camera_opencv_live_capture` (M8f) — the GUI panel controller
+  driven through the same deterministic image-sequence (no window, no
+  ImGui)
+- `e2e_native_gui_opencv_camera_backend` (M8f) — headless smoke (valid and
+  invalid device) plus Xvfb `--live-capture-autorun` passes (1280x800 and
+  640px narrow layout) for the OpenCV backend
 
 ## Related docs
 

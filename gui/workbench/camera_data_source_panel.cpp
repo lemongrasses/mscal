@@ -14,6 +14,7 @@
 #include "workbench/camera_target_observation_panel.hpp"
 #include "workbench/camera_workflow_config.hpp"
 #include "workbench/camera_live_capture.hpp"
+#include "workbench/camera_opencv_live_capture.hpp"
 #include "workbench/ui_util.hpp"
 
 #include "mscal/adapters/common/camera_adapter_registry.hpp"
@@ -205,35 +206,45 @@ void draw_data_source_section() {
     }
   }
 
-  const char* types[] = {"Image Folder", "EuRoC Camera", "Live Camera (fake)"};
+  const char* types[] = {"Image Folder", "EuRoC Camera", "Live Camera (fake)",
+                        "OpenCV Live Camera"};
   ImGui::SetNextItemWidth(160.0f);
-  if (ImGui::Combo("Source type", &ps.source_type_index, types, 3) &&
+  if (ImGui::Combo("Source type", &ps.source_type_index, types, 4) &&
       guided != nullptr) {
     guided->data_source_type = ps.source_type_index == 1   ? "euroc_camera"
                                : ps.source_type_index == 2 ? "live_camera"
-                                                            : "image_folder";
+                               : ps.source_type_index == 3
+                                   ? "live_camera_opencv"
+                                   : "image_folder";
   }
 
-  if (ps.source_type_index == 2) {
-    if (!camera_live_capture_available()) {
+  if (ps.source_type_index == 2 || ps.source_type_index == 3) {
+    const std::string session_name =
+        guided != nullptr ? guided->session_name : "camera-calibration";
+    const bool available = ps.source_type_index == 2
+                                ? camera_live_capture_available()
+                                : opencv_live_capture_available();
+    if (!available) {
       ImGui::TextDisabled(
           "Live capture requires a camera backend; not included in this "
           "build.");
-    } else {
-      const std::string session_name =
-          guided != nullptr ? guided->session_name : "camera-calibration";
-      if (draw_camera_live_capture_section(session_name)) {
-        // Finalized (complete) this frame: hand off to the existing
-        // image-folder guided workflow, exactly as if the operator had
-        // pointed Guided mode at this folder directly.
-        const ManagedCameraWorkspace ws = managed_camera_workspace(session_name);
-        const std::string images_dir    = (ws.recording / "images").string();
-        const std::string sidecar       = (ws.recording / "timestamps.csv").string();
-        ps.source_type_index            = 0;
-        std::snprintf(ps.path_input, sizeof(ps.path_input), "%s",
-                     images_dir.c_str());
-        scan_camera_dataset("sidecar_csv", sidecar);
-      }
+      return;
+    }
+    const bool finalized = ps.source_type_index == 2
+                                ? draw_camera_live_capture_section(session_name)
+                                : draw_camera_opencv_live_capture_section(
+                                      session_name);
+    if (finalized) {
+      // Finalized (complete) this frame: hand off to the existing
+      // image-folder guided workflow, exactly as if the operator had
+      // pointed Guided mode at this folder directly.
+      const ManagedCameraWorkspace ws = managed_camera_workspace(session_name);
+      const std::string images_dir    = (ws.recording / "images").string();
+      const std::string sidecar       = (ws.recording / "timestamps.csv").string();
+      ps.source_type_index            = 0;
+      std::snprintf(ps.path_input, sizeof(ps.path_input), "%s",
+                   images_dir.c_str());
+      scan_camera_dataset("sidecar_csv", sidecar);
     }
     return;
   }
@@ -488,6 +499,7 @@ void apply_guided_camera_source_type(const std::string& source_type) {
   auto& ps = panel_state();
   ps.source_type_index = source_type == "euroc_camera" ? 1
                          : source_type == "live_camera" ? 2
+                         : source_type == "live_camera_opencv" ? 3
                                                         : 0;
   if (auto* guided = get_guided_camera_workflow()) {
     guided->data_source_type = source_type;

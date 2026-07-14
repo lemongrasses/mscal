@@ -78,6 +78,8 @@ void emit_guided(YAML::Emitter& out,
   }
   out << YAML::Key << "live_camera_fake_profile" << YAML::Value
       << guided.live_camera_fake_profile;
+  out << YAML::Key << "opencv_live_camera_device" << YAML::Value
+      << guided.opencv_live_camera_device;
   out << YAML::Key << "target" << YAML::Value << YAML::BeginMap;
   out << YAML::Key << "type" << YAML::Value
       << (guided.target.type == GuidedTargetType::AprilGrid ? "aprilgrid"

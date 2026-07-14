@@ -40,11 +40,17 @@
 //   --live-capture-output-dir <dir> [--live-capture-fake-profile
 //   <normal|disconnect|overflow>] — headless in-process fake capture +
 //   manifest check, no subprocess, no display. --guided-camera-source-type
-//   <image_folder|euroc_camera|live_camera> / --guided-imu-source-type
-//   <csv|live_imu> preset the Guided source-type combo for interactive/
-//   screenshot runs; --live-capture-autorun additionally drives a full
-//   deterministic fake capture to a Finalized state before the first frame
-//   renders.
+//   <image_folder|euroc_camera|live_camera|live_camera_opencv> /
+//   --guided-imu-source-type <csv|live_imu> preset the Guided source-type
+//   combo for interactive/screenshot runs; --live-capture-autorun
+//   additionally drives a full deterministic fake capture to a Finalized
+//   state before the first frame renders.
+// M8f: --smoke-exit-after-opencv-camera-record --live-capture-output-dir
+//   <dir> --opencv-camera-device <index-or-path> — headless in-process
+//   OpenCV VideoCapture capture + manifest check, no display. Selecting
+//   --guided-camera-source-type live_camera_opencv also makes
+//   --live-capture-autorun drive the OpenCV backend (using
+//   --opencv-camera-device) instead of the fake.
 
 #include <cstdio>
 #include <cstdlib>
@@ -68,6 +74,7 @@
 #include "workbench/camera_target_observation_panel.hpp"
 #include "workbench/camera_workflow_config.hpp"
 #include "workbench/camera_live_capture.hpp"
+#include "workbench/camera_opencv_live_capture.hpp"
 #include "workbench/imu_allan_curve_preview.hpp"
 #include "workbench/imu_calibration_execution.hpp"
 #include "workbench/imu_live_capture.hpp"
@@ -137,6 +144,9 @@ int main(int argc, char** argv) {
   const char* guided_camera_source_type           = nullptr;
   const char* guided_imu_source_type              = nullptr;
   bool        live_capture_autorun                = false;
+  // M8f: OpenCV VideoCapture backend headless smoke + autorun.
+  bool        smoke_exit_after_opencv_camera_record = false;
+  const char* opencv_camera_device                  = nullptr;
 
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--smoke-exit") == 0) {
@@ -234,6 +244,10 @@ int main(int argc, char** argv) {
       guided_imu_source_type = argv[++i];
     } else if (std::strcmp(argv[i], "--live-capture-autorun") == 0) {
       live_capture_autorun = true;
+    } else if (std::strcmp(argv[i], "--smoke-exit-after-opencv-camera-record") == 0) {
+      smoke_exit_after_opencv_camera_record = true;
+    } else if (std::strcmp(argv[i], "--opencv-camera-device") == 0 && i + 1 < argc) {
+      opencv_camera_device = argv[++i];
     }
   }
 
@@ -480,6 +494,28 @@ int main(int argc, char** argv) {
     return EXIT_FAILURE;
   }
 
+  // Headless OpenCV live-Camera recording smoke (M8f): runs a full
+  // configure/open/start/wait/stop cycle against a real device index or a
+  // video-file/image-sequence path, in-process, no subprocess, no display.
+  if (live_capture_output_dir && smoke_exit_after_opencv_camera_record) {
+    namespace wb = mscal::gui::workbench;
+    const auto r = wb::smoke_run_opencv_camera_record(
+        live_capture_output_dir,
+        opencv_camera_device ? opencv_camera_device : "0");
+    if (r.ok) {
+      std::fprintf(stdout,
+                   "smoke-exit-after-opencv-camera-record: ok"
+                   " (status=%s frames_written=%llu)\n",
+                   r.manifest_status.c_str(),
+                   static_cast<unsigned long long>(r.frames_written));
+      return EXIT_SUCCESS;
+    }
+    std::fprintf(stderr,
+                 "smoke-exit-after-opencv-camera-record: failed: %s\n",
+                 r.error.c_str());
+    return EXIT_FAILURE;
+  }
+
   // Binary startup smoke: no display required.
   if (smoke_exit) {
     std::fprintf(stdout, "smoke-exit: ok\n");
@@ -650,6 +686,15 @@ int main(int argc, char** argv) {
         const std::string dir =
             wb::managed_imu_workspace(guided->session_name).recording.string();
         wb::imu_live_capture_autorun(dir, profile);
+      }
+    }
+    if (guided_camera_source_type &&
+        std::strcmp(guided_camera_source_type, "live_camera_opencv") == 0) {
+      if (auto* guided = wb::get_guided_camera_workflow()) {
+        const std::string dir =
+            wb::managed_camera_workspace(guided->session_name).recording.string();
+        wb::camera_opencv_live_capture_autorun(
+            dir, opencv_camera_device ? opencv_camera_device : "0");
       }
     }
   }

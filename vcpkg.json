@@ -17,7 +17,8 @@
       "features": [
         "calib3d",
         "jpeg",
-        "png"
+        "png",
+        "fs"
       ]
     },
     {

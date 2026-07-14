@@ -134,6 +134,30 @@ EuRoC Camera:
 This is a **deterministic fake for development and testing only** — there is
 no real camera backend in this build (see Section 10).
 
+### OpenCV Live Camera (real backend, generic smoke-test) demo (M8f)
+
+Select **OpenCV Live Camera** as the Source type. This is the first real
+Camera backend: `cv::VideoCapture` against a real camera device by index
+(e.g. `0`) or a video file/image-sequence path. It is a **generic
+smoke-test backend for validating the live Camera path end to end** — it is
+**not** the final Basler/PTP industrial-camera backend.
+
+1. Enter the device: a decimal index (e.g. `0` for `/dev/video0`) or a
+   video file/image-sequence path.
+2. Click **Configure** -> **Open** -> **Start Recording**. Opening a bad
+   index/path fails with a structured error, shown next to Source state.
+3. Watch the same lifecycle state, duration, and counters Live Camera
+   (fake) shows. Timestamps are always **host-received** — this backend
+   never claims device or PTP-synchronized timestamps.
+4. Click **Stop Recording** (for a video file, acquisition also ends on its
+   own at end-of-stream; Stop Recording still finalizes the manifest).
+5. On a **complete** recording, the panel hands off into the existing
+   Image Folder workflow exactly like Live Camera (fake).
+
+Capability limitations shown in the panel: host timestamps only, no PTP, no
+hardware trigger, no exposure/gain control, no device discovery. No
+Basler-specific controls exist anywhere in this build.
+
 ---
 
 ## 4. IMU workflow demo
@@ -249,6 +273,20 @@ rm -rf /tmp/mscal_phase1_demo_live_cam /tmp/mscal_phase1_demo_live_imu
   --live-capture-fake-profile disconnect
 ```
 
+OpenCV Live Camera smoke (M8f; requires a `desktop-dev` or `system-deps`
+build — the backend links whenever `MSCAL_WITH_OPENCV_CAMERA_BACKEND=ON`,
+the default in every preset). This example points at a real device index;
+substitute a video file/image-sequence path when no camera is attached:
+
+```bash
+rm -rf /tmp/mscal_phase1_demo_opencv_cam
+
+./build/desktop-dev/apps/mscal_gui/mscal-gui \
+  --smoke-exit-after-opencv-camera-record \
+  --live-capture-output-dir /tmp/mscal_phase1_demo_opencv_cam \
+  --opencv-camera-device 0
+```
+
 Representative IMU calibration smoke:
 
 ```bash
@@ -332,9 +370,19 @@ extrinsics."
   File) retain review references and optionally retain guided Camera and IMU
   configuration. Older files without the optional blocks remain valid. Process
   output and in-progress subprocess state are not persisted.
-- Live Camera / Live IMU (M8e) use only a **deterministic fake backend**
-  for development and testing; there is no real camera or IMU hardware
-  stream in this build.
+- Live IMU (M8e) uses only a **deterministic fake backend** for
+  development and testing; there is no real IMU hardware stream in this
+  build.
+- OpenCV Live Camera (M8f) is a real backend, but a **generic smoke-test
+  backend only** — not the final Basler/PTP industrial-camera backend. No
+  device discovery, no PTP/synchronized timestamps, no hardware trigger,
+  no exposure/gain control.
+- No live camera stream is fed directly into detection or calibration —
+  Live Camera (fake) and OpenCV Live Camera always record to a finite
+  dataset first (record-then-calibrate), then the operator continues
+  through the existing Detect -> Calibrate flow.
+- No live IMU stream is fed directly into Allan calibration — Live IMU
+  (fake) always records to a finite CSV dataset first.
 - No stereo calibration.
 - No camera-IMU extrinsic calibration.
 - Real dataset paths are **local** and **not committed**.
@@ -360,7 +408,11 @@ extrinsics."
 
 - Do not claim stereo calibration is implemented.
 - Do not claim camera-IMU extrinsic calibration is implemented.
-- Do not claim real camera or IMU hardware streaming is implemented — Live
-  Camera / Live IMU are a deterministic fake/test source only (M8e).
+- Do not claim real IMU hardware streaming is implemented — Live IMU is a
+  deterministic fake/test source only (M8e).
+- Do not claim OpenCV Live Camera (M8f) is the final industrial-camera
+  backend — it is a generic smoke-test backend only. Do not claim it
+  provides device timestamps, PTP synchronization, hardware trigger, or
+  exposure/gain control.
 - Do not claim execution is asynchronous.
 - Do not claim all real datasets are committed.

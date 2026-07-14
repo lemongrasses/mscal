@@ -624,7 +624,7 @@ stops rather than expands scope.
 | **M8c** | **Done** — live Camera recording pipeline: writer thread, images/ + timestamps.csv + atomically finalized manifest, keystone image-folder replay E2E; see §16 | M8b | `sources/live_recording/` camera recording session | integration + keystone replay E2E (recording loads via image_folder adapter) | any artifact/session schema change; any GUI wiring |
 | **M8d** | **Done** — live IMU recording pipeline: writer thread, canonical imu.csv + atomically finalized manifest, keystone imu_csv replay E2E; see §17 | M8b (parallel to M8c) | imu recorder component in `sources/live_recording/` | integration + keystone replay E2E (recording loads via imu_csv adapter) | any artifact/session schema change; any GUI wiring |
 | **M8e** | **Done** — guided GUI capture integration: Live source options gated on the fake capability, lifecycle panel, preview, record/stop, readiness handoff, session fields, headless + Xvfb smoke flags; see §18 | M8c + M8d | guided workflow + panels + session loader/writer additions | GUI unit/E2E with fakes; Xvfb visual pass; suites green | controls that would appear functional without a backend |
-| **M8f** | First real Camera backend (category chosen then; optional dependency via `MSCAL_WITH_*` + vcpkg feature + capability string) | M8e | one backend module | manual hardware validation run doc + all fake-based suites | SDK licensing/packaging conflicts; unbounded read APIs (no stop timeout support) |
+| **M8f** | **Done** — first real Camera backend: OpenCV `cv::VideoCapture`, a generic smoke-test backend; see §19 | M8e | `sources/live_opencv/` + GUI wiring | manual hardware validation run doc + all fake-based suites | SDK licensing/packaging conflicts; unbounded read APIs (no stop timeout support) |
 | **M8g** | First real IMU backend (same rules) | M8e (parallel to M8f) | one backend module | same pattern | same as M8f |
 | **M8h** | Live-source validation & release prep: end-to-end hardware calibrations, docs, operator guide, defaults tuning (queue sizes, thresholds) | M8f + M8g | docs, thresholds, polish only | full manual validation campaign; suites green | any discovered need for schema or math changes (new design wave instead) |
 
@@ -1027,3 +1027,101 @@ with no manual timing and no GUI interaction.
 - No live raw-preview pixel rendering, no capture-time target detection, no
   online Allan calculation, no provisional calibration — all explicitly
   deferred, matching the M8b–M8e roadmap.
+
+---
+
+## 19. Implementation status — M8f (implemented)
+
+The first real live Camera backend exists: OpenCV `cv::VideoCapture`.
+Validation record:
+[`../manual_validation/runs/m8f_opencv_camera_backend.md`](../manual_validation/runs/m8f_opencv_camera_backend.md).
+
+### 19.1 Scope and capability
+
+`OpenCvLiveCameraSource` (`sources/live_opencv/`) is the §9 "generic video
+backend" category: broad device coverage via `cv::VideoCapture`, weak
+(host-only) timestamps. It is explicitly **not** the industrial
+Basler/pylon backend §9 also names — no device discovery, no PTP, no
+hardware trigger, no exposure/gain control. `kLiveCameraOpenCv`
+(`"live_camera_opencv"`) is a new capability, gated by a new
+`MSCAL_WITH_OPENCV_CAMERA_BACKEND` CMake option (default **on**, since
+OpenCV `videoio` is already present in every build profile this repo
+supports — no new vcpkg feature was needed for the module itself).
+Deliberately independent of `MSCAL_WITH_GUI` (unlike `kLiveCameraFakes`),
+so the backend and its tests build and run in `system-deps` too; the GUI
+exposes the option only when both `kLiveCameraOpenCv` and `kGui` are
+present.
+
+### 19.2 Backend implementation
+
+Satisfies the exact M8b `ILiveCameraSource` contract and lifecycle state
+machine, so the existing GUI lifecycle-button logic and
+`CameraRecordingSession` work unchanged. Device selector convention
+(`LiveCameraSourceConfig::device`): an all-digit string opens a camera
+index; any other string is a path, including an OpenCV image-sequence
+pattern (`frame_%d.png`) opened through the imgcodecs-backed `CAP_IMAGES`
+reader — no ffmpeg/gstreamer dependency, and the deterministic path
+automated tests use instead of requiring physical hardware. Frames are
+validated as `Bgr8` (`CV_8UC3`) or `Gray8` (`CV_8UC1`); anything else is a
+counted rejection, never a silent reinterpretation. The public header has
+no OpenCV types (PIMPL), matching `backends/opencv_intrinsics` and
+`backends/opencv_detectors`.
+
+Timestamps are always host `CLOCK_MONOTONIC` receive time —
+`t_device_ns` is always absent and `device_clock_domain` is always `None`;
+this backend never claims a device or synchronized timestamp it cannot
+actually provide (§5.2's `host` fallback policy, honestly applied). A
+video file's end-of-stream and a camera read failure are indistinguishable
+through `cv::VideoCapture`'s portable API, so both simply end production —
+mirroring `FakeLiveCameraSource`'s finite-script completion rather than
+fabricating a disconnect this backend cannot detect: the lifecycle stays
+Capturing until the caller calls `stop()`, which then finalizes a
+**complete** recording. No exception ever escapes the acquisition thread
+(`cv::Exception` is caught around both `open()` and `read()`).
+
+### 19.3 Threading, shutdown, and the one open stop-timeout gap
+
+A dedicated acquisition thread owns the (potentially blocking)
+`cv::VideoCapture::read()` call; `stop()`/`close()` are idempotent from
+every state, joining that thread. For a real camera, `stop()` is bounded
+in practice by at most one in-flight `read()` call (roughly one frame
+period for a free-running device) rather than by the provisional M8a 5 s
+stop timeout, which **remains unimplemented** — the same gap M8c/M8d
+already flagged as deferred to this wave's backend selection. This was
+judged not to trigger the roadmap's "unbounded read APIs" stop condition
+because a standard UVC webcam's `read()` reliably returns within one frame
+period (bounded, not unbounded); it remains an unvalidated assumption
+pending real hardware access.
+
+### 19.4 GUI integration and handoff
+
+`gui/workbench/camera_opencv_live_capture.{hpp,cpp}` is a sibling of the
+M8e fake panel, not a modification of it. The Camera source combo gained
+a fourth entry, "OpenCV Live Camera"; disabled+tooltip when
+`kLiveCameraOpenCv` is absent, otherwise a free-text device field plus the
+same Configure/Open/Start Recording/Stop Recording/Reset lifecycle and
+monitoring counters as the fake panel, plus explicit capability-limitation
+text (host timestamps only, no PTP, no hardware trigger, no exposure/gain
+control). Finalization handoff reuses the exact same
+`scan_camera_dataset("sidecar_csv", ...)` path the fake panel already
+uses. `camera_opencv_live_capture.cpp` always compiles into the GUI target
+(matching the `native_file_dialog.cpp` pattern): its own top-level `#if
+MSCAL_WITH_OPENCV_CAMERA_BACKEND` guards the real implementation, with a
+safe stub when the flag is off, so the GUI build never depends on the
+backend library existing. `GuidedCameraWorkflowState` gained one additive
+session field, `opencv_live_camera_device` (default `"0"`), following the
+`live_camera_fake_profile` pattern exactly. `--smoke-exit-after-opencv-
+camera-record` and `--guided-camera-source-type live_camera_opencv` +
+`--live-capture-autorun` follow the M8e headless/Xvfb hook shapes exactly.
+
+### 19.5 Still provisional / next boundaries
+
+- The bounded-by-one-frame-period `stop()` behavior is implemented but
+  unvalidated against real hardware (no physical camera was available for
+  this wave); §19.3's stop-timeout gap remains open.
+- Resolution negotiation (`CAP_PROP_FRAME_WIDTH`/`HEIGHT`) is best-effort
+  and unvalidated against a real device.
+- M8g: first real IMU backend (same rules), `live_imu_backend`-style
+  capability. No IMU backend, device discovery, PTP/Camera-IMU
+  synchronization, provisional Camera calibration, online Allan
+  calculation, or broad GUI redesign happened in M8f.

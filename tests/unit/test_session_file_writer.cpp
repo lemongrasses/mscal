@@ -44,6 +44,8 @@ mscal::gui::workbench::GuiSessionDocument make_sample_document() {
   // fields; only configuration is persisted, never runtime/thread state.
   camera.guided->data_source_type = "live_camera";
   camera.guided->live_camera_fake_profile = "disconnect";
+  // M8f: OpenCV device selector is the same additive-config-only pattern.
+  camera.guided->opencv_live_camera_device = "1";
   doc.camera = camera;
   mscal::gui::workbench::ImuGuiSession imu;
   imu.guided = mscal::gui::workbench::GuidedImuWorkflowState{};
@@ -136,6 +138,9 @@ int main(int argc, char** argv) {
   if (text.find("live_camera_fake_profile: disconnect") == std::string::npos) {
     return fail("guided camera live-capture fake profile");
   }
+  if (text.find("opencv_live_camera_device: 1") == std::string::npos) {
+    return fail("guided camera opencv live-capture device");
+  }
   if (text.find("data_source_type: live_imu") == std::string::npos ||
       text.find("live_imu_fake_profile: overflow") == std::string::npos) {
     return fail("guided IMU live-capture settings");
@@ -193,6 +198,9 @@ int main(int argc, char** argv) {
       loaded.document.camera->guided->live_camera_fake_profile !=
           "disconnect") {
     return fail("round-trip guided camera live-capture settings");
+  }
+  if (loaded.document.camera->guided->opencv_live_camera_device != "1") {
+    return fail("round-trip guided camera opencv live-capture device");
   }
   if (!loaded.document.imu || !loaded.document.imu->guided ||
       loaded.document.imu->guided->session_name != "guided imu round trip" ||
