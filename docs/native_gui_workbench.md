@@ -503,6 +503,11 @@ before the render loop). Validation: `unit_path_utils`,
 - Session file load/save (M5af+)
 - Workflow runner from GUI (explicit user action only)
 - Multi-sensor sessions
+- **Live camera and live IMU capture — planned, not implemented.** Architecture
+  (source contracts, lifecycle, buffering, session recording, GUI flow, waves
+  M8b–M8h) is defined in
+  [`architecture/live_source_architecture.md`](architecture/live_source_architecture.md).
+  No live-capture controls exist in the GUI today.
 
 See [`09_gui_direction.md`](09_gui_direction.md).
 

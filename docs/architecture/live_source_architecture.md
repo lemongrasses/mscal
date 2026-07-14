@@ -1,0 +1,654 @@
+# Live Camera and IMU Source Architecture (M8a)
+
+Status: **design only** — nothing in this document is implemented. M8a defines
+the contracts, lifecycle, timing semantics, buffering rules, recording model,
+GUI behavior, and a bounded implementation roadmap for adding a live
+single-camera source and a live six-axis IMU source to the existing guided
+calibration workflows. Production code for live capture lands in M8b–M8h.
+
+Scope guardrails, repeated from the task contract because they shape every
+decision below:
+
+- **Single camera only.** No stereo, camera-pair, rig, or multi-camera
+  abstractions anywhere in this design.
+- **One local Camera source and one local IMU source.** This is not a
+  distributed-streaming framework.
+- **No Camera–IMU temporal or extrinsic calibration**, no PTP implementation,
+  no calibration-math or detector changes, no artifact-schema migration.
+
+---
+
+## 1. Audit of the existing source paths
+
+Everything below was verified against the repository at commit `c3ca402`
+(M7d). File references are to real code.
+
+### 1.1 What exists today
+
+| Area | Location | Behavior |
+|------|----------|----------|
+| Camera adapter contract | `adapters/common/.../camera_dataset_reader.hpp` | `ICameraDatasetReader::read(config) -> Expected<CameraDataset>` — one-shot, finite, batch load |
+| Camera dataset | `adapters/common/.../camera_dataset.hpp` | `CameraDataset` = SensorId + `vector<CameraFrame>` + `CameraAdapterMetadata`. Frames hold `ImageRef` **locators**, never pixel buffers |
+| image_folder adapter | `adapters/camera_image_folder/` | Non-recursive directory scan; optional **timestamp sidecar CSV** (`filename` + `timestamp`/`timestamp_ns` columns, header-driven unit inference) via `camera_timestamp_sidecar.{hpp,cpp}` |
+| euroc_camera adapter | `adapters/euroc_camera/` | `mav0/camN/data.csv` + `data/*.png`; nanosecond timestamps from `data.csv` |
+| IMU adapter contract | `adapters/common/.../imu_dataset_reader.hpp` | `IImuDatasetReader::read(config) -> Expected<ImuDatasetLoad>`; canonical SI units (rad/s, m/s²), canonical int64 ns timestamps; no throwing across the boundary; no silent format fallback |
+| imu_csv adapter | `adapters/imu_csv/` | One header row; recognized aliases (`t`/`timestamp`/`timestamp_ns`…, `wx..wz`, `ax..az`); unit inference from header first, then median magnitude |
+| Canonical time | `core/include/mscal/time/timestamp.hpp` | `Timestamp` = int64 nanoseconds since an **arbitrary epoch**; epoch interpretation is adapter-defined and recorded in diagnostics |
+| Canonical camera frame | `core/include/mscal/sensors/camera_frame.hpp` | `CameraFrame{SensorId, Timestamp, ImageRef, ImageMetadata}`; `ImageMetadata` already has `exposure_s`, `iso`, `notes` |
+| Canonical IMU sample | `core/include/mscal/sensors/imu_sample.hpp` | `ImuSample{Timestamp, Vec3 gyro_rad_s, Vec3 accel_m_s2}`; `ImuMetadata` has `inferred_sample_rate_hz`, `row_count` |
+| Guided Camera workflow | `gui/workbench/camera_guided_workflow.{hpp,cpp}` | Managed workspace, generated target/camera YAML, validation, `data_source_type` ∈ {`image_folder`, `euroc_camera`} |
+| Guided IMU workflow | `gui/workbench/imu_guided_workflow.{hpp,cpp}` | CSV inspection/suggestion, normalization into `imu/guided_input.csv` when needed |
+| Managed workspace | `managed_session_root()` in `camera_guided_workflow.cpp` + `sanitize_session_component()` in `ui_util.cpp` | `/tmp/mscal/<sanitized-session-name>/` with `generated/`, `camera/{detect,selected,calibration}`, `imu/{calibration}`, `reports/` |
+| Session persistence | `gui/workbench/session_file_model.hpp`, loader/writer | `mscal.gui_session.v1`; optional `camera.guided` / `imu.guided` blocks; paths + preferences only; legacy files load |
+| Execution hooks | `camera_detector_execution.*`, `camera_calibration_run.*`, `imu_calibration_execution.*` | **Synchronous, blocking** `mscal-cli` subprocess runs (documented prototype; GUI freezes during runs) |
+| Headless smoke | `apps/mscal_gui/main.cpp` | `--smoke-exit-*` flags run loaders headlessly and exit **before** the render loop; never open dialogs |
+| Build profiles | `CMakePresets.json`, `scripts/build_and_test.sh` | `desktop-dev` (GUI ON, vcpkg), `headless-ci` (GUI OFF, -Werror), `no-aprilgrid`, `system-deps` (degraded, no vcpkg) |
+| Optional deps pattern | `MSCAL_WITH_*` CMake options, vcpkg manifest features, `CapabilityRegistry` (`core/.../capability_registry.hpp`) | String capability names (`gui`, `aprilgrid_detector`, …) populated from build macros; missing capability → `ErrorCode::CapabilityMissing`; `MSCAL_WITH_NATIVE_FILE_DIALOGS` shows the disabled-with-tooltip pattern |
+
+### 1.2 What can be reused unchanged
+
+- The **canonical data model** (`Timestamp`, `CameraFrame`/`ImageRef`,
+  `ImuSample`/`ImuDataset`) — live capture produces exactly these types at its
+  output boundary.
+- The **finite dataset adapter contracts and registries** — they remain the
+  *only* way detector and calibration code consumes data.
+- The **managed workspace + sanitizer** — live recordings are new leaves under
+  the same `/tmp/mscal/<session>/` root.
+- The **guided workflow state structs and session persistence** — new
+  live-source fields are optional additive blocks, like `imu.guided` was.
+- The **capability/optional-dependency pattern** — live backends become new
+  `MSCAL_WITH_*` options + capability strings + disabled-UI-with-tooltip.
+- The **headless smoke pattern** — future live-capture smoke flags follow
+  `--smoke-exit-*`.
+- The **CLI execution hooks** — Detect/Calibrate on a recorded live session is
+  byte-for-byte the existing file-based path.
+
+### 1.3 What assumes finite file-based datasets (and stays that way)
+
+- `ICameraDatasetReader::read()` / `IImuDatasetReader::read()` are one-shot
+  batch loads. **They are not extended with streaming methods.**
+- The GUI preview panels, detector execution, selection, and calibration all
+  operate on directories/files that already exist.
+- The blocking-subprocess execution hooks are acceptable for bounded CLI runs
+  but are explicitly **not** a pattern live acquisition may follow (§10).
+
+### 1.4 The central design decision: record-then-calibrate
+
+Live sources never stream into the detector or the solver. A live source's
+only calibration-facing output is a **finite recorded dataset** in the managed
+workspace, in formats the existing `image_folder` and `csv` adapters already
+read. After "Stop recording", the guided workflow proceeds exactly as if the
+operator had pointed it at a folder/CSV — because they effectively have.
+
+```mermaid
+flowchart LR
+  subgraph new["New in M8b+ (acquisition layer)"]
+    dev[Device] --> src[Live source\nacquisition thread]
+    src --> rec[Recording writer\nthread]
+    src -.decimated.-> prev[GUI preview]
+  end
+  subgraph existing["Existing (unchanged)"]
+    rec --> ds["/tmp/mscal/&lt;session&gt;/\ncamera/recording/ or imu/recording/"]
+    ds --> ad[image_folder / csv adapters]
+    ad --> det[detect-targets-debug]
+    det --> cal[camera-calibrate / imu-calibrate]
+  end
+```
+
+Consequences:
+
+- Zero detector changes, zero calibration-math changes, zero CLI changes.
+- File and live sources converge at the filesystem boundary, not at a new
+  in-memory streaming interface that every consumer would have to learn.
+- Replay is free: a recorded session *is* a file-based dataset.
+- CLI users can calibrate a GUI-recorded session and vice versa.
+
+---
+
+## 2. Source architecture and responsibility boundaries
+
+Two small, sensor-specific interfaces (conceptual names; final naming in M8b):
+
+- `ILiveCameraSource` — one local camera producing frames.
+- `ILiveImuSource` — one local six-axis IMU producing gyro+accel samples.
+
+They are deliberately **not** unified under a generic `ILiveSource<T>`
+template: two concrete sensors do not justify the abstraction, and the
+contract text stays readable per sensor. Shared *vocabulary* types (lifecycle
+state enum, drop counters, capability flags, clock-domain enum) live in one
+small shared header.
+
+Responsibility boundaries:
+
+| Responsibility | Owner | Notes |
+|---|---|---|
+| Source configuration | GUI guided workflow state → immutable config struct passed at `configure()` | Device selector string, requested resolution/pixel format (camera), requested sample rate (IMU), sensor_id. Sensor_id is user-supplied, never invented (matches adapter rule) |
+| Device discovery | Backend, behind `supports_device_discovery` capability | Returns a list of `{stable_id, human_label}`. Backends without discovery accept a user-typed device string (e.g. a path or URL) |
+| Open / close | Source (`open()` / `close()`) | Acquires/releases the device handle. `close()` is idempotent |
+| Start / stop | Source (`start()` / `stop()`) | Starts/stops the acquisition thread. `stop()` is idempotent and bounded by a timeout (§10) |
+| Frame/sample acquisition | Acquisition thread inside the source | Never on the GUI thread |
+| Timestamp assignment | Source, per envelope (§4, §5) | Device timestamp if the backend provides one; host monotonic receive time always |
+| Metadata | Source fills envelope fields; backend capability flags say which are meaningful | |
+| Bounded buffering | Source owns the recording queue and the preview slot (§6) | |
+| Dropped-data accounting | Source-maintained monotonic counters, visible to GUI and written into the recording manifest | |
+| Error propagation | Status/Expected values and a sticky per-source error state + message; **no exceptions across the boundary** (matches adapter rule) | |
+| Recording | A recording writer component (own thread) consuming the recording queue; not part of the source interface itself | §7 |
+| Conversion to finite dataset | Recording writer output *is* the finite dataset; a small finalize step writes the manifest and validates continuity | §7 |
+| Replay | Existing `image_folder` / `csv` adapters read the recording; no new replay engine | §7.6 |
+
+File-based sources are untouched: they already satisfy "finite dataset in,
+calibration out". No file-source code is rewritten to implement the live
+interfaces; the convergence point is the recorded dataset on disk.
+
+---
+
+## 3. Lifecycle and state machine
+
+One deterministic state machine per live source instance:
+
+```mermaid
+stateDiagram-v2
+  [*] --> Unconfigured
+  Unconfigured --> Configured : configure(config) ok
+  Configured --> Configured : configure(config) again
+  Configured --> Opening : user Open / user Start
+  Opening --> Ready : backend opened ok
+  Opening --> Error : open failed
+  Ready --> Capturing : start() ok
+  Ready --> Stopped : close()
+  Capturing --> Stopping : user Stop / app exit / fatal backend event
+  Stopping --> Stopped : acquisition thread joined,\nwriter drained, manifest finalized
+  Stopping --> Error : stop timeout exceeded
+  Capturing --> Error : device disconnect / fatal read error
+  Error --> Configured : user Reset (after close/cleanup)
+  Stopped --> Configured : user Reconfigure
+  Stopped --> [*]
+```
+
+### 3.1 Transition rules
+
+| From → To | Caused by | Notes |
+|---|---|---|
+| Unconfigured → Configured | User completes the source form (GUI) | Pure state; no device I/O |
+| Configured → Opening | User presses **Open device** (or **Start**, which implies open) | Open runs off the GUI thread; GUI shows "Opening…" |
+| Opening → Ready | Backend reports the device opened with negotiated settings | Negotiated values (actual resolution, actual rate) are recorded and shown |
+| Opening → Error | Backend open failure | Error message + suggested action; device handle released |
+| Ready → Capturing | `start()` — begins acquisition and (if armed) recording | Preview may run in Capturing without recording ("preview-only") |
+| Capturing → Stopping | User **Stop**, application exit, or fatal backend event | Stop is *requested*, then confirmed |
+| Stopping → Stopped | Acquisition thread joined, recording queue drained, manifest finalized | The only path that yields a *complete* recording |
+| Capturing → Error | Device disconnect, unrecoverable read error | Recording writer still drains what it has and finalizes a **partial** manifest (§7.4) |
+| Error → Configured | User **Reset** | Cleanup (close + join + release) must already have run; Reset never skips cleanup |
+| Stopped → Configured | User changes configuration | |
+
+### 3.2 Rules
+
+- **Idempotent stop and close.** Calling `stop()`/`close()` in any state is
+  legal and a no-op where meaningless. Cleanup code never needs to check
+  state first.
+- **Cancellation.** "Cancel" during Opening requests abort; if the backend
+  cannot abort an in-flight open, the open completes and is immediately
+  closed. The GUI never blocks on cancel.
+- **Device disconnect.** Transition to Error with a sticky message. The
+  in-flight recording is drained and finalized as *partial* — never deleted.
+  Reconnect is a manual user action in M8b–M8e (Reset → Open); automatic
+  reconnect is a backend capability (`supports_reconnect`) that no planned
+  wave before M8f implements.
+- **Application exit.** Shutdown requests Stop on any Capturing source, waits
+  up to the stop timeout (§10), finalizes the manifest (partial if needed),
+  and exits. A hard kill leaves a recoverable-on-inspection recording (§7.4).
+- **Partial recordings remain usable** when they meet the same eligibility
+  rules as any dataset (§7.5). A crash mid-write loses at most the in-flight
+  image/CSV tail and the final manifest rewrite.
+
+---
+
+## 4. Data contracts
+
+Conceptual envelopes — documentation-level pseudocode, **not** production
+headers (those land in M8b):
+
+```text
+LiveCameraFrame
+  payload            owned contiguous byte buffer (moved, never shared mutably)
+  width, height      int
+  pixel_format       enum {Gray8, RGB8, BGR8, YUYV, MJPEG, ...}   # M8b fixes the initial set
+  seq                uint64, per-capture-run, starts at 0, +1 per frame the
+                     backend delivered (drops create visible gaps downstream
+                     only in counters, never in seq)
+  t_device           optional int64 ns   # absent when backend can't provide it
+  t_host_recv        int64 ns, host CLOCK_MONOTONIC at driver hand-off
+  t_sync             optional int64 ns   # reserved; only PTP-class backends (§5.5)
+  exposure, gain     optional doubles    # only when backend reports them
+  source_id          string  (user-supplied sensor_id, e.g. "cam0")
+
+LiveImuSample
+  gyro_x/y/z         double, rad/s        # canonical units at the envelope
+  accel_x/y/z        double, m/s²         # boundary; backend converts
+  seq                uint64, same semantics as camera seq
+  t_device           optional int64 ns
+  t_host_recv        int64 ns (CLOCK_MONOTONIC)
+  t_sync             optional int64 ns    # reserved
+  source_id          string ("imu0")
+
+per-source live counters (not per envelope)
+  delivered, dropped_preview, dropped_queue, backend_reported_drops : uint64
+  nominal_sample_rate_hz / negotiated_frame_rate : optional double
+  clock_domain of t_device : enum {None, DeviceMonotonic, DeviceEpochUnknown,
+                                   HostMapped, ExternalSync}
+```
+
+Ownership, copying, lifetime, thread boundaries:
+
+- The acquisition thread **owns** each envelope it creates and moves it into
+  the recording queue; the writer thread takes exclusive ownership on pop.
+  There is no shared mutable pixel buffer.
+- The preview path (§6.3) receives a **copy** (camera: possibly downscaled;
+  IMU: appended to a bounded ring). Preview never borrows the recording
+  buffer across threads.
+- IMU envelopes are tiny and always copied by value.
+- Nothing hands a raw device/driver pointer across a thread boundary; the
+  backend copies out of driver memory inside the acquisition thread.
+- Units are canonical **at the envelope boundary** (rad/s, m/s², ns), matching
+  the existing adapter rule, so downstream code never sees vendor units.
+  The backend records the original device unit/range in recording metadata.
+
+---
+
+## 5. Timestamp and synchronization policy
+
+### 5.1 Terminology (used consistently in code, docs, and manifests)
+
+| Term | Meaning |
+|---|---|
+| **device time** (`t_device`) | Timestamp assigned by the device/driver, in the device's clock domain |
+| **host receive time** (`t_host_recv`) | Host `CLOCK_MONOTONIC` captured when the acquisition thread receives the data. Always present |
+| **synchronized time** (`t_sync`) | Time in an external reference domain (e.g. PTP). Reserved field; **no wave in this roadmap implements it** |
+| **recorded session time** | The timestamp written into the recorded dataset (`timestamps.csv` / `imu.csv`) that downstream calibration consumes |
+
+### 5.2 Precedence for recorded session time
+
+```text
+t_sync (if present)  >  t_device (if present and valid)  >  t_host_recv
+```
+
+The chosen domain is recorded once per recording in the manifest
+(`timestamp_policy: device | host | sync`), never mixed within one recording.
+If device timestamps become invalid mid-recording (§5.3), the recording
+**continues in the same domain** with repaired values and a counted warning —
+switching domains mid-file would corrupt rate/interval statistics.
+
+### 5.3 Validation and failure behavior
+
+- **Unavailable device timestamps:** policy = `host`. Perfectly valid for
+  Allan-variance IMU calibration and single-camera intrinsics, which need
+  good relative timing, not absolute epoch.
+- **Regressing or repeating device timestamps:** the recorder validates
+  monotonicity online. A regression/repeat increments a visible counter,
+  logs the first few offenders, and the affected record's session time is
+  repaired to `previous + nominal_interval` (with the raw device value still
+  preserved, §5.4). If more than a small fraction (M8b fixes the threshold;
+  proposed 1%) of records need repair, the recording is flagged
+  `timestamps: suspect` in the manifest and the GUI shows a warning before
+  Detect/Calibrate.
+- Monotonicity of `t_host_recv` is guaranteed by `CLOCK_MONOTONIC`; it is the
+  fallback and the reference for lag/interval diagnostics.
+
+### 5.4 Original and normalized values
+
+Recordings preserve **both**: the recorded session time (normalized, ns,
+monotonic) and the original device timestamp when one existed. For the camera
+this means `timestamps.csv` carries the session time (what the adapter reads)
+and the manifest/extended columns carry originals; for the IMU the canonical
+`imu.csv` carries session time in `timestamp_ns` and the original device
+timestamp is preserved in an auxiliary column ignored by the CSV adapter
+(extra columns are tolerated by the existing parser) — auditable without any
+schema change.
+
+### 5.5 Future external synchronization (documented, not designed)
+
+A PTP-synchronized or hardware-triggered source is representable later as:
+`clock_domain = ExternalSync`, `t_sync` populated, `timestamp_policy: sync`.
+Nothing else in this architecture changes shape. Cross-sensor time alignment
+(Camera–IMU temporal calibration) is explicitly out of scope for M8a–M8h.
+
+### 5.6 Units and precision
+
+All timestamps are int64 nanoseconds (`mscal::Timestamp`), the existing
+canonical form. Epoch is arbitrary-but-fixed per recording, matching the
+documented `Timestamp` contract; the manifest records which clock the epoch
+belongs to.
+
+---
+
+## 6. Buffering and backpressure
+
+Two independent consumer paths with **different loss rules**:
+
+| Path | Loss policy | Rationale |
+|---|---|---|
+| **Recording** (calibration data) | Bounded queue; when full, **drop newest** (reject the incoming item), count it, warn | Calibration must not silently lose data; when it must lose data, it does so *visibly* and keeps the already-queued contiguous history intact |
+| **Preview** (GUI) | Latest-value slot (camera) / bounded ring (IMU); overwrite freely, count overwrites | Preview only needs recency; losing preview data is normal and harmless |
+
+Rules:
+
+- **No silent loss anywhere.** Every drop increments a named counter
+  (`dropped_queue`, `dropped_preview`, `backend_reported_drops`) shown live in
+  the GUI (§8) and persisted in the recording manifest (§7).
+- **Producer never blocks on a full queue.** Blocking the acquisition thread
+  would push loss into the driver where it becomes invisible. Reject-newest
+  keeps drop accounting in our code. (Oldest-drop is rejected: it silently
+  shifts the recording's start and breaks "already queued = already safe".)
+- **Queue capacities** are fixed at configure time. Proposed defaults for M8c/
+  M8d validation: camera 64 frames (≈ 2 s at 30 fps) with an additional
+  byte-budget cap (proposed 512 MB) since frame size varies; IMU 16384 samples
+  (≈ 80 s at 200 Hz; IMU should effectively never drop).
+- **Recording writer lag** (queue depth, bytes in flight) is a live metric; a
+  sustained-high watermark raises an overload warning in the GUI *before*
+  drops start.
+- **Preview decimation:** camera preview renders at most the GUI frame rate
+  from the latest-value slot (decimation is implicit — intermediate frames are
+  overwritten); IMU preview appends to a fixed ring (proposed 30 s at
+  nominal rate) drawn per GUI frame.
+- **Memory limits:** the queue bounds above are the memory policy; there is no
+  unbounded growth path. A recording that would exceed disk headroom is a
+  writer error (Error state), not a bigger buffer.
+
+---
+
+## 7. Session recording
+
+### 7.1 Workspace layout (additive to the existing managed workspace)
+
+```text
+/tmp/mscal/<sanitized-session-name>/
+  generated/                     # existing (M7c)
+  camera/
+    detect/ selected/ calibration/   # existing (M7c)
+    recording/                   # NEW — live camera recording
+      images/
+        frame_0000000000_<t_ns>.png
+        frame_0000000001_<t_ns>.png
+        ...
+      timestamps.csv             # sidecar: filename,timestamp_ns
+      source_manifest.yaml       # provenance + counters (additive schema)
+  imu/
+    guided_input.csv calibration/    # existing (M7d)
+    recording/                   # NEW — live IMU recording
+      imu.csv                    # canonical: timestamp_ns,wx,wy,wz,ax,ay,az[,device_timestamp_ns]
+      source_manifest.yaml
+  reports/                       # existing
+```
+
+Compatibility is by construction:
+
+- `camera/recording/images/` + `timestamps.csv` is read by the **existing
+  image_folder adapter** with its **existing sidecar parser**
+  (`filename` + `timestamp_ns` header → nanosecond inference; verified against
+  `camera_timestamp_sidecar.cpp`).
+- `imu/recording/imu.csv` uses the canonical header the **existing imu_csv
+  adapter** recognizes (`timestamp_ns` → ns; `wx..az` aliases). The optional
+  `device_timestamp_ns` column is ignored by the parser (extra columns are
+  tolerated) and exists only for audit (§5.4).
+- `source_manifest.yaml` is a **new, additive** file no existing reader looks
+  at. Proposed schema id `mscal.live_source_manifest.v1`. It does not modify
+  `mscal.gui_session.v1`, artifact schemas, or any CLI contract.
+
+### 7.2 File naming and sequence continuity
+
+Image names are `frame_<seq10>_<session_time_ns>.png`: the zero-padded
+sequence prefix guarantees lexicographic order equals capture order even if
+timestamps were repaired, and makes gaps *visible by filename*. `seq` values
+that were dropped before writing appear as missing indices; the manifest's
+drop summary must equal the gap count (finalize-time check).
+
+### 7.3 Recording start/stop and manifest writing
+
+- **Start:** create `recording/` (fail if it already contains a finalized
+  recording — never overwrite; the GUI offers a new session name instead),
+  write a `source_manifest.yaml` skeleton with `status: recording`.
+- **During:** images/CSV rows are appended by the writer thread; the CSV is
+  flushed at a bounded interval so a crash loses a bounded tail.
+- **Stop:** drain the queue, close files, then write the final manifest via
+  the atomic pattern (write `source_manifest.yaml.tmp`, fsync, rename) with
+  `status: complete`, counts, drop summary, timing summary, and timestamp
+  policy.
+- A manifest with `status: recording` after process death marks a
+  **recoverable partial recording**.
+
+### 7.4 Partial recordings
+
+A recording interrupted by disconnect, error, or exit is finalized (or, after
+a crash, recognized) as partial: `status: partial`, plus whatever data reached
+disk. Inspection (§7.5) decides usability. Partial recordings are never
+auto-deleted.
+
+### 7.5 Eligibility for Detect / Calibrate
+
+A recording becomes eligible when it passes the same kind of checks the guided
+workflows already run on file datasets, evaluated by the existing preflight/
+inspection paths after conversion-free loading through the adapters:
+
+- camera: ≥ minimum frame count, readable images, monotonic sidecar
+  timestamps;
+- IMU: ≥ minimum sample count (existing guided rule: 32), strictly monotonic
+  timestamps, plausible rate — *plus* a manifest gate: `status` ∈
+  {complete, partial} and drop fraction below a threshold (M8e fixes it;
+  proposed: warn > 0, block > 5% for IMU).
+
+From that point the guided workflow continues exactly as today
+(detect → select → calibrate for camera; imu-calibrate for IMU), because the
+recording *is* an image-folder/CSV dataset.
+
+### 7.6 Replay
+
+"Replay" of a recorded session means loading it through the existing adapters
+— in the GUI (source type Image folder / CSV pointed at the recording, or a
+one-click "Use this recording" that fills those paths) and in the CLI
+(`--images .../camera/recording/images --timestamp-file .../timestamps.csv`,
+`imu-calibrate .../imu/recording/imu.csv`). No new replay engine, no
+real-time re-simulation.
+
+---
+
+## 8. Guided GUI integration
+
+### 8.1 Source choices (future state)
+
+- Camera step 1 source type: **Image folder** (existing), **EuRoC dataset**
+  (existing), **Live camera** (new).
+- IMU step 1 source type: **CSV file** (existing), **Live IMU** (new).
+
+Until a real backend capability is present in the build, the Live options are
+**visible but disabled**, with the established disabled-control-plus-tooltip
+pattern (see `MSCAL_WITH_NATIVE_FILE_DIALOGS` Browse… behavior): the tooltip
+names the missing capability ("Live capture requires a camera backend; not
+included in this build"). **At no point does a Live control pretend to
+operate hardware** — M8b–M8d ship fake backends for tests only, and the GUI
+enables Live controls no earlier than M8e, wired to whatever backends the
+build actually has.
+
+### 8.2 Normal operator flow (Live camera; Live IMU is the same shape)
+
+1. Select source type **Live camera**.
+2. Select a device (discovery list when `supports_device_discovery`,
+   otherwise a typed device string with validation).
+3. Configure (resolution / pixel format / rate as capabilities allow) and
+   **Open** — GUI shows negotiated actual values.
+4. **Preview** — live image (decimated) / live six-axis strip chart, plus
+   delivered/dropped counters and rate estimate.
+5. **Start recording** — status shows duration, frame/sample count, drop
+   counters, writer lag, disk usage.
+6. **Stop recording** — finalize; readiness summary appears (counts, rate,
+   drops, timestamp policy, eligibility verdict from §7.5).
+7. **Continue** — the recording is handed to the existing guided flow
+   (dataset preview → detect → … or CSV inspect → calibrate), unchanged.
+
+### 8.3 States, errors, reconnect, Advanced
+
+- Panel state mirrors the source lifecycle (§3); every state shows *why*
+  (e.g. Stopping: "waiting for writer to drain, 12 frames queued").
+- Error states are sticky with a plain-language message and one primary
+  recovery action (**Reset**). Disconnect during recording surfaces
+  "recording kept as partial" explicitly.
+- Reconnect is manual (Reset → Open) until a backend advertises
+  `supports_reconnect`.
+- **Advanced** (collapsed, consistent with M7c/M7d): queue sizes, preview
+  rate, manifest inspection, raw counter readout. Guided defaults win unless
+  the operator explicitly overrides — the M7d precedence rule.
+- Session persistence: live-source settings (source type, device string,
+  configured options) become an optional additive block in the existing
+  guided state blocks of `mscal.gui_session.v1`. Legacy sessions load
+  unchanged. Runtime state (lifecycle, counters) is never serialized.
+- Headless smoke: fake-backend flags (e.g. `--smoke-exit-after-live-record`,
+  M8e) follow the existing pre-render-loop smoke pattern.
+
+---
+
+## 9. Backend boundary and capability model
+
+Each backend reports a small static capability set at open time:
+
+```text
+LiveSourceCapabilities
+  has_device_timestamps       bool
+  has_synchronized_timestamps bool   # PTP-class; none planned
+  has_exposure_control        bool   # camera
+  has_gain_control            bool   # camera
+  has_sample_rate_config      bool   # imu
+  has_device_discovery        bool
+  has_recording_metadata      bool   # exposure/gain per frame etc.
+  has_reconnect               bool
+```
+
+The GUI derives control availability from capabilities (absent capability →
+hidden or disabled-with-tooltip control); the recorder derives the timestamp
+policy (§5.2) and metadata columns from them. Build-level presence of any
+backend at all is a `CapabilityRegistry` string (proposed:
+`live_camera_backend`, `live_imu_backend`, plus `live_source_fakes` for test
+builds), following the existing `MSCAL_WITH_*` + capability pattern.
+
+Likely future backend categories (documented for shape only; **no vendor SDK
+commitment in M8a**, selection happens in M8f/M8g):
+
+| Category | Example | Notes |
+|---|---|---|
+| Generic video backend | V4L2 / OpenCV VideoCapture | Broad device coverage, weak timestamps (host-time policy) |
+| Camera vendor SDK | industrial camera SDKs | Device timestamps, exposure/gain control; heavier dependency — must stay optional (vcpkg feature / `MSCAL_WITH_*`) |
+| Serial IMU | CSV/binary-over-serial | Host-receive timestamps unless the protocol carries device time |
+| UDP IMU | vendor UDP packet streams | Same timestamp caveats; packet seq → drop accounting |
+| IMU vendor SDK | vendor libraries | Same optional-dependency rule |
+
+All categories implement the same source interface + capability report; the
+architecture stays backend-neutral.
+
+---
+
+## 10. Threading and shutdown
+
+- **Acquisition thread:** owned by the live source; created in `start()`,
+  joined in `stop()`/`close()`. It is the only thread touching the device
+  read API.
+- **Recording writer thread:** owned by the recorder; consumes the recording
+  queue, performs all file I/O. Encoding PNG at 30 fps is the known heavy
+  cost — writer lag metrics (§6) exist precisely for it.
+- **GUI thread:** never calls a blocking device or file API for live capture.
+  It reads snapshots (latest preview slot, counter values, lifecycle state)
+  via cheap synchronized reads, and sends commands (open/start/stop/reset) as
+  non-blocking requests. The existing *synchronous CLI execution hooks*
+  remain as they are for Detect/Calibrate; they are bounded user-initiated
+  runs and already documented as blocking prototypes — live acquisition must
+  never be added to that pattern.
+- **Message passing:** commands GUI→source, events source→GUI (state changes,
+  errors, warnings) through queues owned by the workbench; events are drained
+  once per render frame.
+- **Error reporting:** acquisition/writer errors set the sticky source error
+  state and emit an event; no thread throws across a boundary.
+- **Stop timeout:** `stop()` waits a bounded time (proposed 5 s) for the
+  acquisition thread to exit a blocking read (backends must support an
+  unblocking close or read timeouts — an M8f/M8g backend selection
+  criterion). Timeout ⇒ Error state with diagnostics; the writer still drains
+  and finalizes partial.
+- **Application shutdown:** workbench shutdown = request stop on all sources
+  → join with timeout → drain writers → finalize manifests → destroy sources
+  → exit. Destruction order (sources before queues before workbench state)
+  prevents use-after-free; the acquisition thread is always joined before the
+  objects it references are destroyed.
+
+---
+
+## 11. Testing strategy
+
+Deterministic fakes are the primary seam: `FakeLiveCameraSource` /
+`FakeLiveImuSource` (M8b) generate scripted envelopes (fixed pattern images /
+synthetic IMU traces) with scriptable faults, and implement the full
+interface + capability report.
+
+| Scenario | Seam | Level |
+|---|---|---|
+| Lifecycle transitions incl. illegal-call idempotence | fake sources | unit |
+| Timestamp regression / repeat repair + counters + `suspect` flag | fake with scripted bad timestamps | unit |
+| Device disconnect mid-capture → Error + partial finalize | fake fault injection | unit / integration |
+| Queue overflow → newest-drop + exact counter accounting | fake producing faster than a throttled consumer | unit |
+| Recording writer slowdown → lag metric, warning, then counted drops | throttled fake writer sink | integration |
+| Dropped-data accounting = filename seq gaps = manifest summary | fake + real writer to tmp dir | integration |
+| Partial recording recognized and inspectable | kill/interrupt scripted stop | integration |
+| Replay compatibility: recording loads via existing image_folder/csv adapters and passes preflight | fake capture → real adapters | **E2E (the keystone test)** |
+| Recorded session → detect → calibrate produces valid artifacts | fake capture → existing CLI | E2E |
+| Headless smoke (`--smoke-exit-after-live-*`) | fakes in GUI binary | E2E, CI-safe |
+| Shutdown while capturing (join, drain, finalize, no leak/UAF) | fakes + TSan/ASan builds | integration |
+| Real device open/capture/timestamps/disconnect | actual hardware | **manual hardware validation** (M8f/M8g run docs) |
+
+CI constraint: all unit/integration/E2E tests above run with fakes only —
+no test may require hardware, a display (beyond existing desktop-dev GUI test
+patterns), or network.
+
+---
+
+## 12. Implementation roadmap
+
+Each wave is bounded, lands on green desktop-dev + system-deps suites, and
+stops rather than expands scope.
+
+| Wave | Scope | Prerequisites | Expected production files | Validation | Stop conditions |
+|---|---|---|---|---|---|
+| **M8b** | Shared live-source contracts (envelopes, lifecycle enum, capabilities, counters) + deterministic fake Camera/IMU sources (test library) | M8a merged design | new `sources/live_common/` (or similar) headers + fake sources under tests; **no GUI, no recording** | unit tests for lifecycle/envelopes/fakes; suites green | any need to touch adapters/common contracts |
+| **M8c** | Live Camera recording pipeline: bounded queue, writer thread, images/ + timestamps.csv + manifest, driven by fakes only | M8b | camera recorder component + manifest writer | integration + keystone replay E2E (recording loads via image_folder adapter) | any artifact/session schema change; any GUI wiring |
+| **M8d** | Live IMU recording pipeline: queue, writer, canonical imu.csv + manifest, fakes only | M8b (parallel to M8c) | imu recorder component | same pattern incl. imu_csv replay E2E | same as M8c |
+| **M8e** | Guided GUI capture integration: Live source options (enabled only when a backend capability exists — i.e. fakes in dev/test builds), lifecycle panel, preview, record/stop, readiness handoff, session fields, headless smoke flags | M8c + M8d | guided workflow + panels + session loader/writer additions | GUI unit/E2E with fakes; Xvfb visual pass; suites green | controls that would appear functional without a backend |
+| **M8f** | First real Camera backend (category chosen then; optional dependency via `MSCAL_WITH_*` + vcpkg feature + capability string) | M8e | one backend module | manual hardware validation run doc + all fake-based suites | SDK licensing/packaging conflicts; unbounded read APIs (no stop timeout support) |
+| **M8g** | First real IMU backend (same rules) | M8e (parallel to M8f) | one backend module | same pattern | same as M8f |
+| **M8h** | Live-source validation & release prep: end-to-end hardware calibrations, docs, operator guide, defaults tuning (queue sizes, thresholds) | M8f + M8g | docs, thresholds, polish only | full manual validation campaign; suites green | any discovered need for schema or math changes (new design wave instead) |
+
+The M8c/M8d split (camera vs IMU recording) mirrors the M6h/M6i precedent of
+separate camera and IMU tracks and keeps each diff reviewable; repository
+evidence (fully separate camera/IMU adapter and GUI paths) supports it.
+
+---
+
+## 13. Risk register
+
+| Risk | Impact | Mitigation |
+|---|---|---|
+| PNG encoding can't sustain camera rate | recording drops | writer lag metric + overload warning before drops; drop accounting visible; resolution/rate guidance in GUI; format alternatives are an M8h tuning question, not a schema change |
+| Backend read APIs that can't be unblocked | stop timeout → Error | make unblockable reads a hard backend selection criterion (M8f/M8g) |
+| Vendor SDK dependency creep | build fragility | optional `MSCAL_WITH_*` + vcpkg feature + capability string; generic backend category as fallback |
+| Device timestamps worse than host time | misleading data | timestamp policy is explicit, validated, and recorded; `suspect` flag + GUI warning |
+| Scope creep toward streaming calibration | broad rewrite | record-then-calibrate is a hard boundary; adapters remain the only consumer contract |
+| GUI thread blocking regressions | frozen UI | §10 rules; TSan-enabled integration tests; capture-time code never reuses the synchronous CLI-hook pattern |
+| Partial recordings mistaken for complete | bad calibrations | manifest `status` + eligibility gate + explicit GUI verdict |
+| `/tmp` disk exhaustion during recording | failed session | disk headroom check at start + writer error path; documented operator guidance |
+
+---
+
+## 14. Non-goals (M8a)
+
+- No production live Camera or IMU backend, no hardware SDK dependency, no
+  device discovery implementation.
+- No acquisition threads, recording implementation, or live-capture GUI
+  controls in production code in this wave.
+- No GUI controls pretending to operate live hardware in any wave.
+- No PTP implementation, no Camera–IMU synchronization, no Camera–IMU
+  extrinsic or temporal calibration.
+- No stereo, camera-pair, rig, or multi-camera support.
+- No calibration-math changes, no detector changes, no CLI incompatibility,
+  no artifact-schema migration, no broad refactor.

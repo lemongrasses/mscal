@@ -86,7 +86,10 @@ or replacing it with a richer schema).
 User selects:
 - `image_folder` — plain directory of images (JPEG/PNG)
 - `euroc_camera` — EuRoC MAV dataset format (timestamped frames in `data/` subdirectory)
-- future: live camera / USB / RTSP stream (deferred)
+- planned, not implemented: live camera capture — architecture defined in
+  [`architecture/live_source_architecture.md`](architecture/live_source_architecture.md)
+  (M8a); records into the managed session workspace and feeds this same
+  workflow through the existing `image_folder` adapter
 
 Outputs: `DataSourceConfig` with resolved image list and format.
 
@@ -171,6 +174,10 @@ Same as current Artifact Review mode, auto-loaded from the calibration output:
 User selects:
 - CSV file (default IMU parser format)
 - future: vendor-specific formats (EuRoC ASL, VectorNav, etc.)
+- planned, not implemented: live IMU capture — architecture defined in
+  [`architecture/live_source_architecture.md`](architecture/live_source_architecture.md)
+  (M8a); records a canonical CSV into the managed session workspace and feeds
+  this same workflow through the existing CSV adapter
 - sensor ID
 
 Backend: `inspect-dataset --imu` parses and validates the IMU CSV.
@@ -344,7 +351,10 @@ M6j1 ties both tracks together.
 
 - **Scope creep**: GUI scope can grow too large. Each wave must be bounded and shippable.
 - **Live streams deferred**: real-time camera/IMU streaming requires threading and is not
-  in Phase 1 or early Phase 2 scope. All data sources are file-based.
+  in Phase 1 or early Phase 2 scope. All implemented data sources are file-based. The
+  live-source architecture (record-then-calibrate, bounded waves M8b–M8h) is defined in
+  [`architecture/live_source_architecture.md`](architecture/live_source_architecture.md);
+  no live backend is implemented yet.
 - **Long-running subprocesses**: `detect-targets-debug` on 2000 frames and
   `camera-calibrate` on 100 views take 1–10 minutes. GUI must not block the render thread.
   Async subprocess execution with progress callbacks must be designed before M6h5.
