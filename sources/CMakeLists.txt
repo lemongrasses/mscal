@@ -1,0 +1,15 @@
+# sources/ — live capture source layer (M8b+).
+#
+# live_common: sensor-specific live Camera / IMU source contracts, the
+#   lifecycle state machine, timestamp selection, bounded delivery, and the
+#   additive source-manifest model. No hardware access, no recording
+#   writers, no GUI.
+# live_fakes: deterministic fake Camera / IMU sources implementing the
+#   contracts for tests (and, later, capability-gated dev builds). Linked
+#   only by tests today; never a real device backend.
+#
+# Real hardware backends (M8f/M8g) will be added as optional siblings
+# behind MSCAL_WITH_* options; nothing here may require a vendor SDK.
+
+add_subdirectory(live_common)
+add_subdirectory(live_fakes)

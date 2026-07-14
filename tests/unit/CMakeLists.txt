@@ -106,6 +106,24 @@ mscal_add_unit_test(unit_camera_calibration_report_markdown
                     test_camera_calibration_report_markdown.cpp
                     mscal::calibration::camera_intrinsics)
 
+# M8b: live-source contracts, delivery, timestamps, manifests, and fakes.
+mscal_add_unit_test(unit_live_source_state test_live_source_state.cpp
+                    mscal::sources::live_common)
+mscal_add_unit_test(unit_live_timestamp test_live_timestamp.cpp
+                    mscal::sources::live_common)
+mscal_add_unit_test(unit_live_delivery test_live_delivery.cpp
+                    mscal::sources::live_common)
+mscal_add_unit_test(unit_live_source_manifest test_live_source_manifest.cpp
+                    mscal::sources::live_common)
+mscal_add_unit_test(unit_live_fake_camera test_live_fake_camera.cpp
+                    mscal::sources::live_fakes)
+mscal_add_unit_test(unit_live_fake_imu test_live_fake_imu.cpp
+                    mscal::sources::live_fakes)
+set_tests_properties(
+  unit_live_source_state unit_live_timestamp unit_live_delivery
+  unit_live_source_manifest unit_live_fake_camera unit_live_fake_imu
+  PROPERTIES LABELS "unit;live_source")
+
 if(MSCAL_WITH_APRILGRID AND TARGET mscal_backend_apriltag_detector)
   mscal_add_unit_test(unit_apriltag_detector_backend
                       test_apriltag_detector_backend.cpp

@@ -322,12 +322,21 @@ belongs to.
 
 ## 6. Buffering and backpressure
 
-Two independent consumer paths with **different loss rules**:
+Three independent consumer paths with **different loss rules**:
 
 | Path | Loss policy | Rationale |
 |---|---|---|
 | **Recording** (calibration data) | Bounded queue; when full, **drop newest** (reject the incoming item), count it, warn | Calibration must not silently lose data; when it must lose data, it does so *visibly* and keeps the already-queued contiguous history intact |
-| **Preview** (GUI) | Latest-value slot (camera) / bounded ring (IMU); overwrite freely, count overwrites | Preview only needs recency; losing preview data is normal and harmless |
+| **Preview** (GUI) | Latest-value slot; overwrite freely, count overwrites | Preview only needs recency; losing preview data is normal and harmless |
+| **Advisory** (future capture-time quality checks) | Independent latest-value slot; overwrite freely, count overwrites | Lightweight decimated hints during capture. Camera advisory may later run live target/coverage checks; IMU advisory may later run raw/timestamp/sample-quality checks. Advisory output is **never** a calibration artifact and never touches the recording path |
+
+The Camera and IMU recordings remain the **formal finite datasets**: every
+final calibration artifact is a deterministic post-capture result computed
+from the recording by the existing Detect/Calibrate paths. Advisory checks
+are operator hints only — M8b implements just the delivery seam (no target
+detection, no M7b preflight execution, no Allan analysis during capture).
+Provisional Camera calibration during capture is deferred to a later
+bounded wave outside M8b–M8h.
 
 Rules:
 
@@ -611,7 +620,7 @@ stops rather than expands scope.
 
 | Wave | Scope | Prerequisites | Expected production files | Validation | Stop conditions |
 |---|---|---|---|---|---|
-| **M8b** | Shared live-source contracts (envelopes, lifecycle enum, capabilities, counters) + deterministic fake Camera/IMU sources (test library) | M8a merged design | new `sources/live_common/` (or similar) headers + fake sources under tests; **no GUI, no recording** | unit tests for lifecycle/envelopes/fakes; suites green | any need to touch adapters/common contracts |
+| **M8b** | **Done** — shared live-source contracts (envelopes, lifecycle, capabilities, counters, timestamp selection, bounded delivery, manifest model) + deterministic fake Camera/IMU sources; see §15 | M8a merged design | `sources/live_common/` + `sources/live_fakes/` libraries; **no GUI, no recording** | unit tests for lifecycle/envelopes/fakes; suites green | any need to touch adapters/common contracts |
 | **M8c** | Live Camera recording pipeline: bounded queue, writer thread, images/ + timestamps.csv + manifest, driven by fakes only | M8b | camera recorder component + manifest writer | integration + keystone replay E2E (recording loads via image_folder adapter) | any artifact/session schema change; any GUI wiring |
 | **M8d** | Live IMU recording pipeline: queue, writer, canonical imu.csv + manifest, fakes only | M8b (parallel to M8c) | imu recorder component | same pattern incl. imu_csv replay E2E | same as M8c |
 | **M8e** | Guided GUI capture integration: Live source options (enabled only when a backend capability exists — i.e. fakes in dev/test builds), lifecycle panel, preview, record/stop, readiness handoff, session fields, headless smoke flags | M8c + M8d | guided workflow + panels + session loader/writer additions | GUI unit/E2E with fakes; Xvfb visual pass; suites green | controls that would appear functional without a backend |
@@ -652,3 +661,55 @@ evidence (fully separate camera/IMU adapter and GUI paths) supports it.
 - No stereo, camera-pair, rig, or multi-camera support.
 - No calibration-math changes, no detector changes, no CLI incompatibility,
   no artifact-schema migration, no broad refactor.
+
+---
+
+## 15. Implementation status — M8b (implemented)
+
+M8b implemented the foundational layer of this design. Validation record:
+[`../manual_validation/runs/m8b_live_source_contracts_and_fake_backends.md`](../manual_validation/runs/m8b_live_source_contracts_and_fake_backends.md).
+
+### 15.1 What exists in code now
+
+| Design element | Implementation |
+|---|---|
+| Lifecycle state machine (§3) | `sources/live_common/.../live_source_state.hpp` — `LiveSourceState` + `is_legal_live_source_transition()`; enforced per operation by sources with structured `Status` errors for illegal requests |
+| Timestamp terminology + selection (§5) | `live_timestamp.hpp` — `LiveClockDomain`, `LiveTimestampSource`, `LiveTimestampSelector` with sync > device > host precedence, repeat/regression detection, monotonic repair (previous + nominal interval), int64 overflow clamping, and per-run anomaly counters. Originals are never overwritten; the repaired value, original value, repair flag, anomaly kind, and reason are all retained |
+| Bounded delivery (§6, recording path) | `live_delivery.hpp` — `BoundedDeliveryQueue<T>`: fixed capacity, reject-newest when full, non-blocking producer, deterministic FIFO, counted overflow/closed rejections, close() drains remaining items |
+| Preview/advisory seam (§6, lossy paths) | `live_delivery.hpp` — `LatestValueSlot<T>`: never blocks, replacement counted; each source exposes an independent preview slot and advisory slot so neither can backpressure or corrupt recording |
+| Camera contract + envelope (§2, §4) | `live_camera_source.hpp` — `ILiveCameraSource`, `LiveCameraFrame` (immutable shared payload, seq, device/host/sync + selected timestamps, status flags, clock domain, optional exposure/gain, backend-loss field), `LiveCameraSourceConfig`, `LiveCameraCapabilities` |
+| IMU contract + envelope (§2, §4) | `live_imu_source.hpp` — `ILiveImuSource`, `LiveImuSample` (canonical rad/s and m/s² at the envelope boundary, same timestamp fields), `LiveImuSourceConfig`, `LiveImuCapabilities` |
+| Loss accounting (§6) | `live_source_stats.hpp` — `LiveSourceStats` with separate counters: received, recording accepted / rejected-overflow / rejected-invalid / rejected-closed, preview and advisory published/replaced, sequence gaps, timestamp repeated/regressed/repaired/overflow, backend-reported drops. No single ambiguous "dropped" count exists |
+| Source manifest (§7) | `live_source_manifest.hpp/.cpp` — `mscal.live_source_manifest.v1` model, byte-deterministic serializer, parser/loader with schema and enumeration validation. Additive: no existing schema changed. Atomic on-disk finalization ships with the recording writers (M8c/M8d) |
+| Fake backends (§11) | `sources/live_fakes/` — `FakeLiveCameraSource` / `FakeLiveImuSource`: permit-stepped deterministic production (scripted clocks, no wall time), injected sequence gaps, timestamp repeats/regressions, backend-reported drops, invalid payloads/samples, disconnects, open/start failures, queue-overflow scenarios, stop-while-capturing, leak-free destruction |
+| Tests | `tests/unit/test_live_*` — six suites covering the full M8b threading/shutdown matrix (lifecycle, illegal transitions, idempotent stop/close, disconnect + reset recovery, overflow, gap/drop attribution, precedence and repair, no delivery after shutdown, recording/preview independence, manifest round-trip) |
+
+### 15.2 Behavior notes fixed by M8b
+
+- **Delivery is queue/slot based, not callback based.** "No callback after
+  shutdown" is realized as: stop() joins the acquisition thread, so no
+  push/publish can occur after stop() returns; close() additionally closes
+  the recording queue (late pushes would be counted, not silent).
+- **stop() and close() are idempotent from every state**; a source in Error
+  stays in Error until an explicit reset() (Error → Configured), which
+  requires a retained configuration and starts a fresh accounting run.
+- **Reject-newest confirmed** as the recording overflow policy: tests pin
+  that the oldest contiguous history is preserved and every rejection is
+  counted.
+- **Fakes live in `sources/live_fakes/`** (a small always-built library)
+  rather than under `tests/`, so M8e can later gate dev-build GUI capture on
+  the fake backends without moving code. Only unit tests link them today.
+
+### 15.3 Still provisional / not implemented
+
+- Queue capacities (camera 64 frames, IMU 16384 samples), the repair
+  interval defaults, and the 5 s stop timeout remain **provisional policy
+  defaults** — no hardware validation has occurred, and the stop timeout is
+  not yet exercised because fakes stop deterministically.
+- No recording writers, no on-disk dataset layout, no atomic manifest
+  finalization (M8c/M8d), no GUI integration or capture smoke flags (M8e),
+  no real backends or device discovery (M8f/M8g), no capability-registry
+  build flags for live backends (added when a real backend exists).
+- The advisory seam delivers envelopes only: no target detection, no M7b
+  preflight execution, no provisional calibration, no Allan analysis runs
+  during capture anywhere in M8b–M8h.
