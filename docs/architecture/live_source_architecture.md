@@ -622,7 +622,7 @@ stops rather than expands scope.
 |---|---|---|---|---|---|
 | **M8b** | **Done** — shared live-source contracts (envelopes, lifecycle, capabilities, counters, timestamp selection, bounded delivery, manifest model) + deterministic fake Camera/IMU sources; see §15 | M8a merged design | `sources/live_common/` + `sources/live_fakes/` libraries; **no GUI, no recording** | unit tests for lifecycle/envelopes/fakes; suites green | any need to touch adapters/common contracts |
 | **M8c** | **Done** — live Camera recording pipeline: writer thread, images/ + timestamps.csv + atomically finalized manifest, keystone image-folder replay E2E; see §16 | M8b | `sources/live_recording/` camera recording session | integration + keystone replay E2E (recording loads via image_folder adapter) | any artifact/session schema change; any GUI wiring |
-| **M8d** | Live IMU recording pipeline: queue, writer, canonical imu.csv + manifest, fakes only | M8b (parallel to M8c) | imu recorder component | same pattern incl. imu_csv replay E2E | same as M8c |
+| **M8d** | **Done** — live IMU recording pipeline: writer thread, canonical imu.csv + atomically finalized manifest, keystone imu_csv replay E2E; see §17 | M8b (parallel to M8c) | imu recorder component in `sources/live_recording/` | integration + keystone replay E2E (recording loads via imu_csv adapter) | any artifact/session schema change; any GUI wiring |
 | **M8e** | Guided GUI capture integration: Live source options (enabled only when a backend capability exists — i.e. fakes in dev/test builds), lifecycle panel, preview, record/stop, readiness handoff, session fields, headless smoke flags | M8c + M8d | guided workflow + panels + session loader/writer additions | GUI unit/E2E with fakes; Xvfb visual pass; suites green | controls that would appear functional without a backend |
 | **M8f** | First real Camera backend (category chosen then; optional dependency via `MSCAL_WITH_*` + vcpkg feature + capability string) | M8e | one backend module | manual hardware validation run doc + all fake-based suites | SDK licensing/packaging conflicts; unbounded read APIs (no stop timeout support) |
 | **M8g** | First real IMU backend (same rules) | M8e (parallel to M8f) | one backend module | same pattern | same as M8f |
@@ -797,3 +797,100 @@ finalize, and destruction while recording.
   replay E2E). M8e: guided GUI capture integration and headless capture
   smoke flags. No GUI, IMU-recording, or real-backend work happened in
   M8c.
+
+---
+
+## 17. Implementation status — M8d (implemented)
+
+The live IMU recording pipeline exists. Validation record:
+[`../manual_validation/runs/m8d_live_imu_recording_pipeline.md`](../manual_validation/runs/m8d_live_imu_recording_pipeline.md).
+
+### 17.1 Recording flow
+
+`ImuRecordingSession` (`sources/live_recording/`) consumes the
+loss-sensitive recording queue of an `ILiveImuSource` on a dedicated writer
+thread and materializes exactly the §7 layout:
+
+```text
+<recording_dir>/                    # by convention …/imu/recording
+  imu.csv                           # timestamp_ns,wx,wy,wz,ax,ay,az,
+                                     # device_timestamp_ns
+  source_manifest.yaml              # mscal.live_source_manifest.v1
+```
+
+- The CSV header is written up front so even a zero-sample recording is
+  well-formed; rows are appended (and flushed) directly from the writer
+  thread as samples are consumed — there is no separate sidecar file the
+  way Camera has images + `timestamps.csv`, since one IMU sample already
+  is one self-contained row.
+- `timestamp_ns` is the M8b-selected/repaired session time (rad/s and m/s²
+  units are never reinterpreted); values are formatted with `%.17g`, which
+  round-trips an IEEE-754 double exactly, so a replayed sample is
+  bit-identical to the recorded one. `device_timestamp_ns` is an additive
+  audit column carrying the original `t_device_ns` (blank when the backend
+  provided none) — the existing imu_csv adapter already tolerates and
+  ignores unrecognized columns, so this per-sample audit trail needed no
+  adapter or schema change (§5.4).
+- Acquisition/recording lifecycles stay separate: the session never
+  configures, opens, or owns the source; the writer owns no backend and
+  runs no Allan analysis, calibration, or noise-model logic.
+
+### 17.2 Manifest lifecycle and the partial-recording guarantee
+
+- `start()` refuses a directory that already contains `imu.csv` or
+  `source_manifest.yaml` (an existing — even partial — recording is never
+  deleted or overwritten) and writes a `status: recording` manifest
+  atomically before capture.
+- `stop_and_finalize()` (idempotent): stop source → close queue → writer
+  drains at most queue-capacity items → join → validate dataset (csv data
+  rows == writer-written count) → atomically (tmp + rename) write the final
+  manifest with full counters, the writer block (`writer_consumed`,
+  `items_written`, `invalid_payloads`, `encode_failures`,
+  `sidecar_failures`), and the recording window. The writer block is
+  reused byte-for-byte from M8c: IMU maps a non-finite writer-side
+  rejection onto `invalid_payloads` and a CSV write/flush failure onto
+  `sidecar_failures`; `encode_failures` stays 0 (there is no
+  unencodable-format concept for six doubles).
+- Final states: `complete` (clean stop, validation passed), `partial`
+  (source ended in Error — e.g. disconnect — or validation mismatch),
+  `failed` (writer aborted on a CSV write failure). **Guarantee:** a crash
+  or interrupted finalization leaves `status: recording` on disk — never a
+  false `complete` — and partial CSV rows remain inspectable and loadable
+  by the existing imu_csv adapter, since the header row is always flushed
+  before the manifest is written.
+
+### 17.3 Replay compatibility (keystone, tested)
+
+`FakeLiveImuSource → ImuRecordingSession → imu_csv adapter
+(load_imu_dataset) → canonical ImuDataset` runs as a unit E2E
+(`unit_live_imu_recording_replay`): sample count, capture order,
+nanosecond timestamps, exact deterministic gyro/accel values, canonical
+unit inference (`ns`), and monotonicity after an M8b timestamp repair all
+survive the round trip; a host-only timestamp policy (no device
+timestamps at all) round-trips as well, and no replay-only adapter exists.
+Failure-matrix coverage (`unit_live_imu_recording`): zero-sample stop,
+queued-sample drain, directory collision, disconnect → partial, overflow
+attribution, writer-side non-finite sample, CSV write failure, interrupted
+finalization, repeated finalize, and destruction while recording.
+
+A manual (uncommitted, non-automated) check additionally confirmed that a
+recording produced by this pipeline is a fully valid `imu-calibrate` input:
+the unmodified CLI produced `passed_with_warnings` Allan artifacts from a
+recorded, seeded-noise dataset under the `relaxed` quality profile — see
+the validation record for detail and for why this was not made an
+automated test (`FakeLiveImuSource`'s deterministic ramp is not
+statistically meaningful Allan input, and fabricating a noise model for
+test coverage is out of scope, mirroring the M8c precedent of not
+fabricating detectable calibration targets).
+
+### 17.4 Still provisional / next boundaries
+
+- Stop is bounded by draining a bounded queue; the provisional M8a 5 s
+  acquisition stop timeout concerns real device reads and remains
+  unimplemented/unvalidated until M8g. Queue capacity (16384 samples)
+  remains a provisional policy default.
+- Session-name sanitization and choosing `/tmp/mscal/<session>/imu/
+  recording` stay with the GUI layer (M8e); the recorder takes an explicit
+  directory, mirroring the Camera-side M8c boundary.
+- M8e: guided GUI capture integration and headless capture smoke flags for
+  both Camera and IMU. No GUI or real-backend work happened in M8d.

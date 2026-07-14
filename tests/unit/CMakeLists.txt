@@ -140,6 +140,21 @@ set_tests_properties(
   unit_live_camera_recording unit_live_camera_recording_replay
   PROPERTIES LABELS "unit;live_source;live_recording")
 
+# M8d: live IMU recording pipeline + keystone imu_csv replay E2E.
+mscal_add_unit_test(unit_live_imu_recording
+                    test_live_imu_recording.cpp
+                    mscal::sources::live_recording
+                    mscal::sources::live_fakes)
+mscal_add_unit_test(unit_live_imu_recording_replay
+                    test_live_imu_recording_replay.cpp
+                    mscal::sources::live_recording
+                    mscal::sources::live_fakes
+                    mscal::adapters::imu_csv
+                    mscal::adapters::common)
+set_tests_properties(
+  unit_live_imu_recording unit_live_imu_recording_replay
+  PROPERTIES LABELS "unit;live_source;live_recording")
+
 if(MSCAL_WITH_APRILGRID AND TARGET mscal_backend_apriltag_detector)
   mscal_add_unit_test(unit_apriltag_detector_backend
                       test_apriltag_detector_backend.cpp

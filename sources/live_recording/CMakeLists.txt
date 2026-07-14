@@ -15,6 +15,7 @@ find_package(OpenCV CONFIG REQUIRED)
 
 add_library(mscal_sources_live_recording STATIC
   src/camera_recording_session.cpp
+  src/imu_recording_session.cpp
 )
 add_library(mscal::sources::live_recording ALIAS mscal_sources_live_recording)
 
