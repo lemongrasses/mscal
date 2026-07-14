@@ -67,4 +67,9 @@ void apply_guided_camera_data_source(const std::string& source_type,
 bool preload_guided_camera_data_source(const std::string& source_type,
                                        const std::string& path);
 
+// M8e: preset the source-type combo ("image_folder" | "euroc_camera" |
+// "live_camera") for interactive/screenshot runs, without scanning a
+// dataset. Used by --guided-camera-source-type.
+void apply_guided_camera_source_type(const std::string& source_type);
+
 }  // namespace mscal::gui::workbench

@@ -36,6 +36,15 @@
 // M6j10: --imu-data-source without a smoke-exit mode preloads the CSV into
 //   the IMU raw-preview panel; --imu-accel-scale <shared|per-axis> sets the
 //   accelerometer preview scale mode (visualization only) for inspection.
+// M8e: --smoke-exit-after-live-camera-record / --smoke-exit-after-live-imu-record
+//   --live-capture-output-dir <dir> [--live-capture-fake-profile
+//   <normal|disconnect|overflow>] — headless in-process fake capture +
+//   manifest check, no subprocess, no display. --guided-camera-source-type
+//   <image_folder|euroc_camera|live_camera> / --guided-imu-source-type
+//   <csv|live_imu> preset the Guided source-type combo for interactive/
+//   screenshot runs; --live-capture-autorun additionally drives a full
+//   deterministic fake capture to a Finalized state before the first frame
+//   renders.
 
 #include <cstdio>
 #include <cstdlib>
@@ -58,8 +67,10 @@
 #include "workbench/camera_data_source_panel.hpp"
 #include "workbench/camera_target_observation_panel.hpp"
 #include "workbench/camera_workflow_config.hpp"
+#include "workbench/camera_live_capture.hpp"
 #include "workbench/imu_allan_curve_preview.hpp"
 #include "workbench/imu_calibration_execution.hpp"
+#include "workbench/imu_live_capture.hpp"
 #include "workbench/frame_capture.hpp"
 #include "workbench/imu_raw_preview.hpp"
 #include "workbench/native_file_dialog.hpp"
@@ -118,6 +129,14 @@ int main(int argc, char** argv) {
   // M6j10: accelerometer preview scale mode override for screenshot
   // inspection ("shared" or "per-axis"). Interactive default is unchanged.
   const char* imu_accel_scale                    = nullptr;
+  // M8e: live-capture headless smoke + screenshot/inspection preload.
+  bool        smoke_exit_after_live_camera_record = false;
+  bool        smoke_exit_after_live_imu_record    = false;
+  const char* live_capture_output_dir             = nullptr;
+  const char* live_capture_fake_profile           = nullptr;
+  const char* guided_camera_source_type           = nullptr;
+  const char* guided_imu_source_type              = nullptr;
+  bool        live_capture_autorun                = false;
 
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--smoke-exit") == 0) {
@@ -201,6 +220,20 @@ int main(int argc, char** argv) {
       screenshot_path = argv[++i];
     } else if (std::strcmp(argv[i], "--imu-accel-scale") == 0 && i + 1 < argc) {
       imu_accel_scale = argv[++i];
+    } else if (std::strcmp(argv[i], "--smoke-exit-after-live-camera-record") == 0) {
+      smoke_exit_after_live_camera_record = true;
+    } else if (std::strcmp(argv[i], "--smoke-exit-after-live-imu-record") == 0) {
+      smoke_exit_after_live_imu_record = true;
+    } else if (std::strcmp(argv[i], "--live-capture-output-dir") == 0 && i + 1 < argc) {
+      live_capture_output_dir = argv[++i];
+    } else if (std::strcmp(argv[i], "--live-capture-fake-profile") == 0 && i + 1 < argc) {
+      live_capture_fake_profile = argv[++i];
+    } else if (std::strcmp(argv[i], "--guided-camera-source-type") == 0 && i + 1 < argc) {
+      guided_camera_source_type = argv[++i];
+    } else if (std::strcmp(argv[i], "--guided-imu-source-type") == 0 && i + 1 < argc) {
+      guided_imu_source_type = argv[++i];
+    } else if (std::strcmp(argv[i], "--live-capture-autorun") == 0) {
+      live_capture_autorun = true;
     }
   }
 
@@ -404,6 +437,49 @@ int main(int argc, char** argv) {
     return EXIT_FAILURE;
   }
 
+  // Headless live-Camera recording smoke (M8e): runs a full fake
+  // configure/open/start/allow/wait/stop cycle in-process (no subprocess,
+  // no display) and checks the finalized manifest status.
+  if (live_capture_output_dir && smoke_exit_after_live_camera_record) {
+    namespace wb = mscal::gui::workbench;
+    const auto profile = wb::parse_live_fake_profile(
+        live_capture_fake_profile ? live_capture_fake_profile : "normal");
+    const auto r =
+        wb::smoke_run_live_camera_record(live_capture_output_dir, profile);
+    if (r.ok) {
+      std::fprintf(stdout,
+                   "smoke-exit-after-live-camera-record: ok"
+                   " (status=%s frames_written=%llu)\n",
+                   r.manifest_status.c_str(),
+                   static_cast<unsigned long long>(r.frames_written));
+      return EXIT_SUCCESS;
+    }
+    std::fprintf(stderr, "smoke-exit-after-live-camera-record: failed: %s\n",
+                 r.error.c_str());
+    return EXIT_FAILURE;
+  }
+
+  // Headless live-IMU recording smoke (M8e): same shape as the Camera
+  // smoke above.
+  if (live_capture_output_dir && smoke_exit_after_live_imu_record) {
+    namespace wb = mscal::gui::workbench;
+    const auto profile = wb::parse_live_fake_profile(
+        live_capture_fake_profile ? live_capture_fake_profile : "normal");
+    const auto r =
+        wb::smoke_run_live_imu_record(live_capture_output_dir, profile);
+    if (r.ok) {
+      std::fprintf(stdout,
+                   "smoke-exit-after-live-imu-record: ok"
+                   " (status=%s rows_written=%llu)\n",
+                   r.manifest_status.c_str(),
+                   static_cast<unsigned long long>(r.rows_written));
+      return EXIT_SUCCESS;
+    }
+    std::fprintf(stderr, "smoke-exit-after-live-imu-record: failed: %s\n",
+                 r.error.c_str());
+    return EXIT_FAILURE;
+  }
+
   // Binary startup smoke: no display required.
   if (smoke_exit) {
     std::fprintf(stdout, "smoke-exit: ok\n");
@@ -541,6 +617,41 @@ int main(int argc, char** argv) {
   if (imu_accel_scale) {
     mscal::gui::workbench::set_imu_accel_scale_per_axis(
         std::strcmp(imu_accel_scale, "per-axis") == 0);
+  }
+
+  // --guided-camera-source-type / --guided-imu-source-type (M8e): preset
+  // which source-type combo entry is selected for interactive/screenshot
+  // runs. --live-capture-autorun additionally drives a full deterministic
+  // fake capture to a Finalized state before the first frame renders, so
+  // Xvfb screenshots can show post-finalize handoff without manual timing.
+  if (guided_camera_source_type) {
+    mscal::gui::workbench::apply_guided_camera_source_type(
+        guided_camera_source_type);
+  }
+  if (guided_imu_source_type) {
+    mscal::gui::workbench::apply_guided_imu_source_type(
+        guided_imu_source_type);
+  }
+  if (live_capture_autorun) {
+    namespace wb = mscal::gui::workbench;
+    const auto profile = wb::parse_live_fake_profile(
+        live_capture_fake_profile ? live_capture_fake_profile : "normal");
+    if (guided_camera_source_type &&
+        std::strcmp(guided_camera_source_type, "live_camera") == 0) {
+      if (auto* guided = wb::get_guided_camera_workflow()) {
+        const std::string dir =
+            wb::managed_camera_workspace(guided->session_name).recording.string();
+        wb::camera_live_capture_autorun(dir, profile);
+      }
+    }
+    if (guided_imu_source_type &&
+        std::strcmp(guided_imu_source_type, "live_imu") == 0) {
+      if (auto* guided = wb::get_guided_imu_workflow()) {
+        const std::string dir =
+            wb::managed_imu_workspace(guided->session_name).recording.string();
+        wb::imu_live_capture_autorun(dir, profile);
+      }
+    }
   }
 
   // --start-page: open a specific workflow page (M6j7 visual inspection).

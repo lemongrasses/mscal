@@ -94,6 +94,10 @@ std::optional<GuidedCameraWorkflowState> parse_guided_camera(
                            : GuidedConfigurationSource::Generated;
   guided.imported_target_config = yaml_string(node, "imported_target_config");
   guided.imported_camera_config = yaml_string(node, "imported_camera_config");
+  if (const auto value = yaml_string(node, "live_camera_fake_profile");
+      !value.empty()) {
+    guided.live_camera_fake_profile = value;
+  }
 
   const YAML::Node target = node["target"];
   if (target && target.IsMap()) {
@@ -198,6 +202,14 @@ std::optional<GuidedImuWorkflowState> parse_guided_imu(
   }
   if (const auto value = yaml_string(node, "run_id"); !value.empty()) {
     guided.run_id = value;
+  }
+  if (const auto value = yaml_string(node, "data_source_type");
+      !value.empty()) {
+    guided.data_source_type = value;
+  }
+  if (const auto value = yaml_string(node, "live_imu_fake_profile");
+      !value.empty()) {
+    guided.live_imu_fake_profile = value;
   }
   return guided;
 }

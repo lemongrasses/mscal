@@ -36,12 +36,15 @@ struct ManagedCameraWorkspace {
   std::filesystem::path selected;
   std::filesystem::path calibration;
   std::filesystem::path reports;
+  // M8e: live-Camera recording workspace (…/camera/recording).
+  std::filesystem::path recording;
 };
 
 struct GuidedCameraWorkflowState {
   bool                       guided_mode{true};
   bool                       show_advanced{false};
   std::string                session_name{"camera-calibration"};
+  // "image_folder" | "euroc_camera" | "live_camera" (M8e).
   std::string                data_source_type{"image_folder"};
   std::string                raw_dataset_path;
   GuidedTargetConfiguration  target;
@@ -50,6 +53,9 @@ struct GuidedCameraWorkflowState {
       GuidedConfigurationSource::Generated};
   std::string imported_target_config;
   std::string imported_camera_config;
+  // M8e: deterministic fake-source test profile - "normal" | "disconnect" |
+  // "overflow". Never a real device; see camera_live_capture.hpp.
+  std::string live_camera_fake_profile{"normal"};
 };
 
 struct GuidedValidationResult {

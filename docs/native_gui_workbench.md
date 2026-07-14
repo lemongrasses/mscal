@@ -499,15 +499,66 @@ before the render loop). Validation: `unit_path_utils`,
 `e2e_native_gui_path_picker_ux`; wave notes in
 [`manual_validation/runs/m6j6_native_path_picker_ux.md`](manual_validation/runs/m6j6_native_path_picker_ux.md).
 
+## M8e: Guided live capture (Camera + IMU, fakes only)
+
+The Camera Calibration and IMU Calibration Guided pages each gained a third
+(resp. second) source-type option — **Live Camera (fake)** / **Live IMU
+(fake)** — backed by the M8b deterministic fake sources and the M8c/M8d
+recording sessions. This wave wires **fakes only**; there is still no real
+Camera or IMU hardware backend. Full detail (lifecycle, counters, handoff,
+partial/failed handling, session persistence, headless/Xvfb validation) is
+in the M8e implementation status of
+[`architecture/live_source_architecture.md`](architecture/live_source_architecture.md)
+and the validation record at
+[`manual_validation/runs/m8e_guided_gui_live_capture_integration.md`](manual_validation/runs/m8e_guided_gui_live_capture_integration.md).
+
+Summary:
+
+- **Capability-gated, honestly labeled.** The option is visible whenever the
+  build links the fake backends (`mscal::capability::kLiveCameraFakes` /
+  `kLiveImuFakes`, on whenever `MSCAL_WITH_GUI` is); otherwise it shows the
+  existing disabled-with-tooltip pattern (`draw_action_button`, same as
+  `native_file_dialog`). The panel text always says "fake/test source" — it
+  never claims to operate real hardware.
+- **Non-blocking render loop.** `camera_live_capture.cpp` /
+  `imu_live_capture.cpp` own a `FakeLive{Camera,Imu}Source` +
+  `{Camera,Imu}RecordingSession` behind Configure/Open/Start Recording/Stop
+  Recording/Reset. Every per-frame call is a cheap synchronized read
+  (`state()`, `stats()`, `preview_slot().take()`); `stop_and_finalize()` is
+  the one bounded, user-initiated drain+join, not a per-frame call.
+- **Three deterministic fake profiles** (never wall-clock-dependent):
+  normal (clean finalize), disconnect (backend Error mid-capture → partial),
+  overflow (recording queue overflow before the writer attaches, showing
+  recording loss independent of preview).
+- **Automatic handoff on Finalized (complete)** only: Camera re-scans the
+  recording's `images/` + `timestamps.csv` through the existing image-folder
+  adapter (an added optional sidecar-timestamp overload of the existing
+  scan function; default args preserve prior behavior exactly) and flips
+  back to the `image_folder` source type; IMU preloads the recording's
+  `imu.csv` through the existing CSV path and flips back to `csv`. Neither
+  auto-runs Detect/Calibrate. Partial/failed recordings show their status
+  and are never handed off or overwritten.
+- **Session persistence** gained two additive optional fields per sensor
+  (`live_camera_fake_profile` / `live_imu_fake_profile`) plus the existing
+  `data_source_type` now also accepting `"live_camera"`/`"live_imu"`; only
+  configuration is persisted — the live controller always reloads torn
+  down (no thread, no open handle), matching the architecture's rule that
+  Capturing state is never serialized.
+- **Headless + Xvfb validation**: `--smoke-exit-after-live-camera-record` /
+  `--smoke-exit-after-live-imu-record` run a full fake capture in-process
+  (no subprocess, no display); `--guided-camera-source-type` /
+  `--guided-imu-source-type` + `--live-capture-autorun` drive a
+  deterministic capture-to-Finalized-handoff sequence before the first
+  frame renders, for reproducible Xvfb screenshots.
+
 ## Future native features
 - Session file load/save (M5af+)
 - Workflow runner from GUI (explicit user action only)
 - Multi-sensor sessions
-- **Live camera and live IMU capture — planned, not implemented.** Architecture
-  (source contracts, lifecycle, buffering, session recording, GUI flow, waves
-  M8b–M8h) is defined in
+- **Real Camera/IMU hardware backends — planned, not implemented (M8f/M8g).**
+  M8e wires only the M8b deterministic fakes into the Guided pages; see the
+  M8e section above and
   [`architecture/live_source_architecture.md`](architecture/live_source_architecture.md).
-  No live-capture controls exist in the GUI today.
 
 See [`09_gui_direction.md`](09_gui_direction.md).
 
@@ -541,6 +592,12 @@ With **`desktop-dev`** (`MSCAL_WITH_GUI=ON`):
 - `unit_artifact_bundle_loader` loads committed sample bundles (no window)
 - `unit_allan_plot` validates Allan plot series extraction (no window)
 - `unit_artifact_load_ux` validates session recent-path dedup/cap (no window)
+- `unit_camera_live_capture` / `unit_imu_live_capture` (M8e) drive the
+  Live-capture controllers through all three deterministic fake profiles
+  (no window, no ImGui)
+- `e2e_native_gui_live_capture_integration` (M8e) — headless live-capture
+  smoke for both sensors and all three profiles, plus an Xvfb
+  `--live-capture-autorun` pass per sensor and a 640px narrow-layout pass
 
 ## Related docs
 

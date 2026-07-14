@@ -46,6 +46,11 @@ inline constexpr std::string_view kGui              = "gui";
 inline constexpr std::string_view kAprilGridDetector = "aprilgrid_detector";
 inline constexpr std::string_view kCeres            = "ceres";
 inline constexpr std::string_view kKalibrBridge     = "kalibr_bridge";
+// M8e: deterministic fake live-source backends, linked only into GUI
+// builds. Real hardware capabilities (live_camera_backend/
+// live_imu_backend) are added when a real backend exists (M8f/M8g).
+inline constexpr std::string_view kLiveCameraFakes  = "live_camera_fakes";
+inline constexpr std::string_view kLiveImuFakes     = "live_imu_fakes";
 }  // namespace capability
 
 }  // namespace mscal

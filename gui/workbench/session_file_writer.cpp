@@ -76,6 +76,8 @@ void emit_guided(YAML::Emitter& out,
     out << YAML::Key << "imported_camera_config" << YAML::Value
         << guided.imported_camera_config;
   }
+  out << YAML::Key << "live_camera_fake_profile" << YAML::Value
+      << guided.live_camera_fake_profile;
   out << YAML::Key << "target" << YAML::Value << YAML::BeginMap;
   out << YAML::Key << "type" << YAML::Value
       << (guided.target.type == GuidedTargetType::AprilGrid ? "aprilgrid"
@@ -141,6 +143,10 @@ void emit_guided_imu(YAML::Emitter& out,
   out << YAML::Key << "format" << YAML::Value << guided.format;
   out << YAML::Key << "profile" << YAML::Value << guided.profile;
   out << YAML::Key << "run_id" << YAML::Value << guided.run_id;
+  out << YAML::Key << "data_source_type" << YAML::Value
+      << guided.data_source_type;
+  out << YAML::Key << "live_imu_fake_profile" << YAML::Value
+      << guided.live_imu_fake_profile;
   out << YAML::EndMap;
 }
 

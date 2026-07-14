@@ -111,6 +111,29 @@ observations: tests/fixtures/target_observations/checkerboard_calibration_synthe
 camera config: tests/fixtures/camera_configs/sensor_640x480.yaml
 ```
 
+### Live Camera (fake/test source) demo (M8e)
+
+Select **Live Camera (fake)** as the Source type instead of Image Folder /
+EuRoC Camera:
+
+1. Pick a fake profile: **Normal** (clean finalize), **Disconnect** (backend
+   error mid-capture, produces a Partial recording), or **Overflow**
+   (recording queue overflow before the writer attaches, shown independent
+   of the still-flowing preview).
+2. Click **Configure** -> **Open** -> **Start Recording**.
+3. Watch the lifecycle state, duration, and counters (received, accepted,
+   overflow/invalid rejected, written, sequence gaps, backend loss,
+   timestamp anomalies, preview published/replaced).
+4. Click **Stop Recording**.
+5. On a **complete** recording, the panel automatically re-scans the
+   recording as an Image Folder dataset (with the recorded sidecar
+   timestamps) and continues the normal Detect -> Preflight -> Calibrate
+   flow. On **Partial**/**Failed**, the status and error are shown and
+   nothing is auto-loaded — the recording stays on disk for inspection.
+
+This is a **deterministic fake for development and testing only** — there is
+no real camera backend in this build (see Section 10).
+
 ---
 
 ## 4. IMU workflow demo
@@ -150,6 +173,17 @@ The IMU bundle written by `imu-calibrate` contains `result.yaml`, `quality.yaml`
 `diagnostics.yaml`, `allan_curve.csv`, `allan_noise_summary.csv`,
 `allan_noise_summary.yaml`, `calibration_report.md`, and `artifacts.yaml`
 (with `calibration_type: imu_allan` and `sensor_id`).
+
+### Live IMU (fake/test source) demo (M8e)
+
+Select **Live IMU (fake)** as the Source type instead of CSV file. The
+Configure -> Open -> Start Recording -> Stop Recording flow and the three
+fake profiles (Normal / Disconnect / Overflow) are identical to Live Camera
+above; the rolling preview shows six-axis gyro/accel values instead of frame
+metadata. On a **complete** recording, the panel preloads the recorded
+canonical `imu.csv` through the existing CSV mapping/preview path and
+continues into Calibrate as usual. This is a **deterministic fake for
+development and testing only** — there is no real IMU backend in this build.
 
 ---
 
@@ -196,6 +230,23 @@ bash scripts/build_and_test.sh system-deps
   --imu-data-source tests/fixtures/imu_allan/matlab_reference_input.csv \
   --imu-data-source-format auto \
   --smoke-exit-after-imu-load
+```
+
+Live-capture smoke (M8e; requires a `desktop-dev` build — fakes are only
+linked into the GUI target):
+
+```bash
+rm -rf /tmp/mscal_phase1_demo_live_cam /tmp/mscal_phase1_demo_live_imu
+
+./build/desktop-dev/apps/mscal_gui/mscal-gui \
+  --smoke-exit-after-live-camera-record \
+  --live-capture-output-dir /tmp/mscal_phase1_demo_live_cam \
+  --live-capture-fake-profile normal
+
+./build/desktop-dev/apps/mscal_gui/mscal-gui \
+  --smoke-exit-after-live-imu-record \
+  --live-capture-output-dir /tmp/mscal_phase1_demo_live_imu \
+  --live-capture-fake-profile disconnect
 ```
 
 Representative IMU calibration smoke:
@@ -281,8 +332,9 @@ extrinsics."
   File) retain review references and optionally retain guided Camera and IMU
   configuration. Older files without the optional blocks remain valid. Process
   output and in-progress subprocess state are not persisted.
-- No live camera stream.
-- No live IMU stream.
+- Live Camera / Live IMU (M8e) use only a **deterministic fake backend**
+  for development and testing; there is no real camera or IMU hardware
+  stream in this build.
 - No stereo calibration.
 - No camera-IMU extrinsic calibration.
 - Real dataset paths are **local** and **not committed**.
@@ -308,6 +360,7 @@ extrinsics."
 
 - Do not claim stereo calibration is implemented.
 - Do not claim camera-IMU extrinsic calibration is implemented.
-- Do not claim live streaming is implemented.
+- Do not claim real camera or IMU hardware streaming is implemented — Live
+  Camera / Live IMU are a deterministic fake/test source only (M8e).
 - Do not claim execution is asynchronous.
 - Do not claim all real datasets are committed.

@@ -631,6 +631,18 @@ set_tests_properties(e2e_native_gui_imu_accel_preview_scaling PROPERTIES
   TIMEOUT 300
 )
 
+# M8e: guided Live Camera/IMU capture integration (deterministic fakes).
+add_test(
+  NAME e2e_native_gui_live_capture_integration
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_live_capture_integration.py
+)
+set_tests_properties(e2e_native_gui_live_capture_integration PROPERTIES
+  LABELS "e2e;gui;live_source"
+  TIMEOUT 300
+)
+
 # Agent workflow contract v2: one canonical protocol with thin wrappers.
 add_test(
   NAME e2e_agent_workflow_contract

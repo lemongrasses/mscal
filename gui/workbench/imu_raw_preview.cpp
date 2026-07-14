@@ -3,6 +3,7 @@
 #include "workbench/imu_raw_preview.hpp"
 #include "workbench/imu_allan_curve_preview.hpp"
 #include "workbench/imu_calibration_execution.hpp"
+#include "workbench/imu_live_capture.hpp"
 #include "workbench/ui_util.hpp"
 
 #include <algorithm>
@@ -36,6 +37,8 @@ struct GuidedPanelState {
   GuidedImuWorkflowState guided;
   GuidedImuInspection inspection;
   char session_name_input[128] = "imu-calibration";
+  // 0 = CSV file, 1 = Live IMU (fake) — M8e.
+  int source_type_index = 0;
 };
 
 GuidedPanelState& guided_panel_state() {
@@ -265,6 +268,33 @@ void draw_data_source_section() {
                        sizeof(guided_panel.session_name_input))) {
     sync_guided_inputs();
   }
+
+  const char* source_types[] = {"CSV file", "Live IMU (fake)"};
+  ImGui::SetNextItemWidth(160.0f);
+  if (ImGui::Combo("Source type", &guided_panel.source_type_index,
+                   source_types, 2)) {
+    guided.data_source_type =
+        guided_panel.source_type_index == 1 ? "live_imu" : "csv";
+  }
+
+  if (guided_panel.source_type_index == 1) {
+    if (!imu_live_capture_available()) {
+      ImGui::TextDisabled(
+          "Live capture requires an IMU backend; not included in this "
+          "build.");
+    } else if (draw_imu_live_capture_section(guided.session_name)) {
+      // Finalized (complete) this frame: hand off to the existing CSV
+      // guided workflow, exactly as if the operator had pointed Guided
+      // mode at this CSV directly.
+      const ManagedImuWorkspace ws = managed_imu_workspace(guided.session_name);
+      const std::string csv_path   = (ws.recording / "imu.csv").string();
+      guided_panel.source_type_index = 0;
+      guided.data_source_type        = "csv";
+      preload_imu_data_source(csv_path.c_str());
+    }
+    return;
+  }
+
   ImGui::TextDisabled("Data source: CSV file");
   {
     PathPickerOptions opt;
@@ -653,6 +683,12 @@ bool preload_imu_data_source(const char* path) {
 
 void set_imu_accel_scale_per_axis(bool per_axis) {
   panel_state().accel_scale_per_axis = per_axis;
+}
+
+void apply_guided_imu_source_type(const std::string& source_type) {
+  auto& guided_panel = guided_panel_state();
+  guided_panel.source_type_index = source_type == "live_imu" ? 1 : 0;
+  guided_panel.guided.data_source_type = source_type;
 }
 
 ImuLoadSmokeResult smoke_load_imu(const char* path, const char* format) {

@@ -40,6 +40,10 @@ mscal::gui::workbench::GuiSessionDocument make_sample_document() {
   camera.guided->raw_dataset_path = "/tmp/raw images";
   camera.guided->camera.image_width = 640;
   camera.guided->camera.image_height = 480;
+  // M8e: live-Camera source-type + fake profile are additive session
+  // fields; only configuration is persisted, never runtime/thread state.
+  camera.guided->data_source_type = "live_camera";
+  camera.guided->live_camera_fake_profile = "disconnect";
   doc.camera = camera;
   mscal::gui::workbench::ImuGuiSession imu;
   imu.guided = mscal::gui::workbench::GuidedImuWorkflowState{};
@@ -48,6 +52,9 @@ mscal::gui::workbench::GuiSessionDocument make_sample_document() {
   imu.guided->columns.timestamp = "stamp_ns";
   imu.guided->manual_sample_rate = true;
   imu.guided->sample_rate_hz = 200.0;
+  // M8e: same additive pattern on the IMU side.
+  imu.guided->data_source_type = "live_imu";
+  imu.guided->live_imu_fake_profile = "overflow";
   doc.imu = imu;
   return doc;
 }
@@ -126,6 +133,13 @@ int main(int argc, char** argv) {
       text.find("stamp_ns") == std::string::npos) {
     return fail("guided IMU settings");
   }
+  if (text.find("live_camera_fake_profile: disconnect") == std::string::npos) {
+    return fail("guided camera live-capture fake profile");
+  }
+  if (text.find("data_source_type: live_imu") == std::string::npos ||
+      text.find("live_imu_fake_profile: overflow") == std::string::npos) {
+    return fail("guided IMU live-capture settings");
+  }
 
   const auto rel_dir  = tmp_base / "rel_parent";
   const auto rel_file = rel_dir / "rel_session.mscal-session.yaml";
@@ -175,11 +189,20 @@ int main(int argc, char** argv) {
       loaded.document.camera->guided->camera.image_width != 640) {
     return fail("round-trip guided settings");
   }
+  if (loaded.document.camera->guided->data_source_type != "live_camera" ||
+      loaded.document.camera->guided->live_camera_fake_profile !=
+          "disconnect") {
+    return fail("round-trip guided camera live-capture settings");
+  }
   if (!loaded.document.imu || !loaded.document.imu->guided ||
       loaded.document.imu->guided->session_name != "guided imu round trip" ||
       loaded.document.imu->guided->columns.timestamp != "stamp_ns" ||
       loaded.document.imu->guided->sample_rate_hz != 200.0) {
     return fail("round-trip guided IMU settings");
+  }
+  if (loaded.document.imu->guided->data_source_type != "live_imu" ||
+      loaded.document.imu->guided->live_imu_fake_profile != "overflow") {
+    return fail("round-trip guided IMU live-capture settings");
   }
 
   mscal::gui::workbench::GuiSessionDocument imu_doc;

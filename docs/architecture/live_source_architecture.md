@@ -623,7 +623,7 @@ stops rather than expands scope.
 | **M8b** | **Done** — shared live-source contracts (envelopes, lifecycle, capabilities, counters, timestamp selection, bounded delivery, manifest model) + deterministic fake Camera/IMU sources; see §15 | M8a merged design | `sources/live_common/` + `sources/live_fakes/` libraries; **no GUI, no recording** | unit tests for lifecycle/envelopes/fakes; suites green | any need to touch adapters/common contracts |
 | **M8c** | **Done** — live Camera recording pipeline: writer thread, images/ + timestamps.csv + atomically finalized manifest, keystone image-folder replay E2E; see §16 | M8b | `sources/live_recording/` camera recording session | integration + keystone replay E2E (recording loads via image_folder adapter) | any artifact/session schema change; any GUI wiring |
 | **M8d** | **Done** — live IMU recording pipeline: writer thread, canonical imu.csv + atomically finalized manifest, keystone imu_csv replay E2E; see §17 | M8b (parallel to M8c) | imu recorder component in `sources/live_recording/` | integration + keystone replay E2E (recording loads via imu_csv adapter) | any artifact/session schema change; any GUI wiring |
-| **M8e** | Guided GUI capture integration: Live source options (enabled only when a backend capability exists — i.e. fakes in dev/test builds), lifecycle panel, preview, record/stop, readiness handoff, session fields, headless smoke flags | M8c + M8d | guided workflow + panels + session loader/writer additions | GUI unit/E2E with fakes; Xvfb visual pass; suites green | controls that would appear functional without a backend |
+| **M8e** | **Done** — guided GUI capture integration: Live source options gated on the fake capability, lifecycle panel, preview, record/stop, readiness handoff, session fields, headless + Xvfb smoke flags; see §18 | M8c + M8d | guided workflow + panels + session loader/writer additions | GUI unit/E2E with fakes; Xvfb visual pass; suites green | controls that would appear functional without a backend |
 | **M8f** | First real Camera backend (category chosen then; optional dependency via `MSCAL_WITH_*` + vcpkg feature + capability string) | M8e | one backend module | manual hardware validation run doc + all fake-based suites | SDK licensing/packaging conflicts; unbounded read APIs (no stop timeout support) |
 | **M8g** | First real IMU backend (same rules) | M8e (parallel to M8f) | one backend module | same pattern | same as M8f |
 | **M8h** | Live-source validation & release prep: end-to-end hardware calibrations, docs, operator guide, defaults tuning (queue sizes, thresholds) | M8f + M8g | docs, thresholds, polish only | full manual validation campaign; suites green | any discovered need for schema or math changes (new design wave instead) |
@@ -894,3 +894,136 @@ fabricating detectable calibration targets).
   directory, mirroring the Camera-side M8c boundary.
 - M8e: guided GUI capture integration and headless capture smoke flags for
   both Camera and IMU. No GUI or real-backend work happened in M8d.
+
+---
+
+## 18. Implementation status — M8e (implemented)
+
+The guided GUI live-capture integration exists. Validation record:
+[`../manual_validation/runs/m8e_guided_gui_live_capture_integration.md`](../manual_validation/runs/m8e_guided_gui_live_capture_integration.md).
+
+### 18.1 Capability gating
+
+`core/.../capability_registry.hpp` gained `kLiveCameraFakes`/`kLiveImuFakes`,
+enabled by `CapabilityRegistry::from_build()` whenever `MSCAL_WITH_GUI` is on
+(the fake libraries are dependency-free and already always linked into the
+GUI target; no new `MSCAL_WITH_*` option was introduced). `gui/workbench/
+camera_live_capture.cpp` / `imu_live_capture.cpp` expose
+`camera_live_capture_available()` / `imu_live_capture_available()`; the
+Guided source-type combo uses the existing `draw_action_button`
+disabled+tooltip idiom (the same one `native_file_dialog` uses) when the
+capability is absent. Every fake-backed control is labeled "(fake)" /
+"fake/test source" in the UI — no control anywhere claims to operate real
+hardware, per §8.1's hard rule. `kLiveCameraFakes`/`kLiveImuFakes` are
+deliberately separate from the `live_camera_backend`/`live_imu_backend`
+capability names §9 reserves for a real backend (M8f/M8g).
+
+### 18.2 Guided source-type integration
+
+Camera Guided mode gained a third `data_source_type` value, `"live_camera"`
+(`camera_data_source_panel.cpp`'s Source-type combo); IMU Guided mode
+gained a `data_source_type` field it did not have before (`"csv"` |
+`"live_imu"`, `imu_raw_preview.cpp`). Selecting the Live option swaps the
+file/CSV controls for `draw_camera_live_capture_section()` /
+`draw_imu_live_capture_section()` — Configure, Open, Start Recording, Stop
+Recording, Reset, the full M8b lifecycle state, `{Camera,Imu}
+RecordingState`, duration, and the complete M8b/c/d counter set (received,
+accepted, overflow/invalid rejected, written, sequence gaps, backend loss,
+timestamp anomalies/repairs, preview published/replaced). Preview is
+metadata-only — latest frame dimensions/format/seq for Camera, latest
+gyro/accel values for IMU — polled from `preview_slot()` once per frame; no
+new texture-upload pipeline, no target detection, no Allan calculation, no
+provisional calibration.
+
+`ManagedCameraWorkspace`/`ManagedImuWorkspace` each gained a `.recording`
+field (`…/camera/recording`, `…/imu/recording`), reusing the existing
+managed-workspace + `sanitize_session_component()` convention exactly —
+no parallel workspace model.
+
+### 18.3 Non-blocking design
+
+`camera_live_capture.cpp`/`imu_live_capture.cpp` own a
+`FakeLive{Camera,Imu}Source` + `{Camera,Imu}RecordingSession` behind
+non-blocking commands. Every per-frame GUI read is a cheap synchronized
+snapshot (`state()`, `stats()`, `preview_slot().take()`); `Configure`/
+`Open`/`Start Recording` never block. `Stop Recording` calls
+`stop_and_finalize()` — a bounded, user-initiated drain+join (queue-capacity
+bounded, not real-time bounded), exactly like the M8c/M8d writer threads it
+joins; it is not invoked from the per-frame render path. This deliberately
+does **not** follow the existing synchronous CLI-execution-hook pattern
+(`camera_detector_execution.cpp` et al.), which freezes the whole app for
+the duration of a subprocess — live capture is user-controlled and
+open-ended, so it cannot use that pattern.
+
+Three deterministic, wall-clock-free fake profiles exercise the full
+lifecycle: **normal** (clean finalize), **disconnect** (backend `Error`
+mid-capture → `Partial`), **overflow** (recording queue overflow before the
+writer attaches — frames still reach preview independently, but the writer
+only sees whatever remained in the bounded queue). The Overflow profile's
+"produce fully, then attach the writer" sequencing needs one bounded,
+finite `wait_for_production_end()` call before attaching — a wait on a
+fully scripted, wall-clock-free fake (never a real device or disk I/O), the
+same technique `sources/live_recording`'s own unit tests already use
+instead of an arbitrary sleep.
+
+### 18.4 Finalization handoff
+
+On a **complete** Camera recording, the panel calls the existing
+`scan_camera_dataset()` (extended with an optional sidecar-timestamp
+overload — default arguments preserve its prior behavior exactly for every
+existing call site) pointed at the recording's `images/` +
+`timestamps.csv`, then flips `data_source_type` back to `"image_folder"`;
+the operator continues through the unmodified Detect → M7b Preflight →
+Calibrate → M7a Results flow. On a **complete** IMU recording, the panel
+calls the existing `preload_imu_data_source()` on the recording's
+canonical `imu.csv` (already adapter-recognized column names, no
+normalization needed) and flips `data_source_type` back to `"csv"`;
+Calibrate → Allan/Noise Results is unchanged. Neither auto-runs
+calibration. **Partial**/**Failed** recordings show their status and last
+error, are never hand off, and are never overwritten (the underlying
+`start()` collision refusal from M8c/M8d is unchanged).
+
+### 18.5 Session persistence
+
+`GuidedCameraWorkflowState`/`GuidedImuWorkflowState` each gained one
+additive optional-with-default string field —
+`live_camera_fake_profile`/`live_imu_fake_profile` (`"normal"` default) —
+plus IMU's new `data_source_type`. `session_file_loader.cpp`/
+`session_file_writer.cpp` read/write them with the same
+default-when-absent pattern every other guided field already uses, so
+legacy session files without these keys still load unchanged. Only
+configuration is persisted; the live controller (the `FakeLive*Source` +
+`*RecordingSession` objects and their threads) is a separate,
+non-serialized runtime singleton, so a reloaded session — regardless of
+its saved `data_source_type` — always starts torn down (Unconfigured, no
+thread, no open handle). This satisfies the architecture's rule that
+Capturing state is never serialized (§8.3) by construction, not by a
+reload special-case.
+
+### 18.6 Headless and Xvfb validation
+
+`apps/mscal_gui/main.cpp` gained `--smoke-exit-after-live-camera-record` /
+`--smoke-exit-after-live-imu-record` (`--live-capture-output-dir`,
+`--live-capture-fake-profile`) — an in-process fake capture + manifest
+check before any GLFW call, following the existing
+`--smoke-exit-after-imu-calibrate` shape exactly. `--guided-camera-source-
+type` / `--guided-imu-source-type` preset the Guided source-type combo for
+interactive/screenshot runs; `--live-capture-autorun` additionally drives
+Configure → Open → Start Recording → (bounded wait) → Stop Recording
+against the same shared panel state before the first frame renders, so
+Xvfb screenshots can show a post-finalize handoff state deterministically,
+with no manual timing and no GUI interaction.
+
+### 18.7 Still provisional / next boundaries
+
+- Real hardware backends remain unimplemented (M8f Camera, M8g IMU); the
+  `kLiveCameraFakes`/`kLiveImuFakes` capability split leaves room for
+  `live_camera_backend`/`live_imu_backend` to be introduced independently.
+- The managed workspace ties 1:1 to session name, so re-running a Live
+  capture at the same session name after a prior finalized recording
+  correctly refuses to overwrite (M8c/M8d behavior, unchanged); operators
+  choose a new session name to record again, exactly as the file-based
+  workflow already requires.
+- No live raw-preview pixel rendering, no capture-time target detection, no
+  online Allan calculation, no provisional calibration — all explicitly
+  deferred, matching the M8b–M8e roadmap.

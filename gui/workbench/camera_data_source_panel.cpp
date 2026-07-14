@@ -13,6 +13,7 @@
 #include "workbench/camera_image_loader.hpp"
 #include "workbench/camera_target_observation_panel.hpp"
 #include "workbench/camera_workflow_config.hpp"
+#include "workbench/camera_live_capture.hpp"
 #include "workbench/ui_util.hpp"
 
 #include "mscal/adapters/common/camera_adapter_registry.hpp"
@@ -59,7 +60,11 @@ CameraDataSourcePanelState& panel_state() {
   return s;
 }
 
-void scan_camera_dataset() {
+// timestamp_source/timestamp_file are non-empty only for the M8e live-
+// Camera finalization handoff (sidecar_csv from the recording); the normal
+// button-triggered scan (no args) preserves prior behavior exactly.
+void scan_camera_dataset(const std::string& timestamp_source = {},
+                         const std::string& timestamp_file = {}) {
   auto& ps = panel_state();
 
   // Release any previous texture
@@ -96,6 +101,10 @@ void scan_camera_dataset() {
   switch (ps.source_type_index) {
     case 1:  cfg.requested_format = "euroc_camera"; break;
     default: cfg.requested_format = "image_folder"; break;
+  }
+  if (!timestamp_source.empty()) {
+    cfg.timestamp_source = timestamp_source;
+    if (!timestamp_file.empty()) cfg.timestamp_file = timestamp_file;
   }
 
   adapters::common::CameraAdapterRegistry registry;
@@ -196,12 +205,37 @@ void draw_data_source_section() {
     }
   }
 
-  const char* types[] = {"Image Folder", "EuRoC Camera"};
+  const char* types[] = {"Image Folder", "EuRoC Camera", "Live Camera (fake)"};
   ImGui::SetNextItemWidth(160.0f);
-  if (ImGui::Combo("Source type", &ps.source_type_index, types, 2) &&
+  if (ImGui::Combo("Source type", &ps.source_type_index, types, 3) &&
       guided != nullptr) {
-    guided->data_source_type =
-        ps.source_type_index == 1 ? "euroc_camera" : "image_folder";
+    guided->data_source_type = ps.source_type_index == 1   ? "euroc_camera"
+                               : ps.source_type_index == 2 ? "live_camera"
+                                                            : "image_folder";
+  }
+
+  if (ps.source_type_index == 2) {
+    if (!camera_live_capture_available()) {
+      ImGui::TextDisabled(
+          "Live capture requires a camera backend; not included in this "
+          "build.");
+    } else {
+      const std::string session_name =
+          guided != nullptr ? guided->session_name : "camera-calibration";
+      if (draw_camera_live_capture_section(session_name)) {
+        // Finalized (complete) this frame: hand off to the existing
+        // image-folder guided workflow, exactly as if the operator had
+        // pointed Guided mode at this folder directly.
+        const ManagedCameraWorkspace ws = managed_camera_workspace(session_name);
+        const std::string images_dir    = (ws.recording / "images").string();
+        const std::string sidecar       = (ws.recording / "timestamps.csv").string();
+        ps.source_type_index            = 0;
+        std::snprintf(ps.path_input, sizeof(ps.path_input), "%s",
+                     images_dir.c_str());
+        scan_camera_dataset("sidecar_csv", sidecar);
+      }
+    }
+    return;
   }
 
   {
@@ -448,6 +482,16 @@ bool preload_guided_camera_data_source(const std::string& source_type,
   apply_guided_camera_data_source(source_type, path);
   scan_camera_dataset();
   return panel_state().preview.loaded;
+}
+
+void apply_guided_camera_source_type(const std::string& source_type) {
+  auto& ps = panel_state();
+  ps.source_type_index = source_type == "euroc_camera" ? 1
+                         : source_type == "live_camera" ? 2
+                                                        : 0;
+  if (auto* guided = get_guided_camera_workflow()) {
+    guided->data_source_type = source_type;
+  }
 }
 
 CameraDatasetScanResult smoke_scan_camera_dataset(const char* path,

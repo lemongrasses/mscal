@@ -59,6 +59,8 @@ add_library(mscal_gui_workbench STATIC
   unified_workflow_summary.cpp
   native_file_dialog.cpp
   frame_capture.cpp
+  camera_live_capture.cpp
+  imu_live_capture.cpp
 )
 
 add_library(mscal::gui::workbench ALIAS mscal_gui_workbench)
@@ -78,6 +80,9 @@ target_link_libraries(mscal_gui_workbench
     mscal::adapters::imu_csv
     mscal::adapters::euroc_camera
     mscal::adapters::camera_image_folder
+    mscal::sources::live_common
+    mscal::sources::live_fakes
+    mscal::sources::live_recording
     imgui::imgui
     implot::implot
     ${MSCAL_YAML_CPP_TARGET}

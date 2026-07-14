@@ -342,6 +342,7 @@ ManagedImuWorkspace managed_imu_workspace(const std::string& session_name) {
   out.normalized_input = out.imu / "guided_input.csv";
   out.calibration = out.imu / "calibration";
   out.reports = out.root / "reports";
+  out.recording = out.imu / "recording";
   return out;
 }
 

@@ -44,6 +44,7 @@ ManagedCameraWorkspace managed_camera_workspace(
   out.selected     = out.root / "camera" / "selected";
   out.calibration  = out.root / "camera" / "calibration";
   out.reports      = out.root / "reports";
+  out.recording    = out.root / "camera" / "recording";
   return out;
 }
 

@@ -34,6 +34,11 @@ struct GuidedImuWorkflowState {
   std::string format{"csv"};
   std::string profile{"default"};
   std::string run_id{"gui_imu_calibration"};
+  // "csv" | "live_imu" (M8e).
+  std::string data_source_type{"csv"};
+  // M8e: deterministic fake-source test profile - "normal" | "disconnect" |
+  // "overflow". Never a real device; see imu_live_capture.hpp.
+  std::string live_imu_fake_profile{"normal"};
 };
 
 struct GuidedImuInspection {
@@ -53,6 +58,8 @@ struct ManagedImuWorkspace {
   std::filesystem::path normalized_input;
   std::filesystem::path calibration;
   std::filesystem::path reports;
+  // M8e: live-IMU recording workspace (…/imu/recording).
+  std::filesystem::path recording;
 };
 
 struct GuidedImuPreparation {

@@ -82,6 +82,10 @@ bool apply_guided_imu_workflow(const GuidedImuWorkflowState& guided,
 // a smoke-exit mode). Returns false when the load fails.
 bool preload_imu_data_source(const char* path);
 
+// M8e: preset the source-type combo ("csv" | "live_imu") for interactive/
+// screenshot runs, without loading a CSV. Used by --guided-imu-source-type.
+void apply_guided_imu_source_type(const std::string& source_type);
+
 // M6j10: set the accelerometer preview scale mode (visualization only;
 // used by --imu-accel-scale for screenshot inspection).
 void set_imu_accel_scale_per_axis(bool per_axis);
