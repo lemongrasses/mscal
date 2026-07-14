@@ -135,6 +135,32 @@ int main() {
     MSCAL_CHECK(parsed.value().recording_started_ns.has_value());
   }
 
+  // --- writer counters (M8c) and failed status round-trip ------------------
+  {
+    LiveSourceManifest w = sample_manifest();
+    w.status = std::string{kManifestStatusFailed};
+    LiveRecordingWriterCounters wc;
+    wc.writer_consumed  = 9;
+    wc.items_written    = 7;
+    wc.invalid_payloads = 1;
+    wc.encode_failures  = 1;
+    wc.sidecar_failures = 0;
+    w.writer_counters = wc;
+    const std::string text = serialize_live_source_manifest(w);
+    MSCAL_CHECK(text.find("writer:\n") != std::string::npos);
+    MSCAL_CHECK(text.find("items_written: 7\n") != std::string::npos);
+    MSCAL_CHECK(text.find("status: failed\n") != std::string::npos);
+    const auto parsed = parse_live_source_manifest(text);
+    MSCAL_CHECK(parsed.ok());
+    MSCAL_CHECK(parsed.value().status == kManifestStatusFailed);
+    MSCAL_CHECK(parsed.value().writer_counters.has_value());
+    MSCAL_CHECK(parsed.value().writer_counters == w.writer_counters);
+    MSCAL_CHECK(serialize_live_source_manifest(parsed.value()) == text);
+    // Manifests without a writer block still parse (M8b compatibility).
+    MSCAL_CHECK(!parse_live_source_manifest(text_a).value()
+                     .writer_counters.has_value());
+  }
+
   // --- schema and validation failures -------------------------------------
   {
     std::string wrong = text_a;

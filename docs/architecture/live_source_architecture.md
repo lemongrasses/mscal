@@ -621,7 +621,7 @@ stops rather than expands scope.
 | Wave | Scope | Prerequisites | Expected production files | Validation | Stop conditions |
 |---|---|---|---|---|---|
 | **M8b** | **Done** — shared live-source contracts (envelopes, lifecycle, capabilities, counters, timestamp selection, bounded delivery, manifest model) + deterministic fake Camera/IMU sources; see §15 | M8a merged design | `sources/live_common/` + `sources/live_fakes/` libraries; **no GUI, no recording** | unit tests for lifecycle/envelopes/fakes; suites green | any need to touch adapters/common contracts |
-| **M8c** | Live Camera recording pipeline: bounded queue, writer thread, images/ + timestamps.csv + manifest, driven by fakes only | M8b | camera recorder component + manifest writer | integration + keystone replay E2E (recording loads via image_folder adapter) | any artifact/session schema change; any GUI wiring |
+| **M8c** | **Done** — live Camera recording pipeline: writer thread, images/ + timestamps.csv + atomically finalized manifest, keystone image-folder replay E2E; see §16 | M8b | `sources/live_recording/` camera recording session | integration + keystone replay E2E (recording loads via image_folder adapter) | any artifact/session schema change; any GUI wiring |
 | **M8d** | Live IMU recording pipeline: queue, writer, canonical imu.csv + manifest, fakes only | M8b (parallel to M8c) | imu recorder component | same pattern incl. imu_csv replay E2E | same as M8c |
 | **M8e** | Guided GUI capture integration: Live source options (enabled only when a backend capability exists — i.e. fakes in dev/test builds), lifecycle panel, preview, record/stop, readiness handoff, session fields, headless smoke flags | M8c + M8d | guided workflow + panels + session loader/writer additions | GUI unit/E2E with fakes; Xvfb visual pass; suites green | controls that would appear functional without a backend |
 | **M8f** | First real Camera backend (category chosen then; optional dependency via `MSCAL_WITH_*` + vcpkg feature + capability string) | M8e | one backend module | manual hardware validation run doc + all fake-based suites | SDK licensing/packaging conflicts; unbounded read APIs (no stop timeout support) |
@@ -713,3 +713,87 @@ M8b implemented the foundational layer of this design. Validation record:
 - The advisory seam delivers envelopes only: no target detection, no M7b
   preflight execution, no provisional calibration, no Allan analysis runs
   during capture anywhere in M8b–M8h.
+
+---
+
+## 16. Implementation status — M8c (implemented)
+
+The live Camera recording pipeline exists. Validation record:
+[`../manual_validation/runs/m8c_live_camera_recording_pipeline.md`](../manual_validation/runs/m8c_live_camera_recording_pipeline.md).
+
+### 16.1 Recording flow
+
+`CameraRecordingSession` (`sources/live_recording/`) consumes the
+loss-sensitive recording queue of an `ILiveCameraSource` on a dedicated
+writer thread and materializes exactly the §7 layout:
+
+```text
+<recording_dir>/                    # by convention …/camera/recording
+  images/frame_<seq10>_<selected_ns>.png
+  timestamps.csv                    # header: filename,timestamp_ns
+  source_manifest.yaml              # mscal.live_source_manifest.v1
+```
+
+- Filenames are seq-prefixed (zero-padded to 10) so lexicographic order ==
+  capture order for the image_folder adapter, with the selected timestamp
+  as an audit suffix.
+- The sidecar uses the exact `filename` + `timestamp_ns` header the
+  existing sidecar parser consumes; rows are appended (and flushed) only
+  AFTER the image file exists, so no row ever references a missing image.
+  Values are the selected/normalized timestamps (monotonic; repairs are
+  visible in the manifest counters). Original device/host/sync values stay
+  on the envelopes and are summarized in the manifest.
+- Encodable formats: Gray8, Bgr8, Rgb8 (RGB→BGR converted for PNG via the
+  existing OpenCV imgcodecs dependency, private to the recorder). Any
+  other format is a structured writer failure — never silent
+  reinterpretation.
+- Acquisition/recording lifecycles stay separate: the session never
+  configures, opens, or owns the source; the writer owns no backend and
+  runs no detector, preflight, or calibration logic.
+
+### 16.2 Manifest lifecycle and the partial-recording guarantee
+
+- `start()` refuses a directory that already contains recording data (an
+  existing — even partial — recording is never deleted or overwritten) and
+  writes a `status: recording` manifest atomically before capture.
+- `stop_and_finalize()` (idempotent): stop source → close queue → writer
+  drains at most queue-capacity items → join → validate dataset (image
+  files == sidecar rows == writer-written count) → atomically (tmp +
+  rename) write the final manifest with full counters, the writer block
+  (`writer_consumed`, `items_written`, `invalid_payloads`,
+  `encode_failures`, `sidecar_failures`), and the recording window.
+- Final states: `complete` (clean stop, validation passed), `partial`
+  (source ended in Error — e.g. disconnect — or validation mismatch),
+  `failed` (writer aborted on an encode/sidecar failure; the manifest
+  schema gained the additive `failed` status for this). **Guarantee:** a
+  crash or interrupted finalization leaves `status: recording` on disk —
+  never a false `complete` — and partial image data plus matching sidecar
+  rows remain inspectable. On a sidecar row failure the orphan image is
+  removed so images and rows agree even on failure paths.
+
+### 16.3 Replay compatibility (keystone, tested)
+
+`FakeLiveCameraSource → CameraRecordingSession → image_folder adapter
+(timestamp_source=sidecar_csv) → build_camera_diagnostics` runs as a unit
+E2E (`unit_live_camera_recording_replay`): frame count, capture order,
+nanosecond timestamps, dimensions, and exact pixel bytes all survive the
+round trip, monotonicity holds after M8b repairs, and no replay-only
+adapter exists. Failure-matrix coverage (`unit_live_camera_recording`):
+zero-frame stop, queued-frame drain, directory collision, disconnect →
+partial, overflow attribution, writer-side invalid payloads, unencodable
+formats, image/sidecar write failures, interrupted finalization, repeated
+finalize, and destruction while recording.
+
+### 16.4 Still provisional / next boundaries
+
+- Stop is bounded by draining a bounded queue; the provisional M8a 5 s
+  acquisition stop timeout concerns real device reads and remains
+  unimplemented/unvalidated until M8f. Queue capacities remain provisional
+  policy defaults.
+- Session-name sanitization and choosing `/tmp/mscal/<session>/camera/
+  recording` stay with the GUI layer (M8e); the recorder takes an explicit
+  directory.
+- M8d: IMU recording pipeline (canonical `imu.csv` + manifest, imu_csv
+  replay E2E). M8e: guided GUI capture integration and headless capture
+  smoke flags. No GUI, IMU-recording, or real-backend work happened in
+  M8c.

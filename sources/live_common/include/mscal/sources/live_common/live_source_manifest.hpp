@@ -32,10 +32,26 @@ inline constexpr std::string_view kLiveSourceManifestSchema =
 
 // Recording completion state (§7.3–§7.4): "recording" while in progress
 // (recoverable-partial marker after a crash), "complete" after a clean
-// stop, "partial" after disconnect/error/interrupted finalization.
+// stop, "partial" after disconnect/interrupted capture, "failed" when the
+// writer itself failed (encode/sidecar error); partial and failed data
+// stays on disk for inspection and is never silently overwritten.
 inline constexpr std::string_view kManifestStatusRecording = "recording";
 inline constexpr std::string_view kManifestStatusComplete  = "complete";
 inline constexpr std::string_view kManifestStatusPartial   = "partial";
+inline constexpr std::string_view kManifestStatusFailed    = "failed";
+
+// Writer-side accounting (M8c+ recording pipelines). Optional block:
+// manifests written before a recording wave simply omit it.
+struct LiveRecordingWriterCounters {
+  std::uint64_t writer_consumed{0};   // envelopes popped from the queue
+  std::uint64_t items_written{0};     // image files / CSV rows on disk
+  std::uint64_t invalid_payloads{0};  // writer-side validation rejections
+  std::uint64_t encode_failures{0};   // payload → file encoding failures
+  std::uint64_t sidecar_failures{0};  // sidecar/index write failures
+
+  friend bool operator==(const LiveRecordingWriterCounters&,
+                         const LiveRecordingWriterCounters&) = default;
+};
 
 struct LiveSourceManifest {
   std::string schema{kLiveSourceManifestSchema};
@@ -60,6 +76,10 @@ struct LiveSourceManifest {
 
   // Full loss/continuity accounting (no single ambiguous "dropped" count).
   LiveSourceStats counters;
+
+  // Writer-side accounting, present once a recording pipeline produced
+  // this manifest (M8c camera, M8d IMU).
+  std::optional<LiveRecordingWriterCounters> writer_counters;
 
   // Source configuration summary, in emission order (values are strings so
   // camera and IMU configs share one manifest shape).

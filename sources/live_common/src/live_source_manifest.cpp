@@ -142,6 +142,16 @@ std::string serialize_live_source_manifest(
   out << "  timestamp_overflow: " << c.timestamp_overflow << "\n";
   out << "  backend_reported_drops: " << c.backend_reported_drops << "\n";
 
+  if (manifest.writer_counters.has_value()) {
+    const LiveRecordingWriterCounters& w = *manifest.writer_counters;
+    out << "writer:\n";
+    out << "  writer_consumed: " << w.writer_consumed << "\n";
+    out << "  items_written: " << w.items_written << "\n";
+    out << "  invalid_payloads: " << w.invalid_payloads << "\n";
+    out << "  encode_failures: " << w.encode_failures << "\n";
+    out << "  sidecar_failures: " << w.sidecar_failures << "\n";
+  }
+
   out << "config:";
   if (manifest.config_summary.empty()) {
     out << " {}\n";
@@ -207,8 +217,10 @@ std::string serialize_live_source_manifest(
   }
   if (m.status != kManifestStatusRecording &&
       m.status != kManifestStatusComplete &&
-      m.status != kManifestStatusPartial) {
-    return parse_error("status must be recording, complete, or partial");
+      m.status != kManifestStatusPartial &&
+      m.status != kManifestStatusFailed) {
+    return parse_error(
+        "status must be recording, complete, partial, or failed");
   }
   if (!read_string("timestamp_policy", m.timestamp_policy)) {
     return parse_error("missing timestamp_policy");
@@ -270,6 +282,19 @@ std::string serialize_live_source_manifest(
       !read_u64(counters, "backend_reported_drops", c.backend_reported_drops,
                 err)) {
     return parse_error(err);
+  }
+
+  const YAML::Node writer = root["writer"];
+  if (writer && writer.IsMap()) {
+    LiveRecordingWriterCounters w;
+    if (!read_u64(writer, "writer_consumed", w.writer_consumed, err) ||
+        !read_u64(writer, "items_written", w.items_written, err) ||
+        !read_u64(writer, "invalid_payloads", w.invalid_payloads, err) ||
+        !read_u64(writer, "encode_failures", w.encode_failures, err) ||
+        !read_u64(writer, "sidecar_failures", w.sidecar_failures, err)) {
+      return parse_error(err);
+    }
+    m.writer_counters = w;
   }
 
   const YAML::Node config = root["config"];

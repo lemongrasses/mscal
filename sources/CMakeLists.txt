@@ -13,3 +13,4 @@
 
 add_subdirectory(live_common)
 add_subdirectory(live_fakes)
+add_subdirectory(live_recording)
