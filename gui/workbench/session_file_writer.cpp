@@ -8,6 +8,8 @@
 
 #include "workbench/camera_panel.hpp"
 #include "workbench/camera_workflow_config.hpp"
+#include "workbench/imu_allan_curve_preview.hpp"
+#include "workbench/imu_raw_preview.hpp"
 #include "workbench/session_file_loader.hpp"
 
 namespace mscal::gui::workbench {
@@ -102,6 +104,46 @@ void emit_guided(YAML::Emitter& out,
   out << YAML::EndMap;
 }
 
+void emit_guided_imu(YAML::Emitter& out,
+                     const GuidedImuWorkflowState& guided) {
+  out << YAML::Key << "guided" << YAML::Value << YAML::BeginMap;
+  out << YAML::Key << "enabled" << YAML::Value << guided.guided_mode;
+  out << YAML::Key << "session_name" << YAML::Value << guided.session_name;
+  out << YAML::Key << "raw_csv_path" << YAML::Value << guided.raw_csv_path;
+  out << YAML::Key << "sensor_id" << YAML::Value << guided.sensor_id;
+  out << YAML::Key << "columns" << YAML::Value << YAML::BeginMap;
+  out << YAML::Key << "timestamp" << YAML::Value << guided.columns.timestamp;
+  out << YAML::Key << "gyro_x" << YAML::Value << guided.columns.gyro_x;
+  out << YAML::Key << "gyro_y" << YAML::Value << guided.columns.gyro_y;
+  out << YAML::Key << "gyro_z" << YAML::Value << guided.columns.gyro_z;
+  out << YAML::Key << "accel_x" << YAML::Value << guided.columns.accel_x;
+  out << YAML::Key << "accel_y" << YAML::Value << guided.columns.accel_y;
+  out << YAML::Key << "accel_z" << YAML::Value << guided.columns.accel_z;
+  out << YAML::EndMap;
+  out << YAML::Key << "timestamp_unit" << YAML::Value
+      << guided.timestamp_unit;
+  out << YAML::Key << "gyro_unit" << YAML::Value << guided.gyro_unit;
+  out << YAML::Key << "accel_unit" << YAML::Value << guided.accel_unit;
+  out << YAML::Key << "manual_sample_rate" << YAML::Value
+      << guided.manual_sample_rate;
+  out << YAML::Key << "sample_rate_hz" << YAML::Value
+      << guided.sample_rate_hz;
+  out << YAML::Key << "use_calibration_output_override" << YAML::Value
+      << guided.use_calibration_output_override;
+  if (!guided.calibration_output_override.empty()) {
+    out << YAML::Key << "calibration_output_override" << YAML::Value
+        << guided.calibration_output_override;
+  }
+  if (!guided.imported_artifact_dir.empty()) {
+    out << YAML::Key << "imported_artifact_dir" << YAML::Value
+        << guided.imported_artifact_dir;
+  }
+  out << YAML::Key << "format" << YAML::Value << guided.format;
+  out << YAML::Key << "profile" << YAML::Value << guided.profile;
+  out << YAML::Key << "run_id" << YAML::Value << guided.run_id;
+  out << YAML::EndMap;
+}
+
 }  // namespace
 
 std::string serialize_session_path(const std::filesystem::path& target,
@@ -171,7 +213,42 @@ SaveGuiSessionResult build_camera_gui_session_document(
     camera.guided = *guided;
   }
   out->camera = camera;
+  ImuGuiSession imu;
+  if (const auto* allan = get_imu_allan_curve_preview_state();
+      allan != nullptr && allan->artifact_dir_input[0] != '\0') {
+    imu.artifact_bundle_dir.path = allan->artifact_dir_input;
+  }
+  if (const auto* guided = get_guided_imu_workflow()) {
+    imu.guided = *guided;
+  }
+  out->imu = imu;
 
+  result.ok = true;
+  return result;
+}
+
+SaveGuiSessionResult build_imu_gui_session_document(
+    GuiSessionDocument* out,
+    const std::filesystem::path& artifact_bundle_dir,
+    const std::string& session_name) {
+  SaveGuiSessionResult result;
+  if (out == nullptr) {
+    result.errors.push_back("output document is null");
+    return result;
+  }
+  if (artifact_bundle_dir.empty()) {
+    result.errors.push_back("IMU artifact bundle directory is required to save");
+    return result;
+  }
+  out->schema = kGuiSessionSchemaV1;
+  out->session_type = kGuiSessionTypeImuAllanReview;
+  out->name = session_name;
+  ImuGuiSession imu;
+  imu.artifact_bundle_dir.path = artifact_bundle_dir.string();
+  if (const auto* guided = get_guided_imu_workflow()) {
+    imu.guided = *guided;
+  }
+  out->imu = imu;
   result.ok = true;
   return result;
 }
@@ -185,17 +262,26 @@ SaveGuiSessionResult save_gui_session_file(const GuiSessionDocument&    document
     result.errors.push_back("unsupported schema for save: " + document.schema);
     return result;
   }
-  if (document.session_type != kGuiSessionTypeCameraCalibrationReview) {
+  const bool camera_session =
+      document.session_type == kGuiSessionTypeCameraCalibrationReview;
+  const bool imu_session =
+      document.session_type == kGuiSessionTypeImuAllanReview;
+  if (!camera_session && !imu_session) {
     result.errors.push_back("unsupported session_type for save: " +
                             document.session_type);
     return result;
   }
-  if (!document.camera) {
+  if (camera_session && !document.camera) {
     result.errors.push_back("camera block is required");
     return result;
   }
-  if (document.camera->artifact_bundle_dir.path.empty()) {
+  if (camera_session && document.camera->artifact_bundle_dir.path.empty()) {
     result.errors.push_back("camera.artifact_bundle_dir is required");
+    return result;
+  }
+  if (imu_session &&
+      (!document.imu || document.imu->artifact_bundle_dir.path.empty())) {
+    result.errors.push_back("imu.artifact_bundle_dir is required");
     return result;
   }
 
@@ -214,19 +300,19 @@ SaveGuiSessionResult save_gui_session_file(const GuiSessionDocument&    document
     }
   }
 
-  const auto& cam = *document.camera;
-
   try {
     YAML::Emitter emitter;
     emitter << YAML::BeginMap;
     emitter << YAML::Key << "schema" << YAML::Value << kGuiSessionSchemaV1;
     emitter << YAML::Key << "session_type" << YAML::Value
-            << kGuiSessionTypeCameraCalibrationReview;
+            << document.session_type;
     if (!document.name.empty()) {
       emitter << YAML::Key << "name" << YAML::Value << document.name;
     }
 
-    emitter << YAML::Key << "camera" << YAML::Value << YAML::BeginMap;
+    if (document.camera) {
+      const auto& cam = *document.camera;
+      emitter << YAML::Key << "camera" << YAML::Value << YAML::BeginMap;
 
     emitter << YAML::Key << "artifact_bundle_dir" << YAML::Value;
     emit_path_scalar(
@@ -286,7 +372,28 @@ SaveGuiSessionResult save_gui_session_file(const GuiSessionDocument&    document
     if (cam.guided) {
       emit_guided(emitter, *cam.guided);
     }
-    emitter << YAML::EndMap;
+      emitter << YAML::EndMap;
+    }
+    if (document.imu) {
+      const auto& imu = *document.imu;
+      emitter << YAML::Key << "imu" << YAML::Value << YAML::BeginMap;
+      if (!imu.artifact_bundle_dir.path.empty()) {
+        emitter << YAML::Key << "artifact_bundle_dir" << YAML::Value;
+        emit_path_scalar(
+            emitter,
+            serialize_session_path(
+                std::filesystem::path(imu.artifact_bundle_dir.path), parent,
+                prefer_relative_paths));
+      }
+      if (!imu.selected_adev_column.empty()) {
+        emitter << YAML::Key << "selected_adev_column" << YAML::Value
+                << imu.selected_adev_column;
+      }
+      emitter << YAML::Key << "allan_plot_log_scale" << YAML::Value
+              << imu.allan_plot_log_scale;
+      if (imu.guided) emit_guided_imu(emitter, *imu.guided);
+      emitter << YAML::EndMap;
+    }
     emitter << YAML::EndMap;
 
     std::ofstream file(output_path);

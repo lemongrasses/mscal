@@ -317,4 +317,17 @@ if(MSCAL_WITH_GUI AND TARGET mscal_gui_workbench)
            COMMAND unit_camera_guided_workflow)
   set_tests_properties(unit_camera_guided_workflow PROPERTIES
     LABELS "unit;gui")
+
+  add_executable(unit_imu_guided_workflow
+                 test_imu_guided_workflow.cpp)
+  target_link_libraries(unit_imu_guided_workflow PRIVATE
+    mscal::gui::workbench
+    mscal::options)
+  target_include_directories(unit_imu_guided_workflow PRIVATE
+    ${CMAKE_SOURCE_DIR}/gui)
+  target_compile_features(unit_imu_guided_workflow PRIVATE cxx_std_20)
+  add_test(NAME unit_imu_guided_workflow
+           COMMAND unit_imu_guided_workflow)
+  set_tests_properties(unit_imu_guided_workflow PROPERTIES
+    LABELS "unit;gui")
 endif()

@@ -28,6 +28,11 @@ SaveGuiSessionResult build_camera_gui_session_document(
     const std::string&                             session_name,
     const std::vector<CameraReprojectionViewSummary>* reproj_views);
 
+SaveGuiSessionResult build_imu_gui_session_document(
+    GuiSessionDocument* out,
+    const std::filesystem::path& artifact_bundle_dir,
+    const std::string& session_name);
+
 SaveGuiSessionResult save_gui_session_file(const GuiSessionDocument&    document,
                                            const std::filesystem::path& output_path,
                                            bool prefer_relative_paths);

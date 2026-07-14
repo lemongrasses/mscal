@@ -5,6 +5,7 @@
 #include "workbench/camera_calibration_run.hpp"
 #include "workbench/camera_workflow_config.hpp"
 #include "workbench/imu_calibration_execution.hpp"
+#include "workbench/imu_raw_preview.hpp"
 #include "workbench/ui_util.hpp"
 
 #include <mscal/io/yaml_io.hpp>
@@ -387,6 +388,16 @@ void draw_unified_workflow_summary_panel() {
     if (const auto* guided = get_guided_camera_workflow()) {
       const std::string reports =
           managed_camera_workspace(guided->session_name).reports.string();
+      const std::size_t n =
+          std::min(reports.size(), sizeof(ps.export_output_dir_input) - 1);
+      std::memcpy(ps.export_output_dir_input, reports.c_str(), n);
+      ps.export_output_dir_input[n] = '\0';
+    }
+  }
+  if (state.imu.available && ps.export_output_dir_input[0] == '\0') {
+    if (const auto* guided = get_guided_imu_workflow()) {
+      const std::string reports =
+          managed_imu_workspace(guided->session_name).reports.string();
       const std::size_t n =
           std::min(reports.size(), sizeof(ps.export_output_dir_input) - 1);
       std::memcpy(ps.export_output_dir_input, reports.c_str(), n);

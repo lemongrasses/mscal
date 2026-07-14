@@ -12,6 +12,7 @@
 #include "workbench/artifact_load_ux.hpp"
 #include "workbench/camera_panel.hpp"
 #include "workbench/imu_calibration_execution.hpp"
+#include "workbench/imu_allan_curve_preview.hpp"
 #include "workbench/imu_panel.hpp"
 #include "workbench/imu_raw_preview.hpp"
 #include "workbench/camera_overlay_session_status.hpp"
@@ -135,16 +136,34 @@ void load_gui_session_from_path(const char* session_path) {
     return;
   }
 
-  if (!apply_camera_calibration_review_session(state().last_session, nullptr)) {
-    state().session_status = GuiSessionFileStatus::Failed;
-    set_status("Session file: apply failed");
-    return;
+  if (state().last_session.document.session_type ==
+      kGuiSessionTypeCameraCalibrationReview) {
+    if (!apply_camera_calibration_review_session(state().last_session,
+                                                 nullptr)) {
+      state().session_status = GuiSessionFileStatus::Failed;
+      set_status("Session file: apply failed");
+      return;
+    }
+  }
+  if (state().last_session.document.imu) {
+    const auto& imu = *state().last_session.document.imu;
+    if (imu.guided) {
+      apply_guided_imu_workflow(*imu.guided, false);
+    }
+    if (!imu.artifact_bundle_dir.path.empty()) {
+      std::filesystem::path path(imu.artifact_bundle_dir.path);
+      if (path.is_relative()) {
+        path = state().last_session.base_directory / path;
+      }
+      trigger_imu_allan_load_from_dir(path.string());
+    }
   }
 
   state().session_status = GuiSessionFileStatus::Loaded;
   const auto& name = state().last_session.document.name;
   if (name.empty()) {
-    set_status("Session loaded (camera_calibration_review)");
+    set_status(("Session loaded (" +
+                state().last_session.document.session_type + ")").c_str());
   } else {
     set_status(("Session loaded: " + name).c_str());
   }
@@ -154,10 +173,10 @@ void save_gui_session_from_inputs() {
   state().last_save_result = SaveGuiSessionResult{};
   state().save_status      = GuiSessionSaveStatus::Failed;
 
-  if (!workbench_has_loaded_camera_bundle()) {
+  if (!state().has_bundle || !bundle_load_ok(state().bundle)) {
     state().last_save_result.errors.push_back(
-        "no camera-calibrate bundle loaded");
-    set_status("Session save failed: no camera bundle");
+        "no calibration artifact bundle loaded");
+    set_status("Session save failed: no artifact bundle");
     return;
   }
   if (state().session_save_path_input[0] == '\0') {
@@ -172,9 +191,13 @@ void save_gui_session_from_inputs() {
     name = state().bundle.directory.filename().string();
   }
 
-  auto build = build_camera_gui_session_document(
-      &doc, state().bundle.directory, name,
-      workbench_camera_reprojection_views());
+  const auto build =
+      state().bundle.type == ArtifactBundleType::CameraCalibrate
+          ? build_camera_gui_session_document(
+                &doc, state().bundle.directory, name,
+                workbench_camera_reprojection_views())
+          : build_imu_gui_session_document(
+                &doc, state().bundle.directory, name);
   state().last_save_result.warnings.insert(state().last_save_result.warnings.end(),
                                            build.warnings.begin(),
                                            build.warnings.end());
@@ -501,10 +524,12 @@ void draw_session_file_controls() {
                    sizeof(state().session_save_name_input));
   ImGui::Checkbox("Prefer relative paths", &state().prefer_relative_paths);
 
-  const bool can_save = workbench_has_loaded_camera_bundle() &&
+  const bool has_bundle =
+      state().has_bundle && bundle_load_ok(state().bundle);
+  const bool can_save = has_bundle &&
                         state().session_save_path_input[0] != '\0';
-  const char* save_reason = !workbench_has_loaded_camera_bundle()
-                                ? "Load a camera-calibrate bundle first."
+  const char* save_reason = !has_bundle
+                                ? "Load a calibration artifact bundle first."
                                 : "Enter a save session path.";
   if (draw_action_button("Save session", can_save, save_reason)) {
     save_gui_session_from_inputs();

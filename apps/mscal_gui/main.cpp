@@ -479,6 +479,10 @@ int main(int argc, char** argv) {
     }
     guided->show_advanced = guided_advanced;
   }
+  if (auto* guided =
+          mscal::gui::workbench::get_guided_imu_workflow()) {
+    guided->show_advanced = guided_advanced;
+  }
 
   if (camera_data_source && !smoke_exit_after_camera_load &&
       !smoke_exit_after_config_load) {
@@ -523,6 +527,13 @@ int main(int argc, char** argv) {
     if (!mscal::gui::workbench::preload_imu_data_source(imu_data_source)) {
       std::fprintf(stderr, "imu-data-source preload failed: %s\n",
                    imu_data_source);
+    }
+  }
+  if (imu_allan_artifact_dir && !smoke_exit_after_imu_allan_load) {
+    if (!mscal::gui::workbench::trigger_imu_allan_load_from_dir(
+            imu_allan_artifact_dir)) {
+      std::fprintf(stderr, "imu-allan artifact preload failed: %s\n",
+                   imu_allan_artifact_dir);
     }
   }
   // --imu-accel-scale: accelerometer preview scale mode (M6j10,

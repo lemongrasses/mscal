@@ -5,6 +5,8 @@
 #include <string>
 #include <vector>
 
+#include "workbench/imu_guided_workflow.hpp"
+
 namespace mscal::gui::workbench {
 
 // ---------------------------------------------------------------------------
@@ -71,6 +73,9 @@ struct ImuRawPreviewState {
 void draw_imu_raw_preview_panel();
 
 const ImuRawPreviewState* get_imu_raw_preview_state();
+GuidedImuWorkflowState* get_guided_imu_workflow();
+bool apply_guided_imu_workflow(const GuidedImuWorkflowState& guided,
+                               bool load_preview);
 
 // M6j10: preload an IMU CSV into the raw-preview panel before the render
 // loop starts (mirrors --open-artifacts; used by --imu-data-source without

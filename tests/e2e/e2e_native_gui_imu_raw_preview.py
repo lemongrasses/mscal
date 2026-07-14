@@ -62,7 +62,10 @@ def check_source_needles():
     # imu_raw_preview.cpp — UI strings and plot labels
     cpp = read_file("gui", "workbench", "imu_raw_preview.cpp")
     for needle in [
-        "IMU Data Source",
+        "1. Source",
+        "2. Data Mapping",
+        "3. Units / Sample Rate",
+        "Load / Preview",
         "Raw Six-Axis Preview",
         "gyro x",
         "gyro y",

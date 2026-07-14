@@ -47,6 +47,9 @@ int main(int argc, char** argv) {
   if (loaded.document.camera->guided) {
     return fail("legacy example should load without a guided block");
   }
+  if (loaded.document.imu) {
+    return fail("legacy example should load without an IMU block");
+  }
   if (loaded.document.camera->artifact_bundle_dir.path.empty()) {
     return fail("artifact_bundle_dir original path empty");
   }
@@ -122,7 +125,7 @@ int main(int argc, char** argv) {
   const auto bad_type = tmp_base / "bad_type.yaml";
   {
     std::ofstream out(bad_type);
-    out << "schema: mscal.gui_session.v1\nsession_type: imu_allan_review\n";
+    out << "schema: mscal.gui_session.v1\nsession_type: unknown_review\n";
   }
   const auto type_loaded = load_gui_session_file(bad_type);
   if (gui_session_load_ok(type_loaded)) {

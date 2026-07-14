@@ -28,11 +28,15 @@ bool write_text_file(const std::filesystem::path& path,
 
 }  // namespace
 
+std::filesystem::path managed_session_root(const std::string& session_name) {
+  return std::filesystem::path("/tmp/mscal") /
+         sanitize_session_component(session_name);
+}
+
 ManagedCameraWorkspace managed_camera_workspace(
     const std::string& session_name) {
   ManagedCameraWorkspace out;
-  out.root = std::filesystem::path("/tmp/mscal") /
-             sanitize_session_component(session_name);
+  out.root = managed_session_root(session_name);
   out.generated    = out.root / "generated";
   out.target_config = out.generated / "target_config.yaml";
   out.camera_config = out.generated / "camera_config.yaml";

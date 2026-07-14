@@ -32,6 +32,37 @@ ImuRawPreviewState& panel_state() {
   return s;
 }
 
+struct GuidedPanelState {
+  GuidedImuWorkflowState guided;
+  GuidedImuInspection inspection;
+  char session_name_input[128] = "imu-calibration";
+};
+
+GuidedPanelState& guided_panel_state() {
+  static GuidedPanelState s;
+  return s;
+}
+
+void sync_guided_inputs() {
+  auto& raw = panel_state();
+  auto& guided_panel = guided_panel_state();
+  guided_panel.guided.session_name = guided_panel.session_name_input;
+  guided_panel.guided.raw_csv_path = raw.path_input;
+  guided_panel.guided.sensor_id = raw.sensor_id_input;
+  guided_panel.guided.format = raw.format_input;
+}
+
+void inspect_and_suggest() {
+  sync_guided_inputs();
+  auto& panel = guided_panel_state();
+  panel.inspection = inspect_guided_imu_csv(panel.guided);
+  const auto& suggestions = panel.inspection.suggestions;
+  if (!suggestions.timestamp.empty()) {
+    panel.guided.columns = suggestions;
+    panel.inspection = inspect_guided_imu_csv(panel.guided);
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Loading
 // ---------------------------------------------------------------------------
@@ -137,14 +168,23 @@ void trigger_load() {
   ps.duplicate_timestamp_count = 0;
   ps.nonfinite_sample_count    = 0;
 
+  sync_guided_inputs();
+  const auto prepared =
+      prepare_guided_imu_workspace(guided_panel_state().guided);
+  if (!prepared.ok) {
+    ps.error_message = prepared.error;
+    return;
+  }
+
   std::string norm_error;
-  const std::string norm = normalized_picker_path(ps.path_input, &norm_error);
+  const std::string norm =
+      normalized_picker_path(prepared.input_path.c_str(), &norm_error);
   if (!norm_error.empty()) {
     ps.error_message = "Path error: " + norm_error;
     return;
   }
 
-  auto r = do_load_imu(norm.c_str(), ps.sensor_id_input, ps.format_input);
+  auto r = do_load_imu(norm.c_str(), ps.sensor_id_input, "csv");
   if (!r.ok) {
     ps.error_message = r.error;
     return;
@@ -195,31 +235,143 @@ void extract_axis(const std::vector<ImuSamplePreview>& pts,
 // UI sections
 // ---------------------------------------------------------------------------
 
+bool draw_column_combo(const char* label, std::string* selected,
+                       const std::vector<std::string>& headers) {
+  bool changed = false;
+  const char* preview = selected->empty() ? "(select)" : selected->c_str();
+  if (ImGui::BeginCombo(label, preview)) {
+    for (const auto& header : headers) {
+      const bool active = header == *selected;
+      if (ImGui::Selectable(header.c_str(), active)) {
+        *selected = header;
+        changed = true;
+      }
+      if (active) ImGui::SetItemDefaultFocus();
+    }
+    ImGui::EndCombo();
+  }
+  return changed;
+}
+
 void draw_data_source_section() {
   auto& ps = panel_state();
+  auto& guided_panel = guided_panel_state();
+  auto& guided = guided_panel.guided;
+  bool settings_changed = false;
 
-  ImGui::SeparatorText("IMU Data Source");
-
+  ImGui::SeparatorText("1. Source");
+  ImGui::SetNextItemWidth(-1.0f);
+  if (ImGui::InputText("Session name", guided_panel.session_name_input,
+                       sizeof(guided_panel.session_name_input))) {
+    sync_guided_inputs();
+  }
+  ImGui::TextDisabled("Data source: CSV file");
   {
     PathPickerOptions opt;
     opt.mode             = PathPickerMode::OpenFile;
     opt.filters          = {{"CSV", "csv"}};
     opt.require_existing = true;
-    draw_path_picker_row("IMU input CSV", ps.path_input,
-                         sizeof(ps.path_input), opt);
+    if (draw_path_picker_row("Raw CSV path", ps.path_input,
+                             sizeof(ps.path_input), opt)) {
+      inspect_and_suggest();
+    }
   }
-  if (draw_action_button("Load IMU Data", ps.path_input[0] != '\0',
-                         "Enter or browse an IMU CSV file first.")) {
+  ImGui::SetNextItemWidth(-1.0f);
+  if (ImGui::InputText("Sensor identifier", ps.sensor_id_input,
+                       sizeof(ps.sensor_id_input))) {
+    sync_guided_inputs();
+    settings_changed = true;
+  }
+  if (ImGui::Button("Inspect CSV")) inspect_and_suggest();
+
+  ImGui::SeparatorText("2. Data Mapping");
+  if (guided_panel.inspection.headers.empty()) {
+    ImGui::TextDisabled("Inspect a CSV to discover and suggest columns.");
+  } else {
+    settings_changed |= draw_column_combo(
+        "Timestamp column", &guided.columns.timestamp,
+        guided_panel.inspection.headers);
+    settings_changed |= draw_column_combo(
+        "Gyroscope X", &guided.columns.gyro_x,
+        guided_panel.inspection.headers);
+    settings_changed |= draw_column_combo(
+        "Gyroscope Y", &guided.columns.gyro_y,
+        guided_panel.inspection.headers);
+    settings_changed |= draw_column_combo(
+        "Gyroscope Z", &guided.columns.gyro_z,
+        guided_panel.inspection.headers);
+    settings_changed |= draw_column_combo(
+        "Accelerometer X", &guided.columns.accel_x,
+        guided_panel.inspection.headers);
+    settings_changed |= draw_column_combo(
+        "Accelerometer Y", &guided.columns.accel_y,
+        guided_panel.inspection.headers);
+    settings_changed |= draw_column_combo(
+        "Accelerometer Z", &guided.columns.accel_z,
+        guided_panel.inspection.headers);
+    ImGui::TextDisabled("Suggested from the CSV header; confirm before loading.");
+  }
+
+  ImGui::SeparatorText("3. Units / Sample Rate");
+  const char* time_units[] = {"auto", "s", "ms", "us", "ns"};
+  if (ImGui::BeginCombo("Timestamp unit", guided.timestamp_unit.c_str())) {
+    for (const char* unit : time_units) {
+      const bool active = guided.timestamp_unit == unit;
+      if (ImGui::Selectable(unit, active)) {
+        guided.timestamp_unit = unit;
+        settings_changed = true;
+      }
+      if (active) ImGui::SetItemDefaultFocus();
+    }
+    ImGui::EndCombo();
+  }
+  ImGui::Text("Gyroscope unit: %s", guided.gyro_unit.c_str());
+  ImGui::Text("Accelerometer unit: %s", guided.accel_unit.c_str());
+  settings_changed |= ImGui::Checkbox("Manual sample-rate override",
+                                      &guided.manual_sample_rate);
+  if (guided.manual_sample_rate) {
+    ImGui::SetNextItemWidth(-1.0f);
+    settings_changed |= ImGui::InputDouble(
+        "Sample rate (Hz)", &guided.sample_rate_hz, 1.0, 10.0, "%.6g");
+  } else if (guided_panel.inspection.inferred_sample_rate_hz > 0.0) {
+    ImGui::Text("Suggested sample rate: %.6g Hz",
+                guided_panel.inspection.inferred_sample_rate_hz);
+    ImGui::TextDisabled("Inferred from the median timestamp interval.");
+  }
+
+  ImGui::SeparatorText("4. Preview");
+  sync_guided_inputs();
+  if (settings_changed) {
+    guided_panel.inspection = inspect_guided_imu_csv(guided);
+  }
+  if (!guided_panel.inspection.errors.empty()) {
+    for (const auto& error : guided_panel.inspection.errors) {
+      ImGui::TextColored(ImVec4(1.0f, 0.55f, 0.35f, 1.0f), "%s",
+                         error.c_str());
+    }
+  }
+  if (draw_action_button("Load / Preview", guided_panel.inspection.ok,
+                         guided_panel.inspection.errors.empty()
+                             ? "Inspect and complete the guided settings first."
+                             : guided_panel.inspection.errors.front().c_str())) {
     trigger_load();
   }
 
-  ImGui::SetNextItemWidth(100.0f);
-  ImGui::InputText("Sensor ID", ps.sensor_id_input, sizeof(ps.sensor_id_input));
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(80.0f);
-  ImGui::InputText("Format##imu_fmt", ps.format_input, sizeof(ps.format_input));
-  ImGui::SameLine();
-  ImGui::TextDisabled("(auto or csv)");
+  const auto workspace = managed_imu_workspace(guided.session_name);
+  ImGui::TextDisabled("Managed workspace");
+  draw_value_ellipsized(workspace.root.string().c_str());
+
+  if (guided.show_advanced) {
+    ImGui::SetNextItemOpen(true, ImGuiCond_Once);
+  }
+  if (ImGui::CollapsingHeader("Advanced / Import Existing")) {
+    ImGui::TextDisabled(
+        "Guided mappings take precedence. Overrides are used only when "
+        "explicitly enabled.");
+    ImGui::SetNextItemWidth(100.0f);
+    ImGui::InputText("Format##imu_fmt", ps.format_input,
+                     sizeof(ps.format_input));
+  }
 
   if (!ps.error_message.empty()) {
     ImGui::TextColored(ImVec4(1.0f, 0.4f, 0.4f, 1.0f), "%s",
@@ -412,10 +564,14 @@ void draw_imu_raw_preview_panel() {
         exec && exec->status == ImuCalibrationRunStatus::Succeeded;
     const auto* allan = get_imu_allan_curve_preview_state();
     const bool  allan_loaded = allan && allan->loaded;
-    const char* const step_labels[] = {"Data", "Raw Preview", "Calibrate",
-                                       "Allan Review"};
-    const bool step_done[] = {ps.loaded, ps.loaded, cal_done, allan_loaded};
-    draw_stepper(step_labels, step_done, 4);
+    const char* const step_labels[] = {
+        "Source", "Mapping", "Units", "Preview", "Calibrate", "Results"};
+    const bool step_done[] = {
+        !guided_panel_state().guided.raw_csv_path.empty(),
+        guided_panel_state().inspection.ok,
+        guided_panel_state().inspection.ok,
+        ps.loaded, cal_done, allan_loaded};
+    draw_stepper(step_labels, step_done, 6);
   }
 
   // M6j7: deterministic narrow fallback — the two zones stack vertically
@@ -463,10 +619,34 @@ const ImuRawPreviewState* get_imu_raw_preview_state() {
   return &panel_state();
 }
 
+GuidedImuWorkflowState* get_guided_imu_workflow() {
+  sync_guided_inputs();
+  return &guided_panel_state().guided;
+}
+
+bool apply_guided_imu_workflow(const GuidedImuWorkflowState& guided,
+                               bool load_preview) {
+  auto& panel = guided_panel_state();
+  panel.guided = guided;
+  std::snprintf(panel.session_name_input, sizeof(panel.session_name_input),
+                "%s", guided.session_name.c_str());
+  auto& raw = panel_state();
+  std::snprintf(raw.path_input, sizeof(raw.path_input), "%s",
+                guided.raw_csv_path.c_str());
+  std::snprintf(raw.sensor_id_input, sizeof(raw.sensor_id_input), "%s",
+                guided.sensor_id.c_str());
+  std::snprintf(raw.format_input, sizeof(raw.format_input), "%s",
+                guided.format.c_str());
+  panel.inspection = inspect_guided_imu_csv(panel.guided);
+  if (load_preview && panel.inspection.ok) trigger_load();
+  return !load_preview || raw.loaded;
+}
+
 bool preload_imu_data_source(const char* path) {
   auto& ps = panel_state();
   std::snprintf(ps.path_input, sizeof(ps.path_input), "%s",
                 path ? path : "");
+  inspect_and_suggest();
   trigger_load();
   return ps.loaded;
 }

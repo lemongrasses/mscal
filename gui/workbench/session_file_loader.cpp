@@ -68,7 +68,7 @@ std::optional<int64_t> yaml_int64(const YAML::Node& n, const char* key) {
   }
 }
 
-std::optional<GuidedCameraWorkflowState> parse_guided(
+std::optional<GuidedCameraWorkflowState> parse_guided_camera(
     const YAML::Node& node, std::vector<std::string>* warnings) {
   if (!node) {
     return std::nullopt;
@@ -137,6 +137,67 @@ std::optional<GuidedCameraWorkflowState> parse_guided(
     if (const auto value = yaml_int64(camera, "image_height")) {
       guided.camera.image_height = static_cast<int>(*value);
     }
+  }
+  return guided;
+}
+
+std::optional<GuidedImuWorkflowState> parse_guided_imu(
+    const YAML::Node& node, std::vector<std::string>* warnings) {
+  if (!node) return std::nullopt;
+  if (!node.IsMap()) {
+    warnings->push_back("imu.guided is not a mapping; ignored");
+    return std::nullopt;
+  }
+  GuidedImuWorkflowState guided;
+  if (const auto value = yaml_bool(node, "enabled")) {
+    guided.guided_mode = *value;
+  }
+  if (const auto value = yaml_string(node, "session_name"); !value.empty()) {
+    guided.session_name = value;
+  }
+  guided.raw_csv_path = yaml_string(node, "raw_csv_path");
+  if (const auto value = yaml_string(node, "sensor_id"); !value.empty()) {
+    guided.sensor_id = value;
+  }
+  const YAML::Node columns = node["columns"];
+  if (columns && columns.IsMap()) {
+    guided.columns.timestamp = yaml_string(columns, "timestamp");
+    guided.columns.gyro_x = yaml_string(columns, "gyro_x");
+    guided.columns.gyro_y = yaml_string(columns, "gyro_y");
+    guided.columns.gyro_z = yaml_string(columns, "gyro_z");
+    guided.columns.accel_x = yaml_string(columns, "accel_x");
+    guided.columns.accel_y = yaml_string(columns, "accel_y");
+    guided.columns.accel_z = yaml_string(columns, "accel_z");
+  }
+  if (const auto value = yaml_string(node, "timestamp_unit"); !value.empty()) {
+    guided.timestamp_unit = value;
+  }
+  if (const auto value = yaml_string(node, "gyro_unit"); !value.empty()) {
+    guided.gyro_unit = value;
+  }
+  if (const auto value = yaml_string(node, "accel_unit"); !value.empty()) {
+    guided.accel_unit = value;
+  }
+  if (const auto value = yaml_bool(node, "manual_sample_rate")) {
+    guided.manual_sample_rate = *value;
+  }
+  if (const auto value = yaml_double(node, "sample_rate_hz")) {
+    guided.sample_rate_hz = *value;
+  }
+  if (const auto value = yaml_bool(node, "use_calibration_output_override")) {
+    guided.use_calibration_output_override = *value;
+  }
+  guided.calibration_output_override =
+      yaml_string(node, "calibration_output_override");
+  guided.imported_artifact_dir = yaml_string(node, "imported_artifact_dir");
+  if (const auto value = yaml_string(node, "format"); !value.empty()) {
+    guided.format = value;
+  }
+  if (const auto value = yaml_string(node, "profile"); !value.empty()) {
+    guided.profile = value;
+  }
+  if (const auto value = yaml_string(node, "run_id"); !value.empty()) {
+    guided.run_id = value;
   }
   return guided;
 }
@@ -292,9 +353,34 @@ bool parse_camera_block(const YAML::Node&              camera_node,
                                                &out->warnings);
     camera.overlay = out->overlay;
   }
-  camera.guided = parse_guided(camera_node["guided"], &out->warnings);
+  camera.guided = parse_guided_camera(camera_node["guided"], &out->warnings);
 
   out->document.camera = camera;
+  return true;
+}
+
+bool parse_imu_block(const YAML::Node& imu_node,
+                     LoadedGuiSessionDocument* out,
+                     bool require_bundle) {
+  ImuGuiSession imu;
+  if (const auto ref = parse_path_ref(imu_node, "artifact_bundle_dir")) {
+    imu.artifact_bundle_dir = *ref;
+    if (require_bundle) {
+      out->resolved_artifact_bundle_dir =
+          resolve_session_path(out->base_directory, ref->path);
+      warn_if_path_missing(out->resolved_artifact_bundle_dir,
+                           "imu.artifact_bundle_dir", true, &out->warnings);
+    }
+  } else if (require_bundle) {
+    out->errors.push_back("imu.artifact_bundle_dir is required");
+    return false;
+  }
+  imu.selected_adev_column = yaml_string(imu_node, "selected_adev_column");
+  if (const auto value = yaml_bool(imu_node, "allan_plot_log_scale")) {
+    imu.allan_plot_log_scale = *value;
+  }
+  imu.guided = parse_guided_imu(imu_node["guided"], &out->warnings);
+  out->document.imu = imu;
   return true;
 }
 
@@ -345,9 +431,21 @@ LoadedGuiSessionDocument load_gui_session_file(
 
   out.document.name = yaml_string(root, "name");
 
-  if (out.document.session_type != kGuiSessionTypeCameraCalibrationReview) {
+  if (out.document.session_type != kGuiSessionTypeCameraCalibrationReview &&
+      out.document.session_type != kGuiSessionTypeImuAllanReview) {
     out.errors.push_back("unsupported session_type: " + out.document.session_type +
-                         " (M5af supports camera_calibration_review only)");
+                         " (supported: camera_calibration_review, "
+                         "imu_allan_review)");
+    return out;
+  }
+
+  if (out.document.session_type == kGuiSessionTypeImuAllanReview) {
+    const YAML::Node imu_node = root["imu"];
+    if (!imu_node || !imu_node.IsMap()) {
+      out.errors.push_back("imu block is required for imu_allan_review");
+      return out;
+    }
+    parse_imu_block(imu_node, &out, true);
     return out;
   }
 
@@ -359,6 +457,14 @@ LoadedGuiSessionDocument load_gui_session_file(
 
   if (!parse_camera_block(camera_node, &out)) {
     return out;
+  }
+  const YAML::Node imu_node = root["imu"];
+  if (imu_node) {
+    if (!imu_node.IsMap()) {
+      out.warnings.push_back("imu block is not a mapping; ignored");
+    } else {
+      parse_imu_block(imu_node, &out, false);
+    }
   }
 
   return out;

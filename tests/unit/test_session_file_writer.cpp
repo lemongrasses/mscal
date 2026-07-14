@@ -41,6 +41,14 @@ mscal::gui::workbench::GuiSessionDocument make_sample_document() {
   camera.guided->camera.image_width = 640;
   camera.guided->camera.image_height = 480;
   doc.camera = camera;
+  mscal::gui::workbench::ImuGuiSession imu;
+  imu.guided = mscal::gui::workbench::GuidedImuWorkflowState{};
+  imu.guided->session_name = "guided imu round trip";
+  imu.guided->raw_csv_path = "/tmp/imu.csv";
+  imu.guided->columns.timestamp = "stamp_ns";
+  imu.guided->manual_sample_rate = true;
+  imu.guided->sample_rate_hz = 200.0;
+  doc.imu = imu;
   return doc;
 }
 
@@ -113,6 +121,11 @@ int main(int argc, char** argv) {
       text.find("configuration_source: generated") == std::string::npos) {
     return fail("guided camera settings");
   }
+  if (text.find("guided imu round trip") == std::string::npos ||
+      text.find("manual_sample_rate: true") == std::string::npos ||
+      text.find("stamp_ns") == std::string::npos) {
+    return fail("guided IMU settings");
+  }
 
   const auto rel_dir  = tmp_base / "rel_parent";
   const auto rel_file = rel_dir / "rel_session.mscal-session.yaml";
@@ -161,6 +174,30 @@ int main(int argc, char** argv) {
       loaded.document.camera->guided->session_name != "guided round trip" ||
       loaded.document.camera->guided->camera.image_width != 640) {
     return fail("round-trip guided settings");
+  }
+  if (!loaded.document.imu || !loaded.document.imu->guided ||
+      loaded.document.imu->guided->session_name != "guided imu round trip" ||
+      loaded.document.imu->guided->columns.timestamp != "stamp_ns" ||
+      loaded.document.imu->guided->sample_rate_hz != 200.0) {
+    return fail("round-trip guided IMU settings");
+  }
+
+  mscal::gui::workbench::GuiSessionDocument imu_doc;
+  auto imu_build = mscal::gui::workbench::build_imu_gui_session_document(
+      &imu_doc, tmp_base / "imu_bundle", "imu only");
+  if (!imu_build.ok) {
+    return fail("build IMU session");
+  }
+  const auto imu_file = tmp_base / "imu.mscal-session.yaml";
+  if (!save_gui_session_file(imu_doc, imu_file, false).ok) {
+    return fail("save IMU session");
+  }
+  const auto imu_loaded = load_gui_session_file(imu_file);
+  if (!gui_session_load_ok(imu_loaded) || !imu_loaded.document.imu ||
+      imu_loaded.document.camera ||
+      imu_loaded.document.session_type !=
+          mscal::gui::workbench::kGuiSessionTypeImuAllanReview) {
+    return fail("round-trip IMU-only session");
   }
 
   mscal::gui::workbench::GuiSessionDocument bad_doc = doc;

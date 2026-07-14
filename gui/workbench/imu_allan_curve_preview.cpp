@@ -331,7 +331,14 @@ void trigger_load() {
 
 void draw_allan_artifact_source_section() {
   auto& st = curve_state();
-  ImGui::SeparatorText("Allan Curve Review");
+  ImGui::SeparatorText("6. Results / Export");
+  if (st.loaded) {
+    ImGui::TextDisabled(
+        "Allan curves and noise summary loaded automatically.");
+  }
+  if (!ImGui::CollapsingHeader("Advanced / Import Existing Results")) {
+    return;
+  }
 
   {
     PathPickerOptions opt;
@@ -500,6 +507,9 @@ void draw_imu_allan_artifact_source_section() {
 }
 
 void draw_imu_allan_review_sections() {
+  if (curve_state().loaded) {
+    ImGui::SeparatorText("Allan Curve Review");
+  }
   draw_gyroscope_allan_deviation_section();
   draw_accelerometer_allan_deviation_section();
   draw_noise_summary_section();

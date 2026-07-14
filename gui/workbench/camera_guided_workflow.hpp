@@ -65,6 +65,7 @@ struct GuidedPreparationResult {
   std::string            error;
 };
 
+std::filesystem::path managed_session_root(const std::string& session_name);
 ManagedCameraWorkspace managed_camera_workspace(const std::string& session_name);
 GuidedValidationResult validate_guided_target(
     const GuidedTargetConfiguration& config);

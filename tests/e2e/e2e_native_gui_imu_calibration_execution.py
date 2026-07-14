@@ -75,8 +75,9 @@ def check_source_needles():
 
     cpp = read_file("gui", "workbench", "imu_calibration_execution.cpp")
     for needle in [
-        "IMU Calibration Run",
-        "Run IMU Calibration",
+        "5. Calibrate",
+        "Advanced calibration overrides",
+        "prepare_guided_imu_workspace",
         "imu-calibrate",
         "generated_allan_curve_path",
         "auto_load_allan_artifacts",

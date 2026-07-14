@@ -13,6 +13,7 @@ namespace mscal::gui::workbench {
 constexpr const char* kGuiSessionSchemaV1 = "mscal.gui_session.v1";
 constexpr const char* kGuiSessionTypeCameraCalibrationReview =
     "camera_calibration_review";
+constexpr const char* kGuiSessionTypeImuAllanReview = "imu_allan_review";
 
 /// Parsed session with resolved paths (relative to session file directory).
 struct LoadedGuiSessionDocument {

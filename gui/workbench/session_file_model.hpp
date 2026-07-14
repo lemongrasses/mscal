@@ -9,6 +9,7 @@
 #include <string>
 
 #include "workbench/camera_guided_workflow.hpp"
+#include "workbench/imu_guided_workflow.hpp"
 
 namespace mscal::gui::workbench {
 
@@ -59,6 +60,7 @@ struct ImuGuiSession {
   GuiSessionPathRef artifact_bundle_dir;
   std::string       selected_adev_column;
   bool              allan_plot_log_scale{true};
+  std::optional<GuidedImuWorkflowState> guided;
 };
 
 /// Top-level session document (design-time model only).

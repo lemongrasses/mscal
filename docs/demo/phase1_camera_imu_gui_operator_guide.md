@@ -118,13 +118,21 @@ camera config: tests/fixtures/camera_configs/sensor_640x480.yaml
 Step-by-step in the GUI:
 
 1. Open **IMU Calibration** from the left sidebar.
-2. Load an **IMU CSV** data source.
-3. Confirm the **raw gyro/accel six-axis preview**.
-4. Set the `imu-calibrate` **output directory**.
-5. Run **IMU calibration**.
-6. Confirm the **Allan artifacts auto-load**.
-7. Confirm the **gyro/accel Allan deviation curves** render.
-8. Confirm the **noise summary table**.
+2. Enter a **session name** and select the raw **IMU CSV**.
+3. Inspect the header and confirm the suggested timestamp, gyro, and accel
+   mappings.
+4. Confirm timestamp and measurement units plus the inferred sample rate, or
+   enable a deliberate manual sample-rate override.
+5. Click **Load / Preview** and confirm the raw gyro/accel six-axis preview.
+6. Click **Calibrate**. The managed output is created under
+   `/tmp/mscal/<session>/imu/calibration/`.
+7. Confirm the Allan artifacts, full artifact bundle, and report auto-load.
+8. Confirm the gyro/accel Allan deviation curves and noise summary table.
+9. Open **Reports / Export** and generate the summary in the managed reports
+   directory.
+
+Existing artifact imports and output overrides remain available under the
+collapsed **Advanced / Import Existing** sections.
 
 ### Committed fixture
 
@@ -241,9 +249,10 @@ to appear. One click runs selection plus calibration, and the artifacts load str
 into the review panel — intrinsics, quality gates, residuals, and a calibration report."
 
 **IMU workflow (~60s).**
-"In IMU Calibration I load an IMU CSV and preview the raw six-axis data. I run
-imu-calibrate and the Allan deviation curves and noise summary load automatically,
-so I can read off the gyro and accel noise parameters."
+"In IMU Calibration I select an IMU CSV, confirm the suggested columns, units,
+and sample rate, then preview the raw six-axis data. Calibrate uses a managed
+session workspace, and the Allan deviation curves, report, and noise summary
+load automatically."
 
 **Unified report (~45s).**
 "Reports / Export shows the camera and IMU results side by side, and exports a
@@ -253,8 +262,8 @@ artifact for a calibration session."
 **Current limitations (~30s).**
 "This is Phase 1: monocular camera and IMU only. Execution is synchronous — when you
 click Run the GUI waits for the tool to finish. There is no stereo, no camera-IMU
-extrinsics, and no live streaming. Session files reopen a review layout, but they
-do not persist workflow run state."
+extrinsics, and no live streaming. Session files preserve optional guided
+Camera and IMU settings, but they do not persist subprocess run state."
 
 **Next phase (~15s).**
 "Phase 2 starts with stereo / multi-camera calibration design, then camera-IMU
@@ -269,8 +278,8 @@ extrinsics."
 - No cancel button or progress bar.
 - No one-click full pipeline ("Run All").
 - Session files (`mscal.gui_session.v1`, Artifact Review -> Advanced / Session
-  File) retain review references and optionally retain guided Camera
-  configuration. Older files without the optional block remain valid. Process
+  File) retain review references and optionally retain guided Camera and IMU
+  configuration. Older files without the optional blocks remain valid. Process
   output and in-progress subprocess state are not persisted.
 - No live camera stream.
 - No live IMU stream.

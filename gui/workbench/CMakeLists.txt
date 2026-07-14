@@ -53,6 +53,7 @@ add_library(mscal_gui_workbench STATIC
   camera_cli_utils.cpp
   camera_calibration_run.cpp
   imu_raw_preview.cpp
+  imu_guided_workflow.cpp
   imu_allan_curve_preview.cpp
   imu_calibration_execution.cpp
   unified_workflow_summary.cpp

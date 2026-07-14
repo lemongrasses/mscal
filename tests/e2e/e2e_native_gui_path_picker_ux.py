@@ -181,7 +181,7 @@ def check_workflow_wiring():
         ("imu_raw_preview.cpp",
          ["PathPickerMode::OpenFile", '{"CSV", "csv"}']),
         ("imu_calibration_execution.cpp",
-         ["PathPickerMode::OpenFile", '{"CSV", "csv"}', "imu/calibration",
+         ["PathPickerMode::SelectFolder", "imu/calibration",
           "normalized_picker_path"]),
         ("imu_allan_curve_preview.cpp",
          ["PathPickerMode::SelectFolder", "normalized_picker_path"]),

@@ -6,6 +6,7 @@
 #include "workbench/imu_allan_curve_preview.hpp"
 #include "workbench/imu_raw_preview.hpp"
 #include "workbench/ui_util.hpp"
+#include "workbench/workbench_shell.hpp"
 
 #include <imgui.h>
 
@@ -46,6 +47,30 @@ void do_run_imu_calibrate() {
   st.generated_noise_summary_path.clear();
   st.status_message.clear();
   st.error_message.clear();
+
+  const auto* guided = get_guided_imu_workflow();
+  if (guided == nullptr) {
+    st.status = ImuCalibrationRunStatus::Failed;
+    st.error_message = "Guided IMU configuration is unavailable.";
+    return;
+  }
+  const auto prepared = prepare_guided_imu_workspace(*guided);
+  if (!prepared.ok) {
+    st.status = ImuCalibrationRunStatus::Failed;
+    st.error_message = prepared.error;
+    return;
+  }
+  std::snprintf(st.imu_input_path_input, sizeof(st.imu_input_path_input), "%s",
+                prepared.input_path.c_str());
+  std::snprintf(st.output_dir_input, sizeof(st.output_dir_input), "%s",
+                prepared.output_dir.c_str());
+  std::snprintf(st.sensor_id_input, sizeof(st.sensor_id_input), "%s",
+                guided->sensor_id.c_str());
+  std::snprintf(st.imu_format_input, sizeof(st.imu_format_input), "%s", "csv");
+  std::snprintf(st.run_id_input, sizeof(st.run_id_input), "%s",
+                guided->run_id.c_str());
+  std::snprintf(st.profile_input, sizeof(st.profile_input), "%s",
+                guided->profile.c_str());
 
   if (st.imu_input_path_input[0] == '\0') {
     st.status      = ImuCalibrationRunStatus::Failed;
@@ -123,6 +148,7 @@ void do_run_imu_calibrate() {
 
     if (st.auto_load_allan_artifacts) {
       trigger_imu_allan_load_from_dir(out_dir);
+      workbench_load_artifact_directory(out_dir.c_str());
     }
   } else {
     st.status        = ImuCalibrationRunStatus::Failed;
@@ -149,65 +175,85 @@ void maybe_prefill_imu_input() {
 
 void draw_run_inputs_section() {
   auto& st = exec_state();
+  auto* guided = get_guided_imu_workflow();
 
-  {
-    PathPickerOptions opt;
-    opt.mode             = PathPickerMode::OpenFile;
-    opt.filters          = {{"CSV", "csv"}};
-    opt.require_existing = true;
-    draw_path_picker_row("IMU Input Path", st.imu_input_path_input,
-                         sizeof(st.imu_input_path_input), opt);
+  if (!ImGui::CollapsingHeader("Advanced calibration overrides")) return;
+  ImGui::TextDisabled(
+      "Guided input and sensor settings take precedence. The output override "
+      "is used only when enabled.");
+  if (guided != nullptr) {
+    ImGui::Checkbox("Override managed calibration output",
+                    &guided->use_calibration_output_override);
+    if (guided->use_calibration_output_override) {
+      static char output_override[512] = {};
+      if (guided->calibration_output_override != output_override) {
+        std::snprintf(output_override, sizeof(output_override), "%s",
+                      guided->calibration_output_override.c_str());
+      }
+      PathPickerOptions opt;
+      opt.mode = PathPickerMode::SelectFolder;
+      opt.default_path = default_session_output_dir("imu/calibration");
+      opt.show_use_default = true;
+      if (draw_path_picker_row("Calibration output override", output_override,
+                               sizeof(output_override), opt)) {
+        guided->calibration_output_override = output_override;
+      }
+    }
+    ImGui::SetNextItemWidth(120.0f);
+    static char profile[64] = "default";
+    if (guided->profile != profile) {
+      std::snprintf(profile, sizeof(profile), "%s", guided->profile.c_str());
+    }
+    if (ImGui::InputText("Profile", profile, sizeof(profile))) {
+      guided->profile = profile;
+    }
+    ImGui::SetNextItemWidth(-1.0f);
+    static char run_id[64] = "gui_imu_calibration";
+    if (guided->run_id != run_id) {
+      std::snprintf(run_id, sizeof(run_id), "%s", guided->run_id.c_str());
+    }
+    if (ImGui::InputText("Run ID", run_id, sizeof(run_id))) {
+      guided->run_id = run_id;
+    }
   }
-
-  ImGui::SetNextItemWidth(80.0f);
-  ImGui::InputText("Format##cal_exe_fmt",
-                   st.imu_format_input, sizeof(st.imu_format_input));
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(100.0f);
-  ImGui::InputText("Sensor ID##cal_exe_sid",
-                   st.sensor_id_input, sizeof(st.sensor_id_input));
-  ImGui::SameLine();
-  ImGui::SetNextItemWidth(120.0f);
-  ImGui::InputText("Profile##cal_exe_prof",
-                   st.profile_input, sizeof(st.profile_input));
-
-  {
-    PathPickerOptions opt;
-    opt.mode             = PathPickerMode::SelectFolder;
-    opt.default_path     = default_session_output_dir("imu/calibration");
-    opt.show_use_default = true;
-    draw_path_picker_row("Output Dir", st.output_dir_input,
-                         sizeof(st.output_dir_input), opt);
-  }
-
-  ImGui::SetNextItemWidth(200.0f);
-  ImGui::InputText("Run ID##cal_exe_rid",
-                   st.run_id_input, sizeof(st.run_id_input));
-
-  ImGui::Checkbox("Auto-load Allan artifacts after run",
+  ImGui::Checkbox("Auto-load results after run",
                   &st.auto_load_allan_artifacts);
 }
 
 void draw_command_preview_and_button() {
   auto& st = exec_state();
 
-  // Show command preview.
-  if (st.imu_input_path_input[0] != '\0' && st.output_dir_input[0] != '\0') {
-    const std::string preview = build_imu_calibrate_command(st);
-    ImGui::TextDisabled("Command:");
-    ImGui::TextWrapped("%s", preview.c_str());
-  } else {
-    ImGui::TextDisabled("(fill IMU input path and output directory to preview command)");
+  if (ImGui::CollapsingHeader("Generated command inspection")) {
+    const auto* guided = get_guided_imu_workflow();
+    if (guided != nullptr) {
+      const auto prepared = prepare_guided_imu_workspace(*guided);
+      if (prepared.ok) {
+        ImuCalibrationExecutionState preview_state = st;
+        std::snprintf(preview_state.imu_input_path_input,
+                      sizeof(preview_state.imu_input_path_input), "%s",
+                      prepared.input_path.c_str());
+        std::snprintf(preview_state.output_dir_input,
+                      sizeof(preview_state.output_dir_input), "%s",
+                      prepared.output_dir.c_str());
+        std::snprintf(preview_state.sensor_id_input,
+                      sizeof(preview_state.sensor_id_input), "%s",
+                      guided->sensor_id.c_str());
+        ImGui::TextWrapped("%s",
+                           build_imu_calibrate_command(preview_state).c_str());
+      } else {
+        ImGui::TextDisabled("%s", prepared.error.c_str());
+      }
+    }
   }
 
   ImGui::Spacing();
 
-  const bool can_run = st.imu_input_path_input[0] != '\0' &&
-                       st.output_dir_input[0] != '\0' &&
+  const auto* raw = get_imu_raw_preview_state();
+  const bool can_run = raw != nullptr && raw->loaded &&
                        st.status != ImuCalibrationRunStatus::Running;
 
   if (!can_run) ImGui::BeginDisabled();
-  if (ImGui::Button("Run IMU Calibration")) {
+  if (ImGui::Button("Calibrate")) {
     do_run_imu_calibrate();
   }
   if (!can_run) {
@@ -215,10 +261,10 @@ void draw_command_preview_and_button() {
     if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled)) {
       if (st.status == ImuCalibrationRunStatus::Running) {
         ImGui::SetTooltip("imu-calibrate is running.");
-      } else if (st.imu_input_path_input[0] == '\0') {
-        ImGui::SetTooltip("Set the IMU input CSV path first.");
+      } else if (raw == nullptr || !raw->loaded) {
+        ImGui::SetTooltip("Load / Preview the guided IMU CSV first.");
       } else {
-        ImGui::SetTooltip("Set an output directory.");
+        ImGui::SetTooltip("Complete the guided IMU settings.");
       }
     }
   }
@@ -282,7 +328,7 @@ void draw_status_section() {
 void draw_imu_calibration_execution_section() {
   maybe_prefill_imu_input();
 
-  ImGui::SeparatorText("IMU Calibration Run");
+  ImGui::SeparatorText("5. Calibrate");
   ImGui::TextDisabled("Blocking - GUI freezes while imu-calibrate runs.");
 
   draw_run_inputs_section();
