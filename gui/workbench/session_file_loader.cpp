@@ -215,6 +215,10 @@ std::optional<GuidedImuWorkflowState> parse_guided_imu(
       !value.empty()) {
     guided.live_imu_fake_profile = value;
   }
+  if (const auto value = yaml_string(node, "serial_live_imu_device");
+      !value.empty()) {
+    guided.serial_live_imu_device = value;
+  }
   return guided;
 }
 

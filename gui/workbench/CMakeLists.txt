@@ -62,6 +62,7 @@ add_library(mscal_gui_workbench STATIC
   camera_live_capture.cpp
   imu_live_capture.cpp
   camera_opencv_live_capture.cpp
+  imu_serial_live_capture.cpp
 )
 
 add_library(mscal::gui::workbench ALIAS mscal_gui_workbench)
@@ -103,4 +104,12 @@ endif()
 # target -- actually exists.
 if(MSCAL_WITH_OPENCV_CAMERA_BACKEND AND TARGET mscal_sources_live_opencv)
   target_link_libraries(mscal_gui_workbench PRIVATE mscal::sources::live_opencv)
+endif()
+
+# M8g: POSIX serial (UART) live IMU backend. imu_serial_live_capture.cpp
+# always compiles (see its top-of-file #if MSCAL_WITH_SERIAL_IMU_BACKEND); it
+# links the backend library only when the flag -- and therefore the target --
+# actually exists.
+if(MSCAL_WITH_SERIAL_IMU_BACKEND AND TARGET mscal_sources_live_serial_imu)
+  target_link_libraries(mscal_gui_workbench PRIVATE mscal::sources::live_serial_imu)
 endif()

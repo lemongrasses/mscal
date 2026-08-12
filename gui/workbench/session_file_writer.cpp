@@ -149,6 +149,8 @@ void emit_guided_imu(YAML::Emitter& out,
       << guided.data_source_type;
   out << YAML::Key << "live_imu_fake_profile" << YAML::Value
       << guided.live_imu_fake_profile;
+  out << YAML::Key << "serial_live_imu_device" << YAML::Value
+      << guided.serial_live_imu_device;
   out << YAML::EndMap;
 }
 

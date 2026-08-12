@@ -4,6 +4,7 @@
 #include "workbench/imu_allan_curve_preview.hpp"
 #include "workbench/imu_calibration_execution.hpp"
 #include "workbench/imu_live_capture.hpp"
+#include "workbench/imu_serial_live_capture.hpp"
 #include "workbench/ui_util.hpp"
 
 #include <algorithm>
@@ -37,7 +38,7 @@ struct GuidedPanelState {
   GuidedImuWorkflowState guided;
   GuidedImuInspection inspection;
   char session_name_input[128] = "imu-calibration";
-  // 0 = CSV file, 1 = Live IMU (fake) — M8e.
+  // 0 = CSV file, 1 = Live IMU (fake) — M8e, 2 = Serial Live IMU — M8g.
   int source_type_index = 0;
 };
 
@@ -269,20 +270,33 @@ void draw_data_source_section() {
     sync_guided_inputs();
   }
 
-  const char* source_types[] = {"CSV file", "Live IMU (fake)"};
+  const char* source_types[] = {"CSV file", "Live IMU (fake)",
+                                "Serial Live IMU"};
   ImGui::SetNextItemWidth(160.0f);
   if (ImGui::Combo("Source type", &guided_panel.source_type_index,
-                   source_types, 2)) {
-    guided.data_source_type =
-        guided_panel.source_type_index == 1 ? "live_imu" : "csv";
+                   source_types, 3)) {
+    guided.data_source_type = guided_panel.source_type_index == 1 ? "live_imu"
+                              : guided_panel.source_type_index == 2
+                                  ? "serial_imu"
+                                  : "csv";
   }
 
-  if (guided_panel.source_type_index == 1) {
-    if (!imu_live_capture_available()) {
+  if (guided_panel.source_type_index == 1 ||
+      guided_panel.source_type_index == 2) {
+    const bool available = guided_panel.source_type_index == 1
+                                ? imu_live_capture_available()
+                                : imu_serial_live_capture_available();
+    if (!available) {
       ImGui::TextDisabled(
           "Live capture requires an IMU backend; not included in this "
           "build.");
-    } else if (draw_imu_live_capture_section(guided.session_name)) {
+      return;
+    }
+    const bool finalized =
+        guided_panel.source_type_index == 1
+            ? draw_imu_live_capture_section(guided.session_name)
+            : draw_imu_serial_live_capture_section(guided.session_name);
+    if (finalized) {
       // Finalized (complete) this frame: hand off to the existing CSV
       // guided workflow, exactly as if the operator had pointed Guided
       // mode at this CSV directly.
@@ -687,7 +701,9 @@ void set_imu_accel_scale_per_axis(bool per_axis) {
 
 void apply_guided_imu_source_type(const std::string& source_type) {
   auto& guided_panel = guided_panel_state();
-  guided_panel.source_type_index = source_type == "live_imu" ? 1 : 0;
+  guided_panel.source_type_index = source_type == "live_imu"     ? 1
+                                   : source_type == "serial_imu" ? 2
+                                                                  : 0;
   guided_panel.guided.data_source_type = source_type;
 }
 

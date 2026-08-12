@@ -162,6 +162,20 @@ if(MSCAL_WITH_OPENCV_CAMERA_BACKEND AND TARGET mscal_sources_live_opencv)
     LABELS "unit;live_source;opencv_camera_backend")
 endif()
 
+# M8g: POSIX serial (UART) live IMU backend (speaks the existing canonical
+# CSV grammar; no real serial hardware required -- deterministic
+# newline-delimited CSV fixture file).
+if(MSCAL_WITH_SERIAL_IMU_BACKEND AND TARGET mscal_sources_live_serial_imu)
+  mscal_add_unit_test(unit_serial_live_imu_source
+                      test_serial_live_imu_source.cpp
+                      mscal::sources::live_serial_imu
+                      mscal::sources::live_recording
+                      mscal::adapters::imu_csv
+                      mscal::adapters::common)
+  set_tests_properties(unit_serial_live_imu_source PROPERTIES
+    LABELS "unit;live_source;serial_imu_backend")
+endif()
+
 # M8d: live IMU recording pipeline + keystone imu_csv replay E2E.
 mscal_add_unit_test(unit_live_imu_recording
                     test_live_imu_recording.cpp
@@ -443,5 +457,23 @@ if(MSCAL_WITH_GUI AND TARGET mscal_gui_workbench)
              COMMAND unit_camera_opencv_live_capture)
     set_tests_properties(unit_camera_opencv_live_capture PROPERTIES
       LABELS "unit;gui;live_source;opencv_camera_backend")
+  endif()
+
+  # M8g: guided Serial Live IMU capture controller (real backend, tested
+  # against a deterministic newline-delimited CSV fixture file written at
+  # runtime; no real serial hardware required).
+  if(MSCAL_WITH_SERIAL_IMU_BACKEND AND TARGET mscal_sources_live_serial_imu)
+    add_executable(unit_imu_serial_live_capture
+                   test_imu_serial_live_capture.cpp)
+    target_link_libraries(unit_imu_serial_live_capture PRIVATE
+      mscal::gui::workbench
+      mscal::options)
+    target_include_directories(unit_imu_serial_live_capture PRIVATE
+      ${CMAKE_SOURCE_DIR}/gui)
+    target_compile_features(unit_imu_serial_live_capture PRIVATE cxx_std_20)
+    add_test(NAME unit_imu_serial_live_capture
+             COMMAND unit_imu_serial_live_capture)
+    set_tests_properties(unit_imu_serial_live_capture PROPERTIES
+      LABELS "unit;gui;live_source;serial_imu_backend")
   endif()
 endif()

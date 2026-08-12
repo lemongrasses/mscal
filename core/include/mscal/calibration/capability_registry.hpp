@@ -56,6 +56,12 @@ inline constexpr std::string_view kLiveImuFakes     = "live_imu_fakes";
 // MSCAL_WITH_GUI so headless unit tests can exercise it; the GUI exposes it
 // only when this AND kGui are both present. Not Basler/PTP (M8g+).
 inline constexpr std::string_view kLiveCameraOpenCv = "live_camera_opencv";
+// M8g: POSIX serial (UART) live IMU backend. Speaks the existing canonical
+// CSV grammar over a line-oriented serial stream, or a deterministic
+// fixture file for hardware-free tests. Independent of MSCAL_WITH_GUI so
+// headless unit tests can exercise it; the GUI exposes it only when this
+// AND kGui are both present. Not a vendor SDK, not UDP.
+inline constexpr std::string_view kLiveImuSerial = "live_imu_serial";
 }  // namespace capability
 
 }  // namespace mscal

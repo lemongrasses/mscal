@@ -34,11 +34,15 @@ struct GuidedImuWorkflowState {
   std::string format{"csv"};
   std::string profile{"default"};
   std::string run_id{"gui_imu_calibration"};
-  // "csv" | "live_imu" (M8e).
+  // "csv" | "live_imu" | "serial_imu" (M8e, M8g).
   std::string data_source_type{"csv"};
   // M8e: deterministic fake-source test profile - "normal" | "disconnect" |
   // "overflow". Never a real device; see imu_live_capture.hpp.
   std::string live_imu_fake_profile{"normal"};
+  // M8g: configured device for the real serial (UART) live IMU backend -- a
+  // serial port path (optionally "@<baud>") or a fixture file path; see
+  // imu_serial_live_capture.hpp.
+  std::string serial_live_imu_device{"/dev/ttyACM0"};
 };
 
 struct GuidedImuInspection {

@@ -655,6 +655,18 @@ set_tests_properties(e2e_native_gui_opencv_camera_backend PROPERTIES
   TIMEOUT 300
 )
 
+# M8g: Serial (UART) live IMU backend, GUI integration.
+add_test(
+  NAME e2e_native_gui_serial_imu_backend
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_serial_imu_backend.py
+)
+set_tests_properties(e2e_native_gui_serial_imu_backend PROPERTIES
+  LABELS "e2e;gui;live_source;serial_imu_backend"
+  TIMEOUT 300
+)
+
 # Agent workflow contract v2: one canonical protocol with thin wrappers.
 add_test(
   NAME e2e_agent_workflow_contract

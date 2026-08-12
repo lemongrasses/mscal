@@ -20,3 +20,11 @@ add_subdirectory(live_recording)
 if(MSCAL_WITH_OPENCV_CAMERA_BACKEND)
   add_subdirectory(live_opencv)
 endif()
+
+# live_serial_imu: POSIX serial (UART) live IMU backend (M8g). Gated so a
+# build can cleanly omit it; see cmake/Capabilities.cmake. POSIX-only (no
+# new vcpkg dependency: termios/unistd are already available everywhere this
+# repo builds).
+if(MSCAL_WITH_SERIAL_IMU_BACKEND)
+  add_subdirectory(live_serial_imu)
+endif()

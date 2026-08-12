@@ -51,6 +51,12 @@
 //   --guided-camera-source-type live_camera_opencv also makes
 //   --live-capture-autorun drive the OpenCV backend (using
 //   --opencv-camera-device) instead of the fake.
+// M8g: --smoke-exit-after-serial-imu-record --live-capture-output-dir <dir>
+//   --serial-imu-device <serial-path-or-fixture-file> — headless in-process
+//   serial (UART) live IMU capture + manifest check, no display. Selecting
+//   --guided-imu-source-type serial_imu also makes --live-capture-autorun
+//   drive the serial IMU backend (using --serial-imu-device) instead of the
+//   fake.
 
 #include <cstdio>
 #include <cstdlib>
@@ -78,6 +84,7 @@
 #include "workbench/imu_allan_curve_preview.hpp"
 #include "workbench/imu_calibration_execution.hpp"
 #include "workbench/imu_live_capture.hpp"
+#include "workbench/imu_serial_live_capture.hpp"
 #include "workbench/frame_capture.hpp"
 #include "workbench/imu_raw_preview.hpp"
 #include "workbench/native_file_dialog.hpp"
@@ -147,6 +154,9 @@ int main(int argc, char** argv) {
   // M8f: OpenCV VideoCapture backend headless smoke + autorun.
   bool        smoke_exit_after_opencv_camera_record = false;
   const char* opencv_camera_device                  = nullptr;
+  // M8g: serial (UART) live IMU backend headless smoke + autorun.
+  bool        smoke_exit_after_serial_imu_record    = false;
+  const char* serial_imu_device                     = nullptr;
 
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--smoke-exit") == 0) {
@@ -248,6 +258,10 @@ int main(int argc, char** argv) {
       smoke_exit_after_opencv_camera_record = true;
     } else if (std::strcmp(argv[i], "--opencv-camera-device") == 0 && i + 1 < argc) {
       opencv_camera_device = argv[++i];
+    } else if (std::strcmp(argv[i], "--smoke-exit-after-serial-imu-record") == 0) {
+      smoke_exit_after_serial_imu_record = true;
+    } else if (std::strcmp(argv[i], "--serial-imu-device") == 0 && i + 1 < argc) {
+      serial_imu_device = argv[++i];
     }
   }
 
@@ -516,6 +530,29 @@ int main(int argc, char** argv) {
     return EXIT_FAILURE;
   }
 
+  // Headless serial (UART) live-IMU recording smoke (M8g): runs a full
+  // configure/open/start/wait/stop cycle against a real serial device path
+  // or a deterministic CSV fixture file, in-process, no subprocess, no
+  // display.
+  if (live_capture_output_dir && smoke_exit_after_serial_imu_record) {
+    namespace wb = mscal::gui::workbench;
+    const auto r = wb::smoke_run_serial_imu_record(
+        live_capture_output_dir,
+        serial_imu_device ? serial_imu_device : "/dev/ttyACM0");
+    if (r.ok) {
+      std::fprintf(stdout,
+                   "smoke-exit-after-serial-imu-record: ok"
+                   " (status=%s rows_written=%llu)\n",
+                   r.manifest_status.c_str(),
+                   static_cast<unsigned long long>(r.rows_written));
+      return EXIT_SUCCESS;
+    }
+    std::fprintf(stderr,
+                 "smoke-exit-after-serial-imu-record: failed: %s\n",
+                 r.error.c_str());
+    return EXIT_FAILURE;
+  }
+
   // Binary startup smoke: no display required.
   if (smoke_exit) {
     std::fprintf(stdout, "smoke-exit: ok\n");
@@ -695,6 +732,15 @@ int main(int argc, char** argv) {
             wb::managed_camera_workspace(guided->session_name).recording.string();
         wb::camera_opencv_live_capture_autorun(
             dir, opencv_camera_device ? opencv_camera_device : "0");
+      }
+    }
+    if (guided_imu_source_type &&
+        std::strcmp(guided_imu_source_type, "serial_imu") == 0) {
+      if (auto* guided = wb::get_guided_imu_workflow()) {
+        const std::string dir =
+            wb::managed_imu_workspace(guided->session_name).recording.string();
+        wb::imu_serial_live_capture_autorun(
+            dir, serial_imu_device ? serial_imu_device : "/dev/ttyACM0");
       }
     }
   }

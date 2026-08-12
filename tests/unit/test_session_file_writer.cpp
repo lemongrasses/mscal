@@ -57,6 +57,9 @@ mscal::gui::workbench::GuiSessionDocument make_sample_document() {
   // M8e: same additive pattern on the IMU side.
   imu.guided->data_source_type = "live_imu";
   imu.guided->live_imu_fake_profile = "overflow";
+  // M8g: serial IMU device selector is the same additive-config-only
+  // pattern as opencv_live_camera_device above.
+  imu.guided->serial_live_imu_device = "/dev/ttyACM1@57600";
   doc.imu = imu;
   return doc;
 }
@@ -145,6 +148,10 @@ int main(int argc, char** argv) {
       text.find("live_imu_fake_profile: overflow") == std::string::npos) {
     return fail("guided IMU live-capture settings");
   }
+  if (text.find("serial_live_imu_device: /dev/ttyACM1@57600") ==
+      std::string::npos) {
+    return fail("guided IMU serial live-capture device");
+  }
 
   const auto rel_dir  = tmp_base / "rel_parent";
   const auto rel_file = rel_dir / "rel_session.mscal-session.yaml";
@@ -211,6 +218,10 @@ int main(int argc, char** argv) {
   if (loaded.document.imu->guided->data_source_type != "live_imu" ||
       loaded.document.imu->guided->live_imu_fake_profile != "overflow") {
     return fail("round-trip guided IMU live-capture settings");
+  }
+  if (loaded.document.imu->guided->serial_live_imu_device !=
+      "/dev/ttyACM1@57600") {
+    return fail("round-trip guided IMU serial live-capture device");
   }
 
   mscal::gui::workbench::GuiSessionDocument imu_doc;

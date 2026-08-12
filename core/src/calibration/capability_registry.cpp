@@ -29,6 +29,9 @@ CapabilityRegistry CapabilityRegistry::from_build() {
 #if MSCAL_WITH_OPENCV_CAMERA_BACKEND
   reg.enable(std::string{capability::kLiveCameraOpenCv});
 #endif
+#if MSCAL_WITH_SERIAL_IMU_BACKEND
+  reg.enable(std::string{capability::kLiveImuSerial});
+#endif
   return reg;
 }
 

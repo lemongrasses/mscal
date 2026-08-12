@@ -625,7 +625,7 @@ stops rather than expands scope.
 | **M8d** | **Done** — live IMU recording pipeline: writer thread, canonical imu.csv + atomically finalized manifest, keystone imu_csv replay E2E; see §17 | M8b (parallel to M8c) | imu recorder component in `sources/live_recording/` | integration + keystone replay E2E (recording loads via imu_csv adapter) | any artifact/session schema change; any GUI wiring |
 | **M8e** | **Done** — guided GUI capture integration: Live source options gated on the fake capability, lifecycle panel, preview, record/stop, readiness handoff, session fields, headless + Xvfb smoke flags; see §18 | M8c + M8d | guided workflow + panels + session loader/writer additions | GUI unit/E2E with fakes; Xvfb visual pass; suites green | controls that would appear functional without a backend |
 | **M8f** | **Done** — first real Camera backend: OpenCV `cv::VideoCapture`, a generic smoke-test backend; see §19 | M8e | `sources/live_opencv/` + GUI wiring | manual hardware validation run doc + all fake-based suites | SDK licensing/packaging conflicts; unbounded read APIs (no stop timeout support) |
-| **M8g** | First real IMU backend (same rules) | M8e (parallel to M8f) | one backend module | same pattern | same as M8f |
+| **M8g** | **Done** — first real IMU backend: POSIX serial (UART), selected by repository/hardware transport audit; see §20 | M8e (parallel to M8f) | `sources/live_serial_imu/` + GUI wiring | manual hardware validation run doc (no hardware attached) + all fake-based suites | UDP/vendor-SDK evidence found; ROS2 runtime dependency needed |
 | **M8h** | Live-source validation & release prep: end-to-end hardware calibrations, docs, operator guide, defaults tuning (queue sizes, thresholds) | M8f + M8g | docs, thresholds, polish only | full manual validation campaign; suites green | any discovered need for schema or math changes (new design wave instead) |
 
 The M8c/M8d split (camera vs IMU recording) mirrors the M6h/M6i precedent of
@@ -1125,3 +1125,106 @@ camera-record` and `--guided-camera-source-type live_camera_opencv` +
   capability. No IMU backend, device discovery, PTP/Camera-IMU
   synchronization, provisional Camera calibration, online Allan
   calculation, or broad GUI redesign happened in M8f.
+
+---
+
+## 20. Implementation status — M8g (implemented)
+
+The first real live IMU backend exists: a POSIX serial (UART) reader.
+Validation record:
+[`../manual_validation/runs/m8g_first_real_imu_backend.md`](../manual_validation/runs/m8g_first_real_imu_backend.md).
+
+### 20.1 Transport selection and evidence
+
+Before choosing a transport, the wave audited the repository and this host
+rather than assuming a protocol. Findings: **zero** existing serial/UART
+code (no `termios`, no `/dev/tty*` handling, no `libserialport`, no
+`boost::asio`) and **zero** UDP/socket code anywhere in the tree; the only
+concrete IMU format asset was the `imu_csv` adapter's plain-text CSV
+grammar (a file parser, not a hardware transport); this document's own §9
+roadmap table names "Serial IMU (CSV/binary-over-serial)" and "UDP IMU" as
+unbuilt future categories with no vendor commitment; no ROS/ROS2 code exists
+(only doc mentions of keeping ROS adapters out of core); `vcpkg.json` has no
+serial or networking library (POSIX `termios`/sockets need no new
+dependency either way); and this host has no `/dev/ttyUSB*`/`/dev/ttyACM*`
+device, no `pyserial`, and no USB-serial hardware on `lsusb`.
+
+**Decision**: a Serial (UART) backend that reuses the *existing* CSV row
+grammar (§7's canonical `imu.csv` columns, and the exact header aliases
+`adapters/imu_csv` already recognizes) as its wire format, rather than
+inventing a new binary protocol with zero repository evidence. This is the
+§9 "Serial IMU" category, made concrete: one header row, then one
+newline-terminated CSV row per sample. `adapters/imu_csv` itself is
+unmodified; the new backend owns its own equivalent line parser to keep the
+change scoped to one module.
+
+### 20.2 Backend implementation
+
+`SerialLiveImuSource` (`sources/live_serial_imu/`) satisfies the exact M8b
+`ILiveImuSource` contract and lifecycle state machine, so the existing GUI
+lifecycle-button logic and `ImuRecordingSession` work unchanged. Device
+selector convention (`LiveImuSourceConfig::device`): `"<path>[@<baud>]"` —
+a POSIX character device (`S_ISCHR`) opens a real serial port in raw 8N1
+mode at the given baud (default 115200) with `VMIN=0, VTIME=5` (a bounded
+0.5 s per-read timeout); a regular file (`S_ISREG`) is read as a
+deterministic newline-delimited CSV fixture — the hardware-free path
+automated tests use, mirroring `live_opencv`'s `CAP_IMAGES` image-sequence
+fixture. A malformed data row is a counted, skipped rejection (never
+fatal); a malformed header is a structured `Error` (matching the CSV
+adapter's fail-fast behavior). The public header has no POSIX-specific
+types (PIMPL), matching `sources/live_opencv`.
+
+Timestamps: the parsed line timestamp is treated as `t_device_ns` with
+`device_clock_domain = DeviceEpochUnknown` (the firmware clock's epoch is
+not knowable from this backend alone); host `CLOCK_MONOTONIC` receive time
+is always also recorded, and selection follows the shared M8b
+`LiveTimestampSelector` unchanged. `has_device_timestamps` is honestly
+reported `true` because the wire grammar structurally carries a timestamp
+column — not because real firmware was validated (none was available).
+
+### 20.3 Threading, shutdown, and an improvement over the M8f stop-timeout gap
+
+A dedicated acquisition thread owns the read call. For a real serial
+device, every `read()` is individually bounded by `VTIME=5` (0.5 s), so
+`stop()` notices a stop request promptly even on an idle line — tighter
+than M8f's OpenCV Camera backend, which is bounded only by one in-flight
+frame-period read. A negative `read()` distinguishable as a real device
+error (not `EAGAIN`/`EWOULDBLOCK`/`EINTR`) transitions `Capturing ->
+Error`, matching §3 — something the OpenCV backend's `cv::VideoCapture`
+API cannot do since it can't distinguish a real failure from EOF. The
+provisional M8a full 5 s stop-timeout *policy value* is still not
+literally implemented, and none of this is validated against real
+hardware; it remains a documented, unvalidated assumption pending device
+access (see the validation record's "Manual hardware validation" section).
+
+### 20.4 GUI integration and handoff
+
+`gui/workbench/imu_serial_live_capture.{hpp,cpp}` is a sibling of the M8e
+fake panel and the M8f OpenCV Camera panel, not a modification of either.
+The IMU source combo gained a third entry, "Serial Live IMU"; disabled+
+tooltip when `kLiveImuSerial` is absent, otherwise a free-text device field
+plus the same Configure/Open/Start Recording/Stop Recording/Reset lifecycle
+and monitoring counters as the fake panel, plus explicit
+capability-limitation text. Finalization handoff reuses the exact same
+`preload_imu_data_source(...)` path the fake panel already uses.
+`GuidedImuWorkflowState` gained one additive session field,
+`serial_live_imu_device` (default `"/dev/ttyACM0"`), following the
+`opencv_live_camera_device` pattern exactly.
+`--smoke-exit-after-serial-imu-record` and `--guided-imu-source-type
+serial_imu` + `--live-capture-autorun` follow the M8f headless/Xvfb hook
+shapes exactly.
+
+### 20.5 Still provisional / next boundaries
+
+- The 0.5 s per-read bound is implemented but unvalidated against real
+  hardware; whether firmware-supplied timestamps are plausible enough for
+  `has_device_timestamps = true` to be a good default in practice is
+  unknown until a real device is available.
+- Baud-rate mapping covers 9600-921600; an unlisted rate is a structured
+  failure, unvalidated against real hardware.
+- No UDP IMU backend, no vendor SDK, no device discovery, no
+  Camera-IMU synchronization, no PTP, no provisional calibration, no online
+  Allan calculation, and no broad GUI redesign happened in M8g.
+- M8h: live-source validation and release prep, including end-to-end
+  hardware calibrations once Camera and/or IMU hardware becomes available,
+  docs, operator guide, and defaults tuning.
