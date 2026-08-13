@@ -63,6 +63,7 @@ add_library(mscal_gui_workbench STATIC
   imu_live_capture.cpp
   camera_opencv_live_capture.cpp
   imu_serial_live_capture.cpp
+  camera_basler_pylon_live_capture.cpp
 )
 
 add_library(mscal::gui::workbench ALIAS mscal_gui_workbench)
@@ -112,4 +113,14 @@ endif()
 # actually exists.
 if(MSCAL_WITH_SERIAL_IMU_BACKEND AND TARGET mscal_sources_live_serial_imu)
   target_link_libraries(mscal_gui_workbench PRIVATE mscal::sources::live_serial_imu)
+endif()
+
+# M8h: Basler pylon live Camera backend. camera_basler_pylon_live_capture.cpp
+# always compiles (its top-of-file #if MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND
+# guards the real impl, safe stub otherwise); it links the backend library
+# only when the flag -- and therefore the target -- actually exists.
+if(MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND AND
+   TARGET mscal_sources_live_basler_pylon)
+  target_link_libraries(mscal_gui_workbench PRIVATE
+    mscal::sources::live_basler_pylon)
 endif()

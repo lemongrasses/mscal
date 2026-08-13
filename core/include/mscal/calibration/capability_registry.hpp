@@ -62,6 +62,14 @@ inline constexpr std::string_view kLiveCameraOpenCv = "live_camera_opencv";
 // headless unit tests can exercise it; the GUI exposes it only when this
 // AND kGui are both present. Not a vendor SDK, not UDP.
 inline constexpr std::string_view kLiveImuSerial = "live_imu_serial";
+// M8h: Basler pylon production live Camera backend. Requires the proprietary,
+// system-installed pylon SDK (optional, default-OFF, system-discovered);
+// hardware-free tests run against pylon's camera emulator. Independent of
+// MSCAL_WITH_GUI; the GUI exposes it only when this AND kGui are both
+// present. This is the industrial Basler/PTP-capable backend §9 reserves,
+// distinct from the M8f generic kLiveCameraOpenCv smoke-test backend.
+inline constexpr std::string_view kLiveCameraBaslerPylon =
+    "live_camera_basler_pylon";
 }  // namespace capability
 
 }  // namespace mscal

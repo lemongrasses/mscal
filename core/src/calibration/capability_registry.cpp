@@ -32,6 +32,9 @@ CapabilityRegistry CapabilityRegistry::from_build() {
 #if MSCAL_WITH_SERIAL_IMU_BACKEND
   reg.enable(std::string{capability::kLiveImuSerial});
 #endif
+#if MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND
+  reg.enable(std::string{capability::kLiveCameraBaslerPylon});
+#endif
   return reg;
 }
 

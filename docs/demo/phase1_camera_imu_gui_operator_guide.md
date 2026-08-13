@@ -155,8 +155,34 @@ smoke-test backend for validating the live Camera path end to end** — it is
    Image Folder workflow exactly like Live Camera (fake).
 
 Capability limitations shown in the panel: host timestamps only, no PTP, no
-hardware trigger, no exposure/gain control, no device discovery. No
-Basler-specific controls exist anywhere in this build.
+hardware trigger, no exposure/gain control, no device discovery.
+
+### Basler/pylon Live Camera (production backend) demo (M8h)
+
+Select **Basler/pylon Live Camera** as the Source type. This is the
+industrial single-Camera backend on the Basler pylon SDK — the production /
+PTP-capable backend, distinct from the generic OpenCV smoke-test one. It is
+**optional and off by default**: the option is visible-but-disabled unless
+the build was configured with `-DMSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND=ON`
+against an installed pylon SDK (`/opt/pylon`, or `$PYLON_ROOT`).
+
+1. Enter the device: blank for the first camera, a decimal index, a serial
+   number, or `camemu://0` for the pylon camera emulator (no hardware
+   needed; enable it with `PYLON_CAMEMU=1` in the environment).
+2. Click **Configure** -> **Open** -> **Start Recording**. An invalid
+   device selector fails with a structured error next to Source state.
+3. The panel shows model, serial, image size/format, exposure, gain,
+   observed frame rate, timestamp source, PTP status, and frame/drop
+   counters. Device timestamps are preserved only when the camera provides
+   them; this build makes no PTP-accuracy claim and performs no Camera-IMU
+   synchronization.
+4. Click **Stop Recording** to finalize.
+5. On a **complete** recording, the panel hands off into the existing Image
+   Folder workflow exactly like the other Camera sources.
+
+Neither real Camera backend fabricates capabilities it lacks; the OpenCV
+backend is host-timestamp-only, and the Basler backend surfaces only the
+controls/metadata the connected device actually reports.
 
 ---
 

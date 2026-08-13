@@ -28,3 +28,12 @@ endif()
 if(MSCAL_WITH_SERIAL_IMU_BACKEND)
   add_subdirectory(live_serial_imu)
 endif()
+
+# live_basler_pylon: Basler pylon production live Camera backend (M8h). Gated
+# so a build can cleanly omit it; see cmake/Capabilities.cmake, which already
+# resolved the proprietary, system-installed pylon SDK (default OFF, and
+# auto-disabled with a warning when the SDK is absent). No vcpkg port: pylon
+# is discovered via cmake/Modules/FindPylonSdk.cmake.
+if(MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND)
+  add_subdirectory(live_basler_pylon)
+endif()

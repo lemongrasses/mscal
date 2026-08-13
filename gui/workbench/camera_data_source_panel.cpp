@@ -15,6 +15,7 @@
 #include "workbench/camera_workflow_config.hpp"
 #include "workbench/camera_live_capture.hpp"
 #include "workbench/camera_opencv_live_capture.hpp"
+#include "workbench/camera_basler_pylon_live_capture.hpp"
 #include "workbench/ui_util.hpp"
 
 #include "mscal/adapters/common/camera_adapter_registry.hpp"
@@ -207,33 +208,40 @@ void draw_data_source_section() {
   }
 
   const char* types[] = {"Image Folder", "EuRoC Camera", "Live Camera (fake)",
-                        "OpenCV Live Camera"};
+                        "OpenCV Live Camera", "Basler/pylon Live Camera"};
   ImGui::SetNextItemWidth(160.0f);
-  if (ImGui::Combo("Source type", &ps.source_type_index, types, 4) &&
+  if (ImGui::Combo("Source type", &ps.source_type_index, types, 5) &&
       guided != nullptr) {
     guided->data_source_type = ps.source_type_index == 1   ? "euroc_camera"
                                : ps.source_type_index == 2 ? "live_camera"
                                : ps.source_type_index == 3
                                    ? "live_camera_opencv"
+                               : ps.source_type_index == 4
+                                   ? "live_camera_basler_pylon"
                                    : "image_folder";
   }
 
-  if (ps.source_type_index == 2 || ps.source_type_index == 3) {
+  if (ps.source_type_index == 2 || ps.source_type_index == 3 ||
+      ps.source_type_index == 4) {
     const std::string session_name =
         guided != nullptr ? guided->session_name : "camera-calibration";
     const bool available = ps.source_type_index == 2
                                 ? camera_live_capture_available()
-                                : opencv_live_capture_available();
+                           : ps.source_type_index == 3
+                                ? opencv_live_capture_available()
+                                : basler_pylon_live_capture_available();
     if (!available) {
       ImGui::TextDisabled(
           "Live capture requires a camera backend; not included in this "
           "build.");
       return;
     }
-    const bool finalized = ps.source_type_index == 2
-                                ? draw_camera_live_capture_section(session_name)
-                                : draw_camera_opencv_live_capture_section(
-                                      session_name);
+    const bool finalized =
+        ps.source_type_index == 2
+            ? draw_camera_live_capture_section(session_name)
+        : ps.source_type_index == 3
+            ? draw_camera_opencv_live_capture_section(session_name)
+            : draw_camera_basler_pylon_live_capture_section(session_name);
     if (finalized) {
       // Finalized (complete) this frame: hand off to the existing
       // image-folder guided workflow, exactly as if the operator had
@@ -500,6 +508,7 @@ void apply_guided_camera_source_type(const std::string& source_type) {
   ps.source_type_index = source_type == "euroc_camera" ? 1
                          : source_type == "live_camera" ? 2
                          : source_type == "live_camera_opencv" ? 3
+                         : source_type == "live_camera_basler_pylon" ? 4
                                                         : 0;
   if (auto* guided = get_guided_camera_workflow()) {
     guided->data_source_type = source_type;

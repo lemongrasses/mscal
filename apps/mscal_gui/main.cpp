@@ -57,6 +57,12 @@
 //   --guided-imu-source-type serial_imu also makes --live-capture-autorun
 //   drive the serial IMU backend (using --serial-imu-device) instead of the
 //   fake.
+// M8h: --smoke-exit-after-basler-camera-record --live-capture-output-dir
+//   <dir> --basler-camera-device <selector> — headless in-process Basler
+//   pylon capture + manifest check, no display (set PYLON_CAMEMU for the
+//   emulator). Selecting --guided-camera-source-type live_camera_basler_pylon
+//   also makes --live-capture-autorun drive the Basler backend (using
+//   --basler-camera-device) instead of the fake.
 
 #include <cstdio>
 #include <cstdlib>
@@ -85,6 +91,7 @@
 #include "workbench/imu_calibration_execution.hpp"
 #include "workbench/imu_live_capture.hpp"
 #include "workbench/imu_serial_live_capture.hpp"
+#include "workbench/camera_basler_pylon_live_capture.hpp"
 #include "workbench/frame_capture.hpp"
 #include "workbench/imu_raw_preview.hpp"
 #include "workbench/native_file_dialog.hpp"
@@ -157,6 +164,9 @@ int main(int argc, char** argv) {
   // M8g: serial (UART) live IMU backend headless smoke + autorun.
   bool        smoke_exit_after_serial_imu_record    = false;
   const char* serial_imu_device                     = nullptr;
+  // M8h: Basler pylon live Camera backend headless smoke + autorun.
+  bool        smoke_exit_after_basler_camera_record = false;
+  const char* basler_camera_device                  = nullptr;
 
   for (int i = 1; i < argc; ++i) {
     if (std::strcmp(argv[i], "--smoke-exit") == 0) {
@@ -262,6 +272,10 @@ int main(int argc, char** argv) {
       smoke_exit_after_serial_imu_record = true;
     } else if (std::strcmp(argv[i], "--serial-imu-device") == 0 && i + 1 < argc) {
       serial_imu_device = argv[++i];
+    } else if (std::strcmp(argv[i], "--smoke-exit-after-basler-camera-record") == 0) {
+      smoke_exit_after_basler_camera_record = true;
+    } else if (std::strcmp(argv[i], "--basler-camera-device") == 0 && i + 1 < argc) {
+      basler_camera_device = argv[++i];
     }
   }
 
@@ -553,6 +567,29 @@ int main(int argc, char** argv) {
     return EXIT_FAILURE;
   }
 
+  // Headless Basler pylon live-Camera recording smoke (M8h): runs a full
+  // configure/open/start/grab/stop cycle against a real Basler device or the
+  // pylon camera emulator (PYLON_CAMEMU), in-process, no subprocess, no
+  // display.
+  if (live_capture_output_dir && smoke_exit_after_basler_camera_record) {
+    namespace wb = mscal::gui::workbench;
+    const auto r = wb::smoke_run_basler_pylon_camera_record(
+        live_capture_output_dir,
+        basler_camera_device ? basler_camera_device : "0");
+    if (r.ok) {
+      std::fprintf(stdout,
+                   "smoke-exit-after-basler-camera-record: ok"
+                   " (status=%s frames_written=%llu)\n",
+                   r.manifest_status.c_str(),
+                   static_cast<unsigned long long>(r.frames_written));
+      return EXIT_SUCCESS;
+    }
+    std::fprintf(stderr,
+                 "smoke-exit-after-basler-camera-record: failed: %s\n",
+                 r.error.c_str());
+    return EXIT_FAILURE;
+  }
+
   // Binary startup smoke: no display required.
   if (smoke_exit) {
     std::fprintf(stdout, "smoke-exit: ok\n");
@@ -743,6 +780,15 @@ int main(int argc, char** argv) {
             dir, serial_imu_device ? serial_imu_device : "/dev/ttyACM0");
       }
     }
+    if (guided_camera_source_type &&
+        std::strcmp(guided_camera_source_type, "live_camera_basler_pylon") == 0) {
+      if (auto* guided = wb::get_guided_camera_workflow()) {
+        const std::string dir =
+            wb::managed_camera_workspace(guided->session_name).recording.string();
+        wb::camera_basler_pylon_live_capture_autorun(
+            dir, basler_camera_device ? basler_camera_device : "0");
+      }
+    }
   }
 
   // --start-page: open a specific workflow page (M6j7 visual inspection).
@@ -812,6 +858,15 @@ int main(int argc, char** argv) {
 
   // M6j6: release the native file dialog backend (no-op if never opened).
   mscal::gui::workbench::shutdown_native_file_dialogs();
+
+  // M8h: tear down the Basler/pylon live-capture source (if any) here, while
+  // the pylon SDK libraries are still fully initialized. The panel holds it
+  // in a function-local static; letting that static's destructor run during
+  // library teardown at process exit calls pylon Close/DestroyDevice after
+  // pylon's own logging statics are gone, which crashes. An explicit reset
+  // before returning avoids that ordering entirely (no-op / safe stub when
+  // the backend is absent or was never configured).
+  mscal::gui::workbench::camera_basler_pylon_live_capture_reset();
 
   glfwDestroyWindow(window);
   glfwTerminate();

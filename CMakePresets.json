@@ -30,6 +30,7 @@
         "MSCAL_WITH_KALIBR_BRIDGE": "OFF",
         "MSCAL_WITH_OPENCV_CAMERA_BACKEND": "ON",
         "MSCAL_WITH_SERIAL_IMU_BACKEND": "ON",
+        "MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND": "ON",
         "VCPKG_MANIFEST_FEATURES": "gui;aprilgrid"
       }
     },
@@ -54,7 +55,7 @@
     {
       "name": "no-aprilgrid",
       "displayName": "Minimal (GUI OFF, AprilGrid OFF)",
-      "description": "Proves capability-off rejection path for AprilGrid, the OpenCV Camera backend, and the serial IMU backend.",
+      "description": "Proves capability-off rejection path for AprilGrid, the OpenCV Camera backend, the serial IMU backend, and the Basler pylon Camera backend.",
       "inherits": "_base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
@@ -65,6 +66,7 @@
         "MSCAL_WITH_KALIBR_BRIDGE": "OFF",
         "MSCAL_WITH_OPENCV_CAMERA_BACKEND": "OFF",
         "MSCAL_WITH_SERIAL_IMU_BACKEND": "OFF",
+        "MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND": "OFF",
         "VCPKG_MANIFEST_FEATURES": ""
       }
     },
@@ -81,7 +83,8 @@
         "MSCAL_WITH_CERES": "OFF",
         "MSCAL_WITH_KALIBR_BRIDGE": "OFF",
         "MSCAL_WITH_OPENCV_CAMERA_BACKEND": "ON",
-        "MSCAL_WITH_SERIAL_IMU_BACKEND": "ON"
+        "MSCAL_WITH_SERIAL_IMU_BACKEND": "ON",
+        "MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND": "ON"
       }
     }
   ],

@@ -587,14 +587,58 @@ Summary:
   `--live-capture-autorun` (with `--opencv-camera-device`) drives the same
   deterministic capture-to-Finalized-handoff sequence the fake uses.
 
+## M8h: Basler pylon live Camera backend (production backend)
+
+The Camera Calibration Guided page's source-type combo gained a fifth
+option, **Basler/pylon Live Camera** — the industrial single-Camera backend
+on the proprietary Basler pylon SDK (`CInstantCamera`), sibling to (not a
+replacement for) the M8e fake and the M8f OpenCV backend. This is the
+PTP-capable industrial backend the architecture reserved, distinct from the
+generic OpenCV smoke-test backend. Full detail is in the M8h implementation
+status of
+[`architecture/live_source_architecture.md`](architecture/live_source_architecture.md)
+and the validation record at
+[`manual_validation/runs/m8h_basler_pylon_camera_backend.md`](manual_validation/runs/m8h_basler_pylon_camera_backend.md).
+
+Summary:
+
+- **Optional, capability-gated.** Visible only when the build links the
+  backend (`mscal::capability::kLiveCameraBaslerPylon`, gated by
+  `MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND`, **default off** — pylon is a
+  proprietary, system-installed SDK discovered via
+  `cmake/Modules/FindPylonSdk.cmake`, auto-disabled with a warning when
+  absent). Otherwise the existing disabled-with-tooltip pattern; the repo
+  still builds without pylon.
+- **Device selector**: blank (first device), a decimal index, a serial
+  number, or `camemu://N` for the pylon camera emulator (the hardware-free
+  test path).
+- **Panel status**: model, serial, connection state, image size/format,
+  exposure, gain, configured/observed FPS, timestamp source, PTP status
+  (only if the device genuinely reports it), and frame/drop counters.
+  Device timestamps are preserved only when the camera provides them, with
+  no tick-frequency normalization or PTP-accuracy claim in this build.
+- **Same lifecycle and recording pipeline** as the other panels
+  (`gui/workbench/camera_basler_pylon_live_capture.{hpp,cpp}`, a sibling of
+  the M8f OpenCV panel): identical Configure/Open/Start Recording/Stop
+  Recording/Reset controls, `CameraRecordingSession`, and image-folder
+  handoff.
+- **Session persistence** gained one additive field,
+  `basler_live_camera_device` (default `"0"`).
+- **Headless + Xvfb validation** (against the pylon emulator):
+  `--smoke-exit-after-basler-camera-record --basler-camera-device
+  camemu://0`; `--guided-camera-source-type live_camera_basler_pylon` +
+  `--live-capture-autorun`.
+
 ## Future native features
 - Session file load/save (M5af+)
 - Workflow runner from GUI (explicit user action only)
 - Multi-sensor sessions
-- **Real IMU hardware backend — planned, not implemented (M8g).** A real
-  Camera backend (OpenCV `cv::VideoCapture`, a generic smoke-test backend)
-  now exists (M8f); IMU still wires only the M8b deterministic fake into
-  the Guided page. See the M8e/M8f sections above and
+- **Real live backends now exist for both sensors.** Camera: OpenCV
+  `cv::VideoCapture` (M8f, generic smoke-test) and Basler pylon (M8h,
+  production/PTP-capable). IMU: POSIX serial/UART speaking the canonical CSV
+  grammar (M8g). The M8b deterministic fakes remain available for tests. The
+  remaining live-source work is hardware-validation and release prep (M8i,
+  once physical devices are available). See the M8e-M8h sections above and
   [`architecture/live_source_architecture.md`](architecture/live_source_architecture.md).
 
 See [`09_gui_direction.md`](09_gui_direction.md).

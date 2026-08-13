@@ -61,6 +61,10 @@ struct GuidedCameraWorkflowState {
   // (e.g. "0") or a video file/image-sequence path. Never a discovery
   // list; see camera_opencv_live_capture.hpp.
   std::string opencv_live_camera_device{"0"};
+  // M8h: Basler pylon device selector -- "" (first device), a decimal index,
+  // a serial number, or "camemu://N" for the pylon emulator. See
+  // camera_basler_pylon_live_capture.hpp.
+  std::string basler_live_camera_device{"0"};
 };
 
 struct GuidedValidationResult {

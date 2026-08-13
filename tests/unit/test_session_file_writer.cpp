@@ -46,6 +46,8 @@ mscal::gui::workbench::GuiSessionDocument make_sample_document() {
   camera.guided->live_camera_fake_profile = "disconnect";
   // M8f: OpenCV device selector is the same additive-config-only pattern.
   camera.guided->opencv_live_camera_device = "1";
+  // M8h: Basler pylon device selector, same additive-config-only pattern.
+  camera.guided->basler_live_camera_device = "camemu://0";
   doc.camera = camera;
   mscal::gui::workbench::ImuGuiSession imu;
   imu.guided = mscal::gui::workbench::GuidedImuWorkflowState{};
@@ -144,6 +146,9 @@ int main(int argc, char** argv) {
   if (text.find("opencv_live_camera_device: 1") == std::string::npos) {
     return fail("guided camera opencv live-capture device");
   }
+  if (text.find("basler_live_camera_device: camemu://0") == std::string::npos) {
+    return fail("guided camera basler live-capture device");
+  }
   if (text.find("data_source_type: live_imu") == std::string::npos ||
       text.find("live_imu_fake_profile: overflow") == std::string::npos) {
     return fail("guided IMU live-capture settings");
@@ -208,6 +213,10 @@ int main(int argc, char** argv) {
   }
   if (loaded.document.camera->guided->opencv_live_camera_device != "1") {
     return fail("round-trip guided camera opencv live-capture device");
+  }
+  if (loaded.document.camera->guided->basler_live_camera_device !=
+      "camemu://0") {
+    return fail("round-trip guided camera basler live-capture device");
   }
   if (!loaded.document.imu || !loaded.document.imu->guided ||
       loaded.document.imu->guided->session_name != "guided imu round trip" ||

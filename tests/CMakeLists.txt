@@ -667,6 +667,20 @@ set_tests_properties(e2e_native_gui_serial_imu_backend PROPERTIES
   TIMEOUT 300
 )
 
+# M8h: Basler pylon live Camera backend, GUI integration (pylon camera
+# emulator; skips gracefully when the backend is not built or Xvfb/pylon is
+# unavailable).
+add_test(
+  NAME e2e_native_gui_basler_pylon_camera_backend
+  COMMAND
+    ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/e2e/e2e_native_gui_basler_pylon_camera_backend.py
+)
+set_tests_properties(e2e_native_gui_basler_pylon_camera_backend PROPERTIES
+  LABELS "e2e;gui;live_source;basler_pylon_camera_backend"
+  TIMEOUT 300
+)
+
 # Agent workflow contract v2: one canonical protocol with thin wrappers.
 add_test(
   NAME e2e_agent_workflow_contract

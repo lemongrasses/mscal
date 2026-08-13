@@ -23,6 +23,30 @@ option(MSCAL_WITH_OPENCV_CAMERA_BACKEND
   "Build the OpenCV VideoCapture live Camera backend (M8f; generic smoke-test backend, not Basler/PTP)." ON)
 option(MSCAL_WITH_SERIAL_IMU_BACKEND
   "Build the POSIX serial (UART) live IMU backend (M8g; speaks the existing canonical CSV grammar over a line-oriented serial stream)." ON)
+option(MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND
+  "Build the Basler pylon production live Camera backend (M8h; requires the proprietary, system-installed pylon SDK). Default OFF; auto-disables with a warning if the SDK is not found." OFF)
+
+# M8h: the Basler backend depends on the proprietary, system-installed pylon
+# SDK (not a vcpkg port). When the user asks for it, discover the SDK via its
+# vendored CMake package config; if it is absent, auto-disable with a warning
+# so configure never hard-fails on a host without pylon. The resolved value
+# below is what feeds both the C++ capability macro and the build gating, so
+# the capability can never claim a backend that was not actually built.
+if(MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND)
+  find_package(PylonSdk QUIET)
+  if(NOT PylonSdk_FOUND)
+    message(WARNING
+      "MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND=ON but the Basler pylon SDK was "
+      "not found (looked under $PYLON_ROOT, $PYLON_DEV_DIR, /opt/pylon). "
+      "Disabling the Basler backend for this configuration. Install the pylon "
+      "Camera Software Suite and/or source pylon-setup-env.sh, then reconfigure.")
+    set(MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND OFF CACHE BOOL
+      "Build the Basler pylon production live Camera backend (M8h)." FORCE)
+  else()
+    message(STATUS "mscal: Basler pylon SDK found (version ${PylonSdk_VERSION}); "
+      "building the Basler live Camera backend.")
+  endif()
+endif()
 
 # Convert each option into a 0/1 macro for C++.
 foreach(_flag IN ITEMS
@@ -33,6 +57,7 @@ foreach(_flag IN ITEMS
   MSCAL_WITH_NATIVE_FILE_DIALOGS
   MSCAL_WITH_OPENCV_CAMERA_BACKEND
   MSCAL_WITH_SERIAL_IMU_BACKEND
+  MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND
   MSCAL_USE_SYSTEM_DEPS
 )
   if(${_flag})
@@ -65,6 +90,7 @@ file(WRITE "${_capabilities_header}.in" "\
 #define MSCAL_WITH_NATIVE_FILE_DIALOGS @MSCAL_WITH_NATIVE_FILE_DIALOGS_INT@
 #define MSCAL_WITH_OPENCV_CAMERA_BACKEND @MSCAL_WITH_OPENCV_CAMERA_BACKEND_INT@
 #define MSCAL_WITH_SERIAL_IMU_BACKEND @MSCAL_WITH_SERIAL_IMU_BACKEND_INT@
+#define MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND @MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND_INT@
 #define MSCAL_USE_SYSTEM_DEPS     @MSCAL_USE_SYSTEM_DEPS_INT@
 
 #define MSCAL_VERSION_STRING      \"@PROJECT_VERSION@\"

@@ -626,7 +626,8 @@ stops rather than expands scope.
 | **M8e** | **Done** — guided GUI capture integration: Live source options gated on the fake capability, lifecycle panel, preview, record/stop, readiness handoff, session fields, headless + Xvfb smoke flags; see §18 | M8c + M8d | guided workflow + panels + session loader/writer additions | GUI unit/E2E with fakes; Xvfb visual pass; suites green | controls that would appear functional without a backend |
 | **M8f** | **Done** — first real Camera backend: OpenCV `cv::VideoCapture`, a generic smoke-test backend; see §19 | M8e | `sources/live_opencv/` + GUI wiring | manual hardware validation run doc + all fake-based suites | SDK licensing/packaging conflicts; unbounded read APIs (no stop timeout support) |
 | **M8g** | **Done** — first real IMU backend: POSIX serial (UART), selected by repository/hardware transport audit; see §20 | M8e (parallel to M8f) | `sources/live_serial_imu/` + GUI wiring | manual hardware validation run doc (no hardware attached) + all fake-based suites | UDP/vendor-SDK evidence found; ROS2 runtime dependency needed |
-| **M8h** | Live-source validation & release prep: end-to-end hardware calibrations, docs, operator guide, defaults tuning (queue sizes, thresholds) | M8f + M8g | docs, thresholds, polish only | full manual validation campaign; suites green | any discovered need for schema or math changes (new design wave instead) |
+| **M8h** | **Done** — Basler pylon production Camera backend (`CInstantCamera`), the industrial/PTP-capable backend §9 reserves; validated against pylon's camera emulator (no hardware attached); see §21 | M8f | `sources/live_basler_pylon/` + GUI wiring | emulator-backed unit/e2e + manual hardware validation run doc (no hardware) + all fake/OpenCV suites | installed pylon API/hardware evidence insufficient to implement without inventing behavior |
+| **M8i** | Live-source hardware-validation & release prep: end-to-end hardware calibrations, device-timestamp/PTP timing validation, docs, operator guide, defaults tuning (queue sizes, thresholds) | M8f + M8g + M8h | docs, thresholds, polish only | full manual validation campaign on real hardware; suites green | any discovered need for schema or math changes (new design wave instead) |
 
 The M8c/M8d split (camera vs IMU recording) mirrors the M6h/M6i precedent of
 separate camera and IMU tracks and keeps each diff reviewable; repository
@@ -1225,6 +1226,92 @@ shapes exactly.
 - No UDP IMU backend, no vendor SDK, no device discovery, no
   Camera-IMU synchronization, no PTP, no provisional calibration, no online
   Allan calculation, and no broad GUI redesign happened in M8g.
-- M8h: live-source validation and release prep, including end-to-end
-  hardware calibrations once Camera and/or IMU hardware becomes available,
-  docs, operator guide, and defaults tuning.
+- M8h: Basler pylon production Camera backend (§21). M8i: live-source
+  hardware-validation and release prep once Camera and/or IMU hardware
+  becomes available.
+
+---
+
+## 21. Implementation status — M8h (implemented)
+
+The Basler pylon production live Camera backend exists: the industrial,
+PTP-capable single-Camera backend §9 reserves, distinct from the M8f generic
+OpenCV smoke-test backend. Validation record:
+[`../manual_validation/runs/m8h_basler_pylon_camera_backend.md`](../manual_validation/runs/m8h_basler_pylon_camera_backend.md).
+
+### 21.1 SDK dependency and capability
+
+`PylonLiveCameraSource` (`sources/live_basler_pylon/`) drives one Basler
+device through the pylon SDK's `CInstantCamera` grab loop and feeds the
+unchanged M8c `CameraRecordingSession` -> image_folder -> guided Camera
+calibration path. `kLiveCameraBaslerPylon` (`"live_camera_basler_pylon"`) is
+gated by `MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND`, **default OFF** — pylon is
+a proprietary, installer-only SDK discovered as a SYSTEM dependency
+(`cmake/Modules/FindPylonSdk.cmake`, honoring `$PYLON_ROOT`/`/opt/pylon`),
+NOT a vcpkg port. `cmake/Capabilities.cmake` auto-disables the flag with a
+warning when the SDK is absent, so the repository still configures and builds
+on a host without pylon (the resolved flag feeds both the C++ capability
+macro and the build gating, so the capability can never claim a backend that
+was not built). Independent of `MSCAL_WITH_GUI`. This wave was implemented and
+tested against pylon 12.2.1; every pylon API call was verified against the
+installed headers, and the grab pipeline was exercised against pylon's camera
+EMULATOR (`PYLON_CAMEMU`) since no physical Basler camera was available.
+
+### 21.2 Backend implementation
+
+Satisfies the exact M8b `ILiveCameraSource` contract and lifecycle state
+machine (PIMPL header, no pylon types leaked, matching `sources/live_opencv`),
+so the existing GUI lifecycle logic and `CameraRecordingSession` work
+unchanged. A dedicated acquisition thread calls `RetrieveResult` with a
+bounded 500 ms timeout (so `stop()` is prompt); a grab exception (e.g. device
+disconnect) transitions `Capturing -> Error` — something the M8f OpenCV
+backend could not do, since `cv::VideoCapture` cannot distinguish a real
+failure from EOF. Device selector: `""` (first device), a decimal index, a
+serial number, or `camemu://N` (emulator). Pixel formats: Mono8->Gray8,
+BGR8packed->Bgr8, RGB8packed->Rgb8 (direct), Bayer8 -> explicit
+`CImageFormatConverter` to BGR8->Bgr8 (documented), else counted rejection.
+Best-effort exposure/gain/frame-rate/resolution node handling reports
+observed values + capability flags (no generic GenICam node editor).
+
+### 21.3 Timestamps and PTP (evidence-based, hardware-unvalidated)
+
+Host `CLOCK_MONOTONIC` receive time is always recorded and selected by
+default. The genuine pylon device timestamp (`GetTimeStamp()`) is preserved
+as `t_device_ns` only when nonzero, with `device_clock_domain =
+DeviceEpochUnknown`; **no tick-frequency normalization to nanoseconds and no
+PTP-domain or PTP-accuracy claim** are made in this wave. The emulator
+reports `GetTimeStamp()==0` and no PTP node, so the tested/validated path is
+the host fallback; the device-timestamp and PTP-status paths are implemented
+defensively and remain hardware-unvalidated. `GetNumberOfSkippedImages()`
+maps to `backend_reported_drops`. Detailed device-timestamp/PTP timing
+validation belongs to the M8i hardware-validation wave; no Camera-IMU
+synchronization exists.
+
+### 21.4 GUI integration and handoff
+
+`gui/workbench/camera_basler_pylon_live_capture.{hpp,cpp}` is a sibling of
+the M8f OpenCV panel (fake and OpenCV panels untouched). The Camera source
+combo gained a 5th entry "Basler/pylon Live Camera"; disabled+tooltip when
+the capability is absent, otherwise the same Configure/Open/Start/Stop/Reset
+lifecycle + monitoring (model/serial/connection/size/format/exposure/gain/
+FPS/timestamp-source/PTP-status/frame+drop counters) and the exact
+`scan_camera_dataset("sidecar_csv", ...)` handoff the OpenCV panel uses.
+`GuidedCameraWorkflowState` gained one additive session field
+`basler_live_camera_device`. `--smoke-exit-after-basler-camera-record`,
+`--basler-camera-device`, and `--guided-camera-source-type
+live_camera_basler_pylon` + `--live-capture-autorun` follow the M8f
+headless/Xvfb hook shapes. A static-destruction-order crash (pylon logging
+called during process-exit teardown of the panel's static source) was fixed
+by tearing the Basler source down explicitly at the end of `main()`.
+
+### 21.5 Still provisional / next boundaries
+
+- Device-timestamp passthrough, PTP detection, the 500 ms stop bound, and
+  best-effort exposure/gain/frame-rate/resolution node handling are validated
+  only against the pylon emulator; real-hardware behavior is unvalidated.
+- No multi-camera/stereo, no Camera-IMU sync/extrinsics, no PTP accuracy
+  validation, no online/provisional calibration, no live target-detection,
+  no IMU backend change, and no GenICam configuration UI happened in M8h.
+- M8i: live-source hardware-validation and release prep on real Camera/IMU
+  hardware (end-to-end calibrations, device-timestamp/PTP timing validation,
+  defaults tuning, operator guide).

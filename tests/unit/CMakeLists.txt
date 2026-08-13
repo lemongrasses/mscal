@@ -176,6 +176,28 @@ if(MSCAL_WITH_SERIAL_IMU_BACKEND AND TARGET mscal_sources_live_serial_imu)
     LABELS "unit;live_source;serial_imu_backend")
 endif()
 
+# M8h: Basler pylon production live Camera backend. No physical camera
+# required -- driven against pylon's camera EMULATOR transport via the
+# PYLON_CAMEMU environment variable (+ the SDK lib/GenTL runtime paths),
+# supplied here so the test loads the emulator producer without a manual
+# `source pylon-setup-env.sh`.
+if(MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND AND
+   TARGET mscal_sources_live_basler_pylon)
+  find_package(PylonSdk REQUIRED)
+  mscal_add_unit_test(unit_pylon_live_camera_source
+                      test_pylon_live_camera_source.cpp
+                      mscal::sources::live_basler_pylon
+                      mscal::sources::live_recording
+                      mscal::adapters::camera_image_folder
+                      mscal::adapters::common
+                      opencv_imgcodecs
+                      opencv_core)
+  set_tests_properties(unit_pylon_live_camera_source PROPERTIES
+    LABELS "unit;live_source;basler_pylon_camera_backend"
+    ENVIRONMENT
+      "PYLON_CAMEMU=2;LD_LIBRARY_PATH=${PylonSdk_LIBDIR};GENICAM_GENTL64_PATH=${PylonSdk_GENTL64_PATH}")
+endif()
+
 # M8d: live IMU recording pipeline + keystone imu_csv replay E2E.
 mscal_add_unit_test(unit_live_imu_recording
                     test_live_imu_recording.cpp
@@ -475,5 +497,28 @@ if(MSCAL_WITH_GUI AND TARGET mscal_gui_workbench)
              COMMAND unit_imu_serial_live_capture)
     set_tests_properties(unit_imu_serial_live_capture PROPERTIES
       LABELS "unit;gui;live_source;serial_imu_backend")
+  endif()
+
+  # M8h: guided Basler/pylon Live Camera capture controller (real backend,
+  # tested against pylon's camera EMULATOR via PYLON_CAMEMU; no physical
+  # camera required).
+  if(MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND AND
+     TARGET mscal_sources_live_basler_pylon)
+    find_package(PylonSdk REQUIRED)
+    add_executable(unit_camera_basler_pylon_live_capture
+                   test_camera_basler_pylon_live_capture.cpp)
+    target_link_libraries(unit_camera_basler_pylon_live_capture PRIVATE
+      mscal::gui::workbench
+      mscal::options)
+    target_include_directories(unit_camera_basler_pylon_live_capture PRIVATE
+      ${CMAKE_SOURCE_DIR}/gui)
+    target_compile_features(unit_camera_basler_pylon_live_capture PRIVATE
+      cxx_std_20)
+    add_test(NAME unit_camera_basler_pylon_live_capture
+             COMMAND unit_camera_basler_pylon_live_capture)
+    set_tests_properties(unit_camera_basler_pylon_live_capture PROPERTIES
+      LABELS "unit;gui;live_source;basler_pylon_camera_backend"
+      ENVIRONMENT
+        "PYLON_CAMEMU=2;LD_LIBRARY_PATH=${PylonSdk_LIBDIR};GENICAM_GENTL64_PATH=${PylonSdk_GENTL64_PATH}")
   endif()
 endif()
