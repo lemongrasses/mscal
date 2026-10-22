@@ -7,19 +7,34 @@ on:
 
 jobs:
   build-test:
-    runs-on: ubuntu-22.04
+    # x86_64 and ARM64 (Ubuntu 22.04 is also the JetPack 6 base of the Jetson Orin).
+    # Hosted ARM64 runners (ubuntu-22.04-arm) are free for public repositories; a private
+    # repository needs larger runners or a self-hosted runner (e.g. the Jetson, label "jetson").
+    runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
       matrix:
-        preset: [headless, dev]
+        include:
+          - { runner: ubuntu-22.04, preset: headless }
+          - { runner: ubuntu-22.04, preset: dev }
+          - { runner: ubuntu-22.04-arm, preset: headless }
     steps:
       - uses: actions/checkout@v4
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y ninja-build libopencv-dev libeigen3-dev libyaml-cpp-dev
+          sudo apt-get install -y ninja-build libopencv-dev libeigen3-dev libyaml-cpp-dev \
+                                  python3 python3-numpy python3-opencv
           if [ "${{ matrix.preset }}" = "dev" ]; then sudo apt-get install -y qtbase5-dev; fi
+          cmake --version
       - name: Build
         run: scripts/dev.sh build ${{ matrix.preset }}
       - name: Test
-        run: scripts/dev.sh test ${{ matrix.preset }}
+        # Dataset tests skip without MSCAL_DATASETS (no datasets in CI: licenses, size).
+        run: scripts/dev.sh test ${{ matrix.preset }} --output-on-failure
+      - name: Keep test logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctest-${{ matrix.runner }}-${{ matrix.preset }}
+          path: build/${{ matrix.preset }}/Testing/Temporary/LastTest.log

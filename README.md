@@ -52,6 +52,13 @@ mscal task create --kind lidar_camera --sensor cam0 --sensor velo --dataset late
 
 Formats: `kitti_cam_to_cam`, `kitti_velo_to_cam`, `kalibr_camchain` (camera_intrinsics, camera_imu).
 
+## CI and target checks
+
+- `.github/workflows/ci.yml`: build + tests on x86_64 (`headless`, `dev`) and ARM64
+  (`ubuntu-22.04-arm`, `headless`) for `vnext/**` pushes and pull requests. Dataset tests skip there.
+- On the Jetson: `scripts/jetson_check.sh [headless|dev]` builds and runs the tests and writes
+  `build/<preset>/jetson_check.txt` (environment + summary). It does not touch any sensor.
+
 ## Documentation
 
 - `docs/architecture.md` — layers, data model, status

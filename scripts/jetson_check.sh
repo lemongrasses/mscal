@@ -1,0 +1,40 @@
+#!/bin/bash
+# Build-and-test check on the target (Jetson Orin, ARM64). Builds and runs the test suite only:
+# it does not open, configure or record from any camera, IMU or other device.
+#
+#   scripts/jetson_check.sh [preset]      preset: headless (default) or dev (needs Qt 5 / 6)
+#
+# Writes build/<preset>/jetson_check.txt (environment + test summary) for the report.
+# The first configure fetches pinned dependencies (nlohmann_json, CLI11, apriltag, GoogleTest)
+# unless they are installed system-wide, so it needs network access once.
+set -u
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PRESET="${1:-headless}"
+OUT="$ROOT/build/$PRESET/jetson_check.txt"
+mkdir -p "$ROOT/build/$PRESET"
+{
+  echo "date: $(date -Iseconds)"
+  echo "git: $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null) $(git -C "$ROOT" status --porcelain | wc -l) dirty file(s)"
+  echo "machine: $(uname -m) $(uname -r)"
+  [ -f /etc/nv_tegra_release ] && echo "l4t: $(head -1 /etc/nv_tegra_release)"
+  echo "os: $(. /etc/os-release; echo "$PRETTY_NAME")"
+  echo "compiler: $(c++ --version | head -1)"
+  echo "cmake: $(cmake --version | head -1)"
+  echo "opencv: $(pkg-config --modversion opencv4 2>/dev/null || echo unknown)"
+  echo "cpus: $(nproc), memory: $(free -h | awk '/Mem:/ {print $2}')"
+} | tee "$OUT"
+
+set -o pipefail
+start=$(date +%s)
+if ! bash "$ROOT/scripts/dev.sh" build "$PRESET" > "$ROOT/build/$PRESET/jetson_build.log" 2>&1; then
+  tail -20 "$ROOT/build/$PRESET/jetson_build.log"
+  echo "build: FAILED (see build/$PRESET/jetson_build.log)" | tee -a "$OUT"
+  exit 1
+fi
+echo "build: ok ($(( $(date +%s) - start )) s)" | tee -a "$OUT"
+
+bash "$ROOT/scripts/dev.sh" test "$PRESET" --output-on-failure > "$ROOT/build/$PRESET/jetson_test.log" 2>&1
+rc=$?
+grep -E "tests passed|Total Test time|\*\*\*" "$ROOT/build/$PRESET/jetson_test.log" | tee -a "$OUT"
+echo "test exit code: $rc" | tee -a "$OUT"
+exit $rc
