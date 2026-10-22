@@ -1,7 +1,0 @@
-sensor_type,axis,random_walk,random_walk_converted,rate_random_walk,rate_random_walk_converted,bias_instability,bias_instability_converted,bias_instability_tau_s,bias_instability_tau_h,random_walk_fit_index,rate_random_walk_fit_index,bias_fit_index,random_walk_ok,rate_random_walk_ok,bias_instability_ok
-gyro,x,0.000004,0.0137,0.0000012,0.0041,1.2e-5,0.0247,3.0,0.000833,2,4,6,true,true,true
-gyro,y,0.000004,0.0137,0.0000011,0.0038,1.1e-5,0.0226,3.0,0.000833,2,4,6,true,true,true
-gyro,z,0.000005,0.0171,0.0000013,0.0045,1.3e-5,0.0268,3.0,0.000833,2,4,6,true,true,true
-accel,x,2.5e-5,0.0015,8e-6,0.00048,0.00015,15.0,3.0,0.000833,2,4,6,true,true,true
-accel,y,2.4e-5,0.0014,7.5e-6,0.00045,0.00014,14.0,3.0,0.000833,2,4,6,true,true,true
-accel,z,2.7e-5,0.0016,8.5e-6,0.00051,0.00017,17.0,3.0,0.000833,2,4,6,true,true,true

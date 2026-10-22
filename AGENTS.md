@@ -1,30 +1,40 @@
-# mscal Agent Instructions
+# mscal Agent Instructions (vNext)
 
-These are permanent repository-wide guardrails. Bounded wave execution is
-defined once in
-[`docs/agent_prompts/mscal_wave_protocol.md`](docs/agent_prompts/mscal_wave_protocol.md).
+Permanent repository-wide guardrails for the vNext codebase. Architecture overview:
+[`docs/architecture.md`](docs/architecture.md). The pre-vNext code lives at tag
+`legacy/m8h-final` (see [`docs/legacy.md`](docs/legacy.md)).
 
 ## Repository guardrails
 
-- Work only inside this repository and keep each change narrowly scoped.
+- Work only inside this repository and keep each change scoped to one stage or feature.
 - Do not push without explicit user approval.
 - Do not make unrelated edits or rewrite history.
-- Do not commit datasets, generated `/tmp` outputs, `imgui.ini`, generated GUI
-  outputs, or a literal repo-local `./~` path.
+- Never commit datasets, dataset excerpts under a non-commercial license, generated
+  workspaces, build outputs, `imgui.ini`, machine-local paths, or `scripts/dev.local.sh`.
+  Real data is referenced through `MSCAL_DATASETS` (see `docs/datasets.md`).
 - Stop and report unexpected dirty files or unexpected large file churn.
-- Stop before broad refactors, public API changes, schema changes, or
-  calibration-math changes unless the task contract explicitly scopes them.
-- Do not weaken test thresholds or downgrade `CMakePresets.json` to work around
-  an old local CMake; follow `docs/developer_environment.md`.
+- Stop and ask before: changing a confirmed requirement, a major architecture change,
+  or anything that operates real hardware.
+- Do not weaken test thresholds to make a test pass. Numeric limits in dataset tests are
+  regression guards, labelled as such, not product acceptance tolerances.
+
+## Architecture rules
+
+- Layering: `core -> model -> store -> data/targets -> algorithms -> engine -> apps`.
+  Lower layers never include higher ones.
+- No GUI framework (Qt, ImGui, GLFW) below `apps/gui`. OpenCV/third-party types stay out of
+  `model`, `store` and `engine` public headers.
+- Persisted records are versioned JSON (`schema` field). A schema change bumps the version
+  and adds read support or a migration for the previous version.
+- Runs are immutable once sealed; Validations are immutable; Active changes only through
+  appended adoption events. Never add code that edits sealed records.
+- GUI and CLI call the same engine services; the GUI never shells out to the CLI.
 
 ## Validation and commit integrity
 
-- Validation is required before commit.
-- Review both unstaged and staged diffs.
-- Stage exact intended files only; never use broad staging to absorb unrelated
-  work.
-- Commit only when required validation passes and the staged diff matches the
-  task scope.
-- Never claim that tests, builds, smoke checks, hardware checks, or visual
-  validation passed unless they were actually performed and their result was
-  observed.
+- Build and run tests (`scripts/dev.sh build && scripts/dev.sh test`) before every commit.
+- Review both unstaged and staged diffs. Stage exact intended paths; never `git add -A`.
+- Commit only when validation passes and the staged diff matches the stage scope.
+- Never claim that tests, builds, dataset runs, hardware checks, or visual checks passed
+  unless they were actually performed and their result was observed.
+- Label evidence by type: synthetic test, reference-tool comparison, real-hardware test.

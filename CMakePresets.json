@@ -1,10 +1,6 @@
 {
-  "version": 4,
-  "cmakeMinimumRequired": {
-    "major": 3,
-    "minor": 22,
-    "patch": 0
-  },
+  "version": 3,
+  "cmakeMinimumRequired": { "major": 3, "minor": 22, "patch": 0 },
   "configurePresets": [
     {
       "name": "_base",
@@ -12,98 +8,44 @@
       "generator": "Ninja",
       "binaryDir": "${sourceDir}/build/${presetName}",
       "cacheVariables": {
-        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
-        "BUILD_TESTING": "ON"
+        "CMAKE_RUNTIME_OUTPUT_DIRECTORY": "${sourceDir}/build/${presetName}/bin",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON"
       }
     },
     {
-      "name": "desktop-dev",
-      "displayName": "Desktop developer (GUI ON, AprilGrid ON, Debug)",
-      "description": "Default local development preset. Requires a display for GUI.",
+      "name": "dev",
+      "displayName": "Development (Debug-ish, GUI on)",
       "inherits": "_base",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Debug",
-        "MSCAL_USE_SYSTEM_DEPS": "OFF",
-        "MSCAL_WITH_GUI": "ON",
-        "MSCAL_WITH_APRILGRID": "ON",
-        "MSCAL_WITH_CERES": "OFF",
-        "MSCAL_WITH_KALIBR_BRIDGE": "OFF",
-        "MSCAL_WITH_OPENCV_CAMERA_BACKEND": "ON",
-        "MSCAL_WITH_SERIAL_IMU_BACKEND": "ON",
-        "MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND": "ON",
-        "VCPKG_MANIFEST_FEATURES": "gui;aprilgrid"
-      }
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "MSCAL_BUILD_GUI": "ON" }
     },
     {
-      "name": "headless-ci",
-      "displayName": "Headless CI (GUI OFF, AprilGrid ON, Release)",
-      "description": "CI preset. No display, no GUI, treats warnings as errors.",
+      "name": "headless",
+      "displayName": "Headless (no Qt), warnings as errors",
       "inherits": "_base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "MSCAL_USE_SYSTEM_DEPS": "OFF",
-        "MSCAL_WITH_GUI": "OFF",
-        "MSCAL_WITH_APRILGRID": "ON",
-        "MSCAL_WITH_CERES": "OFF",
-        "MSCAL_WITH_KALIBR_BRIDGE": "OFF",
-        "MSCAL_WITH_OPENCV_CAMERA_BACKEND": "ON",
-        "MSCAL_WITH_SERIAL_IMU_BACKEND": "ON",
-        "MSCAL_WARNINGS_AS_ERRORS": "ON",
-        "VCPKG_MANIFEST_FEATURES": "aprilgrid"
+        "MSCAL_BUILD_GUI": "OFF",
+        "MSCAL_WARNINGS_AS_ERRORS": "ON"
       }
     },
     {
-      "name": "no-aprilgrid",
-      "displayName": "Minimal (GUI OFF, AprilGrid OFF)",
-      "description": "Proves capability-off rejection path for AprilGrid, the OpenCV Camera backend, the serial IMU backend, and the Basler pylon Camera backend.",
+      "name": "release",
+      "displayName": "Release (GUI on)",
       "inherits": "_base",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "MSCAL_USE_SYSTEM_DEPS": "OFF",
-        "MSCAL_WITH_GUI": "OFF",
-        "MSCAL_WITH_APRILGRID": "OFF",
-        "MSCAL_WITH_CERES": "OFF",
-        "MSCAL_WITH_KALIBR_BRIDGE": "OFF",
-        "MSCAL_WITH_OPENCV_CAMERA_BACKEND": "OFF",
-        "MSCAL_WITH_SERIAL_IMU_BACKEND": "OFF",
-        "MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND": "OFF",
-        "VCPKG_MANIFEST_FEATURES": ""
-      }
-    },
-    {
-      "name": "system-deps",
-      "displayName": "System deps (advanced; no vcpkg)",
-      "description": "Bypass vcpkg and rely on distro find_package(). Not exercised by CI in Phase 1.",
-      "inherits": "_base",
-      "cacheVariables": {
-        "CMAKE_BUILD_TYPE": "Release",
-        "MSCAL_USE_SYSTEM_DEPS": "ON",
-        "MSCAL_WITH_GUI": "OFF",
-        "MSCAL_WITH_APRILGRID": "OFF",
-        "MSCAL_WITH_CERES": "OFF",
-        "MSCAL_WITH_KALIBR_BRIDGE": "OFF",
-        "MSCAL_WITH_OPENCV_CAMERA_BACKEND": "ON",
-        "MSCAL_WITH_SERIAL_IMU_BACKEND": "ON",
-        "MSCAL_WITH_BASLER_PYLON_CAMERA_BACKEND": "ON"
-      }
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "MSCAL_BUILD_GUI": "ON" }
     }
   ],
   "buildPresets": [
-    { "name": "desktop-dev",  "configurePreset": "desktop-dev"  },
-    { "name": "headless-ci",  "configurePreset": "headless-ci"  },
-    { "name": "no-aprilgrid", "configurePreset": "no-aprilgrid" },
-    { "name": "system-deps",  "configurePreset": "system-deps"  }
+    { "name": "dev", "configurePreset": "dev" },
+    { "name": "headless", "configurePreset": "headless" },
+    { "name": "release", "configurePreset": "release" }
   ],
   "testPresets": [
-    {
-      "name": "_test_base",
-      "hidden": true,
-      "output": { "outputOnFailure": true },
-      "execution": { "noTestsAction": "error", "stopOnFailure": false }
-    },
-    { "name": "desktop-dev",  "configurePreset": "desktop-dev",  "inherits": "_test_base" },
-    { "name": "headless-ci",  "configurePreset": "headless-ci",  "inherits": "_test_base" },
-    { "name": "no-aprilgrid", "configurePreset": "no-aprilgrid", "inherits": "_test_base" },
-    { "name": "system-deps",  "configurePreset": "system-deps",  "inherits": "_test_base" }
+    { "name": "dev", "configurePreset": "dev", "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error", "jobs": 8 } },
+    { "name": "headless", "configurePreset": "headless", "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error", "jobs": 8 } },
+    { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error", "jobs": 8 } }
   ]
 }
