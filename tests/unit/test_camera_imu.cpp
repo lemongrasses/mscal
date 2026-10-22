@@ -225,8 +225,17 @@ TEST(CameraImu, LeverArmUnobservableWithoutRotation) {
   simulate(m, x, 7, &poses, &imu);
   const auto e = estimate_lever_arm(poses, imu, x.R_ci, x.gyro_bias, x.shift, LeverArmParams{});
   ASSERT_TRUE(e.ok);
-  // Well-excited case: 4.0 mm (conservative, overlap-inflated); this one exceeds the 5 mm check.
+  // The (advisory) uncertainty reveals it: well-excited case 4.0 mm, this one more than 5 mm.
   EXPECT_GT(std::sqrt(cv::trace(e.cov_t)), 0.005) << "uncertainty must reveal the poor observability";
+  // Acceptance rejects it through the hard observability check (mandatory rotational excitation
+  // >= 0.2 rad/s), not through the uncertainty.
+  std::vector<double> tc, tg;
+  std::vector<cv::Matx33d> Rct;
+  std::vector<cv::Vec3d> wg;
+  for (const auto& q : poses) tc.push_back(q.t), Rct.push_back(q.R_ct);
+  for (const auto& s : imu) tg.push_back(s.t), wg.push_back(s.gyro);
+  const auto rot = estimate_rotation(camera_rates(tc, Rct, 0.08), GyroSeries(tg, wg), x.shift);
+  EXPECT_LT(rot.excitation[0], 0.2);
 }
 
 TEST(CameraImu, FailedScaleFitIsSkippedNotPassed) {

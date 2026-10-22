@@ -54,7 +54,9 @@ AlgorithmInfo make_full_info() {
       {"rotational_excitation", "Smallest rotation-rate excitation (all axes rotated)", CheckClass::Mandatory, 0.2, ">=", "rad/s", true, true},
       {"correlation_peak", "|w| correlation at the estimated time shift", CheckClass::Mandatory, 0.9, ">=", "", true, true},
       {"residual_rms", "Angular-velocity residual after alignment", CheckClass::Required, 0.05, "<=", "rad/s", true, true},
-      {"translation_std", "Translation standard deviation (unweighted fit; from the residual)", CheckClass::Required, 0.005, "<=", "m", true, true},
+      // Parameter uncertainty is reference only (requirements 4.12.13): advisory, never Passed/Failed.
+      // Observability is enforced by rotational_excitation (mandatory).
+      {"translation_std", "Translation standard deviation (unweighted fit; from the residual)", CheckClass::Advisory, 0.005, "<=", "m", true, true},
       {"gravity_magnitude", "| |g| - 9.81 | of the estimated gravity", CheckClass::Required, 0.1, "<=", "m/s^2", true, true},
       {"trajectory_scale", "|1 - s| for the camera trajectory vs the accelerometer (target size, focal length)", CheckClass::Required, 0.03, "<=", "", true, true},
       {"segment_rotation_diff", "Rotation difference between halves", CheckClass::Required, 1.0, "<=", "deg", true, true},

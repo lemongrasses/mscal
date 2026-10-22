@@ -118,8 +118,8 @@ class LidarCameraE2E : public ::testing::Test {
     const auto& d = run.diagnostics;
     std::cout << "rotation error " << angle_deg(R, scene_.R) << " deg, translation error " << cv::norm(t - scene_.t) * 100
               << " cm, boards " << d["boards_with_points"] << "/" << d["boards_detected"] << ", rms " << d["residual_rms_m"]
-              << ", scale " << d["distance_scale"] << ", normal agreement max " << d["normal_agreement_max_z"]
-              << " sigma, lobo max " << d["lobo_max_rms_m"] << "\n";
+              << ", scale " << d["distance_scale"] << ", normal agreement " << d["normal_agreement_median_deg"]
+              << " deg (median), lobo max " << d["lobo_max_rms_m"] << "\n";
     EXPECT_LT(angle_deg(R, scene_.R), 0.3);
     EXPECT_LT(cv::norm(t - scene_.t), 0.02);
     EXPECT_NEAR(d["distance_scale"].get<double>(), 1.0, 0.005);

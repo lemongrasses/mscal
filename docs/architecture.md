@@ -61,7 +61,7 @@ Rule: lower layers never depend on higher ones; no GUI framework below `apps/gui
 | 6b Camera–IMU rotation + time offset initialisation (`camera_imu_rotation`) | done on EuRoC and TUM-VI 1024 px; evidence in `docs/evidence/camera_imu.md` |
 | 7a Multi-checkerboard detection (`checkerboard_set`), intrinsics from board sets | done; KITTI 13/13 boards |
 | 7b KITTI raw reader (images, Velodyne `.bin`/`.txt`), stream kind `lidar` | done |
-| 7c LiDAR–camera, target-based (`lidar_camera.target_planes`) | done on synthetic known answer; KITTI inconclusive (single-shot intrinsics); evidence in `docs/evidence/lidar_camera.md` |
+| 7c LiDAR–camera, target-based (`lidar_camera.target_planes`) | done on synthetic known answer; KITTI run validates as Failed (single-shot intrinsics); evidence in `docs/evidence/lidar_camera.md` |
 | 8 Camera–IMU full extrinsic (`camera_imu`: + translation by IMU pre-integration, linear) | done; EuRoC 10 mm, TUM-VI 1.4 mm from references |
 | later: joint nonlinear (continuous-time) camera–IMU refinement | optional; would need a nonlinear least-squares library (e.g. Ceres) — user decision |
 | later: LiDAR–IMU | not started (Hilti bags are bz2-compressed ROS 1; needs a bag reader or conversion and LiDAR odometry) |

@@ -435,9 +435,10 @@ class PlaneAlgorithm final : public Algorithm {
     if (scale_ok) out.diagnostics["distance_scale"] = scale;  // absent when the fit failed (NaN is not JSON)
 
     // ---- consistency: camera (PnP) normal vs the normal of the board's own LiDAR points (trimmed fit)
+    // The check uses the median angle (a residual statistic); the uncertainty estimates per board
+    // are diagnostics only (parameter uncertainty is never an acceptance criterion).
     Json normal_agreement = Json::array();
-    double worst_normal = 0;
-    std::size_t normal_boards = 0;
+    std::vector<double> angles;
     const auto inner = board_points(boards, fine, pose, 0.05);
     for (std::size_t b = 0; b < inner.size(); ++b) {
       std::vector<cv::Vec3d> pts = inner[b].lidar_points;
@@ -454,18 +455,16 @@ class PlaneAlgorithm final : public Algorithm {
         lp = fit_plane(pts, &rms_l, &sigma_deg);
       }
       const double ang = std::acos(std::clamp(std::abs((pose.R * lp.n).dot(boards[b].plane.n)), 0.0, 1.0)) * 180.0 / CV_PI;
-      // Angle in units of its expected spread; 0.5 deg floor for systematic LiDAR effects
-      // (per-laser range offsets) that the point scatter does not show.
-      const double sigma = std::sqrt(sigma_deg * sigma_deg + boards[b].normal_sigma_deg * boards[b].normal_sigma_deg + 0.25);
-      worst_normal = std::max(worst_normal, ang / sigma);
-      ++normal_boards;
+      angles.push_back(ang);
       normal_agreement.push_back({{"board", boards[b].id}, {"angle_deg", ang}, {"lidar_normal_sigma_deg", sigma_deg},
-                                  {"camera_normal_sigma_deg", boards[b].normal_sigma_deg}, {"z", ang / sigma},
-                                  {"lidar_points", pts.size()}});
+                                  {"camera_normal_sigma_deg", boards[b].normal_sigma_deg}, {"lidar_points", pts.size()}});
     }
     out.diagnostics["normal_agreement"] = normal_agreement;
-    out.diagnostics["normal_agreement_boards"] = normal_boards;
-    out.diagnostics["normal_agreement_max_z"] = worst_normal;
+    out.diagnostics["normal_agreement_boards"] = angles.size();
+    if (!angles.empty()) {
+      std::nth_element(angles.begin(), angles.begin() + static_cast<std::ptrdiff_t>(angles.size() / 2), angles.end());
+      out.diagnostics["normal_agreement_median_deg"] = angles[angles.size() / 2];
+    }
 
     // ---- consistency: leave one board out (only where the rest still constrains every direction)
     ctx.progress({"check", "leave-one-board-out", -1});
@@ -620,8 +619,8 @@ class PlaneValidator final : public Validator {
       const auto c = spec("distance_scale");
       out.checks.push_back(skipped_check(c, "distance-scale fit failed", enabled(c)));
     }
-    if (d.value("normal_agreement_boards", 0) > 0) {
-      push("normal_agreement", d.value("normal_agreement_max_z", 1e9));
+    if (d.contains("normal_agreement_median_deg") && d["normal_agreement_median_deg"].is_number()) {
+      push("normal_agreement", d["normal_agreement_median_deg"].get<double>());
     } else {
       const auto c = spec("normal_agreement");
       out.checks.push_back(skipped_check(c, "no board has enough LiDAR points", enabled(c)));
@@ -671,7 +670,7 @@ AlgorithmInfo make_info() {
       {"residual_rms", "Point-to-plane RMS of board points", CheckClass::Required, 0.03, "<=", "m", true, true},
       {"leave_one_board_out", "Worst held-out board RMS when solved without it", CheckClass::Required, 0.05, "<=", "m", true, true},
       {"distance_scale", "|1 - s| for camera board distances vs LiDAR ranges (target size, focal length, range bias)", CheckClass::Required, 0.02, "<=", "", true, true},
-      {"normal_agreement", "Worst board: camera vs LiDAR normal angle in units of its expected spread (biased intrinsics)", CheckClass::Required, 4.0, "<=", "sigma", true, true},
+      {"normal_agreement", "Median angle between a board's camera normal and its LiDAR normal (biased intrinsics)", CheckClass::Required, 2.0, "<=", "deg", true, true},
       {"board_coverage", "Detected boards that have LiDAR points", CheckClass::Optional, 0.5, ">=", "fraction", true, true},
       {"translation_std", "Translation standard deviation (from the residual; optimistic)", CheckClass::Advisory, 0.02, "<=", "m", true, true},
   };

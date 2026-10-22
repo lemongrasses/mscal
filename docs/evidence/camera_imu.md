@@ -110,10 +110,12 @@ rejected on evidence: on EuRoC the translation was 23–124 mm off depending on 
 with an attenuated trajectory scale of 0.83–0.93 (noise in p̈ biases the fit) — coarse knots
 smooth away real acceleration, fine knots amplify pose noise.
 
-Validator `camera_imu.checks`: rotational excitation and correlation peak (mandatory); gyro
-residual, translation std ≤ 5 mm, | |g| − 9.81 | ≤ 0.1 m/s², |1 − s| ≤ 3 %, rotation /
-time-shift / translation difference between halves ≤ 1° / 5 ms / 2 cm (required); velocity
-residual ≤ 0.1 m/s (optional); time shift vs window (advisory).
+Validator `camera_imu.checks`: rotational excitation (the hard observability check: every
+axis rotated) and correlation peak (mandatory); gyro residual, | |g| − 9.81 | ≤ 0.1 m/s²,
+|1 − s| ≤ 3 %, rotation / time-shift / translation difference between halves ≤ 1° / 5 ms / 2 cm
+(required); velocity residual ≤ 0.1 m/s (optional); translation std ≤ 5 mm and time shift vs
+window (advisory). The translation std was a required check in the first version; it is parameter
+uncertainty and was made advisory (requirements 4.12.13).
 
 ### Synthetic known answer (`test_camera_imu`)
 
@@ -121,8 +123,8 @@ Smooth 6-DoF motion in front of a target, poses at 20 Hz (1 mm / 0.05° noise), 
 (gyro noise 0.003 rad/s, accelerometer 0.03 m/s², biases, gravity), lever arm 9.1 cm, shift
 12.3 ms: lever arm recovered to 0.6 mm (reported std 4.0 mm, conservative), |g| 9.808, scale
 0.9991, accelerometer bias within 2 cm/s². Full chain (shift, rotation, bias, then lever arm,
-all estimated): within 5 mm. With the rotation scaled down 50× the translation std exceeds 5 mm
-(lever arm unobservable without rotation), so the check rejects it.
+all estimated): within 5 mm. With the rotation scaled down 50× the (advisory) translation std
+exceeds 5 mm and the mandatory rotational-excitation check (< 0.2 rad/s) rejects the run.
 
 ### Reference comparisons (2026-10-22)
 

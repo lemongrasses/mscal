@@ -70,10 +70,11 @@ Validator `lidar_camera.plane_checks`: boards with points ≥ 3 (mandatory), nor
 ≥ 0.1 (mandatory), point-to-plane RMS ≤ 3 cm, worst leave-one-board-out RMS ≤ 5 cm,
 **distance scale** |1 − s| ≤ 2 % (7-parameter fit with a free scale on the camera's board
 distances; points re-selected against the scaled planes from a 15 cm gate), **normal agreement**
-≤ 4σ (worst board: camera PnP normal vs the board's own LiDAR normal, in units of
-√(σ_lidar² + σ_camera² + 0.5°²); σ_camera from the PnP covariance at the observed corner
-noise) — all required; board coverage ≥ 0.5 (optional); translation std ≤ 2 cm (advisory; from
-the residual, optimistic).
+≤ 2° (median over boards of the angle between a board's camera PnP normal and the normal of its
+own LiDAR points) — all required; board coverage ≥ 0.5 (optional); translation std ≤ 2 cm
+(advisory). Parameter uncertainties (translation std, per-board normal σ) are diagnostics only
+and never decide Passed/Failed (requirements 4.12.13); an earlier normal-agreement check that
+divided each angle by its estimated σ was replaced by the median angle for that reason.
 
 Two selection biases were found with the synthetic test and removed: averaging noisy points in
 3 cm voxels tilts local board normals by up to ~4° (voxel boundaries cut the noise asymmetrically),
@@ -98,7 +99,7 @@ formally exported (`lidar_camera.yaml`). Plane-math unit tests (`test_lidar_came
 recovery from plane pairs, point-to-plane from a 5°/0.2 m start, a 2 % distance scale recovered,
 segmentation separating a free-standing board from wall and floor.
 
-## KITTI 0119 (reference comparison, 2026-10-22) — inconclusive
+## KITTI 0119 (reference comparison, 2026-10-22) — validation Failed
 
 Workspace: cam0 intrinsics from the 13 boards of one frame (`checkerboard_set`,
 `estimate_k3=true`, see `camera_intrinsics.md`) adopted, then `lidar_camera` on the same drive
@@ -109,10 +110,10 @@ Workspace: cam0 intrinsics from the 13 boards of one frame (`checkerboard_set`,
 | boards detected / with LiDAR points | 13 / 10 (the two ceiling boards and one narrow side-wall board have < 30 points) |
 | point-to-plane RMS | 21.0 mm |
 | distance scale | 0.971 (**failed**, \|1 − s\| = 2.9 %) |
-| normal agreement | 17.4σ (**failed**) |
+| normal agreement (median angle) | 3.28° (**failed**) |
 | leave-one-board-out (worst) | 36 mm |
 | **vs KITTI `calib_velo_to_cam`** | **3.7° / 13.9 cm** |
-| acceptance validation | **failed** (as it should) |
+| acceptance validation | **Failed**: two required checks were evaluated and violated (Inconclusive would mean missing evidence) |
 
 Per board, the camera and LiDAR normals agree to 0.5–1.2° for the near boards (3–4 m) but differ
 by 3–9° for the distant front-wall boards (≈ 7.5 m) and 17° for one oblique side-wall board with
