@@ -6,7 +6,9 @@
 //   "image_folder" a directory of images (sorted by name; numeric names are timestamps in ns)
 //   "tum_vi_npy"   TUM-VI static IMU .npy (float64 rows: t[s], gyro xyz, accel xyz, temperature)
 //   "imu_csv"      CSV with header, columns t[s], wx, wy, wz, ax, ay, az (rad/s, m/s^2)
+//   "kitti_raw"    KITTI raw drive folder: image_00..03/ and velodyne_points/ (data/ + timestamps.txt)
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
 #include <memory>
@@ -27,9 +29,23 @@ struct ImageFrame {
   fs::path path;                  // absolute
 };
 
+// One LiDAR scan file.
+struct CloudFrame {
+  std::int64_t timestamp_ns = 0;  // 0 if unknown
+  fs::path path;                  // absolute
+};
+
+// Points in the LiDAR frame: x, y, z [m] and intensity (scale depends on the sensor).
+struct PointCloud {
+  std::vector<std::array<float, 4>> points;
+};
+
+// Reads one scan: KITTI .bin (float32 x y z i) or ASCII .txt (x y z [i] per line).
+Result<PointCloud> read_cloud(const fs::path& file);
+
 struct StreamInfo {
-  std::string name;  // "cam0", "imu0", "images"
-  std::string kind;  // "images" | "imu"
+  std::string name;  // "cam0", "imu0", "images", "velodyne_points"
+  std::string kind;  // "images" | "imu" | "lidar"
   std::size_t count = 0;
   nlohmann::json details = nlohmann::json::object();  // resolution, rate, sensor.yaml summary
 };
@@ -61,6 +77,10 @@ class DatasetReader {
                                       double t_start_s = 0, double t_end_s = 0) const {
     (void)stream, (void)axes, (void)t_start_s, (void)t_end_s;
     return make_error("data.stream", reader_id() + " provides no IMU streams");
+  }
+  virtual Result<std::vector<CloudFrame>> cloud_frames(const std::string& stream) const {
+    (void)stream;
+    return make_error("data.stream", reader_id() + " provides no LiDAR streams");
   }
   // Every file this reader consumes (for fingerprinting), absolute paths.
   virtual std::vector<fs::path> files() const = 0;

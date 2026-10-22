@@ -1,5 +1,6 @@
 mscal_add_test(test_core SOURCES test_core.cpp LIBS mscal::core)
 mscal_add_test(test_store SOURCES test_store.cpp LIBS mscal::store)
+mscal_add_test(test_data SOURCES test_data.cpp LIBS mscal::data opencv_core opencv_imgcodecs)
 mscal_add_test(test_targets SOURCES test_targets.cpp LIBS mscal::targets opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_camera_intrinsics SOURCES test_camera_intrinsics.cpp
                LIBS mscal::algorithms mscal::targets mscal::data opencv_calib3d)

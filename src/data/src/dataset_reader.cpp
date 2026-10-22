@@ -4,6 +4,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cstdio>
+#include <ctime>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -283,6 +285,109 @@ class ImageFolderReader final : public DatasetReader {
   std::vector<StreamInfo> streams_;
 };
 
+// ---------------------------------------------------------------- KITTI raw
+
+// "2011-09-26 15:52:40.343739199" -> ns since the epoch, reading the wall-clock time as UTC.
+std::int64_t parse_kitti_time(const std::string& s, bool* ok) {
+  std::tm tm{};
+  long frac = 0;
+  char frac_buf[16] = {0};
+  *ok = std::sscanf(s.c_str(), "%d-%d-%d %d:%d:%d.%15s", &tm.tm_year, &tm.tm_mon, &tm.tm_mday, &tm.tm_hour,
+                    &tm.tm_min, &tm.tm_sec, frac_buf) >= 6;
+  if (!*ok) return 0;
+  std::string digits(frac_buf);
+  digits.erase(std::remove_if(digits.begin(), digits.end(), [](unsigned char c) { return !std::isdigit(c); }), digits.end());
+  digits = (digits + "000000000").substr(0, 9);
+  frac = std::stol(digits);
+  tm.tm_year -= 1900;
+  tm.tm_mon -= 1;
+  return static_cast<std::int64_t>(timegm(&tm)) * 1000000000LL + frac;
+}
+
+class KittiRawReader final : public DatasetReader {
+ public:
+  static Result<std::unique_ptr<DatasetReader>> open(const fs::path& path) {
+    std::unique_ptr<KittiRawReader> r(new KittiRawReader(path));
+    for (const auto& e : fs::directory_iterator(path)) {
+      if (!e.is_directory() || !fs::is_directory(e.path() / "data")) continue;
+      const std::string name = e.path().filename().string();
+      const bool images = name.rfind("image_", 0) == 0, lidar = name == "velodyne_points";
+      if (!images && !lidar) continue;  // oxts (GNSS/IMU) is not read yet
+      std::vector<fs::path> files;
+      for (const auto& f : fs::directory_iterator(e.path() / "data")) {
+        const auto ext = f.path().extension();
+        if (f.is_regular_file() && (images ? is_image(f.path()) : (ext == ".bin" || ext == ".txt"))) files.push_back(f.path());
+      }
+      std::sort(files.begin(), files.end());
+      if (files.empty()) continue;
+      std::vector<std::int64_t> stamps;
+      const fs::path ts = e.path() / "timestamps.txt";
+      if (std::ifstream in(ts); in) {
+        std::string line;
+        while (std::getline(in, line)) {
+          if (trim(line).empty()) continue;
+          bool ok = false;
+          stamps.push_back(parse_kitti_time(trim(line), &ok));
+          if (!ok) return make_error("data.format", "bad timestamp in '" + ts.string() + "': " + line);
+        }
+        r->aux_files_.push_back(ts);
+      }
+      if (!stamps.empty() && stamps.size() != files.size()) {
+        return make_error("data.format", name + ": " + std::to_string(files.size()) + " files but " +
+                                             std::to_string(stamps.size()) + " timestamps");
+      }
+      Stream s;
+      s.lidar = lidar;
+      for (std::size_t i = 0; i < files.size(); ++i) s.frames.push_back({stamps.empty() ? 0 : stamps[i], files[i]});
+      nlohmann::json details = images ? image_details(files.front()) : nlohmann::json{{"format", files.front().extension().string()}};
+      r->infos_.push_back({name, lidar ? "lidar" : "images", files.size(), details});
+      r->streams_[name] = std::move(s);
+    }
+    if (r->streams_.empty()) return make_error("data.format", "no image_0x/ or velodyne_points/ with data/ under '" + path.string() + "'");
+    std::sort(r->infos_.begin(), r->infos_.end(), [](const StreamInfo& a, const StreamInfo& b) { return a.name < b.name; });
+    return std::unique_ptr<DatasetReader>(std::move(r));
+  }
+
+  std::string reader_id() const override { return "kitti_raw"; }
+  const fs::path& root() const override { return root_; }
+  std::vector<StreamInfo> streams() const override { return infos_; }
+  nlohmann::json time_base() const override {
+    return {{"unit", "ns"}, {"clock_domain", "kitti_timestamps"},
+            {"source", "<stream>/timestamps.txt (local wall-clock time, read as UTC)"}};
+  }
+  Result<std::vector<ImageFrame>> image_frames(const std::string& stream) const override {
+    const auto it = streams_.find(stream);
+    if (it == streams_.end() || it->second.lidar) return make_error("data.stream", "no image stream '" + stream + "'");
+    std::vector<ImageFrame> out;
+    for (const auto& f : it->second.frames) out.push_back({f.timestamp_ns, f.path});
+    return out;
+  }
+  Result<std::vector<CloudFrame>> cloud_frames(const std::string& stream) const override {
+    const auto it = streams_.find(stream);
+    if (it == streams_.end() || !it->second.lidar) return make_error("data.stream", "no LiDAR stream '" + stream + "'");
+    return it->second.frames;
+  }
+  std::vector<fs::path> files() const override {
+    std::vector<fs::path> out = aux_files_;
+    for (const auto& [name, s] : streams_) {
+      for (const auto& f : s.frames) out.push_back(f.path);
+    }
+    return out;
+  }
+
+ private:
+  struct Stream {
+    bool lidar = false;
+    std::vector<CloudFrame> frames;
+  };
+  explicit KittiRawReader(fs::path root) : root_(std::move(root)) {}
+
+  fs::path root_;
+  std::map<std::string, Stream> streams_;
+  std::vector<StreamInfo> infos_;
+  std::vector<fs::path> aux_files_;
+};
+
 std::string sample_hash(const fs::path& p, std::uintmax_t size) {
   constexpr std::uintmax_t kBlock = 4096;
   std::ifstream in(p, std::ios::binary);
@@ -309,14 +414,16 @@ Result<std::unique_ptr<DatasetReader>> open_reader(const std::string& reader, co
   if (reader == "image_folder") return ImageFolderReader::open(path);
   if (reader == "tum_vi_npy") return detail::open_tum_vi_npy(path);
   if (reader == "imu_csv") return detail::open_imu_csv(path);
+  if (reader == "kitti_raw") return KittiRawReader::open(path);
   if (reader == "auto") {
     if (fs::is_regular_file(path) && path.extension() == ".npy") return detail::open_tum_vi_npy(path);
     if (fs::is_regular_file(path) && path.extension() == ".csv") return detail::open_imu_csv(path);
     if (fs::is_directory(path / "mav0") || path.filename() == "mav0") return EurocAslReader::open(path);
+    if (fs::is_directory(path / "velodyne_points") || fs::is_directory(path / "image_00")) return KittiRawReader::open(path);
     return ImageFolderReader::open(path);
   }
   return make_error("data.reader",
-                    "unknown reader '" + reader + "' (auto, euroc_asl, image_folder, tum_vi_npy, imu_csv)");
+                    "unknown reader '" + reader + "' (auto, euroc_asl, image_folder, tum_vi_npy, imu_csv, kitti_raw)");
 }
 
 model::Fingerprint compute_fingerprint(const fs::path& root, const std::vector<fs::path>& files_in) {

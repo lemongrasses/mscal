@@ -28,6 +28,8 @@ $MSCAL_DATASETS/
 |---|---|
 | `euroc_asl` | folder with `mav0/<stream>/data.csv` (+ `data/` images, `sensor.yaml`); TUM-VI exports too |
 | `image_folder` | folder of images (or its `images/` subfolder); numeric file names are ns timestamps |
+| `kitti_raw` | KITTI raw drive folder: `image_00..03/` and `velodyne_points/` (`data/` + `timestamps.txt`, local time read as UTC); scans `.bin` (float32 x y z i) or `.txt`; `oxts/` not read yet |
+| `tum_vi_npy`, `imu_csv` | single IMU files (TUM-VI static `.npy`; CSV t, w, a in SI units) |
 
 ## Licenses
 
