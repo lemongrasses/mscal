@@ -53,3 +53,5 @@ Rule: lower layers never depend on higher ones; no GUI framework below `apps/gui
 | 0 Skeleton + core utilities | done |
 | 1 Data model + workspace store | done |
 | 2 Camera intrinsics end to end (engine + CLI) | done; evidence in `docs/evidence/camera_intrinsics.md` |
+| 3 CLI end-to-end tests (synthetic always, real datasets when `MSCAL_DATASETS` is set) | done |
+| 4 Qt Widgets GUI (`apps/gui`): status, sensors & datasets, tasks & runs, history | done (offscreen widget test; not yet used on the Jetson display) |

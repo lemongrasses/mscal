@@ -1,0 +1,240 @@
+#pragma once
+
+// mscal-gui: Qt Widgets front end over mscal::engine (ADR-0005).
+// All calibration logic lives in the engine; this layer only presents and edits.
+
+#include <QDialog>
+#include <QMainWindow>
+#include <QScrollArea>
+#include <QTimer>
+#include <QWidget>
+
+#include <map>
+#include <memory>
+
+#include "mscal/engine/engine.hpp"
+
+class QCheckBox;
+class QComboBox;
+class QDoubleSpinBox;
+class QFormLayout;
+class QGroupBox;
+class QLabel;
+class QLineEdit;
+class QListWidget;
+class QPlainTextEdit;
+class QProgressBar;
+class QPushButton;
+class QSpinBox;
+class QStackedWidget;
+class QTableWidget;
+class QTabWidget;
+
+namespace mscal::gui {
+
+using engine::Engine;
+using model::Json;
+
+QString qs(const std::string& s);
+std::string ss(const QString& s);
+void show_error(QWidget* parent, const Error& e);
+
+// ---------------------------------------------------------------- widgets
+
+// Edits a calibration target ({"type": "checkerboard"|"aprilgrid", ...}).
+class TargetEditor : public QWidget {
+  Q_OBJECT
+ public:
+  explicit TargetEditor(QWidget* parent = nullptr);
+  void set_value(const Json& j);
+  Json value() const;
+
+ private:
+  QComboBox* type_;
+  QStackedWidget* stack_;
+  QSpinBox *cb_rows_, *cb_cols_, *ag_rows_, *ag_cols_, *ag_border_;
+  QDoubleSpinBox *cb_square_, *ag_size_, *ag_spacing_;
+};
+
+// Form generated from an algorithm's declared settings.
+class SettingsForm : public QWidget {
+  Q_OBJECT
+ public:
+  SettingsForm(const std::vector<algorithms::SettingSpec>& specs, bool advanced, QWidget* parent = nullptr);
+  void set_values(const Json& settings);
+  Json values() const;  // only the keys this form edits
+
+ private:
+  struct Field {
+    algorithms::SettingSpec spec;
+    QWidget* widget = nullptr;
+  };
+  std::vector<Field> fields_;
+};
+
+// Scaled image with a caption list of evidence images to choose from.
+class EvidenceView : public QWidget {
+  Q_OBJECT
+ public:
+  explicit EvidenceView(QWidget* parent = nullptr);
+  void set_images(const std::vector<std::pair<QString, QString>>& images);  // (caption, path)
+
+ private:
+  void show_index(int i);
+  QListWidget* list_;
+  QLabel* image_;
+  std::vector<std::pair<QString, QString>> images_;
+};
+
+class ImportDialog : public QDialog {
+  Q_OBJECT
+ public:
+  ImportDialog(Engine& engine, QWidget* parent = nullptr);
+  engine::DatasetImport spec() const;
+
+ private:
+  void inspect();
+  Engine& engine_;
+  QLineEdit *path_, *name_;
+  QComboBox* reader_;
+  QTableWidget* streams_;
+  QPushButton* ok_;
+};
+
+class AdoptDialog : public QDialog {
+  Q_OBJECT
+ public:
+  AdoptDialog(const engine::AdoptPreview& preview, QWidget* parent = nullptr);
+  QString note() const;
+
+ private:
+  QLineEdit* note_;
+};
+
+// ---------------------------------------------------------------- pages
+
+class Page : public QWidget {
+  Q_OBJECT
+ public:
+  using QWidget::QWidget;
+  virtual void set_engine(Engine* e) { engine_ = e; }
+  virtual void refresh() = 0;
+ signals:
+  void changed();  // workspace content changed; other pages should refresh
+  void status(const QString& message);
+
+ protected:
+  Engine* engine_ = nullptr;
+};
+
+class SetupPage : public Page {
+  Q_OBJECT
+ public:
+  explicit SetupPage(QWidget* parent = nullptr);
+  void refresh() override;
+
+ private:
+  void add_sensor();
+  void import_dataset();
+  void check_dataset();
+  QTableWidget *sensors_, *datasets_;
+  QLineEdit* sensor_name_;
+  QComboBox* sensor_role_;
+  QLineEdit* sensor_model_;
+};
+
+class TaskPage : public Page {
+  Q_OBJECT
+ public:
+  explicit TaskPage(QWidget* parent = nullptr);
+  void refresh() override;
+
+ private:
+  void load_task(const std::string& id);
+  void new_task();
+  void save_task();
+  void run_task();
+  void apply_acceptance();
+  void poll_run();
+  void rebuild_forms(const std::string& algorithm_id);
+  void fill_acceptance(const model::Task* task);
+
+  QListWidget* tasks_;
+  QLineEdit* name_;
+  QComboBox *sensor_, *dataset_, *algorithm_, *vmode_, *vdataset_;
+  QDoubleSpinBox* holdout_;
+  QWidget* basic_host_;
+  QGroupBox* advanced_box_;
+  QWidget* advanced_host_;
+  TargetEditor* target_;
+  SettingsForm* basic_ = nullptr;
+  SettingsForm* advanced_ = nullptr;
+  QTableWidget* acceptance_;
+  QPushButton *save_, *run_btn_, *cancel_, *apply_acc_;
+  QLabel* run_state_;
+  QProgressBar* progress_;
+  QTimer poll_;
+  std::string task_id_;
+  std::shared_ptr<engine::RunHandle> run_;
+};
+
+class HistoryPage : public Page {
+  Q_OBJECT
+ public:
+  explicit HistoryPage(QWidget* parent = nullptr);
+  void refresh() override;
+
+ private:
+  void show_run(const std::string& run_id);
+  void validate(model::ValidationMode mode);
+  void adopt();
+  void export_run();
+  std::string selected_validation() const;
+
+  QComboBox* task_filter_;
+  QTableWidget* runs_;
+  QLabel* summary_;
+  QTableWidget* validations_;
+  QTableWidget* checks_;
+  QPlainTextEdit* details_;
+  EvidenceView* evidence_;
+  QPushButton *validate_, *explore_, *adopt_, *export_;
+  std::string run_id_;
+};
+
+class StatusPage : public Page {
+  Q_OBJECT
+ public:
+  explicit StatusPage(QWidget* parent = nullptr);
+  void refresh() override;
+
+ private:
+  void export_active();
+  QLabel* header_;
+  QTableWidget* slots_;
+};
+
+// ---------------------------------------------------------------- main window
+
+class MainWindow : public QMainWindow {
+  Q_OBJECT
+ public:
+  MainWindow();
+  ~MainWindow() override;
+  bool open_workspace(const QString& dir);
+  QTabWidget* tabs() { return tabs_; }
+
+ private:
+  void new_project();
+  void new_standalone();
+  void open_dialog();
+  void open_standalone();
+  void set_engine(std::unique_ptr<Engine> e);
+  void refresh_all();
+
+  std::unique_ptr<Engine> engine_;
+  QTabWidget* tabs_;
+  std::vector<Page*> pages_;
+};
+
+}  // namespace mscal::gui

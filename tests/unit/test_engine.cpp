@@ -110,7 +110,7 @@ TEST_F(EngineTest, FullWorkflowImportRunValidateAdoptExport) {
   EXPECT_TRUE(preview.value().current.is_null());
   ASSERT_TRUE(engine_->adopt(v.value().id, "tester").ok());
 
-  auto slots = engine_->slots(true);
+  auto slots = engine_->active_slots(true);
   ASSERT_EQ(slots.size(), 1u);
   EXPECT_EQ(slots[0].active.run_id, run.id);
   EXPECT_TRUE(slots[0].reasons.empty());
@@ -147,7 +147,7 @@ TEST_F(EngineTest, StricterAcceptanceInvalidatesActiveButKeepsPointer) {
   auto t = engine_->apply_acceptance(task.id, {{"rms_px", 1e-6}}, task.acceptance.enabled_optional_checks);
   ASSERT_TRUE(t.ok()) << t.error().to_string();
   EXPECT_EQ(t.value().acceptance.revision, 2);
-  auto slots = engine_->slots();
+  auto slots = engine_->active_slots();
   ASSERT_EQ(slots.size(), 1u);
   EXPECT_EQ(slots[0].active.run_id, run.id);  // pointer kept
   ASSERT_FALSE(slots[0].reasons.empty());
@@ -236,7 +236,7 @@ TEST_F(EngineTest, StaleAndBlockedByUpstream) {
   adopt(down, accept(down));
 
   auto reasons_of = [&](const std::string& kind) {
-    for (const auto& s : engine_->slots()) {
+    for (const auto& s : engine_->active_slots()) {
       if (s.slot_key == model::slot_key(kind, {"snr_x"})) return s.reasons;
     }
     return std::vector<std::string>{"missing"};

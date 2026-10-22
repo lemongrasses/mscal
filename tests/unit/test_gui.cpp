@@ -1,0 +1,118 @@
+// Drives the real Qt widgets (offscreen): select a task, click Run, wait for the poller,
+// then Validate from the History page. Verifies GUI wiring, not algorithm quality.
+
+#include <gtest/gtest.h>
+
+#include <QApplication>
+#include <QElapsedTimer>
+#include <QListWidget>
+#include <QPushButton>
+#include <QTabWidget>
+#include <QTableWidget>
+
+#include <opencv2/imgcodecs.hpp>
+
+#include "gui.hpp"
+#include "mscal/core/ids.hpp"
+#include "synthetic.hpp"
+
+namespace mscal::gui {
+namespace {
+
+QPushButton* button(QWidget* root, const QString& text) {
+  for (auto* b : root->findChildren<QPushButton*>()) {
+    if (b->text() == text) return b;
+  }
+  return nullptr;
+}
+
+bool wait_until(const std::function<bool()>& cond, int ms) {
+  QElapsedTimer t;
+  t.start();
+  while (!cond()) {
+    if (t.elapsed() > ms) return false;
+    QApplication::processEvents(QEventLoop::AllEvents, 50);
+  }
+  return true;
+}
+
+TEST(Gui, RunAndValidateThroughWidgets) {
+  int argc = 1;
+  char name[] = "test_gui";
+  char* argv[] = {name, nullptr};
+  QApplication app(argc, argv);
+
+  const fs::path root = fs::temp_directory_path() / ("mscal_gui_" + new_id("t"));
+  const fs::path images = root / "images";
+  fs::create_directories(images);
+  const cv::Matx33d K(500, 0, 320, 0, 500, 240, 0, 0, 1);
+  const auto poses = testing::random_poses(24, 8 * 0.03, 5 * 0.03, 9);
+  for (std::size_t i = 0; i < poses.size(); ++i) {
+    char f[32];
+    std::snprintf(f, sizeof(f), "%04zu.png", i);
+    cv::imwrite((images / f).string(), testing::render_checkerboard(K, poses[i], 6, 9, 0.03, {640, 480}));
+  }
+  {
+    auto e = Engine::create_workspace(root / "ws", "gui test", model::WorkspaceKind::Project).value();
+    ASSERT_TRUE(e->add_sensor("cam0", model::SensorRole::Camera).ok());
+    engine::DatasetImport imp;
+    imp.path = images;
+    imp.reader = "image_folder";
+    imp.bindings["images"] = "cam0";
+    const auto d = e->import_dataset(imp).value();
+    engine::TaskSpec spec;
+    spec.kind = "camera_intrinsics";
+    spec.name = "gui task";
+    spec.sensors = {"cam0"};
+    spec.dataset_ids = {d.id};
+    spec.settings["target"] = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+    ASSERT_TRUE(e->create_task(spec).ok());
+  }  // release the workspace lock
+
+  MainWindow w;
+  w.show();
+  ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
+
+  // Tasks page: the existing task is selected automatically; click Run.
+  w.tabs()->setCurrentIndex(2);
+  QWidget* tasks = w.tabs()->currentWidget();
+  auto* list = tasks->findChild<QListWidget*>();
+  ASSERT_NE(list, nullptr);
+  ASSERT_EQ(list->count(), 1);
+  EXPECT_EQ(list->currentRow(), 0);
+  QPushButton* run = button(tasks, "Run");
+  ASSERT_NE(run, nullptr);
+  run->click();
+  EXPECT_FALSE(run->isEnabled());  // one solver at a time
+  ASSERT_TRUE(wait_until([&] { return run->isEnabled(); }, 60000)) << "run did not finish";
+
+  // History page: newest run succeeded; validate it.
+  w.tabs()->setCurrentIndex(3);
+  QWidget* history = w.tabs()->currentWidget();
+  auto* runs = history->findChild<QTableWidget*>("runs");
+  auto* validations = history->findChild<QTableWidget*>("validations");
+  ASSERT_NE(runs, nullptr);
+  ASSERT_NE(validations, nullptr);
+  ASSERT_EQ(runs->rowCount(), 1);
+  EXPECT_EQ(runs->item(0, 1)->text(), "succeeded");
+  QPushButton* validate = button(history, "Validate (acceptance)");
+  ASSERT_NE(validate, nullptr);
+  validate->click();
+  ASSERT_TRUE(wait_until([&] { return validations->rowCount() == 1; }, 30000));
+  auto* checks = history->findChild<QTableWidget*>("checks");
+  ASSERT_NE(checks, nullptr);
+  ASSERT_TRUE(wait_until([&] { return checks->rowCount() > 0; }, 5000));
+  QString table;
+  for (int r = 0; r < checks->rowCount(); ++r) {
+    for (int c = 0; c < checks->columnCount(); ++c) table += (checks->item(r, c) ? checks->item(r, c)->text() : "") + " | ";
+    table += "\n";
+  }
+  EXPECT_EQ(validations->item(0, 2)->text(), "passed") << table.toStdString();
+
+  w.close();
+  if (!std::getenv("MSCAL_KEEP_TEST_DIR")) fs::remove_all(root);
+  else std::printf("kept %s\n", root.c_str());
+}
+
+}  // namespace
+}  // namespace mscal::gui

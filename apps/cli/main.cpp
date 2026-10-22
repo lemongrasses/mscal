@@ -414,7 +414,7 @@ int main(int argc, char** argv) {
     if (!eng) return;
     const auto ws = eng->store().workspace();
     std::cout << "workspace " << ws.name << " (" << model::to_string(ws.kind) << ") " << eng->store().root().string() << "\n";
-    const auto slots = eng->slots(st_verify);
+    const auto slots = eng->active_slots(st_verify);
     if (slots.empty()) std::cout << "no Active results yet\n";
     for (const auto& s : slots) {
       std::cout << s.slot_key << "\n  active run " << s.active.run_id << " (validation " << s.active.validation_id

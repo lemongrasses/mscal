@@ -1,0 +1,748 @@
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDoubleSpinBox>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QFutureWatcher>
+#include <QGroupBox>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QPlainTextEdit>
+#include <QProgressBar>
+#include <QPushButton>
+#include <QSplitter>
+#include <QTableWidget>
+#include <QTabWidget>
+#include <QVBoxLayout>
+#include <QtConcurrent/QtConcurrent>
+
+#include <optional>
+
+#include "gui.hpp"
+
+namespace mscal::gui {
+namespace {
+
+QTableWidget* make_table(const QStringList& headers) {
+  auto* t = new QTableWidget(0, headers.size());
+  t->setHorizontalHeaderLabels(headers);
+  t->horizontalHeader()->setStretchLastSection(true);
+  t->setSelectionBehavior(QAbstractItemView::SelectRows);
+  t->setSelectionMode(QAbstractItemView::SingleSelection);
+  t->setEditTriggers(QAbstractItemView::NoEditTriggers);
+  t->verticalHeader()->setVisible(false);
+  return t;
+}
+
+void set_row(QTableWidget* t, int r, const QStringList& cells, const QString& key = {}) {
+  for (int c = 0; c < cells.size(); ++c) {
+    auto* item = new QTableWidgetItem(cells[c]);
+    if (c == 0 && !key.isEmpty()) item->setData(Qt::UserRole, key);
+    t->setItem(r, c, item);
+  }
+}
+
+QString color_for(const std::string& outcome) {
+  if (outcome == "passed" || outcome == "succeeded" || outcome == "valid") return "#188038";
+  if (outcome == "failed" || outcome == "not_converged" || outcome == "aborted") return "#d93025";
+  return "#b06000";
+}
+
+// Runs `fn` on a worker thread and calls `done` on the GUI thread with its result.
+// (Result<T> has no default constructor, so the value travels in a shared optional.)
+template <class R>
+void in_background(QObject* owner, std::function<R()> fn, std::function<void(const R&)> done) {
+  auto out = std::make_shared<std::optional<R>>();
+  auto* watcher = new QFutureWatcher<void>(owner);
+  QObject::connect(watcher, &QFutureWatcher<void>::finished, owner, [watcher, done, out] {
+    done(**out);
+    watcher->deleteLater();
+  });
+  watcher->setFuture(QtConcurrent::run([fn, out] { out->emplace(fn()); }));
+}
+
+std::string sensor_name(Engine& e, const std::string& id) {
+  auto s = e.find_sensor(id);
+  return s.ok() ? s.value().name : id;
+}
+
+}  // namespace
+
+// ================================================================ SetupPage
+
+SetupPage::SetupPage(QWidget* parent) : Page(parent) {
+  auto* lay = new QVBoxLayout(this);
+  auto* sbox = new QGroupBox("Sensors");
+  auto* sl = new QVBoxLayout(sbox);
+  sensors_ = make_table({"Name", "Role", "Frame", "Model", "ID"});
+  sl->addWidget(sensors_);
+  auto* add = new QHBoxLayout;
+  sensor_name_ = new QLineEdit;
+  sensor_name_->setPlaceholderText("name, e.g. cam0");
+  sensor_role_ = new QComboBox;
+  sensor_role_->addItems({"camera", "imu", "lidar", "gnss"});
+  sensor_model_ = new QLineEdit;
+  sensor_model_->setPlaceholderText("hardware model (optional)");
+  auto* add_btn = new QPushButton("Add sensor");
+  add->addWidget(sensor_name_);
+  add->addWidget(sensor_role_);
+  add->addWidget(sensor_model_, 1);
+  add->addWidget(add_btn);
+  sl->addLayout(add);
+  lay->addWidget(sbox, 1);
+
+  auto* dbox = new QGroupBox("Datasets (referenced in place)");
+  auto* dl = new QVBoxLayout(dbox);
+  datasets_ = make_table({"Name", "Reader", "Streams", "Files", "Path", "ID"});
+  dl->addWidget(datasets_);
+  auto* dbtn = new QHBoxLayout;
+  auto* imp = new QPushButton("Import dataset…");
+  auto* chk = new QPushButton("Check fingerprint");
+  dbtn->addWidget(imp);
+  dbtn->addWidget(chk);
+  dbtn->addStretch(1);
+  dl->addLayout(dbtn);
+  lay->addWidget(dbox, 2);
+
+  connect(add_btn, &QPushButton::clicked, this, &SetupPage::add_sensor);
+  connect(imp, &QPushButton::clicked, this, &SetupPage::import_dataset);
+  connect(chk, &QPushButton::clicked, this, &SetupPage::check_dataset);
+}
+
+void SetupPage::refresh() {
+  sensors_->setRowCount(0);
+  datasets_->setRowCount(0);
+  if (!engine_) return;
+  for (const auto& s : engine_->store().workspace().sensors) {
+    const int r = sensors_->rowCount();
+    sensors_->insertRow(r);
+    set_row(sensors_, r, {qs(s.name), qs(model::to_string(s.role)), qs(s.frame_id), qs(s.model), qs(s.id)}, qs(s.id));
+  }
+  for (const auto& d : engine_->store().datasets()) {
+    QStringList streams;
+    for (const auto& b : d.streams) streams << qs(b.stream + " → " + sensor_name(*engine_, b.sensor_id));
+    const int r = datasets_->rowCount();
+    datasets_->insertRow(r);
+    set_row(datasets_, r, {qs(d.name), qs(d.reader), streams.join(", "), QString::number(d.fingerprint.file_count),
+                           qs(d.path), qs(d.id)}, qs(d.id));
+  }
+  sensors_->resizeColumnsToContents();
+  datasets_->resizeColumnsToContents();
+}
+
+void SetupPage::add_sensor() {
+  if (!engine_ || sensor_name_->text().isEmpty()) return;
+  model::SensorRole role;
+  model::parse_role(ss(sensor_role_->currentText()), &role);
+  auto s = engine_->add_sensor(ss(sensor_name_->text()), role, "", ss(sensor_model_->text()));
+  if (!s.ok()) return show_error(this, s.error());
+  sensor_name_->clear();
+  sensor_model_->clear();
+  emit changed();
+}
+
+void SetupPage::import_dataset() {
+  if (!engine_) return;
+  ImportDialog dlg(*engine_, this);
+  if (dlg.exec() != QDialog::Accepted) return;
+  const auto spec = dlg.spec();
+  emit status("Importing dataset (computing fingerprint)…");
+  setEnabled(false);
+  Engine* e = engine_;
+  in_background<Result<model::Dataset>>(this, [e, spec] { return e->import_dataset(spec); },
+                                        [this](const Result<model::Dataset>& d) {
+                                          setEnabled(true);
+                                          if (!d.ok()) return show_error(this, d.error());
+                                          emit status("Imported " + qs(d.value().name));
+                                          emit changed();
+                                        });
+}
+
+void SetupPage::check_dataset() {
+  if (!engine_ || datasets_->currentRow() < 0) return;
+  const std::string id = ss(datasets_->item(datasets_->currentRow(), 0)->data(Qt::UserRole).toString());
+  auto c = engine_->check_dataset(id);
+  if (!c.ok()) return show_error(this, c.error());
+  QMessageBox::information(this, "Fingerprint", !c.value().path_exists ? "Dataset path is missing."
+                                                 : c.value().unchanged  ? "Unchanged since import."
+                                                                        : "CHANGED since import: runs on it are blocked; re-import it.");
+}
+
+// ================================================================ TaskPage
+
+TaskPage::TaskPage(QWidget* parent) : Page(parent) {
+  auto* lay = new QHBoxLayout(this);
+  auto* left = new QVBoxLayout;
+  tasks_ = new QListWidget;
+  auto* new_btn = new QPushButton("New task");
+  left->addWidget(new QLabel("<b>Tasks</b>"));
+  left->addWidget(tasks_, 1);
+  left->addWidget(new_btn);
+  lay->addLayout(left, 1);
+
+  auto* right = new QVBoxLayout;
+  auto* form = new QFormLayout;
+  name_ = new QLineEdit;
+  sensor_ = new QComboBox;
+  dataset_ = new QComboBox;
+  algorithm_ = new QComboBox;
+  form->addRow("Name", name_);
+  form->addRow("Sensor", sensor_);
+  form->addRow("Dataset", dataset_);
+  form->addRow("Algorithm", algorithm_);
+  target_ = new TargetEditor;
+  form->addRow("Target", target_);
+  basic_host_ = new QWidget;
+  new QVBoxLayout(basic_host_);
+  basic_host_->layout()->setContentsMargins(0, 0, 0, 0);
+  form->addRow("Settings", basic_host_);
+  auto* vrow = new QHBoxLayout;
+  vmode_ = new QComboBox;
+  vmode_->addItems({"holdout", "none", "dataset"});
+  holdout_ = new QDoubleSpinBox;
+  holdout_->setRange(0.05, 0.5);
+  holdout_->setSingleStep(0.05);
+  holdout_->setValue(0.2);
+  vdataset_ = new QComboBox;
+  vrow->addWidget(vmode_);
+  vrow->addWidget(new QLabel("fraction"));
+  vrow->addWidget(holdout_);
+  vrow->addWidget(vdataset_, 1);
+  form->addRow("Validation data", vrow);
+  right->addLayout(form);
+
+  advanced_box_ = new QGroupBox("Advanced settings");
+  advanced_box_->setCheckable(true);
+  advanced_box_->setChecked(false);
+  auto* adv_lay = new QVBoxLayout(advanced_box_);
+  advanced_host_ = new QWidget;
+  new QVBoxLayout(advanced_host_);
+  advanced_host_->layout()->setContentsMargins(0, 0, 0, 0);
+  adv_lay->addWidget(advanced_host_);
+  connect(advanced_box_, &QGroupBox::toggled, advanced_host_, &QWidget::setVisible);
+  advanced_host_->setVisible(false);
+  right->addWidget(advanced_box_);
+
+  auto* acc_box = new QGroupBox("Acceptance checks (declared by the algorithm)");
+  auto* acc_lay = new QVBoxLayout(acc_box);
+  acceptance_ = new QTableWidget(0, 5);
+  acceptance_->setHorizontalHeaderLabels({"Check", "Class", "Threshold", "Enabled", "Unit"});
+  acceptance_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+  acceptance_->verticalHeader()->setVisible(false);
+  acceptance_->setMinimumHeight(220);
+  acc_lay->addWidget(acceptance_);
+  apply_acc_ = new QPushButton("Apply acceptance settings (formal)");
+  apply_acc_->setToolTip("Bumps the acceptance revision and re-evaluates the Active result without re-solving");
+  acc_lay->addWidget(apply_acc_);
+  right->addWidget(acc_box, 1);
+
+  auto* actions = new QHBoxLayout;
+  save_ = new QPushButton("Save task");
+  run_btn_ = new QPushButton("Run");
+  cancel_ = new QPushButton("Cancel run");
+  cancel_->setEnabled(false);
+  actions->addWidget(save_);
+  actions->addStretch(1);
+  actions->addWidget(run_btn_);
+  actions->addWidget(cancel_);
+  right->addLayout(actions);
+  run_state_ = new QLabel("No run in progress.");
+  progress_ = new QProgressBar;
+  progress_->setRange(0, 1);
+  progress_->setValue(0);
+  right->addWidget(run_state_);
+  right->addWidget(progress_);
+  lay->addLayout(right, 3);
+
+  connect(tasks_, &QListWidget::currentItemChanged, this, [this](QListWidgetItem* it) {
+    if (it) load_task(ss(it->data(Qt::UserRole).toString()));
+  });
+  connect(new_btn, &QPushButton::clicked, this, &TaskPage::new_task);
+  connect(save_, &QPushButton::clicked, this, &TaskPage::save_task);
+  connect(run_btn_, &QPushButton::clicked, this, &TaskPage::run_task);
+  connect(apply_acc_, &QPushButton::clicked, this, &TaskPage::apply_acceptance);
+  connect(cancel_, &QPushButton::clicked, this, [this] {
+    if (run_ && !run_->finished()) {
+      run_->cancel();
+      cancel_->setEnabled(false);
+      run_state_->setText("Cancellation requested — stopping at the next safe point…");
+    }
+  });
+  connect(algorithm_, qOverload<int>(&QComboBox::currentIndexChanged), this,
+          [this] { rebuild_forms(ss(algorithm_->currentData().toString())); });
+  connect(&poll_, &QTimer::timeout, this, &TaskPage::poll_run);
+  poll_.setInterval(150);
+}
+
+void TaskPage::rebuild_forms(const std::string& algorithm_id) {
+  if (!engine_) return;
+  auto algo = engine_->registry().algorithm(algorithm_id);
+  if (!algo) return;
+  delete basic_;
+  delete advanced_;
+  basic_ = new SettingsForm(algo->info().settings, false);
+  advanced_ = new SettingsForm(algo->info().settings, true);
+  basic_host_->layout()->addWidget(basic_);
+  advanced_host_->layout()->addWidget(advanced_);
+}
+
+void TaskPage::fill_acceptance(const model::Task* task) {
+  acceptance_->setRowCount(0);
+  if (!engine_) return;
+  auto algo = engine_->registry().algorithm(task ? task->algorithm_id : ss(algorithm_->currentData().toString()));
+  if (!algo) return;
+  for (const auto& c : algo->info().checks) {
+    const int r = acceptance_->rowCount();
+    acceptance_->insertRow(r);
+    auto* name = new QTableWidgetItem(qs(c.title));
+    name->setData(Qt::UserRole, qs(c.id));
+    name->setFlags(name->flags() & ~Qt::ItemIsEditable);
+    acceptance_->setItem(r, 0, name);
+    acceptance_->setItem(r, 1, new QTableWidgetItem(qs(model::to_string(c.check_class))));
+    acceptance_->item(r, 1)->setFlags(Qt::ItemIsEnabled);
+    if (!c.default_threshold.is_null()) {
+      auto* spin = new QDoubleSpinBox;
+      spin->setDecimals(4);
+      spin->setRange(0, 1e6);
+      double v = c.default_threshold.get<double>();
+      if (task && task->acceptance.thresholds.contains(c.id)) v = task->acceptance.thresholds[c.id].get<double>();
+      spin->setValue(v);
+      spin->setEnabled(c.threshold_adjustable && c.check_class != model::CheckClass::Advisory);
+      acceptance_->setCellWidget(r, 2, spin);
+    }
+    auto* enabled = new QCheckBox;
+    const bool optional = c.check_class == model::CheckClass::Optional;
+    bool on = !optional || c.enabled_by_default;
+    if (task && optional) {
+      const auto& en = task->acceptance.enabled_optional_checks;
+      on = std::find(en.begin(), en.end(), c.id) != en.end();
+    }
+    enabled->setChecked(on);
+    enabled->setEnabled(optional);  // mandatory/required cannot be disabled
+    acceptance_->setCellWidget(r, 3, enabled);
+    acceptance_->setItem(r, 4, new QTableWidgetItem(qs(c.comparator + " " + c.unit)));
+    acceptance_->item(r, 4)->setFlags(Qt::ItemIsEnabled);
+  }
+}
+
+void TaskPage::refresh() {
+  if (!engine_) return;
+  const std::string keep = task_id_;
+  tasks_->blockSignals(true);
+  tasks_->clear();
+  for (const auto& t : engine_->store().tasks()) {
+    auto* it = new QListWidgetItem(qs(t.name + "  (rev " + std::to_string(t.revision) + ")"));
+    it->setData(Qt::UserRole, qs(t.id));
+    tasks_->addItem(it);
+    if (t.id == keep) tasks_->setCurrentItem(it);
+  }
+  tasks_->blockSignals(false);
+  const QString cur_sensor = sensor_->currentData().toString(), cur_ds = dataset_->currentData().toString();
+  sensor_->clear();
+  for (const auto& s : engine_->store().workspace().sensors) sensor_->addItem(qs(s.name), qs(s.id));
+  dataset_->clear();
+  vdataset_->clear();
+  vdataset_->addItem("(validation dataset)", QString());
+  for (const auto& d : engine_->store().datasets()) {
+    dataset_->addItem(qs(d.name), qs(d.id));
+    vdataset_->addItem(qs(d.name), qs(d.id));
+  }
+  if (algorithm_->count() == 0) {
+    for (const auto& a : engine_->registry().algorithms()) algorithm_->addItem(qs(a->info().title), qs(a->info().id));
+  }
+  if (keep.empty() && tasks_->count() > 0) {
+    tasks_->setCurrentRow(0);  // loads the first task via currentItemChanged
+  } else if (!keep.empty()) {
+    load_task(keep);
+  } else {
+    sensor_->setCurrentIndex(std::max(0, sensor_->findData(cur_sensor)));
+    dataset_->setCurrentIndex(std::max(0, dataset_->findData(cur_ds)));
+    if (!basic_) rebuild_forms(ss(algorithm_->currentData().toString()));
+    fill_acceptance(nullptr);
+  }
+}
+
+void TaskPage::load_task(const std::string& id) {
+  auto t = engine_->store().task(id);
+  if (!t.ok()) return;
+  const auto& task = t.value();
+  task_id_ = id;
+  name_->setText(qs(task.name));
+  if (!task.sensors.empty()) sensor_->setCurrentIndex(sensor_->findData(qs(task.sensors.front())));
+  if (!task.dataset_ids.empty()) dataset_->setCurrentIndex(dataset_->findData(qs(task.dataset_ids.front())));
+  algorithm_->setCurrentIndex(algorithm_->findData(qs(task.algorithm_id)));
+  rebuild_forms(task.algorithm_id);
+  basic_->set_values(task.settings);
+  advanced_->set_values(task.settings);
+  if (task.settings.contains("target")) target_->set_value(task.settings["target"]);
+  vmode_->setCurrentText(qs(task.validation_data.mode));
+  holdout_->setValue(task.validation_data.holdout_fraction);
+  vdataset_->setCurrentIndex(std::max(0, vdataset_->findData(qs(task.validation_data.dataset_id))));
+  fill_acceptance(&task);
+  save_->setText("Save task");
+}
+
+void TaskPage::new_task() {
+  task_id_.clear();
+  tasks_->clearSelection();
+  name_->setText("camera intrinsics");
+  rebuild_forms(ss(algorithm_->currentData().toString()));
+  fill_acceptance(nullptr);
+  save_->setText("Create task");
+}
+
+void TaskPage::save_task() {
+  if (!engine_) return;
+  Json settings = basic_->values();
+  for (auto& [k, v] : advanced_->values().items()) settings[k] = v;
+  settings["target"] = target_->value();
+  if (task_id_.empty()) {
+    engine::TaskSpec spec;
+    spec.name = ss(name_->text());
+    spec.algorithm_id = ss(algorithm_->currentData().toString());
+    spec.sensors = {ss(sensor_->currentData().toString())};
+    if (dataset_->currentIndex() >= 0) spec.dataset_ids = {ss(dataset_->currentData().toString())};
+    spec.settings = settings;
+    spec.validation_data.mode = ss(vmode_->currentText());
+    spec.validation_data.holdout_fraction = holdout_->value();
+    spec.validation_data.dataset_id = ss(vdataset_->currentData().toString());
+    auto t = engine_->create_task(spec);
+    if (!t.ok()) return show_error(this, t.error());
+    task_id_ = t.value().id;
+    emit status("Created task " + qs(t.value().name));
+  } else {
+    auto t = engine_->update_task_settings(task_id_, settings);
+    if (!t.ok()) return show_error(this, t.error());
+    emit status("Saved task revision " + QString::number(t.value().revision));
+  }
+  emit changed();
+}
+
+void TaskPage::apply_acceptance() {
+  if (!engine_ || task_id_.empty()) return;
+  Json thresholds = Json::object();
+  std::vector<std::string> optional;
+  auto algo = engine_->registry().algorithm(engine_->store().task(task_id_).value().algorithm_id);
+  for (int r = 0; r < acceptance_->rowCount(); ++r) {
+    const std::string id = ss(acceptance_->item(r, 0)->data(Qt::UserRole).toString());
+    const auto* spec = algorithms::find_check(algo->info(), id);
+    if (auto* spin = qobject_cast<QDoubleSpinBox*>(acceptance_->cellWidget(r, 2)); spin && spin->isEnabled()) {
+      if (spec && spec->threshold_adjustable) thresholds[id] = spin->value();
+    }
+    auto* en = qobject_cast<QCheckBox*>(acceptance_->cellWidget(r, 3));
+    if (spec && spec->check_class == model::CheckClass::Optional && en && en->isChecked()) optional.push_back(id);
+  }
+  if (QMessageBox::question(this, "Apply acceptance settings",
+                            "Formally apply these acceptance settings? The Active result of this task's slot is "
+                            "re-evaluated (no re-solve) and may become invalid.") != QMessageBox::Yes) {
+    return;
+  }
+  auto t = engine_->apply_acceptance(task_id_, thresholds, optional);
+  if (!t.ok()) return show_error(this, t.error());
+  emit status("Acceptance revision " + QString::number(t.value().acceptance.revision) + " applied");
+  emit changed();
+}
+
+void TaskPage::run_task() {
+  if (!engine_ || task_id_.empty()) {
+    QMessageBox::information(this, "Run", "Create or select a task first.");
+    return;
+  }
+  auto h = engine_->start_run(task_id_);
+  if (!h.ok()) return show_error(this, h.error());
+  run_ = h.value();
+  run_state_->setText("Run " + qs(run_->run_id()) + " started");
+  cancel_->setEnabled(true);
+  save_->setEnabled(false);
+  run_btn_->setEnabled(false);
+  poll_.start();
+}
+
+void TaskPage::poll_run() {
+  if (!run_) return;
+  const auto p = run_->progress();
+  if (p.fraction < 0) {
+    progress_->setRange(0, 0);  // busy indicator: no invented percentages
+  } else {
+    progress_->setRange(0, 1000);
+    progress_->setValue(static_cast<int>(p.fraction * 1000));
+  }
+  if (!run_->finished()) {
+    run_state_->setText(run_->cancel_requested() ? "Cancelling… [" + qs(p.stage) + "] " + qs(p.message)
+                                                 : "[" + qs(p.stage) + "] " + qs(p.message));
+    return;
+  }
+  poll_.stop();
+  cancel_->setEnabled(false);
+  save_->setEnabled(true);
+  run_btn_->setEnabled(true);
+  progress_->setRange(0, 1);
+  progress_->setValue(1);
+  auto r = run_->wait();
+  run_.reset();
+  if (!r.ok()) return show_error(this, r.error());
+  const auto& run = r.value();
+  run_state_->setText(QString("<span style='color:%1'><b>%2</b></span> — %3")
+                          .arg(color_for(model::to_string(run.status)), qs(model::to_string(run.status)), qs(run.message)));
+  emit status("Run " + qs(run.id) + ": " + qs(model::to_string(run.status)));
+  emit changed();
+}
+
+// ================================================================ HistoryPage
+
+HistoryPage::HistoryPage(QWidget* parent) : Page(parent) {
+  auto* lay = new QVBoxLayout(this);
+  auto* top = new QHBoxLayout;
+  task_filter_ = new QComboBox;
+  top->addWidget(new QLabel("Task"));
+  top->addWidget(task_filter_, 1);
+  lay->addLayout(top);
+  auto* split = new QSplitter(Qt::Vertical);
+  runs_ = make_table({"Run", "Status", "Started", "Algorithm", "Message"});
+  runs_->setObjectName("runs");
+  split->addWidget(runs_);
+
+  auto* detail = new QWidget;
+  auto* dl = new QVBoxLayout(detail);
+  summary_ = new QLabel("Select a run.");
+  summary_->setTextFormat(Qt::RichText);
+  dl->addWidget(summary_);
+  auto* btns = new QHBoxLayout;
+  validate_ = new QPushButton("Validate (acceptance)");
+  explore_ = new QPushButton("Validate (exploratory)");
+  adopt_ = new QPushButton("Adopt selected validation…");
+  export_ = new QPushButton("Export…");
+  for (auto* b : {validate_, explore_, adopt_, export_}) btns->addWidget(b);
+  btns->addStretch(1);
+  dl->addLayout(btns);
+  auto* tabs = new QTabWidget;
+  auto* vtab = new QWidget;
+  auto* vl = new QVBoxLayout(vtab);
+  validations_ = make_table({"Validation", "Mode", "Outcome", "Acceptance rev", "Validator", "Created"});
+  validations_->setObjectName("validations");
+  checks_ = make_table({"Check", "Class", "Value", "Threshold", "Status", "Note"});
+  checks_->setObjectName("checks");
+  vl->addWidget(validations_, 1);
+  vl->addWidget(checks_, 2);
+  tabs->addTab(vtab, "Validations");
+  evidence_ = new EvidenceView;
+  tabs->addTab(evidence_, "Evidence");
+  details_ = new QPlainTextEdit;
+  details_->setReadOnly(true);
+  tabs->addTab(details_, "Run record");
+  dl->addWidget(tabs, 1);
+  split->addWidget(detail);
+  split->setStretchFactor(1, 3);
+  lay->addWidget(split, 1);
+
+  connect(task_filter_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] { refresh(); });
+  connect(runs_, &QTableWidget::itemSelectionChanged, this, [this] {
+    const int r = runs_->currentRow();
+    if (r >= 0) show_run(ss(runs_->item(r, 0)->data(Qt::UserRole).toString()));
+  });
+  connect(validations_, &QTableWidget::itemSelectionChanged, this, [this] {
+    checks_->setRowCount(0);
+    const std::string vid = selected_validation();
+    if (vid.empty() || !engine_) return;
+    auto v = engine_->store().validation(vid);
+    if (!v.ok()) return;
+    auto fmt = [](const Json& j) { return j.is_null() ? QString("—") : (j.is_number() ? QString::number(j.get<double>(), 'g', 5) : qs(j.dump())); };
+    for (const auto& c : v.value().checks) {
+      const int r = checks_->rowCount();
+      checks_->insertRow(r);
+      set_row(checks_, r, {qs(c.title), qs(model::to_string(c.check_class)) + (c.enabled ? "" : " (off)"),
+                           fmt(c.value) + " " + qs(c.unit), qs(c.comparator) + " " + fmt(c.threshold),
+                           qs(model::to_string(c.status)), qs(c.reason)});
+      checks_->item(r, 4)->setForeground(QColor(color_for(model::to_string(c.status))));
+    }
+    checks_->resizeColumnsToContents();
+  });
+  connect(validate_, &QPushButton::clicked, this, [this] { validate(model::ValidationMode::Acceptance); });
+  connect(explore_, &QPushButton::clicked, this, [this] { validate(model::ValidationMode::Exploratory); });
+  connect(adopt_, &QPushButton::clicked, this, &HistoryPage::adopt);
+  connect(export_, &QPushButton::clicked, this, &HistoryPage::export_run);
+}
+
+void HistoryPage::refresh() {
+  if (!engine_) return;
+  const QString keep_task = task_filter_->currentData().toString();
+  task_filter_->blockSignals(true);
+  task_filter_->clear();
+  task_filter_->addItem("(all tasks)", QString());
+  for (const auto& t : engine_->store().tasks()) task_filter_->addItem(qs(t.name), qs(t.id));
+  task_filter_->setCurrentIndex(std::max(0, task_filter_->findData(keep_task)));
+  task_filter_->blockSignals(false);
+  const std::string filter = ss(task_filter_->currentData().toString());
+  const std::string keep_run = run_id_;
+  runs_->blockSignals(true);
+  runs_->setRowCount(0);
+  auto runs = engine_->store().runs();
+  std::reverse(runs.begin(), runs.end());  // newest first
+  for (const auto& r : runs) {
+    if (!filter.empty() && r.task_id != filter) continue;
+    const int row = runs_->rowCount();
+    runs_->insertRow(row);
+    set_row(runs_, row, {qs(r.id), qs(model::to_string(r.status)), qs(r.started_at), qs(r.algorithm_id + " " + r.algorithm_version),
+                         qs(r.message)}, qs(r.id));
+    runs_->item(row, 1)->setForeground(QColor(color_for(model::to_string(r.status))));
+    if (r.id == keep_run) runs_->selectRow(row);
+  }
+  runs_->blockSignals(false);
+  runs_->resizeColumnsToContents();
+  if (!keep_run.empty()) show_run(keep_run);
+  else if (runs_->rowCount() > 0) runs_->selectRow(0);
+}
+
+void HistoryPage::show_run(const std::string& run_id) {
+  run_id_ = run_id;
+  auto r = engine_->store().run(run_id);
+  if (!r.ok()) return;
+  const auto& run = r.value();
+  QString text = QString("<b>%1</b> — <span style='color:%2'>%3</span> — %4")
+                     .arg(qs(run.id), color_for(model::to_string(run.status)), qs(model::to_string(run.status)), qs(run.message).toHtmlEscaped());
+  if (run.result.contains("intrinsics")) {
+    const Json& in = run.result["intrinsics"];
+    text += QString("<br>%1 %2×%3 &nbsp; fx %4 &nbsp; fy %5 &nbsp; cx %6 &nbsp; cy %7 &nbsp; RMS %8 px")
+                .arg(qs(run.result.value("model", "")))
+                .arg(run.result.value("width", 0))
+                .arg(run.result.value("height", 0))
+                .arg(in["fx"].get<double>(), 0, 'f', 3)
+                .arg(in["fy"].get<double>(), 0, 'f', 3)
+                .arg(in["cx"].get<double>(), 0, 'f', 3)
+                .arg(in["cy"].get<double>(), 0, 'f', 3)
+                .arg(run.result.value("rms_reprojection_px", 0.0), 0, 'f', 3);
+    text += "<br>distortion " + qs(run.result["distortion"].value("model", "")) + " " + qs(run.result["distortion"]["coefficients"].dump());
+  }
+  for (const auto& e : engine_->store().events()) {
+    if (e.run_id == run.id) text += QString("<br>adopted #%1 at %2 by %3").arg(e.seq).arg(qs(e.at), qs(e.actor));
+  }
+  summary_->setText(text);
+  validations_->setRowCount(0);
+  for (const auto& v : engine_->store().validations()) {
+    if (v.run_id != run.id) continue;
+    const int row = validations_->rowCount();
+    validations_->insertRow(row);
+    set_row(validations_, row, {qs(v.id), qs(model::to_string(v.mode)), qs(model::to_string(v.outcome)),
+                                QString::number(v.acceptance_revision), qs(v.validator_id + " " + v.validator_version),
+                                qs(v.created_at)}, qs(v.id));
+    validations_->item(row, 2)->setForeground(QColor(color_for(model::to_string(v.outcome))));
+  }
+  validations_->resizeColumnsToContents();
+  if (validations_->rowCount() > 0) validations_->selectRow(validations_->rowCount() - 1);
+  else checks_->setRowCount(0);
+  std::vector<std::pair<QString, QString>> images;
+  const auto dir = engine_->store().run_dir(run.id);
+  for (const auto& a : run.artifacts) {
+    if (a.path.size() > 4 && a.path.substr(a.path.size() - 4) == ".png") images.emplace_back(qs(a.description), qs((dir / a.path).string()));
+  }
+  evidence_->set_images(images);
+  details_->setPlainText(qs(Json(run).dump(2)));
+  const bool sealed = !run.content_sha256.empty();
+  validate_->setEnabled(sealed);
+  explore_->setEnabled(sealed);
+}
+
+std::string HistoryPage::selected_validation() const {
+  const int r = validations_->currentRow();
+  return r < 0 ? std::string() : ss(validations_->item(r, 0)->data(Qt::UserRole).toString());
+}
+
+void HistoryPage::validate(model::ValidationMode mode) {
+  if (!engine_ || run_id_.empty()) return;
+  setEnabled(false);
+  emit status("Validating…");
+  Engine* e = engine_;
+  const std::string id = run_id_;
+  in_background<Result<model::Validation>>(this, [e, id, mode] { return e->validate(id, mode); },
+                                           [this](const Result<model::Validation>& v) {
+                                             setEnabled(true);
+                                             if (!v.ok()) return show_error(this, v.error());
+                                             emit status("Validation " + qs(model::to_string(v.value().outcome)));
+                                             emit changed();
+                                           });
+}
+
+void HistoryPage::adopt() {
+  const std::string vid = selected_validation();
+  if (!engine_ || vid.empty()) return;
+  auto p = engine_->preview_adopt(vid);
+  if (!p.ok()) return show_error(this, p.error());
+  AdoptDialog dlg(p.value(), this);
+  if (dlg.exec() != QDialog::Accepted) return;
+  const char* user = std::getenv("USER");
+  auto e = engine_->adopt(vid, user ? user : "unknown", ss(dlg.note()));
+  if (!e.ok()) return show_error(this, e.error());
+  emit status("Adopted (event " + QString::number(e.value().seq) + ")");
+  emit changed();
+}
+
+void HistoryPage::export_run() {
+  if (!engine_ || run_id_.empty()) return;
+  const QString dir = QFileDialog::getExistingDirectory(this, "Export to folder");
+  if (dir.isEmpty()) return;
+  engine::ExportOptions opts;
+  opts.out_dir = ss(dir);
+  auto r = engine_->export_run(run_id_, selected_validation(), opts);
+  if (!r.ok()) return show_error(this, r.error());
+  QString msg = (r.value().formal ? "Formal export written to\n" : "DIAGNOSTIC export written to\n") + qs(r.value().dir.string());
+  for (const auto& reason : r.value().reasons) msg += "\n• " + qs(reason);
+  QMessageBox::information(this, "Export", msg);
+}
+
+// ================================================================ StatusPage
+
+StatusPage::StatusPage(QWidget* parent) : Page(parent) {
+  auto* lay = new QVBoxLayout(this);
+  header_ = new QLabel;
+  header_->setTextFormat(Qt::RichText);
+  lay->addWidget(header_);
+  slots_ = make_table({"Slot", "Sensor", "Active run", "Adopted", "State", "Reasons"});
+  lay->addWidget(slots_, 1);
+  auto* btn = new QPushButton("Export selected Active result…");
+  auto* row = new QHBoxLayout;
+  row->addWidget(btn);
+  row->addStretch(1);
+  lay->addLayout(row);
+  connect(btn, &QPushButton::clicked, this, &StatusPage::export_active);
+}
+
+void StatusPage::refresh() {
+  slots_->setRowCount(0);
+  if (!engine_) {
+    header_->setText("No workspace open. Use File → New project, New standalone or Open.");
+    return;
+  }
+  const auto ws = engine_->store().workspace();
+  header_->setText(QString("<b>%1</b> (%2)<br><code>%3</code>")
+                       .arg(qs(ws.name).toHtmlEscaped(), qs(model::to_string(ws.kind)), qs(engine_->store().root().string())));
+  for (const auto& s : engine_->active_slots(false)) {
+    QStringList sensors;
+    for (const auto& id : s.run.sensors) sensors << qs(sensor_name(*engine_, id));
+    QStringList reasons;
+    for (const auto& r : s.reasons) reasons << qs(r);
+    const int row = slots_->rowCount();
+    slots_->insertRow(row);
+    set_row(slots_, row, {qs(s.slot_key), sensors.join(", "), qs(s.active.run_id), qs(s.active.at),
+                          s.reasons.empty() ? "valid" : "NOT VALID", reasons.join("; ")}, qs(s.slot_key));
+    slots_->item(row, 4)->setForeground(QColor(color_for(s.reasons.empty() ? "valid" : "failed")));
+  }
+  slots_->resizeColumnsToContents();
+}
+
+void StatusPage::export_active() {
+  if (!engine_ || slots_->currentRow() < 0) return;
+  const QString dir = QFileDialog::getExistingDirectory(this, "Export to folder");
+  if (dir.isEmpty()) return;
+  engine::ExportOptions opts;
+  opts.out_dir = ss(dir);
+  auto r = engine_->export_slot(ss(slots_->item(slots_->currentRow(), 0)->data(Qt::UserRole).toString()), opts);
+  if (!r.ok()) return show_error(this, r.error());
+  QMessageBox::information(this, "Export", (r.value().formal ? "Formal export written to\n" : "DIAGNOSTIC export written to\n") +
+                                               qs(r.value().dir.string()));
+}
+
+}  // namespace mscal::gui

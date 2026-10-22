@@ -1,5 +1,6 @@
 // Target detectors. AprilTag C headers are confined to this file.
 
+#include <algorithm>
 #include <cstring>
 #include <unordered_set>
 
@@ -33,7 +34,18 @@ class CheckerboardDetector final : public Detector {
         corners.size() != static_cast<std::size_t>(board_.rows * board_.cols)) {
       return out;
     }
-    cv::cornerSubPix(gray, corners, cv::Size(11, 11), cv::Size(-1, -1),
+    // The refinement window must stay inside one square, or corners drift to a neighbour
+    // (a fixed 11 px half-window broke distant boards with ~18 px squares).
+    double spacing = 1e9;
+    for (int r = 0; r < board_.rows; ++r) {
+      for (int c = 0; c < board_.cols; ++c) {
+        const auto& p = corners[static_cast<std::size_t>(r * board_.cols + c)];
+        if (c + 1 < board_.cols) spacing = std::min(spacing, static_cast<double>(cv::norm(p - corners[static_cast<std::size_t>(r * board_.cols + c + 1)])));
+        if (r + 1 < board_.rows) spacing = std::min(spacing, static_cast<double>(cv::norm(p - corners[static_cast<std::size_t>((r + 1) * board_.cols + c)])));
+      }
+    }
+    const int half = std::clamp(static_cast<int>(spacing * 0.4), 2, 11);
+    cv::cornerSubPix(gray, corners, cv::Size(half, half), cv::Size(-1, -1),
                      cv::TermCriteria(cv::TermCriteria::EPS + cv::TermCriteria::MAX_ITER, 30, 0.001));
     out.ids.reserve(corners.size());
     out.image_points.reserve(corners.size());

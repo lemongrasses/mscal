@@ -19,6 +19,27 @@ Requirements: CMake ≥ 3.22, GCC ≥ 11, OpenCV 4, Eigen 3, yaml-cpp, Qt 5.15 W
 (or Qt 6) for the GUI. Other dependencies are fetched automatically if missing.
 Machine-local settings (Qt prefix, dataset root) go in `scripts/dev.local.sh`.
 
+## Use
+
+GUI: `scripts/dev.sh run mscal-gui [workspace]` (File → New project / New standalone / Open).
+
+CLI (same engine), e.g. EuRoC camera intrinsics:
+
+```
+mscal init ~/mscal/euroc && export MSCAL_WORKSPACE=~/mscal/euroc
+mscal sensor add cam0 --role camera
+mscal dataset import $MSCAL_DATASETS/euroc/calibration_datasets/cam_april --bind cam0=cam0
+mscal task create --sensor cam0 --dataset latest \
+      --target $MSCAL_DATASETS/euroc/calibration_datasets/cam_april/april_6x6.yaml --set estimate_k3=true
+mscal run latest          # Ctrl+C cancels safely
+mscal validate latest     # acceptance validation (exit 3 if not passed)
+mscal adopt latest        # shows the change against the current Active result
+mscal status && mscal history
+mscal export --slot <slot from status> --out ./export   # calibration.json, camchain/OpenCV YAML, report.html
+```
+
+`mscal init --standalone` creates an implicit workspace under `~/.local/share/mscal/workspaces/`.
+
 ## Documentation
 
 - `docs/architecture.md` — layers, data model, status

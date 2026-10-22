@@ -3,5 +3,5 @@ add_library(mscal::engine ALIAS mscal_engine)
 target_include_directories(mscal_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(mscal_engine
   PUBLIC mscal::algorithms mscal::store mscal::model mscal::core
-  PRIVATE mscal::data yaml-cpp Threads::Threads)
+  PRIVATE mscal::data mscal::targets yaml-cpp Threads::Threads)
 mscal_set_warnings(mscal_engine)

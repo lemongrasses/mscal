@@ -5,3 +5,6 @@ mscal_add_test(test_camera_intrinsics SOURCES test_camera_intrinsics.cpp
                LIBS mscal::algorithms mscal::targets opencv_calib3d)
 target_include_directories(test_camera_intrinsics PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)
 mscal_add_test(test_engine SOURCES test_engine.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
+if(MSCAL_BUILD_GUI)
+  mscal_add_test(test_gui SOURCES test_gui.cpp LIBS mscal_gui_lib opencv_calib3d opencv_imgcodecs)
+endif()

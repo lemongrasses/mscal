@@ -41,6 +41,24 @@ struct TaskSpec {
   Json thresholds = Json::object();   // overrides of default check thresholds
 };
 
+struct StreamSummary {
+  std::string name;
+  std::string kind;
+  std::size_t count = 0;
+  Json details = Json::object();
+};
+
+struct DatasetPreview {
+  std::string reader;
+  fs::path root;
+  std::vector<StreamSummary> streams;
+};
+
+// Reads a dataset without registering it (for binding streams to sensors before import).
+Result<DatasetPreview> inspect_dataset(const fs::path& path, const std::string& reader = "auto");
+// Kalibr-style target YAML -> target settings JSON ({"type": ..., ...}).
+Result<Json> target_settings_from_kalibr_yaml(const fs::path& path);
+
 struct DatasetCheck {
   bool path_exists = false;
   bool unchanged = false;
@@ -147,7 +165,7 @@ class Engine {
                                      const std::string& note = "");
 
   // Status
-  std::vector<SlotStatus> slots(bool verify_datasets = false);
+  std::vector<SlotStatus> active_slots(bool verify_datasets = false);
   std::vector<std::string> run_reasons(const model::Run& run, bool verify_datasets = false);
 
   // Export

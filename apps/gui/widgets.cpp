@@ -1,0 +1,356 @@
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFileDialog>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QHeaderView>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QSpinBox>
+#include <QSplitter>
+#include <QStackedWidget>
+#include <QTableWidget>
+#include <QVBoxLayout>
+
+#include "gui.hpp"
+
+namespace mscal::gui {
+
+QString qs(const std::string& s) { return QString::fromStdString(s); }
+std::string ss(const QString& s) { return s.toStdString(); }
+
+void show_error(QWidget* parent, const Error& e) {
+  QMessageBox::warning(parent, "mscal", qs(e.message) + "\n\n[" + qs(e.code) + "]");
+}
+
+namespace {
+
+QDoubleSpinBox* dspin(double lo, double hi, int decimals, double step) {
+  auto* s = new QDoubleSpinBox;
+  s->setRange(lo, hi);
+  s->setDecimals(decimals);
+  s->setSingleStep(step);
+  return s;
+}
+
+QSpinBox* ispin(int lo, int hi) {
+  auto* s = new QSpinBox;
+  s->setRange(lo, hi);
+  return s;
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------- TargetEditor
+
+TargetEditor::TargetEditor(QWidget* parent) : QWidget(parent) {
+  auto* lay = new QVBoxLayout(this);
+  lay->setContentsMargins(0, 0, 0, 0);
+  auto* top = new QHBoxLayout;
+  type_ = new QComboBox;
+  type_->addItems({"checkerboard", "aprilgrid"});
+  auto* load = new QPushButton("Load Kalibr YAML…");
+  top->addWidget(type_, 1);
+  top->addWidget(load);
+  lay->addLayout(top);
+
+  stack_ = new QStackedWidget;
+  auto* cb = new QWidget;
+  auto* cbf = new QFormLayout(cb);
+  cb_rows_ = ispin(2, 100);
+  cb_cols_ = ispin(2, 100);
+  cb_square_ = dspin(0.001, 1.0, 4, 0.005);
+  cbf->addRow("Inner corners (rows)", cb_rows_);
+  cbf->addRow("Inner corners (cols)", cb_cols_);
+  cbf->addRow("Square size [m]", cb_square_);
+  auto* ag = new QWidget;
+  auto* agf = new QFormLayout(ag);
+  ag_rows_ = ispin(1, 50);
+  ag_cols_ = ispin(1, 50);
+  ag_size_ = dspin(0.001, 1.0, 4, 0.005);
+  ag_spacing_ = dspin(0.0, 2.0, 3, 0.05);
+  ag_border_ = ispin(0, 2);
+  ag_border_->setSpecialValueText("auto");
+  agf->addRow("Tag rows", ag_rows_);
+  agf->addRow("Tag cols", ag_cols_);
+  agf->addRow("Tag size [m]", ag_size_);
+  agf->addRow("Tag spacing (ratio)", ag_spacing_);
+  agf->addRow("Tag border bits", ag_border_);
+  stack_->addWidget(cb);
+  stack_->addWidget(ag);
+  lay->addWidget(stack_);
+  connect(type_, qOverload<int>(&QComboBox::currentIndexChanged), stack_, &QStackedWidget::setCurrentIndex);
+  connect(load, &QPushButton::clicked, this, [this] {
+    const QString f = QFileDialog::getOpenFileName(this, "Kalibr target YAML", {}, "YAML (*.yaml *.yml)");
+    if (f.isEmpty()) return;
+    auto j = engine::target_settings_from_kalibr_yaml(ss(f));
+    if (!j.ok()) return show_error(this, j.error());
+    set_value(j.value());
+  });
+  set_value(Json{{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}});
+}
+
+void TargetEditor::set_value(const Json& j) {
+  if (!j.is_object()) return;
+  if (j.value("type", "") == "aprilgrid") {
+    type_->setCurrentIndex(1);
+    ag_rows_->setValue(j.value("tag_rows", 6));
+    ag_cols_->setValue(j.value("tag_cols", 6));
+    ag_size_->setValue(j.value("tag_size_m", 0.088));
+    ag_spacing_->setValue(j.value("tag_spacing", 0.3));
+    ag_border_->setValue(j.value("tag_border_bits", 0));
+  } else {
+    type_->setCurrentIndex(0);
+    cb_rows_->setValue(j.value("rows", 6));
+    cb_cols_->setValue(j.value("cols", 9));
+    cb_square_->setValue(j.value("square_size_m", 0.03));
+  }
+}
+
+Json TargetEditor::value() const {
+  if (type_->currentIndex() == 1) {
+    return {{"type", "aprilgrid"}, {"tag_rows", ag_rows_->value()}, {"tag_cols", ag_cols_->value()},
+            {"tag_size_m", ag_size_->value()}, {"tag_spacing", ag_spacing_->value()},
+            {"tag_border_bits", ag_border_->value()}};
+  }
+  return {{"type", "checkerboard"}, {"rows", cb_rows_->value()}, {"cols", cb_cols_->value()},
+          {"square_size_m", cb_square_->value()}};
+}
+
+// ---------------------------------------------------------------- SettingsForm
+
+SettingsForm::SettingsForm(const std::vector<algorithms::SettingSpec>& specs, bool advanced, QWidget* parent)
+    : QWidget(parent) {
+  auto* form = new QFormLayout(this);
+  form->setContentsMargins(0, 0, 0, 0);
+  for (const auto& s : specs) {
+    if (s.advanced != advanced || s.type == "object") continue;  // objects have dedicated editors
+    QWidget* w = nullptr;
+    if (s.type == "enum") {
+      auto* c = new QComboBox;
+      for (const auto& choice : s.choices) c->addItem(qs(choice));
+      w = c;
+    } else if (s.type == "int") {
+      w = ispin(0, 100000);
+    } else if (s.type == "number") {
+      w = dspin(-1e6, 1e6, 3, 0.1);
+    } else if (s.type == "bool") {
+      w = new QCheckBox;
+    } else {
+      w = new QLineEdit;
+    }
+    w->setToolTip(qs(s.description));
+    form->addRow(qs(s.key), w);
+    fields_.push_back({s, w});
+  }
+  Json defaults = Json::object();
+  for (const auto& s : specs) defaults[s.key] = s.default_value;
+  set_values(defaults);
+}
+
+void SettingsForm::set_values(const Json& settings) {
+  for (auto& f : fields_) {
+    if (!settings.contains(f.spec.key)) continue;
+    const Json& v = settings[f.spec.key];
+    if (auto* c = qobject_cast<QComboBox*>(f.widget)) c->setCurrentText(qs(v.get<std::string>()));
+    else if (auto* i = qobject_cast<QSpinBox*>(f.widget)) i->setValue(v.get<int>());
+    else if (auto* d = qobject_cast<QDoubleSpinBox*>(f.widget)) d->setValue(v.get<double>());
+    else if (auto* b = qobject_cast<QCheckBox*>(f.widget)) b->setChecked(v.get<bool>());
+    else if (auto* l = qobject_cast<QLineEdit*>(f.widget)) l->setText(v.is_string() ? qs(v.get<std::string>()) : qs(v.dump()));
+  }
+}
+
+Json SettingsForm::values() const {
+  Json j = Json::object();
+  for (const auto& f : fields_) {
+    if (auto* c = qobject_cast<QComboBox*>(f.widget)) j[f.spec.key] = ss(c->currentText());
+    else if (auto* i = qobject_cast<QSpinBox*>(f.widget)) j[f.spec.key] = i->value();
+    else if (auto* d = qobject_cast<QDoubleSpinBox*>(f.widget)) j[f.spec.key] = d->value();
+    else if (auto* b = qobject_cast<QCheckBox*>(f.widget)) j[f.spec.key] = b->isChecked();
+    else if (auto* l = qobject_cast<QLineEdit*>(f.widget)) j[f.spec.key] = ss(l->text());
+  }
+  return j;
+}
+
+// ---------------------------------------------------------------- EvidenceView
+
+EvidenceView::EvidenceView(QWidget* parent) : QWidget(parent) {
+  auto* lay = new QHBoxLayout(this);
+  list_ = new QListWidget;
+  list_->setMaximumWidth(260);
+  image_ = new QLabel("No evidence images");
+  image_->setAlignment(Qt::AlignCenter);
+  image_->setMinimumSize(320, 240);
+  auto* scroll = new QScrollArea;
+  scroll->setWidget(image_);
+  scroll->setWidgetResizable(true);
+  lay->addWidget(list_);
+  lay->addWidget(scroll, 1);
+  connect(list_, &QListWidget::currentRowChanged, this, &EvidenceView::show_index);
+}
+
+void EvidenceView::set_images(const std::vector<std::pair<QString, QString>>& images) {
+  images_ = images;
+  list_->clear();
+  for (const auto& im : images_) list_->addItem(im.first);
+  if (images_.empty()) {
+    image_->setPixmap({});
+    image_->setText("No evidence images");
+  } else {
+    list_->setCurrentRow(0);
+  }
+}
+
+void EvidenceView::show_index(int i) {
+  if (i < 0 || i >= static_cast<int>(images_.size())) return;
+  QPixmap pm(images_[static_cast<std::size_t>(i)].second);
+  if (pm.width() > 900) pm = pm.scaledToWidth(900, Qt::SmoothTransformation);
+  image_->setPixmap(pm);
+}
+
+// ---------------------------------------------------------------- ImportDialog
+
+ImportDialog::ImportDialog(Engine& engine, QWidget* parent) : QDialog(parent), engine_(engine) {
+  setWindowTitle("Import dataset");
+  resize(640, 420);
+  auto* lay = new QVBoxLayout(this);
+  auto* form = new QFormLayout;
+  auto* row = new QHBoxLayout;
+  path_ = new QLineEdit;
+  auto* browse = new QPushButton("Browse…");
+  row->addWidget(path_, 1);
+  row->addWidget(browse);
+  form->addRow("Folder", row);
+  reader_ = new QComboBox;
+  reader_->addItems({"auto", "euroc_asl", "image_folder"});
+  form->addRow("Reader", reader_);
+  name_ = new QLineEdit;
+  form->addRow("Name", name_);
+  lay->addLayout(form);
+  auto* inspect_btn = new QPushButton("Inspect streams");
+  lay->addWidget(inspect_btn);
+  streams_ = new QTableWidget(0, 4);
+  streams_->setHorizontalHeaderLabels({"Stream", "Kind", "Items", "Bind to sensor"});
+  streams_->horizontalHeader()->setStretchLastSection(true);
+  lay->addWidget(streams_, 1);
+  lay->addWidget(new QLabel("Data is referenced in place (not copied); a fingerprint is recorded."));
+  auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+  ok_ = box->button(QDialogButtonBox::Ok);
+  ok_->setText("Import");
+  ok_->setEnabled(false);
+  lay->addWidget(box);
+  connect(box, &QDialogButtonBox::accepted, this, &QDialog::accept);
+  connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);
+  connect(browse, &QPushButton::clicked, this, [this] {
+    const QString d = QFileDialog::getExistingDirectory(this, "Dataset folder");
+    if (!d.isEmpty()) {
+      path_->setText(d);
+      inspect();
+    }
+  });
+  connect(inspect_btn, &QPushButton::clicked, this, &ImportDialog::inspect);
+}
+
+void ImportDialog::inspect() {
+  auto p = engine::inspect_dataset(ss(path_->text()), ss(reader_->currentText()));
+  streams_->setRowCount(0);
+  ok_->setEnabled(false);
+  if (!p.ok()) return show_error(this, p.error());
+  if (name_->text().isEmpty()) name_->setText(qs(p.value().root.filename().string()));
+  const auto sensors = engine_.store().workspace().sensors;
+  for (const auto& s : p.value().streams) {
+    const int r = streams_->rowCount();
+    streams_->insertRow(r);
+    streams_->setItem(r, 0, new QTableWidgetItem(qs(s.name)));
+    streams_->setItem(r, 1, new QTableWidgetItem(qs(s.kind)));
+    streams_->setItem(r, 2, new QTableWidgetItem(QString::number(s.count)));
+    auto* combo = new QComboBox;
+    combo->addItem("(not bound)", QString());
+    for (const auto& sensor : sensors) {
+      const bool fits = (s.kind == "images" && sensor.role == model::SensorRole::Camera) ||
+                        (s.kind == "imu" && sensor.role == model::SensorRole::Imu);
+      if (fits) combo->addItem(qs(sensor.name), qs(sensor.id));
+    }
+    if (combo->count() == 2 && s.name.rfind("cam0", 0) == 0) combo->setCurrentIndex(1);
+    if (combo->count() == 2 && s.name == "images") combo->setCurrentIndex(1);
+    streams_->setCellWidget(r, 3, combo);
+  }
+  ok_->setEnabled(true);
+}
+
+engine::DatasetImport ImportDialog::spec() const {
+  engine::DatasetImport s;
+  s.path = ss(path_->text());
+  s.reader = ss(reader_->currentText());
+  s.name = ss(name_->text());
+  for (int r = 0; r < streams_->rowCount(); ++r) {
+    auto* combo = qobject_cast<QComboBox*>(streams_->cellWidget(r, 3));
+    const QString sensor = combo ? combo->currentData().toString() : QString();
+    if (!sensor.isEmpty()) s.bindings[ss(streams_->item(r, 0)->text())] = ss(sensor);
+  }
+  return s;
+}
+
+// ---------------------------------------------------------------- AdoptDialog
+
+AdoptDialog::AdoptDialog(const engine::AdoptPreview& p, QWidget* parent) : QDialog(parent) {
+  setWindowTitle("Adopt result");
+  resize(620, 460);
+  auto* lay = new QVBoxLayout(this);
+  lay->addWidget(new QLabel("<b>Slot</b> " + qs(p.slot_key)));
+  if (!p.allowed) {
+    QString text = "<b>This result cannot be adopted:</b><ul>";
+    for (const auto& b : p.blockers) text += "<li>" + qs(b).toHtmlEscaped() + "</li>";
+    lay->addWidget(new QLabel(text + "</ul>"));
+  } else {
+    lay->addWidget(new QLabel(p.current.is_null() ? "No current Active result." : "Changes against the current Active result:"));
+  }
+  auto* table = new QTableWidget(0, 4);
+  table->setHorizontalHeaderLabels({"Field", "Current", "Proposed", "Δ"});
+  table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
+  auto fmt = [](const Json& j) { return j.is_null() ? QString("—") : (j.is_number_float() ? QString::number(j.get<double>(), 'g', 7) : qs(j.dump())); };
+  std::map<std::string, Json> proposed;
+  if (p.changes.empty()) {
+    // No current result: list the proposed values.
+    for (const auto& key : {"model", "width", "height"}) {
+      if (p.proposed.contains(key)) proposed[key] = p.proposed[key];
+    }
+    if (p.proposed.contains("intrinsics")) {
+      for (auto it = p.proposed["intrinsics"].begin(); it != p.proposed["intrinsics"].end(); ++it) proposed["intrinsics." + it.key()] = it.value();
+    }
+    for (const auto& [k, v] : proposed) {
+      const int r = table->rowCount();
+      table->insertRow(r);
+      table->setItem(r, 0, new QTableWidgetItem(qs(k)));
+      table->setItem(r, 1, new QTableWidgetItem("—"));
+      table->setItem(r, 2, new QTableWidgetItem(fmt(v)));
+    }
+  }
+  for (const auto& c : p.changes) {
+    const int r = table->rowCount();
+    table->insertRow(r);
+    table->setItem(r, 0, new QTableWidgetItem(qs(c["field"].get<std::string>())));
+    table->setItem(r, 1, new QTableWidgetItem(fmt(c["current"])));
+    table->setItem(r, 2, new QTableWidgetItem(fmt(c["proposed"])));
+    table->setItem(r, 3, new QTableWidgetItem(fmt(c.value("delta", Json()))));
+  }
+  lay->addWidget(table, 1);
+  note_ = new QLineEdit;
+  note_->setPlaceholderText("Note (optional)");
+  lay->addWidget(note_);
+  auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+  box->button(QDialogButtonBox::Ok)->setText("Adopt");
+  box->button(QDialogButtonBox::Ok)->setEnabled(p.allowed);
+  lay->addWidget(box);
+  connect(box, &QDialogButtonBox::accepted, this, &QDialog::accept);
+  connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);
+}
+
+QString AdoptDialog::note() const { return note_->text(); }
+
+}  // namespace mscal::gui

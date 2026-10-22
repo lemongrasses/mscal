@@ -8,6 +8,7 @@
 #include "mscal/core/time.hpp"
 #include "mscal/core/version.hpp"
 #include "mscal/data/dataset_reader.hpp"
+#include "mscal/targets/target.hpp"
 
 namespace mscal::engine {
 namespace {
@@ -28,6 +29,24 @@ void flatten(const Json& j, const std::string& prefix, std::map<std::string, Jso
 }
 
 }  // namespace
+
+// ---------------------------------------------------------------- free helpers
+
+Result<DatasetPreview> inspect_dataset(const fs::path& path, const std::string& reader) {
+  auto r = data::open_reader(reader, path);
+  if (!r.ok()) return r.error();
+  DatasetPreview p;
+  p.reader = r.value()->reader_id();
+  p.root = r.value()->root();
+  for (const auto& s : r.value()->streams()) p.streams.push_back({s.name, s.kind, s.count, s.details});
+  return p;
+}
+
+Result<Json> target_settings_from_kalibr_yaml(const fs::path& path) {
+  auto t = targets::load_kalibr_yaml(path);
+  if (!t.ok()) return t.error();
+  return targets::to_json(t.value());
+}
 
 // ---------------------------------------------------------------- RunHandle
 
@@ -254,7 +273,7 @@ Result<model::Task> Engine::apply_acceptance(const std::string& task_id, const J
 
   // Write re-evaluations first, then the task (the commit point of this operation).
   const std::string key = model::slot_key(task.kind, task.sensors);
-  for (const auto& s : slots()) {
+  for (const auto& s : active_slots()) {
     if (s.slot_key != key) continue;
     auto v = validate_locked(s.run, task, model::ValidationMode::Acceptance);
     if (!v.ok()) return v.error();
@@ -422,7 +441,7 @@ std::vector<std::string> Engine::run_reasons(const model::Run& run, bool verify_
   return reasons;
 }
 
-std::vector<SlotStatus> Engine::slots(bool verify_datasets) {
+std::vector<SlotStatus> Engine::active_slots(bool verify_datasets) {
   std::map<std::string, model::AdoptionEvent> latest;
   for (const auto& e : store_->events()) {
     if (e.type == "adopt") latest[e.slot_key] = e;
@@ -500,7 +519,7 @@ Result<AdoptPreview> Engine::preview_adopt(const std::string& validation_id) {
   if (val.compatibility != "compatible") p.blockers.push_back("validator incompatible: " + val.compatibility);
   for (const auto& reason : run_reasons(run, true)) p.blockers.push_back(reason);
 
-  for (const auto& s : slots()) {
+  for (const auto& s : active_slots()) {
     if (s.slot_key != p.slot_key) continue;
     if (s.active.run_id == run.id) p.blockers.push_back("this run is already the Active result");
     p.current = s.run.result;

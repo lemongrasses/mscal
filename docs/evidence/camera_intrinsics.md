@@ -8,6 +8,10 @@ Numbers below were observed on the dates given; they are not acceptance toleranc
 
 - `test_camera_intrinsics`: pinhole-radtan and pinhole-equi recovered from 40 synthetic views
   with 0.1 px noise (fx within 0.3% / 0.5%, principal point within 1 px).
+- `test_gui`: drives the real Qt widgets offscreen (select task → Run → Validate). It found a
+  detector bug: the fixed 11 px `cornerSubPix` half-window (ported from legacy) pulled corners
+  of distant boards (~18 px squares) onto neighbours, giving 2–3 px errors even with the true
+  camera matrix. The window is now 40% of the detected corner spacing (2–11 px).
 - `test_engine`: distortion-free rendered checkerboard images (fx = fy = 500, cx = 320,
   cy = 240) through import → run → validate → adopt → export; each intrinsic within 3σ of the
   solver's reported standard deviation.
@@ -38,6 +42,29 @@ sub-pixel refinement gave RMS 0.68 px, fx 455.7; decoding the board's actual 2-b
 raised the yield to 179/300 frames with the result above. The legacy detector's low yield on
 this data (378/1450 frames in M5ax) has the same cause.
 
+### EuRoC `calibration_datasets/cam_checkerboard` (cam0, checkerboard 7×6 inner, 60 mm)
+
+| settings | frames with target | fx, fy | cx, cy | RMS cal / held-out | focal std |
+|---|---|---|---|---|---|
+| defaults (k3 fixed) | 218 / 300 | 464.52, 463.73 | 367.03, 246.13 | 0.214 / 0.261 px | 0.10% |
+| `estimate_k3=true` | 218 / 300 | 461.42, 459.96 | 361.20, 247.51 | 0.093 / 0.134 px | — |
+
+### EuRoC cross-target consistency (same camera, two targets)
+
+With k3 fixed, the AprilGrid (fx 460.20) and checkerboard (fx 464.52) results differed by 0.9%,
+far beyond the reported focal uncertainty (~0.1–0.2%). With `estimate_k3=true` they agree:
+
+| target | fx, fy | cx, cy | RMS cal / held-out |
+|---|---|---|---|
+| AprilGrid (cam_april) | 461.28, 460.02 | 366.39, 249.84 | 0.541 / 0.518 px |
+| checkerboard (cam_checkerboard) | 461.42, 459.96 | 361.20, 247.51 | 0.093 / 0.134 px |
+
+Conclusion: the EuRoC lens needs k3; the 4-coefficient radtan model biases focal length by a
+target-dependent amount. Still open: the principal point differs by ~5 px in cx between the two
+targets, and AprilGrid corner noise (~0.5 px) is much larger than checkerboard X-corner noise
+(~0.1 px). `estimate_k3` stays off by default for Kalibr compatibility; tasks for wide lenses
+should enable it.
+
 ### TUM-VI `dataset-calib-cam1_512_16` (cam0, AprilGrid 6×6 with 2-bit tag borders, pinhole-equi)
 
 Reference: Kalibr result shipped by TUM (`pinhole-equi-512/camchain-imucam-imucalib.yaml`):
@@ -62,7 +89,10 @@ Reference: earlier OpenCV calibration in the dataset (`ref_result/cam_left_0607.
 | settings | fx, fy | cx, cy | RMS cal / held-out | reference on same corners |
 |---|---|---|---|---|
 | defaults (k3 fixed) | 576.97, 579.88 | 636.61, 382.66 | 0.655 / 0.655 px | 0.555 / 0.549 px |
-| `estimate_k3=true` | 544.15, 546.40 | 637.72, 378.32 | 0.520 / 0.523 px | 0.555 / 0.549 px |
+| `estimate_k3=true` | 544.38, 546.62 | 637.73, 378.32 | 0.521 / 0.523 px | 0.555 / 0.549 px |
+
+(The `estimate_k3` row was re-run after the checkerboard refinement-window fix; before it,
+fx was 544.15 — the large squares of this set already used the maximum window.)
 
 This lens needs k3: without it radtan underfits (worse than the reference on the same corners).
 With k3 the fit is slightly better than the reference; focal std is ~1.1% (advisory check

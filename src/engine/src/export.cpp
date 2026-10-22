@@ -105,7 +105,7 @@ std::string opencv_yaml(const Json& result) {
 }  // namespace
 
 Result<ExportResult> Engine::export_slot(const std::string& slot_key, const ExportOptions& opts) {
-  for (const auto& s : slots(true)) {
+  for (const auto& s : active_slots(true)) {
     if (s.slot_key == slot_key) return export_impl(s.run, &s.validation, &s.active, s.reasons, opts);
   }
   return make_error("export.no_active", "no Active result for slot '" + slot_key + "'");
@@ -124,7 +124,7 @@ Result<ExportResult> Engine::export_run(const std::string& run_id, const std::st
     vp = &v;
   }
   std::vector<std::string> reasons = {"not the Active result (diagnostic export)"};
-  for (const auto& s : slots(true)) {
+  for (const auto& s : active_slots(true)) {
     if (s.active.run_id == run_id) return export_impl(s.run, &s.validation, &s.active, s.reasons, opts);
   }
   return export_impl(r.value(), vp, nullptr, reasons, opts);
