@@ -108,6 +108,18 @@ SetupPage::SetupPage(QWidget* parent) : Page(parent) {
   dl->addLayout(dbtn);
   lay->addWidget(dbox, 2);
 
+  auto* pbox = new QGroupBox("External parameters (not solved by mscal; usable as task inputs, never Active)");
+  auto* pl = new QVBoxLayout(pbox);
+  params_ = make_table({"Name", "Kind", "Sensors", "Source", "File", "ID"});
+  pl->addWidget(params_);
+  auto* pbtn = new QHBoxLayout;
+  auto* pimp = new QPushButton("Import parameters…");
+  pbtn->addWidget(pimp);
+  pbtn->addStretch(1);
+  pl->addLayout(pbtn);
+  lay->addWidget(pbox, 1);
+  connect(pimp, &QPushButton::clicked, this, &SetupPage::import_parameters);
+
   connect(add_btn, &QPushButton::clicked, this, &SetupPage::add_sensor);
   connect(imp, &QPushButton::clicked, this, &SetupPage::import_dataset);
   connect(chk, &QPushButton::clicked, this, &SetupPage::check_dataset);
@@ -116,7 +128,18 @@ SetupPage::SetupPage(QWidget* parent) : Page(parent) {
 void SetupPage::refresh() {
   sensors_->setRowCount(0);
   datasets_->setRowCount(0);
+  params_->setRowCount(0);
   if (!engine_) return;
+  for (const auto& p : engine_->parameter_sets()) {
+    QStringList sensors;
+    for (const auto& id : p.sensors) sensors << qs(sensor_name(*engine_, id));
+    const int r = params_->rowCount();
+    params_->insertRow(r);
+    set_row(params_, r, {qs(p.name), qs(p.kind), sensors.join(", "),
+                         qs(p.source.type + ": " + p.source.format + (p.source.selector.empty() ? "" : " " + p.source.selector)),
+                         qs(p.source.file), qs(p.id)}, qs(p.id));
+  }
+  params_->resizeColumnsToContents();
   for (const auto& s : engine_->store().workspace().sensors) {
     const int r = sensors_->rowCount();
     sensors_->insertRow(r);
@@ -162,6 +185,16 @@ void SetupPage::import_dataset() {
                                         });
 }
 
+void SetupPage::import_parameters() {
+  if (!engine_) return;
+  ParamsDialog dlg(*engine_, this);
+  if (dlg.exec() != QDialog::Accepted) return;
+  auto p = engine_->import_parameters(dlg.spec());
+  if (!p.ok()) return show_error(this, p.error());
+  emit status("Imported external parameters " + qs(p.value().name));
+  emit changed();
+}
+
 void SetupPage::check_dataset() {
   if (!engine_ || datasets_->currentRow() < 0) return;
   const std::string id = ss(datasets_->item(datasets_->currentRow(), 0)->data(Qt::UserRole).toString());
@@ -190,13 +223,14 @@ TaskPage::TaskPage(QWidget* parent) : Page(parent) {
   sensors_host_ = new QWidget;
   new QHBoxLayout(sensors_host_);
   sensors_host_->layout()->setContentsMargins(0, 0, 0, 0);
-  inputs_label_ = new QLabel;
-  inputs_label_->setWordWrap(true);
+  inputs_host_ = new QWidget;
+  new QVBoxLayout(inputs_host_);
+  inputs_host_->layout()->setContentsMargins(0, 0, 0, 0);
   dataset_ = new QComboBox;
   algorithm_ = new QComboBox;
   form->addRow("Name", name_);
   form->addRow("Sensors", sensors_host_);
-  form->addRow("Inputs", inputs_label_);
+  form->addRow("Inputs", inputs_host_);
   form->addRow("Dataset", dataset_);
   form->addRow("Algorithm", algorithm_);
   target_ = new TargetEditor;
@@ -323,12 +357,63 @@ void TaskPage::rebuild_sensor_slots(const std::string& algorithm_id, const std::
     sensors_host_->layout()->addWidget(combo);
     sensor_combos_.push_back(combo);
   }
-  QStringList inputs;
-  for (const auto& in : algo->info().inputs) {
-    const std::string sensor = in.sensor_index < algo->info().sensors.size() ? algo->info().sensors[in.sensor_index].name : "?";
-    inputs << qs("Active " + in.kind + " of the " + sensor + (in.required ? " (required)" : " (optional)"));
+  for (auto* combo : sensor_combos_) {  // matching parameter sets depend on the chosen sensors
+    connect(combo, qOverload<int>(&QComboBox::currentIndexChanged), this,
+            [this, algorithm_id] { rebuild_inputs(algorithm_id, selected_inputs()); });
   }
-  inputs_label_->setText(inputs.isEmpty() ? "none" : inputs.join("; "));
+  rebuild_inputs(algorithm_id, {});
+}
+
+void TaskPage::rebuild_inputs(const std::string& algorithm_id, const std::map<std::string, std::string>& sources) {
+  input_combos_.clear();
+  while (auto* item = inputs_host_->layout()->takeAt(0)) {
+    if (auto* w = item->widget()) w->deleteLater();
+    delete item;
+  }
+  if (!engine_) return;
+  auto algo = engine_->registry().algorithm(algorithm_id);
+  if (!algo || algo->info().inputs.empty()) {
+    inputs_host_->layout()->addWidget(new QLabel("none"));
+    return;
+  }
+  const auto sets = engine_->parameter_sets();
+  for (const auto& in : algo->info().inputs) {
+    const std::string slot = in.sensor_index < algo->info().sensors.size() ? algo->info().sensors[in.sensor_index].name : "?";
+    const std::string sensor =
+        in.sensor_index < sensor_combos_.size() ? ss(sensor_combos_[in.sensor_index]->currentData().toString()) : "";
+    auto* row = new QWidget;
+    auto* h = new QHBoxLayout(row);
+    h->setContentsMargins(0, 0, 0, 0);
+    h->addWidget(new QLabel(qs(in.name + ": " + in.kind + " of the " + slot + (in.required ? "" : " (optional)"))));
+    auto* combo = new QComboBox;
+    combo->addItem("Active result", QString());
+    for (const auto& p : sets) {
+      if (p.kind == in.kind && p.sensors == std::vector<std::string>{sensor}) {
+        combo->addItem(qs("external: " + p.name + " [" + p.source.type + "]"), qs(p.id));
+      }
+    }
+    if (const auto it = sources.find(in.name); it != sources.end()) {
+      const int idx = combo->findData(qs(it->second));
+      if (idx >= 0) {
+        combo->setCurrentIndex(idx);
+      } else {  // bound set no longer matches the sensors: show it, the engine will refuse it
+        combo->addItem(qs("external (other sensors): " + it->second), qs(it->second));
+        combo->setCurrentIndex(combo->count() - 1);
+      }
+    }
+    h->addWidget(combo, 1);
+    inputs_host_->layout()->addWidget(row);
+    input_combos_.emplace_back(in.name, combo);
+  }
+}
+
+std::map<std::string, std::string> TaskPage::selected_inputs() const {
+  std::map<std::string, std::string> out;
+  for (const auto& [name, combo] : input_combos_) {
+    const std::string id = ss(combo->currentData().toString());
+    if (!id.empty()) out[name] = id;
+  }
+  return out;
 }
 
 void TaskPage::fill_acceptance(const model::Task* task) {
@@ -417,6 +502,7 @@ void TaskPage::load_task(const std::string& id) {
   algorithm_->setCurrentIndex(algorithm_->findData(qs(task.algorithm_id)));
   rebuild_forms(task.algorithm_id);
   rebuild_sensor_slots(task.algorithm_id, task.sensors);
+  rebuild_inputs(task.algorithm_id, task.input_sources);
   basic_->set_values(task.settings);
   advanced_->set_values(task.settings);
   if (task.settings.contains("target")) target_->set_value(task.settings["target"]);
@@ -440,7 +526,8 @@ void TaskPage::new_task() {
 void TaskPage::save_task() {
   if (!engine_) return;
   Json settings = basic_->values();
-  for (auto& [k, v] : advanced_->values().items()) settings[k] = v;
+  const Json advanced = advanced_->values();  // items() only references it: keep it alive
+  for (auto& [k, v] : advanced.items()) settings[k] = v;
   if (target_->isVisibleTo(this)) settings["target"] = target_->value();
   if (task_id_.empty()) {
     engine::TaskSpec spec;
@@ -452,6 +539,7 @@ void TaskPage::save_task() {
     spec.validation_data.mode = ss(vmode_->currentText());
     spec.validation_data.holdout_fraction = holdout_->value();
     spec.validation_data.dataset_id = ss(vdataset_->currentData().toString());
+    spec.input_sources = selected_inputs();
     auto t = engine_->create_task(spec);
     if (!t.ok()) return show_error(this, t.error());
     task_id_ = t.value().id;
@@ -459,7 +547,19 @@ void TaskPage::save_task() {
   } else {
     auto t = engine_->update_task_settings(task_id_, settings);
     if (!t.ok()) return show_error(this, t.error());
-    emit status("Saved task revision " + QString::number(t.value().revision));
+    int revision = t.value().revision;
+    const auto wanted = selected_inputs();
+    for (const auto& [name, combo] : input_combos_) {
+      const auto have = t.value().input_sources.find(name);
+      const std::string current = have == t.value().input_sources.end() ? "" : have->second;
+      const auto w = wanted.find(name);
+      const std::string desired = w == wanted.end() ? "" : w->second;
+      if (desired == current) continue;
+      auto u = engine_->set_task_input_source(task_id_, name, desired);
+      if (!u.ok()) return show_error(this, u.error());
+      revision = u.value().revision;
+    }
+    emit status("Saved task revision " + QString::number(revision));
   }
   emit changed();
 }

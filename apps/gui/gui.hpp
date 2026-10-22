@@ -104,6 +104,22 @@ class ImportDialog : public QDialog {
   QPushButton* ok_;
 };
 
+// Import of an external calibration file (source and frames are kept; never a Run).
+class ParamsDialog : public QDialog {
+  Q_OBJECT
+ public:
+  ParamsDialog(Engine& engine, QWidget* parent = nullptr);
+  engine::ParameterImport spec() const;
+
+ private:
+  void rebuild_sensors();
+  Engine& engine_;
+  QLineEdit *file_, *selector_, *description_, *name_;
+  QComboBox *format_, *kind_, *source_type_;
+  QWidget* sensors_host_;
+  std::vector<QComboBox*> sensor_combos_;
+};
+
 class AdoptDialog : public QDialog {
   Q_OBJECT
  public:
@@ -140,7 +156,8 @@ class SetupPage : public Page {
   void add_sensor();
   void import_dataset();
   void check_dataset();
-  QTableWidget *sensors_, *datasets_;
+  void import_parameters();
+  QTableWidget *sensors_, *datasets_, *params_;
   QLineEdit* sensor_name_;
   QComboBox* sensor_role_;
   QLineEdit* sensor_model_;
@@ -161,6 +178,9 @@ class TaskPage : public Page {
   void poll_run();
   void rebuild_forms(const std::string& algorithm_id);
   void rebuild_sensor_slots(const std::string& algorithm_id, const std::vector<std::string>& selected);
+  // One combo per declared input: the Active result or a matching external parameter set.
+  void rebuild_inputs(const std::string& algorithm_id, const std::map<std::string, std::string>& sources);
+  std::map<std::string, std::string> selected_inputs() const;
   void fill_acceptance(const model::Task* task);
 
   QListWidget* tasks_;
@@ -168,7 +188,8 @@ class TaskPage : public Page {
   QComboBox *dataset_, *algorithm_, *vmode_, *vdataset_;
   QWidget* sensors_host_;
   std::vector<QComboBox*> sensor_combos_;  // one per sensor slot the algorithm declares
-  QLabel* inputs_label_;
+  QWidget* inputs_host_;
+  std::vector<std::pair<std::string, QComboBox*>> input_combos_;  // input name, source combo
   QDoubleSpinBox* holdout_;
   QWidget* basic_host_;
   QGroupBox* advanced_box_;

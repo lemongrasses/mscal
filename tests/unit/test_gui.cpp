@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <fstream>
+
 #include <QApplication>
 #include <QComboBox>
 #include <QElapsedTimer>
@@ -141,6 +143,79 @@ TEST(Gui, TargetEditorRoundTrips) {
   EXPECT_EQ(cb["type"], "checkerboard");
   EXPECT_FALSE(cb.contains("separate_corners"));
   EXPECT_TRUE(targets::from_json(cb).ok());
+}
+
+// A task whose intrinsics input is bound to an external parameter set shows it on the task page;
+// switching back to the Active result and saving clears the binding.
+TEST(Gui, ExternalParameterInputSelection) {
+  int argc = 1;
+  char name[] = "test_gui";
+  char* argv[] = {name, nullptr};
+  QApplication app(argc, argv);
+  const fs::path root = fs::temp_directory_path() / ("mscal_gui_params_" + new_id("t"));
+  fs::create_directories(root / "data" / "image_00" / "data");
+  fs::create_directories(root / "data" / "velodyne_points" / "data");
+  cv::imwrite((root / "data" / "image_00" / "data" / "0000000000.png").string(), cv::Mat(48, 64, CV_8U, cv::Scalar(128)));
+  {
+    std::ofstream bin(root / "data" / "velodyne_points" / "data" / "0000000000.bin", std::ios::binary);
+    const float pt[4] = {5.f, 0.f, 0.f, 0.f};
+    bin.write(reinterpret_cast<const char*>(pt), sizeof(pt));
+  }
+  std::ofstream(root / "calib.txt") << "S_00: 64 48\nK_00: 50 0 32 0 50 24 0 0 1\nD_00: 0 0 0 0 0\n";
+  std::string task_id, par_id;
+  {
+    auto e = Engine::create_workspace(root / "ws", "gui params", model::WorkspaceKind::Project).value();
+    ASSERT_TRUE(e->add_sensor("cam0", model::SensorRole::Camera).ok());
+    ASSERT_TRUE(e->add_sensor("velo", model::SensorRole::Lidar).ok());
+    engine::DatasetImport imp;
+    imp.path = root / "data";
+    imp.reader = "kitti_raw";
+    imp.bindings["image_00"] = "cam0";
+    imp.bindings["velodyne_points"] = "velo";
+    const auto d = e->import_dataset(imp);
+    ASSERT_TRUE(d.ok()) << d.error().to_string();
+    engine::ParameterImport pi;
+    pi.kind = "camera_intrinsics";
+    pi.sensors = {"cam0"};
+    pi.file = root / "calib.txt";
+    pi.format = "kitti_cam_to_cam";
+    pi.source_type = "datasheet";
+    pi.name = "vendor K";
+    auto par = e->import_parameters(pi);
+    ASSERT_TRUE(par.ok()) << par.error().to_string();
+    par_id = par.value().id;
+    engine::TaskSpec spec;
+    spec.kind = "lidar_camera";
+    spec.sensors = {"cam0", "velo"};
+    spec.dataset_ids = {d.value().id};
+    spec.settings["target"] = {{"type", "checkerboard_set"}, {"square_size_m", 0.1}};
+    spec.input_sources["intrinsics"] = par_id;
+    auto t = e->create_task(spec);
+    ASSERT_TRUE(t.ok()) << t.error().to_string();
+    task_id = t.value().id;
+  }
+  {
+    MainWindow w;
+    w.show();
+    ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
+    w.tabs()->setCurrentIndex(2);
+    QWidget* tasks = w.tabs()->currentWidget();
+    QComboBox* input = nullptr;
+    for (auto* c : tasks->findChildren<QComboBox*>()) {
+      if (c->count() > 0 && c->itemText(0) == "Active result") input = c;
+    }
+    ASSERT_NE(input, nullptr);
+    EXPECT_EQ(input->currentData().toString().toStdString(), par_id);
+    EXPECT_TRUE(input->currentText().startsWith("external: vendor K"));
+    input->setCurrentIndex(0);  // back to the Active result
+    QPushButton* save = button(tasks, "Save task");
+    ASSERT_NE(save, nullptr);
+    save->click();
+  }
+  auto e = Engine::open_workspace(root / "ws").value();
+  EXPECT_TRUE(e->store().task(task_id).value().input_sources.empty());
+  e.reset();
+  if (!std::getenv("MSCAL_KEEP_TEST_DIR")) fs::remove_all(root);
 }
 
 }  // namespace

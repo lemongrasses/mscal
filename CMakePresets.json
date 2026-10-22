@@ -33,12 +33,26 @@
       "displayName": "Release (GUI on)",
       "inherits": "_base",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "MSCAL_BUILD_GUI": "ON" }
+    },
+    {
+      "name": "asan",
+      "displayName": "AddressSanitizer + UBSan (GUI on)",
+      "inherits": "_base",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "MSCAL_BUILD_GUI": "ON",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer -fno-sanitize-recover=undefined",
+        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-omit-frame-pointer",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
+        "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address,undefined"
+      }
     }
   ],
   "buildPresets": [
     { "name": "dev", "configurePreset": "dev" },
     { "name": "headless", "configurePreset": "headless" },
-    { "name": "release", "configurePreset": "release" }
+    { "name": "release", "configurePreset": "release" },
+    { "name": "asan", "configurePreset": "asan" }
   ],
   "testPresets": [
     { "name": "dev", "configurePreset": "dev", "output": { "outputOnFailure": true },
@@ -46,6 +60,10 @@
     { "name": "headless", "configurePreset": "headless", "output": { "outputOnFailure": true },
       "execution": { "noTestsAction": "error", "jobs": 8 } },
     { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true },
-      "execution": { "noTestsAction": "error", "jobs": 8 } }
+      "execution": { "noTestsAction": "error", "jobs": 8 } },
+    { "name": "asan", "configurePreset": "asan", "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error", "jobs": 8 },
+      "environment": { "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1",
+                       "UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1" } }
   ]
 }

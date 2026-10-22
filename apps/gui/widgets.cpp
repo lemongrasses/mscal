@@ -234,6 +234,91 @@ void EvidenceView::show_index(int i) {
   image_->setPixmap(pm);
 }
 
+// ---------------------------------------------------------------- ParamsDialog
+
+ParamsDialog::ParamsDialog(Engine& engine, QWidget* parent) : QDialog(parent), engine_(engine) {
+  setWindowTitle("Import external parameters");
+  resize(640, 360);
+  auto* lay = new QVBoxLayout(this);
+  lay->addWidget(new QLabel("A calibration not solved by mscal (vendor, datasheet, another tool). It keeps its source and "
+                            "frames, can be used as a task input, and never becomes Active."));
+  auto* form = new QFormLayout;
+  auto* row = new QHBoxLayout;
+  file_ = new QLineEdit;
+  auto* browse = new QPushButton("Browse…");
+  row->addWidget(file_, 1);
+  row->addWidget(browse);
+  form->addRow("File", row);
+  format_ = new QComboBox;
+  format_->addItems({"kitti_cam_to_cam", "kitti_velo_to_cam", "kalibr_camchain"});
+  form->addRow("Format", format_);
+  kind_ = new QComboBox;
+  kind_->addItems({"camera_intrinsics", "camera_imu", "lidar_camera"});
+  form->addRow("Kind", kind_);
+  sensors_host_ = new QWidget;
+  new QHBoxLayout(sensors_host_);
+  sensors_host_->layout()->setContentsMargins(0, 0, 0, 0);
+  form->addRow("Sensors", sensors_host_);
+  selector_ = new QLineEdit;
+  selector_->setPlaceholderText("part of the file: 00 (KITTI camera), cam0 (Kalibr); empty = default");
+  form->addRow("Select", selector_);
+  source_type_ = new QComboBox;
+  source_type_->addItems({"vendor_certificate", "datasheet", "document", "prior_system", "reference_dataset", "manual"});
+  source_type_->setCurrentText("document");
+  form->addRow("Source type", source_type_);
+  description_ = new QLineEdit;
+  description_->setPlaceholderText("where the values come from");
+  form->addRow("Description", description_);
+  name_ = new QLineEdit;
+  form->addRow("Name", name_);
+  lay->addLayout(form);
+  auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+  lay->addWidget(buttons);
+  connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
+  connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
+  connect(browse, &QPushButton::clicked, this, [this] {
+    const QString f = QFileDialog::getOpenFileName(this, "Calibration file");
+    if (!f.isEmpty()) file_->setText(f);
+  });
+  connect(kind_, &QComboBox::currentTextChanged, this, [this] { rebuild_sensors(); });
+  rebuild_sensors();
+}
+
+void ParamsDialog::rebuild_sensors() {
+  for (auto* c : sensor_combos_) c->deleteLater();
+  sensor_combos_.clear();
+  while (auto* item = sensors_host_->layout()->takeAt(0)) {
+    if (auto* w = item->widget()) w->deleteLater();
+    delete item;
+  }
+  const std::string kind = ss(kind_->currentText());
+  std::vector<model::SensorRole> roles = {model::SensorRole::Camera};
+  if (kind == "camera_imu") roles.push_back(model::SensorRole::Imu);
+  if (kind == "lidar_camera") roles.push_back(model::SensorRole::Lidar);
+  for (const auto role : roles) {
+    auto* combo = new QComboBox;
+    for (const auto& s : engine_.store().workspace().sensors) {
+      if (s.role == role) combo->addItem(qs(s.name), qs(s.id));
+    }
+    sensors_host_->layout()->addWidget(new QLabel(qs(model::to_string(role))));
+    sensors_host_->layout()->addWidget(combo);
+    sensor_combos_.push_back(combo);
+  }
+}
+
+engine::ParameterImport ParamsDialog::spec() const {
+  engine::ParameterImport p;
+  p.file = ss(file_->text());
+  p.format = ss(format_->currentText());
+  p.kind = ss(kind_->currentText());
+  for (auto* c : sensor_combos_) p.sensors.push_back(ss(c->currentData().toString()));
+  p.selector = ss(selector_->text());
+  p.source_type = ss(source_type_->currentText());
+  p.description = ss(description_->text());
+  p.name = ss(name_->text());
+  return p;
+}
+
 // ---------------------------------------------------------------- ImportDialog
 
 ImportDialog::ImportDialog(Engine& engine, QWidget* parent) : QDialog(parent), engine_(engine) {
