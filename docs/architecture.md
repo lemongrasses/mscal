@@ -9,6 +9,8 @@ Short, current description of how vNext is built. Decisions with alternatives ar
 | Layer | Library | Responsibility |
 |---|---|---|
 | core | `mscal_core` | `Result`/`Error`, IDs (ULID), hashes, time, crash-safe file IO, workspace lock |
+| model | `mscal_model` | Versioned JSON records: Workspace, Sensor, Dataset, Task, Run, Validation, AdoptionEvent; outcome rules; slot keys |
+| store | `mscal_store` | The only code touching workspace files: lock, immutable records, Run `.partial` → seal, recovery of unsealed runs as Aborted, adoption log (seq + CRC, torn last line quarantined) |
 
 Rule: lower layers never depend on higher ones; no GUI framework below `apps/gui`.
 
@@ -25,3 +27,4 @@ Rule: lower layers never depend on higher ones; no GUI framework below `apps/gui
 | Stage | State |
 |---|---|
 | 0 Skeleton + core utilities | done |
+| 1 Data model + workspace store | done |

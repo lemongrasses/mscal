@@ -1,0 +1,5 @@
+add_library(mscal_model src/records.cpp)
+add_library(mscal::model ALIAS mscal_model)
+target_include_directories(mscal_model PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(mscal_model PUBLIC mscal::core nlohmann_json::nlohmann_json)
+mscal_set_warnings(mscal_model)

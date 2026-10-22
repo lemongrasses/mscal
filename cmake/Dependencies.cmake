@@ -13,8 +13,9 @@ find_package(OpenCV 4.2 REQUIRED COMPONENTS core imgproc imgcodecs calib3d)
 find_package(Eigen3 3.3 REQUIRED NO_MODULE)
 find_package(yaml-cpp REQUIRED)
 
-# nlohmann/json (MIT)
-find_package(nlohmann_json 3.10 CONFIG QUIET)
+# nlohmann/json (MIT). 3.11+ for NLOHMANN_DEFINE_TYPE_*_WITH_DEFAULT
+# (Ubuntu 22.04 ships 3.10.5, so it is fetched there).
+find_package(nlohmann_json 3.11 CONFIG QUIET)
 if(NOT nlohmann_json_FOUND)
   FetchContent_Declare(nlohmann_json
     URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz)

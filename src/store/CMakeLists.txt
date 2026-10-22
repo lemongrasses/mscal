@@ -1,0 +1,5 @@
+add_library(mscal_store src/workspace_store.cpp)
+add_library(mscal::store ALIAS mscal_store)
+target_include_directories(mscal_store PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(mscal_store PUBLIC mscal::model mscal::core)
+mscal_set_warnings(mscal_store)
