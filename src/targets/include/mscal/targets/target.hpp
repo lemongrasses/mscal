@@ -40,6 +40,16 @@ struct AprilGrid {
   // generator, e.g. EuRoC and TUM-VI), or 0 = auto. Calibration runs resolve auto once per
   // run by probing; a detector created with 0 tries 1 then 2 per image.
   int tag_border_bits = 0;
+  int upsample = 1;  // detect on an image upsampled by this factor (1 = off)
+  // Shrink black regions by this many pixels before tag detection. On grids where the tag borders
+  // touch the corner squares (e.g. TUM-VI's print) all black merges into one region and
+  // AprilRobotics finds no quads. Corners are refined on the original image. 0 = off,
+  // -1 = auto (calibration runs probe 0 and 1 once per run; a bare detector treats it as 0).
+  int separate_corners = -1;
+  // AprilRobotics detector tuning (defaults are the library's).
+  double decode_sharpening = 0.25;
+  double quad_sigma = 0.0;
+  int max_hamming = 2;
 };
 
 using TargetConfig = std::variant<Checkerboard, AprilGrid>;

@@ -10,6 +10,7 @@
 #include <opencv2/core.hpp>
 
 #include "mscal/algorithms/algorithm.hpp"
+#include "mscal/data/dataset_reader.hpp"
 #include "mscal/targets/target.hpp"
 
 namespace mscal::algorithms::camera_intrinsics {
@@ -79,6 +80,22 @@ SolveResult solve(const std::string& model, cv::Size image_size, std::vector<Vie
 
 // Fraction of an 8x6 grid of image cells containing at least one observed corner.
 double coverage_fraction(const std::vector<View>& views, cv::Size image_size);
+
+// Shared by target-based algorithms (camera intrinsics, camera-IMU).
+// Uniformly spaced subset of [0, n) with at most m elements (m = 0: all).
+std::vector<std::size_t> spread(std::size_t n, std::size_t m);
+// Resolves AprilGrid tag_border_bits == 0 by probing up to 20 frames (records counts in *probe).
+Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target,
+                                             const std::vector<data::ImageFrame>& frames,
+                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe);
+struct DetectionBatch {
+  std::vector<targets::Detection> detections;  // aligned with `picked`
+  cv::Size image_size;
+};
+// Parallel detection over frames[picked[k]]; stops early when cancelled.
+Result<DetectionBatch> detect_frames(const std::vector<data::ImageFrame>& frames, const std::vector<std::size_t>& picked,
+                                     const targets::TargetConfig& target, int threads, const CancelToken& cancel,
+                                     const ProgressFn& progress);
 
 AlgorithmInfo make_info();
 void register_builtin(Registry& reg);

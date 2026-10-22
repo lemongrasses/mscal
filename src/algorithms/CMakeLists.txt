@@ -4,6 +4,8 @@ add_library(mscal_algorithms
   src/camera_intrinsics/camera_model.cpp
   src/imu_noise/allan.cpp
   src/imu_noise/imu_noise.cpp
+  src/camera_imu/rotation_offset.cpp
+  src/camera_imu/camera_imu.cpp
 )
 add_library(mscal::algorithms ALIAS mscal_algorithms)
 target_include_directories(mscal_algorithms

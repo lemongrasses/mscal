@@ -118,11 +118,13 @@ class EurocAslReader final : public DatasetReader {
       const bool has_images = fs::is_directory(dir / "data");
       info.kind = has_images ? "images" : (info.name.rfind("imu", 0) == 0 ? "imu" : "other");
       if (info.kind == "images") {
-        auto frames = read_image_csv(dir);
+        std::size_t missing = 0;
+        auto frames = read_image_csv(dir, &missing);
         if (!frames.ok()) return frames.error();
         info.count = frames.value().size();
         info.details = frames.value().empty() ? nlohmann::json::object()
                                               : image_details(frames.value().front().path);
+        if (missing > 0) info.details["missing_images"] = missing;
         frames_[info.name] = std::move(frames).value();
       } else {
         info.count = count_csv_rows(dir / "data.csv");
@@ -134,7 +136,7 @@ class EurocAslReader final : public DatasetReader {
     return ok_status();
   }
 
-  static Result<std::vector<ImageFrame>> read_image_csv(const fs::path& dir) {
+  static Result<std::vector<ImageFrame>> read_image_csv(const fs::path& dir, std::size_t* missing_out = nullptr) {
     std::ifstream in(dir / "data.csv");
     std::vector<ImageFrame> frames;
     std::string line;
@@ -157,9 +159,9 @@ class EurocAslReader final : public DatasetReader {
       }
       frames.push_back(std::move(f));
     }
-    if (frames.empty() && missing > 0) {
-      return make_error("data.format", "data.csv in '" + dir.string() + "' references no existing images");
-    }
+    // A stream whose listed images are absent (e.g. a partial extract) is kept with 0 frames
+    // and reported, instead of failing the whole dataset.
+    if (missing_out) *missing_out = missing;
     return frames;
   }
 

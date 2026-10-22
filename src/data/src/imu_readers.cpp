@@ -18,7 +18,7 @@ namespace {
 // Rows of [t_s, wx, wy, wz, ax, ay, az] held in memory (small files).
 using Row = std::array<double, 7>;
 
-Result<std::vector<Row>> parse_rows(const fs::path& csv, double time_scale) {
+Result<std::vector<Row>> parse_rows(const fs::path& csv, double time_scale, std::int64_t* origin_ns = nullptr) {
   std::ifstream in(csv);
   if (!in) return make_error("data.not_found", "cannot read '" + csv.string() + "'");
   std::vector<Row> rows;
@@ -41,6 +41,7 @@ Result<std::vector<Row>> parse_rows(const fs::path& csv, double time_scale) {
   for (std::size_t i = 0; i < rows.size(); ++i) {
     rows[i][0] = static_cast<double>((raw_t[i] - raw_t.front()) * static_cast<long double>(time_scale));
   }
+  if (origin_ns) *origin_ns = static_cast<std::int64_t>(raw_t.front() * static_cast<long double>(time_scale) * 1e9L);
   return rows;
 }
 
@@ -222,9 +223,12 @@ ImuColumns build_columns(std::size_t n, const std::function<double(std::size_t, 
 }
 
 Result<ImuColumns> read_asl_imu_csv(const fs::path& csv, const std::vector<int>& axes, double a, double b) {
-  auto rows = parse_rows(csv, 1e-9);
+  std::int64_t origin = 0;
+  auto rows = parse_rows(csv, 1e-9, &origin);
   if (!rows.ok()) return rows.error();
-  return from_rows(rows.value(), axes, a, b);
+  ImuColumns out = from_rows(rows.value(), axes, a, b);
+  out.origin_ns = origin;
+  return out;
 }
 
 Result<std::unique_ptr<DatasetReader>> open_tum_vi_npy(const fs::path& file) { return TumViNpyReader::open(file); }

@@ -1,6 +1,7 @@
 // Target detectors. AprilTag C headers are confined to this file.
 
 #include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <unordered_set>
 
@@ -63,7 +64,7 @@ class CheckerboardDetector final : public Detector {
 // One AprilTag decoder for tag36h11 with a given black-border width.
 class TagDecoder {
  public:
-  explicit TagDecoder(int border_bits) {
+  TagDecoder(int border_bits, const AprilGrid& g) {
     family_ = tag36h11_create();
     if (border_bits == 2) {
       // Kalibr-style 2-bit border: data bits move one cell inwards.
@@ -75,9 +76,11 @@ class TagDecoder {
       family_->total_width = 12;
     }
     detector_ = apriltag_detector_create();
-    apriltag_detector_add_family(detector_, family_);
+    apriltag_detector_add_family_bits(detector_, family_, g.max_hamming);
     detector_->nthreads = 1;
     detector_->quad_decimate = 1.0f;
+    detector_->quad_sigma = static_cast<float>(g.quad_sigma);
+    detector_->decode_sharpening = g.decode_sharpening;
     detector_->refine_edges = true;
   }
   ~TagDecoder() {
@@ -97,15 +100,23 @@ class TagDecoder {
 class AprilGridDetector final : public Detector {
  public:
   explicit AprilGridDetector(AprilGrid grid) : grid_(std::move(grid)) {
-    if (grid_.tag_border_bits != 2) decoders_.push_back(std::make_unique<TagDecoder>(1));
-    if (grid_.tag_border_bits != 1) decoders_.push_back(std::make_unique<TagDecoder>(2));
+    if (grid_.tag_border_bits != 2) decoders_.push_back(std::make_unique<TagDecoder>(1, grid_));
+    if (grid_.tag_border_bits != 1) decoders_.push_back(std::make_unique<TagDecoder>(2, grid_));
   }
 
   Detection detect(const cv::Mat& gray) override {
-    image_u8_t* im = image_u8_create(static_cast<unsigned>(gray.cols), static_cast<unsigned>(gray.rows));
-    for (int y = 0; y < gray.rows; ++y) {
+    // Small tags (e.g. TUM-VI 512x512) decode far more reliably on an upsampled image.
+    const int factor = std::max(1, grid_.upsample);
+    cv::Mat src = gray;
+    if (factor > 1) cv::resize(gray, src, cv::Size(), factor, factor, cv::INTER_LINEAR);
+    if (grid_.separate_corners > 0) {  // dilating white shrinks black regions
+      const int k = 2 * grid_.separate_corners + 1;
+      cv::dilate(src, src, cv::getStructuringElement(cv::MORPH_RECT, cv::Size(k, k)));
+    }
+    image_u8_t* im = image_u8_create(static_cast<unsigned>(src.cols), static_cast<unsigned>(src.rows));
+    for (int y = 0; y < src.rows; ++y) {
       std::memcpy(im->buf + static_cast<std::size_t>(y) * static_cast<std::size_t>(im->stride),
-                  gray.ptr<unsigned char>(y), static_cast<std::size_t>(gray.cols));
+                  src.ptr<unsigned char>(y), static_cast<std::size_t>(src.cols));
     }
     Detection out;
     for (auto& dec : decoders_) {
@@ -114,6 +125,26 @@ class AprilGridDetector final : public Detector {
     }
     image_u8_destroy(im);
     if (!out.found()) return out;
+    if (factor > 1) {  // back to original pixels (pixel centres at integers: x = (x' + 0.5) / f - 0.5)
+      for (auto& p : out.image_points) {
+        p[0] = (p[0] + 0.5) / factor - 0.5;
+        p[1] = (p[1] + 0.5) / factor - 0.5;
+      }
+    }
+    if (grid_.separate_corners > 0) {
+      // Shrinking black moved each quad corner ~sep*sqrt(2) px towards the tag centre (in the
+      // detection image); push it back out along that diagonal before sub-pixel refinement.
+      const double shift = grid_.separate_corners * std::sqrt(2.0) / factor;
+      for (std::size_t t = 0; t + 3 < out.image_points.size(); t += 4) {
+        double cx = 0, cy = 0;
+        for (std::size_t k = 0; k < 4; ++k) cx += out.image_points[t + k][0] / 4, cy += out.image_points[t + k][1] / 4;
+        for (std::size_t k = 0; k < 4; ++k) {
+          auto& p = out.image_points[t + k];
+          const double dx = p[0] - cx, dy = p[1] - cy, n = std::hypot(dx, dy);
+          if (n > 0) p = {p[0] + dx / n * shift, p[1] + dy / n * shift};
+        }
+      }
+    }
     // Sub-pixel corner refinement with a small window (tag corners touch the black
     // squares between tags on a Kalibr grid, so a large window would drift).
     if (grid_.subpix_window > 0) {

@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cmath>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <numeric>
 #include <thread>
@@ -18,18 +19,6 @@ namespace mscal::algorithms::camera_intrinsics {
 namespace {
 
 using model::CheckClass;
-
-// Uniformly spaced subset of [0, n) with at most m elements.
-std::vector<std::size_t> spread(std::size_t n, std::size_t m) {
-  std::vector<std::size_t> out;
-  if (m == 0 || m >= n) {
-    out.resize(n);
-    std::iota(out.begin(), out.end(), 0);
-    return out;
-  }
-  for (std::size_t i = 0; i < m; ++i) out.push_back(i * n / m);
-  return out;
-}
 
 double median(std::vector<double> v) {
   v.erase(std::remove_if(v.begin(), v.end(), [](double x) { return !std::isfinite(x); }), v.end());
@@ -185,78 +174,22 @@ class CameraIntrinsicsAlgorithm final : public Algorithm {
     if (frames.empty()) return fail(out, "stream '" + stream + "' has no images");
 
     // ---- AprilGrid tag border: decided once per run (a physical board has one border width)
-    targets::TargetConfig target = s.target;
-    if (auto* grid = std::get_if<targets::AprilGrid>(&target); grid && grid->tag_border_bits == 0) {
-      ctx.progress({"probe", "probing AprilGrid tag border width", -1});
-      std::size_t best_tags = 0;
-      int best = 1;
-      Json counts = Json::object();
-      for (int bits : {1, 2}) {
-        targets::AprilGrid g = *grid;
-        g.tag_border_bits = bits;
-        auto d = targets::make_detector(targets::TargetConfig{g});
-        if (!d.ok()) return fail(out, d.error().to_string());
-        std::size_t tags = 0;
-        for (std::size_t i : spread(frames.size(), 20)) {
-          if (ctx.cancel.requested()) return cancelled(out, "cancelled while probing the target");
-          cv::Mat gray = cv::imread(frames[i].path.string(), cv::IMREAD_GRAYSCALE);
-          if (!gray.empty()) tags += d.value()->detect(gray).ids.size() / 4;
-        }
-        counts[std::to_string(bits)] = tags;
-        if (tags > best_tags) {
-          best_tags = tags;
-          best = bits;
-        }
-      }
-      grid->tag_border_bits = best;
-      out.diagnostics["aprilgrid_border_probe"] = {{"tags_by_border_bits", counts}, {"chosen", best}};
+    Json probe;
+    auto resolved = resolve_target(s.target, frames, ctx.cancel, ctx.progress, &probe);
+    if (!resolved.ok()) {
+      if (ctx.cancel.requested()) return cancelled(out, "cancelled while probing the target");
+      return fail(out, resolved.error().to_string());
     }
+    const targets::TargetConfig target = resolved.value();
+    if (!probe.is_null()) out.diagnostics["aprilgrid_border_probe"] = probe;
 
     // ---- detection (parallel, cancellable)
     const auto picked = spread(frames.size(), static_cast<std::size_t>(std::max(0, s.max_detect_frames)));
-    std::vector<targets::Detection> det(picked.size());
-    std::vector<char> done(picked.size(), 0);
-    cv::Size image_size;
-    std::mutex size_mu;
-    std::atomic<std::size_t> next{0}, finished{0};
-    std::atomic<bool> det_error{false};
-    std::string det_error_msg;
-    const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
-    const unsigned nthreads = s.threads > 0 ? static_cast<unsigned>(s.threads) : std::min(hw, 8u);
-    auto worker = [&] {
-      auto d = targets::make_detector(target);
-      if (!d.ok()) {
-        det_error = true;
-        std::lock_guard<std::mutex> g(size_mu);
-        det_error_msg = d.error().to_string();
-        return;
-      }
-      for (;;) {
-        const std::size_t k = next.fetch_add(1);
-        if (k >= picked.size() || ctx.cancel.requested()) break;
-        cv::Mat gray = cv::imread(frames[picked[k]].path.string(), cv::IMREAD_GRAYSCALE);
-        if (!gray.empty()) {
-          {
-            std::lock_guard<std::mutex> g(size_mu);
-            if (image_size.area() == 0) image_size = gray.size();
-          }
-          det[k] = d.value()->detect(gray);
-        }
-        done[k] = 1;
-        finished.fetch_add(1);
-      }
-    };
-    std::vector<std::thread> pool;
-    for (unsigned i = 0; i < nthreads; ++i) pool.emplace_back(worker);
-    while (finished.load() < picked.size() && !ctx.cancel.requested() && !det_error) {
-      std::this_thread::sleep_for(std::chrono::milliseconds(200));
-      ctx.progress({"detect", "detecting targets: " + std::to_string(finished.load()) + "/" +
-                                  std::to_string(picked.size()) + " frames",
-                    static_cast<double>(finished.load()) / static_cast<double>(picked.size())});
-    }
-    for (auto& t : pool) t.join();
-    if (det_error) return fail(out, det_error_msg);
+    auto batch = detect_frames(frames, picked, target, s.threads, ctx.cancel, ctx.progress);
+    if (!batch.ok()) return fail(out, batch.error().to_string());
     if (ctx.cancel.requested()) return cancelled(out, "cancelled during target detection");
+    const auto& det = batch.value().detections;
+    const cv::Size image_size = batch.value().image_size;
     const auto t_detect = std::chrono::steady_clock::now();
 
     // ---- views
@@ -594,6 +527,110 @@ class ReprojectionValidator final : public Validator {
 };
 
 }  // namespace
+
+// ---------------------------------------------------------------- shared helpers
+
+std::vector<std::size_t> spread(std::size_t n, std::size_t m) {
+  std::vector<std::size_t> out;
+  if (m == 0 || m >= n) {
+    out.resize(n);
+    std::iota(out.begin(), out.end(), 0);
+    return out;
+  }
+  for (std::size_t i = 0; i < m; ++i) out.push_back(i * n / m);
+  return out;
+}
+
+Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target,
+                                             const std::vector<data::ImageFrame>& frames,
+                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe) {
+  targets::TargetConfig out = target;
+  auto* grid = std::get_if<targets::AprilGrid>(&out);
+  if (!grid || (grid->tag_border_bits != 0 && grid->separate_corners >= 0)) return out;
+  // A physical board has one tag border width and one print style: decide both once per run
+  // by decoding a few frames with each candidate and keeping the best.
+  progress({"probe", "probing AprilGrid tag border width and corner separation", -1});
+  const std::vector<int> borders = grid->tag_border_bits == 0 ? std::vector<int>{1, 2} : std::vector<int>{grid->tag_border_bits};
+  const std::vector<int> separations = grid->separate_corners < 0 ? std::vector<int>{0, 1} : std::vector<int>{grid->separate_corners};
+  // Best (tags, border) per separation setting.
+  std::map<int, std::pair<std::size_t, int>> best_by_sep;
+  Json counts = Json::object();
+  const auto sample = spread(frames.size(), 20);
+  for (int bits : borders) {
+    for (int sep : separations) {
+      targets::AprilGrid g = *grid;
+      g.tag_border_bits = bits;
+      g.separate_corners = sep;
+      auto d = targets::make_detector(targets::TargetConfig{g});
+      if (!d.ok()) return d.error();
+      std::size_t tags = 0;
+      for (std::size_t i : sample) {
+        if (cancel.requested()) return make_error("run.cancelled", "cancelled");
+        cv::Mat gray = cv::imread(frames[i].path.string(), cv::IMREAD_GRAYSCALE);
+        if (!gray.empty()) tags += d.value()->detect(gray).ids.size() / 4;
+      }
+      counts["border" + std::to_string(bits) + "_separate" + std::to_string(sep)] = tags;
+      auto& best = best_by_sep[sep];
+      if (tags > best.first || best.second == 0) best = {tags, bits};
+    }
+  }
+  // Corner separation degrades corner localisation, so use it only when it is needed:
+  // when it at least doubles the decoded tags (TUM-VI's print) rather than adding a few (EuRoC).
+  int best_sep = best_by_sep.begin()->first;
+  if (best_by_sep.count(0) && best_by_sep.count(1)) {
+    best_sep = best_by_sep[1].first >= 2 * std::max<std::size_t>(1, best_by_sep[0].first) ? 1 : 0;
+  }
+  const int best_border = best_by_sep[best_sep].second;
+  grid->tag_border_bits = best_border;
+  grid->separate_corners = best_sep;
+  if (probe) *probe = {{"tags", counts}, {"chosen", {{"tag_border_bits", best_border}, {"separate_corners", best_sep}}}};
+  return out;
+}
+
+Result<DetectionBatch> detect_frames(const std::vector<data::ImageFrame>& frames, const std::vector<std::size_t>& picked,
+                                     const targets::TargetConfig& target, int threads, const CancelToken& cancel,
+                                     const ProgressFn& progress) {
+  DetectionBatch out;
+  out.detections.resize(picked.size());
+  std::mutex mu;
+  std::atomic<std::size_t> next{0}, finished{0};
+  std::atomic<bool> error{false};
+  std::string error_msg;
+  const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
+  const unsigned nthreads = threads > 0 ? static_cast<unsigned>(threads) : std::min(hw, 8u);
+  auto worker = [&] {
+    auto d = targets::make_detector(target);
+    if (!d.ok()) {
+      error = true;
+      std::lock_guard<std::mutex> g(mu);
+      error_msg = d.error().to_string();
+      return;
+    }
+    for (;;) {
+      const std::size_t k = next.fetch_add(1);
+      if (k >= picked.size() || cancel.requested()) break;
+      cv::Mat gray = cv::imread(frames[picked[k]].path.string(), cv::IMREAD_GRAYSCALE);
+      if (!gray.empty()) {
+        {
+          std::lock_guard<std::mutex> g(mu);
+          if (out.image_size.area() == 0) out.image_size = gray.size();
+        }
+        out.detections[k] = d.value()->detect(gray);
+      }
+      finished.fetch_add(1);
+    }
+  };
+  std::vector<std::thread> pool;
+  for (unsigned i = 0; i < nthreads; ++i) pool.emplace_back(worker);
+  while (finished.load() < picked.size() && !cancel.requested() && !error) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    progress({"detect", "detecting targets: " + std::to_string(finished.load()) + "/" + std::to_string(picked.size()) + " frames",
+              static_cast<double>(finished.load()) / static_cast<double>(picked.size())});
+  }
+  for (auto& t : pool) t.join();
+  if (error) return make_error("detect.error", error_msg);
+  return out;
+}
 
 AlgorithmInfo make_info() {
   AlgorithmInfo info;

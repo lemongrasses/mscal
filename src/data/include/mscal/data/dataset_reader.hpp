@@ -36,6 +36,7 @@ struct StreamInfo {
 
 // IMU samples in SI units: gyro rad/s (axes 0-2), accel m/s^2 (axes 3-5).
 struct ImuColumns {
+  std::int64_t origin_ns = 0;  // absolute time of the stream's first sample, if the format has one
   std::size_t count = 0;
   double t_first_s = 0;
   double t_last_s = 0;

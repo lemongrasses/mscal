@@ -1,0 +1,67 @@
+#pragma once
+
+// Camera-IMU rotation and time-offset initialisation from angular velocities.
+//
+// Conventions (Kalibr camchain; see docs/evidence/camera_imu.md):
+//   T_cam_imu      p_cam = T_cam_imu * p_imu        (Kalibr "T_ci: imu0 to cam0")
+//   timeshift      t_imu = t_cam + timeshift_cam_imu
+// Hence the camera's angular velocity over a camera-clock interval [t0, t1] matches
+//   w_cam = R_cam_imu * (mean gyro over [t0 + shift, t1 + shift] - gyro_bias).
+
+#include <vector>
+
+#include <opencv2/core.hpp>
+
+namespace mscal::algorithms::camera_imu {
+
+// Mean camera angular velocity (camera frame, rad/s) over [t0, t1] in camera time [s].
+struct CameraRate {
+  double t0 = 0, t1 = 0;
+  cv::Vec3d w;
+};
+
+// From camera-from-target rotations R_ct at times t (target static): exp([w]x dt) = R_ct(k) R_ct(k+1)^T.
+// Pairs further apart than `max_gap_s` are skipped (missed detections).
+std::vector<CameraRate> camera_rates(const std::vector<double>& t, const std::vector<cv::Matx33d>& R_ct,
+                                     double max_gap_s);
+
+// Gyro samples with exact interval means (the gyro is treated as piecewise linear in time).
+class GyroSeries {
+ public:
+  GyroSeries(std::vector<double> t, std::vector<cv::Vec3d> w);
+  bool covers(double a, double b) const { return !t_.empty() && a >= t_.front() && b <= t_.back(); }
+  cv::Vec3d mean(double a, double b) const;
+
+ private:
+  cv::Vec3d integral(double t) const;
+  std::vector<double> t_;
+  std::vector<cv::Vec3d> w_, cum_;
+};
+
+struct ShiftEstimate {
+  bool ok = false;
+  double shift_s = 0;   // timeshift_cam_imu
+  double peak = 0;      // correlation coefficient at the peak
+  std::vector<std::pair<double, double>> curve;  // (shift, correlation)
+};
+
+// Maximises the correlation of |w_cam| with |mean gyro| over shifts in [-max_shift, max_shift].
+ShiftEstimate estimate_shift(const std::vector<CameraRate>& cam, const GyroSeries& gyro, double max_shift_s,
+                             double step_s = 0.001);
+
+struct RotationEstimate {
+  bool ok = false;
+  cv::Matx33d R_cam_imu = cv::Matx33d::eye();
+  cv::Vec3d gyro_bias{0, 0, 0};
+  double residual_rms = 0;          // rad/s, inliers
+  std::size_t pairs = 0, inliers = 0;
+  cv::Vec3d excitation{0, 0, 0};    // sqrt of eigenvalues of the gyro rate second moment (rad/s), ascending
+};
+
+// Solves w_cam = R (w_gyro - b) by alternating Kabsch/SVD and bias updates with outlier rejection.
+RotationEstimate estimate_rotation(const std::vector<CameraRate>& cam, const GyroSeries& gyro, double shift_s);
+
+double rotation_angle_deg(const cv::Matx33d& a, const cv::Matx33d& b);  // angle of a^T b
+cv::Vec4d quaternion_xyzw(const cv::Matx33d& R);
+
+}  // namespace mscal::algorithms::camera_imu

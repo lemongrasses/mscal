@@ -28,7 +28,8 @@ def euroc(binary):
         cli("run", "latest")
         run = cli.latest_run()
         check(run["status"] == "succeeded", run["message"])
-        check(run["diagnostics"]["aprilgrid_border_probe"]["chosen"] == 2, "EuRoC grid has 2-bit tag borders")
+        chosen = run["diagnostics"]["aprilgrid_border_probe"]["chosen"]
+        check(chosen["tag_border_bits"] == 2, "EuRoC grid has 2-bit tag borders")
         check(run["diagnostics"]["frames_with_target"] >= 150, "AprilGrid detection yield regressed")
         check(run["diagnostics"]["rms_px"] < 0.8, "RMS regressed (guard)")
         cli("validate", "latest")
@@ -121,6 +122,59 @@ def tum_imu(binary):
         cli.cleanup()
 
 
+def euroc_camera_imu(binary):
+    base = os.path.join(ROOT, "euroc", "calibration_datasets")
+    if not (os.path.isdir(os.path.join(base, "cam_april")) and os.path.isdir(os.path.join(base, "imu_april"))):
+        print("EuRoC cam_april/imu_april not found; skipping that part")
+        return
+    import math
+    cli = Cli(binary, "euroc_camimu")
+    try:
+        cli("init", cli.ws)
+        cli("sensor", "add", "cam0", "--role", "camera")
+        cli("sensor", "add", "imu0", "--role", "imu")
+        cli("dataset", "import", os.path.join(base, "cam_april"), "--bind", "cam0=cam0")
+        cli("task", "create", "--sensor", "cam0", "--dataset", "latest",
+            "--target", os.path.join(base, "cam_april", "april_6x6.yaml"), "--set", "estimate_k3=true")
+        # The camera-IMU task needs the Active intrinsics: missing input before adoption.
+        cli("dataset", "import", os.path.join(base, "imu_april"), "--bind", "cam0=cam0", "--bind", "imu0=imu0")
+        cli("task", "create", "--kind", "camera_imu_rotation", "--sensor", "cam0", "--sensor", "imu0",
+            "--dataset", "latest", "--target", os.path.join(base, "imu_april", "april_6x6.yaml"))
+        cli("run", "latest", expect=1)  # run.missing_input
+        cli("run", cli_task(cli, "camera_intrinsics"))
+        cli("validate", "latest")
+        cli("adopt", "latest", "--yes")
+        cli("run", cli_task(cli, "camera_imu_rotation"))
+        run = cli.latest_run()
+        check(run["status"] == "succeeded", run["message"])
+        check(len(run["inputs"]) == 1 and run["inputs"][0]["name"] == "intrinsics", "intrinsics input bound")
+        R = run["result"]["T_cam_imu"]["rotation"]
+        # Reference: EuRoC sensor.yaml T_BS(cam0), sensor->body(IMU); T_cam_imu = inverse.
+        with open(os.path.join(base, "imu_april", "mav0", "cam0", "sensor.yaml")) as f:
+            data = [float(x) for x in f.read().split("data:")[1].split("]")[0].replace("[", "").split(",")]
+        Rbs = [[data[0], data[1], data[2]], [data[4], data[5], data[6]], [data[8], data[9], data[10]]]
+        # angle of R_ref^T R with R_ref = Rbs^T  ->  trace(Rbs R)
+        tr = sum(Rbs[i][k] * R[k][i] for i in range(3) for k in range(3))
+        angle = math.degrees(math.acos(max(-1.0, min(1.0, (tr - 1) / 2))))
+        shift_ms = run["result"]["timeshift_cam_imu_s"] * 1e3
+        # Guards (reference comparison): rotation within 0.5 deg of EuRoC's T_BS; |shift| < 2 ms
+        # (EuRoC camera and IMU are hardware-synchronised).
+        check(angle < 0.5, f"rotation differs from EuRoC T_BS by {angle:.3f} deg")
+        check(abs(shift_ms) < 2.0, f"time shift {shift_ms:.2f} ms")
+        out = cli("validate", "latest")
+        check(": passed" in out.splitlines()[0], out)
+        print(f"EuRoC camera-IMU rotation: {angle:.3f} deg from T_BS^-1, timeshift {shift_ms:.2f} ms")
+    finally:
+        cli.cleanup()
+
+
+def cli_task(cli, kind):
+    for line in cli("task", "list").splitlines():
+        if f"{kind}." in line.split()[2]:
+            return line.split()[0]
+    raise AssertionError(f"no task of kind {kind}")
+
+
 def main():
     if not ROOT or not os.path.isdir(ROOT):
         print("MSCAL_DATASETS not set; skipping dataset end-to-end tests")
@@ -129,6 +183,7 @@ def main():
     tum(sys.argv[1])
     own(sys.argv[1])
     tum_imu(sys.argv[1])
+    euroc_camera_imu(sys.argv[1])
     print("e2e_cli_datasets: OK")
     return 0
 

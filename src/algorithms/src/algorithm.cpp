@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "camera_imu/camera_imu.hpp"
 #include "camera_intrinsics/camera_intrinsics.hpp"
 #include "imu_noise/imu_noise.hpp"
 
@@ -18,6 +19,7 @@ Registry& Registry::builtin() {
     auto* reg = new Registry();
     camera_intrinsics::register_builtin(*reg);
     imu_noise::register_builtin(*reg);
+    camera_imu::register_builtin(*reg);
     return reg;
   }();
   return *r;

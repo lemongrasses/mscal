@@ -159,7 +159,12 @@ nlohmann::json to_json(const TargetConfig& t) {
                                          {"tag_family", a.tag_family},
                                          {"min_detected_tags", a.min_detected_tags},
                                          {"subpix_window", a.subpix_window},
-                                         {"tag_border_bits", a.tag_border_bits}};
+                                         {"tag_border_bits", a.tag_border_bits},
+                                         {"upsample", a.upsample},
+                                         {"separate_corners", a.separate_corners},
+                                         {"decode_sharpening", a.decode_sharpening},
+                                         {"quad_sigma", a.quad_sigma},
+                                         {"max_hamming", a.max_hamming}};
                  }},
       t);
 }
@@ -181,6 +186,11 @@ Result<TargetConfig> from_json(const nlohmann::json& j) {
       a.min_detected_tags = j.value("min_detected_tags", 4);
       a.subpix_window = j.value("subpix_window", 2);
       a.tag_border_bits = j.value("tag_border_bits", 0);
+      a.upsample = j.value("upsample", 1);
+      a.separate_corners = j.value("separate_corners", -1);
+      a.decode_sharpening = j.value("decode_sharpening", 0.25);
+      a.quad_sigma = j.value("quad_sigma", 0.0);
+      a.max_hamming = j.value("max_hamming", 2);
       out = a;
     } else {
       return make_error("target.unsupported", "unsupported target type '" + type + "'");

@@ -13,6 +13,8 @@
 #include "mscal/engine/engine.hpp"
 #include "mscal/targets/target.hpp"
 
+#include <opencv2/imgcodecs.hpp>
+
 namespace {
 
 using mscal::engine::Engine;
@@ -495,6 +497,44 @@ int main(int argc, char** argv) {
     if (!res.ok()) { rc = fail(res.error()); return; }
     std::cout << (res.value().formal ? "formal" : "DIAGNOSTIC") << " export: " << res.value().dir.string() << "\n";
     for (const auto& r : res.value().reasons) std::cout << "  - " << r << "\n";
+  });
+
+  // ---- detect (diagnostic)
+  auto* detect = app.add_subcommand("detect", "Diagnostic: detect a target in images (no workspace needed)");
+  std::vector<std::string> dt_images, dt_sets;
+  std::string dt_target;
+  detect->add_option("images", dt_images, "Image files")->required();
+  detect->add_option("--target", dt_target, "Kalibr target YAML or target JSON")->required();
+  detect->add_option("--set", dt_sets, "Override a target field, e.g. tag_border_bits=2");
+  detect->callback([&] {
+    Json tj;
+    if (dt_target.size() > 0 && dt_target[0] == '{') {
+      tj = Json::parse(dt_target, nullptr, false);
+    } else {
+      auto t = mscal::targets::load_kalibr_yaml(dt_target);
+      if (!t.ok()) { rc = fail(t.error()); return; }
+      tj = mscal::targets::to_json(t.value());
+    }
+    for (const auto& kv : dt_sets) {
+      std::string k;
+      Json v;
+      if (!parse_kv(kv, &k, &v)) { rc = fail("--set expects key=value"); return; }
+      tj[k] = v;
+    }
+    auto target = mscal::targets::from_json(tj);
+    if (!target.ok()) { rc = fail(target.error()); return; }
+    auto det = mscal::targets::make_detector(target.value());
+    if (!det.ok()) { rc = fail(det.error()); return; }
+    std::size_t found = 0, points = 0;
+    for (const auto& path : dt_images) {
+      const cv::Mat gray = cv::imread(path, cv::IMREAD_GRAYSCALE);
+      if (gray.empty()) { std::cout << path << ": unreadable\n"; continue; }
+      const auto d = det.value()->detect(gray);
+      std::cout << fs::path(path).filename().string() << ": " << d.ids.size() << " points\n";
+      found += d.found() ? 1 : 0;
+      points += d.ids.size();
+    }
+    std::cout << "target found in " << found << "/" << dt_images.size() << " images, " << points << " points\n";
   });
 
   // ---- algorithms
