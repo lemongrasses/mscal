@@ -35,7 +35,8 @@ struct Settings {
   int max_scans = 0;
   int min_board_points = 30;
   bool fit_scale = true;
-  bool equal_boards = true;  // board_weighting = equal
+  bool equal_boards = true;            // board_weighting = equal
+  bool rotation_from_normals = false;  // rotation_from = board_normals
   int threads = 0;
 };
 
@@ -74,6 +75,11 @@ Result<Settings> parse(const Json& j) {
     const std::string weighting = j.value("board_weighting", std::string("equal"));
     if (weighting != "equal" && weighting != "points") return make_error("settings.invalid", "board_weighting must be equal or points");
     s.equal_boards = weighting == "equal";
+    const std::string rotation_from = j.value("rotation_from", std::string("point_to_plane"));
+    if (rotation_from != "point_to_plane" && rotation_from != "board_normals") {
+      return make_error("settings.invalid", "rotation_from must be point_to_plane or board_normals");
+    }
+    s.rotation_from_normals = rotation_from == "board_normals";
     s.threads = j.value("threads", 0);
   } catch (const std::exception& e) {
     return make_error("settings.invalid", e.what());
@@ -476,43 +482,57 @@ class PlaneAlgorithm final : public Algorithm {
       model_scale = fit.scale;
     }
 
-    // ---- consistency: camera (PnP) normal vs the normal of the board's own LiDAR points (trimmed fit)
-    // The check uses the median angle (a residual statistic); the uncertainty estimates per board
-    // are diagnostics only (parameter uncertainty is never an acceptance criterion).
-    Json normal_agreement = Json::array();
-    std::vector<double> angles;
-    const auto inner = board_points(boards, fine, pose, 0.05, model_scale);
-    for (std::size_t b = 0; b < inner.size(); ++b) {
-      std::vector<cv::Vec3d> pts = inner[b].lidar_points;
-      if (static_cast<int>(pts.size()) < s.min_board_points) continue;
-      double rms_l = 0, sigma_deg = 0;
-      Plane lp = fit_plane(pts, &rms_l, &sigma_deg);
-      for (int it = 0; it < 3 && pts.size() > 10; ++it) {
-        std::vector<cv::Vec3d> kept;
-        for (const auto& p : pts) {
-          if (std::abs(lp.n.dot(p) + lp.d) <= 2.5 * std::max(rms_l, 1e-3)) kept.push_back(p);
+    // ---- rotation_from = board_normals: rotation from the boards' LiDAR normals, then t [and s]
+    out.diagnostics["rotation_from"] = s.rotation_from_normals ? "board_normals" : "point_to_plane";
+    if (s.rotation_from_normals) {
+      ctx.progress({"refine", "rotation from board normals", -1});
+      for (int pass = 0; pass < 3; ++pass) {  // the point selection follows the pose
+        std::vector<PlaneGroup> ng;
+        std::vector<std::size_t> nb;
+        const auto all = board_points(boards, fine, pose, 0.05, model_scale);
+        for (std::size_t b = 0; b < all.size(); ++b) {
+          if (static_cast<int>(all[b].lidar_points.size()) >= s.min_board_points) ng.push_back(all[b]), nb.push_back(b);
         }
-        if (kept.size() == pts.size() || static_cast<int>(kept.size()) < s.min_board_points) break;
-        pts = std::move(kept);
-        lp = fit_plane(pts, &rms_l, &sigma_deg);
+        if (ng.size() < 3) return fail(out, "only " + std::to_string(ng.size()) + " boards have LiDAR points (need >= 3)");
+        set_weights(ng, s.equal_boards);
+        const auto fit = solve_from_normals(ng, pose, static_cast<std::size_t>(s.min_board_points), s.fit_scale);
+        if (!fit.ok) return fail(out, "the board-normal solve is singular (board planes do not constrain all directions)");
+        groups = std::move(ng);
+        group_board = std::move(nb);
+        rr = fit;
+        pose = fit.pose;
+        if (s.fit_scale) model_scale = fit.scale;
       }
-      const double ang = std::acos(std::clamp(std::abs((pose.R * lp.n).dot(boards[b].plane.n)), 0.0, 1.0)) * 180.0 / CV_PI;
-      angles.push_back(ang);
-      normal_agreement.push_back({{"board", boards[b].id}, {"angle_deg", ang}, {"lidar_normal_sigma_deg", sigma_deg},
-                                  {"camera_normal_sigma_deg", boards[b].normal_sigma_deg}, {"lidar_points", pts.size()}});
+      if (s.fit_scale) out.diagnostics["distance_scale"] = model_scale;
     }
-    out.diagnostics["normal_agreement"] = normal_agreement;
-    out.diagnostics["normal_agreement_boards"] = angles.size();
-    if (!angles.empty()) {
-      std::nth_element(angles.begin(), angles.begin() + static_cast<std::ptrdiff_t>(angles.size() / 2), angles.end());
-      out.diagnostics["normal_agreement_median_deg"] = angles[angles.size() / 2];
+
+    // ---- camera (PnP) normal vs the normal of the board's own LiDAR points (trimmed fit). The
+    // check uses the held-out angle (below); the in-sample angle is a diagnostic, since with
+    // rotation_from = board_normals it is what the solve minimised. Uncertainties are diagnostics.
+    std::vector<cv::Vec3d> lidar_normal(groups.size());
+    std::vector<double> lidar_sigma(groups.size());
+    std::vector<std::size_t> lidar_used(groups.size());
+    for (std::size_t k = 0; k < groups.size(); ++k) {
+      lidar_normal[k] = fit_plane_trimmed(groups[k].lidar_points, static_cast<std::size_t>(s.min_board_points), nullptr,
+                                          &lidar_sigma[k], &lidar_used[k]).n;
     }
+    const auto normal_angle_deg = [&](std::size_t k, const cv::Matx33d& R) {
+      return std::acos(std::clamp(std::abs((R * lidar_normal[k]).dot(boards[group_board[k]].plane.n)), 0.0, 1.0)) * 180.0 / CV_PI;
+    };
+    const auto median = [](std::vector<double> v) {
+      std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
+      return v[v.size() / 2];
+    };
+    std::vector<double> angles;
+    for (std::size_t k = 0; k < groups.size(); ++k) angles.push_back(normal_angle_deg(k, pose.R));
+    if (!angles.empty()) out.diagnostics["normal_agreement_in_sample_median_deg"] = median(angles);
 
     // ---- consistency: leave one board out (only where the rest still constrains every direction)
     ctx.progress({"check", "leave-one-board-out", -1});
     Json lobo = Json::array();
     double lobo_max = 0;
     std::size_t lobo_evaluated = 0;
+    std::vector<double> held_angle(groups.size(), std::nan(""));  // board normal angle, solved without the board
     for (std::size_t k = 0; k < groups.size(); ++k) {
       std::vector<PlaneGroup> rest;
       for (std::size_t j = 0; j < groups.size(); ++j) {
@@ -523,14 +543,36 @@ class PlaneAlgorithm final : public Algorithm {
         lobo.push_back({{"board", boards[group_board[k]].id}, {"evaluated", false}});
         continue;
       }
-      const auto r = refine_point_to_plane(rest, pose, 50, s.fit_scale);
+      const auto r = s.rotation_from_normals
+                         ? solve_from_normals(rest, pose, static_cast<std::size_t>(s.min_board_points), s.fit_scale)
+                         : refine_point_to_plane(rest, pose, 50, s.fit_scale, model_scale);
+      if (!r.ok) {
+        lobo.push_back({{"board", boards[group_board[k]].id}, {"evaluated", false}});
+        continue;
+      }
       const double held = point_to_plane_rms({groups[k]}, r.pose, r.scale);
       lobo_max = std::max(lobo_max, held);
       ++lobo_evaluated;
+      held_angle[k] = normal_angle_deg(k, r.pose.R);
       lobo.push_back({{"board", boards[group_board[k]].id}, {"evaluated", true}, {"held_out_rms_m", held},
+                      {"held_out_normal_angle_deg", held_angle[k]},
                       {"rotation_change_deg", rotation_angle_deg(r.pose.R, pose.R)},
                       {"translation_change_m", cv::norm(r.pose.t - pose.t)}});
     }
+    Json normal_agreement = Json::array();
+    std::vector<double> held_angles;
+    for (std::size_t k = 0; k < groups.size(); ++k) {
+      Json e = {{"board", boards[group_board[k]].id}, {"angle_deg", angles[k]}, {"lidar_normal_sigma_deg", lidar_sigma[k]},
+                {"camera_normal_sigma_deg", boards[group_board[k]].normal_sigma_deg}, {"lidar_points", lidar_used[k]}};
+      if (std::isfinite(held_angle[k])) {
+        e["held_out_angle_deg"] = held_angle[k];
+        held_angles.push_back(held_angle[k]);
+      }
+      normal_agreement.push_back(std::move(e));
+    }
+    out.diagnostics["normal_agreement"] = normal_agreement;
+    out.diagnostics["normal_agreement_held_out_boards"] = held_angles.size();
+    if (held_angles.size() >= 3) out.diagnostics["normal_agreement_held_out_median_deg"] = median(held_angles);
 
     // ---- result
     cv::Matx33d cov_r, cov_t;
@@ -664,11 +706,15 @@ class PlaneValidator final : public Validator {
       const auto c = spec("distance_scale");
       out.checks.push_back(skipped_check(c, "distance-scale fit failed", enabled(c)));
     }
-    if (d.contains("normal_agreement_median_deg") && d["normal_agreement_median_deg"].is_number()) {
-      push("normal_agreement", d["normal_agreement_median_deg"].get<double>());
+    if (d.contains("normal_agreement_held_out_median_deg") && d["normal_agreement_held_out_median_deg"].is_number()) {
+      push("normal_agreement", d["normal_agreement_held_out_median_deg"].get<double>());
     } else {
       const auto c = spec("normal_agreement");
-      out.checks.push_back(skipped_check(c, "no board has enough LiDAR points", enabled(c)));
+      const std::string why = d.contains("normal_agreement_held_out_boards")
+                                  ? std::to_string(d["normal_agreement_held_out_boards"].get<int>()) +
+                                        " boards can be held out (need 3)"
+                                  : "the run has no held-out normal statistic (algorithm < 1.2.0); run it again";
+      out.checks.push_back(skipped_check(c, why, enabled(c)));
     }
     push("board_coverage", static_cast<double>(d.value("boards_with_points", 0)) / std::max(1.0, d.value("boards_detected", 1.0)));
     push("translation_std", d.value("translation_std_m", 1e9));
@@ -711,6 +757,9 @@ AlgorithmInfo make_info() {
       {"fit_scale", "bool", true, {}, true,
        "Fit a free camera/LiDAR distance scale with the extrinsic (tolerates a target-size, focal-length or range-scale "
        "error; the scale is reported and still checked)"},
+      {"rotation_from", "enum", "point_to_plane", {"point_to_plane", "board_normals"}, true,
+       "point_to_plane: rotation and translation together from all board points; board_normals: rotation from each "
+       "board's LiDAR plane normal vs its camera normal (boards equally), then translation with the rotation fixed"},
       {"threads", "int", 0, {}, true, "Detection threads (0 = automatic)"},
   };
   info.validator_id = kValidatorId;
@@ -720,7 +769,7 @@ AlgorithmInfo make_info() {
       {"residual_rms", "Point-to-plane RMS of board points", CheckClass::Required, 0.03, "<=", "m", true, true},
       {"leave_one_board_out", "Worst held-out board RMS when solved without it", CheckClass::Required, 0.05, "<=", "m", true, true},
       {"distance_scale", "|1 - s| for camera board distances vs LiDAR ranges (target size, focal length, range bias)", CheckClass::Required, 0.02, "<=", "", true, true},
-      {"normal_agreement", "Median angle between a board's camera normal and its LiDAR normal (biased intrinsics)", CheckClass::Required, 2.0, "<=", "deg", true, true},
+      {"normal_agreement", "Median held-out angle between a board's camera normal and its LiDAR normal, the extrinsic solved without that board (biased intrinsics)", CheckClass::Required, 2.0, "<=", "deg", true, true},
       {"board_coverage", "Detected boards that have LiDAR points", CheckClass::Optional, 0.5, ">=", "fraction", true, true},
       {"translation_std", "Translation standard deviation (from the residual; optimistic)", CheckClass::Advisory, 0.02, "<=", "m", true, true},
   };

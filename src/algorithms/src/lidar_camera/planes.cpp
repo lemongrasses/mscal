@@ -115,6 +115,25 @@ Plane fit_plane(const std::vector<cv::Vec3d>& pts, double* rms, double* normal_s
   return oriented(n, -n.dot(mean));
 }
 
+Plane fit_plane_trimmed(std::vector<cv::Vec3d> pts, std::size_t min_points, double* rms, double* normal_sigma_deg,
+                        std::size_t* used) {
+  double r = 0, sigma = 0;
+  Plane p = fit_plane(pts, &r, &sigma);
+  for (int it = 0; it < 3 && pts.size() > 10; ++it) {
+    std::vector<cv::Vec3d> kept;
+    for (const auto& q : pts) {
+      if (std::abs(p.n.dot(q) + p.d) <= 2.5 * std::max(r, 1e-3)) kept.push_back(q);
+    }
+    if (kept.size() == pts.size() || kept.size() < min_points) break;
+    pts = std::move(kept);
+    p = fit_plane(pts, &r, &sigma);
+  }
+  if (rms) *rms = r;
+  if (normal_sigma_deg) *normal_sigma_deg = sigma;
+  if (used) *used = pts.size();
+  return p;
+}
+
 Plane to_lidar(const Plane& cam, const cv::Matx33d& R, const cv::Vec3d& t) {
   // n_c . (R x + t) + d_c = 0  ->  (R^T n_c) . x + (d_c + n_c . t) = 0
   return {R.t() * cam.n, cam.d + cam.n.dot(t)};
@@ -234,7 +253,7 @@ double point_to_plane_rms(const std::vector<PlaneGroup>& groups, const Pose& pos
 }
 
 RefineResult refine_point_to_plane(const std::vector<PlaneGroup>& groups, const Pose& init, int max_iterations,
-                                   bool estimate_scale) {
+                                   bool estimate_scale, double init_scale) {
   RefineResult res;
   res.pose = init;
   for (const auto& g : groups) res.points += g.lidar_points.size();
@@ -263,7 +282,7 @@ RefineResult refine_point_to_plane(const std::vector<PlaneGroup>& groups, const 
     return cost;
   };
   cv::Mat A, b;
-  double scale = 1.0;
+  double scale = estimate_scale ? init_scale : 1.0;
   double cost = normal_equations(res.pose, scale, &A, &b), lambda = 1e-4;
   for (int it = 0; it < max_iterations; ++it) {
     bool improved = false;
@@ -306,6 +325,54 @@ RefineResult refine_point_to_plane(const std::vector<PlaneGroup>& groups, const 
   res.rms = point_to_plane_rms(groups, res.pose, scale);  // unweighted
   res.ok = invertible && std::isfinite(cost);
   return res;
+}
+
+cv::Matx33d rotation_from_normals(const std::vector<std::pair<cv::Vec3d, cv::Vec3d>>& pairs) {
+  cv::Matx33d H = cv::Matx33d::zeros();
+  for (const auto& [a, b] : pairs) H += a * b.t();
+  cv::Mat w, u, vt;
+  cv::SVD::compute(cv::Mat(H), w, u, vt);
+  const cv::Matx33d U(u), V = cv::Matx33d(vt).t();
+  const double s = cv::determinant(V * U.t()) < 0 ? -1.0 : 1.0;
+  return V * cv::Matx33d(1, 0, 0, 0, 1, 0, 0, 0, s) * U.t();
+}
+
+RefineResult solve_from_normals(const std::vector<PlaneGroup>& groups, const Pose& init, std::size_t min_points,
+                                bool estimate_scale) {
+  RefineResult res;
+  res.pose = init;
+  std::vector<std::pair<cv::Vec3d, cv::Vec3d>> pairs;
+  for (const auto& g : groups) {
+    if (g.lidar_points.size() < min_points) continue;
+    cv::Vec3d n = fit_plane_trimmed(g.lidar_points, min_points).n;
+    if ((init.R * n).dot(g.cam_plane.n) < 0) n = -n;
+    pairs.push_back({n, g.cam_plane.n});
+  }
+  if (pairs.size() < 2) return res;
+  res.pose.R = rotation_from_normals(pairs);
+  // With R fixed the residual n . (R p) + n . t + s d is linear in (t, s).
+  const int np = estimate_scale ? 4 : 3;
+  cv::Mat A = cv::Mat::zeros(np, np, CV_64F), b = cv::Mat::zeros(np, 1, CV_64F);
+  double J[4];
+  for (const auto& g : groups) {
+    const cv::Vec3d& n = g.cam_plane.n;
+    for (const auto& p : g.lidar_points) {
+      const double r0 = n.dot(res.pose.R * p) + (estimate_scale ? 0.0 : g.cam_plane.d);
+      J[0] = n[0], J[1] = n[1], J[2] = n[2], J[3] = g.cam_plane.d;
+      for (int i = 0; i < np; ++i) {
+        b.at<double>(i) += g.weight * J[i] * r0;
+        for (int j = 0; j < np; ++j) A.at<double>(i, j) += g.weight * J[i] * J[j];
+      }
+    }
+  }
+  cv::Mat x;
+  if (!cv::solve(A, -b, x, cv::DECOMP_CHOLESKY)) return res;
+  res.pose.t = cv::Vec3d(x.at<double>(0), x.at<double>(1), x.at<double>(2));
+  const double scale = estimate_scale ? x.at<double>(3) : 1.0;
+  // Covariance and RMS at the result (no iterations).
+  RefineResult at = refine_point_to_plane(groups, res.pose, 0, estimate_scale, scale);
+  at.ok = at.ok && std::isfinite(scale) && scale > 0;
+  return at;
 }
 
 double normal_diversity(const std::vector<cv::Vec3d>& normals) {

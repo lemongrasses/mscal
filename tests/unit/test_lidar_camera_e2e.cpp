@@ -7,6 +7,7 @@
 #include <cstdio>
 #include <fstream>
 #include <iostream>
+#include <map>
 
 #include <opencv2/calib3d.hpp>
 #include <opencv2/imgcodecs.hpp>
@@ -121,7 +122,7 @@ class LidarCameraE2E : public ::testing::Test {
     const auto& d = run.diagnostics;
     std::cout << "rotation error " << angle_deg(R, scene_.R) << " deg, translation error " << cv::norm(t - scene_.t) * 100
               << " cm, boards " << d["boards_with_points"] << "/" << d["boards_detected"] << ", rms " << d["residual_rms_m"]
-              << ", scale " << d["distance_scale"] << ", normal agreement " << d["normal_agreement_median_deg"]
+              << ", scale " << d["distance_scale"] << ", normal agreement " << d["normal_agreement_held_out_median_deg"]
               << " deg (median), lobo max " << d["lobo_max_rms_m"] << "\n";
     EXPECT_LT(angle_deg(R, scene_.R), 0.3);
     EXPECT_LT(cv::norm(t - scene_.t), 0.02);
@@ -196,6 +197,63 @@ TEST_F(LidarCameraE2E, FreeScaleFitAbsorbsRangeScaleError) {
   auto v = engine_->validate(free.id, ValidationMode::Acceptance);
   ASSERT_TRUE(v.ok());
   EXPECT_EQ(v.value().outcome, Outcome::Passed);  // |1 - s| = 1.4% < 2%
+}
+
+// rotation_from = point_to_plane vs board_normals on the same scenes (synthetic evidence, printed
+// for docs/evidence/lidar_camera.md): the dense default scene, a 1.4% range-scale error, and a
+// KITTI-like ring scan (64 beams, 2 cm range noise; the upper boards are above the top beam).
+TEST_F(LidarCameraE2E, RotationSourcesCompared) {
+  struct Case {
+    const char* name;
+    double noise, k;
+    bool rings;
+  };
+  const Case cases[] = {{"dense", 0.01, 1.0, false}, {"dense, ranges x1.014", 0.01, 1.014, false}, {"rings, 2 cm", 0.02, 1.0, true}};
+  int idx = 0;
+  std::map<std::string, std::pair<double, double>> err;  // case|method -> (rotation deg, |dt| m)
+  for (const auto& c : cases) {
+    const fs::path dir = base_ / ("cmp_" + std::to_string(idx++));
+    scene_.write_kitti_raw(dir, c.noise, 7, c.k, c.rings);
+    DatasetImport ds;
+    ds.path = dir;
+    ds.reader = "kitti_raw";
+    ds.bindings["image_00"] = "cam0";
+    ds.bindings["velodyne_points"] = "lidar0";
+    auto d = engine_->import_dataset(ds);
+    ASSERT_TRUE(d.ok()) << d.error().to_string();
+    for (const char* method : {"point_to_plane", "board_normals"}) {
+      const auto run = run_lidar_camera(nullptr, {{"rotation_from", method}}, d.value().id);
+      ASSERT_EQ(run.status, RunStatus::Succeeded) << c.name << " " << method << ": " << run.message;
+      const cv::Matx33d R = mat(run.result["T_cam_lidar"]["rotation"]);
+      const auto& tj = run.result["T_cam_lidar"]["translation"];
+      const cv::Vec3d dt = cv::Vec3d(tj[0].get<double>(), tj[1].get<double>(), tj[2].get<double>()) - c.k * scene_.t;
+      const auto& dg = run.diagnostics;
+      err[std::string(c.name) + "|" + method] = {angle_deg(R, scene_.R), cv::norm(dt)};
+      auto v = engine_->validate(run.id, ValidationMode::Acceptance);
+      ASSERT_TRUE(v.ok());
+      std::printf("%-22s %-15s rot %.3f deg  dt x %+.2f y %+.2f z %+.2f cm  boards %d  normals in/held-out %.2f/%s deg  %s\n",
+                  c.name, method, angle_deg(R, scene_.R), dt[0] * 100, dt[1] * 100, dt[2] * 100,
+                  dg["boards_with_points"].get<int>(), dg.value("normal_agreement_in_sample_median_deg", -1.0),
+                  dg.contains("normal_agreement_held_out_median_deg") ? dg["normal_agreement_held_out_median_deg"].dump().substr(0, 5).c_str() : "-",
+                  model::to_string(v.value().outcome).c_str());
+      for (const auto& ch : v.value().checks) {
+        if (ch.status != model::CheckStatus::Passed && ch.check_class != model::CheckClass::Advisory) {
+          std::printf("    %s %s %s\n", ch.id.c_str(), model::to_string(ch.status).c_str(), ch.reason.c_str());
+        }
+      }
+    }
+  }
+  // Regression guards (not acceptance tolerances): the default point_to_plane stays within the
+  // guards of the other tests and no worse than board_normals on the dense scenes (2026-10-22:
+  // 0.16 vs 0.56 deg and 0.13 vs 0.46 deg); the ring scan stays near its observed 0.23 deg / 1.6 cm.
+  for (const char* name : {"dense", "dense, ranges x1.014"}) {
+    const auto p2p = err[std::string(name) + "|point_to_plane"], bn = err[std::string(name) + "|board_normals"];
+    EXPECT_LT(p2p.first, 0.3) << name;
+    EXPECT_LT(p2p.second, 0.02) << name;
+    EXPECT_LE(p2p.first, bn.first) << name;
+  }
+  EXPECT_LT(err["rings, 2 cm|point_to_plane"].first, 0.5);
+  EXPECT_LT(err["rings, 2 cm|point_to_plane"].second, 0.03);
 }
 
 // Intrinsics from an external parameter set (KITTI calib_cam_to_cam format) instead of the Active

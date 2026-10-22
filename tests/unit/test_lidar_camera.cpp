@@ -111,6 +111,24 @@ TEST(LidarCameraPlanes, DistanceScaleIsRecovered) {
   EXPECT_LT(rotation_angle_deg(scaled.pose.R, kTruth.R), 0.2);  // scale, translation and rotation are coupled
 }
 
+// rotation_from = board_normals: rotation from the boards' LiDAR normals, then t and s in closed form.
+TEST(LidarCameraPlanes, SolveFromNormalsIsExactWithoutNoise) {
+  const auto groups = board_groups(0.0, 5, 0.98);
+  Pose start = kTruth;
+  start.R = rot({0.03, -0.02, 0.02}) * start.R;  // ~2 deg: only orients the LiDAR normals
+  start.t += cv::Vec3d(0.1, -0.1, 0.1);           // not used
+  const auto r = solve_from_normals(groups, start, 30, true);
+  ASSERT_TRUE(r.ok);
+  EXPECT_LT(rotation_angle_deg(r.pose.R, kTruth.R), 1e-6);
+  EXPECT_LT(cv::norm(r.pose.t - kTruth.t), 1e-9);
+  EXPECT_NEAR(r.scale, 0.98, 1e-9);
+  EXPECT_LT(r.rms, 1e-9);
+  const auto rigid = solve_from_normals(board_groups(0.0, 5), start, 30, false);
+  ASSERT_TRUE(rigid.ok);
+  EXPECT_LT(cv::norm(rigid.pose.t - kTruth.t), 1e-9);
+  EXPECT_NEAR(rigid.scale, 1.0, 1e-12);  // not estimated
+}
+
 TEST(LidarCameraPlanes, NormalDiversity) {
   EXPECT_NEAR(normal_diversity({{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}), 1.0 / std::sqrt(3.0), 1e-9);
   EXPECT_NEAR(normal_diversity({{1, 0, 0}, {0, 1, 0}, {0.7071, 0.7071, 0}}), 0.0, 1e-6);  // all in one plane

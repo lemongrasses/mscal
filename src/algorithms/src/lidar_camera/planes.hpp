@@ -21,6 +21,10 @@ Plane oriented(cv::Vec3d n, double d);
 // Least-squares plane; `rms` (optional) is the point-to-plane RMS and `normal_sigma_deg`
 // (optional) the approximate standard deviation of the fitted normal (rms over the in-plane spread).
 Plane fit_plane(const std::vector<cv::Vec3d>& pts, double* rms = nullptr, double* normal_sigma_deg = nullptr);
+// fit_plane with up to three trimming passes (points beyond 2.5 RMS dropped) while more than
+// `min_points` remain; `used` (optional) receives the number of points in the final fit.
+Plane fit_plane_trimmed(std::vector<cv::Vec3d> pts, std::size_t min_points, double* rms = nullptr,
+                        double* normal_sigma_deg = nullptr, std::size_t* used = nullptr);
 // The camera-frame plane expressed in the LiDAR frame for pose (R, t).
 Plane to_lidar(const Plane& cam, const cv::Matx33d& R, const cv::Vec3d& t);
 
@@ -68,8 +72,18 @@ struct RefineResult {
 // `estimate_scale`. A fitted s far from 1 means camera board distances and LiDAR ranges disagree
 // in scale (wrong square size or focal length, or a LiDAR range bias), which no rigid T absorbs.
 RefineResult refine_point_to_plane(const std::vector<PlaneGroup>& groups, const Pose& init, int max_iterations = 50,
-                                   bool estimate_scale = false);
+                                   bool estimate_scale = false, double init_scale = 1.0);
 double point_to_plane_rms(const std::vector<PlaneGroup>& groups, const Pose& pose, double scale = 1.0);
+
+// Rotation R minimising sum |R a - b|^2 over pairs (a, b) of unit vectors, every pair equally.
+cv::Matx33d rotation_from_normals(const std::vector<std::pair<cv::Vec3d, cv::Vec3d>>& pairs);
+// Two steps: R from each group's own LiDAR plane normal (fit_plane_trimmed, oriented by init.R)
+// against its camera normal, every board equally; then, with R fixed, translation [and distance
+// scale] in closed form from the point-to-plane residuals n_c . (R p + t) + s d_c (group weights).
+// The point-to-plane terms then decide only t and s, so they cannot trade rotation for translation.
+// Covariance and RMS as for refine_point_to_plane at the result.
+RefineResult solve_from_normals(const std::vector<PlaneGroup>& groups, const Pose& init, std::size_t min_points,
+                                bool estimate_scale);
 
 // sqrt of the smallest eigenvalue of mean(n n^T) over unit normals: 0 when all normals lie in
 // one plane (a translation direction is unobservable), 1/sqrt(3) for three orthogonal ones.

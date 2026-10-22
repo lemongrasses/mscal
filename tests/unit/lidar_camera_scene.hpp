@@ -72,15 +72,72 @@ struct LidarCameraScene {
     return pts;
   }
 
+  // A rotating multi-beam scan like KITTI's HDL-64E (64 beams, +2 to -24.8 deg elevation, 0.17 deg
+  // azimuth, +-60 deg) ray-cast from the LiDAR origin onto the wall, floor and free-standing boards,
+  // with range noise along each ray. Points are in the camera frame. Boards get few, ring-ordered
+  // points (vertically ~2 cm apart at 3 m), unlike the dense grid of camera_points.
+  std::vector<cv::Vec3d> ring_points(double noise, unsigned seed) const {
+    std::mt19937 rng(seed);
+    std::normal_distribution<double> e(0.0, noise);
+    const cv::Vec3d o = t;  // LiDAR origin in the camera frame
+    struct Rect {
+      cv::Matx33d R;
+      cv::Vec3d p;
+      double x0, x1, y0, y1;
+    };
+    std::vector<Rect> rects;
+    for (std::size_t i = 3; i < boards.size(); ++i) {
+      const auto& b = boards[i];
+      const Pose pose = placed_pose(b, square);
+      Rect r;
+      cv::Rodrigues(pose.rvec, r.R);
+      r.p = pose.tvec;
+      r.x0 = -2 * square, r.x1 = (b.cols + 1) * square, r.y0 = -2 * square, r.y1 = (b.rows + 1) * square;
+      rects.push_back(r);
+    }
+    std::vector<cv::Vec3d> pts;
+    constexpr double kDeg = CV_PI / 180.0;
+    for (int beam = 0; beam < 64; ++beam) {
+      const double el = (2.0 - beam * 26.8 / 63.0) * kDeg;
+      for (double az = -60.0; az <= 60.0; az += 0.17) {
+        const cv::Vec3d d = R * cv::Vec3d(std::cos(el) * std::cos(az * kDeg), std::cos(el) * std::sin(az * kDeg), std::sin(el));
+        double best = 1e9;
+        if (d[2] > 1e-9) {  // wall z = 6
+          const double l = (6.0 - o[2]) / d[2];
+          const cv::Vec3d h = o + l * d;
+          if (std::abs(h[0]) <= 5 && h[1] >= -2.5 && h[1] <= 1.6) best = std::min(best, l);
+        }
+        if (d[1] > 1e-9) {  // floor y = 1.6
+          const double l = (1.6 - o[1]) / d[1];
+          const cv::Vec3d h = o + l * d;
+          if (std::abs(h[0]) <= 5 && h[2] >= 1.0 && h[2] <= 6.0) best = std::min(best, l);
+        }
+        for (const auto& r : rects) {
+          const cv::Vec3d n(r.R(0, 2), r.R(1, 2), r.R(2, 2));
+          const double den = n.dot(d);
+          if (std::abs(den) < 1e-9) continue;
+          const double l = n.dot(r.p - o) / den;
+          if (l <= 0 || l >= best) continue;
+          const cv::Vec3d q = r.R.t() * (o + l * d - r.p);
+          if (q[0] >= r.x0 && q[0] <= r.x1 && q[1] >= r.y0 && q[1] <= r.y1) best = l;
+        }
+        if (best < 1e8 && best < 30) pts.push_back(o + (best + e(rng)) * d);
+      }
+    }
+    return pts;
+  }
+
   // Writes image_00/ (two identical frames) and velodyne_points/ (two .bin scans). `range_scale`
-  // scales every LiDAR range (a range-calibration error), 1 = exact.
-  void write_kitti_raw(const std::filesystem::path& dir, double noise, unsigned seed, double range_scale = 1.0) const {
+  // scales every LiDAR range (a range-calibration error), 1 = exact. `rings`: ring_points instead
+  // of the dense grid.
+  void write_kitti_raw(const std::filesystem::path& dir, double noise, unsigned seed, double range_scale = 1.0,
+                       bool rings = false) const {
     namespace fs = std::filesystem;
     fs::create_directories(dir / "image_00" / "data");
     fs::create_directories(dir / "velodyne_points" / "data");
     const cv::Mat img = image();
     std::ofstream its(dir / "image_00" / "timestamps.txt"), vts(dir / "velodyne_points" / "timestamps.txt");
-    const auto pts = camera_points(noise, seed);
+    const auto pts = rings ? ring_points(noise, seed) : camera_points(noise, seed);
     for (int f = 0; f < 2; ++f) {
       char name[32];
       std::snprintf(name, sizeof(name), "%010d", f);
