@@ -24,12 +24,18 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
   prior at the same error. Outcomes do not track the error for either method.
 - The checks constrain residuals, scale and held-out normals, none of which sees a translation
   along the weakly constrained (vertical) direction.
-- Candidate: a board-outline check (in-plane offset of each free-standing board's LiDAR extent from
-  its corner grid; independent of plane distances). Adding a Required check changes the
-  Validation definitions — to be proposed to the owner, not added silently.
+- Cause (2026-10-22, displacement analysis): every KITTI board is 4.9–7.8 m away; rotation and
+  translation trade off about that depth (candidates agree within 2–10 cm at the boards, differ by
+  17–60 cm at 20 m). No check on these scenes can see the trade.
+- The board-outline check is in as **Advisory** (1.3.0, owner decision); on KITTI it does not
+  separate the candidates (reference itself +2–5 cm). Not a fix.
+- Treat a Passed LiDAR–camera validation on scenes with boards at one depth as unverified. Next
+  candidates: a check (or Required condition) on the spread of board distances, and real data
+  with near and far boards.
 
 ## KI-3 Systematic vertical offset of point_to_plane on KITTI
 
 - Mean dt y −15.7 cm over five drives against KITTI's reference; board_normals −1.1 cm. Not seen on
-  synthetic data. Which one is right is undecided (the reference is a toolbox output). Pending:
-  the board-outline check (its first run was stopped by the host for low memory).
+  synthetic data. Which one is right is undecided (the reference is a toolbox output). The
+  board-outline re-run (2026-10-22, one drive at a time, ~250 MB) cannot decide it either: the
+  candidates differ mainly by a rotation/translation trade at the board depth (see KI-2).

@@ -49,7 +49,7 @@ Known limitation: small, strongly skewed boards (~8 px squares) can be missed, a
 not exactly mirror-symmetric (synthetic scene: 9 of 12 boards found, one tilted board found only
 in the un-mirrored image).
 
-## Algorithm `lidar_camera.target_planes` 1.2.0 (kind `lidar_camera`)
+## Algorithm `lidar_camera.target_planes` 1.3.0 (kind `lidar_camera`)
 
 Static scene; inputs: camera intrinsics (the Active result, or an external parameter set named by
 the task), one camera stream, one LiDAR stream.
@@ -81,7 +81,8 @@ distances; points re-selected against the scaled planes from a 15 cm gate), **no
 ≤ 2° (median over boards of the angle between a board's camera PnP normal and the normal of its
 own LiDAR points; **held out** since 1.2.0: each board's LiDAR normal is rotated by the extrinsic
 solved without that board, fewer than 3 such boards → not evaluated → Inconclusive) — all required; board coverage ≥ 0.5 (optional); translation std ≤ 2 cm
-(advisory). Parameter uncertainties (translation std, per-board normal σ) are diagnostics only
+(advisory); **board outline** ≤ 3 cm (advisory, 1.3.0: median in-plane offset of free-standing
+boards' LiDAR extent from their corner grid; below). Parameter uncertainties (translation std, per-board normal σ) are diagnostics only
 and never decide Passed/Failed (requirements 4.12.13); an earlier normal-agreement check that
 divided each angle by its estimated σ was replaced by the median angle for that reason.
 
@@ -218,3 +219,43 @@ Findings:
   are 15–24 cm from the reference (0108 and 0072 with the mount prior; 0108 and 0058 with the
   default prior), and outcomes flip between drives and with the prior for both methods. See
   `docs/known-issues.md` KI-2.
+
+## Initial guess and board outline (algorithm 1.3.0, 2026-10-22)
+
+One drive per process (`scripts/kitti/prior_sensitivity.py`, `board_outline.py`,
+`displacement.py`; the outline check peaks at ~200–270 MB — its first version allocated an N×N
+SVD matrix, which is what exhausted memory). Reference-tool comparison throughout.
+
+**Initial guess.** Six priors per drive, both methods: axes with t = 0 (default), a rough mount
+prior t = (0, −0.08, −0.27) m, and four perturbations of it (4° about x/y/z or a diagonal plus
+0.1–0.15 m).
+
+| drive | same solution (within ~0.1° / 0.5 cm) | different solution → validation | no result |
+|---|---|---|---|
+| 0119 | all 6 | — | — |
+| 0225 | default, mount, p2, p3 | p4: 27° / 16° off → **Failed** (both methods) | p1 (free-scale fit failed) |
+| 0108 | default, mount, p2, p3, p4 | p1: 3.4° / 3.8° off → **Failed** (both) | — |
+| 0072 | mount, p3, p4 | p1: point_to_plane 4.9° off → **Failed**; board_normals 1.0° → Passed | default, p2 (0–1 boards with points) |
+| 0058 | all 6 | — | — |
+
+A bad initial guess either fails the run or lands on a solution that validation fails; in these
+30 cases it never produced a wrong solution that passed. The default prior (t = 0) is too far on
+2011_09_30 (LiDAR 33 cm behind the camera).
+
+**Board outline (Advisory check `board_outline`).** Synthetic scene (equal borders): 5.9 mm over 6
+boards at the true extrinsic (guard < 2 cm); unit test: a 4 cm in-plane shift is measured as
+4 cm, a board flush with a wall is not outlined. On KITTI only 1–2 boards per drive are free
+standing (the two stands), and the reference itself gives +2.3…+3.2 cm vertical (+5.2 cm
+horizontal on 0058) — board borders are not equal, or edge returns bias the extent. Differences
+between candidates are ≤ ~3 cm although they disagree with the reference by 7–20 cm vertically;
+gross failures do show (0072 p1 point_to_plane: +9.6 cm). It stays Advisory.
+
+**Why the scenes cannot decide (displacement).** All boards of every drive are 4.9–7.8 m from
+the camera. For the same LiDAR point, point_to_plane and KITTI's reference differ by a median
+2–10 cm at the boards but 17–60 cm at 20 m (board_normals: 2.5–7 cm at the boards, 16–53 cm at
+20 m): rotation and translation trade off about the board depth, and boards at one depth do not
+constrain the trade. The "15 cm vertical error" is mostly this trade; which candidate is right
+cannot be decided from these scenes, and none of the checks (outline included) can see it.
+Consequence for capture: boards at clearly different distances (e.g. ~2 m and ≥ 10 m) are
+needed for an extrinsic that holds at other ranges. The run now records
+`board_distance_range_m`.
