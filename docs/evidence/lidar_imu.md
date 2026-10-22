@@ -22,7 +22,7 @@ pose in its parent (ROS tf, p_imu = R p_os_imu): 0.17°; read as the inverse: 0.
 x y z w. The Ouster points are in `os_sensor`, child of `os_lidar` (identity rotation, z −0.036 m),
 so the reference LiDAR pose is T_imu_os_sensor = T_imu_os_lidar · T_os_lidar_os_sensor.
 
-## Algorithm `lidar_imu.odometry_alignment` 1.0.0 (kind `lidar_imu`)
+## Algorithm `lidar_imu.odometry_alignment` 1.1.0 (kind `lidar_imu`)
 
 Conventions: `T_lidar_imu`: p_lidar = R p_imu + t (`T_imu_lidar` is its inverse, the LiDAR pose in
 the IMU frame); `timeshift_lidar_imu_s`: t_imu = t_lidar + shift.
@@ -32,7 +32,9 @@ the IMU frame); `timeshift_lidar_imu_s`: t_imu = t_lidar + shift.
    directions — a single scan ring is a line), source = 0.25 m voxel centroids. De-skew with the
    per-point times: the first pass at constant velocity from the scan's own pair (lags the sweep by
    one period), passes 2–3 along the previous pass's trajectory. Scan 0 is re-de-skewed once the
-   first pair's motion is known. Scans are read one at a time per pass.
+   first pair's motion is known. Since 1.1.0 the refinement passes register each scan to a local map
+   of the last 10 de-skewed scans in the world frame (0.1 m voxel centroids; `map_scans`), not to the
+   previous scan alone. Scans are read one at a time per pass.
 2. Rates from consecutive registered poses (failed pairs skipped); time shift by |w| correlation,
    then refined with the full angular velocity (`refine_shift`: vector residual with R and the gyro
    bias fixed, re-estimated at the best shift); rotation and gyro bias by Kabsch with outlier
@@ -61,7 +63,9 @@ elevation, every point ray-cast at its own firing time (1 cm range noise); Ouste
 | 16 beams × 512, 16 s | 0.11° | 47 mm | 16.6 ms | Failed (scale, halves) |
 | 32 × 1024, 30 s, 1 odometry pass | 0.083° | 48 mm | 13.0 ms | Failed |
 | 32 × 1024, 30 s, 2 passes | 0.035° | 9.9 mm | 13.7 ms | Failed (halves 33.5 mm) |
-| **32 × 1024, 30 s, 3 passes (default, test)** | **0.033°** | **10.0 mm** | **14.1 ms** | **Passed** |
+| 32 × 1024, 30 s, 3 passes, scan-to-scan (1.0.0) | 0.033° | 10.0 mm | 14.1 ms | Passed |
+| 32 × 1024, 30 s, 3 passes, local map of 5 scans | 0.010° | 3.5 mm | 14.4 ms | Passed |
+| **32 × 1024, 30 s, 3 passes, local map of 10 (1.1.0 default, test)** | **0.006°** | **1.3 mm** | **14.7 ms** | **Passed** |
 | 32 × 1024, 60 s, 2 passes | 0.010° | 9.1 mm | 13.7 ms | Passed |
 | rotation about one axis only | — | — | — | Failed (rotational excitation) |
 
@@ -71,8 +75,8 @@ errors are noise-limited by the odometry (rates ≈ 0.012 rad/s, positions ≈ 3
 de-skew convergence; a sparse 16-beam scan over 16 s leaves the lever arm to ≈ 4 cm and validation
 fails it, as it should.
 
-Regression guards in `RecoversKnownExtrinsicAndTimeOffset`: rotation < 0.1°, translation < 25 mm,
-|Δshift| < 2.5 ms, outcome Passed, adopted and exported (`lidar_imu.yaml`).
+Regression guards in `RecoversKnownExtrinsicAndTimeOffset`: rotation < 0.05°, translation < 10 mm,
+|Δshift| < 1.5 ms, outcome Passed, adopted and exported (`lidar_imu.yaml`).
 
 ## Hilti 2021 UZH tracking area run 2 (reference-tool comparison, 2026-10-23)
 
@@ -80,19 +84,24 @@ Regression guards in `RecoversKnownExtrinsicAndTimeOffset`: rotation < 0.1°, tr
 
 | | rotation vs calibration.yaml | translation | time shift | validation |
 |---|---|---|---|---|
-| Ouster – alphasense IMU | 0.35° | 162 mm off | +16.4 ms | **Failed** |
-| Ouster – Ouster IMU | 0.26° | 195 mm off | +17.5 ms | **Failed** |
+| Ouster – alphasense IMU, 1.0.0 (scan-to-scan) | 0.35° | 162 mm off | +16.4 ms | **Failed** |
+| Ouster – Ouster IMU, 1.0.0 | 0.26° | 195 mm off | +17.5 ms | **Failed** |
+| **Ouster – alphasense IMU, 1.1.0 (local map)** | **0.14°** | **32 mm off** | +15.8 ms | **Failed** |
+| **Ouster – Ouster IMU, 1.1.0** | **0.25°** | **55 mm off** | +16.4 ms | **Failed** |
+
+1.1.0 also moved gravity from 8.74 to 9.56 m/s², trajectory scale from 0.86 to 0.91 and the halves'
+translation difference from 23 cm to 2.1 cm.
 
 - Rotation agrees with the provider's calibration within 0.3°; the two time shifts differ by
   1.1 ms, matching the −1.0 ms between the two IMUs found independently.
-- The recording is a SLAM walk, not a calibration motion: rotation-rate excitation 0.17 rad/s on the
-  weakest axis (Mandatory ≥ 0.2 fails), gravity 8.74 m/s², trajectory scale 0.86, halves 23 cm
-  apart. Translation is not determined by this recording and the validation says so.
-- Runtime 277 s, 67 MB peak for 600 Ouster scans × 3 passes.
-- **Odometry vs Vicon** (`/vicon/phasma`, ground truth of the prism, `scripts/hilti/odometry_vs_vicon.py`):
-  over 1 s windows the odometry displacement is a median **0.970** of Vicon's (508 windows > 0.2 m);
-  path lengths 59.6 m vs 68.4 m (Vicon's includes prism jitter). The scan-to-scan odometry is about
-  3 % short on real data (not seen on the synthetic scene: 0.994–1.002) — the known pull of
-  scan-to-scan registration towards no motion when both scans share the sensor's ring pattern. Part
-  of the trajectory-scale failure (0.86) comes from it. Next: scan-to-local-map registration
-  (`docs/known-issues.md` KI-4).
+- The recording is a SLAM walk, not a calibration motion: rotation-rate excitation 0.16–0.17 rad/s on
+  the weakest axis (Mandatory ≥ 0.2 fails); with 1.1.0 also gravity (9.56 m/s²), trajectory scale
+  (0.91) and the rate residual (0.062 rad/s) fail. The validation does not pass a result this
+  recording cannot support.
+- Runtime 277 s / 67 MB (1.0.0), 206 s / 96 MB (1.1.0) for 600 Ouster scans × 3 passes.
+- **Odometry vs Vicon** (`/vicon/phasma`, ground truth of the prism, `scripts/hilti/odometry_vs_vicon.py`;
+  the odometry is turned into a prism trajectory with /tf_static imu → prism and the yaml's LiDAR
+  pose): displacement over 1 s windows, median ratio odometry / Vicon (508 windows > 0.2 m):
+  1.0.0 scan-to-scan ≈ 0.970 (LiDAR origin vs prism, before the prism correction), 1.1.0 local map
+  **0.980** (prism-exact, median |difference| 40 mm). Still about 2 % short on real data (synthetic:
+  0.994–1.002); `docs/known-issues.md` KI-4.

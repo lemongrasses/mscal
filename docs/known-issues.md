@@ -40,10 +40,12 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
   board-outline re-run (2026-10-22, one drive at a time, ~250 MB) cannot decide it either: the
   candidates differ mainly by a rotation/translation trade at the board depth (see KI-2).
 
-## KI-4 LiDAR odometry about 3 % short on real data (lidar_imu 1.0)
+## KI-4 LiDAR odometry about 2 % short on real data (lidar_imu 1.1)
 
-- Seen: 2026-10-23, Hilti 2021 UZH run 2, Ouster OS0-64: odometry displacement over 1 s = 0.970 ×
-  Vicon (median of 508 windows). Synthetic scene: 0.994–1.002.
-- Effect: the lever-arm fit sees a shortened trajectory (trajectory_scale check, Required, catches it).
-- Likely cause: scan-to-scan registration with both scans in the sensor's ring pattern.
-- Next: register each scan to a local map of recent scans (world frame), then re-check against Vicon.
+- Seen: 2026-10-23, Hilti 2021 UZH run 2, Ouster OS0-64, against Vicon (prism): displacement over
+  1 s windows, median ratio 0.970 with scan-to-scan registration (1.0), 0.980 with a local map of
+  10 scans (1.1). Synthetic scene: 0.994–1.002.
+- Effect: the lever-arm fit sees a shortened trajectory (trajectory_scale, Required: 0.91 with 1.1).
+- The local map removed part of it (the ring-pattern pull). Remaining suspects (unverified): Ouster
+  range or beam-angle calibration, a Vicon/LiDAR time offset, the hall's geometry.
+- Next: a recording with calibration motion; compare segment by segment against Vicon.
