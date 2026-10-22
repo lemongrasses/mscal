@@ -6,6 +6,7 @@
 #include "camera_intrinsics/camera_intrinsics.hpp"
 #include "imu_noise/imu_noise.hpp"
 #include "lidar_camera/lidar_camera.hpp"
+#include "lidar_imu/lidar_imu.hpp"
 
 namespace mscal::algorithms {
 
@@ -44,6 +45,7 @@ Status check_result_values(const std::string& kind, const Json& values) {
   }
   if (kind == "camera_imu") return values.contains("T_cam_imu") ? check_rigid(values["T_cam_imu"], "T_cam_imu") : make_error("params.values", "missing T_cam_imu");
   if (kind == "lidar_camera") return values.contains("T_cam_lidar") ? check_rigid(values["T_cam_lidar"], "T_cam_lidar") : make_error("params.values", "missing T_cam_lidar");
+  if (kind == "lidar_imu") return values.contains("T_lidar_imu") ? check_rigid(values["T_lidar_imu"], "T_lidar_imu") : make_error("params.values", "missing T_lidar_imu");
   return make_error("params.kind", "external parameters of kind '" + kind + "' are not supported");
 }
 
@@ -60,6 +62,7 @@ Registry& Registry::builtin() {
     imu_noise::register_builtin(*reg);
     camera_imu::register_builtin(*reg);
     lidar_camera::register_builtin(*reg);
+    lidar_imu::register_builtin(*reg);
     return reg;
   }();
   return *r;

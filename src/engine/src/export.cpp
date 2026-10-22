@@ -263,6 +263,25 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     MSCAL_TRY(write_file_atomic(res.dir / "lidar_camera.yaml", y.str()));
     res.files.push_back(res.dir / "lidar_camera.yaml");
   }
+  if (opts.yaml && run.kind == "lidar_imu" && run.result.contains("T_lidar_imu")) {
+    std::ostringstream y;
+    y.precision(12);
+    y << "# LiDAR-IMU extrinsic written by mscal " << kVersion << "\n"
+      << "# p_lidar = T_lidar_imu * p_imu; T_imu_lidar = inverse (LiDAR pose in the IMU frame)\n"
+      << "# t_imu = t_lidar + timeshift_lidar_imu\n";
+    for (const char* name : {"T_lidar_imu", "T_imu_lidar"}) {
+      const Json& T = run.result[name];
+      y << name << ":\n";
+      for (std::size_t r = 0; r < 3; ++r) {
+        y << "  - [" << T["rotation"][r][0].get<double>() << ", " << T["rotation"][r][1].get<double>() << ", "
+          << T["rotation"][r][2].get<double>() << ", " << T["translation"][r].get<double>() << "]\n";
+      }
+      y << "  - [0.0, 0.0, 0.0, 1.0]\n";
+    }
+    y << "timeshift_lidar_imu: " << run.result.value("timeshift_lidar_imu_s", 0.0) << "\n";
+    MSCAL_TRY(write_file_atomic(res.dir / "lidar_imu.yaml", y.str()));
+    res.files.push_back(res.dir / "lidar_imu.yaml");
+  }
   if (opts.html) {
     std::ostringstream h;
     h << "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>mscal calibration report</title>"

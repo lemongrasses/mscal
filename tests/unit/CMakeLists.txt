@@ -17,3 +17,5 @@ target_include_directories(test_camera_imu PRIVATE ${PROJECT_SOURCE_DIR}/src/alg
 mscal_add_test(test_lidar_camera SOURCES test_lidar_camera.cpp LIBS mscal::algorithms opencv_calib3d)
 target_include_directories(test_lidar_camera PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)
 mscal_add_test(test_lidar_camera_e2e SOURCES test_lidar_camera_e2e.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
+mscal_add_test(test_lidar_imu SOURCES test_lidar_imu.cpp LIBS mscal::engine mscal::algorithms mscal::data opencv_calib3d)
+target_include_directories(test_lidar_imu PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)

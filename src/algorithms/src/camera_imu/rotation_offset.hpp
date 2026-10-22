@@ -61,6 +61,20 @@ struct RotationEstimate {
 // Solves w_cam = R (w_gyro - b) by alternating Kabsch/SVD and bias updates with outlier rejection.
 RotationEstimate estimate_rotation(const std::vector<CameraRate>& cam, const GyroSeries& gyro, double shift_s);
 
+// Refines a time shift with the full angular velocity: with the rotation and bias of `start` fixed,
+// shifts within +-range_s of `start_shift` are scored by the trimmed vector residual
+// |w_cam - R (mean gyro - b)| (residuals capped at 3x the median at the start); the rotation and bias
+// are then re-estimated at the best shift, and the search repeats on a 10x finer grid. The |w|
+// correlation of estimate_shift ignores the axes, so its peak is broad for smooth motion and can be
+// pulled several ms by gyro bias and noise.
+struct RefinedShift {
+  bool ok = false;
+  double shift_s = 0;
+  RotationEstimate rotation;
+};
+RefinedShift refine_shift(const std::vector<CameraRate>& cam, const GyroSeries& gyro, double start_shift,
+                          const RotationEstimate& start, double range_s = 0.02, double step_s = 0.0005);
+
 double rotation_angle_deg(const cv::Matx33d& a, const cv::Matx33d& b);  // angle of a^T b
 cv::Vec4d quaternion_xyzw(const cv::Matx33d& R);
 

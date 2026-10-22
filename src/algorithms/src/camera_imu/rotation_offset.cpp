@@ -150,6 +150,48 @@ RotationEstimate estimate_rotation(const std::vector<CameraRate>& cam, const Gyr
   return r;
 }
 
+RefinedShift refine_shift(const std::vector<CameraRate>& cam, const GyroSeries& gyro, double start_shift,
+                          const RotationEstimate& start, double range_s, double step_s) {
+  RefinedShift out;
+  if (!start.ok) return out;
+  double shift = start_shift;
+  RotationEstimate rot = start;
+  for (int round = 0; round < 2; ++round) {
+    // Cap from the residuals at the current shift.
+    std::vector<double> res0;
+    for (const auto& c : cam) {
+      if (gyro.covers(c.t0 + shift, c.t1 + shift)) res0.push_back(cv::norm(c.w - rot.R_cam_imu * (gyro.mean(c.t0 + shift, c.t1 + shift) - rot.gyro_bias)));
+    }
+    if (res0.size() < 10) return out;
+    std::nth_element(res0.begin(), res0.begin() + static_cast<std::ptrdiff_t>(res0.size() / 2), res0.end());
+    const double cap = std::max(3.0 * res0[res0.size() / 2], 1e-4);
+    const auto cost = [&](double s) {
+      double sum = 0;
+      std::size_t n = 0;
+      for (const auto& c : cam) {
+        if (!gyro.covers(c.t0 + s, c.t1 + s)) continue;
+        const double e = cv::norm(c.w - rot.R_cam_imu * (gyro.mean(c.t0 + s, c.t1 + s) - rot.gyro_bias));
+        sum += std::min(e, cap) * std::min(e, cap);
+        ++n;
+      }
+      return n ? sum / static_cast<double>(n) : 1e300;
+    };
+    const double range = round == 0 ? range_s : 2 * step_s, step = round == 0 ? step_s : step_s / 10;
+    double best = shift, best_cost = cost(shift);
+    for (double s = shift - range; s <= shift + range + 1e-12; s += step) {
+      const double c = cost(s);
+      if (c < best_cost) best_cost = c, best = s;
+    }
+    shift = best;
+    rot = estimate_rotation(cam, gyro, shift);
+    if (!rot.ok) return out;
+  }
+  out.ok = true;
+  out.shift_s = shift;
+  out.rotation = rot;
+  return out;
+}
+
 double rotation_angle_deg(const cv::Matx33d& a, const cv::Matx33d& b) {
   cv::Vec3d rv;
   cv::Rodrigues(a.t() * b, rv);
