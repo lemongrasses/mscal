@@ -20,7 +20,8 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
 
 - Seen: 2026-10-22, algorithm/validator 1.2.0, five KITTI raw calibration drives (reference-tool
   comparison, `docs/evidence/lidar_camera.md`). point_to_plane runs 15–24 cm from KITTI's
-  reference pass acceptance on three drives; outcomes do not track the error for either method.
+  reference pass acceptance (two of five drives per prior setting); 0058 passes or fails with the
+  prior at the same error. Outcomes do not track the error for either method.
 - The checks constrain residuals, scale and held-out normals, none of which sees a translation
   along the weakly constrained (vertical) direction.
 - Candidate: a board-outline check (in-plane offset of each free-standing board's LiDAR extent from

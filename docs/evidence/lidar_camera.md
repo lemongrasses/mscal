@@ -190,13 +190,14 @@ boards were too similar in normal for the closed-form update, "only 1 board has 
 |---|---|---|---|---|
 | 2011_09_26_0119 | 0.72° / 5.9 cm (−5.4) | Failed (normals 3.43°) | 1.97° / 16.8 cm (+16.6) | Failed (normals) |
 | 2011_09_28_0225 | 2.27° / 21.2 cm (−19.8) | Failed (normals 2.10°) | 0.75° / 9.4 cm (−7.2) | Passed |
-| 2011_09_29_0108 | 1.55° / 14.8 cm (−14.7) | **Passed** | 0.80° / 7.5 cm (−6.6) | Passed |
+| 2011_09_29_0108 | 1.57° / 14.9 cm (−14.8) | **Passed** | 0.80° / 7.5 cm (−6.6) | Passed |
 | 2011_09_30_0072 | 2.34° / 24.4 cm (−22.3) | **Passed** | 1.43° / 15.9 cm (−11.6) | Failed (normals, LOBO) |
-| 2011_10_03_0058 | 1.66° / 16.6 cm (−16.1) | **Passed** | 0.86° / 5.3 cm (+3.3) | Failed (normals, LOBO) |
+| 2011_10_03_0058 | 1.67° / 16.7 cm (−16.2) | Failed (LOBO 50.8 mm) | 0.86° / 5.3 cm (+3.3) | Failed (normals, LOBO) |
 | **mean** | **1.72° / 16.6 cm, dt y −15.7** | | **1.16° / 11.0 cm, dt y −1.1** | |
 
-(0225/0108/0058 with the default prior give the same numbers within 0.1°/1 cm; rigid model,
-point_to_plane: mean 1.67° / 14.3 cm over the four drives that run.)
+(With the default prior the four drives that run give the same errors within 0.1°/1 cm, but
+point_to_plane on 0058 then *passes* — leave-one-board-out 50.8 mm vs 5 cm flips with the prior at
+the same error. Rigid model, point_to_plane, default prior: mean 1.67° / 14.3 cm over four drives.)
 
 Findings:
 
@@ -213,6 +214,7 @@ Findings:
   (LiDAR board extent vs the detected corner grid in board coordinates, which does not use plane
   distances; `scripts/kitti/board_outline.py`) was written but its run was stopped by the host for
   low memory; not yet re-run.
-- **Validation does not bound translation error on real data:** point_to_plane passes three drives
-  that are 15–24 cm from the reference, and outcomes flip between drives for both methods. See
+- **Validation does not bound translation error on real data:** point_to_plane passes drives that
+  are 15–24 cm from the reference (0108 and 0072 with the mount prior; 0108 and 0058 with the
+  default prior), and outcomes flip between drives and with the prior for both methods. See
   `docs/known-issues.md` KI-2.

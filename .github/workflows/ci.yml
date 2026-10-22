@@ -8,8 +8,8 @@ on:
 jobs:
   build-test:
     # x86_64 and ARM64 (Ubuntu 22.04 is also the JetPack 6 base of the Jetson Orin).
-    # Hosted ARM64 runners (ubuntu-22.04-arm) are free for public repositories; a private
-    # repository needs larger runners or a self-hosted runner (e.g. the Jetson, label "jetson").
+    # Hosted ARM64 runners (ubuntu-22.04-arm) ran this private repository's jobs (2026-10-22);
+    # a self-hosted runner on the Jetson (label "jetson") is the alternative if that changes.
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
