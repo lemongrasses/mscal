@@ -8,3 +8,5 @@ mscal_add_test(test_engine SOURCES test_engine.cpp LIBS mscal::engine opencv_cal
 if(MSCAL_BUILD_GUI)
   mscal_add_test(test_gui SOURCES test_gui.cpp LIBS mscal_gui_lib opencv_calib3d opencv_imgcodecs)
 endif()
+mscal_add_test(test_imu_noise SOURCES test_imu_noise.cpp LIBS mscal::algorithms)
+target_include_directories(test_imu_noise PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)

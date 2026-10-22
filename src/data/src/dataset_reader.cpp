@@ -12,6 +12,7 @@
 
 #include "mscal/core/hash.hpp"
 #include "mscal/core/time.hpp"
+#include "imu_readers.hpp"
 
 namespace mscal::data {
 namespace {
@@ -75,6 +76,16 @@ class EurocAslReader final : public DatasetReader {
     const auto it = frames_.find(stream);
     if (it == frames_.end()) return make_error("data.stream", "no image stream '" + stream + "'");
     return it->second;
+  }
+
+  Result<ImuColumns> read_imu(const std::string& stream, const std::vector<int>& axes, double t_start_s,
+                              double t_end_s) const override {
+    for (const auto& si : streams_) {
+      if (si.name == stream && si.kind == "imu") {
+        return detail::read_asl_imu_csv(mav0_ / stream / "data.csv", axes, t_start_s, t_end_s);
+      }
+    }
+    return make_error("data.stream", "no IMU stream '" + stream + "'");
   }
 
   std::vector<fs::path> files() const override {
@@ -294,11 +305,16 @@ Result<std::unique_ptr<DatasetReader>> open_reader(const std::string& reader, co
   if (ec) return make_error("data.not_found", "dataset path not found: '" + path_in.string() + "'");
   if (reader == "euroc_asl") return EurocAslReader::open(path);
   if (reader == "image_folder") return ImageFolderReader::open(path);
+  if (reader == "tum_vi_npy") return detail::open_tum_vi_npy(path);
+  if (reader == "imu_csv") return detail::open_imu_csv(path);
   if (reader == "auto") {
+    if (fs::is_regular_file(path) && path.extension() == ".npy") return detail::open_tum_vi_npy(path);
+    if (fs::is_regular_file(path) && path.extension() == ".csv") return detail::open_imu_csv(path);
     if (fs::is_directory(path / "mav0") || path.filename() == "mav0") return EurocAslReader::open(path);
     return ImageFolderReader::open(path);
   }
-  return make_error("data.reader", "unknown reader '" + reader + "' (euroc_asl, image_folder, auto)");
+  return make_error("data.reader",
+                    "unknown reader '" + reader + "' (auto, euroc_asl, image_folder, tum_vi_npy, imu_csv)");
 }
 
 model::Fingerprint compute_fingerprint(const fs::path& root, const std::vector<fs::path>& files_in) {

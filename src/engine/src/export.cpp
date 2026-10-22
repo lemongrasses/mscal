@@ -187,6 +187,21 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     MSCAL_TRY(write_file_atomic(res.dir / "calibration.json", doc.dump(2) + "\n"));
     res.files.push_back(res.dir / "calibration.json");
   }
+  if (opts.yaml && run.kind == "imu_noise" && run.result.contains("kalibr")) {
+    const Json& k = run.result["kalibr"];
+    std::ostringstream y;
+    y.precision(10);
+    y << "# Kalibr-style IMU noise parameters written by mscal " << kVersion << "\n"
+      << "# Values are Allan-variance estimates (maximum over axes), NOT inflated.\n"
+      << "# Kalibr users commonly inflate them (e.g. noise x2, random walk x10) for real motion.\n"
+      << "accelerometer_noise_density: " << k.value("accelerometer_noise_density", 0.0) << "  # [m/s^2/sqrt(Hz)]\n"
+      << "accelerometer_random_walk: " << k.value("accelerometer_random_walk", 0.0) << "  # [m/s^3/sqrt(Hz)]\n"
+      << "gyroscope_noise_density: " << k.value("gyroscope_noise_density", 0.0) << "  # [rad/s/sqrt(Hz)]\n"
+      << "gyroscope_random_walk: " << k.value("gyroscope_random_walk", 0.0) << "  # [rad/s^2/sqrt(Hz)]\n"
+      << "update_rate: " << run.result["data"].value("sample_rate_hz", 0.0) << "  # [Hz]\n";
+    MSCAL_TRY(write_file_atomic(res.dir / "imu.yaml", y.str()));
+    res.files.push_back(res.dir / "imu.yaml");
+  }
   if (opts.yaml && run.kind == "camera_intrinsics" && run.result.contains("intrinsics")) {
     // Kalibr radtan has 4 coefficients; a 5-coefficient (k3) result is OpenCV-only.
     if (run.result["distortion"]["coefficients"].size() == 4) {
@@ -218,6 +233,25 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
         << "</td><td><code>" << esc(s["id"]) << "</code></td></tr>";
     }
     h << "</table>";
+    if (run.result.contains("gyro") && run.result.contains("accel")) {
+      h << "<h2>Result</h2><p>Allan-variance noise coefficients (SI). N: white-noise density, K: rate random "
+           "walk (bias random walk density), B: bias instability.</p><table><tr><th>Axis</th><th>N</th><th>K</th>"
+           "<th>B</th><th>&tau;<sub>B</sub> [s]</th><th>Converted</th></tr>";
+      for (const char* sensor : {"gyro", "accel"}) {
+        const Json& u = run.result[sensor]["units"];
+        for (const char* a : {"x", "y", "z"}) {
+          const Json& ax = run.result[sensor]["axes"][a];
+          std::string conv;
+          for (auto it = ax["converted"].begin(); it != ax["converted"].end(); ++it) conv += it.key() + "=" + num(it.value()) + " ";
+          h << "<tr><td>" << sensor << " " << a << "</td><td>" << num(ax["N"]) << " " << esc(u.value("N", "")) << "</td><td>"
+            << num(ax["K"]) << " " << esc(u.value("K", "")) << "</td><td>" << num(ax["B"]) << " " << esc(u.value("B", ""))
+            << "</td><td>" << num(ax["tau_B_s"]) << "</td><td>" << esc(conv) << "</td></tr>";
+        }
+      }
+      const Json& dd = run.result["data"];
+      h << "</table><p>Data: " << num(dd.value("duration_s", Json())) << " s at " << num(dd.value("sample_rate_hz", Json()))
+        << " Hz, " << dd.value("samples", 0) << " samples.</p>";
+    }
     if (run.result.contains("intrinsics")) {
       const Json& in = run.result["intrinsics"];
       h << "<h2>Result</h2><table><tr><th>Model</th><td>" << esc(run.result.value("model", "")) << "</td></tr>"

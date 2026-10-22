@@ -1,4 +1,4 @@
-add_library(mscal_data src/dataset_reader.cpp)
+add_library(mscal_data src/dataset_reader.cpp src/imu_readers.cpp)
 add_library(mscal::data ALIAS mscal_data)
 target_include_directories(mscal_data PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(mscal_data

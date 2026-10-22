@@ -4,6 +4,8 @@
 // Supported readers:
 //   "euroc_asl"    EuRoC / ASL folder (mav0/<stream>/data.csv + data/); also TUM-VI exports
 //   "image_folder" a directory of images (sorted by name; numeric names are timestamps in ns)
+//   "tum_vi_npy"   TUM-VI static IMU .npy (float64 rows: t[s], gyro xyz, accel xyz, temperature)
+//   "imu_csv"      CSV with header, columns t[s], wx, wy, wz, ax, ay, az (rad/s, m/s^2)
 
 #include <cstdint>
 #include <filesystem>
@@ -32,6 +34,19 @@ struct StreamInfo {
   nlohmann::json details = nlohmann::json::object();  // resolution, rate, sensor.yaml summary
 };
 
+// IMU samples in SI units: gyro rad/s (axes 0-2), accel m/s^2 (axes 3-5).
+struct ImuColumns {
+  std::size_t count = 0;
+  double t_first_s = 0;
+  double t_last_s = 0;
+  double dt_mean_s = 0;         // (t_last - t_first) / (count - 1) == mean(diff(t))
+  double dt_max_dev_ratio = 0;  // max |dt - dt_mean| / dt_mean
+  std::size_t non_increasing = 0;  // timestamps that did not increase
+  std::vector<int> axes;                     // requested axes, in order
+  std::vector<std::vector<double>> columns;  // one per requested axis
+  nlohmann::json extra = nlohmann::json::object();  // e.g. temperature range
+};
+
 class DatasetReader {
  public:
   virtual ~DatasetReader() = default;
@@ -39,6 +54,13 @@ class DatasetReader {
   virtual const fs::path& root() const = 0;
   virtual std::vector<StreamInfo> streams() const = 0;
   virtual Result<std::vector<ImageFrame>> image_frames(const std::string& stream) const = 0;
+  // Reads IMU axes (subset of 0..5) for samples with t in [t_start, t_end] (t_end <= 0: to the end),
+  // with time measured from the first sample of the stream.
+  virtual Result<ImuColumns> read_imu(const std::string& stream, const std::vector<int>& axes,
+                                      double t_start_s = 0, double t_end_s = 0) const {
+    (void)stream, (void)axes, (void)t_start_s, (void)t_end_s;
+    return make_error("data.stream", reader_id() + " provides no IMU streams");
+  }
   // Every file this reader consumes (for fingerprinting), absolute paths.
   virtual std::vector<fs::path> files() const = 0;
   // Clock information for the dataset record (unit, domain or "unknown").

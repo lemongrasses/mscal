@@ -2,6 +2,7 @@
 
 #include <CLI/CLI.hpp>
 
+#include <cmath>
 #include <csignal>
 #include <cstdio>
 #include <iostream>
@@ -91,6 +92,18 @@ void print_validation(const model::Validation& v) {
 }
 
 void print_result(const Json& r) {
+  if (r.contains("gyro") && r.contains("accel")) {  // imu_noise
+    std::printf("  %-8s %12s %12s %12s %10s\n", "axis", "N", "K", "B", "tau_B[s]");
+    for (const char* sensor : {"gyro", "accel"}) {
+      for (const char* a : {"x", "y", "z"}) {
+        const Json& ax = r[sensor]["axes"][a];
+        auto v = [&](const char* k) { return ax[k].is_number() ? ax[k].get<double>() : std::nan(""); };
+        std::printf("  %-5s %s %12.4e %12.4e %12.4e %10.1f\n", sensor, a, v("N"), v("K"), v("B"), v("tau_B_s"));
+      }
+    }
+    std::cout << "  units: gyro N rad/s/sqrt(Hz), K rad/s^2/sqrt(Hz), B rad/s; accel m/s^2/sqrt(Hz), m/s^3/sqrt(Hz), m/s^2\n";
+    return;
+  }
   if (!r.contains("intrinsics")) {
     std::cout << r.dump(2) << "\n";
     return;

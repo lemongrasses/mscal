@@ -90,6 +90,37 @@ def own(binary):
         cli.cleanup()
 
 
+def tum_imu(binary):
+    npy = os.path.join(ROOT, "tum_vi", "raw", "imu_static", "dataset-calib-imu-static2.npy")
+    if not os.path.exists(npy):
+        print("TUM-VI imu-static2.npy not found; skipping that part")
+        return
+    cli = Cli(binary, "tum_imu")
+    try:
+        cli("init", cli.ws)
+        cli("sensor", "add", "imu0", "--role", "imu")
+        cli("dataset", "import", npy, "--bind", "imu=imu0")
+        cli("task", "create", "--kind", "imu_noise", "--sensor", "imu0", "--dataset", "latest")
+        cli("run", "latest")
+        run = cli.latest_run()
+        check(run["status"] == "succeeded", run["message"])
+        res = run["result"]
+        mean = lambda s, k: sum(res[s]["axes"][a][k] for a in "xyz") / 3
+        # Reference comparison: TUM-VI published Allan values for this recording
+        # (gyro N 8.0e-5, accel N 1.4e-3, gyro K 2.2e-6, accel K 8.6e-5). Guards: N within 20%,
+        # K within a factor 2 (long-tau estimates are noisy).
+        check(abs(mean("gyro", "N") / 8.0e-5 - 1) < 0.2, f"gyro N {mean('gyro', 'N')}")
+        check(abs(mean("accel", "N") / 1.4e-3 - 1) < 0.2, f"accel N {mean('accel', 'N')}")
+        check(0.5 < mean("gyro", "K") / 2.2e-6 < 2.0, f"gyro K {mean('gyro', 'K')}")
+        check(0.5 < mean("accel", "K") / 8.6e-5 < 2.0, f"accel K {mean('accel', 'K')}")
+        out = cli("validate", "latest")
+        check(": passed" in out.splitlines()[0], out)
+        print(f"TUM-VI imu-static2: gyro N {mean('gyro', 'N'):.3e} K {mean('gyro', 'K'):.3e}; "
+              f"accel N {mean('accel', 'N'):.3e} K {mean('accel', 'K'):.3e}")
+    finally:
+        cli.cleanup()
+
+
 def main():
     if not ROOT or not os.path.isdir(ROOT):
         print("MSCAL_DATASETS not set; skipping dataset end-to-end tests")
@@ -97,6 +128,7 @@ def main():
     euroc(sys.argv[1])
     tum(sys.argv[1])
     own(sys.argv[1])
+    tum_imu(sys.argv[1])
     print("e2e_cli_datasets: OK")
     return 0
 

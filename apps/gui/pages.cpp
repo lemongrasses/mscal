@@ -288,6 +288,9 @@ void TaskPage::rebuild_forms(const std::string& algorithm_id) {
   advanced_ = new SettingsForm(algo->info().settings, true);
   basic_host_->layout()->addWidget(basic_);
   advanced_host_->layout()->addWidget(advanced_);
+  bool has_target = false;
+  for (const auto& sp : algo->info().settings) has_target = has_target || sp.key == "target";
+  target_->setVisible(has_target);
 }
 
 void TaskPage::fill_acceptance(const model::Task* task) {
@@ -399,7 +402,7 @@ void TaskPage::save_task() {
   if (!engine_) return;
   Json settings = basic_->values();
   for (auto& [k, v] : advanced_->values().items()) settings[k] = v;
-  settings["target"] = target_->value();
+  if (target_->isVisibleTo(this)) settings["target"] = target_->value();
   if (task_id_.empty()) {
     engine::TaskSpec spec;
     spec.name = ss(name_->text());
@@ -604,6 +607,14 @@ void HistoryPage::show_run(const std::string& run_id) {
   const auto& run = r.value();
   QString text = QString("<b>%1</b> — <span style='color:%2'>%3</span> — %4")
                      .arg(qs(run.id), color_for(model::to_string(run.status)), qs(model::to_string(run.status)), qs(run.message).toHtmlEscaped());
+  if (run.result.contains("gyro") && run.result.contains("accel")) {
+    const Json& k = run.result["kalibr"];
+    text += QString("<br>gyro N %1 rad/s/√Hz, K %2 rad/s²/√Hz &nbsp; accel N %3 m/s²/√Hz, K %4 m/s³/√Hz (max over axes)")
+                .arg(k.value("gyroscope_noise_density", 0.0), 0, 'g', 4)
+                .arg(k.value("gyroscope_random_walk", 0.0), 0, 'g', 4)
+                .arg(k.value("accelerometer_noise_density", 0.0), 0, 'g', 4)
+                .arg(k.value("accelerometer_random_walk", 0.0), 0, 'g', 4);
+  }
   if (run.result.contains("intrinsics")) {
     const Json& in = run.result["intrinsics"];
     text += QString("<br>%1 %2×%3 &nbsp; fx %4 &nbsp; fy %5 &nbsp; cx %6 &nbsp; cy %7 &nbsp; RMS %8 px")

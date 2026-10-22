@@ -3,6 +3,7 @@
 #include <cmath>
 
 #include "camera_intrinsics/camera_intrinsics.hpp"
+#include "imu_noise/imu_noise.hpp"
 
 namespace mscal::algorithms {
 
@@ -16,6 +17,7 @@ Registry& Registry::builtin() {
   static Registry* r = [] {
     auto* reg = new Registry();
     camera_intrinsics::register_builtin(*reg);
+    imu_noise::register_builtin(*reg);
     return reg;
   }();
   return *r;
