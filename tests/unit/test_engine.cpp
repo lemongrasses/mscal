@@ -197,6 +197,33 @@ TEST_F(EngineTest, ChangedDatasetBlocksRun) {
   EXPECT_EQ(h.error().code, "run.preflight");
 }
 
+TEST_F(EngineTest, ValidationAfterDataChangeCannotBeAdopted) {
+  const auto run = run_task(make_task().id);
+  ASSERT_EQ(run.status, RunStatus::Succeeded);
+  fs::path first;
+  for (const auto& e : fs::directory_iterator(*data_dir_)) {
+    first = e.path();
+    break;
+  }
+  const auto backup = read_file(first).value();
+  const auto mtime = fs::last_write_time(first);
+  ASSERT_TRUE(write_file_atomic(first, backup + "x").ok());
+  auto v = engine_->validate(run.id, ValidationMode::Acceptance);
+  // Restore content AND modification time (the fingerprint includes mtime by design).
+  ASSERT_TRUE(write_file_atomic(first, backup).ok());
+  fs::last_write_time(first, mtime);
+  ASSERT_TRUE(v.ok()) << v.error().to_string();
+  EXPECT_NE(v.value().compatibility, "compatible");
+  EXPECT_EQ(v.value().data["source_datasets"][0]["state"], "CHANGED");
+  auto p = engine_->preview_adopt(v.value().id);
+  ASSERT_TRUE(p.ok());
+  EXPECT_FALSE(p.value().allowed);
+  // With the data restored, a new validation is compatible again.
+  auto v2 = engine_->validate(run.id, ValidationMode::Acceptance);
+  ASSERT_TRUE(v2.ok());
+  EXPECT_EQ(v2.value().compatibility, "compatible");
+}
+
 // Generic dependency rules, with hand-built records (no second algorithm needed yet).
 TEST_F(EngineTest, StaleAndBlockedByUpstream) {
   auto& st = engine_->store();

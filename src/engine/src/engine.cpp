@@ -392,10 +392,34 @@ Result<model::Validation> Engine::validate_locked(const model::Run& run, const m
   auto validator = registry_->validator(vid);
   if (!validator) return make_error("validate.validator", "no validator for algorithm " + run.algorithm_id);
   std::vector<algorithms::ResolvedDataset> extra;
+  Json validation_dataset = nullptr;
   if (task.validation_data.mode == "dataset" && !task.validation_data.dataset_id.empty()) {
     auto d = resolve({task.validation_data.dataset_id});
     if (!d.ok()) return d.error();
+    auto chk = check_dataset(task.validation_data.dataset_id);
+    if (!chk.ok()) return chk.error();
+    if (!chk.value().path_exists || !chk.value().unchanged) {
+      if (mode == model::ValidationMode::Acceptance) {
+        return make_error("validate.dataset_changed", "validation dataset '" + d.value().front().record.name +
+                                                          "' is missing or changed since import; re-import it");
+      }
+    }
+    validation_dataset = {{"dataset_id", task.validation_data.dataset_id},
+                          {"fingerprint", chk.value().current.manifest_sha256},
+                          {"unchanged_since_import", chk.value().unchanged}};
     extra = d.value();
+  }
+  // Source data identity: a formal validation must not treat changed data as the run's data.
+  // Missing data (e.g. moved offline) is recorded as unverifiable, not as changed.
+  Json source = Json::array();
+  bool source_changed = false;
+  for (const auto& rd : run.datasets) {
+    auto chk = check_dataset(rd.dataset_id);
+    const bool exists = chk.ok() && chk.value().path_exists;
+    const bool same = exists && chk.value().current.manifest_sha256 == rd.fingerprint;
+    source.push_back({{"dataset_id", rd.dataset_id}, {"fingerprint_at_run", rd.fingerprint},
+                      {"state", !exists ? "missing (not verifiable)" : same ? "unchanged" : "CHANGED"}});
+    source_changed = source_changed || (exists && !same);
   }
   algorithms::CancelToken never;
   const algorithms::ValidationContext ctx{run, store_->run_dir(run.id), task, mode, extra, never};
@@ -410,9 +434,14 @@ Result<model::Validation> Engine::validate_locked(const model::Run& run, const m
   v.thresholds = task.acceptance.thresholds;
   v.data = out.data;
   v.data["validation_data"] = Json(task.validation_data);
+  v.data["source_datasets"] = source;
+  if (!validation_dataset.is_null()) v.data["validation_dataset"] = validation_dataset;
   v.checks = out.checks;
   v.outcome = model::compute_outcome(v.checks);
   v.compatibility = out.compatibility;
+  if (source_changed && v.compatibility == "compatible") {
+    v.compatibility = "source dataset changed since the run (fingerprint mismatch)";
+  }
   v.metrics = out.metrics;
   return store_->add_validation(v);
 }
