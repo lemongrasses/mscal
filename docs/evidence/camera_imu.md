@@ -158,7 +158,11 @@ Jacobians), whitened by covariances propagated with unit noise densities and sca
 variance factors re-estimated from the residuals (no IMU noise model assumed). Time shift as a
 first-order pose correction (gyro rate, velocity), re-linearised with the pre-integration in 4 outer
 passes. The halves are refined too, so the split-half checks score the refined output; refined runs
-add the Required check `refined_reprojection_rms` ≤ 1 px. Ceres 2.0 (apt) or 2.2.0 (fetched, Eigen only).
+add the Required check `refined_reprojection_rms` ≤ 1 px. Ceres 2.0 (apt) or 2.2.0 (fetched, Eigen only);
+the sparse backend is chosen at run time (Eigen sparse, else SuiteSparse, else dense). Verified with
+Ubuntu 22.04's apt `libceres-dev` 2.0.0 in a container: builds with -Werror, `test_camera_imu_refine`
+passes with the same errors as with 2.2.0 (radtan 0.0167° / 1.59 mm, fisheye 0.0106° / 1.77 mm),
+3–4× slower (7–10 s per refinement). ASan + LeakSanitizer: camera–IMU tests clean (11/11).
 
 **Adoption rule, fixed before the results:** default only if it beats the baseline on synthetic data
 across seeds (rotation, translation, time shift), does not worsen TUM-VI against its reference, does

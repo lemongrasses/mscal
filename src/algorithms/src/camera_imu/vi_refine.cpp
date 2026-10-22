@@ -369,8 +369,16 @@ ViRefineResult refine_camera_imu(const ViRefineInput& in, const ViRefineOptions&
       ++links;
     }
     ceres::Solver::Options so;
-    so.linear_solver_type = ceres::SPARSE_NORMAL_CHOLESKY;
-    so.sparse_linear_algebra_library_type = ceres::EIGEN_SPARSE;
+    // Sparse backend: Eigen (the fetched build) or SuiteSparse (e.g. Ubuntu's apt build), else dense.
+    if (ceres::IsSparseLinearAlgebraLibraryTypeAvailable(ceres::EIGEN_SPARSE)) {
+      so.linear_solver_type = ceres::SPARSE_NORMAL_CHOLESKY;
+      so.sparse_linear_algebra_library_type = ceres::EIGEN_SPARSE;
+    } else if (ceres::IsSparseLinearAlgebraLibraryTypeAvailable(ceres::SUITE_SPARSE)) {
+      so.linear_solver_type = ceres::SPARSE_NORMAL_CHOLESKY;
+      so.sparse_linear_algebra_library_type = ceres::SUITE_SPARSE;
+    } else {
+      so.linear_solver_type = ceres::DENSE_NORMAL_CHOLESKY;
+    }
     so.max_num_iterations = opt.max_solver_iterations;
     so.num_threads = out.threads;
     so.logging_type = ceres::SILENT;
