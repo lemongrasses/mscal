@@ -102,10 +102,15 @@ Plane fit_plane(const std::vector<cv::Vec3d>& pts, double* rms, double* normal_s
   cv::Matx33d vectors;
   eigen_sym(cov, &values, &vectors);
   const cv::Vec3d n(vectors(0, 0), vectors(0, 1), vectors(0, 2));
-  if (rms) *rms = std::sqrt(std::max(values[0], 0.0));
+  // RMS from the residuals, not sqrt(smallest eigenvalue): for near-exact planes that eigenvalue is
+  // rounding noise (~eps * largest) and its square root is ~1e-9 m, platform dependent.
+  double ss = 0;
+  for (const auto& p : pts) ss += std::pow(n.dot(p - mean), 2);
+  const double r = std::sqrt(ss / static_cast<double>(pts.size()));
+  if (rms) *rms = r;
   if (normal_sigma_deg) {  // tilt about the narrower in-plane axis: rms / (spread * sqrt(N))
     const double spread = std::sqrt(std::max(values[1], 1e-12));
-    *normal_sigma_deg = std::atan(std::sqrt(std::max(values[0], 0.0)) / (spread * std::sqrt(static_cast<double>(pts.size())))) * 180.0 / kPi;
+    *normal_sigma_deg = std::atan(r / (spread * std::sqrt(static_cast<double>(pts.size())))) * 180.0 / kPi;
   }
   return oriented(n, -n.dot(mean));
 }

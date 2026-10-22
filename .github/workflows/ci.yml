@@ -69,7 +69,7 @@ jobs:
         run: |
           grep OpenCV_DIR build/${{ matrix.preset }}/CMakeCache.txt
           ldd build/${{ matrix.preset }}/bin/mscal | grep opencv_core
-          ldd build/${{ matrix.preset }}/bin/mscal | grep -q 'libopencv_core\.so\.408 => /usr/lib/'
+          ldd build/${{ matrix.preset }}/bin/mscal | grep -qE 'libopencv_core\.so\.408 => (/usr)?/lib/libopencv'
       - name: Test
         run: scripts/dev.sh test ${{ matrix.preset }} --output-on-failure
       - name: Keep test logs
