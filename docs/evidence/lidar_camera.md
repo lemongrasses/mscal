@@ -49,7 +49,7 @@ Known limitation: small, strongly skewed boards (~8 px squares) can be missed, a
 not exactly mirror-symmetric (synthetic scene: 9 of 12 boards found, one tilted board found only
 in the un-mirrored image).
 
-## Algorithm `lidar_camera.target_planes` 1.1.0 (kind `lidar_camera`)
+## Algorithm `lidar_camera.target_planes` 1.2.0 (kind `lidar_camera`)
 
 Static scene; inputs: camera intrinsics (the Active result, or an external parameter set named by
 the task), one camera stream, one LiDAR stream.
@@ -70,13 +70,17 @@ Result `T_cam_lidar` with p_cam = R p_lidar + t (direction of KITTI `calib_velo_
 5. `fit_scale` (default since 1.1.0): the final fit has a free camera/LiDAR distance scale s
    (n·(R p + t) + s·d = 0), so a target-size, focal-length or LiDAR range-scale error does not bias
    R and t; s is reported in the result (`distance_scale_applied`) and still checked.
+6. `rotation_from` (1.2.0): `point_to_plane` (default) solves R and t together as above;
+   `board_normals` takes R from each board's trimmed LiDAR plane normal against its camera normal
+   (Kabsch, boards equally) and then t [and s] in closed form with R fixed. Comparison below.
 
 Validator `lidar_camera.plane_checks`: boards with points ≥ 3 (mandatory), normal diversity
 ≥ 0.1 (mandatory), point-to-plane RMS ≤ 3 cm, worst leave-one-board-out RMS ≤ 5 cm,
 **distance scale** |1 − s| ≤ 2 % (7-parameter fit with a free scale on the camera's board
 distances; points re-selected against the scaled planes from a 15 cm gate), **normal agreement**
 ≤ 2° (median over boards of the angle between a board's camera PnP normal and the normal of its
-own LiDAR points) — all required; board coverage ≥ 0.5 (optional); translation std ≤ 2 cm
+own LiDAR points; **held out** since 1.2.0: each board's LiDAR normal is rotated by the extrinsic
+solved without that board, fewer than 3 such boards → not evaluated → Inconclusive) — all required; board coverage ≥ 0.5 (optional); translation std ≤ 2 cm
 (advisory). Parameter uncertainties (translation std, per-board normal σ) are diagnostics only
 and never decide Passed/Failed (requirements 4.12.13); an earlier normal-agreement check that
 divided each angle by its estimated σ was replaced by the median angle for that reason.
@@ -111,7 +115,7 @@ formally exported (`lidar_camera.yaml`). Plane-math unit tests (`test_lidar_came
 recovery from plane pairs, point-to-plane from a 5°/0.2 m start, a 2 % distance scale recovered,
 segmentation separating a free-standing board from wall and floor.
 
-## KITTI 0119 (reference comparison, 2026-10-22) — validation Failed
+## KITTI 0119 (reference comparison, 2026-10-22, algorithm 1.1.0) — validation Failed
 
 Question: does the disagreement with KITTI's `calib_velo_to_cam` come from the intrinsics or from
 the extrinsic algorithm? KITTI's K_00/D_00 were imported as an external parameter set
@@ -161,3 +165,54 @@ Possible next steps (not done): a cost that also weights the board orientations 
 camera (e.g. corner reprojection with each board constrained to its LiDAR plane; a first
 prototype diverged because LiDAR board points were selected by image hull without a plane gate);
 datasets with more vertical-normal boards (ceiling coverage) for a vertical-translation check.
+
+## `rotation_from`: point_to_plane vs board_normals (algorithm 1.2.0, 2026-10-22)
+
+Owner's choice (option A): add board-normal alignment and compare before/after, without tuning to
+one dataset; if vertical translation stays off, add KITTI scenes.
+
+**Synthetic (known truth, `RotationSourcesCompared`).** Exact renderer K bound as an external
+parameter set, two noise seeds × three scenes (dense 1 cm noise; dense with LiDAR ranges ×1.014;
+KITTI-like 64-beam ring scan, +2…−24.8° elevation, 2 cm range noise). Worst case:
+point_to_plane 0.23° / 1.7 cm, board_normals 0.50° / 5.1 cm (x86, OpenCV 4.5.4; the guards also
+pass on ARM64 / NVIDIA OpenCV 4.8.0 in CI). With intrinsics *calibrated* from rendered images
+instead, the ranking was platform dependent (x86/OpenCV 4.5.4: 0.16° vs 0.56°; ARM64/OpenCV 4.8.0:
+0.24° vs 0.13° on the dense scene): intrinsics error dominated, so that comparison is not used.
+
+**KITTI, all five raw calibration drives (reference-tool comparison; `scripts/kitti/lidar_camera_drives.py`).** Each date's K_00/D_00
+imported as an external parameter set; errors against that date's `calib_velo_to_cam` (KITTI
+toolbox output, not ground truth). Free scale, equal boards. Prior: axes with
+t = (0, −0.08, −0.27) m (rounded from a mount; the default t = 0 fails on 2011_09_30, where the
+LiDAR is 33 cm behind the camera — beyond the documented ~0.3 m prior tolerance: the associated
+boards were too similar in normal for the closed-form update, "only 1 board has LiDAR points").
+
+| drive | point_to_plane: rot / \|dt\| (dt y) | validation | board_normals: rot / \|dt\| (dt y) | validation |
+|---|---|---|---|---|
+| 2011_09_26_0119 | 0.72° / 5.9 cm (−5.4) | Failed (normals 3.43°) | 1.97° / 16.8 cm (+16.6) | Failed (normals) |
+| 2011_09_28_0225 | 2.27° / 21.2 cm (−19.8) | Failed (normals 2.10°) | 0.75° / 9.4 cm (−7.2) | Passed |
+| 2011_09_29_0108 | 1.55° / 14.8 cm (−14.7) | **Passed** | 0.80° / 7.5 cm (−6.6) | Passed |
+| 2011_09_30_0072 | 2.34° / 24.4 cm (−22.3) | **Passed** | 1.43° / 15.9 cm (−11.6) | Failed (normals, LOBO) |
+| 2011_10_03_0058 | 1.66° / 16.6 cm (−16.1) | **Passed** | 0.86° / 5.3 cm (+3.3) | Failed (normals, LOBO) |
+| **mean** | **1.72° / 16.6 cm, dt y −15.7** | | **1.16° / 11.0 cm, dt y −1.1** | |
+
+(0225/0108/0058 with the default prior give the same numbers within 0.1°/1 cm; rigid model,
+point_to_plane: mean 1.67° / 14.3 cm over the four drives that run.)
+
+Findings:
+
+- Drive 0119 alone was misleading: it is the one drive where point_to_plane is closer to the
+  reference. Over five drives point_to_plane shows a **systematic vertical offset** (−5 to −22 cm)
+  that board_normals does not.
+- On synthetic data (isotropic noise, no beam structure errors) point_to_plane is the more
+  accurate method. The KITTI disagreement therefore points at something systematic in real
+  Velodyne returns on the boards (e.g. per-laser range/elevation offsets) that couples into
+  translation through the point-to-plane cost — not shown yet.
+- KITTI's reference comes from a checkerboard toolbox that may itself rely on plane-normal
+  alignment, so agreement with it is not independent evidence for board_normals.
+- **Default unchanged (point_to_plane)** until independent evidence decides: a board-outline check
+  (LiDAR board extent vs the detected corner grid in board coordinates, which does not use plane
+  distances; `scripts/kitti/board_outline.py`) was written but its run was stopped by the host for
+  low memory; not yet re-run.
+- **Validation does not bound translation error on real data:** point_to_plane passes three drives
+  that are 15–24 cm from the reference, and outcomes flip between drives for both methods. See
+  `docs/known-issues.md` KI-2.

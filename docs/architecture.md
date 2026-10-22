@@ -66,7 +66,7 @@ Rule: lower layers never depend on higher ones; no GUI framework below `apps/gui
 | 6b Camera–IMU rotation + time offset initialisation (`camera_imu_rotation`) | done on EuRoC and TUM-VI 1024 px; evidence in `docs/evidence/camera_imu.md` |
 | 7a Multi-checkerboard detection (`checkerboard_set`), intrinsics from board sets | done; KITTI 13/13 boards |
 | 7b KITTI raw reader (images, Velodyne `.bin`/`.txt`), stream kind `lidar` | done |
-| 7c LiDAR–camera, target-based (`lidar_camera.target_planes` 1.1: free distance scale, equal boards) | done on synthetic known answer; KITTI 0.79° / 6.6 cm from its reference with KITTI's intrinsics (validation Failed on normal agreement); evidence in `docs/evidence/lidar_camera.md` |
+| 7c LiDAR–camera, target-based (`lidar_camera.target_planes` 1.2: free distance scale, equal boards, held-out normal check, optional board-normal rotation) | done on synthetic known answer; five KITTI calibration drives 1.72° / 16.6 cm mean from KITTI's reference (systematic vertical offset, KI-3; validation does not bound it, KI-2); evidence in `docs/evidence/lidar_camera.md` |
 | 7d External parameter sets (`mscal params`; KITTI, Kalibr formats) as task inputs | done |
 | 8 Camera–IMU full extrinsic (`camera_imu`: + translation by IMU pre-integration, linear) | done; EuRoC 10 mm, TUM-VI 1.4 mm from references |
 | later: joint nonlinear camera–IMU refinement (Ceres) | approved by the owner as an addition; the linear method stays |
