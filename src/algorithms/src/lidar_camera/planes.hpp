@@ -1,0 +1,78 @@
+#pragma once
+
+// Plane geometry for target-based LiDAR-camera calibration: plane fitting, region-growing plane
+// segmentation of a point cloud, closed-form plane-to-plane alignment and point-to-plane
+// refinement. Convention: x_cam = R * x_lidar + t (KITTI velo_to_cam).
+
+#include <cstddef>
+#include <utility>
+#include <vector>
+
+#include <opencv2/core.hpp>
+
+namespace mscal::algorithms::lidar_camera {
+
+// n . x + d = 0, |n| = 1, d >= 0 (the sensor origin is on the side n points to).
+struct Plane {
+  cv::Vec3d n{0, 0, 1};
+  double d = 0;
+};
+Plane oriented(cv::Vec3d n, double d);
+// Least-squares plane; `rms` (optional) is the point-to-plane RMS and `normal_sigma_deg`
+// (optional) the approximate standard deviation of the fitted normal (rms over the in-plane spread).
+Plane fit_plane(const std::vector<cv::Vec3d>& pts, double* rms = nullptr, double* normal_sigma_deg = nullptr);
+// The camera-frame plane expressed in the LiDAR frame for pose (R, t).
+Plane to_lidar(const Plane& cam, const cv::Matx33d& R, const cv::Vec3d& t);
+
+// Centroid of the points in each occupied voxel.
+std::vector<cv::Vec3d> voxel_downsample(const std::vector<cv::Vec3d>& pts, double voxel);
+
+struct Segment {
+  Plane plane;
+  double rms = 0;
+  std::vector<cv::Vec3d> points;
+};
+struct SegmentParams {
+  double radius = 0.12;         // neighbourhood for normals and growth [m]
+  double max_angle_deg = 8.0;   // normal deviation from the region's plane
+  double max_offset = 0.04;     // distance from the region's plane [m]
+  double max_curvature = 0.02;  // seeds: smallest-eigenvalue fraction
+  std::size_t min_points = 30;
+};
+std::vector<Segment> segment_planes(const std::vector<cv::Vec3d>& pts, const SegmentParams& params);
+
+struct Pose {
+  cv::Matx33d R = cv::Matx33d::eye();
+  cv::Vec3d t{0, 0, 0};
+};
+
+// Rotation from the normals (Kabsch), translation from n_c . t = d_l - d_c by least squares,
+// regularised towards `t_prior` with weight `lambda` (keeps unconstrained directions).
+// Pairs are (camera-frame plane, LiDAR-frame plane).
+Pose align_planes(const std::vector<std::pair<Plane, Plane>>& pairs, const cv::Vec3d& t_prior, double lambda);
+
+struct PlaneGroup {
+  Plane cam_plane;
+  std::vector<cv::Vec3d> lidar_points;
+};
+struct RefineResult {
+  bool ok = false;
+  Pose pose;
+  double scale = 1.0;       // camera distance scale s (estimated only on request)
+  double rms = 0;           // point-to-plane RMS [m]
+  std::size_t points = 0;
+  cv::Matx66d covariance;   // (rotation [rad], translation [m]), scaled by the residual variance
+};
+// Levenberg-Marquardt on sum (n_c . (R p + t) + s d_c)^2 over all groups, s = 1 unless
+// `estimate_scale`. A fitted s far from 1 means camera board distances and LiDAR ranges disagree
+// in scale (wrong square size or focal length, or a LiDAR range bias), which no rigid T absorbs.
+RefineResult refine_point_to_plane(const std::vector<PlaneGroup>& groups, const Pose& init, int max_iterations = 50,
+                                   bool estimate_scale = false);
+double point_to_plane_rms(const std::vector<PlaneGroup>& groups, const Pose& pose);
+
+// sqrt of the smallest eigenvalue of mean(n n^T) over unit normals: 0 when all normals lie in
+// one plane (a translation direction is unobservable), 1/sqrt(3) for three orthogonal ones.
+double normal_diversity(const std::vector<cv::Vec3d>& normals);
+double rotation_angle_deg(const cv::Matx33d& a, const cv::Matx33d& b);
+
+}  // namespace mscal::algorithms::lidar_camera

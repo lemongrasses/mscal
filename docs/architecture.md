@@ -11,9 +11,9 @@ Short, current description of how vNext is built. Decisions with alternatives ar
 | core | `mscal_core` | `Result`/`Error`, IDs (ULID), hashes, time, crash-safe file IO, workspace lock |
 | model | `mscal_model` | Versioned JSON records: Workspace, Sensor, Dataset, Task, Run, Validation, AdoptionEvent; outcome rules; slot keys |
 | store | `mscal_store` | The only code touching workspace files: lock, immutable records, Run `.partial` → seal, recovery of unsealed runs as Aborted, adoption log (seq + CRC, torn last line quarantined) |
-| data | `mscal_data` | Dataset readers (`euroc_asl`, `image_folder`), sampled-hash fingerprints over the files a reader uses |
+| data | `mscal_data` | Dataset readers (`euroc_asl`, `image_folder`, `kitti_raw`, IMU files), point-cloud scans, sampled-hash fingerprints over the files a reader uses |
 | targets | `mscal_targets` | Checkerboard / AprilGrid / checkerboard-set configs (Kalibr YAML + JSON), object points, detectors (OpenCV, AprilRobotics apriltag with 1- or 2-bit tag borders; several checkerboards of unknown size per image after Geiger et al. 2012) |
-| algorithms | `mscal_algorithms` | Algorithm/validator contracts and built-in registry; `camera_intrinsics.opencv` (pinhole-radtan [+k3], pinhole-equi) and validator `camera_intrinsics.reprojection` |
+| algorithms | `mscal_algorithms` | Algorithm/validator contracts and built-in registry: camera intrinsics (pinhole-radtan [+k3], pinhole-equi), IMU noise (Allan), camera–IMU rotation/time offset, LiDAR–camera (board planes) |
 | engine | `mscal_engine` | Services for CLI and GUI: sensors, dataset import/check, tasks, runs (one solver, worker thread, cancel, preflight), validation, acceptance re-evaluation, adoption, status reasons, export (JSON, camchain YAML, OpenCV YAML, HTML) |
 
 ## Core model in one paragraph
@@ -59,4 +59,7 @@ Rule: lower layers never depend on higher ones; no GUI framework below `apps/gui
 | 5 IMU noise (Allan variance), `.npy` / ASL / CSV IMU readers | done; evidence in `docs/evidence/imu_noise.md` |
 | 6a Input binding (algorithms declare sensor slots and upstream inputs; Runs copy the Active values) | done |
 | 6b Camera–IMU rotation + time offset initialisation (`camera_imu_rotation`) | done on EuRoC and TUM-VI 1024 px; evidence in `docs/evidence/camera_imu.md` |
+| 7a Multi-checkerboard detection (`checkerboard_set`), intrinsics from board sets | done; KITTI 13/13 boards |
+| 7b KITTI raw reader (images, Velodyne `.bin`/`.txt`), stream kind `lidar` | done |
+| 7c LiDAR–camera, target-based (`lidar_camera.target_planes`) | done on synthetic known answer; KITTI inconclusive (single-shot intrinsics); evidence in `docs/evidence/lidar_camera.md` |
 | next: full Camera–IMU (translation; continuous-time) | needs a nonlinear least-squares dependency (e.g. Ceres) |

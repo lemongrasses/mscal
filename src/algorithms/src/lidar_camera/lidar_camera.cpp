@@ -1,0 +1,681 @@
+// lidar_camera.target_planes: LiDAR-camera extrinsic from calibration boards seen by both sensors.
+// Board planes come from the camera (PnP with the Active intrinsics), LiDAR planes from
+// region-growing segmentation; boards are associated with segments under a coarse prior,
+// aligned in closed form and refined point-to-plane. Static scenes (all scans merged).
+
+#include "lidar_camera.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <map>
+#include <sstream>
+
+#include <opencv2/calib3d.hpp>
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
+
+#include "camera_intrinsics/camera_intrinsics.hpp"
+#include "mscal/core/fs.hpp"
+#include "planes.hpp"
+
+namespace mscal::algorithms::lidar_camera {
+namespace {
+
+using model::CheckClass;
+namespace ci = camera_intrinsics;
+
+struct Settings {
+  targets::TargetConfig target;
+  Pose prior;
+  double max_range_m = 30.0;
+  double voxel_m = 0.03;
+  double max_view_rms_px = 1.0;
+  int max_detect_frames = 5;
+  int max_scans = 0;
+  int min_board_points = 30;
+  int threads = 0;
+};
+
+Json mat_json(const cv::Matx33d& R) {
+  return Json::array({Json::array({R(0, 0), R(0, 1), R(0, 2)}), Json::array({R(1, 0), R(1, 1), R(1, 2)}),
+                      Json::array({R(2, 0), R(2, 1), R(2, 2)})});
+}
+
+// Camera right-down-forward from LiDAR forward-left-up (KITTI, most automotive LiDARs).
+Json default_prior() {
+  return {{"rotation", {{0, -1, 0}, {0, 0, -1}, {1, 0, 0}}}, {"translation", {0, 0, 0}}};
+}
+
+Result<Settings> parse(const Json& j) {
+  Settings s;
+  try {
+    if (!j.contains("target") || j["target"].is_null()) return make_error("settings.invalid", "setting 'target' is required");
+    auto t = targets::from_json(j["target"]);
+    if (!t.ok()) return t.error();
+    s.target = t.value();
+    if (j.value("scene", std::string("static")) != "static") {
+      return make_error("settings.invalid", "only scene = static is implemented (all scans merged, one camera frame)");
+    }
+    const Json prior = j.contains("initial_T_cam_lidar") ? j["initial_T_cam_lidar"] : default_prior();
+    for (int r = 0; r < 3; ++r) {
+      for (int c = 0; c < 3; ++c) s.prior.R(r, c) = prior.at("rotation").at(static_cast<std::size_t>(r)).at(static_cast<std::size_t>(c)).get<double>();
+      s.prior.t[r] = prior.at("translation").at(static_cast<std::size_t>(r)).get<double>();
+    }
+    s.max_range_m = j.value("max_range_m", 30.0);
+    s.voxel_m = j.value("voxel_m", 0.03);
+    s.max_view_rms_px = j.value("max_view_rms_px", 1.0);
+    s.max_detect_frames = j.value("max_detect_frames", 5);
+    s.max_scans = j.value("max_scans", 0);
+    s.min_board_points = j.value("min_board_points", 30);
+    s.threads = j.value("threads", 0);
+  } catch (const std::exception& e) {
+    return make_error("settings.invalid", e.what());
+  }
+  const cv::Matx33d should_be_identity = s.prior.R.t() * s.prior.R;
+  if (cv::norm(should_be_identity - cv::Matx33d::eye()) > 1e-3 || cv::determinant(s.prior.R) < 0) {
+    return make_error("settings.invalid", "initial_T_cam_lidar.rotation must be a rotation matrix");
+  }
+  if (!(s.voxel_m > 0 && s.voxel_m < 0.5)) return make_error("settings.invalid", "voxel_m must be in (0, 0.5)");
+  return s;
+}
+
+struct Board {
+  int id = 0;
+  Plane plane;          // camera frame
+  cv::Vec3d centre;     // camera frame
+  cv::Matx33d R;        // board -> camera (PnP)
+  cv::Vec3d t;
+  cv::Vec2d lo, hi;     // extent of the detected inner corners in board coordinates
+  double pnp_rms = 0;
+  double normal_sigma_deg = 0;  // camera normal uncertainty from PnP at the observed corner noise
+  std::size_t corners = 0;
+};
+
+// Standard deviation [deg] of a PnP board normal: covariance sigma_px^2 (J^T J)^-1 of the pose
+// (numeric Jacobian of the projected corners), propagated to n = R e_z; worst direction.
+double pnp_normal_sigma_deg(const ci::CameraModel& cam, const ci::View& v, double sigma_px) {
+  const auto pose_vec = [&](const cv::Vec6d& x) {
+    const auto p = ci::project(cam, v.object_points, cv::Vec3d(x[0], x[1], x[2]), cv::Vec3d(x[3], x[4], x[5]));
+    std::vector<double> out;
+    for (const auto& q : p) out.push_back(q.x), out.push_back(q.y);
+    return out;
+  };
+  const cv::Vec6d x0(v.rvec[0], v.rvec[1], v.rvec[2], v.tvec[0], v.tvec[1], v.tvec[2]);
+  const auto f0 = pose_vec(x0);
+  cv::Mat J(static_cast<int>(f0.size()), 6, CV_64F);
+  for (int k = 0; k < 6; ++k) {
+    cv::Vec6d xp = x0, xm = x0;
+    const double h = k < 3 ? 1e-6 : 1e-6 * std::max(1.0, cv::norm(v.tvec));
+    xp[k] += h, xm[k] -= h;
+    const auto fp = pose_vec(xp), fm = pose_vec(xm);
+    for (std::size_t i = 0; i < f0.size(); ++i) J.at<double>(static_cast<int>(i), k) = (fp[i] - fm[i]) / (2 * h);
+  }
+  cv::Mat cov;
+  if (cv::invert(J.t() * J, cov, cv::DECOMP_CHOLESKY) == 0.0) return 90.0;
+  cov *= sigma_px * sigma_px;
+  // d n / d rvec, numerically.
+  const auto normal = [](const cv::Vec3d& r) {
+    cv::Matx33d R;
+    cv::Rodrigues(r, R);
+    return cv::Vec3d(R(0, 2), R(1, 2), R(2, 2));
+  };
+  cv::Matx33d A;
+  for (int k = 0; k < 3; ++k) {
+    cv::Vec3d rp = v.rvec, rm = v.rvec;
+    rp[k] += 1e-6, rm[k] -= 1e-6;
+    const cv::Vec3d d = (normal(rp) - normal(rm)) / 2e-6;
+    for (int r = 0; r < 3; ++r) A(r, k) = d[r];
+  }
+  cv::Matx33d cr;
+  for (int r = 0; r < 3; ++r) {
+    for (int c = 0; c < 3; ++c) cr(r, c) = cov.at<double>(r, c);
+  }
+  cv::Mat w;
+  cv::eigen(cv::Mat(A * cr * A.t()), w);
+  return std::sqrt(std::max(w.at<double>(0), 0.0)) * 180.0 / CV_PI;
+}
+
+// Largest normalised image radius (x/z, y/z) inside the image: points beyond it are outside the
+// field of view, where a radtan polynomial can fold them back into the image.
+double max_normalised_radius(const ci::CameraModel& cam) {
+  std::vector<cv::Point2f> corners = {{0, 0}, {static_cast<float>(cam.width - 1), 0}, {0, static_cast<float>(cam.height - 1)},
+                                      {static_cast<float>(cam.width - 1), static_cast<float>(cam.height - 1)}};
+  std::vector<cv::Point2f> und;
+  if (cam.is_fisheye()) {
+    cv::fisheye::undistortPoints(corners, und, cam.K(), cv::Vec4d(cam.dist[0], cam.dist[1], cam.dist[2], cam.dist[3]));
+  } else {
+    cv::undistortPoints(corners, und, cam.K(), cam.opencv_radtan());
+  }
+  double r = 0;
+  for (const auto& p : und) r = std::max(r, static_cast<double>(cv::norm(p)));
+  return r * 1.05;
+}
+
+// LiDAR points (LiDAR frame) on each board: near its camera plane (distance scaled by `scale`)
+// and, projected orthogonally onto the plane, inside the board's inner-corner rectangle scaled by
+// `extent` about its centre. Selecting in board coordinates (not by the image hull) keeps the
+// choice independent of each point's offset from the plane, so the selection does not tilt it.
+std::vector<PlaneGroup> board_points(const std::vector<Board>& boards, const std::vector<cv::Vec3d>& lidar, const Pose& pose,
+                                     double gate, double scale = 1.0, double extent = 1.0) {
+  std::vector<PlaneGroup> groups(boards.size());
+  std::vector<cv::Vec2d> mid(boards.size()), half(boards.size());
+  for (std::size_t b = 0; b < boards.size(); ++b) {
+    groups[b].cam_plane = boards[b].plane;
+    mid[b] = 0.5 * (boards[b].lo + boards[b].hi);
+    half[b] = 0.5 * extent * (boards[b].hi - boards[b].lo);
+  }
+  for (const auto& l : lidar) {
+    const cv::Vec3d p = pose.R * l + pose.t;
+    for (std::size_t b = 0; b < boards.size(); ++b) {
+      if (std::abs(boards[b].plane.n.dot(p) + scale * boards[b].plane.d) > gate) continue;
+      const cv::Vec3d q = boards[b].R.t() * (p - boards[b].t);
+      if (std::abs(q[0] - mid[b][0]) > half[b][0] || std::abs(q[1] - mid[b][1]) > half[b][1]) continue;
+      groups[b].lidar_points.push_back(l);
+    }
+  }
+  return groups;
+}
+
+std::vector<cv::Vec3d> normals_of(const std::vector<PlaneGroup>& groups) {
+  std::vector<cv::Vec3d> out;
+  for (const auto& g : groups) out.push_back(g.cam_plane.n);
+  return out;
+}
+
+void draw_overlay(const fs::path& p, const cv::Mat& gray, const ci::CameraModel& cam, const std::vector<cv::Vec3d>& lidar,
+                  const std::vector<PlaneGroup>& groups, const Pose& pose, double r_max) {
+  cv::Mat img;
+  cv::cvtColor(gray, img, cv::COLOR_GRAY2BGR);
+  const auto draw = [&](const std::vector<cv::Vec3d>& pts, bool board) {
+    std::vector<cv::Point3f> pc;
+    std::vector<double> depth;
+    for (const auto& q : pts) {
+      const cv::Vec3d c = pose.R * q + pose.t;
+      if (c[2] < 0.3 || std::hypot(c[0] / c[2], c[1] / c[2]) > r_max) continue;
+      pc.emplace_back(static_cast<float>(c[0]), static_cast<float>(c[1]), static_cast<float>(c[2]));
+      depth.push_back(c[2]);
+    }
+    const auto uv = ci::project(cam, pc, cv::Vec3d(0, 0, 0), cv::Vec3d(0, 0, 0));
+    for (std::size_t k = 0; k < uv.size(); ++k) {
+      const cv::Point q(static_cast<int>(std::lround(uv[k].x)), static_cast<int>(std::lround(uv[k].y)));
+      if (q.x < 0 || q.y < 0 || q.x >= img.cols || q.y >= img.rows) continue;
+      if (board) {
+        cv::circle(img, q, 1, cv::Scalar(0, 0, 255), -1);
+      } else {
+        const double h = std::clamp(depth[k] / 15.0, 0.0, 1.0);  // near: blue -> far: green
+        img.at<cv::Vec3b>(q) = cv::Vec3b(static_cast<uchar>(255 * (1 - h)), static_cast<uchar>(255 * h), 0);
+      }
+    }
+  };
+  draw(lidar, false);
+  for (const auto& g : groups) draw(g.lidar_points, true);
+  cv::imwrite(p.string(), img);
+}
+
+class PlaneAlgorithm final : public Algorithm {
+ public:
+  PlaneAlgorithm() : info_(make_info()) {}
+  const AlgorithmInfo& info() const override { return info_; }
+  Status check_settings(const Json& j) const override {
+    auto s = parse(j);
+    if (!s.ok()) return s.error();
+    return ok_status();
+  }
+
+  RunOutput run(const RunContext& ctx) override {
+    RunOutput out;
+    auto sr = parse(ctx.run.settings);
+    if (!sr.ok()) return fail(out, sr.error().to_string());
+    const Settings s = sr.value();
+    if (ctx.run.sensors.size() != 2) return fail(out, "task needs a camera and a LiDAR sensor");
+    const model::InputBinding* in = nullptr;
+    for (const auto& b : ctx.run.inputs) {
+      if (b.name == "intrinsics") in = &b;
+    }
+    if (!in) return fail(out, "no camera intrinsics input bound");
+    auto cam_r = ci::CameraModel::from_json(in->values);
+    if (!cam_r.ok()) return fail(out, cam_r.error().to_string());
+    const ci::CameraModel cam = cam_r.value();
+
+    const ResolvedDataset* cam_ds = nullptr;
+    const ResolvedDataset* lidar_ds = nullptr;
+    std::string cam_stream, lidar_stream;
+    for (const auto& d : ctx.datasets) {
+      for (const auto& b : d.record.streams) {
+        if (!cam_ds && b.sensor_id == ctx.run.sensors[0] && b.kind == "images") cam_ds = &d, cam_stream = b.stream;
+        if (!lidar_ds && b.sensor_id == ctx.run.sensors[1] && b.kind == "lidar") lidar_ds = &d, lidar_stream = b.stream;
+      }
+    }
+    if (!cam_ds || !lidar_ds) return fail(out, "dataset streams must be bound to both the camera and the LiDAR");
+    auto cam_reader = data::open_reader(cam_ds->record.reader, cam_ds->path);
+    if (!cam_reader.ok()) return fail(out, cam_reader.error().to_string());
+    auto frames_r = cam_reader.value()->image_frames(cam_stream);
+    if (!frames_r.ok()) return fail(out, frames_r.error().to_string());
+    const auto& frames = frames_r.value();
+    auto lidar_reader = data::open_reader(lidar_ds->record.reader, lidar_ds->path);
+    if (!lidar_reader.ok()) return fail(out, lidar_reader.error().to_string());
+    auto scans_r = lidar_reader.value()->cloud_frames(lidar_stream);
+    if (!scans_r.ok()) return fail(out, scans_r.error().to_string());
+    const auto& scans = scans_r.value();
+    if (frames.empty() || scans.empty()) return fail(out, "camera or LiDAR stream is empty");
+
+    // ---- camera: boards in the frame showing the most of them (static scene)
+    Json probe;
+    auto resolved = ci::resolve_target(s.target, frames, ctx.cancel, ctx.progress, &probe);
+    if (!resolved.ok()) return fail(out, resolved.error().to_string());
+    const auto target = resolved.value();
+    const auto picked = ci::spread(frames.size(), static_cast<std::size_t>(std::max(0, s.max_detect_frames)));
+    auto batch = ci::detect_frames(frames, picked, target, s.threads, ctx.cancel, ctx.progress);
+    if (!batch.ok()) return fail(out, batch.error().to_string());
+    if (ctx.cancel.requested()) return cancelled(out, "cancelled during target detection");
+    if (batch.value().image_size != cv::Size(cam.width, cam.height)) {
+      return fail(out, "image size differs from the Active intrinsics resolution");
+    }
+    std::size_t best = 0, best_boards = 0;
+    for (std::size_t k = 0; k < picked.size(); ++k) {
+      std::map<int, int> per_board;
+      for (int id : batch.value().detections[k].ids) ++per_board[targets::board_of(target, id)];
+      if (per_board.size() > best_boards) best_boards = per_board.size(), best = k;
+    }
+    const auto& det = batch.value().detections[best];
+    const auto& frame = frames[picked[best]];
+    std::map<int, std::vector<std::size_t>> by_board;
+    for (std::size_t i = 0; i < det.ids.size(); ++i) by_board[targets::board_of(target, det.ids[i])].push_back(i);
+    std::vector<Board> boards;
+    std::size_t boards_rejected = 0;
+    for (const auto& [id, idx] : by_board) {
+      if (idx.size() < 12) continue;
+      ci::View v;
+      for (std::size_t i : idx) {
+        v.ids.push_back(det.ids[i]);
+        v.image_points.emplace_back(static_cast<float>(det.image_points[i][0]), static_cast<float>(det.image_points[i][1]));
+        const auto o = targets::object_point(target, det.ids[i]);
+        v.object_points.emplace_back(static_cast<float>(o[0]), static_cast<float>(o[1]), static_cast<float>(o[2]));
+      }
+      if (!ci::solve_pose(cam, v)) continue;
+      const double rms = ci::rms_error(cam, {v}, nullptr);
+      if (rms > s.max_view_rms_px) {
+        ++boards_rejected;
+        continue;
+      }
+      cv::Matx33d R;
+      cv::Rodrigues(v.rvec, R);
+      Board b;
+      b.id = id;
+      const cv::Vec3d n(R(0, 2), R(1, 2), R(2, 2));
+      b.plane = oriented(n, -n.dot(v.tvec));
+      cv::Vec3d mean(0, 0, 0);
+      b.lo = {1e9, 1e9}, b.hi = {-1e9, -1e9};
+      for (const auto& o : v.object_points) {
+        mean += cv::Vec3d(o.x, o.y, o.z) / static_cast<double>(v.object_points.size());
+        b.lo = {std::min(b.lo[0], static_cast<double>(o.x)), std::min(b.lo[1], static_cast<double>(o.y))};
+        b.hi = {std::max(b.hi[0], static_cast<double>(o.x)), std::max(b.hi[1], static_cast<double>(o.y))};
+      }
+      b.centre = R * mean + v.tvec;
+      b.R = R;
+      b.t = v.tvec;
+      b.normal_sigma_deg = pnp_normal_sigma_deg(cam, v, std::max(rms, 0.1));
+      b.pnp_rms = rms;
+      b.corners = idx.size();
+      boards.push_back(std::move(b));
+    }
+    out.diagnostics["camera_frame"] = picked[best];
+    out.diagnostics["boards_detected"] = by_board.size();
+    out.diagnostics["boards_rejected_reprojection"] = boards_rejected;
+    if (boards.size() < 3) return fail(out, "only " + std::to_string(boards.size()) + " boards posed in the camera (need >= 3)");
+
+    // ---- LiDAR: merged scans -> voxels -> plane segments
+    ctx.progress({"lidar", "reading " + std::to_string(scans.size()) + " LiDAR scans", -1});
+    std::vector<cv::Vec3d> raw;
+    const auto use = ci::spread(scans.size(), static_cast<std::size_t>(std::max(0, s.max_scans)));
+    for (std::size_t k : use) {
+      if (ctx.cancel.requested()) return cancelled(out, "cancelled while reading scans");
+      auto c = data::read_cloud(scans[k].path);
+      if (!c.ok()) return fail(out, c.error().to_string());
+      for (const auto& p : c.value().points) {
+        const cv::Vec3d q(p[0], p[1], p[2]);
+        const double r = cv::norm(q);
+        if (!std::isfinite(r) || r < 0.5 || r > s.max_range_m) continue;
+        if ((s.prior.R * q + s.prior.t)[2] < 0.1) continue;  // behind the camera even under the prior
+        raw.push_back(q);
+      }
+    }
+    // Voxels for segmentation and association only: averaging noisy points per voxel biases local
+    // plane normals (voxel boundaries cut the noise asymmetrically on tilted planes, several degrees
+    // over a board-sized patch in the synthetic test). Board points come from raw points, strided.
+    const auto lidar = voxel_downsample(raw, s.voxel_m);
+    constexpr std::size_t kMaxFine = 1500000;
+    std::vector<cv::Vec3d> fine;
+    const std::size_t stride = raw.size() / kMaxFine + 1;
+    fine.reserve(raw.size() / stride + 1);
+    for (std::size_t i = 0; i < raw.size(); i += stride) fine.push_back(raw[i]);
+    out.diagnostics["scans_merged"] = use.size();
+    out.diagnostics["lidar_points"] = raw.size();
+    out.diagnostics["lidar_points_used"] = fine.size();
+    out.diagnostics["lidar_voxels"] = lidar.size();
+    raw.clear();
+    raw.shrink_to_fit();
+    ctx.progress({"segment", "segmenting LiDAR planes", -1});
+    SegmentParams sp;
+    sp.radius = std::max(0.12, 4 * s.voxel_m);
+    const auto segments = segment_planes(lidar, sp);
+    out.diagnostics["lidar_segments"] = segments.size();
+    if (ctx.cancel.requested()) return cancelled(out, "cancelled during segmentation");
+
+    // ---- association under the prior, closed-form alignment with shrinking tolerances
+    ctx.progress({"align", "associating boards with LiDAR planes", -1});
+    Pose pose = s.prior;
+    Json stages = Json::array();
+    const double stage_tol[4][3] = {{15, 0.5, 1.0}, {8, 0.25, 0.6}, {4, 0.1, 0.4}, {3, 0.06, 0.3}};
+    for (const auto& tol : stage_tol) {
+      std::vector<std::pair<Plane, Plane>> pairs;
+      for (const auto& b : boards) {
+        const Plane bl = to_lidar(b.plane, pose.R, pose.t);
+        const cv::Vec3d cl = pose.R.t() * (b.centre - pose.t);
+        const Segment* chosen = nullptr;
+        double chosen_score = 1e9;
+        for (const auto& seg : segments) {
+          const double ang = std::acos(std::clamp(bl.n.dot(seg.plane.n), -1.0, 1.0)) * 180.0 / CV_PI;
+          const double dd = std::abs(bl.d - seg.plane.d);
+          if (ang > tol[0] || dd > tol[1]) continue;
+          double near = 1e9;
+          for (const auto& p : seg.points) near = std::min(near, cv::norm(p - cl));
+          if (near > tol[2]) continue;
+          const double score = dd + 0.01 * ang;
+          if (score < chosen_score) chosen_score = score, chosen = &seg;
+        }
+        if (chosen) pairs.push_back({b.plane, chosen->plane});
+      }
+      std::vector<cv::Vec3d> paired_normals;
+      for (const auto& pr : pairs) paired_normals.push_back(pr.first.n);
+      // Update only from enough non-degenerate pairs; strict late stages may keep only a few.
+      const bool update = pairs.size() >= 3 && normal_diversity(paired_normals) >= 0.05;
+      stages.push_back({{"angle_deg", tol[0]}, {"distance_m", tol[1]}, {"associated", pairs.size()}, {"updated", update}});
+      if (update) pose = align_planes(pairs, pose.t, 0.05);
+    }
+    out.diagnostics["association_stages"] = stages;
+
+    // ---- refinement on the LiDAR points of each board
+    ctx.progress({"refine", "point-to-plane refinement", -1});
+    const double r_max = max_normalised_radius(cam);
+    std::vector<PlaneGroup> groups;
+    std::vector<std::size_t> group_board;
+    RefineResult rr;
+    for (double gate : {0.10, 0.06, 0.05}) {
+      const auto all = board_points(boards, fine, pose, gate);
+      groups.clear();
+      group_board.clear();
+      for (std::size_t b = 0; b < all.size(); ++b) {
+        if (static_cast<int>(all[b].lidar_points.size()) >= s.min_board_points) groups.push_back(all[b]), group_board.push_back(b);
+      }
+      if (groups.size() < 3) return fail(out, "only " + std::to_string(groups.size()) + " boards have LiDAR points (need >= 3)");
+      rr = refine_point_to_plane(groups, pose);
+      if (!rr.ok) return fail(out, "point-to-plane refinement is singular (board planes do not constrain all directions)");
+      pose = rr.pose;
+    }
+
+    // ---- consistency: camera-vs-LiDAR distance scale (1 for a rigid transform). Points are
+    // re-selected against the scaled planes from a wide gate, so a real scale error is not gated away.
+    double scale = 1.0;
+    Pose scaled_pose = pose;
+    bool scale_ok = true;
+    for (double gate : {0.15, 0.10, 0.06}) {
+      std::vector<PlaneGroup> sg;
+      for (auto& g : board_points(boards, fine, scaled_pose, gate, scale)) {
+        if (static_cast<int>(g.lidar_points.size()) >= s.min_board_points) sg.push_back(std::move(g));
+      }
+      const auto fit = sg.size() >= 3 ? refine_point_to_plane(sg, scaled_pose, 50, true) : RefineResult{};
+      if (!fit.ok) {
+        scale_ok = false;
+        break;
+      }
+      scale = fit.scale, scaled_pose = fit.pose;
+    }
+    out.diagnostics["distance_scale"] = scale_ok ? scale : std::nan("");
+
+    // ---- consistency: camera (PnP) normal vs the normal of the board's own LiDAR points (trimmed fit)
+    Json normal_agreement = Json::array();
+    double worst_normal = 0;
+    std::size_t normal_boards = 0;
+    const auto inner = board_points(boards, fine, pose, 0.05);
+    for (std::size_t b = 0; b < inner.size(); ++b) {
+      std::vector<cv::Vec3d> pts = inner[b].lidar_points;
+      if (static_cast<int>(pts.size()) < s.min_board_points) continue;
+      double rms_l = 0, sigma_deg = 0;
+      Plane lp = fit_plane(pts, &rms_l, &sigma_deg);
+      for (int it = 0; it < 3 && pts.size() > 10; ++it) {
+        std::vector<cv::Vec3d> kept;
+        for (const auto& p : pts) {
+          if (std::abs(lp.n.dot(p) + lp.d) <= 2.5 * std::max(rms_l, 1e-3)) kept.push_back(p);
+        }
+        if (kept.size() == pts.size() || static_cast<int>(kept.size()) < s.min_board_points) break;
+        pts = std::move(kept);
+        lp = fit_plane(pts, &rms_l, &sigma_deg);
+      }
+      const double ang = std::acos(std::clamp(std::abs((pose.R * lp.n).dot(boards[b].plane.n)), 0.0, 1.0)) * 180.0 / CV_PI;
+      // Angle in units of its expected spread; 0.5 deg floor for systematic LiDAR effects
+      // (per-laser range offsets) that the point scatter does not show.
+      const double sigma = std::sqrt(sigma_deg * sigma_deg + boards[b].normal_sigma_deg * boards[b].normal_sigma_deg + 0.25);
+      worst_normal = std::max(worst_normal, ang / sigma);
+      ++normal_boards;
+      normal_agreement.push_back({{"board", boards[b].id}, {"angle_deg", ang}, {"lidar_normal_sigma_deg", sigma_deg},
+                                  {"camera_normal_sigma_deg", boards[b].normal_sigma_deg}, {"z", ang / sigma},
+                                  {"lidar_points", pts.size()}});
+    }
+    out.diagnostics["normal_agreement"] = normal_agreement;
+    out.diagnostics["normal_agreement_boards"] = normal_boards;
+    out.diagnostics["normal_agreement_max_z"] = worst_normal;
+
+    // ---- consistency: leave one board out (only where the rest still constrains every direction)
+    ctx.progress({"check", "leave-one-board-out", -1});
+    Json lobo = Json::array();
+    double lobo_max = 0;
+    std::size_t lobo_evaluated = 0;
+    for (std::size_t k = 0; k < groups.size(); ++k) {
+      std::vector<PlaneGroup> rest;
+      for (std::size_t j = 0; j < groups.size(); ++j) {
+        if (j != k) rest.push_back(groups[j]);
+      }
+      if (normal_diversity(normals_of(rest)) < 0.05) {
+        lobo.push_back({{"board", boards[group_board[k]].id}, {"evaluated", false}});
+        continue;
+      }
+      const auto r = refine_point_to_plane(rest, pose);
+      const double held = point_to_plane_rms({groups[k]}, r.pose);
+      lobo_max = std::max(lobo_max, held);
+      ++lobo_evaluated;
+      lobo.push_back({{"board", boards[group_board[k]].id}, {"evaluated", true}, {"held_out_rms_m", held},
+                      {"rotation_change_deg", rotation_angle_deg(r.pose.R, pose.R)},
+                      {"translation_change_m", cv::norm(r.pose.t - pose.t)}});
+    }
+
+    // ---- result
+    cv::Matx33d cov_r, cov_t;
+    for (int r = 0; r < 3; ++r) {
+      for (int c = 0; c < 3; ++c) cov_r(r, c) = rr.covariance(r, c), cov_t(r, c) = rr.covariance(r + 3, c + 3);
+    }
+    const auto max_std = [](const cv::Matx33d& m) {
+      cv::Mat w;
+      cv::eigen(cv::Mat(m), w);
+      return std::sqrt(std::max(w.at<double>(0), 0.0));
+    };
+    cv::Vec3d rvec;
+    cv::Rodrigues(pose.R, rvec);
+    out.result = {{"T_cam_lidar", {{"rotation", mat_json(pose.R)}, {"translation", {pose.t[0], pose.t[1], pose.t[2]}},
+                                   {"rotation_vector", {rvec[0], rvec[1], rvec[2]}}}},
+                  {"conventions", {{"T_cam_lidar", "p_cam = R * p_lidar + t (KITTI calib_velo_to_cam: velodyne -> camera)"}}}};
+    Json per_board = Json::array();
+    for (std::size_t k = 0; k < groups.size(); ++k) {
+      const auto& b = boards[group_board[k]];
+      per_board.push_back({{"board", b.id}, {"corners", b.corners}, {"pnp_rms_px", b.pnp_rms},
+                           {"normal_cam", {b.plane.n[0], b.plane.n[1], b.plane.n[2]}}, {"distance_m", b.plane.d},
+                           {"lidar_points", groups[k].lidar_points.size()},
+                           {"rms_m", point_to_plane_rms({groups[k]}, pose)}});
+    }
+    out.diagnostics["boards"] = per_board;
+    out.diagnostics["boards_with_points"] = groups.size();
+    out.diagnostics["residual_rms_m"] = rr.rms;
+    out.diagnostics["residual_points"] = rr.points;
+    out.diagnostics["normal_diversity"] = normal_diversity(normals_of(groups));
+    out.diagnostics["rotation_std_deg"] = max_std(cov_r) * 180.0 / CV_PI;
+    out.diagnostics["translation_std_m"] = max_std(cov_t);
+    out.diagnostics["leave_one_board_out"] = lobo;
+    out.diagnostics["lobo_evaluated"] = lobo_evaluated;
+    out.diagnostics["lobo_max_rms_m"] = lobo_max;
+    out.diagnostics["prior_to_result"] = {{"rotation_deg", rotation_angle_deg(s.prior.R, pose.R)},
+                                          {"translation_m", cv::norm(s.prior.t - pose.t)}};
+    out.selection = {{"camera_dataset", cam_ds->record.id}, {"camera_stream", cam_stream},
+                     {"camera_image", fs::relative(frame.path, cam_ds->path).generic_string()},
+                     {"lidar_dataset", lidar_ds->record.id}, {"lidar_stream", lidar_stream},
+                     {"resolved_target", targets::to_json(target)}};
+
+    // ---- artifacts
+    const fs::path adir = ctx.run_dir / "artifacts";
+    std::error_code ec;
+    fs::create_directories(adir, ec);
+    const cv::Mat gray = cv::imread(frame.path.string(), cv::IMREAD_GRAYSCALE);
+    if (!gray.empty()) {
+      draw_overlay(adir / "lidar_on_camera.png", gray, cam, lidar, groups, pose, r_max);
+      out.artifacts.push_back({"artifacts/lidar_on_camera.png", "", 0, "LiDAR points projected with the result (red: board points)"});
+    }
+    std::ostringstream csv;
+    csv << "board,lidar_points,rms_m,normal_x,normal_y,normal_z,distance_m\n";
+    for (std::size_t k = 0; k < groups.size(); ++k) {
+      const auto& b = boards[group_board[k]];
+      csv << b.id << "," << groups[k].lidar_points.size() << "," << point_to_plane_rms({groups[k]}, pose) << ","
+          << b.plane.n[0] << "," << b.plane.n[1] << "," << b.plane.n[2] << "," << b.plane.d << "\n";
+    }
+    if (auto st = write_file_atomic(adir / "boards.csv", csv.str()); !st.ok()) return fail(out, st.error().to_string());
+    out.artifacts.push_back({"artifacts/boards.csv", "", 0, "per-board LiDAR points and point-to-plane RMS"});
+    out.status = model::RunStatus::Succeeded;
+    char msg[160];
+    std::snprintf(msg, sizeof(msg), "T_cam_lidar from %zu boards (%zu LiDAR points), point-to-plane RMS %.1f mm", groups.size(),
+                  rr.points, rr.rms * 1e3);
+    out.message = msg;
+    return out;
+  }
+
+ private:
+  static RunOutput& fail(RunOutput& o, std::string m) {
+    o.status = model::RunStatus::Failed;
+    o.message = std::move(m);
+    return o;
+  }
+  static RunOutput& cancelled(RunOutput& o, std::string m) {
+    o.status = model::RunStatus::Cancelled;
+    o.message = std::move(m);
+    return o;
+  }
+  AlgorithmInfo info_;
+};
+
+class PlaneValidator final : public Validator {
+ public:
+  PlaneValidator() : info_(make_info()) {}
+  std::string id() const override { return kValidatorId; }
+  std::string version() const override { return kValidatorVersion; }
+  bool compatible_with(const std::string& algorithm_id, const std::string& version, std::string* reason) const override {
+    if (algorithm_id == kAlgorithmId && version.rfind("1.", 0) == 0) return true;
+    if (reason) *reason = "validator handles " + std::string(kAlgorithmId) + " 1.x only";
+    return false;
+  }
+  ValidationOutput validate(const ValidationContext& ctx) override {
+    ValidationOutput out;
+    const Json& thr = ctx.task.acceptance.thresholds;
+    const auto& opt = ctx.task.acceptance.enabled_optional_checks;
+    auto enabled = [&](const CheckSpec& c) {
+      if (c.check_class != CheckClass::Optional) return true;
+      if (opt.empty()) return c.enabled_by_default;
+      return std::find(opt.begin(), opt.end(), c.id) != opt.end();
+    };
+    auto spec = [&](const char* id) { return *find_check(info_, id); };
+    std::string reason;
+    if (!compatible_with(ctx.run.algorithm_id, ctx.run.algorithm_version, &reason)) {
+      out.compatibility = reason;
+      for (const auto& c : info_.checks) out.checks.push_back(skipped_check(c, "incompatible run: " + reason, enabled(c)));
+      return out;
+    }
+    if (ctx.run.status != model::RunStatus::Succeeded) {
+      for (const auto& c : info_.checks) out.checks.push_back(skipped_check(c, "run did not succeed", enabled(c)));
+      return out;
+    }
+    const Json& d = ctx.run.diagnostics;
+    auto push = [&](const char* id, double v) {
+      const auto c = spec(id);
+      out.checks.push_back(numeric_check(c, thr, v, enabled(c)));
+    };
+    push("board_planes", d.value("boards_with_points", 0));
+    push("normal_diversity", d.value("normal_diversity", 0.0));
+    push("residual_rms", d.value("residual_rms_m", 1e9));
+    if (d.value("lobo_evaluated", 0) > 0) {
+      push("leave_one_board_out", d.value("lobo_max_rms_m", 1e9));
+    } else {
+      const auto c = spec("leave_one_board_out");
+      out.checks.push_back(skipped_check(c, "no board can be left out without losing a constrained direction", enabled(c)));
+    }
+    push("distance_scale", std::abs(d.value("distance_scale", 0.0) - 1.0));
+    if (d.value("normal_agreement_boards", 0) > 0) {
+      push("normal_agreement", d.value("normal_agreement_max_z", 1e9));
+    } else {
+      const auto c = spec("normal_agreement");
+      out.checks.push_back(skipped_check(c, "no board has enough LiDAR points", enabled(c)));
+    }
+    push("board_coverage", static_cast<double>(d.value("boards_with_points", 0)) / std::max(1.0, d.value("boards_detected", 1.0)));
+    push("translation_std", d.value("translation_std_m", 1e9));
+    out.data = {{"evaluated", "recorded statistics of the run (same scene; not an independent recording)"}};
+    out.metrics = {{"residual_rms_mm", d.value("residual_rms_m", 0.0) * 1e3}};
+    return out;
+  }
+
+ private:
+  AlgorithmInfo info_;
+};
+
+}  // namespace
+
+AlgorithmInfo make_info() {
+  AlgorithmInfo info;
+  info.id = kAlgorithmId;
+  info.version = kAlgorithmVersion;
+  info.kind = "lidar_camera";
+  info.title = "LiDAR–camera extrinsic (calibration boards)";
+  info.description =
+      "T_cam_lidar from checkerboards seen by camera and LiDAR in a static scene: board planes by PnP with the Active "
+      "intrinsics, LiDAR planes by region growing, association under a coarse prior (initial_T_cam_lidar, about 10 deg "
+      "/ 0.3 m), closed-form plane alignment and point-to-plane refinement.";
+  info.sensors = {{model::SensorRole::Camera, "camera"}, {model::SensorRole::Lidar, "lidar"}};
+  info.inputs = {{"intrinsics", "camera_intrinsics", 0, true, "Active intrinsics of the camera"}};
+  info.settings = {
+      {"target", "object", Json(), {}, false, "Calibration target (checkerboard_set for several boards in one image)"},
+      {"initial_T_cam_lidar", "object", default_prior(), {}, false,
+       "Coarse prior {rotation, translation}: p_cam = R p_lidar + t (default: camera RDF from LiDAR FLU, t = 0)"},
+      {"scene", "enum", "static", {"static"}, false, "static: merge all scans, use one camera frame"},
+      {"max_range_m", "number", 30.0, {}, true, "Ignore LiDAR returns beyond this range"},
+      {"voxel_m", "number", 0.03, {}, true, "Voxel size for merging scans"},
+      {"max_view_rms_px", "number", 1.0, {}, true, "Discard boards whose PnP reprojection RMS exceeds this"},
+      {"max_detect_frames", "int", 5, {}, true, "Camera frames searched for the most boards"},
+      {"max_scans", "int", 0, {}, true, "Scans merged (0 = all)"},
+      {"min_board_points", "int", 30, {}, true, "LiDAR points needed on a board"},
+      {"threads", "int", 0, {}, true, "Detection threads (0 = automatic)"},
+  };
+  info.validator_id = kValidatorId;
+  info.checks = {
+      {"board_planes", "Boards with LiDAR points", CheckClass::Mandatory, 3, ">=", "boards", true, true},
+      {"normal_diversity", "Board normal diversity (0: a translation direction is unobservable)", CheckClass::Mandatory, 0.1, ">=", "", true, true},
+      {"residual_rms", "Point-to-plane RMS of board points", CheckClass::Required, 0.03, "<=", "m", true, true},
+      {"leave_one_board_out", "Worst held-out board RMS when solved without it", CheckClass::Required, 0.05, "<=", "m", true, true},
+      {"distance_scale", "|1 - s| for camera board distances vs LiDAR ranges (target size, focal length, range bias)", CheckClass::Required, 0.02, "<=", "", true, true},
+      {"normal_agreement", "Worst board: camera vs LiDAR normal angle in units of its expected spread (biased intrinsics)", CheckClass::Required, 4.0, "<=", "sigma", true, true},
+      {"board_coverage", "Detected boards that have LiDAR points", CheckClass::Optional, 0.5, ">=", "fraction", true, true},
+      {"translation_std", "Translation standard deviation (from the residual; optimistic)", CheckClass::Advisory, 0.02, "<=", "m", true, true},
+  };
+  return info;
+}
+
+void register_builtin(Registry& reg) {
+  reg.add(std::make_shared<PlaneAlgorithm>());
+  reg.add(std::make_shared<PlaneValidator>());
+}
+
+}  // namespace mscal::algorithms::lidar_camera

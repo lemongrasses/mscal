@@ -1,0 +1,163 @@
+// LiDAR-camera end to end on a synthetic scene with a known T_cam_lidar (synthetic evidence):
+// intrinsics adopted from a separate rendered dataset, then lidar_camera on a kitti_raw-layout
+// dataset (rendered multi-board image + LiDAR points sampled on the scene, 1 cm noise).
+
+#include <gtest/gtest.h>
+
+#include <cstdio>
+#include <iostream>
+
+#include <opencv2/calib3d.hpp>
+#include <opencv2/imgcodecs.hpp>
+
+#include "lidar_camera_scene.hpp"
+#include "mscal/core/ids.hpp"
+#include "mscal/engine/engine.hpp"
+
+namespace mscal::engine {
+namespace {
+
+using model::Outcome;
+using model::RunStatus;
+using model::ValidationMode;
+
+double angle_deg(const cv::Matx33d& a, const cv::Matx33d& b) {
+  return std::acos(std::clamp((cv::trace(a.t() * b) - 1.0) / 2.0, -1.0, 1.0)) * 180.0 / CV_PI;
+}
+
+cv::Matx33d mat(const model::Json& j) {
+  cv::Matx33d R;
+  for (int r = 0; r < 3; ++r) {
+    for (int c = 0; c < 3; ++c) R(r, c) = j[static_cast<std::size_t>(r)][static_cast<std::size_t>(c)].get<double>();
+  }
+  return R;
+}
+
+class LidarCameraE2E : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    base_ = fs::temp_directory_path() / ("mscal_lc_" + new_id("t"));
+    // Intrinsics data: one board, 30 poses, same K and resolution as the scene.
+    const fs::path intr = base_ / "intrinsics";
+    fs::create_directories(intr);
+    // Board positions spread over the wide image (random_poses keeps the board near the centre).
+    std::vector<testing::Pose> poses = testing::random_poses(30, 8 * 0.03, 5 * 0.03, 11);
+    for (std::size_t i = 0; i < poses.size(); ++i) {
+      poses[i].tvec += cv::Vec3d(0.35 * (static_cast<double>(i % 5) - 2.0) / 2.0, 0.2 * (static_cast<double>((i / 5) % 3) - 1.0), 0.1);
+    }
+    for (std::size_t i = 0; i < poses.size(); ++i) {
+      char name[32];
+      std::snprintf(name, sizeof(name), "%019zu.png", 1000000000 + i * 50000000);
+      cv::imwrite((intr / name).string(), testing::render_checkerboard(scene_.K, poses[i], 6, 9, 0.03, scene_.size));
+    }
+    scene_.write_kitti_raw(base_ / "scene", 0.01, 7);
+
+    auto e = Engine::create_workspace(base_ / "ws", "lidar-camera", model::WorkspaceKind::Project);
+    ASSERT_TRUE(e.ok()) << e.error().to_string();
+    engine_ = std::move(e).value();
+    ASSERT_TRUE(engine_->add_sensor("cam0", model::SensorRole::Camera).ok());
+    ASSERT_TRUE(engine_->add_sensor("lidar0", model::SensorRole::Lidar).ok());
+
+    DatasetImport di;
+    di.path = intr;
+    di.reader = "image_folder";
+    di.bindings["images"] = "cam0";
+    auto d = engine_->import_dataset(di);
+    ASSERT_TRUE(d.ok()) << d.error().to_string();
+    TaskSpec spec;
+    spec.kind = "camera_intrinsics";
+    spec.sensors = {"cam0"};
+    spec.dataset_ids = {d.value().id};
+    spec.settings["target"] = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+    spec.settings["max_detect_frames"] = 0;
+    auto t = engine_->create_task(spec);
+    ASSERT_TRUE(t.ok()) << t.error().to_string();
+    const auto run = engine_->start_run(t.value().id).value()->wait().value();
+    ASSERT_EQ(run.status, RunStatus::Succeeded) << run.message;
+    auto v = engine_->validate(run.id, ValidationMode::Acceptance);
+    ASSERT_TRUE(v.ok());
+    for (const auto& c : v.value().checks) {
+      if (c.status != model::CheckStatus::Passed) std::cout << "intrinsics check " << c.id << ": " << c.value << " " << c.reason << "\n";
+    }
+    ASSERT_EQ(v.value().outcome, Outcome::Passed);
+    ASSERT_TRUE(engine_->adopt(v.value().id, "tester").ok());
+
+    DatasetImport ds;
+    ds.path = base_ / "scene";
+    ds.reader = "kitti_raw";
+    ds.bindings["image_00"] = "cam0";
+    ds.bindings["velodyne_points"] = "lidar0";
+    auto s = engine_->import_dataset(ds);
+    ASSERT_TRUE(s.ok()) << s.error().to_string();
+    scene_dataset_ = s.value().id;
+  }
+  void TearDown() override {
+    engine_.reset();
+    fs::remove_all(base_);
+  }
+
+  model::Run run_lidar_camera(const model::Json& prior) {
+    TaskSpec spec;
+    spec.kind = "lidar_camera";
+    spec.sensors = {"cam0", "lidar0"};
+    spec.dataset_ids = {scene_dataset_};
+    spec.settings["target"] = {{"type", "checkerboard_set"}, {"square_size_m", scene_.square}};
+    if (!prior.is_null()) spec.settings["initial_T_cam_lidar"] = prior;
+    auto t = engine_->create_task(spec);
+    EXPECT_TRUE(t.ok()) << (t.ok() ? "" : t.error().to_string());
+    auto h = engine_->start_run(t.value().id);
+    EXPECT_TRUE(h.ok()) << (h.ok() ? "" : h.error().to_string());
+    return h.value()->wait().value();
+  }
+
+  void expect_truth(const model::Run& run) {
+    ASSERT_EQ(run.status, RunStatus::Succeeded) << run.message;
+    const auto& T = run.result["T_cam_lidar"];
+    const cv::Matx33d R = mat(T["rotation"]);
+    const cv::Vec3d t(T["translation"][0].get<double>(), T["translation"][1].get<double>(), T["translation"][2].get<double>());
+    const auto& d = run.diagnostics;
+    std::cout << "rotation error " << angle_deg(R, scene_.R) << " deg, translation error " << cv::norm(t - scene_.t) * 100
+              << " cm, boards " << d["boards_with_points"] << "/" << d["boards_detected"] << ", rms " << d["residual_rms_m"]
+              << ", scale " << d["distance_scale"] << ", normal agreement max " << d["normal_agreement_max_z"]
+              << " sigma, lobo max " << d["lobo_max_rms_m"] << "\n";
+    EXPECT_LT(angle_deg(R, scene_.R), 0.3);
+    EXPECT_LT(cv::norm(t - scene_.t), 0.02);
+    EXPECT_NEAR(d["distance_scale"].get<double>(), 1.0, 0.005);
+    auto v = engine_->validate(run.id, ValidationMode::Acceptance);
+    ASSERT_TRUE(v.ok()) << v.error().to_string();
+    ASSERT_EQ(v.value().outcome, Outcome::Passed);
+    // Adopted and exported formally, with the extrinsic YAML.
+    ASSERT_TRUE(engine_->adopt(v.value().id, "tester").ok());
+    std::string slot;
+    for (const auto& s : engine_->active_slots(true)) {
+      if (s.active.run_id == run.id) slot = s.slot_key;
+    }
+    ASSERT_FALSE(slot.empty());
+    ExportOptions opts;
+    opts.out_dir = base_ / ("export_" + run.id);
+    auto ex = engine_->export_slot(slot, opts);
+    ASSERT_TRUE(ex.ok()) << ex.error().to_string();
+    EXPECT_TRUE(ex.value().formal);
+    EXPECT_TRUE(fs::exists(opts.out_dir / "lidar_camera.yaml"));
+  }
+
+  testing::LidarCameraScene scene_;
+  fs::path base_;
+  std::unique_ptr<Engine> engine_;
+  std::string scene_dataset_;
+};
+
+TEST_F(LidarCameraE2E, RecoversKnownExtrinsicFromDefaultPrior) { expect_truth(run_lidar_camera(nullptr)); }
+
+TEST_F(LidarCameraE2E, RecoversKnownExtrinsicFromPerturbedPrior) {
+  cv::Matx33d dR;
+  cv::Rodrigues(cv::Vec3d(0.05, 0.05, -0.03), dR);  // ~4.5 deg
+  const cv::Matx33d R = dR * scene_.R;
+  const cv::Vec3d t = scene_.t + cv::Vec3d(0.15, -0.1, 0.1);
+  model::Json prior = {{"rotation", {{R(0, 0), R(0, 1), R(0, 2)}, {R(1, 0), R(1, 1), R(1, 2)}, {R(2, 0), R(2, 1), R(2, 2)}}},
+                       {"translation", {t[0], t[1], t[2]}}};
+  expect_truth(run_lidar_camera(prior));
+}
+
+}  // namespace
+}  // namespace mscal::engine

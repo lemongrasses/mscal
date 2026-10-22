@@ -224,6 +224,44 @@ def tum1024_camera_imu(binary):
         cli.cleanup()
 
 
+def kitti_lidar_camera(binary):
+    base = os.path.join(ROOT, "kitti_raw", "extracted", "2011_09_26")
+    drive = os.path.join(base, "2011_09_26_drive_0119_extract")
+    if not os.path.isdir(os.path.join(drive, "velodyne_points")):
+        print("KITTI 0119 extract not found; skipping that part")
+        return
+    target = 'target={"type": "checkerboard_set", "square_size_m": 0.0995}'
+    cli = Cli(binary, "kitti_lc")
+    try:
+        cli("init", cli.ws)
+        cli("sensor", "add", "cam0", "--role", "camera")
+        cli("sensor", "add", "velo", "--role", "lidar")
+        cli("dataset", "import", drive, "--bind", "image_00=cam0", "--bind", "velodyne_points=velo")
+        cli("task", "create", "--sensor", "cam0", "--dataset", "latest", "--set", target, "--set", "estimate_k3=true")
+        cli("run", "latest")
+        run = cli.latest_run()
+        check(run["status"] == "succeeded", run["message"])
+        check(run["diagnostics"]["views_detected"] >= 12, "multi-board detection regressed")
+        cli("validate", "latest")
+        cli("adopt", "latest", "--yes")
+        cli("task", "create", "--kind", "lidar_camera", "--sensor", "cam0", "--sensor", "velo", "--dataset", "latest",
+            "--set", target)
+        cli("run", "latest")
+        run = cli.latest_run()
+        check(run["status"] == "succeeded", run["message"])
+        d = run["diagnostics"]
+        # Mechanics only (regression guards). Agreement with KITTI's toolbox calibration is NOT
+        # guarded: with single-shot intrinsics the acceptance checks fail (distance scale, normal
+        # agreement), see docs/evidence/lidar_camera.md.
+        check(d["boards_with_points"] >= 8, f"boards with LiDAR points {d['boards_with_points']}")
+        check(d["normal_diversity"] >= 0.2, f"normal diversity {d['normal_diversity']}")
+        out = cli("validate", "latest", expect=None)  # exit 3 when acceptance fails; not guarded
+        print(f"KITTI lidar_camera: {d['boards_with_points']} boards, rms {d['residual_rms_m']*1e3:.1f} mm, "
+              f"scale {d['distance_scale']:.4f}, validation: {out.splitlines()[0].split(': ')[-1]}")
+    finally:
+        cli.cleanup()
+
+
 def cli_task(cli, kind):
     for line in cli("task", "list").splitlines():
         if f"{kind}." in line.split()[2]:
@@ -241,6 +279,7 @@ def main():
     tum_imu(sys.argv[1])
     euroc_camera_imu(sys.argv[1])
     tum1024_camera_imu(sys.argv[1])
+    kitti_lidar_camera(sys.argv[1])
     print("e2e_cli_datasets: OK")
     return 0
 
