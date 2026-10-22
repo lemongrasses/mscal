@@ -1,0 +1,17 @@
+# LeakSanitizer suppressions for third-party allocations still live at process exit (asan preset).
+# Keep each entry narrow and say why; mscal's own leaks must stay visible.
+
+# Intel TBB (OpenCV's parallel_for backend): ~8 KB from operator new[] inside libtbb, live at exit
+# when TBB worker threads are still being torn down (seen 2026-10-22/23 in
+# Targets.CheckerboardDetectionOnRenderedImage under parallel ctest; docs/known-issues.md KI-1).
+leak:libtbb.so
+
+# Qt 5 offscreen platform (GUI tests, QT_QPA_PLATFORM=offscreen): the plugin's screen and the
+# fontconfig state it creates are not destroyed at exit (656 bytes in 9 allocations per test, no
+# mscal frame in any stack). Narrow on purpose: no libQt5Gui/QObject-wide pattern, so leaks in
+# mscal's widgets stay visible.
+leak:libqoffscreen.so
+leak:libfontconfig.so
+leak:QScreen::QScreen
+leak:QPlatformScreen::QPlatformScreen
+leak:QWindowSystemInterface::handleScreenAdded

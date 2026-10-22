@@ -7,8 +7,11 @@ mscal_add_test(test_camera_intrinsics SOURCES test_camera_intrinsics.cpp
 target_include_directories(test_camera_intrinsics PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)
 mscal_add_test(test_engine SOURCES test_engine.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 if(MSCAL_BUILD_GUI)
+  # Under ASan, full malloc stacks (slow unwinder) so the narrow Qt-offscreen suppressions in
+  # tests/lsan.supp match: Qt is built without frame pointers. Appended to the preset's options.
   mscal_add_test(test_gui SOURCES test_gui.cpp LIBS mscal_gui_lib mscal::targets opencv_calib3d opencv_imgcodecs
-                 ENVIRONMENT QT_QPA_PLATFORM=offscreen)
+                 ENVIRONMENT QT_QPA_PLATFORM=offscreen
+                 ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
 endif()
 mscal_add_test(test_imu_noise SOURCES test_imu_noise.cpp LIBS mscal::algorithms)
 target_include_directories(test_imu_noise PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)
