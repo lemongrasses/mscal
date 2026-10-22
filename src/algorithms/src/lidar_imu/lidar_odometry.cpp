@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <deque>
 #include <unordered_map>
 
 #include <opencv2/calib3d.hpp>
@@ -251,12 +252,15 @@ std::vector<ScanPose> forward_pass(const std::vector<double>& t, const std::func
 }
 
 // Refinement pass: every scan de-skewed along the previous pass's trajectory over its own sweep
-// (no lag), then registered to the previous scan de-skewed the same way.
+// (no lag), then registered to a local map: the last `map_scans` scans, de-skewed the same way and
+// placed in the world frame (0.1 m voxel centroids). Registering to the previous scan alone pulls
+// the estimate towards no motion, because both scans share the sensor's ring pattern (about 3 %
+// short on the Hilti Ouster data against Vicon); the map's sampling does not move with the sensor.
 std::vector<ScanPose> refine_pass(const std::vector<double>& t, const std::function<Scan(std::size_t)>& load,
                                   const OdometryParams& p, const std::vector<ScanPose>& prev,
                                   const std::function<bool()>& cancelled) {
   std::vector<ScanPose> poses(t.size());
-  std::unordered_map<Key, CellPlane> target;
+  std::deque<std::vector<cv::Vec3d>> window;  // world-frame map points of the last scans
   for (std::size_t k = 0; k < t.size(); ++k) {
     if (cancelled && cancelled()) return {};
     poses[k].t = t[k];
@@ -267,17 +271,25 @@ std::vector<ScanPose> refine_pass(const std::vector<double>& t, const std::funct
       return Motion{at_k.R.t() * m.R, at_k.R.t() * (m.t - at_k.t)};
     });
     if (k > 0) {
-      const Motion init{prev[k - 1].R_wl.t() * prev[k].R_wl, prev[k - 1].R_wl.t() * (prev[k].p_wl - prev[k - 1].p_wl)};
-      const auto reg = register_scan(voxel_centroids(desk, p.source_voxel_m), target, init, p);
+      // World pose predicted from this pass's previous pose and the previous pass's relative motion.
+      const cv::Matx33d rel_R = prev[k - 1].R_wl.t() * prev[k].R_wl;
+      const cv::Vec3d rel_t = prev[k - 1].R_wl.t() * (prev[k].p_wl - prev[k - 1].p_wl);
+      const Motion init{poses[k - 1].R_wl * rel_R, poses[k - 1].R_wl * rel_t + poses[k - 1].p_wl};
+      std::vector<cv::Vec3d> map;
+      for (const auto& w : window) map.insert(map.end(), w.begin(), w.end());
+      const auto reg = register_scan(voxel_centroids(desk, p.source_voxel_m), plane_cells(map, p), init, p);
       const bool ok = reg.rms <= p.max_rms_m && reg.matched >= p.min_match;
       const Motion m = ok ? reg.m : init;
       poses[k].pair_ok = ok;
       poses[k].rms_m = reg.rms;
       poses[k].matched = reg.matched;
-      poses[k].R_wl = poses[k - 1].R_wl * m.R;
-      poses[k].p_wl = poses[k - 1].R_wl * m.t + poses[k - 1].p_wl;
+      poses[k].R_wl = m.R;
+      poses[k].p_wl = m.t;
     }
-    target = plane_cells(desk, p);
+    auto pts = voxel_centroids(desk, p.map_voxel_m);
+    for (auto& q : pts) q = poses[k].R_wl * q + poses[k].p_wl;
+    window.push_back(std::move(pts));
+    while (window.size() > static_cast<std::size_t>(std::max(1, p.map_scans))) window.pop_front();
   }
   return poses;
 }

@@ -37,6 +37,8 @@ struct OdometryParams {
   double min_match = 0.3;        // fraction of source points with a plane within the final gate
   bool deskew = true;
   int passes = 3;  // with deskew: further passes de-skew each sweep along the previous pass's trajectory
+  int map_scans = 10;        // refinement passes register to a local map of this many scans (1 = previous scan)
+  double map_voxel_m = 0.1;  // map points: voxel centroids
 };
 
 struct ScanPose {

@@ -64,6 +64,7 @@ TEST_F(LidarImu, OdometryFollowsTheTrueMotion) {
     if (const char* v = std::getenv("MSCAL_LI_VOXEL")) p.source_voxel_m = std::atof(v);
     if (const char* v = std::getenv("MSCAL_LI_CELL")) p.cell_m = std::atof(v);
     if (const char* v = std::getenv("MSCAL_LI_PASSES")) p.passes = std::atoi(v);
+    if (const char* v = std::getenv("MSCAL_LI_MAP")) p.map_scans = std::atoi(v);
     const auto poses = run_odometry(t, load, p);
     ASSERT_EQ(poses.size(), frames.size());
     std::vector<double> rot_err, pos_err;
@@ -195,6 +196,7 @@ TEST_F(LidarImuE2E, RecoversKnownExtrinsicAndTimeOffset) {
   model::Json settings = model::Json::object();
   if (const char* w = std::getenv("MSCAL_LI_WINDOW")) settings["window_s"] = std::atof(w);
   if (const char* n = std::getenv("MSCAL_LI_PASSES")) settings["odometry_passes"] = std::atoi(n);
+  if (const char* m = std::getenv("MSCAL_LI_MAP")) settings["map_scans"] = std::atoi(m);
   const auto r = run(scene, "seq", settings);
   ASSERT_EQ(r.status, model::RunStatus::Succeeded) << r.message;
   const cv::Matx33d R = mat(r.result["T_lidar_imu"]["rotation"]);
@@ -216,11 +218,11 @@ TEST_F(LidarImuE2E, RecoversKnownExtrinsicAndTimeOffset) {
     if (c.status != model::CheckStatus::Passed) std::printf("  check %s %s %s\n", c.id.c_str(), model::to_string(c.status).c_str(), c.reason.c_str());
   }
   std::printf("  outcome %s\n", model::to_string(v.value().outcome).c_str());
-  // Regression guards (not acceptance tolerances). Observed 2026-10-22 (x86): 0.033 deg, 10.0 mm,
-  // shift 14.1 ms (true 15.0), validation passed.
-  EXPECT_LT(angle_deg(R, R_true), 0.1);
-  EXPECT_LT(cv::norm(t - t_true), 0.025);
-  EXPECT_NEAR(shift, scene.shift_s, 0.0025);
+  // Regression guards (not acceptance tolerances). Observed 2026-10-23 (x86, local map of 10 scans):
+  // 0.006 deg, 1.3 mm, shift 14.7 ms (true 15.0), validation passed (scan-to-scan: 0.033 deg, 10 mm).
+  EXPECT_LT(angle_deg(R, R_true), 0.05);
+  EXPECT_LT(cv::norm(t - t_true), 0.01);
+  EXPECT_NEAR(shift, scene.shift_s, 0.0015);
   EXPECT_EQ(v.value().outcome, model::Outcome::Passed);
   // Adopted and exported formally, with the extrinsic YAML.
   ASSERT_TRUE(engine_->adopt(v.value().id, "tester").ok());

@@ -42,6 +42,7 @@ Result<Settings> parse(const Json& j) {
     s.odo.cell_m = j.value("cell_m", 0.6);
     s.odo.deskew = j.value("deskew", true);
     s.odo.passes = j.value("odometry_passes", 3);
+    s.odo.map_scans = j.value("map_scans", 10);
   } catch (const std::exception& e) {
     return make_error("settings.invalid", e.what());
   }
@@ -49,6 +50,7 @@ Result<Settings> parse(const Json& j) {
   if (!(s.window_s >= 0.1 && s.window_s <= 5.0)) return make_error("settings.invalid", "window_s must be in [0.1, 5]");
   if (!(s.odo.source_voxel_m > 0.02 && s.odo.cell_m > 0.1)) return make_error("settings.invalid", "voxel / cell sizes too small");
   if (s.odo.passes < 1 || s.odo.passes > 5) return make_error("settings.invalid", "odometry_passes must be 1..5");
+  if (s.odo.map_scans < 1 || s.odo.map_scans > 50) return make_error("settings.invalid", "map_scans must be 1..50");
   return s;
 }
 
@@ -107,6 +109,7 @@ AlgorithmInfo make_info() {
       {"source_voxel_m", "number", 0.25, {}, true, "Voxel size of the registered scan points"},
       {"cell_m", "number", 0.6, {}, true, "Plane-cell size of the previous scan"},
       {"deskew", "bool", true, {}, true, "Correct the motion during each sweep with the per-point times"},
+      {"map_scans", "int", 10, {}, true, "Refinement passes register each scan to a local map of this many scans (1 = previous scan only)"},
       {"odometry_passes", "int", 3, {}, true,
        "Odometry passes with deskew: the first de-skews each sweep at constant velocity, later ones along the previous pass's trajectory"},
   };
