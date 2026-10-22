@@ -164,6 +164,21 @@ def euroc_camera_imu(binary):
         out = cli("validate", "latest")
         check(": passed" in out.splitlines()[0], out)
         print(f"EuRoC camera-IMU rotation: {angle:.3f} deg from T_BS^-1, timeshift {shift_ms:.2f} ms")
+        # Full extrinsic (kind camera_imu): translation vs T_BS^-1, t_ref = -R_BS^T t_BS.
+        cli("task", "create", "--kind", "camera_imu", "--sensor", "cam0", "--sensor", "imu0",
+            "--dataset", "latest", "--target", os.path.join(base, "imu_april", "april_6x6.yaml"))
+        cli("run", "latest")
+        run = cli.latest_run()
+        check(run["status"] == "succeeded", run["message"])
+        t = run["result"]["T_cam_imu"]["translation"]
+        t_bs = [data[3], data[7], data[11]]
+        t_ref = [-sum(Rbs[k][i] * t_bs[k] for k in range(3)) for i in range(3)]
+        dt_mm = 1000 * math.sqrt(sum((t[i] - t_ref[i]) ** 2 for i in range(3)))
+        # Guard (reference comparison, recorded 10.0 mm): within 20 mm of EuRoC's T_BS translation.
+        check(dt_mm < 20.0, f"translation differs from EuRoC T_BS^-1 by {dt_mm:.1f} mm")
+        out = cli("validate", "latest")
+        check(": passed" in out.splitlines()[0], out)
+        print(f"EuRoC camera-IMU translation: {dt_mm:.1f} mm from T_BS^-1")
     finally:
         cli.cleanup()
 
@@ -220,6 +235,20 @@ def tum1024_camera_imu(binary):
         check(": passed" in out.splitlines()[0], out)
         print(f"TUM-VI 1024 fx={k['fx']:.2f}; camera-IMU rotation {angle:.3f} deg from T_cam_imu, "
               f"timeshift {shift_ms:.2f} ms")
+        # Full extrinsic (kind camera_imu): translation vs TUM's Kalibr T_cam_imu.
+        t_ref = [float(re.search(r"\[(.*)\]", l).group(1).split(",")[3]) for l in lines]
+        cli("task", "create", "--kind", "camera_imu", "--sensor", "cam0", "--sensor", "imu0",
+            "--dataset", "latest", "--target", tgt)
+        cli("run", "latest")
+        run = cli.latest_run()
+        check(run["status"] == "succeeded", run["message"])
+        t = run["result"]["T_cam_imu"]["translation"]
+        dt_mm = 1000 * math.sqrt(sum((t[i] - t_ref[i]) ** 2 for i in range(3)))
+        # Guard (reference comparison, recorded 1.4 mm): within 5 mm of TUM's T_cam_imu translation.
+        check(dt_mm < 5.0, f"translation differs from TUM T_cam_imu by {dt_mm:.1f} mm")
+        out = cli("validate", "latest")
+        check(": passed" in out.splitlines()[0], out)
+        print(f"TUM-VI 1024 camera-IMU translation: {dt_mm:.1f} mm from T_cam_imu")
     finally:
         cli.cleanup()
 

@@ -6,6 +6,9 @@ add_library(mscal_algorithms
   src/imu_noise/imu_noise.cpp
   src/camera_imu/rotation_offset.cpp
   src/camera_imu/camera_imu.cpp
+  src/camera_imu/lever_arm.cpp
+  src/camera_imu/observations.cpp
+  src/camera_imu/camera_imu_full.cpp
   src/lidar_camera/planes.cpp
   src/lidar_camera/lidar_camera.cpp
 )

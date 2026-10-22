@@ -3,10 +3,12 @@
 
 #include <gtest/gtest.h>
 
+#include <iostream>
 #include <random>
 
 #include <opencv2/calib3d.hpp>
 
+#include "camera_imu/lever_arm.hpp"
 #include "camera_imu/rotation_offset.hpp"
 
 namespace mscal::algorithms::camera_imu {
@@ -108,6 +110,120 @@ TEST(CameraImu, QuaternionOfIdentityAndHalfTurn) {
   cv::Rodrigues(cv::Vec3d(0, 0, M_PI), R);
   const auto h = quaternion_xyzw(R);
   EXPECT_NEAR(std::abs(h[2]), 1.0, 1e-9);
+}
+
+// ---- translation (lever arm) from the accelerometer: pose-level synthetic known answers
+
+// Smooth 6-DoF camera motion in front of a target (target frame = world).
+struct Motion {
+  double rot_amp = 1.0;  // scales the rotation (low values: lever arm barely observable)
+  cv::Matx33d R_tc(double t) const {
+    const cv::Vec3d phi(rot_amp * 0.5 * std::sin(1.7 * t), rot_amp * 0.45 * std::sin(2.1 * t + 1.0), rot_amp * 0.35 * std::sin(1.3 * t + 0.4));
+    cv::Matx33d R;
+    cv::Rodrigues(phi, R);
+    return cv::Matx33d(1, 0, 0, 0, -1, 0, 0, 0, -1) * R;  // camera looking at the target (z towards it)
+  }
+  cv::Vec3d p_tc(double t) const {
+    return {0.3 * std::sin(0.9 * t + 0.3) + 0.1 * std::sin(2.3 * t), 0.25 * std::sin(1.1 * t), 1.0 + 0.15 * std::sin(0.7 * t + 1.0)};
+  }
+};
+
+struct ImuTruth {
+  cv::Matx33d R_ci;
+  cv::Vec3d t_ci{0.07, -0.03, 0.05}, gyro_bias{0.01, -0.02, 0.005}, accel_bias{0.05, -0.08, 0.1};
+  cv::Vec3d gravity{0, 0, 0};
+  double shift = 0.0123;
+  ImuTruth() {
+    cv::Rodrigues(cv::Vec3d(0.3, -1.2, 2.0), R_ci);
+    gravity = cv::Vec3d(1.2, 1.5, 9.6) * (9.81 / cv::norm(cv::Vec3d(1.2, 1.5, 9.6)));
+  }
+};
+
+void simulate(const Motion& m, const ImuTruth& x, unsigned seed, std::vector<PoseSample>* poses, std::vector<ImuSample>* imu) {
+  std::mt19937 rng(seed);
+  std::normal_distribution<double> pos_noise(0, 0.001), rot_noise(0, 0.05 * CV_PI / 180), gyro_noise(0, 0.003),
+      acc_noise(0, 0.03);
+  const double h = 1e-4;
+  for (double t = 0; t <= 60.0; t += 0.05) {  // 20 Hz camera
+    cv::Matx33d E;
+    cv::Rodrigues(cv::Vec3d(rot_noise(rng), rot_noise(rng), rot_noise(rng)), E);
+    poses->push_back({t, (m.R_tc(t) * E).t(), m.p_tc(t) + cv::Vec3d(pos_noise(rng), pos_noise(rng), pos_noise(rng))});
+  }
+  for (double ti = 0.5; ti <= 59.5; ti += 0.005) {  // 200 Hz IMU, IMU clock: t_imu = t_cam + shift
+    const double t = ti - x.shift;
+    const cv::Matx33d R = m.R_tc(t);
+    const cv::Matx33d W = R.t() * (m.R_tc(t + h) - m.R_tc(t - h)) * (1 / (2 * h));  // [w_c]x
+    const cv::Vec3d w_c(W(2, 1), W(0, 2), W(1, 0));
+    // IMU position p_ti = p_tc + R_tc t_ci; specific force in the IMU frame.
+    const auto p_ti = [&](double s) { return m.p_tc(s) + m.R_tc(s) * x.t_ci; };
+    const cv::Vec3d acc = (p_ti(t + h) - 2 * p_ti(t) + p_ti(t - h)) * (1 / (h * h));
+    const cv::Matx33d R_ti = R * x.R_ci;  // target <- camera <- IMU
+    ImuSample s;
+    s.t = ti;
+    s.gyro = x.R_ci.t() * w_c + x.gyro_bias + cv::Vec3d(gyro_noise(rng), gyro_noise(rng), gyro_noise(rng));
+    s.accel = R_ti.t() * (acc - x.gravity) + x.accel_bias + cv::Vec3d(acc_noise(rng), acc_noise(rng), acc_noise(rng));
+    imu->push_back(s);
+  }
+}
+
+TEST(CameraImu, LeverArmRecoveredWithKnownRotation) {
+  const ImuTruth x;
+  std::vector<PoseSample> poses;
+  std::vector<ImuSample> imu;
+  simulate(Motion{}, x, 5, &poses, &imu);
+  LeverArmParams p;
+  p.estimate_scale = true;
+  const auto e = estimate_lever_arm(poses, imu, x.R_ci, x.gyro_bias, x.shift, p);
+  ASSERT_TRUE(e.ok);
+  std::cout << "lever arm error " << cv::norm(e.t_ci - x.t_ci) << " m, std " << std::sqrt(cv::trace(e.cov_t)) << ", scale "
+            << e.scale << ", |g| " << cv::norm(e.gravity_t) << ", residual " << e.residual_rms << ", inliers " << e.inliers << "/"
+            << e.triples << "\n";
+  EXPECT_LT(cv::norm(e.t_ci - x.t_ci), 0.003);
+  EXPECT_NEAR(cv::norm(e.gravity_t), 9.81, 0.02);
+  EXPECT_LT(cv::norm(e.gravity_t - x.gravity), 0.05);
+  EXPECT_LT(cv::norm(e.accel_bias - x.accel_bias), 0.02);
+  // Noise in the spline acceleration attenuates the fitted scale slightly (errors in variables).
+  EXPECT_NEAR(e.scale, 1.0, 0.01);
+  // The reported uncertainty covers the actual error.
+  EXPECT_LT(cv::norm(e.t_ci - x.t_ci), 5 * std::sqrt(cv::trace(e.cov_t)));
+}
+
+TEST(CameraImu, FullChainFromPosesAndImu) {
+  // Rotation, bias and shift estimated first (as the algorithm does), then the lever arm.
+  const ImuTruth x;
+  std::vector<PoseSample> poses;
+  std::vector<ImuSample> imu;
+  simulate(Motion{}, x, 6, &poses, &imu);
+  std::vector<double> tc, tg;
+  std::vector<cv::Matx33d> Rct;
+  std::vector<cv::Vec3d> wg;
+  for (const auto& q : poses) tc.push_back(q.t), Rct.push_back(q.R_ct);
+  for (const auto& s : imu) tg.push_back(s.t), wg.push_back(s.gyro);
+  const GyroSeries gyro(tg, wg);
+  const auto rates = camera_rates(tc, Rct, 0.08);
+  const auto shift = estimate_shift(rates, gyro, 0.1);
+  ASSERT_TRUE(shift.ok);
+  const auto rot = estimate_rotation(rates, gyro, shift.shift_s);
+  ASSERT_TRUE(rot.ok);
+  const auto e = estimate_lever_arm(poses, imu, rot.R_cam_imu, rot.gyro_bias, shift.shift_s, LeverArmParams{});
+  ASSERT_TRUE(e.ok);
+  EXPECT_NEAR(shift.shift_s, x.shift, 0.001);
+  EXPECT_LT(rotation_angle_deg(rot.R_cam_imu, x.R_ci), 0.1);
+  EXPECT_LT(cv::norm(e.t_ci - x.t_ci), 0.005);
+}
+
+TEST(CameraImu, LeverArmUnobservableWithoutRotation) {
+  // Little rotation: the lever arm only enters through angular rate and acceleration.
+  const ImuTruth x;
+  Motion m;
+  m.rot_amp = 0.02;
+  std::vector<PoseSample> poses;
+  std::vector<ImuSample> imu;
+  simulate(m, x, 7, &poses, &imu);
+  const auto e = estimate_lever_arm(poses, imu, x.R_ci, x.gyro_bias, x.shift, LeverArmParams{});
+  ASSERT_TRUE(e.ok);
+  // ~15x the well-excited case (0.8 mm): a 5 mm translation-std check rejects it.
+  EXPECT_GT(std::sqrt(cv::trace(e.cov_t)), 0.005) << "uncertainty must reveal the poor observability";
 }
 
 }  // namespace

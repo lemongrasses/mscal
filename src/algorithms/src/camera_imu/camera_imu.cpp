@@ -13,6 +13,7 @@
 #include "camera_imu.hpp"
 #include "camera_intrinsics/camera_intrinsics.hpp"
 #include "mscal/core/fs.hpp"
+#include "observations.hpp"
 #include "rotation_offset.hpp"
 
 namespace mscal::algorithms::camera_imu {
@@ -20,43 +21,6 @@ namespace {
 
 using model::CheckClass;
 namespace ci = camera_intrinsics;
-
-struct Settings {
-  targets::TargetConfig target;
-  double max_shift_s = 0.1;
-  int max_detect_frames = 0;
-  int threads = 0;
-  double max_gap_factor = 1.6;
-  double max_view_rms_px = 3.0;
-};
-
-Result<Settings> parse(const Json& j) {
-  Settings s;
-  try {
-    if (!j.contains("target") || j["target"].is_null()) return make_error("settings.invalid", "setting 'target' is required");
-    auto t = targets::from_json(j["target"]);
-    if (!t.ok()) return t.error();
-    // Poses need one rigid target frame per image; a set has an independent frame per board.
-    if (std::holds_alternative<targets::CheckerboardSet>(t.value())) {
-      return make_error("settings.invalid", "camera_imu_rotation needs a single-board target, not checkerboard_set");
-    }
-    s.target = t.value();
-    s.max_shift_s = j.value("max_shift_s", 0.1);
-    s.max_detect_frames = j.value("max_detect_frames", 0);
-    s.threads = j.value("threads", 0);
-    s.max_gap_factor = j.value("max_gap_factor", 1.6);
-    s.max_view_rms_px = j.value("max_view_rms_px", 3.0);
-  } catch (const std::exception& e) {
-    return make_error("settings.invalid", e.what());
-  }
-  if (!(s.max_shift_s > 0 && s.max_shift_s <= 1.0)) return make_error("settings.invalid", "max_shift_s must be in (0, 1]");
-  return s;
-}
-
-Json mat_json(const cv::Matx33d& R) {
-  return Json::array({Json::array({R(0, 0), R(0, 1), R(0, 2)}), Json::array({R(1, 0), R(1, 1), R(1, 2)}),
-                      Json::array({R(2, 0), R(2, 1), R(2, 2)})});
-}
 
 void draw_alignment(const fs::path& p, const std::vector<CameraRate>& cam, const GyroSeries& gyro,
                     const RotationEstimate& r, double shift) {
@@ -98,114 +62,27 @@ class RotationAlgorithm final : public Algorithm {
   RotationAlgorithm() : info_(make_info()) {}
   const AlgorithmInfo& info() const override { return info_; }
   Status check_settings(const Json& j) const override {
-    auto s = parse(j);
+    auto s = parse_settings(j, kAlgorithmId);
     if (!s.ok()) return s.error();
     return ok_status();
   }
 
   RunOutput run(const RunContext& ctx) override {
     RunOutput out;
-    auto sr = parse(ctx.run.settings);
+    auto sr = parse_settings(ctx.run.settings, kAlgorithmId);
     if (!sr.ok()) return fail(out, sr.error().to_string());
     const Settings s = sr.value();
-    if (ctx.run.sensors.size() != 2) return fail(out, "task needs a camera and an IMU sensor");
-
-    // Intrinsics: only from the bound Active input (never defaults).
-    const model::InputBinding* in = nullptr;
-    for (const auto& b : ctx.run.inputs) {
-      if (b.name == "intrinsics") in = &b;
+    auto obs_r = observe(ctx, s, false, out.diagnostics);
+    if (!obs_r.ok()) {
+      if (obs_r.error().code == "run.cancelled") return cancelled(out, obs_r.error().message);
+      return fail(out, obs_r.error().message);
     }
-    if (!in) return fail(out, "no camera intrinsics input bound");
-    auto cam_r = ci::CameraModel::from_json(in->values);
-    if (!cam_r.ok()) return fail(out, cam_r.error().to_string());
-    const ci::CameraModel cam = cam_r.value();
-
-    // Streams bound to the two sensors (searched over the task datasets).
-    const ResolvedDataset* cam_ds = nullptr;
-    const ResolvedDataset* imu_ds = nullptr;
-    std::string cam_stream, imu_stream;
-    for (const auto& d : ctx.datasets) {
-      for (const auto& b : d.record.streams) {
-        if (!cam_ds && b.sensor_id == ctx.run.sensors[0] && b.kind == "images") {
-          cam_ds = &d;
-          cam_stream = b.stream;
-        }
-        if (!imu_ds && b.sensor_id == ctx.run.sensors[1] && b.kind == "imu") {
-          imu_ds = &d;
-          imu_stream = b.stream;
-        }
-      }
-    }
-    if (!cam_ds || !imu_ds) return fail(out, "dataset streams must be bound to both the camera and the IMU");
-    auto cam_reader = data::open_reader(cam_ds->record.reader, cam_ds->path);
-    if (!cam_reader.ok()) return fail(out, cam_reader.error().to_string());
-    auto frames_r = cam_reader.value()->image_frames(cam_stream);
-    if (!frames_r.ok()) return fail(out, frames_r.error().to_string());
-    const auto& frames = frames_r.value();
-    if (frames.size() < 20 || frames.front().timestamp_ns == 0) {
-      return fail(out, "camera stream needs >= 20 frames with absolute timestamps");
-    }
-
-    // Gyro on the IMU clock: axis -1 requests the time column.
-    ctx.progress({"read", "reading gyroscope", -1});
-    auto imu_reader = data::open_reader(imu_ds->record.reader, imu_ds->path);
-    if (!imu_reader.ok()) return fail(out, imu_reader.error().to_string());
-    auto g = imu_reader.value()->read_imu(imu_stream, {-1, 0, 1, 2});
-    if (!g.ok()) return fail(out, g.error().to_string());
-    const auto& gc = g.value();
-    if (gc.origin_ns == 0) return fail(out, "IMU stream has no absolute timestamps; cannot align it with the camera");
-    if (gc.count < 100 || gc.non_increasing > 0) return fail(out, "IMU stream too short or timestamps not increasing");
-    std::vector<cv::Vec3d> wg(gc.count);
-    for (std::size_t i = 0; i < gc.count; ++i) wg[i] = {gc.columns[1][i], gc.columns[2][i], gc.columns[3][i]};
-    const GyroSeries gyro(gc.columns[0], wg);
-
-    // Target poses with the Active intrinsics.
-    Json probe;
-    auto resolved = ci::resolve_target(s.target, frames, ctx.cancel, ctx.progress, &probe);
-    if (!resolved.ok()) {
-      if (ctx.cancel.requested()) return cancelled(out, "cancelled while probing the target");
-      return fail(out, resolved.error().to_string());
-    }
-    if (!probe.is_null()) out.diagnostics["aprilgrid_border_probe"] = probe;
-    const auto picked = ci::spread(frames.size(), static_cast<std::size_t>(std::max(0, s.max_detect_frames)));
-    auto batch = ci::detect_frames(frames, picked, resolved.value(), s.threads, ctx.cancel, ctx.progress);
-    if (!batch.ok()) return fail(out, batch.error().to_string());
-    if (ctx.cancel.requested()) return cancelled(out, "cancelled during target detection");
-    if (batch.value().image_size != cv::Size(cam.width, cam.height)) {
-      return fail(out, "image size differs from the Active intrinsics resolution");
-    }
-    ctx.progress({"poses", "solving target poses", -1});
+    const Observations& obs = obs_r.value();
+    const GyroSeries gyro(obs.gyro_t, obs.gyro_w);
     std::vector<double> tc;
     std::vector<cv::Matx33d> Rct;
-    std::size_t rejected_poses = 0;
-    for (std::size_t k = 0; k < picked.size(); ++k) {
-      const auto& d = batch.value().detections[k];
-      if (d.ids.size() < 12) continue;
-      ci::View v;
-      v.ids = d.ids;
-      for (std::size_t i = 0; i < d.ids.size(); ++i) {
-        v.image_points.emplace_back(static_cast<float>(d.image_points[i][0]), static_cast<float>(d.image_points[i][1]));
-        const auto o = targets::object_point(resolved.value(), d.ids[i]);
-        v.object_points.emplace_back(static_cast<float>(o[0]), static_cast<float>(o[1]), static_cast<float>(o[2]));
-      }
-      if (!ci::solve_pose(cam, v)) continue;
-      if (ci::rms_error(cam, {v}, nullptr) > s.max_view_rms_px) {
-        ++rejected_poses;
-        continue;
-      }
-      cv::Matx33d R;
-      cv::Rodrigues(v.rvec, R);
-      tc.push_back(static_cast<double>(frames[picked[k]].timestamp_ns - gc.origin_ns) * 1e-9);
-      Rct.push_back(R);
-    }
-    std::vector<double> gaps;
-    for (std::size_t i = 1; i < frames.size(); ++i) gaps.push_back(static_cast<double>(frames[i].timestamp_ns - frames[i - 1].timestamp_ns) * 1e-9);
-    std::nth_element(gaps.begin(), gaps.begin() + static_cast<std::ptrdiff_t>(gaps.size() / 2), gaps.end());
-    const double frame_dt = gaps[gaps.size() / 2];
-    const auto rates = camera_rates(tc, Rct, s.max_gap_factor * frame_dt);
-    out.diagnostics["frames"] = frames.size();
-    out.diagnostics["frames_posed"] = tc.size();
-    out.diagnostics["poses_rejected_reprojection"] = rejected_poses;
+    for (const auto& p : obs.poses) tc.push_back(p.t), Rct.push_back(p.R_ct);
+    const auto rates = camera_rates(tc, Rct, s.max_gap_factor * obs.frame_dt);
     out.diagnostics["camera_rate_pairs"] = rates.size();
     if (rates.size() < 50) return fail(out, "only " + std::to_string(rates.size()) + " consecutive posed frame pairs (need >= 50)");
 
@@ -241,8 +118,8 @@ class RotationAlgorithm final : public Algorithm {
         {"timeshift_diff_ms", std::abs(s1.shift_s - s2.shift_s) * 1e3},
         {"rotation_diff_deg", (r1.ok && r2.ok) ? rotation_angle_deg(r1.R_cam_imu, r2.R_cam_imu) : 180.0}};
     out.diagnostics["max_shift_s"] = s.max_shift_s;
-    out.selection = {{"camera_dataset", cam_ds->record.id}, {"camera_stream", cam_stream}, {"imu_dataset", imu_ds->record.id},
-                     {"imu_stream", imu_stream}, {"resolved_target", targets::to_json(resolved.value())},
+    out.selection = {{"camera_dataset", obs.cam_dataset}, {"camera_stream", obs.cam_stream}, {"imu_dataset", obs.imu_dataset},
+                     {"imu_stream", obs.imu_stream}, {"resolved_target", targets::to_json(obs.target)},
                      {"segments", "first half vs second half of the camera time span"}};
 
     // ---- artifacts
@@ -364,6 +241,7 @@ AlgorithmInfo make_info() {
 void register_builtin(Registry& reg) {
   reg.add(std::make_shared<RotationAlgorithm>());
   reg.add(std::make_shared<RotationValidator>());
+  register_full(reg);
 }
 
 }  // namespace mscal::algorithms::camera_imu

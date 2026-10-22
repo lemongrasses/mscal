@@ -10,6 +10,7 @@ constexpr const char* kValidatorId = "camera_imu_rotation.checks";
 constexpr const char* kValidatorVersion = "1.0.0";
 
 AlgorithmInfo make_info();
-void register_builtin(Registry& reg);
+void register_builtin(Registry& reg);  // camera_imu_rotation and camera_imu
+void register_full(Registry& reg);     // camera_imu (full extrinsic)
 
 }  // namespace mscal::algorithms::camera_imu

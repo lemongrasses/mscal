@@ -1,0 +1,51 @@
+#pragma once
+
+// Shared input stage of the camera-IMU algorithms: bound intrinsics, the camera and IMU streams
+// of the task's sensors, target poses per frame (PnP with the Active intrinsics) and IMU samples
+// on the IMU clock.
+
+#include <string>
+#include <vector>
+
+#include <opencv2/core.hpp>
+
+#include "camera_intrinsics/camera_intrinsics.hpp"
+#include "lever_arm.hpp"
+#include "mscal/algorithms/algorithm.hpp"
+#include "rotation_offset.hpp"
+
+namespace mscal::algorithms::camera_imu {
+
+struct Settings {
+  targets::TargetConfig target;
+  double max_shift_s = 0.1;
+  int max_detect_frames = 0;
+  int threads = 0;
+  double max_gap_factor = 1.6;
+  double max_view_rms_px = 3.0;
+  double window_s = 0.5;  // camera_imu only: pose spacing of the pre-integration triples
+};
+
+// `algorithm` names the caller in messages.
+Result<Settings> parse_settings(const Json& j, const std::string& algorithm);
+
+struct Observations {
+  camera_intrinsics::CameraModel cam;
+  std::string cam_dataset, cam_stream, imu_dataset, imu_stream;
+  targets::TargetConfig target;  // resolved
+  Json probe;                    // AprilGrid probe, if any
+  std::size_t frames = 0, rejected_poses = 0;
+  double frame_dt = 0;           // median camera frame interval [s]
+  std::vector<PoseSample> poses;  // camera time, seconds from the IMU stream origin
+  std::vector<ImuSample> imu;     // IMU time, same origin (accel zero unless requested)
+  std::vector<double> gyro_t;
+  std::vector<cv::Vec3d> gyro_w;
+};
+
+// Fills diagnostics (frames, frames_posed, poses_rejected_reprojection) into `diagnostics`.
+// Errors carry the message for a failed run; "run.cancelled" when cancelled.
+Result<Observations> observe(const RunContext& ctx, const Settings& s, bool with_accel, Json& diagnostics);
+
+Json mat_json(const cv::Matx33d& R);
+
+}  // namespace mscal::algorithms::camera_imu

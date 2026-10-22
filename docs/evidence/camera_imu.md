@@ -1,9 +1,15 @@
-# Camera–IMU (rotation and time offset) — evidence log
+# Camera–IMU — evidence log
 
-Algorithm `camera_imu_rotation.gyro_alignment` 1.0.0, kind `camera_imu_rotation`. An
-initialisation: rotation `T_cam_imu`, `timeshift_cam_imu_s` and gyro bias from angular
-velocities. **Translation is not estimated**; the kind is deliberately not `camera_imu`, so a
-rotation-only result can never become the Active full camera–IMU extrinsic.
+Two algorithms:
+
+- `camera_imu_rotation.gyro_alignment` 1.0.0, kind `camera_imu_rotation`: rotation,
+  `timeshift_cam_imu_s` and gyro bias from angular velocities (an initialisation; translation
+  not estimated, so it can never become the Active full extrinsic).
+- `camera_imu.accel_lever_arm` 1.0.0, kind **`camera_imu`**: the full extrinsic — the same
+  rotation/time-shift/gyro-bias estimate, plus translation, gravity and accelerometer bias from
+  IMU pre-integration between target poses (section "Translation" below). Only the Active
+  intrinsics are bound; no IMU noise model is used (unweighted least squares — no datasheet
+  defaults).
 
 ## Conventions (C2)
 
@@ -88,3 +94,49 @@ probe chose 2-bit borders + separation) adopted, then `camera_imu_rotation` on
 
 `e2e_cli_datasets` guards the same: rotation within 0.5° of TUM's `T_cam_imu`, |shift| < 2 ms.
 The 512 px recording remains unusable (detector); 1024 px is the TUM-VI evidence.
+
+## Translation (kind `camera_imu`)
+
+Method: linear visual-inertial alignment. The IMU is pre-integrated (gyro bias removed, rotation
+from the gyro) between target poses a, b, c about `window_s` = 0.5 s apart; eliminating the IMU
+velocities at a and b gives, per triple, three equations linear in the lever arm `t_ci`, gravity
+in the target frame, the accelerometer bias and (diagnostic fit) the camera trajectory scale `s`.
+Camera positions enter only as differences over 0.5 s, so PnP noise is not amplified.
+Unweighted least squares with outlier rejection; the translation covariance is inflated by the
+overlap of the sliding triples (~2·window/frame interval).
+
+A first version differentiated a spline of the camera positions twice (p̈) instead. It was
+rejected on evidence: on EuRoC the translation was 23–124 mm off depending on the knot spacing,
+with an attenuated trajectory scale of 0.83–0.93 (noise in p̈ biases the fit) — coarse knots
+smooth away real acceleration, fine knots amplify pose noise.
+
+Validator `camera_imu.checks`: rotational excitation and correlation peak (mandatory); gyro
+residual, translation std ≤ 5 mm, | |g| − 9.81 | ≤ 0.1 m/s², |1 − s| ≤ 3 %, rotation /
+time-shift / translation difference between halves ≤ 1° / 5 ms / 2 cm (required); velocity
+residual ≤ 0.1 m/s (optional); time shift vs window (advisory).
+
+### Synthetic known answer (`test_camera_imu`)
+
+Smooth 6-DoF motion in front of a target, poses at 20 Hz (1 mm / 0.05° noise), IMU at 200 Hz
+(gyro noise 0.003 rad/s, accelerometer 0.03 m/s², biases, gravity), lever arm 9.1 cm, shift
+12.3 ms: lever arm recovered to 0.6 mm (reported std 4.0 mm, conservative), |g| 9.808, scale
+0.9991, accelerometer bias within 2 cm/s². Full chain (shift, rotation, bias, then lever arm,
+all estimated): within 5 mm. With the rotation scaled down 50× the translation std exceeds 5 mm
+(lever arm unobservable without rotation), so the check rejects it.
+
+### Reference comparisons (2026-10-22)
+
+| | EuRoC `imu_april` (vs `T_BS(cam0)⁻¹`) | TUM-VI 1024 `calib-imu1` (vs Kalibr `T_cam_imu`) |
+|---|---|---|
+| rotation | 0.083° | 0.055° |
+| **translation** | **10.0 mm** (t = 70.6, −20.2, 0.4 mm; ref 65.2, −20.7, −8.1) | **1.4 mm** (46.6, −48.8, −70.7; ref 47.1, −47.9, −69.7) |
+| time shift | −0.48 ms | +0.19 ms (ref 0.0) |
+| translation std / halves | 2.5 mm / 4.3 mm | 1.0 mm / 5.9 mm |
+| \|g\| / trajectory scale | 9.795 / 0.996 | 9.775 / 0.9999 |
+| velocity residual | 0.016 m/s | 0.005 m/s |
+| acceptance | Passed | Passed |
+| run time | 4.4 s | 7.8 s |
+
+`e2e_cli_datasets` guards: translation within 20 mm (EuRoC) and 5 mm (TUM-VI) of the
+references, acceptance passed. A joint nonlinear refinement (e.g. continuous-time, Kalibr-style)
+is not implemented; it would need a nonlinear least-squares library (decision pending).

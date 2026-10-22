@@ -211,6 +211,23 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     MSCAL_TRY(write_file_atomic(res.dir / "opencv_camera.yaml", opencv_yaml(run.result)));
     res.files.push_back(res.dir / "opencv_camera.yaml");
   }
+  if (opts.yaml && run.kind == "camera_imu" && run.result.contains("T_cam_imu")) {
+    const Json& T = run.result["T_cam_imu"];
+    std::ostringstream y;
+    y.precision(12);
+    y << "# Camera-IMU extrinsic written by mscal " << kVersion << " (Kalibr camchain conventions)\n"
+      << "# p_cam = T_cam_imu * p_imu; t_imu = t_cam + timeshift_cam_imu\n"
+      << "T_cam_imu:\n";
+    for (int r = 0; r < 3; ++r) {
+      y << "  - [" << T["rotation"][static_cast<std::size_t>(r)][0].get<double>() << ", "
+        << T["rotation"][static_cast<std::size_t>(r)][1].get<double>() << ", " << T["rotation"][static_cast<std::size_t>(r)][2].get<double>()
+        << ", " << T["translation"][static_cast<std::size_t>(r)].get<double>() << "]\n";
+    }
+    y << "  - [0.0, 0.0, 0.0, 1.0]\n"
+      << "timeshift_cam_imu: " << run.result.value("timeshift_cam_imu_s", 0.0) << "\n";
+    MSCAL_TRY(write_file_atomic(res.dir / "camera_imu.yaml", y.str()));
+    res.files.push_back(res.dir / "camera_imu.yaml");
+  }
   if (opts.yaml && run.kind == "lidar_camera" && run.result.contains("T_cam_lidar")) {
     const Json& T = run.result["T_cam_lidar"];
     std::ostringstream y;
