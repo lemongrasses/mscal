@@ -157,11 +157,15 @@ class TaskPage : public Page {
   void apply_acceptance();
   void poll_run();
   void rebuild_forms(const std::string& algorithm_id);
+  void rebuild_sensor_slots(const std::string& algorithm_id, const std::vector<std::string>& selected);
   void fill_acceptance(const model::Task* task);
 
   QListWidget* tasks_;
   QLineEdit* name_;
-  QComboBox *sensor_, *dataset_, *algorithm_, *vmode_, *vdataset_;
+  QComboBox *dataset_, *algorithm_, *vmode_, *vdataset_;
+  QWidget* sensors_host_;
+  std::vector<QComboBox*> sensor_combos_;  // one per sensor slot the algorithm declares
+  QLabel* inputs_label_;
   QDoubleSpinBox* holdout_;
   QWidget* basic_host_;
   QGroupBox* advanced_box_;

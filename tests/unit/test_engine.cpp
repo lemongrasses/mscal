@@ -224,6 +224,110 @@ TEST_F(EngineTest, ValidationAfterDataChangeCannotBeAdopted) {
   EXPECT_EQ(v2.value().compatibility, "compatible");
 }
 
+// A test-only downstream algorithm that consumes the Active camera intrinsics.
+class ConsumerAlgorithm final : public algorithms::Algorithm {
+ public:
+  ConsumerAlgorithm() {
+    info_.id = "test.consumer";
+    info_.version = "1.0.0";
+    info_.kind = "test_consumer";
+    info_.sensors = {{model::SensorRole::Camera, "camera"}};
+    info_.inputs = {{"intrinsics", "camera_intrinsics", 0, true, "camera intrinsics"}};
+    info_.validator_id = "test.consumer_checks";
+  }
+  const algorithms::AlgorithmInfo& info() const override { return info_; }
+  Status check_settings(const model::Json&) const override { return ok_status(); }
+  algorithms::RunOutput run(const algorithms::RunContext& ctx) override {
+    algorithms::RunOutput out;
+    out.status = RunStatus::Succeeded;
+    out.result = {{"fx_seen", ctx.run.inputs.at(0).values["intrinsics"]["fx"]}};
+    return out;
+  }
+
+ private:
+  algorithms::AlgorithmInfo info_;
+};
+
+class ConsumerValidator final : public algorithms::Validator {
+ public:
+  std::string id() const override { return "test.consumer_checks"; }
+  std::string version() const override { return "1.0.0"; }
+  bool compatible_with(const std::string&, const std::string&, std::string*) const override { return true; }
+  algorithms::ValidationOutput validate(const algorithms::ValidationContext&) override {
+    algorithms::ValidationOutput out;
+    model::CheckResult c;
+    c.id = "ok";
+    c.check_class = model::CheckClass::Required;
+    c.status = model::CheckStatus::Passed;
+    out.checks.push_back(c);
+    return out;
+  }
+};
+
+TEST_F(EngineTest, InputsAreBoundAndStaleIsDetected) {
+  static bool registered = [] {
+    algorithms::Registry::builtin().add(std::make_shared<ConsumerAlgorithm>());
+    algorithms::Registry::builtin().add(std::make_shared<ConsumerValidator>());
+    return true;
+  }();
+  (void)registered;
+  TaskSpec cs;
+  cs.kind = "test_consumer";
+  cs.sensors = {"cam0"};
+  cs.dataset_ids = {dataset_id_};
+  const auto consumer = engine_->create_task(cs).value();
+
+  // No Active intrinsics yet: the required input is missing.
+  auto missing = engine_->start_run(consumer.id);
+  ASSERT_FALSE(missing.ok());
+  EXPECT_EQ(missing.error().code, "run.missing_input");
+
+  const auto intr_task = make_task();
+  const auto a1 = run_task(intr_task.id);
+  const auto v1 = engine_->validate(a1.id, ValidationMode::Acceptance).value();
+  ASSERT_TRUE(engine_->adopt(v1.id, "t").ok());
+
+  const auto c1 = run_task(consumer.id);
+  ASSERT_EQ(c1.status, RunStatus::Succeeded) << c1.message;
+  ASSERT_EQ(c1.inputs.size(), 1u);
+  EXPECT_EQ(c1.inputs[0].run_id, a1.id);
+  EXPECT_EQ(c1.inputs[0].validation_id, v1.id);
+  EXPECT_EQ(c1.inputs[0].values_sha256.size(), 64u);
+  EXPECT_EQ(c1.result["fx_seen"], a1.result["intrinsics"]["fx"]);
+  ASSERT_TRUE(engine_->adopt(engine_->validate(c1.id, ValidationMode::Acceptance).value().id, "t").ok());
+
+  auto consumer_reasons = [&] {
+    for (const auto& s : engine_->active_slots()) {
+      if (s.slot_key.rfind("test_consumer:", 0) == 0) return s.reasons;
+    }
+    return std::vector<std::string>{"missing"};
+  };
+  EXPECT_TRUE(consumer_reasons().empty());
+
+  // Re-validating the same upstream run does not make the consumer stale.
+  ASSERT_TRUE(engine_->validate(a1.id, ValidationMode::Acceptance).ok());
+  EXPECT_TRUE(consumer_reasons().empty());
+
+  // Adopting a different upstream run does.
+  const auto a2 = run_task(intr_task.id);
+  ASSERT_TRUE(engine_->adopt(engine_->validate(a2.id, ValidationMode::Acceptance).value().id, "t").ok());
+  const auto r = consumer_reasons();
+  ASSERT_EQ(r.size(), 1u);
+  EXPECT_NE(r[0].find("stale"), std::string::npos);
+}
+
+TEST_F(EngineTest, SensorRolesMustMatchAlgorithmSlots) {
+  ASSERT_TRUE(engine_->add_sensor("imu0", model::SensorRole::Imu).ok());
+  TaskSpec spec;
+  spec.kind = "camera_intrinsics";
+  spec.sensors = {"imu0"};
+  spec.dataset_ids = {dataset_id_};
+  spec.settings["target"] = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+  auto t = engine_->create_task(spec);
+  ASSERT_FALSE(t.ok());
+  EXPECT_EQ(t.error().code, "task.sensors");
+}
+
 // Generic dependency rules, with hand-built records (no second algorithm needed yet).
 TEST_F(EngineTest, StaleAndBlockedByUpstream) {
   auto& st = engine_->store();

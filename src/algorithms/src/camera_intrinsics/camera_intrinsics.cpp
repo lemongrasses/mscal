@@ -604,6 +604,7 @@ AlgorithmInfo make_info() {
   info.description =
       "Detects a checkerboard or AprilGrid, solves pinhole-radtan (OpenCV calibrateCamera, k3 fixed) "
       "or pinhole-equi (OpenCV fisheye), rejects outlier views and re-solves.";
+  info.sensors = {{model::SensorRole::Camera, "camera"}};
   info.settings = {
       {"camera_model", "enum", "pinhole-radtan", {"pinhole-radtan", "pinhole-equi"}, false,
        "Projection + distortion model"},

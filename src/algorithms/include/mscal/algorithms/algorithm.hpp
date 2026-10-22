@@ -41,12 +41,30 @@ struct CheckSpec {
   bool enabled_by_default = true;  // optional checks only
 };
 
+// One subject sensor of a task, in order (e.g. camera then IMU for camera-IMU).
+struct SensorSpec {
+  model::SensorRole role = model::SensorRole::Camera;
+  std::string name;  // e.g. "camera", "imu"
+};
+
+// An upstream calibration the algorithm consumes: the Active result of `kind` for the task's
+// sensor number `sensor_index`. Bound when a Run starts (identity + values copied into the Run).
+struct InputSpec {
+  std::string name;
+  std::string kind;
+  std::size_t sensor_index = 0;
+  bool required = true;
+  std::string description;
+};
+
 struct AlgorithmInfo {
   std::string id;
   std::string version;
   std::string kind;  // calibration kind, e.g. "camera_intrinsics"
   std::string title;
   std::string description;
+  std::vector<SensorSpec> sensors;
+  std::vector<InputSpec> inputs;
   std::vector<SettingSpec> settings;
   std::string validator_id;
   std::vector<CheckSpec> checks;

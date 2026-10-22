@@ -187,11 +187,16 @@ TaskPage::TaskPage(QWidget* parent) : Page(parent) {
   auto* right = new QVBoxLayout;
   auto* form = new QFormLayout;
   name_ = new QLineEdit;
-  sensor_ = new QComboBox;
+  sensors_host_ = new QWidget;
+  new QHBoxLayout(sensors_host_);
+  sensors_host_->layout()->setContentsMargins(0, 0, 0, 0);
+  inputs_label_ = new QLabel;
+  inputs_label_->setWordWrap(true);
   dataset_ = new QComboBox;
   algorithm_ = new QComboBox;
   form->addRow("Name", name_);
-  form->addRow("Sensor", sensor_);
+  form->addRow("Sensors", sensors_host_);
+  form->addRow("Inputs", inputs_label_);
   form->addRow("Dataset", dataset_);
   form->addRow("Algorithm", algorithm_);
   target_ = new TargetEditor;
@@ -272,8 +277,11 @@ TaskPage::TaskPage(QWidget* parent) : Page(parent) {
       run_state_->setText("Cancellation requested — stopping at the next safe point…");
     }
   });
-  connect(algorithm_, qOverload<int>(&QComboBox::currentIndexChanged), this,
-          [this] { rebuild_forms(ss(algorithm_->currentData().toString())); });
+  connect(algorithm_, qOverload<int>(&QComboBox::currentIndexChanged), this, [this] {
+    rebuild_forms(ss(algorithm_->currentData().toString()));
+    rebuild_sensor_slots(ss(algorithm_->currentData().toString()), {});
+    fill_acceptance(nullptr);
+  });
   connect(&poll_, &QTimer::timeout, this, &TaskPage::poll_run);
   poll_.setInterval(150);
 }
@@ -291,6 +299,36 @@ void TaskPage::rebuild_forms(const std::string& algorithm_id) {
   bool has_target = false;
   for (const auto& sp : algo->info().settings) has_target = has_target || sp.key == "target";
   target_->setVisible(has_target);
+}
+
+void TaskPage::rebuild_sensor_slots(const std::string& algorithm_id, const std::vector<std::string>& selected) {
+  if (!engine_) return;
+  auto algo = engine_->registry().algorithm(algorithm_id);
+  if (!algo) return;
+  for (auto* c : sensor_combos_) c->deleteLater();
+  sensor_combos_.clear();
+  while (auto* item = sensors_host_->layout()->takeAt(0)) {
+    if (auto* w = item->widget()) w->deleteLater();
+    delete item;
+  }
+  const auto sensors = engine_->store().workspace().sensors;
+  for (std::size_t i = 0; i < algo->info().sensors.size(); ++i) {
+    const auto& slot = algo->info().sensors[i];
+    auto* combo = new QComboBox;
+    for (const auto& s : sensors) {
+      if (s.role == slot.role) combo->addItem(qs(s.name), qs(s.id));
+    }
+    if (i < selected.size()) combo->setCurrentIndex(std::max(0, combo->findData(qs(selected[i]))));
+    sensors_host_->layout()->addWidget(new QLabel(qs(slot.name) + " (" + qs(model::to_string(slot.role)) + ")"));
+    sensors_host_->layout()->addWidget(combo);
+    sensor_combos_.push_back(combo);
+  }
+  QStringList inputs;
+  for (const auto& in : algo->info().inputs) {
+    const std::string sensor = in.sensor_index < algo->info().sensors.size() ? algo->info().sensors[in.sensor_index].name : "?";
+    inputs << qs("Active " + in.kind + " of the " + sensor + (in.required ? " (required)" : " (optional)"));
+  }
+  inputs_label_->setText(inputs.isEmpty() ? "none" : inputs.join("; "));
 }
 
 void TaskPage::fill_acceptance(const model::Task* task) {
@@ -344,9 +382,9 @@ void TaskPage::refresh() {
     if (t.id == keep) tasks_->setCurrentItem(it);
   }
   tasks_->blockSignals(false);
-  const QString cur_sensor = sensor_->currentData().toString(), cur_ds = dataset_->currentData().toString();
-  sensor_->clear();
-  for (const auto& s : engine_->store().workspace().sensors) sensor_->addItem(qs(s.name), qs(s.id));
+  std::vector<std::string> cur_sensors;
+  for (auto* c : sensor_combos_) cur_sensors.push_back(ss(c->currentData().toString()));
+  const QString cur_ds = dataset_->currentData().toString();
   dataset_->clear();
   vdataset_->clear();
   vdataset_->addItem("(validation dataset)", QString());
@@ -362,7 +400,7 @@ void TaskPage::refresh() {
   } else if (!keep.empty()) {
     load_task(keep);
   } else {
-    sensor_->setCurrentIndex(std::max(0, sensor_->findData(cur_sensor)));
+    rebuild_sensor_slots(ss(algorithm_->currentData().toString()), cur_sensors);
     dataset_->setCurrentIndex(std::max(0, dataset_->findData(cur_ds)));
     if (!basic_) rebuild_forms(ss(algorithm_->currentData().toString()));
     fill_acceptance(nullptr);
@@ -375,10 +413,10 @@ void TaskPage::load_task(const std::string& id) {
   const auto& task = t.value();
   task_id_ = id;
   name_->setText(qs(task.name));
-  if (!task.sensors.empty()) sensor_->setCurrentIndex(sensor_->findData(qs(task.sensors.front())));
   if (!task.dataset_ids.empty()) dataset_->setCurrentIndex(dataset_->findData(qs(task.dataset_ids.front())));
   algorithm_->setCurrentIndex(algorithm_->findData(qs(task.algorithm_id)));
   rebuild_forms(task.algorithm_id);
+  rebuild_sensor_slots(task.algorithm_id, task.sensors);
   basic_->set_values(task.settings);
   advanced_->set_values(task.settings);
   if (task.settings.contains("target")) target_->set_value(task.settings["target"]);
@@ -394,6 +432,7 @@ void TaskPage::new_task() {
   tasks_->clearSelection();
   name_->setText("camera intrinsics");
   rebuild_forms(ss(algorithm_->currentData().toString()));
+  rebuild_sensor_slots(ss(algorithm_->currentData().toString()), {});
   fill_acceptance(nullptr);
   save_->setText("Create task");
 }
@@ -407,7 +446,7 @@ void TaskPage::save_task() {
     engine::TaskSpec spec;
     spec.name = ss(name_->text());
     spec.algorithm_id = ss(algorithm_->currentData().toString());
-    spec.sensors = {ss(sensor_->currentData().toString())};
+    for (auto* c : sensor_combos_) spec.sensors.push_back(ss(c->currentData().toString()));
     if (dataset_->currentIndex() >= 0) spec.dataset_ids = {ss(dataset_->currentData().toString())};
     spec.settings = settings;
     spec.validation_data.mode = ss(vmode_->currentText());

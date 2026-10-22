@@ -206,9 +206,19 @@ Result<model::Task> Engine::create_task(const TaskSpec& spec) {
   t.id = new_id("tsk");
   t.kind = algo->info().kind;
   t.name = spec.name.empty() ? t.kind : spec.name;
-  for (const auto& key : spec.sensors) {
-    auto s = find_sensor(key);
+  const auto& slots_spec = algo->info().sensors;
+  if (!slots_spec.empty() && spec.sensors.size() != slots_spec.size()) {
+    return make_error("task.sensors", algo->info().id + " needs " + std::to_string(slots_spec.size()) +
+                                          " sensor(s), got " + std::to_string(spec.sensors.size()));
+  }
+  for (std::size_t i = 0; i < spec.sensors.size(); ++i) {
+    auto s = find_sensor(spec.sensors[i]);
     if (!s.ok()) return s.error();
+    if (i < slots_spec.size() && s.value().role != slots_spec[i].role) {
+      return make_error("task.sensors", "sensor '" + s.value().name + "' is a " + model::to_string(s.value().role) +
+                                            "; slot '" + slots_spec[i].name + "' needs a " +
+                                            model::to_string(slots_spec[i].role));
+    }
     t.sensors.push_back(s.value().id);
   }
   t.algorithm_id = algo->info().id;
@@ -328,6 +338,32 @@ Result<std::shared_ptr<RunHandle>> Engine::start_run(const std::string& task_id)
                                              "' changed on disk since import (fingerprint mismatch); re-import it");
     }
     run.datasets.push_back({d.record.id, chk.value().current.manifest_sha256});
+  }
+  // Inputs: bind each declared upstream calibration to the current Active result (identity and
+  // values are copied into the Run). A missing or not-valid required input stops the run.
+  if (!algo->info().inputs.empty()) {
+    const auto active = active_slots(false);
+    for (const auto& in : algo->info().inputs) {
+      if (in.sensor_index >= task.sensors.size()) return make_error("run.preflight", "input " + in.name + ": no such sensor");
+      const std::string key = model::slot_key(in.kind, {task.sensors[in.sensor_index]});
+      const auto it = std::find_if(active.begin(), active.end(), [&](const SlotStatus& st) { return st.slot_key == key; });
+      std::string problem;
+      if (it == active.end()) problem = "no Active " + in.kind + " result for this sensor";
+      else if (!it->reasons.empty()) problem = "the Active " + in.kind + " result is not valid (" + it->reasons.front() + ")";
+      if (!problem.empty()) {
+        if (in.required) return make_error("run.missing_input", "missing input '" + in.name + "': " + problem);
+        continue;  // optional input: run without it (the algorithm sees no binding)
+      }
+      model::InputBinding b;
+      b.name = in.name;
+      b.source = "active";
+      b.slot_key = key;
+      b.run_id = it->run.id;
+      b.validation_id = it->validation.id;
+      b.values = it->run.result;
+      b.values_sha256 = sha256_hex(b.values.dump());
+      run.inputs.push_back(std::move(b));
+    }
   }
   MSCAL_TRY(store_->begin_run(run));
 
