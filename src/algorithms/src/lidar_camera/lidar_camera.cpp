@@ -609,6 +609,32 @@ class PlaneAlgorithm final : public Algorithm {
     out.diagnostics["leave_one_board_out"] = lobo;
     out.diagnostics["lobo_evaluated"] = lobo_evaluated;
     out.diagnostics["lobo_max_rms_m"] = lobo_max;
+
+    // ---- board outline (Advisory check): in-plane offset of free-standing boards' LiDAR extent
+    // from their corner grid. Independent of plane distances; blind to a rotation/translation
+    // trade-off that keeps the boards in place, which board depths spread too little cannot fix.
+    Json outline = Json::array();
+    std::vector<double> ox, oy, oz;
+    for (const auto& b : boards) {
+      const auto o = board_outline(b.R, b.t, b.lo, b.hi, b.plane, model_scale, fine, pose,
+                                   static_cast<std::size_t>(s.min_board_points));
+      if (!o.ok) continue;
+      ox.push_back(o.offset[0]), oy.push_back(o.offset[1]), oz.push_back(o.offset[2]);
+      outline.push_back({{"board", b.id}, {"offset_m", {o.offset[0], o.offset[1], o.offset[2]}}, {"points", o.points}});
+    }
+    out.diagnostics["board_outline"] = outline;
+    out.diagnostics["board_outline_boards"] = ox.size();
+    if (ox.size() >= 2) {
+      const cv::Vec3d m(median(ox), median(oy), median(oz));
+      out.diagnostics["board_outline_median_offset_m"] = {m[0], m[1], m[2]};
+      out.diagnostics["board_outline_offset_m"] = cv::norm(m);
+    }
+    double depth_min = 1e9, depth_max = 0;
+    for (std::size_t k = 0; k < groups.size(); ++k) {
+      const double z = cv::norm(boards[group_board[k]].centre);
+      depth_min = std::min(depth_min, z), depth_max = std::max(depth_max, z);
+    }
+    if (!groups.empty()) out.diagnostics["board_distance_range_m"] = {depth_min, depth_max};
     out.diagnostics["prior_to_result"] = {{"rotation_deg", rotation_angle_deg(s.prior.R, pose.R)},
                                           {"translation_m", cv::norm(s.prior.t - pose.t)}};
     out.selection = {{"camera_dataset", cam_ds->record.id}, {"camera_stream", cam_stream},
@@ -717,6 +743,15 @@ class PlaneValidator final : public Validator {
       out.checks.push_back(skipped_check(c, why, enabled(c)));
     }
     push("board_coverage", static_cast<double>(d.value("boards_with_points", 0)) / std::max(1.0, d.value("boards_detected", 1.0)));
+    if (d.contains("board_outline_offset_m") && d["board_outline_offset_m"].is_number()) {
+      push("board_outline", d["board_outline_offset_m"].get<double>());
+    } else {
+      const auto c = spec("board_outline");
+      out.checks.push_back(skipped_check(c, d.contains("board_outline_boards")
+                                                ? "fewer than 2 free-standing boards can be outlined in the LiDAR data"
+                                                : "the run has no board-outline statistic (algorithm < 1.3.0)",
+                                         enabled(c)));
+    }
     push("translation_std", d.value("translation_std_m", 1e9));
     out.data = {{"evaluated", "recorded statistics of the run (same scene; not an independent recording)"}};
     out.metrics = {{"residual_rms_mm", d.value("residual_rms_m", 0.0) * 1e3}};
@@ -772,6 +807,7 @@ AlgorithmInfo make_info() {
       {"normal_agreement", "Median held-out angle between a board's camera normal and its LiDAR normal, the extrinsic solved without that board (biased intrinsics)", CheckClass::Required, 2.0, "<=", "deg", true, true},
       {"board_coverage", "Detected boards that have LiDAR points", CheckClass::Optional, 0.5, ">=", "fraction", true, true},
       {"translation_std", "Translation standard deviation (from the residual; optimistic)", CheckClass::Advisory, 0.02, "<=", "m", true, true},
+      {"board_outline", "Median in-plane offset of free-standing boards' LiDAR outline from their corner grid (blind to rotation/translation trade-offs at one board depth)", CheckClass::Advisory, 0.03, "<=", "m", true, true},
   };
   return info;
 }

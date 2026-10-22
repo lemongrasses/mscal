@@ -129,6 +129,46 @@ TEST(LidarCameraPlanes, SolveFromNormalsIsExactWithoutNoise) {
   EXPECT_NEAR(rigid.scale, 1.0, 1e-12);  // not estimated
 }
 
+// Board outline: a 0.7 x 0.5 m board (inner corners 0.5 x 0.3 m, 10 cm border all round) tilted
+// 4 m in front of the camera, a wall 1 m behind it; LiDAR points on a 1 cm grid.
+TEST(LidarCameraPlanes, BoardOutlineMeasuresInPlaneOffset) {
+  const cv::Matx33d Rb = rot({0.3, -0.4, 0.1});
+  const cv::Vec3d tb(-0.3, 0.2, 4.0);
+  const cv::Vec2d lo(0, 0), hi(0.5, 0.3);
+  const cv::Vec3d n(Rb(0, 2), Rb(1, 2), Rb(2, 2));
+  const Plane cam = oriented(n, -n.dot(tb));
+  const auto to_lidar_pt = [](const cv::Vec3d& pc) { return kTruth.R.t() * (pc - kTruth.t); };
+  std::vector<cv::Vec3d> board, wall;
+  for (double x = -0.1; x <= 0.6 + 1e-9; x += 0.01) {
+    for (double y = -0.1; y <= 0.4 + 1e-9; y += 0.01) board.push_back(to_lidar_pt(Rb * cv::Vec3d(x, y, 0) + tb));
+  }
+  for (double x = -3; x <= 3; x += 0.02) {
+    for (double y = -2; y <= 2; y += 0.02) wall.push_back(to_lidar_pt({x, y, 5.5}));
+  }
+  std::vector<cv::Vec3d> scene = board;
+  scene.insert(scene.end(), wall.begin(), wall.end());
+
+  const auto exact = board_outline(Rb, tb, lo, hi, cam, 1.0, scene, kTruth, 30);
+  ASSERT_TRUE(exact.ok);
+  EXPECT_LT(cv::norm(exact.offset), 0.005);
+
+  // The extrinsic shifted 4 cm along the board's x axis: the outline moves by that shift.
+  Pose shifted = kTruth;
+  const cv::Vec3d along(Rb(0, 0), Rb(1, 0), Rb(2, 0));
+  shifted.t += 0.04 * along;
+  const auto moved = board_outline(Rb, tb, lo, hi, cam, 1.0, scene, shifted, 30);
+  ASSERT_TRUE(moved.ok);
+  EXPECT_NEAR(moved.offset.dot(along), 0.04, 0.005);
+  EXPECT_LT(cv::norm(moved.offset - moved.offset.dot(along) * along), 0.005);
+
+  // A board flush with a wall has no outline in the LiDAR data.
+  std::vector<cv::Vec3d> flush = board;
+  for (double x = -1.5; x <= 2.0; x += 0.01) {
+    for (double y = -1.5; y <= 1.8; y += 0.01) flush.push_back(to_lidar_pt(Rb * cv::Vec3d(x, y, 0) + tb));
+  }
+  EXPECT_FALSE(board_outline(Rb, tb, lo, hi, cam, 1.0, flush, kTruth, 30).ok);
+}
+
 TEST(LidarCameraPlanes, NormalDiversity) {
   EXPECT_NEAR(normal_diversity({{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}), 1.0 / std::sqrt(3.0), 1e-9);
   EXPECT_NEAR(normal_diversity({{1, 0, 0}, {0, 1, 0}, {0.7071, 0.7071, 0}}), 0.0, 1e-6);  // all in one plane

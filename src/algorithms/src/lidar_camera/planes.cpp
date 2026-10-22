@@ -375,6 +375,46 @@ RefineResult solve_from_normals(const std::vector<PlaneGroup>& groups, const Pos
   return at;
 }
 
+OutlineResult board_outline(const cv::Matx33d& Rb, const cv::Vec3d& tb, const cv::Vec2d& lo, const cv::Vec2d& hi,
+                            const Plane& cam_plane, double scale, const std::vector<cv::Vec3d>& lidar, const Pose& pose,
+                            std::size_t min_points) {
+  constexpr double kGate = 0.25, kMargin = 0.5, kEdge = 0.05;
+  OutlineResult res;
+  std::vector<cv::Vec3d> sel;
+  for (const auto& l : lidar) {
+    const cv::Vec3d p = pose.R * l + pose.t;
+    if (std::abs(cam_plane.n.dot(p) + scale * cam_plane.d) > kGate) continue;
+    const cv::Vec3d q = Rb.t() * (p - tb);
+    if (q[0] < lo[0] - kMargin || q[0] > hi[0] + kMargin || q[1] < lo[1] - kMargin || q[1] > hi[1] + kMargin) continue;
+    sel.push_back(l);
+  }
+  if (sel.size() < min_points) return res;
+  double rms = 0;
+  const Plane lp = fit_plane_trimmed(sel, min_points, &rms);
+  std::vector<double> xs, ys;
+  for (const auto& l : sel) {
+    if (std::abs(lp.n.dot(l) + lp.d) > std::max(0.03, 2.5 * rms)) continue;
+    const cv::Vec3d q = Rb.t() * (pose.R * l + pose.t - tb);
+    xs.push_back(q[0]);
+    ys.push_back(q[1]);
+  }
+  if (xs.size() < min_points) return res;
+  const auto pct = [](std::vector<double>& v, double f) {
+    const auto k = static_cast<std::ptrdiff_t>(std::lround(f * static_cast<double>(v.size() - 1)));
+    std::nth_element(v.begin(), v.begin() + k, v.end());
+    return v[static_cast<std::size_t>(k)];
+  };
+  const double x0 = pct(xs, 0.005), x1 = pct(xs, 0.995), y0 = pct(ys, 0.005), y1 = pct(ys, 0.995);
+  if (x0 < lo[0] - kMargin + kEdge || x1 > hi[0] + kMargin - kEdge || y0 < lo[1] - kMargin + kEdge ||
+      y1 > hi[1] + kMargin - kEdge) {
+    return res;  // not separated from its surroundings
+  }
+  res.offset = Rb * cv::Vec3d(0.5 * (x0 + x1 - lo[0] - hi[0]), 0.5 * (y0 + y1 - lo[1] - hi[1]), 0.0);
+  res.points = xs.size();
+  res.ok = true;
+  return res;
+}
+
 double normal_diversity(const std::vector<cv::Vec3d>& normals) {
   if (normals.empty()) return 0.0;
   cv::Matx33d m = cv::Matx33d::zeros();

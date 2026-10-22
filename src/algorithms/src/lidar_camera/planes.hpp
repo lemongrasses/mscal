@@ -85,6 +85,23 @@ cv::Matx33d rotation_from_normals(const std::vector<std::pair<cv::Vec3d, cv::Vec
 RefineResult solve_from_normals(const std::vector<PlaneGroup>& groups, const Pose& init, std::size_t min_points,
                                 bool estimate_scale);
 
+// Board outline: the board's own LiDAR points, from a generous window (camera plane +- 0.25 m,
+// inner-corner rectangle + 0.5 m) kept by a trimmed plane fit in the LiDAR frame, are mapped by
+// `pose` into board coordinates (board -> camera: Rb, tb; inner corners in [lo, hi]); the midpoint
+// of their extent (0.5 / 99.5 percentiles) minus the centre of the corner grid is the board's
+// in-plane offset, returned in the camera frame. Not ok when the points reach the window edge (a
+// board flush with a wall cannot be outlined) or too few remain. Assumes borders of equal width on
+// opposite sides. Uses no plane distances, but cannot see a rotation/translation trade-off that
+// leaves the boards in place (all boards at one depth).
+struct OutlineResult {
+  bool ok = false;
+  cv::Vec3d offset{0, 0, 0};
+  std::size_t points = 0;
+};
+OutlineResult board_outline(const cv::Matx33d& Rb, const cv::Vec3d& tb, const cv::Vec2d& lo, const cv::Vec2d& hi,
+                            const Plane& cam_plane, double scale, const std::vector<cv::Vec3d>& lidar, const Pose& pose,
+                            std::size_t min_points);
+
 // sqrt of the smallest eigenvalue of mean(n n^T) over unit normals: 0 when all normals lie in
 // one plane (a translation direction is unobservable), 1/sqrt(3) for three orthogonal ones.
 double normal_diversity(const std::vector<cv::Vec3d>& normals);
