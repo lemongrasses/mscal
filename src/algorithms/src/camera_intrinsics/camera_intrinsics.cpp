@@ -574,8 +574,9 @@ Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target
       if (tags > best.first || best.second == 0) best = {tags, bits};
     }
   }
-  // Corner separation degrades corner localisation, so use it only when it is needed:
-  // when it at least doubles the decoded tags (TUM-VI's print) rather than adding a few (EuRoC).
+  // Corner separation changes corner localisation (edge-fitted quad corners, no sub-pixel
+  // refinement), so use it only when it is needed: when it at least doubles the decoded tags
+  // (TUM-VI's print) rather than adding a few (EuRoC).
   int best_sep = best_by_sep.begin()->first;
   if (best_by_sep.count(0) && best_by_sep.count(1)) {
     best_sep = best_by_sep[1].first >= 2 * std::max<std::size_t>(1, best_by_sep[0].first) ? 1 : 0;

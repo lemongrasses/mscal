@@ -62,9 +62,27 @@ borders touch the small corner squares, so all black merges into one connected r
 AprilRobotics detector (connected-component quads) finds almost no tags — at 512 px and at 1024 px
 alike. Shrinking black by 1 px before detection (`separate_corners`) separates the regions: on
 1024 px frames detection went from **0/31 to 31/31 frames (4396 corners)**. At 512 px the code
-cells (~3 px) do not survive the shrink. Separation degrades corner accuracy (EuRoC forced with it:
-RMS 1.58 px instead of 0.61 px), so the per-run probe enables it only when it at least doubles the
-decoded tags (EuRoC: +9% → off).
+cells (~3 px) do not survive the shrink. The per-run probe enables separation only when it at least
+doubles the decoded tags (EuRoC: +9% → off). After separation the edge-fitted quad corners are used
+without `cornerSubPix` (see `camera_intrinsics.md`, TUM-VI 1024).
 
-Next: TUM-VI 1024 px data (calib-cam1, calib-imu1, `pinhole-equi-1024` reference) for the second
-reference comparison; check whether corner accuracy with separation is adequate there.
+## TUM-VI 1024 px (reference comparison, 2026-10-22)
+
+Workspace: `pinhole-equi` intrinsics on `dataset-calib-cam1_1024_16` (all 436 frames searched;
+probe chose 2-bit borders + separation) adopted, then `camera_imu_rotation` on
+`dataset-calib-imu1_1024_16` bound to that Active result. Reference: TUM's Kalibr
+`pinhole-equi-1024/camchain-imucam-imucalib.yaml`.
+
+| | value |
+|---|---|
+| frames posed / frame pairs / inliers | 1038 / 1036 / 1023 |
+| correlation peak | 0.99999 |
+| angular-velocity residual | 0.0055 rad/s |
+| rotational excitation (min sqrt eigenvalue) | 0.60 rad/s |
+| halves: rotation / time-shift difference | 0.014° / 0.022 ms |
+| **rotation vs TUM `T_cam_imu`** | **0.055°** |
+| **timeshift_cam_imu** | **+0.19 ms** (TUM: 0.0) |
+| acceptance validation | Passed |
+
+`e2e_cli_datasets` guards the same: rotation within 0.5° of TUM's `T_cam_imu`, |shift| < 2 ms.
+The 512 px recording remains unusable (detector); 1024 px is the TUM-VI evidence.

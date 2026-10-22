@@ -58,5 +58,5 @@ Rule: lower layers never depend on higher ones; no GUI framework below `apps/gui
 | 4 Qt Widgets GUI (`apps/gui`): status, sensors & datasets, tasks & runs, history | done (offscreen widget test; not yet used on the Jetson display) |
 | 5 IMU noise (Allan variance), `.npy` / ASL / CSV IMU readers | done; evidence in `docs/evidence/imu_noise.md` |
 | 6a Input binding (algorithms declare sensor slots and upstream inputs; Runs copy the Active values) | done |
-| 6b Camera–IMU rotation + time offset initialisation (`camera_imu_rotation`) | done on EuRoC; TUM-VI pending 1024 px data; evidence in `docs/evidence/camera_imu.md` |
+| 6b Camera–IMU rotation + time offset initialisation (`camera_imu_rotation`) | done on EuRoC and TUM-VI 1024 px; evidence in `docs/evidence/camera_imu.md` |
 | next: full Camera–IMU (translation; continuous-time) | needs a nonlinear least-squares dependency (e.g. Ceres) |

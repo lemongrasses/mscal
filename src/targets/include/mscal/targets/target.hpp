@@ -35,7 +35,7 @@ struct AprilGrid {
   double tag_spacing = 0.0;  // ratio of gap to tag size
   std::string tag_family = "tag36h11";
   int min_detected_tags = 4;
-  int subpix_window = 2;  // cornerSubPix half-window in px (0 = off)
+  int subpix_window = 2;  // cornerSubPix half-window in px (0 = off; not applied after separate_corners)
   // Black border width of each tag in bits: 1 (AprilTag standard), 2 (Kalibr's default
   // generator, e.g. EuRoC and TUM-VI), or 0 = auto. Calibration runs resolve auto once per
   // run by probing; a detector created with 0 tries 1 then 2 per image.

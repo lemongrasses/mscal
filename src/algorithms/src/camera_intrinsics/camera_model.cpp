@@ -94,19 +94,100 @@ Result<std::vector<View>> views_from_json(const Json& j) {
   }
 }
 
+namespace {
+
+// Equidistant model with theta = atan2(r, z), valid beyond 90 deg (cv::fisheye::projectPoints uses
+// atan(r / z), which mirrors points behind the camera plane through the principal point).
+std::vector<cv::Point2d> project_equi(const CameraModel& cam, const std::vector<cv::Point3f>& obj,
+                                      const cv::Vec3d& rvec, const cv::Vec3d& tvec) {
+  cv::Matx33d R;
+  cv::Rodrigues(rvec, R);
+  std::vector<cv::Point2d> out;
+  out.reserve(obj.size());
+  for (const auto& p : obj) {
+    const cv::Vec3d c = R * cv::Vec3d(p.x, p.y, p.z) + tvec;
+    const double r = std::hypot(c[0], c[1]);
+    const double th = std::atan2(r, c[2]), th2 = th * th;
+    const double thd = th * (1 + th2 * (cam.dist[0] + th2 * (cam.dist[1] + th2 * (cam.dist[2] + th2 * cam.dist[3]))));
+    const double s = r > 1e-12 ? thd / r : 1.0 / std::max(c[2], 1e-12);
+    out.emplace_back(cam.fx * s * c[0] + cam.cx, cam.fy * s * c[1] + cam.cy);
+  }
+  return out;
+}
+
+}  // namespace
+
 std::vector<cv::Point2f> project(const CameraModel& cam, const std::vector<cv::Point3f>& obj,
                                  const cv::Vec3d& rvec, const cv::Vec3d& tvec) {
   std::vector<cv::Point2f> out;
   if (obj.empty()) return out;
   if (cam.is_fisheye()) {
-    const cv::Vec4d D(cam.dist[0], cam.dist[1], cam.dist[2], cam.dist[3]);
-    cv::fisheye::projectPoints(obj, out, rvec, tvec, cam.K(), D);
+    for (const auto& q : project_equi(cam, obj, rvec, tvec)) out.emplace_back(q);
   } else {
     const std::vector<double> D = cam.opencv_radtan();
     cv::projectPoints(obj, rvec, tvec, cam.K(), D, out);
   }
   return out;
 }
+
+namespace {
+
+// Levenberg-Marquardt on the pixel reprojection error of one fisheye view (rvec, tvec only).
+bool refine_fisheye_pose(const CameraModel& cam, View& v) {
+  const auto n = static_cast<int>(v.object_points.size());
+  auto residual = [&](const cv::Vec3d& r, const cv::Vec3d& t) {
+    const auto proj = project_equi(cam, v.object_points, r, t);
+    cv::Mat e(2 * n, 1, CV_64F);
+    for (int i = 0; i < n; ++i) {
+      e.at<double>(2 * i) = proj[static_cast<std::size_t>(i)].x - v.image_points[static_cast<std::size_t>(i)].x;
+      e.at<double>(2 * i + 1) = proj[static_cast<std::size_t>(i)].y - v.image_points[static_cast<std::size_t>(i)].y;
+    }
+    return e;
+  };
+  auto jacobian = [&](const cv::Vec3d& r, const cv::Vec3d& t) {  // central differences
+    cv::Mat J(2 * n, 6, CV_64F);
+    for (int k = 0; k < 6; ++k) {
+      const double h = 1e-6;
+      cv::Vec3d rp = r, rm = r, tp = t, tm = t;
+      if (k < 3) rp[k] += h, rm[k] -= h;
+      else tp[k - 3] += h, tm[k - 3] -= h;
+      const cv::Mat d = (residual(rp, tp) - residual(rm, tm)) / (2 * h);
+      d.copyTo(J.col(k));
+    }
+    return J;
+  };
+  cv::Vec3d r = v.rvec, t = v.tvec;
+  cv::Mat e = residual(r, t), J = jacobian(r, t);
+  double cost = e.dot(e), lambda = 1e-3;
+  for (int it = 0; it < 50; ++it) {
+    const cv::Mat A = J.t() * J, g = J.t() * e;
+    bool improved = false;
+    while (lambda < 1e8) {
+      cv::Mat Ad = A.clone();
+      for (int k = 0; k < 6; ++k) Ad.at<double>(k, k) *= 1.0 + lambda;
+      cv::Mat dx;
+      if (!cv::solve(Ad, -g, dx, cv::DECOMP_CHOLESKY)) { lambda *= 10; continue; }
+      const cv::Vec3d r2 = r + cv::Vec3d(dx.at<double>(0), dx.at<double>(1), dx.at<double>(2));
+      const cv::Vec3d t2 = t + cv::Vec3d(dx.at<double>(3), dx.at<double>(4), dx.at<double>(5));
+      const cv::Mat e2 = residual(r2, t2);
+      const double c2 = e2.dot(e2);
+      if (c2 < cost) {
+        const bool done = cost - c2 < 1e-12 * cost;
+        r = r2, t = t2, cost = c2, lambda = std::max(lambda / 10, 1e-9), improved = true;
+        e = e2, J = jacobian(r, t);
+        if (done) it = 50;
+        break;
+      }
+      lambda *= 10;
+    }
+    if (!improved) break;
+  }
+  if (!std::isfinite(cost)) return false;
+  v.rvec = r, v.tvec = t;
+  return true;
+}
+
+}  // namespace
 
 bool solve_pose(const CameraModel& cam, View& v) {
   if (v.object_points.size() < 4) return false;
@@ -116,12 +197,19 @@ bool solve_pose(const CameraModel& cam, View& v) {
       const cv::Vec4d D(cam.dist[0], cam.dist[1], cam.dist[2], cam.dist[3]);
       std::vector<cv::Point2f> und;
       cv::fisheye::undistortPoints(v.image_points, und, cam.K(), D);
-      ok = cv::solvePnP(v.object_points, und, cv::Matx33d::eye(), cv::noArray(), v.rvec, v.tvec,
-                        false, cv::SOLVEPNP_IPPE);
-      if (ok) {
-        ok = cv::solvePnP(v.object_points, und, cv::Matx33d::eye(), cv::noArray(), v.rvec, v.tvec,
-                          true, cv::SOLVEPNP_ITERATIVE);
+      // Initialise from corners within ~80 deg: near 90 deg the normalised plane (tan) blows up.
+      std::vector<cv::Point3f> init_obj;
+      std::vector<cv::Point2f> init_und;
+      for (std::size_t i = 0; i < und.size(); ++i) {
+        if (std::isfinite(und[i].x) && std::isfinite(und[i].y) && std::hypot(und[i].x, und[i].y) < 5.7) {
+          init_obj.push_back(v.object_points[i]);
+          init_und.push_back(und[i]);
+        }
       }
+      ok = init_obj.size() >= 4 && cv::solvePnP(init_obj, init_und, cv::Matx33d::eye(), cv::noArray(),
+                                                  v.rvec, v.tvec, false, cv::SOLVEPNP_IPPE);
+      // Then fit all corners in pixels (the normalised-plane error over-weights wide-angle corners).
+      if (ok) ok = refine_fisheye_pose(cam, v);
     } else {
       const std::vector<double> D = cam.opencv_radtan();
       ok = cv::solvePnP(v.object_points, v.image_points, cam.K(), D, v.rvec, v.tvec, false,
@@ -224,13 +312,23 @@ SolveResult solve_radtan(cv::Size size, std::vector<View>& views, bool estimate_
 
 SolveResult solve_equi(cv::Size size, std::vector<View>& views) {
   SolveResult res;
-  std::vector<int> index(views.size());
-  for (std::size_t i = 0; i < views.size(); ++i) index[i] = static_cast<int>(i);
-  const std::regex bad_view(R"(input array (\d+))");
-  for (int attempt = 0; attempt < 50; ++attempt) {
+  std::vector<int> index;
+  for (std::size_t i = 0; i < views.size(); ++i) {
+    bool finite = views[i].image_points.size() >= 6;
+    for (const auto& q : views[i].image_points) finite = finite && std::isfinite(q.x) && std::isfinite(q.y);
+    if (finite) index.push_back(static_cast<int>(i));
+    else res.dropped_views.push_back(static_cast<int>(i));
+  }
+  cv::Matx33d K;
+  cv::Vec4d D;
+  std::vector<cv::Vec3d> rvecs, tvecs;
+  int flags = cv::fisheye::CALIB_RECOMPUTE_EXTRINSIC | cv::fisheye::CALIB_CHECK_COND | cv::fisheye::CALIB_FIX_SKEW;
+  // Returns an empty string on success, else OpenCV's message. K, D and poses change only on
+  // success (they are the starting guess when CALIB_USE_INTRINSIC_GUESS is set).
+  auto calibrate = [&](const std::vector<int>& idx) -> std::string {
     std::vector<std::vector<cv::Point3d>> obj;
     std::vector<std::vector<cv::Point2d>> img;
-    for (int i : index) {
+    for (int i : idx) {
       std::vector<cv::Point3d> o;
       std::vector<cv::Point2d> p;
       for (const auto& q : views[static_cast<std::size_t>(i)].object_points) o.emplace_back(q.x, q.y, q.z);
@@ -238,32 +336,69 @@ SolveResult solve_equi(cv::Size size, std::vector<View>& views) {
       obj.push_back(std::move(o));
       img.push_back(std::move(p));
     }
-    if (obj.size() < 4) {
-      res.message = "fisheye calibration rejected too many views as ill-conditioned";
-      return res;
-    }
-    cv::Matx33d K;
-    cv::Vec4d D;
-    std::vector<cv::Vec3d> rvecs, tvecs;
+    cv::Matx33d K_try = K;
+    cv::Vec4d D_try = D;
+    std::vector<cv::Vec3d> r_try, t_try;
     try {
-      cv::fisheye::calibrate(obj, img, size, K, D, rvecs, tvecs,
-                             cv::fisheye::CALIB_RECOMPUTE_EXTRINSIC | cv::fisheye::CALIB_CHECK_COND |
-                                 cv::fisheye::CALIB_FIX_SKEW,
+      cv::fisheye::calibrate(obj, img, size, K_try, D_try, r_try, t_try, flags,
                              cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 100, 1e-10));
     } catch (const cv::Exception& e) {
+      return e.what();
+    }
+    K = K_try, D = D_try, rvecs = std::move(r_try), tvecs = std::move(t_try);
+    return {};
+  };
+  // Direct solve; drops views OpenCV reports as ill-conditioned. Returns OpenCV's last error.
+  auto direct = [&](std::vector<int>& idx, std::vector<int>& dropped) -> std::string {
+    const std::regex bad_view(R"(input array (\d+))");
+    for (int attempt = 0;; ++attempt) {
+      if (idx.size() < 4 || attempt >= 50) return "fisheye calibration rejected too many views as ill-conditioned";
+      const std::string err = calibrate(idx);
+      if (err.empty()) return {};
       std::smatch m;
-      const std::string what = e.what();
-      if (std::regex_search(what, m, bad_view)) {
-        const auto k = static_cast<std::size_t>(std::stoi(m[1].str()));
-        if (k < index.size()) {
-          res.dropped_views.push_back(index[k]);
-          index.erase(index.begin() + static_cast<std::ptrdiff_t>(k));
-          continue;
-        }
+      if (!std::regex_search(err, m, bad_view)) return err;  // e.g. a failed extrinsic initialisation
+      const auto k = static_cast<std::size_t>(std::stoi(m[1].str()));
+      if (k >= idx.size()) return err;
+      dropped.push_back(idx[k]);
+      idx.erase(idx.begin() + static_cast<std::ptrdiff_t>(k));
+    }
+  };
+  std::vector<int> direct_index = index, direct_dropped;
+  const std::string err = direct(direct_index, direct_dropped);
+  if (err.empty()) {
+    index = std::move(direct_index);
+    res.dropped_views.insert(res.dropped_views.end(), direct_dropped.begin(), direct_dropped.end());
+  } else {
+    // OpenCV initialises with f = max(w, h) / pi; in a very wide field of view outer corners then map
+    // beyond 90 deg and its extrinsic initialisation fails. Solve first on views whose corners stay
+    // within ~75 deg under that guess, then on all views starting from that result.
+    const double f0 = std::max(size.width, size.height) / M_PI;
+    const double cx0 = size.width / 2.0 - 0.5, cy0 = size.height / 2.0 - 0.5;
+    std::vector<int> central, central_dropped;
+    for (int i : index) {
+      double worst = 0;
+      for (const auto& q : views[static_cast<std::size_t>(i)].image_points) {
+        worst = std::max(worst, std::hypot(q.x - cx0, q.y - cy0) / f0);
       }
-      res.message = "fisheye::calibrate failed: " + what;
+      if (worst < 1.3) central.push_back(i);
+    }
+    if (central.size() < 6 || !direct(central, central_dropped).empty()) {
+      res.message = "fisheye::calibrate failed: " + err;
       return res;
     }
+    flags |= cv::fisheye::CALIB_USE_INTRINSIC_GUESS;
+    std::vector<int> all = index, all_dropped;
+    if (direct(all, all_dropped).empty()) {
+      index = std::move(all);
+      res.dropped_views.insert(res.dropped_views.end(), all_dropped.begin(), all_dropped.end());
+    } else {  // keep the central-view solution (K, D, poses unchanged by the failed calls)
+      for (int i : index) {
+        if (std::find(central.begin(), central.end(), i) == central.end()) res.dropped_views.push_back(i);
+      }
+      index = std::move(central);
+    }
+  }
+  {
     res.camera.model = "pinhole-equi";
     res.camera.width = size.width;
     res.camera.height = size.height;
@@ -282,8 +417,6 @@ SolveResult solve_equi(cv::Size size, std::vector<View>& views) {
     res.ok = true;
     return res;
   }
-  res.message = "fisheye calibration did not settle after dropping ill-conditioned views";
-  return res;
 }
 
 }  // namespace

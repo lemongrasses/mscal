@@ -81,6 +81,38 @@ difference is the focal/distortion trade-off of the equidistant model, not a wor
 TUM-VI tags use a 2-bit black border (Kalibr generator default); detection needed the 2-bit
 decoder (`tag_border_bits`, auto by default).
 
+### TUM-VI `dataset-calib-cam1_1024_16` (cam0, pinhole-equi, corner separation)
+
+Reference: Kalibr `pinhole-equi-1024/camchain-imucam-imucalib.yaml`: fx 380.81, fy 380.81,
+cx 510.29, cy 514.33. Settings: `camera_model=pinhole-equi`, `max_detect_frames=0` (all 436
+frames); the probe chose 2-bit tag borders and corner separation (665 tags vs 0 without).
+
+| | views (cal/hold) | fx, fy | cx, cy | RMS cal / held-out |
+|---|---|---|---|---|
+| mscal | 38 / 50 (12 rejected) | 381.56, 381.54 | 510.90, 514.68 | 0.249 / 0.274 px |
+| reference intrinsics on the same corners (pose re-solved) | | | | 0.252 / 0.273 px |
+
+fx is 0.20% above the reference; the reference fits our corners no better than our result does.
+
+Three defects found on the way (all fixed, each with a test or guard):
+
+1. With the earlier (sub-pixel-refined) corners `cv::fisheye::calibrate` failed in
+   `InitExtrinsics` (`fabs(norm_u1) > 0`) after all ill-conditioned views were dropped. The
+   equidistant solver now falls back, only when the direct solve fails, to solving the views whose
+   corners stay within ~75° under OpenCV's initial f = max(w, h)/π first and then all views from
+   that result (EuRoC/TUM-512 unchanged). With the final corners an offline replay of the direct
+   path on these views succeeds, so the fallback probably did not run here; runs do not yet
+   record which path was taken, and the fallback has no unit test.
+2. Held-out RMS was 15 px from one view: a corner beyond 90° off-axis (the field of view
+   exceeds 180°). `cv::fisheye::projectPoints`
+   uses atan(r/z) and mirrors such points through the principal point. mscal now projects the
+   equidistant model with atan2(r, z) and poses fisheye views from corners within ~80°, then
+   refines in pixels (`EquidistantBeyondNinetyDegrees` unit test).
+3. With separation, `cornerSubPix` (half-window 2) made corners worse than the edge-fitted quad
+   corners: calibration RMS 1.14 px vs 0.25 px here, 1.55 px vs 0.44 px on EuRoC with separation
+   forced. Sub-pixel refinement is now skipped after separation. (Larger windows also lowered RMS
+   but pulled fx away from the reference: half-window 6 → fx 382.61.)
+
 ### Own `camera_checkerboard_smoke_002` (left camera, checkerboard 9×8 inner, 60 mm)
 
 Reference: earlier OpenCV calibration in the dataset (`ref_result/cam_left_0607.yml`,

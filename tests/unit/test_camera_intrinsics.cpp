@@ -92,6 +92,42 @@ TEST(CameraIntrinsics, HeldOutPoseWithFixedIntrinsics) {
   EXPECT_LT(rms_error(gt, views, nullptr), 1e-3);
 }
 
+// TUM-VI 1024 px fisheye corners reach past 90 deg; cv::fisheye::projectPoints mirrors those
+// through the principal point, which once turned a correct held-out view into a ~1000 px error.
+TEST(CameraIntrinsics, EquidistantBeyondNinetyDegrees) {
+  CameraModel cam;
+  cam.model = "pinhole-equi";
+  cam.width = cam.height = 1024;
+  cam.fx = cam.fy = 381.0;
+  cam.cx = 510.0;
+  cam.cy = 514.0;
+  cam.dist = {0.01, -0.01, 0.006, -0.0017};
+  // Below 90 deg: identical to OpenCV's fisheye model.
+  const std::vector<cv::Point3f> front = {{0.1f, -0.2f, 1.0f}, {-0.8f, 0.3f, 0.5f}};
+  std::vector<cv::Point2f> cv_out;
+  cv::fisheye::projectPoints(front, cv_out, cv::Vec3d(), cv::Vec3d(), cam.K(),
+                             cv::Vec4d(cam.dist[0], cam.dist[1], cam.dist[2], cam.dist[3]));
+  const auto ours = project(cam, front, cv::Vec3d(), cv::Vec3d());
+  for (std::size_t i = 0; i < front.size(); ++i) EXPECT_NEAR(cv::norm(ours[i] - cv_out[i]), 0.0, 1e-3);
+  // Beyond 90 deg (z < 0): stays on the side of the point.
+  const auto behind = project(cam, {{1.0f, 0.0f, -0.05f}}, cv::Vec3d(), cv::Vec3d());
+  EXPECT_GT(behind[0].x, cam.cx + cam.fx * M_PI / 2);
+
+  // A board spanning ~40..100 deg off-axis is posed exactly.
+  View v;
+  for (int r = 0; r < 6; ++r) {
+    for (int c = 0; c < 9; ++c) v.object_points.emplace_back(c * 0.03f, r * 0.03f, 0.f);
+  }
+  const cv::Vec3d rvec(0, 0.7, 0), tvec(0.05, -0.075, 0.1);
+  v.image_points = project(cam, v.object_points, rvec, tvec);
+  cv::Matx33d R;
+  cv::Rodrigues(rvec, R);
+  const cv::Vec3d far = R * cv::Vec3d(0.24, 0, 0) + tvec;
+  ASSERT_LT(far[2], 0.0) << "test board must reach past 90 deg";
+  ASSERT_TRUE(solve_pose(cam, v));
+  EXPECT_LT(rms_error(cam, {v}, nullptr), 1e-3);
+}
+
 TEST(CameraIntrinsics, ModelJsonRoundTripAndValidation) {
   CameraModel c;
   c.model = "pinhole-radtan";

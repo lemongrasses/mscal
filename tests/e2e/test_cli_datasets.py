@@ -168,6 +168,62 @@ def euroc_camera_imu(binary):
         cli.cleanup()
 
 
+def tum1024_camera_imu(binary):
+    base = os.path.join(ROOT, "tum_vi", "extracted")
+    cam = os.path.join(base, "exported_euroc_1024_16", "dataset-calib-cam1_1024_16")
+    imu = os.path.join(base, "exported_euroc_1024_16", "dataset-calib-imu1_1024_16")
+    tgt = os.path.join(base, "reference", "april_6x6_80x80cm", "april_6x6_80x80cm.yaml")
+    ref = os.path.join(base, "reference", "pinhole-equi-1024", "pinhole-equi-1024", "camchain-imucam-imucalib.yaml")
+    if not all(os.path.exists(p) for p in (cam, imu, tgt, ref)):
+        print("TUM-VI 1024 calib-cam1/calib-imu1/reference not found; skipping that part")
+        return
+    import math
+    import re
+    with open(ref) as f:
+        lines = f.read().split("T_cam_imu:")[1].splitlines()[1:4]
+    Rref = [[float(x) for x in re.search(r"\[(.*)\]", l).group(1).split(",")[:3]] for l in lines]
+    cli = Cli(binary, "tum1024_camimu")
+    try:
+        cli("init", cli.ws)
+        cli("sensor", "add", "cam0", "--role", "camera")
+        cli("sensor", "add", "imu0", "--role", "imu")
+        cli("dataset", "import", cam, "--bind", "cam0=cam0")
+        cli("task", "create", "--sensor", "cam0", "--dataset", "latest", "--target", tgt,
+            "--set", "camera_model=pinhole-equi", "--set", "max_detect_frames=0")
+        cli("run", "latest")
+        run = cli.latest_run()
+        check(run["status"] == "succeeded", run["message"])
+        check(run["diagnostics"]["aprilgrid_border_probe"]["chosen"]["separate_corners"] == 1,
+              "TUM-VI print needs corner separation")
+        k = run["result"]["intrinsics"]
+        # Reference comparison (Kalibr, pinhole-equi-1024): fx 380.81, cx 510.29, cy 514.33.
+        check(abs(k["fx"] / 380.810 - 1.0) < 0.01, f"focal {k['fx']}")
+        check(abs(k["cx"] - 510.295) < 2.0 and abs(k["cy"] - 514.330) < 2.0, f"principal point {k}")
+        out = cli("validate", "latest")
+        check(": passed" in out.splitlines()[0], out)
+        cli("adopt", "latest", "--yes")
+        cli("dataset", "import", imu, "--bind", "cam0=cam0", "--bind", "imu0=imu0")
+        cli("task", "create", "--kind", "camera_imu_rotation", "--sensor", "cam0", "--sensor", "imu0",
+            "--dataset", "latest", "--target", tgt)
+        cli("run", "latest")
+        run = cli.latest_run()
+        check(run["status"] == "succeeded", run["message"])
+        R = run["result"]["T_cam_imu"]["rotation"]
+        tr = sum(Rref[k][i] * R[k][i] for i in range(3) for k in range(3))  # trace(Rref^T R)
+        angle = math.degrees(math.acos(max(-1.0, min(1.0, (tr - 1) / 2))))
+        shift_ms = run["result"]["timeshift_cam_imu_s"] * 1e3
+        # Guards (reference comparison): rotation within 0.5 deg of TUM's T_cam_imu; |shift| < 2 ms
+        # (TUM-VI reports 0.0 after hardware time synchronisation).
+        check(angle < 0.5, f"rotation differs from TUM T_cam_imu by {angle:.3f} deg")
+        check(abs(shift_ms) < 2.0, f"time shift {shift_ms:.2f} ms")
+        out = cli("validate", "latest")
+        check(": passed" in out.splitlines()[0], out)
+        print(f"TUM-VI 1024 fx={k['fx']:.2f}; camera-IMU rotation {angle:.3f} deg from T_cam_imu, "
+              f"timeshift {shift_ms:.2f} ms")
+    finally:
+        cli.cleanup()
+
+
 def cli_task(cli, kind):
     for line in cli("task", "list").splitlines():
         if f"{kind}." in line.split()[2]:
@@ -184,6 +240,7 @@ def main():
     own(sys.argv[1])
     tum_imu(sys.argv[1])
     euroc_camera_imu(sys.argv[1])
+    tum1024_camera_imu(sys.argv[1])
     print("e2e_cli_datasets: OK")
     return 0
 

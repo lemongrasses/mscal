@@ -146,8 +146,10 @@ class AprilGridDetector final : public Detector {
       }
     }
     // Sub-pixel corner refinement with a small window (tag corners touch the black
-    // squares between tags on a Kalibr grid, so a large window would drift).
-    if (grid_.subpix_window > 0) {
+    // squares between tags on a Kalibr grid, so a large window would drift). Not after
+    // separation: measured worse than the edge-fitted quad corners (EuRoC forced 0.44 -> 1.55 px,
+    // TUM-VI 1024 0.25 -> 1.14 px calibration RMS).
+    if (grid_.subpix_window > 0 && grid_.separate_corners <= 0) {
       std::vector<cv::Point2f> pts;
       pts.reserve(out.image_points.size());
       for (const auto& p : out.image_points) pts.emplace_back(static_cast<float>(p[0]), static_cast<float>(p[1]));

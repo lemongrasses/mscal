@@ -13,7 +13,8 @@ skip when it is unset. Expected layout (as prepared on 2026-10-22, see the root'
 $MSCAL_DATASETS/
   euroc/calibration_datasets/{cam_april,cam_checkerboard,imu_april}   EuRoC MAV (ASL + bag)
   tum_vi/extracted/exported_euroc_512_16/dataset-calib-{cam1,imu1}_512_16
-  tum_vi/extracted/reference/{pinhole-equi-512,omni-radtan-512,april_6x6_80x80cm}
+  tum_vi/extracted/exported_euroc_1024_16/dataset-calib-{cam1,imu1}_1024_16
+  tum_vi/extracted/reference/{pinhole-equi-512,pinhole-equi-1024,omni-radtan-512,april_6x6_80x80cm}
   tum_vi/raw/imu_static/dataset-calib-imu-static2.npy
   kitti_raw/extracted/2011_09_26/                                      KITTI calibration drive 0119
   hilti_2021/raw/                                                      Hilti 2021 (ROS 1 bag)
