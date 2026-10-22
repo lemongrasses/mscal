@@ -23,8 +23,9 @@ if [ -n "${MSCAL_QT_PREFIX:-}" ]; then
   export LD_LIBRARY_PATH="$qt_lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
   [ -d "$qt_lib/qt5/plugins" ] && export QT_PLUGIN_PATH="$qt_lib/qt5/plugins"
 fi
-# Tests and headless runs never need a display.
-export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}"
+# Without a display (SSH, CI) Qt programs run offscreen; with one, `run mscal-gui` opens a window.
+# (The GUI test sets offscreen itself, see tests/unit/CMakeLists.txt.)
+if [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-offscreen}"; fi
 
 cmd="${1:-build}"
 shift || true

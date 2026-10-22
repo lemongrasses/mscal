@@ -53,7 +53,7 @@ TargetEditor::TargetEditor(QWidget* parent) : QWidget(parent) {
   lay->setContentsMargins(0, 0, 0, 0);
   auto* top = new QHBoxLayout;
   type_ = new QComboBox;
-  type_->addItems({"checkerboard", "aprilgrid"});
+  type_->addItems({"checkerboard", "aprilgrid", "checkerboard_set"});
   auto* load = new QPushButton("Load Kalibr YAML…");
   top->addWidget(type_, 1);
   top->addWidget(load);
@@ -81,8 +81,15 @@ TargetEditor::TargetEditor(QWidget* parent) : QWidget(parent) {
   agf->addRow("Tag size [m]", ag_size_);
   agf->addRow("Tag spacing (ratio)", ag_spacing_);
   agf->addRow("Tag border bits", ag_border_);
+  auto* set = new QWidget;  // several boards of unknown size in one image (e.g. KITTI)
+  auto* setf = new QFormLayout(set);
+  set_square_ = dspin(0.001, 1.0, 4, 0.005);
+  set_min_corners_ = ispin(9, 10000);
+  setf->addRow("Square size [m]", set_square_);
+  setf->addRow("Smallest board (corners)", set_min_corners_);
   stack_->addWidget(cb);
   stack_->addWidget(ag);
+  stack_->addWidget(set);
   lay->addWidget(stack_);
   connect(type_, qOverload<int>(&QComboBox::currentIndexChanged), stack_, &QStackedWidget::setCurrentIndex);
   connect(load, &QPushButton::clicked, this, [this] {
@@ -97,7 +104,12 @@ TargetEditor::TargetEditor(QWidget* parent) : QWidget(parent) {
 
 void TargetEditor::set_value(const Json& j) {
   if (!j.is_object()) return;
-  if (j.value("type", "") == "aprilgrid") {
+  loaded_ = j;
+  if (j.value("type", "") == "checkerboard_set") {
+    type_->setCurrentIndex(2);
+    set_square_->setValue(j.value("square_size_m", 0.1));
+    set_min_corners_->setValue(j.value("min_corners", 12));
+  } else if (j.value("type", "") == "aprilgrid") {
     type_->setCurrentIndex(1);
     ag_rows_->setValue(j.value("tag_rows", 6));
     ag_cols_->setValue(j.value("tag_cols", 6));
@@ -113,13 +125,22 @@ void TargetEditor::set_value(const Json& j) {
 }
 
 Json TargetEditor::value() const {
-  if (type_->currentIndex() == 1) {
-    return {{"type", "aprilgrid"}, {"tag_rows", ag_rows_->value()}, {"tag_cols", ag_cols_->value()},
-            {"tag_size_m", ag_size_->value()}, {"tag_spacing", ag_spacing_->value()},
-            {"tag_border_bits", ag_border_->value()}};
+  Json edited;
+  if (type_->currentIndex() == 2) {
+    edited = {{"type", "checkerboard_set"}, {"square_size_m", set_square_->value()},
+              {"min_corners", set_min_corners_->value()}};
+  } else if (type_->currentIndex() == 1) {
+    edited = {{"type", "aprilgrid"}, {"tag_rows", ag_rows_->value()}, {"tag_cols", ag_cols_->value()},
+              {"tag_size_m", ag_size_->value()}, {"tag_spacing", ag_spacing_->value()},
+              {"tag_border_bits", ag_border_->value()}};
+  } else {
+    edited = {{"type", "checkerboard"}, {"rows", cb_rows_->value()}, {"cols", cb_cols_->value()},
+              {"square_size_m", cb_square_->value()}};
   }
-  return {{"type", "checkerboard"}, {"rows", cb_rows_->value()}, {"cols", cb_cols_->value()},
-          {"square_size_m", cb_square_->value()}};
+  if (loaded_.value("type", "") != edited["type"]) return edited;
+  Json out = loaded_;  // keep fields this editor does not show
+  out.update(edited);
+  return out;
 }
 
 // ---------------------------------------------------------------- SettingsForm

@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <QApplication>
+#include <QComboBox>
 #include <QElapsedTimer>
 #include <QListWidget>
 #include <QPushButton>
@@ -14,6 +15,7 @@
 
 #include "gui.hpp"
 #include "mscal/core/ids.hpp"
+#include "mscal/targets/target.hpp"
 #include "synthetic.hpp"
 
 namespace mscal::gui {
@@ -112,6 +114,33 @@ TEST(Gui, RunAndValidateThroughWidgets) {
   w.close();
   if (!std::getenv("MSCAL_KEEP_TEST_DIR")) fs::remove_all(root);
   else std::printf("kept %s\n", root.c_str());
+}
+
+TEST(Gui, TargetEditorRoundTrips) {
+  int argc = 1;
+  char name[] = "test_gui";
+  char* argv[] = {name, nullptr};
+  QApplication app(argc, argv);
+  TargetEditor ed;
+  // Board set (KITTI-style): shown and saved unchanged.
+  const Json set = {{"type", "checkerboard_set"}, {"square_size_m", 0.0995}, {"min_corners", 12}};
+  ed.set_value(set);
+  EXPECT_EQ(ed.value(), set);
+  EXPECT_TRUE(targets::from_json(ed.value()).ok());
+  // AprilGrid fields without a widget survive a save.
+  const Json grid = {{"type", "aprilgrid"}, {"tag_rows", 6}, {"tag_cols", 6}, {"tag_size_m", 0.088}, {"tag_spacing", 0.3},
+                     {"tag_border_bits", 2}, {"separate_corners", 1}, {"subpix_window", 3}};
+  ed.set_value(grid);
+  const Json v = ed.value();
+  EXPECT_EQ(v["separate_corners"], 1);
+  EXPECT_EQ(v["subpix_window"], 3);
+  EXPECT_EQ(v["tag_border_bits"], 2);
+  // Changing the type starts from a clean target of that type.
+  ed.findChild<QComboBox*>()->setCurrentIndex(0);
+  const Json cb = ed.value();
+  EXPECT_EQ(cb["type"], "checkerboard");
+  EXPECT_FALSE(cb.contains("separate_corners"));
+  EXPECT_TRUE(targets::from_json(cb).ok());
 }
 
 }  // namespace
