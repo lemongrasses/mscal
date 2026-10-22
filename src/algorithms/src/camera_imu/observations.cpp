@@ -25,6 +25,9 @@ Result<Settings> parse_settings(const Json& j, const std::string& algorithm) {
     s.max_gap_factor = j.value("max_gap_factor", 1.6);
     s.max_view_rms_px = j.value("max_view_rms_px", 3.0);
     s.window_s = j.value("window_s", 0.5);
+    const std::string refine = j.value("refine", std::string("none"));
+    if (refine != "none" && refine != "ceres") return make_error("settings.invalid", "refine must be none or ceres");
+    s.refine_ceres = refine == "ceres";
   } catch (const std::exception& e) {
     return make_error("settings.invalid", e.what());
   }
@@ -129,6 +132,7 @@ Result<Observations> observe(const RunContext& ctx, const Settings& s, bool with
     p.R_ct = R;
     p.p_tc = -(R.t() * v.tvec);
     o.poses.push_back(p);
+    o.views.push_back(std::move(v));
   }
   std::vector<double> gaps;
   for (std::size_t i = 1; i < frames.size(); ++i) gaps.push_back(static_cast<double>(frames[i].timestamp_ns - frames[i - 1].timestamp_ns) * 1e-9);

@@ -10,6 +10,7 @@
 #include "camera_imu.hpp"
 #include "mscal/core/fs.hpp"
 #include "observations.hpp"
+#include "vi_refine.hpp"
 
 namespace mscal::algorithms::camera_imu {
 namespace {
@@ -17,9 +18,9 @@ namespace {
 using model::CheckClass;
 
 constexpr const char* kFullAlgorithmId = "camera_imu.accel_lever_arm";
-constexpr const char* kFullAlgorithmVersion = "1.0.0";
+constexpr const char* kFullAlgorithmVersion = "1.1.0";
 constexpr const char* kFullValidatorId = "camera_imu.checks";
-constexpr const char* kFullValidatorVersion = "1.1.0";
+constexpr const char* kFullValidatorVersion = "1.2.0";
 constexpr double kGravity = 9.81;
 
 double max_std(const cv::Matx33d& cov) {
@@ -48,6 +49,9 @@ AlgorithmInfo make_full_info() {
       {"max_view_rms_px", "number", 3.0, {}, true, "Discard poses whose reprojection RMS exceeds this"},
       {"max_gap_factor", "number", 1.6, {}, true, "Split the trajectory where frames are further apart than factor x frame interval"},
       {"threads", "int", 0, {}, true, "Detection threads (0 = automatic)"},
+      {"refine", "enum", "none", {"none", "ceres"}, true,
+       "none: the linear solution; ceres: nonlinear batch refinement from it (target-corner reprojection and IMU "
+       "pre-integration, Ceres), the halves refined as well"},
   };
   info.validator_id = kFullValidatorId;
   info.checks = {
@@ -64,6 +68,8 @@ AlgorithmInfo make_full_info() {
       {"segment_translation_diff", "Translation difference between halves", CheckClass::Required, 0.02, "<=", "m", true, true},
       {"accel_residual_rms", "Velocity-difference residual per axis (pre-integrated accelerometer vs camera)", CheckClass::Optional, 0.1, "<=", "m/s", true, true},
       {"timeshift_margin", "|time shift| / search window", CheckClass::Advisory, 0.8, "<=", "ratio", true, true},
+      // Only for refined runs (refine = ceres): the refined fit's own corner residual.
+      {"refined_reprojection_rms", "Corner reprojection RMS of the refined fit (refine = ceres)", CheckClass::Required, 1.0, "<=", "px", true, true},
   };
   return info;
 }
@@ -75,6 +81,9 @@ class FullAlgorithm final : public Algorithm {
   Status check_settings(const Json& j) const override {
     auto s = parse_settings(j, kFullAlgorithmId);
     if (!s.ok()) return s.error();
+    if (s.value().refine_ceres && !vi_refine_available()) {
+      return make_error("settings.invalid", "refine = ceres needs a build with Ceres (MSCAL_WITH_CERES)");
+    }
     return ok_status();
   }
 
@@ -125,18 +134,62 @@ class FullAlgorithm final : public Algorithm {
     const auto l1 = estimate_lever_arm(obs.poses, obs.imu, rot.R_cam_imu, rot.gyro_bias, shift.shift_s, first);
     const auto l2 = estimate_lever_arm(obs.poses, obs.imu, rot.R_cam_imu, rot.gyro_bias, shift.shift_s, second);
 
+    // ---- optional nonlinear refinement (refine = ceres), from the linear solution; halves too
+    cv::Matx33d R_out = rot.R_cam_imu;
+    cv::Vec3d t_out = lever.t_ci, bg_out = rot.gyro_bias, ba_out = lever.accel_bias, g_out = lever.gravity_t;
+    double shift_out = shift.shift_s;
+    if (s.refine_ceres) {
+      ctx.progress({"refine", "nonlinear refinement (Ceres)", -1});
+      ViRefineInput vin;
+      vin.cam = obs.cam, vin.poses = obs.poses, vin.views = obs.views, vin.imu = obs.imu;
+      vin.R_ci = rot.R_cam_imu, vin.t_ci = lever.t_ci, vin.shift_s = shift.shift_s;
+      vin.gyro_bias = rot.gyro_bias, vin.accel_bias = lever.accel_bias, vin.gravity_t = lever.gravity_t;
+      ViRefineOptions vopt;
+      vopt.max_gap_s = std::max(0.2, 4.0 * obs.frame_dt);
+      vopt.threads = s.threads;
+      const auto ref = refine_camera_imu(vin, vopt);
+      if (!ref.ok) return fail(out, "nonlinear refinement failed: " + ref.message);
+      ViRefineInput a = vin, b = vin;
+      a.t_max = mid, b.t_min = mid;
+      const auto ra = refine_camera_imu(a, vopt), rb = refine_camera_imu(b, vopt);
+      R_out = ref.R_ci, t_out = ref.t_ci, shift_out = ref.shift_s, bg_out = ref.gyro_bias, ba_out = ref.accel_bias,
+      g_out = ref.gravity_t;
+      out.diagnostics["refined"] = {
+          {"reprojection_rms_px", ref.reprojection_rms_px}, {"sigma_px", ref.sigma_px},
+          {"gyro_noise_factor", ref.gyro_factor}, {"accel_noise_factor", ref.accel_factor},
+          {"imu_whitened_rms", ref.imu_whitened_rms}, {"frames", ref.frames}, {"corners", ref.corners},
+          {"imu_links", ref.imu_links}, {"solver_iterations", ref.solver_iterations}, {"seconds", ref.seconds},
+          {"threads", ref.threads}, {"shift_steps_ms", ref.shift_steps_ms}, {"gravity_norm_m_s2", cv::norm(ref.gravity_t)},
+          {"segments",
+           {{"timeshift_s", {ra.shift_s, rb.shift_s}},
+            {"timeshift_diff_ms", (ra.ok && rb.ok) ? std::abs(ra.shift_s - rb.shift_s) * 1e3 : 1e9},
+            {"rotation_diff_deg", (ra.ok && rb.ok) ? rotation_angle_deg(ra.R_ci, rb.R_ci) : 180.0},
+            {"translation_diff_m", (ra.ok && rb.ok) ? cv::norm(ra.t_ci - rb.t_ci) : 1e9}}},
+          {"change_from_linear", {{"rotation_deg", rotation_angle_deg(ref.R_ci, rot.R_cam_imu)},
+                                  {"translation_m", cv::norm(ref.t_ci - lever.t_ci)},
+                                  {"timeshift_ms", (ref.shift_s - shift.shift_s) * 1e3}}}};
+      const auto ql = quaternion_xyzw(rot.R_cam_imu);
+      out.diagnostics["linear"] = {{"T_cam_imu", {{"rotation", mat_json(rot.R_cam_imu)},
+                                                  {"translation", {lever.t_ci[0], lever.t_ci[1], lever.t_ci[2]}},
+                                                  {"quaternion_xyzw", {ql[0], ql[1], ql[2], ql[3]}}}},
+                                   {"timeshift_cam_imu_s", shift.shift_s}};
+    }
+
     // ---- result (Kalibr conventions)
-    const auto q = quaternion_xyzw(rot.R_cam_imu);
+    const auto q = quaternion_xyzw(R_out);
     out.result = {
-        {"T_cam_imu", {{"rotation", mat_json(rot.R_cam_imu)},
-                       {"translation", {lever.t_ci[0], lever.t_ci[1], lever.t_ci[2]}},
+        {"T_cam_imu", {{"rotation", mat_json(R_out)},
+                       {"translation", {t_out[0], t_out[1], t_out[2]}},
                        {"quaternion_xyzw", {q[0], q[1], q[2], q[3]}}}},
-        {"timeshift_cam_imu_s", shift.shift_s},
-        {"gyro_bias_rad_s", {rot.gyro_bias[0], rot.gyro_bias[1], rot.gyro_bias[2]}},
-        {"accel_bias_m_s2", {lever.accel_bias[0], lever.accel_bias[1], lever.accel_bias[2]}},
-        {"gravity_target_m_s2", {lever.gravity_t[0], lever.gravity_t[1], lever.gravity_t[2]}},
+        {"timeshift_cam_imu_s", shift_out},
+        {"gyro_bias_rad_s", {bg_out[0], bg_out[1], bg_out[2]}},
+        {"accel_bias_m_s2", {ba_out[0], ba_out[1], ba_out[2]}},
+        {"gravity_target_m_s2", {g_out[0], g_out[1], g_out[2]}},
         {"estimated", {"rotation", "translation", "timeshift", "gyro_bias", "accel_bias"}},
-        {"weighting", "unweighted least squares; no IMU noise model used"},
+        {"refinement", s.refine_ceres ? "ceres" : "none"},
+        {"weighting", s.refine_ceres ? "refined: residuals weighted by noise levels estimated from the residuals "
+                                       "(variance components); no IMU noise model assumed"
+                                     : "unweighted least squares; no IMU noise model used"},
         {"conventions", {{"T_cam_imu", "p_cam = T_cam_imu * p_imu (Kalibr camchain T_cam_imu, 'imu0 to cam0')"},
                          {"timeshift_cam_imu_s", "t_imu = t_cam + timeshift_cam_imu_s (Kalibr)"}}}};
     out.diagnostics["correlation_peak"] = shift.peak;
@@ -168,8 +221,9 @@ class FullAlgorithm final : public Algorithm {
     out.artifacts.push_back({"artifacts/timeshift_correlation.csv", "", 0, "|w| correlation vs time shift"});
     out.status = model::RunStatus::Succeeded;
     char msg[200];
-    std::snprintf(msg, sizeof(msg), "T_cam_imu, time shift %.2f ms; lever arm %.1f mm (std %.1f mm) from %zu pose triples",
-                  shift.shift_s * 1e3, cv::norm(lever.t_ci) * 1e3, max_std(lever.cov_t) * 1e3, lever.inliers);
+    std::snprintf(msg, sizeof(msg), "T_cam_imu%s, time shift %.2f ms; lever arm %.1f mm (linear std %.1f mm) from %zu pose triples",
+                  s.refine_ceres ? " (refined)" : "", shift_out * 1e3, cv::norm(t_out) * 1e3, max_std(lever.cov_t) * 1e3,
+                  lever.inliers);
     out.message = msg;
     return out;
   }
@@ -223,16 +277,20 @@ class FullValidator final : public Validator {
     push("correlation_peak", d.value("correlation_peak", 0.0));
     push("residual_rms", d.value("residual_rms_rad_s", 1e9));
     push("translation_std", a.value("translation_std_m", 1e9));
-    push("gravity_magnitude", std::abs(a.value("gravity_norm_m_s2", 0.0) - kGravity));
+    const bool refined = d.contains("refined") && d["refined"].is_object();
+    const Json& seg = refined ? d["refined"]["segments"] : d["segments"];
+    push("gravity_magnitude", std::abs((refined ? d["refined"].value("gravity_norm_m_s2", 0.0)
+                                                : a.value("gravity_norm_m_s2", 0.0)) - kGravity));
     if (a.contains("trajectory_scale") && a["trajectory_scale"].is_number()) {
       push("trajectory_scale", std::abs(a["trajectory_scale"].get<double>() - 1.0));
     } else {
       const auto c = spec("trajectory_scale");
       out.checks.push_back(skipped_check(c, "trajectory-scale fit failed", enabled(c)));
     }
-    push("segment_rotation_diff", d["segments"].value("rotation_diff_deg", 180.0));
-    push("segment_timeshift_diff", d["segments"].value("timeshift_diff_ms", 1e9));
-    push("segment_translation_diff", d["segments"].value("translation_diff_m", 1e9));
+    push("segment_rotation_diff", seg.value("rotation_diff_deg", 180.0));
+    push("segment_timeshift_diff", seg.value("timeshift_diff_ms", 1e9));
+    push("segment_translation_diff", seg.value("translation_diff_m", 1e9));
+    if (refined) push("refined_reprojection_rms", d["refined"].value("reprojection_rms_px", 1e9));
     push("accel_residual_rms", a.value("residual_rms_m_s", 1e9));
     push("timeshift_margin", std::abs(ctx.run.result.value("timeshift_cam_imu_s", 0.0)) / d.value("max_shift_s", 0.1));
     out.data = {{"evaluated", "recorded statistics of the run"}};

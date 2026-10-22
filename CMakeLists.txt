@@ -17,6 +17,7 @@ endif()
 option(MSCAL_BUILD_GUI   "Build the Qt Widgets GUI (mscal-gui)" ON)
 option(MSCAL_BUILD_TESTS "Build unit and end-to-end tests" ON)
 option(MSCAL_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
+option(MSCAL_WITH_CERES "Ceres Solver for the optional camera-IMU nonlinear refinement" ON)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(Warnings)
@@ -31,4 +32,4 @@ if(MSCAL_BUILD_TESTS)
 endif()
 
 message(STATUS "mscal ${PROJECT_VERSION}: GUI=${MSCAL_BUILD_GUI} tests=${MSCAL_BUILD_TESTS} "
-               "OpenCV=${OpenCV_VERSION} Qt=${MSCAL_QT_VERSION}")
+               "OpenCV=${OpenCV_VERSION} Qt=${MSCAL_QT_VERSION} Ceres=${MSCAL_HAVE_CERES}")

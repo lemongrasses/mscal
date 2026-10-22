@@ -24,6 +24,7 @@ struct Settings {
   double max_gap_factor = 1.6;
   double max_view_rms_px = 3.0;
   double window_s = 0.5;  // camera_imu only: pose spacing of the pre-integration triples
+  bool refine_ceres = false;  // camera_imu only: refine = ceres (nonlinear batch refinement)
 };
 
 // `algorithm` names the caller in messages.
@@ -37,6 +38,7 @@ struct Observations {
   std::size_t frames = 0, rejected_poses = 0;
   double frame_dt = 0;           // median camera frame interval [s]
   std::vector<PoseSample> poses;  // camera time, seconds from the IMU stream origin
+  std::vector<camera_intrinsics::View> views;  // the target corners behind each pose (same order)
   std::vector<ImuSample> imu;     // IMU time, same origin (accel zero unless requested)
   std::vector<double> gyro_t;
   std::vector<cv::Vec3d> gyro_w;

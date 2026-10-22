@@ -179,8 +179,49 @@ def euroc_camera_imu(binary):
         out = cli("validate", "latest")
         check(": passed" in out.splitlines()[0], out)
         print(f"EuRoC camera-IMU translation: {dt_mm:.1f} mm from T_BS^-1")
+
+        def euroc_angle(R):
+            tr = sum(Rbs[i][k] * R[k][i] for i in range(3) for k in range(3))
+            return math.degrees(math.acos(max(-1.0, min(1.0, (tr - 1) / 2))))
+        refined_camera_imu(cli, os.path.join(base, "imu_april", "april_6x6.yaml"), euroc_angle, t_ref, "EuRoC", 20.0)
     finally:
         cli.cleanup()
+
+
+def refined_camera_imu(cli, tgt, angle_from_ref, t_ref, label, guard_mm):
+    """camera_imu with refine = ceres next to the linear result (skipped when the build has no Ceres).
+    Reference comparison only: the references are Kalibr batch estimates, not ground truth."""
+    import math
+    import subprocess
+    import time
+    env = dict(os.environ, MSCAL_WORKSPACE=cli.ws)
+    p = subprocess.run([cli.binary, "task", "create", "--kind", "camera_imu", "--sensor", "cam0", "--sensor", "imu0",
+                        "--dataset", "latest", "--target", tgt, "--set", "refine=ceres"],
+                       env=env, capture_output=True, text=True)
+    if p.returncode != 0:
+        print(f"{label}: refine=ceres not available in this build ({p.stderr.strip()[:80]}); skipping")
+        return
+    start = time.time()
+    cli("run", "latest")
+    seconds = time.time() - start
+    run = cli.latest_run()
+    check(run["status"] == "succeeded", run["message"])
+    R = run["result"]["T_cam_imu"]["rotation"]
+    t = run["result"]["T_cam_imu"]["translation"]
+    angle = angle_from_ref(R)
+    dt_mm = 1000 * math.sqrt(sum((t[i] - t_ref[i]) ** 2 for i in range(3)))
+    shift_ms = run["result"]["timeshift_cam_imu_s"] * 1e3
+    d = run["diagnostics"]["refined"]
+    seg = d["segments"]
+    out = cli("validate", "latest")
+    print(f"{label} refined (ceres): rotation {angle:.3f} deg, translation {dt_mm:.1f} mm, timeshift {shift_ms:.2f} ms; "
+          f"reprojection {d['reprojection_rms_px']:.3f} px, halves {seg['rotation_diff_deg']:.3f} deg / "
+          f"{seg['translation_diff_m'] * 1000:.1f} mm / {seg['timeshift_diff_ms']:.2f} ms; "
+          f"refine {d['seconds']:.1f} s ({d['threads']} threads), run {seconds:.1f} s; validation: "
+          f"{out.splitlines()[0].split(': ')[-1]}")
+    # Guards (reference comparison): no worse than the linear result's guard.
+    check(dt_mm < guard_mm, f"{label} refined translation {dt_mm:.1f} mm")
+    check(angle < 0.5, f"{label} refined rotation {angle:.3f} deg")
 
 
 def tum1024_camera_imu(binary):
@@ -249,6 +290,11 @@ def tum1024_camera_imu(binary):
         out = cli("validate", "latest")
         check(": passed" in out.splitlines()[0], out)
         print(f"TUM-VI 1024 camera-IMU translation: {dt_mm:.1f} mm from T_cam_imu")
+
+        def tum_angle(R):
+            tr = sum(Rref[k][i] * R[k][i] for i in range(3) for k in range(3))
+            return math.degrees(math.acos(max(-1.0, min(1.0, (tr - 1) / 2))))
+        refined_camera_imu(cli, tgt, tum_angle, t_ref, "TUM-VI 1024", 5.0)
     finally:
         cli.cleanup()
 

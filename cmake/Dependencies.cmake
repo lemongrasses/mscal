@@ -47,6 +47,36 @@ if(NOT apriltag_FOUND)
   endif()
 endif()
 
+# Ceres Solver (BSD-3): optional camera-IMU nonlinear refinement. Fetched build: Eigen only (no glog,
+# gflags, SuiteSparse, LAPACK or CUDA). The code works with Ceres 2.0 (Ubuntu 22.04 apt) and 2.2.
+set(MSCAL_HAVE_CERES OFF)
+if(MSCAL_WITH_CERES)
+  find_package(Ceres 2.0 CONFIG QUIET)
+  if(NOT Ceres_FOUND)
+    FetchContent_Declare(ceres
+      URL https://github.com/ceres-solver/ceres-solver/archive/refs/tags/2.2.0.tar.gz
+      URL_HASH SHA256=12efacfadbfdc1bbfa203c236e96f4d3c210bed96994288b3ff0c8e7c6f350d4)
+    set(MSCAL_SAVED_BUILD_TESTING ${BUILD_TESTING})
+    foreach(opt GFLAGS SUITESPARSE LAPACK USE_CUDA SCHUR_SPECIALIZATIONS BUILD_TESTING BUILD_EXAMPLES
+                BUILD_BENCHMARKS BUILD_DOCUMENTATION PROVIDE_UNINSTALL_TARGET EXPORT_BUILD_DIR)
+      set(${opt} OFF)
+    endforeach()
+    set(MINIGLOG ON)
+    set(MINIGLOG_MAX_LOG_LEVEL -1)  # no VLOG output from the solver
+    set(EIGENSPARSE ON)
+    set(CMAKE_POLICY_DEFAULT_CMP0077 NEW)  # options above win over Ceres's option() defaults
+    FetchContent_MakeAvailable(ceres)
+    set(BUILD_TESTING ${MSCAL_SAVED_BUILD_TESTING})
+    if(NOT TARGET Ceres::ceres)
+      add_library(Ceres::ceres ALIAS ceres)
+    endif()
+    # Ceres headers are third-party: no warnings from them in -Werror builds.
+    get_target_property(_ceres_inc ceres INTERFACE_INCLUDE_DIRECTORIES)
+    set_target_properties(ceres PROPERTIES INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${_ceres_inc}")
+  endif()
+  set(MSCAL_HAVE_CERES ON)
+endif()
+
 if(MSCAL_BUILD_TESTS)
   find_package(GTest 1.10 CONFIG QUIET)
   if(NOT GTest_FOUND)

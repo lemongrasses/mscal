@@ -9,6 +9,7 @@ add_library(mscal_algorithms
   src/camera_imu/lever_arm.cpp
   src/camera_imu/observations.cpp
   src/camera_imu/camera_imu_full.cpp
+  src/camera_imu/vi_refine.cpp
   src/lidar_camera/planes.cpp
   src/lidar_camera/lidar_camera.cpp
   src/lidar_imu/lidar_odometry.cpp
@@ -22,4 +23,8 @@ target_link_libraries(mscal_algorithms
   PUBLIC mscal::model mscal::core
   PRIVATE mscal::targets mscal::data opencv_core opencv_imgproc opencv_imgcodecs opencv_calib3d
           Threads::Threads)
+if(MSCAL_HAVE_CERES)
+  target_link_libraries(mscal_algorithms PRIVATE Ceres::ceres)
+  target_compile_definitions(mscal_algorithms PRIVATE MSCAL_HAVE_CERES=1)
+endif()
 mscal_set_warnings(mscal_algorithms)
