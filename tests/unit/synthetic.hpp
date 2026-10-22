@@ -60,4 +60,32 @@ inline cv::Mat render_checkerboard(const cv::Matx33d& K, const Pose& pose, int r
   return img;
 }
 
+// A board of a multi-board scene: inner corners, rotation, and the board centre in the camera frame.
+struct PlacedBoard {
+  int rows, cols;
+  cv::Vec3d rvec, centre;
+};
+
+// Pose of a placed board (object frame origin at its first inner corner).
+inline Pose placed_pose(const PlacedBoard& b, double square) {
+  cv::Matx33d R;
+  cv::Rodrigues(b.rvec, R);
+  return {b.rvec, b.centre - R * cv::Vec3d((b.cols - 1) * square / 2, (b.rows - 1) * square / 2, 0)};
+}
+
+// Several boards in one pinhole image, rendered 4x supersampled and area-averaged (plain warping
+// aliases ~15 px squares by ~0.3 px). Background is 128.
+inline cv::Mat render_board_set(const cv::Matx33d& K, const std::vector<PlacedBoard>& boards, double square, cv::Size size) {
+  constexpr int ss = 4;  // pixel centres: x_hi = 4 x + 1.5
+  const cv::Matx33d K_hi(ss * K(0, 0), 0, ss * K(0, 2) + 1.5, 0, ss * K(1, 1), ss * K(1, 2) + 1.5, 0, 0, 1);
+  cv::Mat hi(size.height * ss, size.width * ss, CV_8U, cv::Scalar(128));
+  for (const auto& b : boards) {
+    const cv::Mat board = render_checkerboard(K_hi, placed_pose(b, square), b.rows, b.cols, square, hi.size());
+    board.copyTo(hi, board != 128);
+  }
+  cv::Mat img;
+  cv::resize(hi, img, size, 0, 0, cv::INTER_AREA);
+  return img;
+}
+
 }  // namespace mscal::testing

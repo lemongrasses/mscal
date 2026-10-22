@@ -390,5 +390,57 @@ TEST_F(EngineTest, StaleAndBlockedByUpstream) {
   EXPECT_TRUE(reasons_of("downstream").empty());
 }
 
+// A static multi-board scene (KITTI-style single shot): one view per board, repeated frames
+// counted once, intrinsics recovered (synthetic evidence).
+TEST(EngineBoardSet, OneViewPerBoardAndDuplicateFramesSkipped) {
+  const fs::path data = fs::temp_directory_path() / ("mscal_boardset_data_" + new_id("t"));
+  const fs::path ws = fs::temp_directory_path() / ("mscal_boardset_ws_" + new_id("t"));
+  fs::create_directories(data);
+  const cv::Matx33d K(600, 0, 640, 0, 600, 360, 0, 0, 1);
+  std::vector<testing::PlacedBoard> boards;
+  for (int i = 0; i < 12; ++i) {  // 4 x 3 layout, ~25-35 px squares, tilted up to ~30 deg
+    const double x = -1.2 + 0.8 * (i % 4), y = -0.6 + 0.6 * (i / 4);
+    const double a = 0.5 * ((i % 3) - 1), b = 0.4 * (((i / 3) % 3) - 1);
+    boards.push_back({3 + i % 2, 4 + i % 2, {b, a, 0.1 * (i % 2)}, {x, y, 2.0 + 0.2 * (i % 3)}});
+  }
+  const cv::Mat img = testing::render_board_set(K, boards, 0.08, {1280, 720});
+  for (int f = 0; f < 3; ++f) cv::imwrite((data / ("00000000000" + std::to_string(f) + ".png")).string(), img);
+
+  auto e = Engine::create_workspace(ws, "boardset", model::WorkspaceKind::Project);
+  ASSERT_TRUE(e.ok()) << e.error().to_string();
+  auto engine = std::move(e).value();
+  ASSERT_TRUE(engine->add_sensor("cam0", model::SensorRole::Camera).ok());
+  DatasetImport imp;
+  imp.path = data;
+  imp.reader = "image_folder";
+  imp.bindings["images"] = "cam0";
+  auto d = engine->import_dataset(imp);
+  ASSERT_TRUE(d.ok()) << d.error().to_string();
+  TaskSpec spec;
+  spec.kind = "camera_intrinsics";
+  spec.sensors = {"cam0"};
+  spec.dataset_ids = {d.value().id};
+  spec.settings["target"] = {{"type", "checkerboard_set"}, {"square_size_m", 0.08}};
+  spec.settings["max_detect_frames"] = 0;
+  auto t = engine->create_task(spec);
+  ASSERT_TRUE(t.ok()) << t.error().to_string();
+  auto h = engine->start_run(t.value().id);
+  ASSERT_TRUE(h.ok()) << h.error().to_string();
+  const auto run = h.value()->wait().value();
+  ASSERT_EQ(run.status, RunStatus::Succeeded) << run.message;
+  // 11 or 12: the smallest board (3x4, farthest, seen obliquely at ~45 deg in-plane) is missed.
+  EXPECT_GE(run.diagnostics["views_detected"].get<int>(), 11);
+  EXPECT_EQ(run.diagnostics["frames_duplicate"].get<int>(), 2);
+  EXPECT_EQ(run.diagnostics["frames_with_target"].get<int>(), 1);
+  const auto& in = run.result["intrinsics"];
+  EXPECT_NEAR(in["fx"].get<double>(), 600, 600 * 0.01);
+  EXPECT_NEAR(in["fy"].get<double>(), 600, 600 * 0.01);
+  EXPECT_NEAR(in["cx"].get<double>(), 640, 10);
+  EXPECT_NEAR(in["cy"].get<double>(), 360, 10);
+  engine.reset();
+  fs::remove_all(ws);
+  fs::remove_all(data);
+}
+
 }  // namespace
 }  // namespace mscal::engine

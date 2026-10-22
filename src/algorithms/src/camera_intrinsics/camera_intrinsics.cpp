@@ -47,13 +47,10 @@ Result<Settings> parse_settings(const Json& j) {
       return make_error("settings.invalid", "camera_model must be pinhole-radtan or pinhole-equi");
     }
     if (!j.contains("target") || j["target"].is_null()) {
-      return make_error("settings.invalid", "setting 'target' is required (checkerboard or aprilgrid)");
+      return make_error("settings.invalid", "setting 'target' is required (checkerboard, aprilgrid or checkerboard_set)");
     }
     auto t = targets::from_json(j["target"]);
     if (!t.ok()) return t.error();
-    if (std::holds_alternative<targets::CheckerboardSet>(t.value())) {  // per-board views: next change
-      return make_error("settings.invalid", "checkerboard_set targets are not supported by camera intrinsics yet");
-    }
     s.target = t.value();
     s.stream = j.value("stream", std::string());
     s.max_detect_frames = j.value("max_detect_frames", 300);
@@ -195,30 +192,64 @@ class CameraIntrinsicsAlgorithm final : public Algorithm {
     const cv::Size image_size = batch.value().image_size;
     const auto t_detect = std::chrono::steady_clock::now();
 
-    // ---- views
+    // ---- views: one per frame, or one per board for a checkerboard set
+    const bool board_set = std::holds_alternative<targets::CheckerboardSet>(target);
     std::vector<View> all;
+    std::vector<std::vector<cv::Point2d>> accepted_centres;  // per accepted frame (board sets)
+    std::size_t frames_with_target = 0, duplicate_frames = 0;
     for (std::size_t k = 0; k < picked.size(); ++k) {
-      if (static_cast<int>(det[k].ids.size()) < s.min_points_per_view) continue;
-      View v;
-      v.frame_index = static_cast<int>(picked[k]);
-      v.timestamp_ns = frames[picked[k]].timestamp_ns;
-      v.image = fs::relative(frames[picked[k]].path, ds.path).generic_string();
-      v.ids = det[k].ids;
-      for (std::size_t i = 0; i < det[k].ids.size(); ++i) {
-        v.image_points.emplace_back(static_cast<float>(det[k].image_points[i][0]),
-                                    static_cast<float>(det[k].image_points[i][1]));
-        const auto o = targets::object_point(target, det[k].ids[i]);
-        v.object_points.emplace_back(static_cast<float>(o[0]), static_cast<float>(o[1]),
-                                     static_cast<float>(o[2]));
+      std::map<int, std::vector<std::size_t>> by_board;
+      for (std::size_t i = 0; i < det[k].ids.size(); ++i) by_board[targets::board_of(target, det[k].ids[i])].push_back(i);
+      std::vector<View> views;
+      std::vector<cv::Point2d> centres;
+      for (const auto& [board, idx] : by_board) {
+        if (static_cast<int>(idx.size()) < s.min_points_per_view) continue;
+        View v;
+        v.frame_index = static_cast<int>(picked[k]);
+        v.timestamp_ns = frames[picked[k]].timestamp_ns;
+        v.image = fs::relative(frames[picked[k]].path, ds.path).generic_string();
+        cv::Point2d centre(0, 0);
+        for (std::size_t i : idx) {
+          v.ids.push_back(det[k].ids[i]);
+          v.image_points.emplace_back(static_cast<float>(det[k].image_points[i][0]),
+                                      static_cast<float>(det[k].image_points[i][1]));
+          const auto o = targets::object_point(target, det[k].ids[i]);
+          v.object_points.emplace_back(static_cast<float>(o[0]), static_cast<float>(o[1]),
+                                       static_cast<float>(o[2]));
+          centre += cv::Point2d(det[k].image_points[i][0], det[k].image_points[i][1]) / static_cast<double>(idx.size());
+        }
+        centres.push_back(centre);
+        views.push_back(std::move(v));
       }
-      all.push_back(std::move(v));
+      if (views.empty()) continue;
+      // A static multi-board scene repeats the same views in every frame; keep one copy so the
+      // view count and the held-out boards are not inflated by duplicates.
+      if (board_set) {
+        const auto same_scene = [&](const std::vector<cv::Point2d>& prev) {  // >= 80% of boards unmoved
+          const auto unmoved = std::count_if(centres.begin(), centres.end(), [&](const cv::Point2d& c) {
+            return std::any_of(prev.begin(), prev.end(), [&](const cv::Point2d& p) { return cv::norm(c - p) < 2.0; });
+          });
+          return static_cast<double>(unmoved) >= 0.8 * static_cast<double>(centres.size());
+        };
+        if (std::any_of(accepted_centres.begin(), accepted_centres.end(), same_scene)) {
+          ++duplicate_frames;
+          continue;
+        }
+        accepted_centres.push_back(centres);
+      }
+      ++frames_with_target;
+      for (auto& v : views) all.push_back(std::move(v));
     }
     out.diagnostics["frames_in_stream"] = frames.size();
     out.diagnostics["frames_searched"] = picked.size();
-    out.diagnostics["frames_with_target"] = all.size();
+    out.diagnostics["frames_with_target"] = frames_with_target;
+    if (board_set) {
+      out.diagnostics["views_detected"] = all.size();
+      out.diagnostics["frames_duplicate"] = duplicate_frames;
+    }
     out.diagnostics["image_size"] = {image_size.width, image_size.height};
     if (all.size() < 8) {
-      return fail(out, "target found in only " + std::to_string(all.size()) + " of " +
+      return fail(out, "target found in only " + std::to_string(all.size()) + " views in " +
                            std::to_string(picked.size()) + " searched frames (need >= 8)");
     }
 
@@ -649,7 +680,7 @@ AlgorithmInfo make_info() {
   info.settings = {
       {"camera_model", "enum", "pinhole-radtan", {"pinhole-radtan", "pinhole-equi"}, false,
        "Projection + distortion model"},
-      {"target", "object", Json(), {}, false, "Calibration target (checkerboard or aprilgrid)"},
+      {"target", "object", Json(), {}, false, "Calibration target (checkerboard, aprilgrid, or checkerboard_set: one view per board)"},
       {"stream", "string", "", {}, true, "Image stream; empty = stream bound to the task sensor"},
       {"max_detect_frames", "int", 300, {}, true, "Frames searched for the target (evenly spaced; 0 = all)"},
       {"max_views", "int", 50, {}, true, "Maximum views passed to the solver (evenly spaced in time)"},

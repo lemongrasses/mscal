@@ -123,29 +123,16 @@ TEST(Targets, CheckerboardDetectionOnRenderedImage) {
 TEST(Targets, CheckerboardSetFindsForeshortenedBoards) {
   const cv::Matx33d K(600, 0, 640, 0, 600, 360, 0, 0, 1);
   const double sq = 0.05;
-  struct Placed {
-    int rows, cols;
-    cv::Vec3d rvec, centre;
-  };
-  const std::vector<Placed> placed = {
+  const std::vector<testing::PlacedBoard> placed = {
       {5, 7, {0.1, 0.0, 0.05}, {-0.75, -0.25, 2.0}},  // frontal
       {4, 6, {0.0, 1.05, 0.0}, {0.75, -0.2, 2.0}},    // ~60 deg about y
       {6, 4, {0.9, 0.0, 0.0}, {0.0, 0.45, 1.8}},      // ~50 deg about x
       {3, 5, {0.0, 0.0, 0.3}, {-0.1, -0.55, 2.5}},    // small, in-plane rotation
   };
-  // Rendered 4x supersampled and area-averaged (plain warping aliases ~15 px squares by ~0.3 px).
-  // Pixel centres: x_hi = 4 x + 1.5.
-  constexpr int ss = 4;
-  const cv::Matx33d K_hi(ss * K(0, 0), 0, ss * K(0, 2) + 1.5, 0, ss * K(1, 1), ss * K(1, 2) + 1.5, 0, 0, 1);
-  cv::Mat hi(720 * ss, 1280 * ss, CV_8U, cv::Scalar(128));
+  const cv::Mat img = testing::render_board_set(K, placed, sq, {1280, 720});
   std::vector<cv::Point2f> truth;
   for (const auto& b : placed) {
-    cv::Matx33d R;
-    cv::Rodrigues(b.rvec, R);
-    const testing::Pose pose{b.rvec, b.centre - R * cv::Vec3d((b.cols - 1) * sq / 2, (b.rows - 1) * sq / 2, 0)};
-    const cv::Mat board = testing::render_checkerboard(K_hi, pose, b.rows, b.cols, sq, hi.size());
-    const cv::Mat inside = board != 128;  // 128 is background (squares are 0/255, edges interpolated)
-    board.copyTo(hi, inside);
+    const testing::Pose pose = testing::placed_pose(b, sq);
     std::vector<cv::Point3f> obj;
     for (int r = 0; r < b.rows; ++r) {
       for (int c = 0; c < b.cols; ++c) obj.emplace_back(static_cast<float>(c * sq), static_cast<float>(r * sq), 0.f);
@@ -154,8 +141,6 @@ TEST(Targets, CheckerboardSetFindsForeshortenedBoards) {
     cv::projectPoints(obj, pose.rvec, pose.tvec, K, cv::noArray(), proj);
     truth.insert(truth.end(), proj.begin(), proj.end());
   }
-  cv::Mat img;
-  cv::resize(hi, img, cv::Size(1280, 720), 0, 0, cv::INTER_AREA);
   const TargetConfig set = CheckerboardSet{sq, 12};
   auto det = make_detector(set);
   ASSERT_TRUE(det.ok());

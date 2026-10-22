@@ -16,6 +16,10 @@ Numbers below were observed on the dates given; they are not acceptance toleranc
   cy = 240) through import → run → validate → adopt → export; each intrinsic within 3σ of the
   solver's reported standard deviation.
 
+Board sets: `EngineBoardSet.OneViewPerBoardAndDuplicateFramesSkipped` renders a static scene of 12
+boards (3 identical frames): one view per board, 2 frames counted as duplicates, fx/fy within 1%
+and the principal point within 10 px of the renderer's.
+
 ## Real datasets (manual, 2026-10-22, mscal `vnext/main`)
 
 Datasets from `$MSCAL_DATASETS` (see `docs/datasets.md`); default settings unless noted.
@@ -115,6 +119,25 @@ Three defects found on the way (all fixed, each with a test or guard):
    corners: calibration RMS 1.14 px vs 0.25 px here, 1.55 px vs 0.44 px on EuRoC with separation
    forced. Sub-pixel refinement is now skipped after separation. (Larger windows also lowered RMS
    but pulled fx away from the reference: half-window 6 → fx 382.61.)
+
+### KITTI raw `2011_09_26_drive_0119_extract` cam0 (single shot, 13 checkerboards, `checkerboard_set`)
+
+Reference: KITTI toolbox `calib_cam_to_cam.txt` K_00/D_00 (unrectified 1392×512): fx 984.24,
+fy 980.81, cx 690.00, cy 233.20, D (k1 k2 p1 p2 k3) −0.373 0.204 0.0022 0.0014 −0.072.
+Settings: target `{"type": "checkerboard_set", "square_size_m": 0.0995}`, `estimate_k3=true`.
+The 17 frames are one static scene: 16 are skipped as duplicates, the 13 boards of one frame
+become 13 views (holdout = 3 whole boards, not copies of calibration views).
+
+| | views (cal/hold) | fx, fy | cx, cy | RMS cal / held-out |
+|---|---|---|---|---|
+| mscal | 10 / 3 | 975.7 ± 6.2, 986.6 ± 5.8 | 661.8 ± 18.8, 169.9 ± 18.9 | 0.139 / 0.110 px |
+| reference intrinsics on the same corners (pose re-solved) | | | | 0.148 px (cal) |
+| mscal, all 13 boards (`--validation none`) | 13 / — | 977.5, 984.6 | 650.3, 197.8 | 0.131 px |
+
+Focal lengths agree within 1%. The principal point differs by 28 / 63 px (1.5σ / 3.4σ) — but the
+reference fits these corners no better (0.148 vs 0.139 px), so one shot of 13 boards does not
+determine the principal point well; neither value is confirmed by this data. KITTI's cx of
+exactly 690.000000 suggests it was not freely estimated either.
 
 ### Own `camera_checkerboard_smoke_002` (left camera, checkerboard 9×8 inner, 60 mm)
 
