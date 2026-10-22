@@ -1,0 +1,14 @@
+add_library(mscal_algorithms
+  src/algorithm.cpp
+  src/camera_intrinsics/camera_intrinsics.cpp
+  src/camera_intrinsics/camera_model.cpp
+)
+add_library(mscal::algorithms ALIAS mscal_algorithms)
+target_include_directories(mscal_algorithms
+  PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
+  PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(mscal_algorithms
+  PUBLIC mscal::model mscal::core
+  PRIVATE mscal::targets mscal::data opencv_core opencv_imgproc opencv_imgcodecs opencv_calib3d
+          Threads::Threads)
+mscal_set_warnings(mscal_algorithms)

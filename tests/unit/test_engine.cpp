@@ -1,0 +1,263 @@
+// Engine workflow tests on a rendered synthetic dataset (known intrinsics, no distortion).
+
+#include <gtest/gtest.h>
+
+#include <cstdio>
+
+#include <opencv2/imgcodecs.hpp>
+
+#include "mscal/core/ids.hpp"
+#include "mscal/engine/engine.hpp"
+#include "synthetic.hpp"
+
+namespace mscal::engine {
+namespace {
+
+using model::Outcome;
+using model::RunStatus;
+using model::ValidationMode;
+
+constexpr double kFx = 500, kFy = 500, kCx = 320, kCy = 240;
+
+class EngineTest : public ::testing::Test {
+ protected:
+  static void SetUpTestSuite() {
+    data_dir_ = new fs::path(fs::temp_directory_path() / ("mscal_engine_data_" + new_id("t")));
+    fs::create_directories(*data_dir_);
+    const cv::Matx33d K(kFx, 0, kCx, 0, kFy, kCy, 0, 0, 1);
+    const auto poses = testing::random_poses(36, 8 * 0.03, 5 * 0.03, 21);
+    for (std::size_t i = 0; i < poses.size(); ++i) {
+      char name[32];
+      std::snprintf(name, sizeof(name), "%019zu.png", 1000000000 + i * 50000000);
+      cv::imwrite((*data_dir_ / name).string(), testing::render_checkerboard(K, poses[i], 6, 9, 0.03, {640, 480}));
+    }
+  }
+  static void TearDownTestSuite() {
+    fs::remove_all(*data_dir_);
+    delete data_dir_;
+  }
+
+  void SetUp() override {
+    root_ = fs::temp_directory_path() / ("mscal_engine_ws_" + new_id("t"));
+    auto e = Engine::create_workspace(root_, "test", model::WorkspaceKind::Project);
+    ASSERT_TRUE(e.ok()) << e.error().to_string();
+    engine_ = std::move(e).value();
+    auto s = engine_->add_sensor("cam0", model::SensorRole::Camera);
+    ASSERT_TRUE(s.ok());
+    DatasetImport imp;
+    imp.path = *data_dir_;
+    imp.reader = "image_folder";
+    imp.bindings["images"] = "cam0";
+    auto d = engine_->import_dataset(imp);
+    ASSERT_TRUE(d.ok()) << d.error().to_string();
+    dataset_id_ = d.value().id;
+  }
+  void TearDown() override {
+    engine_.reset();
+    fs::remove_all(root_);
+  }
+
+  model::Task make_task() {
+    TaskSpec spec;
+    spec.kind = "camera_intrinsics";
+    spec.sensors = {"cam0"};
+    spec.dataset_ids = {dataset_id_};
+    spec.settings["target"] = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+    spec.settings["max_detect_frames"] = 0;
+    auto t = engine_->create_task(spec);
+    EXPECT_TRUE(t.ok()) << (t.ok() ? "" : t.error().to_string());
+    return t.value();
+  }
+
+  model::Run run_task(const std::string& task_id) {
+    auto h = engine_->start_run(task_id);
+    EXPECT_TRUE(h.ok()) << (h.ok() ? "" : h.error().to_string());
+    auto r = h.value()->wait();
+    EXPECT_TRUE(r.ok());
+    return r.value();
+  }
+
+  static fs::path* data_dir_;
+  fs::path root_;
+  std::unique_ptr<Engine> engine_;
+  std::string dataset_id_;
+};
+fs::path* EngineTest::data_dir_ = nullptr;
+
+TEST_F(EngineTest, FullWorkflowImportRunValidateAdoptExport) {
+  const auto task = make_task();
+  const auto run = run_task(task.id);
+  ASSERT_EQ(run.status, RunStatus::Succeeded) << run.message;
+  EXPECT_FALSE(run.content_sha256.empty());
+  // Known-answer check (synthetic evidence): distortion-free renderer with fx=fy=500.
+  // Each parameter must lie within 3 of the solver's own standard deviations (and 5 px).
+  const auto& in = run.result["intrinsics"];
+  const auto& sd = run.diagnostics["std_devs"];
+  for (const auto& [key, truth] : {std::pair<const char*, double>{"fx", kFx}, {"fy", kFy}, {"cx", kCx}, {"cy", kCy}}) {
+    const double err = std::abs(in[key].get<double>() - truth);
+    EXPECT_LT(err, std::max(0.5, 3.0 * sd[key].get<double>())) << key << " std " << sd[key];
+    EXPECT_LT(err, 5.0) << key;
+  }
+  EXPECT_FALSE(run.selection["holdout_frames"].empty());
+
+  auto v = engine_->validate(run.id, ValidationMode::Acceptance);
+  ASSERT_TRUE(v.ok()) << v.error().to_string();
+  EXPECT_EQ(v.value().outcome, Outcome::Passed);
+
+  auto preview = engine_->preview_adopt(v.value().id);
+  ASSERT_TRUE(preview.ok());
+  EXPECT_TRUE(preview.value().allowed);
+  EXPECT_TRUE(preview.value().current.is_null());
+  ASSERT_TRUE(engine_->adopt(v.value().id, "tester").ok());
+
+  auto slots = engine_->slots(true);
+  ASSERT_EQ(slots.size(), 1u);
+  EXPECT_EQ(slots[0].active.run_id, run.id);
+  EXPECT_TRUE(slots[0].reasons.empty());
+
+  ExportOptions opts;
+  opts.out_dir = root_ / "out";
+  auto ex = engine_->export_slot(slots[0].slot_key, opts);
+  ASSERT_TRUE(ex.ok()) << ex.error().to_string();
+  EXPECT_TRUE(ex.value().formal);
+  for (const char* f : {"calibration.json", "camchain.yaml", "opencv_camera.yaml", "report.html"}) {
+    EXPECT_TRUE(fs::exists(opts.out_dir / f)) << f;
+  }
+  const auto doc = model::Json::parse(read_file(opts.out_dir / "calibration.json").value());
+  EXPECT_EQ(doc["status"], "formal");
+  EXPECT_EQ(doc["provenance"]["run_id"], run.id);
+}
+
+TEST_F(EngineTest, ExploratoryValidationCannotBeAdopted) {
+  const auto run = run_task(make_task().id);
+  auto v = engine_->validate(run.id, ValidationMode::Exploratory);
+  ASSERT_TRUE(v.ok());
+  auto a = engine_->adopt(v.value().id, "tester");
+  ASSERT_FALSE(a.ok());
+  EXPECT_EQ(a.error().code, "adopt.blocked");
+}
+
+TEST_F(EngineTest, StricterAcceptanceInvalidatesActiveButKeepsPointer) {
+  const auto task = make_task();
+  const auto run = run_task(task.id);
+  auto v = engine_->validate(run.id, ValidationMode::Acceptance).value();
+  ASSERT_TRUE(engine_->adopt(v.id, "tester").ok());
+
+  // Impossible RMS threshold, formally applied.
+  auto t = engine_->apply_acceptance(task.id, {{"rms_px", 1e-6}}, task.acceptance.enabled_optional_checks);
+  ASSERT_TRUE(t.ok()) << t.error().to_string();
+  EXPECT_EQ(t.value().acceptance.revision, 2);
+  auto slots = engine_->slots();
+  ASSERT_EQ(slots.size(), 1u);
+  EXPECT_EQ(slots[0].active.run_id, run.id);  // pointer kept
+  ASSERT_FALSE(slots[0].reasons.empty());
+  EXPECT_NE(slots[0].reasons[0].find("invalid"), std::string::npos);
+
+  // The old acceptance validation (revision 1) can no longer be used to adopt.
+  auto again = engine_->preview_adopt(v.id);
+  ASSERT_TRUE(again.ok());
+  EXPECT_FALSE(again.value().allowed);
+}
+
+TEST_F(EngineTest, MandatoryChecksCannotBeDisabledAndUnknownChecksRejected) {
+  const auto task = make_task();
+  EXPECT_FALSE(engine_->apply_acceptance(task.id, {}, {"min_views"}).ok());
+  EXPECT_FALSE(engine_->apply_acceptance(task.id, {{"no_such_check", 1}}, {}).ok());
+}
+
+TEST_F(EngineTest, OneSolverAtATimeAndCancel) {
+  const auto task = make_task();
+  auto h1 = engine_->start_run(task.id);
+  ASSERT_TRUE(h1.ok());
+  h1.value()->cancel();
+  auto h2 = engine_->start_run(task.id);
+  if (!h1.value()->finished()) {
+    ASSERT_FALSE(h2.ok());
+    EXPECT_EQ(h2.error().code, "engine.busy");
+  }
+  auto r = h1.value()->wait();
+  ASSERT_TRUE(r.ok());
+  EXPECT_EQ(r.value().status, RunStatus::Cancelled);
+  EXPECT_TRUE(r.value().result.empty());
+}
+
+TEST_F(EngineTest, ChangedDatasetBlocksRun) {
+  const auto task = make_task();
+  // Modify one image after import.
+  fs::path first;
+  for (const auto& e : fs::directory_iterator(*data_dir_)) {
+    first = e.path();
+    break;
+  }
+  const auto backup = read_file(first).value();
+  ASSERT_TRUE(write_file_atomic(first, backup + "x").ok());
+  auto h = engine_->start_run(task.id);
+  ASSERT_TRUE(write_file_atomic(first, backup).ok());  // restore for other tests
+  ASSERT_FALSE(h.ok());
+  EXPECT_EQ(h.error().code, "run.preflight");
+}
+
+// Generic dependency rules, with hand-built records (no second algorithm needed yet).
+TEST_F(EngineTest, StaleAndBlockedByUpstream) {
+  auto& st = engine_->store();
+  auto seal = [&](const std::string& kind, const std::vector<model::InputBinding>& inputs) {
+    model::Run r;
+    r.id = new_id("run");
+    r.kind = kind;
+    r.sensors = {"snr_x"};
+    r.status = RunStatus::Succeeded;
+    r.inputs = inputs;
+    EXPECT_TRUE(st.begin_run(r).ok());
+    return st.seal_run(r).value();
+  };
+  auto accept = [&](const model::Run& r) {
+    model::Validation v;
+    v.run_id = r.id;
+    v.mode = ValidationMode::Acceptance;
+    v.outcome = Outcome::Passed;
+    return st.add_validation(v).value();
+  };
+  auto adopt = [&](const model::Run& r, const model::Validation& v) {
+    model::AdoptionEvent e;
+    e.type = "adopt";
+    e.slot_key = model::slot_key(r.kind, r.sensors);
+    e.run_id = r.id;
+    e.validation_id = v.id;
+    ASSERT_TRUE(st.append_event(e).ok());
+  };
+  const auto up1 = seal("upstream", {});
+  adopt(up1, accept(up1));
+  model::InputBinding in;
+  in.name = "upstream";
+  in.source = "active";
+  in.slot_key = model::slot_key("upstream", {"snr_x"});
+  in.run_id = up1.id;
+  const auto down = seal("downstream", {in});
+  adopt(down, accept(down));
+
+  auto reasons_of = [&](const std::string& kind) {
+    for (const auto& s : engine_->slots()) {
+      if (s.slot_key == model::slot_key(kind, {"snr_x"})) return s.reasons;
+    }
+    return std::vector<std::string>{"missing"};
+  };
+  EXPECT_TRUE(reasons_of("downstream").empty());
+
+  // Re-validating the same upstream run does not make the downstream stale.
+  accept(up1);
+  EXPECT_TRUE(reasons_of("downstream").empty());
+
+  // Adopting a different upstream run does.
+  const auto up2 = seal("upstream", {});
+  adopt(up2, accept(up2));
+  const auto r = reasons_of("downstream");
+  ASSERT_EQ(r.size(), 1u);
+  EXPECT_NE(r[0].find("stale"), std::string::npos);
+
+  // Re-adopting the original upstream run clears it again.
+  adopt(up1, accept(up1));
+  EXPECT_TRUE(reasons_of("downstream").empty());
+}
+
+}  // namespace
+}  // namespace mscal::engine

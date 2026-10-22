@@ -4,3 +4,7 @@
 add_subdirectory(core)
 add_subdirectory(model)
 add_subdirectory(store)
+add_subdirectory(data)
+add_subdirectory(targets)
+add_subdirectory(algorithms)
+add_subdirectory(engine)

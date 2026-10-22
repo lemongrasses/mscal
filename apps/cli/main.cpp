@@ -1,14 +1,504 @@
+// mscal command-line interface: a thin layer over mscal::engine (same services as the GUI).
+
 #include <CLI/CLI.hpp>
 
+#include <csignal>
+#include <cstdio>
 #include <iostream>
+#include <thread>
+#include <unistd.h>
 
 #include "mscal/core/version.hpp"
+#include "mscal/engine/engine.hpp"
+#include "mscal/targets/target.hpp"
+
+namespace {
+
+using mscal::engine::Engine;
+using mscal::model::Json;
+namespace fs = std::filesystem;
+namespace model = mscal::model;
+
+volatile std::sig_atomic_t g_interrupted = 0;
+void on_sigint(int) { g_interrupted = 1; }
+
+int fail(const mscal::Error& e) {
+  std::cerr << "error: " << e.message << " [" << e.code << "]\n";
+  return 1;
+}
+int fail(const std::string& msg) {
+  std::cerr << "error: " << msg << "\n";
+  return 1;
+}
+
+std::string workspace_dir(const std::string& opt) {
+  if (!opt.empty()) return opt;
+  if (const char* env = std::getenv("MSCAL_WORKSPACE"); env && *env) return env;
+  return ".";
+}
+
+std::unique_ptr<Engine> open_or_die(const std::string& dir, int* rc) {
+  auto e = Engine::open_workspace(dir);
+  if (!e.ok()) {
+    *rc = fail(e.error());
+    return nullptr;
+  }
+  for (const auto& r : e.value()->store().open_report().aborted_runs) {
+    std::cerr << "note: run " << r << " was interrupted earlier and is now recorded as aborted\n";
+  }
+  return std::move(e).value();
+}
+
+// Resolves "latest", a full id, or a unique prefix / suffix against candidate ids.
+template <class T>
+mscal::Result<std::string> resolve_id(const std::vector<T>& items, const std::string& token, const char* what) {
+  if (items.empty()) return mscal::make_error("cli.not_found", std::string("no ") + what + " in this workspace");
+  if (token == "latest") return items.back().id;
+  std::vector<std::string> hits;
+  for (const auto& it : items) {
+    if (it.id == token) return it.id;
+    if (it.id.rfind(token, 0) == 0 || (token.size() >= 4 && it.id.size() >= token.size() &&
+                                       it.id.compare(it.id.size() - token.size(), token.size(), token) == 0)) {
+      hits.push_back(it.id);
+    }
+  }
+  if (hits.size() == 1) return hits.front();
+  if (hits.empty()) return mscal::make_error("cli.not_found", std::string("no ") + what + " matches '" + token + "'");
+  return mscal::make_error("cli.ambiguous", std::string("'") + token + "' matches several " + what + "s");
+}
+
+std::string fmt(double v, int prec = 4) {
+  char b[64];
+  std::snprintf(b, sizeof(b), "%.*f", prec, v);
+  return b;
+}
+
+std::string val_str(const Json& j) {
+  if (j.is_null()) return "-";
+  if (j.is_number_float()) return fmt(j.get<double>());
+  return j.dump();
+}
+
+void print_validation(const model::Validation& v) {
+  std::cout << "validation " << v.id << " (" << model::to_string(v.mode) << ", acceptance rev "
+            << v.acceptance_revision << "): " << model::to_string(v.outcome) << "\n";
+  for (const auto& c : v.checks) {
+    std::printf("  %-14s %-10s %-24s %10s %2s %-8s %s\n", model::to_string(c.status).c_str(),
+                model::to_string(c.check_class).c_str(), c.id.c_str(), val_str(c.value).c_str(),
+                c.comparator.c_str(), val_str(c.threshold).c_str(),
+                (c.enabled ? c.reason : "(disabled) " + c.reason).c_str());
+  }
+}
+
+void print_result(const Json& r) {
+  if (!r.contains("intrinsics")) {
+    std::cout << r.dump(2) << "\n";
+    return;
+  }
+  const Json& in = r["intrinsics"];
+  std::cout << "  model       " << r.value("model", "") << "  (" << r.value("width", 0) << "x" << r.value("height", 0) << ")\n"
+            << "  fx, fy      " << fmt(in["fx"].get<double>()) << ", " << fmt(in["fy"].get<double>()) << "\n"
+            << "  cx, cy      " << fmt(in["cx"].get<double>()) << ", " << fmt(in["cy"].get<double>()) << "\n"
+            << "  distortion  " << r["distortion"].value("model", "") << " " << r["distortion"]["coefficients"].dump() << "\n";
+  if (r.contains("rms_reprojection_px")) std::cout << "  rms         " << fmt(r["rms_reprojection_px"].get<double>()) << " px\n";
+}
+
+bool parse_kv(const std::string& kv, std::string* k, Json* v) {
+  const auto eq = kv.find('=');
+  if (eq == std::string::npos) return false;
+  *k = kv.substr(0, eq);
+  const std::string raw = kv.substr(eq + 1);
+  *v = Json::parse(raw, nullptr, false);
+  if (v->is_discarded()) *v = raw;  // plain string
+  return true;
+}
+
+}  // namespace
 
 int main(int argc, char** argv) {
   CLI::App app{"mscal: multi-sensor calibration workbench"};
   app.set_version_flag("--version", std::string("mscal ") + mscal::kVersion);
-  app.require_subcommand(0, 1);
+  app.require_subcommand(1);
+  std::string ws_opt;
+  app.add_option("-w,--workspace", ws_opt, "Workspace directory (default: $MSCAL_WORKSPACE or .)");
+  int rc = 0;
+
+  // ---- init
+  auto* init = app.add_subcommand("init", "Create a workspace (project) or an implicit standalone workspace");
+  std::string init_dir, init_name;
+  bool init_standalone = false;
+  init->add_option("dir", init_dir, "Directory for a project workspace");
+  init->add_option("--name", init_name, "Display name");
+  init->add_flag("--standalone", init_standalone, "Create an implicit standalone workspace in the app data directory");
+  init->callback([&] {
+    mscal::Result<std::unique_ptr<Engine>> e = init_standalone
+        ? Engine::create_standalone(init_name)
+        : (init_dir.empty() ? mscal::Result<std::unique_ptr<Engine>>(mscal::make_error("cli.usage", "give a directory or --standalone"))
+                            : Engine::create_workspace(init_dir, init_name.empty() ? fs::path(init_dir).filename().string() : init_name,
+                                                       model::WorkspaceKind::Project));
+    if (!e.ok()) { rc = fail(e.error()); return; }
+    std::cout << e.value()->store().root().string() << "\n";
+  });
+
+  // ---- sensor
+  auto* sensor = app.add_subcommand("sensor", "Manage sensors")->require_subcommand(1);
+  auto* sensor_add = sensor->add_subcommand("add", "Add a sensor");
+  std::string s_name, s_role = "camera", s_frame, s_model;
+  sensor_add->add_option("name", s_name)->required();
+  sensor_add->add_option("--role", s_role, "camera | imu | lidar | gnss");
+  sensor_add->add_option("--frame", s_frame, "Frame id (default: name)");
+  sensor_add->add_option("--model", s_model, "Hardware model (free text)");
+  sensor_add->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    model::SensorRole role;
+    if (!model::parse_role(s_role, &role)) { rc = fail("unknown role '" + s_role + "'"); return; }
+    auto s = eng->add_sensor(s_name, role, s_frame, s_model);
+    if (!s.ok()) { rc = fail(s.error()); return; }
+    std::cout << s.value().id << "\n";
+  });
+  sensor->add_subcommand("list", "List sensors")->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    for (const auto& s : eng->store().workspace().sensors) {
+      std::cout << s.id << "  " << s.name << "  " << model::to_string(s.role) << "  frame=" << s.frame_id
+                << (s.model.empty() ? "" : "  model=" + s.model) << "\n";
+    }
+  });
+
+  // ---- dataset
+  auto* dataset = app.add_subcommand("dataset", "Manage datasets")->require_subcommand(1);
+  auto* ds_import = dataset->add_subcommand("import", "Register a dataset (referenced in place, not copied)");
+  std::string d_path, d_reader = "auto", d_name;
+  std::vector<std::string> d_binds;
+  ds_import->add_option("path", d_path)->required();
+  ds_import->add_option("--reader", d_reader, "auto | euroc_asl | image_folder");
+  ds_import->add_option("--name", d_name);
+  ds_import->add_option("--bind", d_binds, "stream=sensor (repeatable), e.g. cam0=left");
+  ds_import->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    mscal::engine::DatasetImport spec;
+    spec.path = d_path;
+    spec.reader = d_reader;
+    spec.name = d_name;
+    for (const auto& b : d_binds) {
+      const auto eq = b.find('=');
+      if (eq == std::string::npos) { rc = fail("--bind expects stream=sensor"); return; }
+      spec.bindings[b.substr(0, eq)] = b.substr(eq + 1);
+    }
+    auto d = eng->import_dataset(spec);
+    if (!d.ok()) { rc = fail(d.error()); return; }
+    std::cout << d.value().id << "  " << d.value().reader << "  files=" << d.value().fingerprint.file_count << "\n";
+    for (const auto& s : d.value().metadata["streams"]) {
+      std::cout << "  stream " << s["name"].get<std::string>() << " (" << s["kind"].get<std::string>() << ", "
+                << s["count"] << " items)\n";
+    }
+  });
+  dataset->add_subcommand("list", "List datasets")->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    for (const auto& d : eng->store().datasets()) {
+      std::cout << d.id << "  " << d.name << "  " << d.reader << "  " << d.path << "\n";
+    }
+  });
+  auto* ds_check = dataset->add_subcommand("check", "Compare a dataset with its import fingerprint");
+  std::string dc_id;
+  ds_check->add_option("id", dc_id)->required();
+  ds_check->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    auto id = resolve_id(eng->store().datasets(), dc_id, "dataset");
+    if (!id.ok()) { rc = fail(id.error()); return; }
+    auto c = eng->check_dataset(id.value());
+    if (!c.ok()) { rc = fail(c.error()); return; }
+    std::cout << (!c.value().path_exists ? "missing" : c.value().unchanged ? "unchanged" : "CHANGED") << "\n";
+    if (c.value().path_exists && !c.value().unchanged) rc = 3;
+  });
+
+  // ---- task
+  auto* task = app.add_subcommand("task", "Manage calibration tasks")->require_subcommand(1);
+  auto* task_create = task->add_subcommand("create", "Create a task");
+  std::string t_kind = "camera_intrinsics", t_algo, t_name, t_target, t_vmode = "holdout", t_vds;
+  std::vector<std::string> t_sensors, t_datasets, t_sets;
+  double t_hold = 0.2;
+  task_create->add_option("--kind", t_kind);
+  task_create->add_option("--name", t_name);
+  task_create->add_option("--algorithm", t_algo);
+  task_create->add_option("--sensor", t_sensors)->required();
+  task_create->add_option("--dataset", t_datasets)->required();
+  task_create->add_option("--target", t_target, "Kalibr-style target YAML (sets the 'target' setting)");
+  task_create->add_option("--set", t_sets, "key=value setting (value parsed as JSON if possible)");
+  task_create->add_option("--validation", t_vmode, "holdout | none | dataset");
+  task_create->add_option("--holdout-fraction", t_hold);
+  task_create->add_option("--validation-dataset", t_vds);
+  task_create->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    mscal::engine::TaskSpec spec;
+    spec.kind = t_kind;
+    spec.name = t_name;
+    spec.algorithm_id = t_algo;
+    spec.sensors = t_sensors;
+    for (const auto& d : t_datasets) {
+      auto id = resolve_id(eng->store().datasets(), d, "dataset");
+      if (!id.ok()) { rc = fail(id.error()); return; }
+      spec.dataset_ids.push_back(id.value());
+    }
+    if (!t_target.empty()) {
+      auto tc = mscal::targets::load_kalibr_yaml(t_target);
+      if (!tc.ok()) { rc = fail(tc.error()); return; }
+      spec.settings["target"] = mscal::targets::to_json(tc.value());
+    }
+    for (const auto& kv : t_sets) {
+      std::string k;
+      Json v;
+      if (!parse_kv(kv, &k, &v)) { rc = fail("--set expects key=value"); return; }
+      spec.settings[k] = v;
+    }
+    spec.validation_data.mode = t_vmode;
+    spec.validation_data.holdout_fraction = t_hold;
+    if (!t_vds.empty()) {
+      auto id = resolve_id(eng->store().datasets(), t_vds, "dataset");
+      if (!id.ok()) { rc = fail(id.error()); return; }
+      spec.validation_data.dataset_id = id.value();
+    }
+    auto t = eng->create_task(spec);
+    if (!t.ok()) { rc = fail(t.error()); return; }
+    std::cout << t.value().id << "\n";
+  });
+  task->add_subcommand("list", "List tasks")->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    for (const auto& t : eng->store().tasks()) {
+      std::cout << t.id << "  " << t.name << "  " << t.algorithm_id << "  rev " << t.revision << "  acceptance rev "
+                << t.acceptance.revision << "\n";
+    }
+  });
+  auto* task_show = task->add_subcommand("show", "Show a task as JSON");
+  std::string ts_id;
+  task_show->add_option("id", ts_id)->required();
+  task_show->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    auto id = resolve_id(eng->store().tasks(), ts_id, "task");
+    if (!id.ok()) { rc = fail(id.error()); return; }
+    std::cout << Json(eng->store().task(id.value()).value()).dump(2) << "\n";
+  });
+  auto* task_accept = task->add_subcommand("acceptance", "Formally apply new acceptance settings");
+  std::string ta_id;
+  std::vector<std::string> ta_thr, ta_opt;
+  task_accept->add_option("id", ta_id)->required();
+  task_accept->add_option("--threshold", ta_thr, "check=value (repeatable)");
+  task_accept->add_option("--optional", ta_opt, "Optional checks to enable (repeatable; replaces the set)");
+  task_accept->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    auto id = resolve_id(eng->store().tasks(), ta_id, "task");
+    if (!id.ok()) { rc = fail(id.error()); return; }
+    Json thr = Json::object();
+    for (const auto& kv : ta_thr) {
+      std::string k;
+      Json v;
+      if (!parse_kv(kv, &k, &v)) { rc = fail("--threshold expects check=value"); return; }
+      thr[k] = v;
+    }
+    auto opt = ta_opt;
+    if (opt.empty()) opt = eng->store().task(id.value()).value().acceptance.enabled_optional_checks;
+    auto t = eng->apply_acceptance(id.value(), thr, opt);
+    if (!t.ok()) { rc = fail(t.error()); return; }
+    std::cout << "acceptance revision " << t.value().acceptance.revision << " applied\n";
+  });
+
+  // ---- run
+  auto* run = app.add_subcommand("run", "Run the task's algorithm (Ctrl+C cancels safely)");
+  std::string r_task;
+  run->add_option("task", r_task)->required();
+  run->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    auto id = resolve_id(eng->store().tasks(), r_task, "task");
+    if (!id.ok()) { rc = fail(id.error()); return; }
+    auto h = eng->start_run(id.value());
+    if (!h.ok()) { rc = fail(h.error()); return; }
+    std::signal(SIGINT, on_sigint);
+    const bool tty = ::isatty(STDERR_FILENO);
+    std::string last;
+    std::cerr << "run " << h.value()->run_id() << "\n";
+    while (!h.value()->finished()) {
+      if (g_interrupted && !h.value()->cancel_requested()) {
+        std::cerr << "\ncancellation requested; stopping at the next safe point...\n";
+        h.value()->cancel();
+      }
+      const auto p = h.value()->progress();
+      const std::string line = "[" + p.stage + "] " + p.message;
+      if (line != last) {
+        if (tty) std::cerr << "\r\033[K" << line << std::flush;
+        else std::cerr << line << "\n";
+        last = line;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(150));
+    }
+    if (tty) std::cerr << "\n";
+    auto r = h.value()->wait();
+    if (!r.ok()) { rc = fail(r.error()); return; }
+    std::cout << "run " << r.value().id << ": " << model::to_string(r.value().status) << " - " << r.value().message << "\n";
+    if (r.value().status == model::RunStatus::Succeeded) print_result(r.value().result);
+    else rc = 4;
+  });
+
+  // ---- validate
+  auto* validate = app.add_subcommand("validate", "Validate a run (acceptance by default)");
+  std::string v_run;
+  bool v_explore = false;
+  validate->add_option("run", v_run)->required();
+  validate->add_flag("--exploratory", v_explore, "Exploratory validation (never affects Active)");
+  validate->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    auto id = resolve_id(eng->store().runs(), v_run, "run");
+    if (!id.ok()) { rc = fail(id.error()); return; }
+    auto v = eng->validate(id.value(), v_explore ? model::ValidationMode::Exploratory : model::ValidationMode::Acceptance);
+    if (!v.ok()) { rc = fail(v.error()); return; }
+    print_validation(v.value());
+    if (v.value().outcome != model::Outcome::Passed) rc = 3;
+  });
+
+  // ---- adopt
+  auto* adopt = app.add_subcommand("adopt", "Adopt a validated run as the Active result");
+  std::string a_val, a_note, a_actor;
+  bool a_yes = false;
+  adopt->add_option("validation", a_val)->required();
+  adopt->add_option("--note", a_note);
+  adopt->add_option("--actor", a_actor, "Who adopts (default: $USER)");
+  adopt->add_flag("-y,--yes", a_yes, "Do not ask for confirmation");
+  adopt->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    auto id = resolve_id(eng->store().validations(), a_val, "validation");
+    if (!id.ok()) { rc = fail(id.error()); return; }
+    auto p = eng->preview_adopt(id.value());
+    if (!p.ok()) { rc = fail(p.error()); return; }
+    const auto& pv = p.value();
+    std::cout << "slot " << pv.slot_key << "\n";
+    if (pv.current.is_null()) std::cout << "no current Active result\n";
+    for (const auto& c : pv.changes) {
+      std::printf("  %-32s %14s -> %14s  (delta %s)\n", c["field"].get<std::string>().c_str(), val_str(c["current"]).c_str(),
+                  val_str(c["proposed"]).c_str(), val_str(c.value("delta", Json())).c_str());
+    }
+    if (!pv.allowed) {
+      std::cerr << "cannot adopt:\n";
+      for (const auto& b : pv.blockers) std::cerr << "  - " << b << "\n";
+      rc = 1;
+      return;
+    }
+    if (!a_yes) {
+      if (!::isatty(STDIN_FILENO)) { rc = fail("confirmation needed: pass --yes"); return; }
+      std::cout << "adopt this result? [y/N] " << std::flush;
+      std::string ans;
+      std::getline(std::cin, ans);
+      if (ans != "y" && ans != "Y") { std::cout << "not adopted\n"; return; }
+    }
+    const char* user = std::getenv("USER");
+    auto e = eng->adopt(id.value(), a_actor.empty() ? (user ? user : "unknown") : a_actor, a_note);
+    if (!e.ok()) { rc = fail(e.error()); return; }
+    std::cout << "adopted (event " << e.value().seq << ")\n";
+  });
+
+  // ---- status
+  auto* status = app.add_subcommand("status", "Active results and their validity");
+  bool st_verify = false;
+  status->add_flag("--verify", st_verify, "Also re-check dataset fingerprints");
+  status->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    const auto ws = eng->store().workspace();
+    std::cout << "workspace " << ws.name << " (" << model::to_string(ws.kind) << ") " << eng->store().root().string() << "\n";
+    const auto slots = eng->slots(st_verify);
+    if (slots.empty()) std::cout << "no Active results yet\n";
+    for (const auto& s : slots) {
+      std::cout << s.slot_key << "\n  active run " << s.active.run_id << " (validation " << s.active.validation_id
+                << ", adopted " << s.active.at << ")\n  state " << (s.reasons.empty() ? "valid" : "NOT VALID") << "\n";
+      for (const auto& r : s.reasons) std::cout << "    - " << r << "\n";
+    }
+  });
+
+  // ---- history
+  auto* history = app.add_subcommand("history", "Runs, validations and adoptions");
+  std::string h_task;
+  history->add_option("--task", h_task);
+  history->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    std::string task_id;
+    if (!h_task.empty()) {
+      auto id = resolve_id(eng->store().tasks(), h_task, "task");
+      if (!id.ok()) { rc = fail(id.error()); return; }
+      task_id = id.value();
+    }
+    const auto vals = eng->store().validations();
+    const auto events = eng->store().events();
+    for (const auto& r : eng->store().runs()) {
+      if (!task_id.empty() && r.task_id != task_id) continue;
+      std::cout << r.id << "  " << model::to_string(r.status) << "  " << r.started_at << "  " << r.algorithm_id << " "
+                << r.algorithm_version << "  " << r.message << "\n";
+      for (const auto& v : vals) {
+        if (v.run_id != r.id) continue;
+        std::cout << "    " << v.id << "  " << model::to_string(v.mode) << "  " << model::to_string(v.outcome)
+                  << "  acceptance rev " << v.acceptance_revision << "\n";
+      }
+      for (const auto& e : events) {
+        if (e.run_id == r.id) std::cout << "    adopted #" << e.seq << " " << e.at << " by " << e.actor << "\n";
+      }
+    }
+  });
+
+  // ---- export
+  auto* exp = app.add_subcommand("export", "Export a calibration (JSON, camchain YAML, HTML report)");
+  std::string e_slot, e_run, e_val, e_out;
+  exp->add_option("--slot", e_slot, "Export the Active result of a slot");
+  exp->add_option("--run", e_run, "Export a specific run (diagnostic unless it is Active)");
+  exp->add_option("--validation", e_val);
+  exp->add_option("--out", e_out, "Output directory");
+  exp->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    mscal::engine::ExportOptions opts;
+    opts.out_dir = e_out;
+    mscal::Result<mscal::engine::ExportResult> res = mscal::make_error("cli.usage", "give --slot or --run");
+    if (!e_slot.empty()) {
+      res = eng->export_slot(e_slot, opts);
+    } else if (!e_run.empty()) {
+      auto rid = resolve_id(eng->store().runs(), e_run, "run");
+      if (!rid.ok()) { rc = fail(rid.error()); return; }
+      std::string vid;
+      if (!e_val.empty()) {
+        auto v = resolve_id(eng->store().validations(), e_val, "validation");
+        if (!v.ok()) { rc = fail(v.error()); return; }
+        vid = v.value();
+      }
+      res = eng->export_run(rid.value(), vid, opts);
+    }
+    if (!res.ok()) { rc = fail(res.error()); return; }
+    std::cout << (res.value().formal ? "formal" : "DIAGNOSTIC") << " export: " << res.value().dir.string() << "\n";
+    for (const auto& r : res.value().reasons) std::cout << "  - " << r << "\n";
+  });
+
+  // ---- algorithms
+  app.add_subcommand("algorithms", "List built-in algorithms")->callback([&] {
+    for (const auto& a : mscal::algorithms::Registry::builtin().algorithms()) {
+      const auto& i = a->info();
+      std::cout << i.id << " " << i.version << "  [" << i.kind << "]  " << i.title << "\n";
+      for (const auto& s : i.settings) {
+        std::cout << "    setting " << s.key << " = " << s.default_value.dump() << (s.advanced ? " (advanced)" : "") << "  " << s.description << "\n";
+      }
+      for (const auto& c : i.checks) {
+        std::cout << "    check   " << c.id << " [" << model::to_string(c.check_class) << "] " << c.comparator << " "
+                  << c.default_threshold.dump() << " " << c.unit << "\n";
+      }
+    }
+  });
+
   CLI11_PARSE(app, argc, argv);
-  if (app.get_subcommands().empty()) std::cout << app.help();
-  return 0;
+  return rc;
 }

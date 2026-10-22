@@ -1,0 +1,608 @@
+#include "camera_intrinsics.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <fstream>
+#include <mutex>
+#include <numeric>
+#include <thread>
+
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
+
+#include "mscal/core/fs.hpp"
+#include "mscal/data/dataset_reader.hpp"
+
+namespace mscal::algorithms::camera_intrinsics {
+namespace {
+
+using model::CheckClass;
+
+// Uniformly spaced subset of [0, n) with at most m elements.
+std::vector<std::size_t> spread(std::size_t n, std::size_t m) {
+  std::vector<std::size_t> out;
+  if (m == 0 || m >= n) {
+    out.resize(n);
+    std::iota(out.begin(), out.end(), 0);
+    return out;
+  }
+  for (std::size_t i = 0; i < m; ++i) out.push_back(i * n / m);
+  return out;
+}
+
+double median(std::vector<double> v) {
+  v.erase(std::remove_if(v.begin(), v.end(), [](double x) { return !std::isfinite(x); }), v.end());
+  if (v.empty()) return std::nan("");
+  std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
+  return v[v.size() / 2];
+}
+
+struct Settings {
+  std::string camera_model;
+  targets::TargetConfig target;
+  std::string stream;
+  int max_detect_frames = 300;
+  int max_views = 50;
+  int min_points_per_view = 12;
+  double outlier_factor = 3.0;
+  int threads = 0;
+  bool estimate_k3 = false;
+};
+
+Result<Settings> parse_settings(const Json& j) {
+  Settings s;
+  try {
+    s.camera_model = j.value("camera_model", std::string("pinhole-radtan"));
+    if (s.camera_model != "pinhole-radtan" && s.camera_model != "pinhole-equi") {
+      return make_error("settings.invalid", "camera_model must be pinhole-radtan or pinhole-equi");
+    }
+    if (!j.contains("target") || j["target"].is_null()) {
+      return make_error("settings.invalid", "setting 'target' is required (checkerboard or aprilgrid)");
+    }
+    auto t = targets::from_json(j["target"]);
+    if (!t.ok()) return t.error();
+    s.target = t.value();
+    s.stream = j.value("stream", std::string());
+    s.max_detect_frames = j.value("max_detect_frames", 300);
+    s.max_views = j.value("max_views", 50);
+    s.min_points_per_view = j.value("min_points_per_view", 12);
+    s.outlier_factor = j.value("outlier_factor", 3.0);
+    s.threads = j.value("threads", 0);
+    s.estimate_k3 = j.value("estimate_k3", false);
+  } catch (const std::exception& e) {
+    return make_error("settings.invalid", e.what());
+  }
+  if (s.max_views < 6) return make_error("settings.invalid", "max_views must be >= 6");
+  return s;
+}
+
+Status write_json(const fs::path& p, const Json& j) { return write_file_atomic(p, j.dump() + "\n"); }
+
+// ---------------------------------------------------------------- evidence images
+
+void draw_coverage(const fs::path& p, cv::Size size, const std::vector<View>& calib,
+                   const std::vector<View>& holdout) {
+  cv::Mat img(size, CV_8UC3, cv::Scalar(30, 30, 30));
+  for (int c = 1; c < 8; ++c) cv::line(img, {c * size.width / 8, 0}, {c * size.width / 8, size.height}, {70, 70, 70});
+  for (int r = 1; r < 6; ++r) cv::line(img, {0, r * size.height / 6}, {size.width, r * size.height / 6}, {70, 70, 70});
+  for (const auto& v : holdout) {
+    for (const auto& q : v.image_points) cv::circle(img, q, 2, {255, 160, 60}, -1);
+  }
+  for (const auto& v : calib) {
+    for (const auto& q : v.image_points) cv::circle(img, q, 2, {80, 220, 80}, -1);
+  }
+  cv::putText(img, "green: calibration corners   orange: held-out corners", {10, 22},
+              cv::FONT_HERSHEY_SIMPLEX, 0.5, {230, 230, 230}, 1);
+  cv::imwrite(p.string(), img);
+}
+
+void draw_residuals(const fs::path& p, const CameraModel& cam, const std::vector<View>& views) {
+  constexpr int kSize = 500;
+  std::vector<cv::Point2f> res;
+  float max_abs = 0.5f;
+  for (const auto& v : views) {
+    if (!v.has_pose) continue;
+    const auto proj = project(cam, v.object_points, v.rvec, v.tvec);
+    for (std::size_t i = 0; i < proj.size(); ++i) {
+      res.emplace_back(v.image_points[i] - proj[i]);
+      max_abs = std::max({max_abs, std::abs(res.back().x), std::abs(res.back().y)});
+    }
+  }
+  const float scale = (kSize / 2 - 20) / max_abs;
+  cv::Mat img(kSize, kSize, CV_8UC3, cv::Scalar(255, 255, 255));
+  cv::line(img, {kSize / 2, 0}, {kSize / 2, kSize}, {200, 200, 200});
+  cv::line(img, {0, kSize / 2}, {kSize, kSize / 2}, {200, 200, 200});
+  for (const auto& r : res) {
+    cv::circle(img, {static_cast<int>(kSize / 2 + r.x * scale), static_cast<int>(kSize / 2 + r.y * scale)}, 1,
+               {180, 90, 30}, -1);
+  }
+  char label[96];
+  std::snprintf(label, sizeof(label), "reprojection residuals (px), axis +/- %.2f", max_abs);
+  cv::putText(img, label, {10, 20}, cv::FONT_HERSHEY_SIMPLEX, 0.5, {0, 0, 0}, 1);
+  cv::imwrite(p.string(), img);
+}
+
+void draw_sample(const fs::path& p, const fs::path& image, const CameraModel& cam, const View& v) {
+  cv::Mat gray = cv::imread(image.string(), cv::IMREAD_GRAYSCALE);
+  if (gray.empty()) return;
+  cv::Mat img;
+  cv::cvtColor(gray, img, cv::COLOR_GRAY2BGR);
+  const auto proj = project(cam, v.object_points, v.rvec, v.tvec);
+  for (std::size_t i = 0; i < proj.size(); ++i) {
+    cv::circle(img, v.image_points[i], 3, {0, 200, 0}, 1);
+    cv::drawMarker(img, proj[i], {0, 0, 255}, cv::MARKER_CROSS, 6, 1);
+  }
+  cv::putText(img, "green: detected   red: reprojected", {10, 20}, cv::FONT_HERSHEY_SIMPLEX, 0.5,
+              {0, 255, 255}, 1);
+  cv::imwrite(p.string(), img);
+}
+
+// ---------------------------------------------------------------- algorithm
+
+class CameraIntrinsicsAlgorithm final : public Algorithm {
+ public:
+  CameraIntrinsicsAlgorithm() : info_(make_info()) {}
+  const AlgorithmInfo& info() const override { return info_; }
+
+  Status check_settings(const Json& settings) const override {
+    auto s = parse_settings(settings);
+    if (!s.ok()) return s.error();
+    return ok_status();
+  }
+
+  RunOutput run(const RunContext& ctx) override {
+    RunOutput out;
+    const auto t0 = std::chrono::steady_clock::now();
+    auto settings = parse_settings(ctx.run.settings);
+    if (!settings.ok()) return fail(out, settings.error().to_string());
+    const Settings& s = settings.value();
+    if (ctx.datasets.empty()) return fail(out, "the task has no dataset");
+    const auto& ds = ctx.datasets.front();
+
+    ctx.progress({"open", "opening dataset " + ds.record.name, -1});
+    auto reader = data::open_reader(ds.record.reader, ds.path);
+    if (!reader.ok()) return fail(out, reader.error().to_string());
+    std::string stream = s.stream;
+    if (stream.empty()) {
+      for (const auto& b : ds.record.streams) {
+        if (!ctx.run.sensors.empty() && b.sensor_id == ctx.run.sensors.front() && b.kind == "images") {
+          stream = b.stream;
+        }
+      }
+    }
+    if (stream.empty()) {
+      for (const auto& si : reader.value()->streams()) {
+        if (si.kind == "images") {
+          stream = si.name;
+          break;
+        }
+      }
+    }
+    auto frames_r = reader.value()->image_frames(stream);
+    if (!frames_r.ok()) return fail(out, frames_r.error().to_string());
+    const auto& frames = frames_r.value();
+    if (frames.empty()) return fail(out, "stream '" + stream + "' has no images");
+
+    // ---- detection (parallel, cancellable)
+    const auto picked = spread(frames.size(), static_cast<std::size_t>(std::max(0, s.max_detect_frames)));
+    std::vector<targets::Detection> det(picked.size());
+    std::vector<char> done(picked.size(), 0);
+    cv::Size image_size;
+    std::mutex size_mu;
+    std::atomic<std::size_t> next{0}, finished{0};
+    std::atomic<bool> det_error{false};
+    std::string det_error_msg;
+    const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
+    const unsigned nthreads = s.threads > 0 ? static_cast<unsigned>(s.threads) : std::min(hw, 8u);
+    auto worker = [&] {
+      auto d = targets::make_detector(s.target);
+      if (!d.ok()) {
+        det_error = true;
+        std::lock_guard<std::mutex> g(size_mu);
+        det_error_msg = d.error().to_string();
+        return;
+      }
+      for (;;) {
+        const std::size_t k = next.fetch_add(1);
+        if (k >= picked.size() || ctx.cancel.requested()) break;
+        cv::Mat gray = cv::imread(frames[picked[k]].path.string(), cv::IMREAD_GRAYSCALE);
+        if (!gray.empty()) {
+          {
+            std::lock_guard<std::mutex> g(size_mu);
+            if (image_size.area() == 0) image_size = gray.size();
+          }
+          det[k] = d.value()->detect(gray);
+        }
+        done[k] = 1;
+        finished.fetch_add(1);
+      }
+    };
+    std::vector<std::thread> pool;
+    for (unsigned i = 0; i < nthreads; ++i) pool.emplace_back(worker);
+    while (finished.load() < picked.size() && !ctx.cancel.requested() && !det_error) {
+      std::this_thread::sleep_for(std::chrono::milliseconds(200));
+      ctx.progress({"detect", "detecting targets: " + std::to_string(finished.load()) + "/" +
+                                  std::to_string(picked.size()) + " frames",
+                    static_cast<double>(finished.load()) / static_cast<double>(picked.size())});
+    }
+    for (auto& t : pool) t.join();
+    if (det_error) return fail(out, det_error_msg);
+    if (ctx.cancel.requested()) return cancelled(out, "cancelled during target detection");
+    const auto t_detect = std::chrono::steady_clock::now();
+
+    // ---- views
+    std::vector<View> all;
+    for (std::size_t k = 0; k < picked.size(); ++k) {
+      if (static_cast<int>(det[k].ids.size()) < s.min_points_per_view) continue;
+      View v;
+      v.frame_index = static_cast<int>(picked[k]);
+      v.timestamp_ns = frames[picked[k]].timestamp_ns;
+      v.image = fs::relative(frames[picked[k]].path, ds.path).generic_string();
+      v.ids = det[k].ids;
+      for (std::size_t i = 0; i < det[k].ids.size(); ++i) {
+        v.image_points.emplace_back(static_cast<float>(det[k].image_points[i][0]),
+                                    static_cast<float>(det[k].image_points[i][1]));
+        const auto o = targets::object_point(s.target, det[k].ids[i]);
+        v.object_points.emplace_back(static_cast<float>(o[0]), static_cast<float>(o[1]),
+                                     static_cast<float>(o[2]));
+      }
+      all.push_back(std::move(v));
+    }
+    out.diagnostics["frames_in_stream"] = frames.size();
+    out.diagnostics["frames_searched"] = picked.size();
+    out.diagnostics["frames_with_target"] = all.size();
+    out.diagnostics["image_size"] = {image_size.width, image_size.height};
+    if (all.size() < 8) {
+      return fail(out, "target found in only " + std::to_string(all.size()) + " of " +
+                           std::to_string(picked.size()) + " searched frames (need >= 8)");
+    }
+
+    // ---- split: time-interleaved holdout (recorded; not an independent recording)
+    std::vector<View> holdout, candidates;
+    const auto& vd = ctx.run.validation_data;
+    if (vd.mode == "holdout" && vd.holdout_fraction > 0.0) {
+      const auto every = static_cast<std::size_t>(std::max(2.0, std::round(1.0 / vd.holdout_fraction)));
+      for (std::size_t i = 0; i < all.size(); ++i) ((i % every) == every / 2 ? holdout : candidates).push_back(all[i]);
+    } else {
+      candidates = all;
+    }
+    std::vector<View> calib;
+    for (std::size_t i : spread(candidates.size(), static_cast<std::size_t>(s.max_views))) calib.push_back(candidates[i]);
+    std::vector<View> hold_sel;
+    for (std::size_t i : spread(holdout.size(), static_cast<std::size_t>(s.max_views))) hold_sel.push_back(holdout[i]);
+    holdout = std::move(hold_sel);
+
+    // ---- solve, reject outlier views, re-solve
+    ctx.progress({"solve", "solving " + s.camera_model + " with " + std::to_string(calib.size()) + " views", -1});
+    if (ctx.cancel.requested()) return cancelled(out, "cancelled before solving");
+    SolveResult sr = solve(s.camera_model, image_size, calib, s.estimate_k3);
+    if (!sr.ok) {
+      out.status = model::RunStatus::NotConverged;
+      out.message = sr.message;
+      return out;
+    }
+    std::vector<int> rejected_frames;
+    for (int i : sr.dropped_views) rejected_frames.push_back(calib[static_cast<std::size_t>(i)].frame_index);
+    const double med = median(sr.per_view_rms);
+    const double limit = std::max(s.outlier_factor * med, 0.5);
+    std::vector<View> kept;
+    for (std::size_t i = 0; i < calib.size(); ++i) {
+      const double e = sr.per_view_rms[i];
+      if (!calib[i].has_pose) continue;  // dropped by the solver
+      if (std::isfinite(e) && e > limit) {
+        rejected_frames.push_back(calib[i].frame_index);
+        continue;
+      }
+      kept.push_back(calib[i]);
+    }
+    if (kept.size() != calib.size()) {
+      if (ctx.cancel.requested()) return cancelled(out, "cancelled before re-solving");
+      ctx.progress({"solve", "re-solving without " + std::to_string(calib.size() - kept.size()) + " outlier views", -1});
+      calib = std::move(kept);
+      sr = solve(s.camera_model, image_size, calib, s.estimate_k3);
+      if (!sr.ok) {
+        out.status = model::RunStatus::NotConverged;
+        out.message = sr.message;
+        return out;
+      }
+    }
+    // Views the solver could not pose (fisheye ill-conditioning) are not calibration views.
+    for (const auto& v : calib) {
+      if (!v.has_pose) rejected_frames.push_back(v.frame_index);
+    }
+    calib.erase(std::remove_if(calib.begin(), calib.end(), [](const View& v) { return !v.has_pose; }),
+                calib.end());
+    if (calib.size() < 6) return fail(out, "fewer than 6 usable views after outlier rejection");
+    sr.rms = rms_error(sr.camera, calib, &sr.per_view_rms);
+    const auto t_solve = std::chrono::steady_clock::now();
+
+    // ---- artifacts
+    ctx.progress({"artifacts", "writing artifacts", -1});
+    const fs::path adir = ctx.run_dir / "artifacts";
+    auto add = [&](const std::string& name, const std::string& what) {
+      out.artifacts.push_back({"artifacts/" + name, "", 0, what});
+    };
+    if (auto st = write_json(adir / "calibration_views.json", views_to_json(calib)); !st.ok()) return fail(out, st.error().to_string());
+    add("calibration_views.json", "corners and solver poses of calibration views");
+    if (auto st = write_json(adir / "holdout_views.json", views_to_json(holdout)); !st.ok()) return fail(out, st.error().to_string());
+    add("holdout_views.json", "corners of held-out views (not used by the solver)");
+    draw_coverage(adir / "coverage.png", image_size, calib, holdout);
+    add("coverage.png", "image coverage of detected corners");
+    draw_residuals(adir / "residuals.png", sr.camera, calib);
+    add("residuals.png", "reprojection residual scatter (calibration views)");
+    std::size_t worst = 0;
+    for (std::size_t i = 0; i < sr.per_view_rms.size(); ++i) {
+      if (sr.per_view_rms[i] > sr.per_view_rms[worst]) worst = i;
+    }
+    draw_sample(adir / "worst_view.png", ds.path / calib[worst].image, sr.camera, calib[worst]);
+    if (fs::exists(adir / "worst_view.png")) add("worst_view.png", "calibration view with the largest error");
+
+    // ---- result
+    out.status = model::RunStatus::Succeeded;
+    out.message = "solved " + s.camera_model + " from " + std::to_string(calib.size()) + " views";
+    out.result = sr.camera.to_json();
+    out.result["rms_reprojection_px"] = sr.rms;
+    out.diagnostics["views_calibration"] = calib.size();
+    out.diagnostics["views_holdout"] = holdout.size();
+    out.diagnostics["views_rejected"] = rejected_frames.size();
+    out.diagnostics["rms_px"] = sr.rms;
+    out.diagnostics["per_view_rms_median_px"] = median(sr.per_view_rms);
+    out.diagnostics["per_view_rms_max_px"] = *std::max_element(sr.per_view_rms.begin(), sr.per_view_rms.end());
+    out.diagnostics["coverage_fraction"] = coverage_fraction(calib, image_size);
+    if (!sr.std_devs.is_null()) out.diagnostics["std_devs"] = sr.std_devs;
+    const auto ms = [](auto a, auto b) { return std::chrono::duration<double, std::milli>(b - a).count(); };
+    out.diagnostics["timing_ms"] = {{"detect", ms(t0, t_detect)}, {"solve", ms(t_detect, t_solve)}};
+
+    Json cal_idx = Json::array(), hold_idx = Json::array();
+    for (const auto& v : calib) cal_idx.push_back(v.frame_index);
+    for (const auto& v : holdout) hold_idx.push_back(v.frame_index);
+    out.selection = {
+        {"dataset_id", ds.record.id},
+        {"stream", stream},
+        {"frames_searched", picked.size()},
+        {"calibration_frames", cal_idx},
+        {"holdout_frames", hold_idx},
+        {"rejected_frames", rejected_frames},
+        {"split", {{"mode", vd.mode},
+                   {"holdout_fraction", vd.holdout_fraction},
+                   {"note", "held-out views are interleaved in time from the same recording; "
+                            "not equivalent to an independent recording"}}}};
+    return out;
+  }
+
+ private:
+  static RunOutput& fail(RunOutput& o, std::string msg) {
+    o.status = model::RunStatus::Failed;
+    o.message = std::move(msg);
+    return o;
+  }
+  static RunOutput& cancelled(RunOutput& o, std::string msg) {
+    o.status = model::RunStatus::Cancelled;
+    o.message = std::move(msg);
+    return o;
+  }
+  AlgorithmInfo info_;
+};
+
+// ---------------------------------------------------------------- validator
+
+class ReprojectionValidator final : public Validator {
+ public:
+  ReprojectionValidator() : info_(make_info()) {}
+  std::string id() const override { return kValidatorId; }
+  std::string version() const override { return kValidatorVersion; }
+
+  bool compatible_with(const std::string& algorithm_id, const std::string& version,
+                       std::string* reason) const override {
+    if (algorithm_id != kAlgorithmId) {
+      if (reason) *reason = "validator handles " + std::string(kAlgorithmId) + " only";
+      return false;
+    }
+    if (version.rfind("1.", 0) != 0) {
+      if (reason) *reason = "result format of version " + version + " is unknown to this validator";
+      return false;
+    }
+    return true;
+  }
+
+  ValidationOutput validate(const ValidationContext& ctx) override {
+    ValidationOutput out;
+    const Json& thr = ctx.task.acceptance.thresholds;
+    const auto& enabled_opt = ctx.task.acceptance.enabled_optional_checks;
+    auto spec = [&](const char* id) { return *find_check(info_, id); };
+    auto enabled = [&](const CheckSpec& c) {
+      if (c.check_class != CheckClass::Optional) return true;
+      if (enabled_opt.empty()) return c.enabled_by_default;
+      return std::find(enabled_opt.begin(), enabled_opt.end(), c.id) != enabled_opt.end();
+    };
+    auto push_numeric = [&](const char* id, double value) {
+      const CheckSpec c = spec(id);
+      out.checks.push_back(numeric_check(c, thr, value, enabled(c)));
+    };
+    auto push_skip = [&](const char* id, const std::string& why) {
+      const CheckSpec c = spec(id);
+      out.checks.push_back(skipped_check(c, why, enabled(c)));
+    };
+
+    std::string reason;
+    if (!compatible_with(ctx.run.algorithm_id, ctx.run.algorithm_version, &reason)) {
+      out.compatibility = reason;
+      for (const auto& c : info_.checks) out.checks.push_back(skipped_check(c, "incompatible run: " + reason, enabled(c)));
+      return out;
+    }
+    if (ctx.run.status != model::RunStatus::Succeeded) {
+      for (const auto& c : info_.checks) out.checks.push_back(skipped_check(c, "run did not succeed", enabled(c)));
+      return out;
+    }
+
+    // result_valid (mandatory)
+    auto cam_r = CameraModel::from_json(ctx.run.result);
+    {
+      model::CheckResult r;
+      const CheckSpec c = spec("result_valid");
+      r.id = c.id;
+      r.title = c.title;
+      r.check_class = c.check_class;
+      if (!cam_r.ok()) {
+        r.status = model::CheckStatus::Failed;
+        r.reason = cam_r.error().message;
+      } else {
+        const auto& cam = cam_r.value();
+        const bool pp_inside = cam.cx > 0 && cam.cx < cam.width && cam.cy > 0 && cam.cy < cam.height;
+        r.status = (cam.fx > 0 && cam.fy > 0 && pp_inside) ? model::CheckStatus::Passed : model::CheckStatus::Failed;
+        if (!pp_inside) r.reason = "principal point outside the image";
+      }
+      out.checks.push_back(r);
+    }
+    if (!cam_r.ok()) return out;
+    const CameraModel& cam = cam_r.value();
+
+    auto calib_j = read_file(ctx.run_dir / "artifacts" / "calibration_views.json");
+    auto hold_j = read_file(ctx.run_dir / "artifacts" / "holdout_views.json");
+    std::vector<View> calib, hold;
+    if (calib_j.ok()) {
+      auto v = views_from_json(Json::parse(calib_j.value(), nullptr, false));
+      if (v.ok()) calib = std::move(v).value();
+    }
+    if (hold_j.ok()) {
+      auto v = views_from_json(Json::parse(hold_j.value(), nullptr, false));
+      if (v.ok()) hold = std::move(v).value();
+    }
+
+    push_numeric("min_views", static_cast<double>(calib.size()));
+
+    std::vector<double> per_view;
+    const double rms = rms_error(cam, calib, &per_view);
+    if (calib.empty()) push_skip("rms_px", "no calibration views artifact");
+    else push_numeric("rms_px", rms);
+
+    // Held-out data: same-recording holdout or an independent dataset.
+    std::vector<View> eval;
+    std::string eval_source;
+    if (ctx.task.validation_data.mode == "dataset") {
+      eval_source = "independent dataset";
+      eval = detect_independent(ctx, cam, &reason);
+    } else {
+      eval_source = "held-out views of the same recording";
+      eval = hold;
+    }
+    std::size_t posed = 0;
+    for (auto& v : eval) posed += solve_pose(cam, v) ? 1 : 0;
+    if (posed == 0) {
+      push_skip("holdout_rms_px", eval.empty() ? "no held-out data (" + eval_source + ")"
+                                               : "pose could not be solved for any held-out view");
+    } else {
+      push_numeric("holdout_rms_px", rms_error(cam, eval, nullptr));
+    }
+
+    const cv::Size size(cam.width, cam.height);
+    push_numeric("coverage_fraction", coverage_fraction(calib, size));
+    if (per_view.empty()) push_skip("max_view_rms_px", "no calibration views");
+    else push_numeric("max_view_rms_px", *std::max_element(per_view.begin(), per_view.end()));
+
+    // Advisory checks
+    if (ctx.run.diagnostics.contains("std_devs")) {
+      push_numeric("focal_std_ratio", ctx.run.diagnostics["std_devs"].value("fx", 0.0) / cam.fx);
+    } else {
+      push_skip("focal_std_ratio", "solver did not provide parameter uncertainty");
+    }
+    push_numeric("aspect_ratio_deviation", std::abs(cam.fx / cam.fy - 1.0));
+
+    out.data = {{"calibration_views", calib.size()},
+                {"evaluation_views", eval.size()},
+                {"evaluation_views_posed", posed},
+                {"evaluation_source", eval_source}};
+    out.metrics = {{"rms_px", rms}};
+    return out;
+  }
+
+ private:
+  std::vector<View> detect_independent(const ValidationContext& ctx, const CameraModel& cam, std::string* why) {
+    std::vector<View> out;
+    if (ctx.extra_datasets.empty()) {
+      *why = "validation dataset missing";
+      return out;
+    }
+    auto target = targets::from_json(ctx.run.settings.value("target", Json()));
+    if (!target.ok()) return out;
+    const auto& ds = ctx.extra_datasets.front();
+    auto reader = data::open_reader(ds.record.reader, ds.path);
+    if (!reader.ok()) return out;
+    std::string stream;
+    for (const auto& si : reader.value()->streams()) {
+      if (si.kind == "images") {
+        stream = si.name;
+        break;
+      }
+    }
+    auto frames = reader.value()->image_frames(stream);
+    if (!frames.ok()) return out;
+    auto det = targets::make_detector(target.value());
+    if (!det.ok()) return out;
+    for (std::size_t i : spread(frames.value().size(), 100)) {
+      if (ctx.cancel.requested()) break;
+      cv::Mat gray = cv::imread(frames.value()[i].path.string(), cv::IMREAD_GRAYSCALE);
+      if (gray.empty() || gray.cols != cam.width || gray.rows != cam.height) continue;
+      const auto d = det.value()->detect(gray);
+      if (d.ids.size() < 12) continue;
+      View v;
+      v.frame_index = static_cast<int>(i);
+      v.ids = d.ids;
+      for (std::size_t k = 0; k < d.ids.size(); ++k) {
+        v.image_points.emplace_back(static_cast<float>(d.image_points[k][0]), static_cast<float>(d.image_points[k][1]));
+        const auto o = targets::object_point(target.value(), d.ids[k]);
+        v.object_points.emplace_back(static_cast<float>(o[0]), static_cast<float>(o[1]), static_cast<float>(o[2]));
+      }
+      out.push_back(std::move(v));
+    }
+    return out;
+  }
+
+  AlgorithmInfo info_;
+};
+
+}  // namespace
+
+AlgorithmInfo make_info() {
+  AlgorithmInfo info;
+  info.id = kAlgorithmId;
+  info.version = kAlgorithmVersion;
+  info.kind = "camera_intrinsics";
+  info.title = "Camera intrinsics (target-based, OpenCV)";
+  info.description =
+      "Detects a checkerboard or AprilGrid, solves pinhole-radtan (OpenCV calibrateCamera, k3 fixed) "
+      "or pinhole-equi (OpenCV fisheye), rejects outlier views and re-solves.";
+  info.settings = {
+      {"camera_model", "enum", "pinhole-radtan", {"pinhole-radtan", "pinhole-equi"}, false,
+       "Projection + distortion model"},
+      {"target", "object", Json(), {}, false, "Calibration target (checkerboard or aprilgrid)"},
+      {"stream", "string", "", {}, true, "Image stream; empty = stream bound to the task sensor"},
+      {"max_detect_frames", "int", 300, {}, true, "Frames searched for the target (evenly spaced; 0 = all)"},
+      {"max_views", "int", 50, {}, true, "Maximum views passed to the solver (evenly spaced in time)"},
+      {"min_points_per_view", "int", 12, {}, true, "Minimum detected corners for a view to be used"},
+      {"outlier_factor", "number", 3.0, {}, true, "Views with RMS above factor x median are dropped"},
+      {"threads", "int", 0, {}, true, "Detection threads (0 = automatic)"},
+      {"estimate_k3", "bool", false, {}, true,
+       "pinhole-radtan only: also estimate k3 (OpenCV 5-coefficient form; not representable in Kalibr radtan)"},
+  };
+  info.validator_id = kValidatorId;
+  info.checks = {
+      {"result_valid", "Intrinsics finite, principal point inside image", CheckClass::Mandatory, Json(), "", "", false, true},
+      {"min_views", "Calibration views used", CheckClass::Mandatory, 10, ">=", "views", true, true},
+      {"rms_px", "Reprojection RMS (calibration views)", CheckClass::Required, 1.0, "<=", "px", true, true},
+      {"holdout_rms_px", "Reprojection RMS on held-out data (intrinsics fixed)", CheckClass::Required, 1.5, "<=", "px", true, true},
+      {"coverage_fraction", "Image area covered by corners (8x6 grid)", CheckClass::Optional, 0.4, ">=", "fraction", true, true},
+      {"max_view_rms_px", "Worst single-view RMS", CheckClass::Optional, 2.0, "<=", "px", true, false},
+      {"focal_std_ratio", "Focal length std / focal length", CheckClass::Advisory, 0.01, "<=", "ratio", true, true},
+      {"aspect_ratio_deviation", "|fx/fy - 1|", CheckClass::Advisory, 0.05, "<=", "ratio", true, true},
+  };
+  return info;
+}
+
+void register_builtin(Registry& reg) {
+  reg.add(std::make_shared<CameraIntrinsicsAlgorithm>());
+  reg.add(std::make_shared<ReprojectionValidator>());
+}
+
+}  // namespace mscal::algorithms::camera_intrinsics

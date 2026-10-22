@@ -1,0 +1,86 @@
+#pragma once
+
+// Target-based camera intrinsics (pinhole-radtan, pinhole-equi) on OpenCV.
+// Internal header: exposed to tests, not to engine/apps.
+
+#include <array>
+#include <string>
+#include <vector>
+
+#include <opencv2/core.hpp>
+
+#include "mscal/algorithms/algorithm.hpp"
+#include "mscal/targets/target.hpp"
+
+namespace mscal::algorithms::camera_intrinsics {
+
+constexpr const char* kAlgorithmId = "camera_intrinsics.opencv";
+constexpr const char* kAlgorithmVersion = "1.0.0";
+constexpr const char* kValidatorId = "camera_intrinsics.reprojection";
+constexpr const char* kValidatorVersion = "1.0.0";
+
+// Camera model as stored in Run results.
+//   pinhole-radtan: dist = [k1, k2, p1, p2]          (Kalibr "radtan", OpenCV with k3 = 0)
+//                   or [k1, k2, p1, p2, k3]          (OpenCV 5-coefficient form, estimate_k3)
+//   pinhole-equi:   dist = [k1, k2, k3, k4]          (Kalibr "equidistant" == OpenCV fisheye)
+struct CameraModel {
+  std::string model;
+  int width = 0;
+  int height = 0;
+  double fx = 0, fy = 0, cx = 0, cy = 0;
+  std::vector<double> dist;
+
+  bool is_fisheye() const { return model == "pinhole-equi"; }
+  cv::Matx33d K() const { return {fx, 0, cx, 0, fy, cy, 0, 0, 1}; }
+  // OpenCV distortion vector (k1, k2, p1, p2, k3) for the radtan model.
+  std::vector<double> opencv_radtan() const {
+    return {dist[0], dist[1], dist[2], dist[3], dist.size() > 4 ? dist[4] : 0.0};
+  }
+  Json to_json() const;
+  static Result<CameraModel> from_json(const Json& j);
+};
+
+// One target observation used by the solver/validator.
+struct View {
+  int frame_index = 0;
+  std::int64_t timestamp_ns = 0;
+  std::string image;  // path relative to the dataset root
+  std::vector<int> ids;
+  std::vector<cv::Point2f> image_points;
+  std::vector<cv::Point3f> object_points;
+  // Pose from the solver (calibration views only).
+  cv::Vec3d rvec{0, 0, 0}, tvec{0, 0, 0};
+  bool has_pose = false;
+};
+
+Json views_to_json(const std::vector<View>& views);
+Result<std::vector<View>> views_from_json(const Json& j);
+
+std::vector<cv::Point2f> project(const CameraModel& cam, const std::vector<cv::Point3f>& obj,
+                                 const cv::Vec3d& rvec, const cv::Vec3d& tvec);
+// Pose of a view with intrinsics held fixed.
+bool solve_pose(const CameraModel& cam, View& view);
+// RMS over all points of the views (uses each view's pose).
+double rms_error(const CameraModel& cam, const std::vector<View>& views, std::vector<double>* per_view);
+
+struct SolveResult {
+  bool ok = false;
+  std::string message;
+  CameraModel camera;
+  double rms = 0;
+  std::vector<double> per_view_rms;
+  std::vector<int> dropped_views;  // indices into the input that the solver rejected
+  Json std_devs;                   // parameter standard deviations, if the solver provides them
+};
+
+// Solves intrinsics (and per-view poses, written back into `views`).
+SolveResult solve(const std::string& model, cv::Size image_size, std::vector<View>& views,
+                  bool estimate_k3 = false);
+
+// Fraction of an 8x6 grid of image cells containing at least one observed corner.
+double coverage_fraction(const std::vector<View>& views, cv::Size image_size);
+
+AlgorithmInfo make_info();
+void register_builtin(Registry& reg);
+
+}  // namespace mscal::algorithms::camera_intrinsics

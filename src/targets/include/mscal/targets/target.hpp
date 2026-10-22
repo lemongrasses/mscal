@@ -1,0 +1,73 @@
+#pragma once
+
+// Calibration target geometry and per-image detection (ported from legacy
+// backends/target_detection, backends/opencv_detectors, backends/apriltag_detector).
+
+#include <array>
+#include <filesystem>
+#include <memory>
+#include <string>
+#include <variant>
+#include <vector>
+
+#include <nlohmann/json.hpp>
+#include <opencv2/core.hpp>
+
+#include "mscal/core/result.hpp"
+
+namespace mscal::targets {
+
+// Inner-corner counts: `rows` along the image vertical, `cols` along the horizontal
+// (OpenCV patternSize = (cols, rows)). Points are row-major, id = r * cols + c.
+struct Checkerboard {
+  int rows = 0;
+  int cols = 0;
+  double square_size_m = 0.0;
+};
+
+// Kalibr / EuRoC AprilGrid (tag36h11). Object frame: z = 0, +x across tag columns,
+// +y down tag rows, pitch = tag_size * (1 + tag_spacing). Corner id = tag_id * 4 + k,
+// k = apriltag's p[k] order (identity map, verified on EuRoC cam_april in legacy M5av).
+struct AprilGrid {
+  int tag_rows = 0;
+  int tag_cols = 0;
+  double tag_size_m = 0.0;
+  double tag_spacing = 0.0;  // ratio of gap to tag size
+  std::string tag_family = "tag36h11";
+  int min_detected_tags = 4;
+  int subpix_window = 2;  // cornerSubPix half-window in px (0 = off)
+  // Black border width of each tag in bits: 1 (AprilTag standard), 2 (Kalibr's default
+  // generator, e.g. TUM-VI), or 0 = auto (try 1, fall back to 2 per image).
+  int tag_border_bits = 0;
+};
+
+using TargetConfig = std::variant<Checkerboard, AprilGrid>;
+
+std::string type_name(const TargetConfig& t);
+Status validate(const TargetConfig& t);
+int point_count(const TargetConfig& t);
+std::array<double, 3> object_point(const TargetConfig& t, int point_id);
+
+// Kalibr-style target YAML (target_type/targetType: aprilgrid | checkerboard).
+Result<TargetConfig> load_kalibr_yaml(const std::filesystem::path& path);
+// JSON form stored in task settings: {"type": "aprilgrid", "tag_rows": 6, ...}.
+nlohmann::json to_json(const TargetConfig& t);
+Result<TargetConfig> from_json(const nlohmann::json& j);
+
+// Corners found in one image.
+struct Detection {
+  std::vector<int> ids;
+  std::vector<std::array<double, 2>> image_points;  // pixels
+  bool found() const { return !ids.empty(); }
+};
+
+class Detector {
+ public:
+  virtual ~Detector() = default;
+  // `gray` must be 8-bit single channel. Not thread-safe: use one detector per thread.
+  virtual Detection detect(const cv::Mat& gray) = 0;
+};
+
+Result<std::unique_ptr<Detector>> make_detector(const TargetConfig& target);
+
+}  // namespace mscal::targets

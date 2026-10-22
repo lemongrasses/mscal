@@ -11,6 +11,30 @@ Short, current description of how vNext is built. Decisions with alternatives ar
 | core | `mscal_core` | `Result`/`Error`, IDs (ULID), hashes, time, crash-safe file IO, workspace lock |
 | model | `mscal_model` | Versioned JSON records: Workspace, Sensor, Dataset, Task, Run, Validation, AdoptionEvent; outcome rules; slot keys |
 | store | `mscal_store` | The only code touching workspace files: lock, immutable records, Run `.partial` → seal, recovery of unsealed runs as Aborted, adoption log (seq + CRC, torn last line quarantined) |
+| data | `mscal_data` | Dataset readers (`euroc_asl`, `image_folder`), sampled-hash fingerprints over the files a reader uses |
+| targets | `mscal_targets` | Checkerboard / AprilGrid configs (Kalibr YAML + JSON), object points, detectors (OpenCV, AprilRobotics apriltag; 1- or 2-bit tag borders, sub-pixel refinement) |
+| algorithms | `mscal_algorithms` | Algorithm/validator contracts and built-in registry; `camera_intrinsics.opencv` (pinhole-radtan [+k3], pinhole-equi) and validator `camera_intrinsics.reprojection` |
+| engine | `mscal_engine` | Services for CLI and GUI: sensors, dataset import/check, tasks, runs (one solver, worker thread, cancel, preflight), validation, acceptance re-evaluation, adoption, status reasons, export (JSON, camchain YAML, OpenCV YAML, HTML) |
+
+## Core model in one paragraph
+
+A **Task** (kind, sensors, algorithm, settings, datasets, validation-data spec, acceptance
+settings) is executed as a **Run**, which copies everything it used and is sealed (immutable)
+when it finishes. A **Validation** evaluates a sealed Run with the algorithm's validator;
+checks are Mandatory / Required / Optional / Advisory and the outcome is Passed / Failed /
+Inconclusive / NotEvaluated. Adopting a Passed acceptance Validation appends an event that
+makes the Run the **Active** result of its slot (kind + sensors). Validity reasons (Invalid,
+Stale, Blocked by upstream, dataset changed) are computed from the records, never stored;
+the Active pointer only moves on adoption.
+
+## Ported from legacy
+
+| vNext | From `legacy/m8h-final` |
+|---|---|
+| `targets` AprilGrid detector and object points | `backends/apriltag_detector`, `calibration/camera_intrinsics/src/aprilgrid_object_points.cpp` (corner convention unchanged) |
+| `targets` checkerboard detector, Kalibr YAML parsing | `backends/opencv_detectors`, `backends/target_detection` |
+| `data` EuRoC/ASL reader | idea of `adapters/euroc_camera` (rewritten) |
+| `tests/fixtures`, `references/matlab` | kept as is |
 
 Rule: lower layers never depend on higher ones; no GUI framework below `apps/gui`.
 
@@ -28,3 +52,4 @@ Rule: lower layers never depend on higher ones; no GUI framework below `apps/gui
 |---|---|
 | 0 Skeleton + core utilities | done |
 | 1 Data model + workspace store | done |
+| 2 Camera intrinsics end to end (engine + CLI) | done; evidence in `docs/evidence/camera_intrinsics.md` |

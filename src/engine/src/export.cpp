@@ -1,0 +1,276 @@
+// Exports: calibration JSON (with provenance), Kalibr-style camchain YAML, and a
+// self-contained HTML report. HTML is the report source; PDF is produced externally.
+
+#include <yaml-cpp/yaml.h>
+
+#include <fstream>
+#include <sstream>
+
+#include "mscal/core/fs.hpp"
+#include "mscal/core/time.hpp"
+#include "mscal/core/version.hpp"
+#include "mscal/engine/engine.hpp"
+
+namespace mscal::engine {
+namespace {
+
+std::string base64(const std::string& in) {
+  static const char* tbl = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+  std::string out;
+  out.reserve((in.size() + 2) / 3 * 4);
+  std::size_t i = 0;
+  for (; i + 2 < in.size(); i += 3) {
+    const auto n = (static_cast<unsigned char>(in[i]) << 16) | (static_cast<unsigned char>(in[i + 1]) << 8) |
+                   static_cast<unsigned char>(in[i + 2]);
+    out += tbl[(n >> 18) & 63];
+    out += tbl[(n >> 12) & 63];
+    out += tbl[(n >> 6) & 63];
+    out += tbl[n & 63];
+  }
+  if (i + 1 == in.size()) {
+    const auto n = static_cast<unsigned char>(in[i]) << 16;
+    out += tbl[(n >> 18) & 63];
+    out += tbl[(n >> 12) & 63];
+    out += "==";
+  } else if (i + 2 == in.size()) {
+    const auto n = (static_cast<unsigned char>(in[i]) << 16) | (static_cast<unsigned char>(in[i + 1]) << 8);
+    out += tbl[(n >> 18) & 63];
+    out += tbl[(n >> 12) & 63];
+    out += tbl[(n >> 6) & 63];
+    out += '=';
+  }
+  return out;
+}
+
+std::string esc(const std::string& s) {
+  std::string o;
+  for (char c : s) {
+    switch (c) {
+      case '<': o += "&lt;"; break;
+      case '>': o += "&gt;"; break;
+      case '&': o += "&amp;"; break;
+      case '"': o += "&quot;"; break;
+      default: o += c;
+    }
+  }
+  return o;
+}
+
+std::string num(const Json& j) {
+  if (j.is_null()) return "—";
+  if (j.is_number_float()) {
+    char b[32];
+    std::snprintf(b, sizeof(b), "%.6g", j.get<double>());
+    return b;
+  }
+  return esc(j.dump());
+}
+
+std::string camchain_yaml(const Json& result) {
+  const std::string model = result.value("model", "");
+  const Json& in = result.at("intrinsics");
+  YAML::Emitter y;
+  y << YAML::BeginMap << YAML::Key << "cam0" << YAML::Value << YAML::BeginMap;
+  y << YAML::Key << "camera_model" << YAML::Value << "pinhole";
+  y << YAML::Key << "intrinsics" << YAML::Value << YAML::Flow
+    << std::vector<double>{in["fx"].get<double>(), in["fy"].get<double>(), in["cx"].get<double>(), in["cy"].get<double>()};
+  y << YAML::Key << "distortion_model" << YAML::Value << (model == "pinhole-equi" ? "equidistant" : "radtan");
+  y << YAML::Key << "distortion_coeffs" << YAML::Value << YAML::Flow
+    << result.at("distortion").at("coefficients").get<std::vector<double>>();
+  y << YAML::Key << "resolution" << YAML::Value << YAML::Flow
+    << std::vector<int>{result.at("width").get<int>(), result.at("height").get<int>()};
+  y << YAML::EndMap << YAML::EndMap;
+  return std::string("# Kalibr-style camchain written by mscal ") + kVersion + "\n" + y.c_str() + "\n";
+}
+
+// OpenCV FileStorage-compatible camera file (cv::FileStorage reads it with K, D, image size).
+std::string opencv_yaml(const Json& result) {
+  const Json& in = result.at("intrinsics");
+  const auto coeffs = result.at("distortion").at("coefficients").get<std::vector<double>>();
+  std::ostringstream o;
+  o.precision(17);
+  o << "%YAML:1.0\n---\n";
+  o << "# camera model: " << result.value("model", "") << " (" << result["distortion"].value("model", "")
+    << "); for pinhole-equi use cv::fisheye with D\n";
+  o << "image_width: " << result.value("width", 0) << "\nimage_height: " << result.value("height", 0) << "\n";
+  o << "K: !!opencv-matrix\n   rows: 3\n   cols: 3\n   dt: d\n   data: [ " << in["fx"].get<double>() << ", 0., "
+    << in["cx"].get<double>() << ", 0., " << in["fy"].get<double>() << ", " << in["cy"].get<double>()
+    << ", 0., 0., 1. ]\n";
+  o << "D: !!opencv-matrix\n   rows: 1\n   cols: " << coeffs.size() << "\n   dt: d\n   data: [ ";
+  for (std::size_t i = 0; i < coeffs.size(); ++i) o << (i ? ", " : "") << coeffs[i];
+  o << " ]\n";
+  return o.str();
+}
+
+}  // namespace
+
+Result<ExportResult> Engine::export_slot(const std::string& slot_key, const ExportOptions& opts) {
+  for (const auto& s : slots(true)) {
+    if (s.slot_key == slot_key) return export_impl(s.run, &s.validation, &s.active, s.reasons, opts);
+  }
+  return make_error("export.no_active", "no Active result for slot '" + slot_key + "'");
+}
+
+Result<ExportResult> Engine::export_run(const std::string& run_id, const std::string& validation_id,
+                                        const ExportOptions& opts) {
+  auto r = store_->run(run_id);
+  if (!r.ok()) return r.error();
+  model::Validation v;
+  const model::Validation* vp = nullptr;
+  if (!validation_id.empty()) {
+    auto vr = store_->validation(validation_id);
+    if (!vr.ok()) return vr.error();
+    v = vr.value();
+    vp = &v;
+  }
+  std::vector<std::string> reasons = {"not the Active result (diagnostic export)"};
+  for (const auto& s : slots(true)) {
+    if (s.active.run_id == run_id) return export_impl(s.run, &s.validation, &s.active, s.reasons, opts);
+  }
+  return export_impl(r.value(), vp, nullptr, reasons, opts);
+}
+
+Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Validation* val,
+                                         const model::AdoptionEvent* active,
+                                         const std::vector<std::string>& reasons_in, const ExportOptions& opts) {
+  ExportResult res;
+  res.reasons = reasons_in;
+  if (run.status != model::RunStatus::Succeeded) res.reasons.push_back("run status is " + model::to_string(run.status));
+  if (!val) res.reasons.push_back("no validation selected");
+  else if (val->outcome != model::Outcome::Passed) res.reasons.push_back("validation outcome is " + model::to_string(val->outcome));
+  res.formal = active != nullptr && res.reasons.empty();
+
+  const std::string stamp = utc_now_iso8601().substr(0, 19);
+  std::string safe = stamp;
+  for (char& c : safe) if (c == ':') c = '-';
+  res.dir = opts.out_dir.empty() ? store_->exports_dir() / (safe + "_" + run.kind) : opts.out_dir;
+  std::error_code ec;
+  fs::create_directories(res.dir, ec);
+  if (ec) return make_error("io.error", "cannot create export dir '" + res.dir.string() + "'");
+
+  const auto ws = store_->workspace();
+  Json sensors = Json::array();
+  for (const auto& id : run.sensors) {
+    auto s = find_sensor(id);
+    if (s.ok()) sensors.push_back({{"id", s.value().id}, {"name", s.value().name}, {"frame_id", s.value().frame_id},
+                                   {"model", s.value().model}});
+  }
+  Json datasets = Json::array();
+  for (const auto& d : run.datasets) {
+    auto rec = store_->dataset(d.dataset_id);
+    datasets.push_back({{"id", d.dataset_id}, {"name", rec.ok() ? rec.value().name : ""},
+                        {"path", rec.ok() ? rec.value().path : ""}, {"fingerprint", d.fingerprint}});
+  }
+  Json doc = {
+      {"schema", "mscal.calibration_export.v1"},
+      {"status", res.formal ? "formal" : "diagnostic"},
+      {"reasons", res.reasons},
+      {"exported_at", utc_now_iso8601()},
+      {"software_version", kVersion},
+      {"workspace", {{"id", ws.id}, {"name", ws.name}, {"kind", model::to_string(ws.kind)}}},
+      {"kind", run.kind},
+      {"sensors", sensors},
+      {"result", run.result},
+      {"provenance",
+       {{"run_id", run.id}, {"run_content_sha256", run.content_sha256}, {"task_id", run.task_id},
+        {"task_revision", run.task_revision}, {"algorithm", {{"id", run.algorithm_id}, {"version", run.algorithm_version}}},
+        {"settings", run.settings}, {"datasets", datasets}, {"selection", run.selection}}}};
+  if (val) {
+    doc["validation"] = {{"id", val->id}, {"mode", model::to_string(val->mode)},
+                         {"validator", {{"id", val->validator_id}, {"version", val->validator_version}}},
+                         {"acceptance_revision", val->acceptance_revision}, {"outcome", model::to_string(val->outcome)},
+                         {"checks", val->checks}, {"content_sha256", val->content_sha256}};
+  }
+  if (active) doc["adoption"] = {{"seq", active->seq}, {"at", active->at}, {"actor", active->actor}};
+
+  if (opts.json) {
+    MSCAL_TRY(write_file_atomic(res.dir / "calibration.json", doc.dump(2) + "\n"));
+    res.files.push_back(res.dir / "calibration.json");
+  }
+  if (opts.yaml && run.kind == "camera_intrinsics" && run.result.contains("intrinsics")) {
+    // Kalibr radtan has 4 coefficients; a 5-coefficient (k3) result is OpenCV-only.
+    if (run.result["distortion"]["coefficients"].size() == 4) {
+      MSCAL_TRY(write_file_atomic(res.dir / "camchain.yaml", camchain_yaml(run.result)));
+      res.files.push_back(res.dir / "camchain.yaml");
+    }
+    MSCAL_TRY(write_file_atomic(res.dir / "opencv_camera.yaml", opencv_yaml(run.result)));
+    res.files.push_back(res.dir / "opencv_camera.yaml");
+  }
+  if (opts.html) {
+    std::ostringstream h;
+    h << "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>mscal calibration report</title>"
+         "<style>body{font-family:system-ui,sans-serif;max-width:1000px;margin:24px auto;padding:0 16px;color:#222}"
+         "table{border-collapse:collapse;margin:8px 0}td,th{border:1px solid #ccc;padding:4px 8px;text-align:left}"
+         ".formal{background:#e6f4ea;border:1px solid #34a853;padding:8px}.diag{background:#fdecea;border:1px solid #d93025;padding:8px}"
+         ".passed{color:#188038}.failed{color:#d93025}.skipped,.not_evaluated{color:#b06000}img{max-width:100%;border:1px solid #ddd}"
+         "</style></head><body>";
+    h << "<h1>Calibration report: " << esc(run.kind) << "</h1>";
+    if (res.formal) {
+      h << "<div class=\"formal\"><b>Formal result</b>: Active, validated, no open validity reasons.</div>";
+    } else {
+      h << "<div class=\"diag\"><b>Diagnostic output — not a formal calibration.</b><ul>";
+      for (const auto& r : res.reasons) h << "<li>" << esc(r) << "</li>";
+      h << "</ul></div>";
+    }
+    h << "<h2>Sensor</h2><table><tr><th>Name</th><th>Frame</th><th>Model</th><th>ID</th></tr>";
+    for (const auto& s : sensors) {
+      h << "<tr><td>" << esc(s["name"]) << "</td><td>" << esc(s["frame_id"]) << "</td><td>" << esc(s["model"])
+        << "</td><td><code>" << esc(s["id"]) << "</code></td></tr>";
+    }
+    h << "</table>";
+    if (run.result.contains("intrinsics")) {
+      const Json& in = run.result["intrinsics"];
+      h << "<h2>Result</h2><table><tr><th>Model</th><td>" << esc(run.result.value("model", "")) << "</td></tr>"
+        << "<tr><th>Resolution</th><td>" << run.result.value("width", 0) << " × " << run.result.value("height", 0) << "</td></tr>"
+        << "<tr><th>fx, fy</th><td>" << num(in["fx"]) << ", " << num(in["fy"]) << " px</td></tr>"
+        << "<tr><th>cx, cy</th><td>" << num(in["cx"]) << ", " << num(in["cy"]) << " px</td></tr>"
+        << "<tr><th>Distortion (" << esc(run.result["distortion"].value("model", "")) << ")</th><td>";
+      const auto& coeffs = run.result["distortion"]["coefficients"];
+      const auto& order = run.result["distortion"]["order"];
+      for (std::size_t i = 0; i < coeffs.size(); ++i) {
+        h << (i ? ", " : "") << esc(order.size() > i ? order[i].get<std::string>() : "") << "=" << num(coeffs[i]);
+      }
+      h << "</td></tr><tr><th>Reprojection RMS</th><td>" << num(run.result.value("rms_reprojection_px", Json()))
+        << " px</td></tr></table>";
+    }
+    if (val) {
+      h << "<h2>Validation</h2><p>Outcome: <b class=\"" << model::to_string(val->outcome) << "\">"
+        << model::to_string(val->outcome) << "</b> (" << model::to_string(val->mode) << ", acceptance revision "
+        << val->acceptance_revision << ", validator " << esc(val->validator_id) << " " << esc(val->validator_version)
+        << ")</p><table><tr><th>Check</th><th>Class</th><th>Value</th><th>Threshold</th><th>Status</th><th>Note</th></tr>";
+      for (const auto& c : val->checks) {
+        h << "<tr><td>" << esc(c.title) << "</td><td>" << model::to_string(c.check_class) << (c.enabled ? "" : " (off)")
+          << "</td><td>" << num(c.value) << " " << esc(c.unit) << "</td><td>" << esc(c.comparator) << " " << num(c.threshold)
+          << "</td><td class=\"" << model::to_string(c.status) << "\">" << model::to_string(c.status) << "</td><td>"
+          << esc(c.reason) << "</td></tr>";
+      }
+      h << "</table>";
+    }
+    h << "<h2>Evidence</h2>";
+    for (const auto& a : run.artifacts) {
+      if (a.path.size() < 4 || a.path.substr(a.path.size() - 4) != ".png") continue;
+      auto bytes = read_file(store_->run_dir(run.id) / a.path);
+      if (!bytes.ok()) continue;
+      h << "<h3>" << esc(a.description) << "</h3><img alt=\"" << esc(a.description) << "\" src=\"data:image/png;base64,"
+        << base64(bytes.value()) << "\">";
+    }
+    h << "<h2>Provenance</h2><table>"
+      << "<tr><th>Run</th><td><code>" << esc(run.id) << "</code> (" << esc(run.started_at) << " → " << esc(run.finished_at) << ")</td></tr>"
+      << "<tr><th>Run content hash</th><td><code>" << esc(run.content_sha256) << "</code></td></tr>"
+      << "<tr><th>Algorithm</th><td>" << esc(run.algorithm_id) << " " << esc(run.algorithm_version) << "</td></tr>"
+      << "<tr><th>Task</th><td><code>" << esc(run.task_id) << "</code> revision " << run.task_revision << "</td></tr>";
+    for (const auto& d : datasets) {
+      h << "<tr><th>Dataset</th><td>" << esc(d["name"]) << " — <code>" << esc(d["path"]) << "</code><br>fingerprint <code>"
+        << esc(d["fingerprint"]) << "</code></td></tr>";
+    }
+    if (active) h << "<tr><th>Adopted</th><td>" << esc(active->at) << " by " << esc(active->actor) << " (event " << active->seq << ")</td></tr>";
+    h << "<tr><th>Settings</th><td><pre>" << esc(run.settings.dump(2)) << "</pre></td></tr></table>";
+    h << "<p style=\"color:#888\">Generated by mscal " << kVersion << " at " << esc(utc_now_iso8601())
+      << ". PDF: print this page or convert with an external renderer.</p></body></html>\n";
+    MSCAL_TRY(write_file_atomic(res.dir / "report.html", h.str()));
+    res.files.push_back(res.dir / "report.html");
+  }
+  return res;
+}
+
+}  // namespace mscal::engine

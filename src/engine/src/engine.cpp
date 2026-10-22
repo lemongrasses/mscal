@@ -1,0 +1,542 @@
+#include "mscal/engine/engine.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "mscal/core/hash.hpp"
+#include "mscal/core/ids.hpp"
+#include "mscal/core/time.hpp"
+#include "mscal/core/version.hpp"
+#include "mscal/data/dataset_reader.hpp"
+
+namespace mscal::engine {
+namespace {
+
+using model::RunStatus;
+
+std::string short_reason_stale(const std::string& slot) { return "stale: upstream " + slot + " changed"; }
+
+// Flattens numeric leaves of a JSON object into dotted paths.
+void flatten(const Json& j, const std::string& prefix, std::map<std::string, Json>& out) {
+  if (j.is_object()) {
+    for (auto it = j.begin(); it != j.end(); ++it) flatten(it.value(), prefix.empty() ? it.key() : prefix + "." + it.key(), out);
+  } else if (j.is_array() && !j.empty() && j.front().is_number()) {
+    for (std::size_t i = 0; i < j.size(); ++i) out[prefix + "[" + std::to_string(i) + "]"] = j[i];
+  } else if (j.is_number()) {
+    out[prefix] = j;
+  }
+}
+
+}  // namespace
+
+// ---------------------------------------------------------------- RunHandle
+
+algorithms::Progress RunHandle::progress() const {
+  std::lock_guard<std::mutex> g(mu_);
+  return progress_;
+}
+
+Result<model::Run> RunHandle::wait() {
+  std::unique_lock<std::mutex> lk(mu_);
+  cv_.wait(lk, [&] { return outcome_ != nullptr; });
+  return *outcome_;
+}
+
+RunHandle::~RunHandle() {
+  if (thread_.joinable()) thread_.join();
+}
+
+// ---------------------------------------------------------------- Engine
+
+Engine::Engine(std::unique_ptr<store::WorkspaceStore> store)
+    : store_(std::move(store)), registry_(&algorithms::Registry::builtin()) {}
+
+Engine::~Engine() {
+  std::shared_ptr<RunHandle> h;
+  {
+    std::lock_guard<std::mutex> g(run_mu_);
+    h = current_run_;
+  }
+  if (h && !h->finished()) {
+    h->cancel();
+    (void)h->wait();
+  }
+  if (h && h->thread_.joinable()) h->thread_.join();
+}
+
+Result<std::unique_ptr<Engine>> Engine::create_workspace(const fs::path& root, const std::string& name,
+                                                         model::WorkspaceKind kind) {
+  model::Workspace ws;
+  ws.name = name;
+  ws.kind = kind;
+  auto s = store::WorkspaceStore::create(root, ws);
+  if (!s.ok()) return s.error();
+  return std::unique_ptr<Engine>(new Engine(std::move(s).value()));
+}
+
+Result<std::unique_ptr<Engine>> Engine::open_workspace(const fs::path& root) {
+  auto s = store::WorkspaceStore::open(root);
+  if (!s.ok()) return s.error();
+  return std::unique_ptr<Engine>(new Engine(std::move(s).value()));
+}
+
+Result<std::unique_ptr<Engine>> Engine::create_standalone(const std::string& name) {
+  const std::string id = new_id("ws");
+  return create_workspace(store::WorkspaceStore::default_standalone_dir() / id,
+                          name.empty() ? "Standalone " + utc_now_iso8601().substr(0, 16) : name,
+                          model::WorkspaceKind::Standalone);
+}
+
+// ---- sensors
+
+Result<model::Sensor> Engine::add_sensor(const std::string& name, model::SensorRole role,
+                                         const std::string& frame_id, const std::string& model_name) {
+  auto ws = store_->workspace();
+  for (const auto& s : ws.sensors) {
+    if (s.name == name) return make_error("sensor.exists", "a sensor named '" + name + "' already exists");
+  }
+  model::Sensor s;
+  s.id = new_id("snr");
+  s.name = name;
+  s.role = role;
+  s.frame_id = frame_id.empty() ? name : frame_id;
+  s.model = model_name;
+  ws.sensors.push_back(s);
+  MSCAL_TRY(store_->save_workspace(ws));
+  return s;
+}
+
+Result<model::Sensor> Engine::find_sensor(const std::string& key) const {
+  for (const auto& s : store_->workspace().sensors) {
+    if (s.id == key || s.name == key) return s;
+  }
+  return make_error("sensor.not_found", "no sensor '" + key + "'");
+}
+
+// ---- datasets
+
+Result<model::Dataset> Engine::import_dataset(const DatasetImport& spec) {
+  auto reader = data::open_reader(spec.reader, spec.path);
+  if (!reader.ok()) return reader.error();
+  const auto& r = *reader.value();
+  model::Dataset d;
+  d.id = new_id("dat");
+  d.name = spec.name.empty() ? r.root().filename().string() : spec.name;
+  d.reader = r.reader_id();
+  d.path = r.root().string();
+  d.time_base = r.time_base();
+  d.created_at = utc_now_iso8601();
+  Json streams = Json::array();
+  for (const auto& si : r.streams()) {
+    streams.push_back({{"name", si.name}, {"kind", si.kind}, {"count", si.count}, {"details", si.details}});
+  }
+  d.metadata["streams"] = streams;
+  const auto all = r.streams();
+  for (const auto& [stream, sensor_key] : spec.bindings) {
+    auto sensor = find_sensor(sensor_key);
+    if (!sensor.ok()) return sensor.error();
+    const auto found = std::find_if(all.begin(), all.end(), [&](const data::StreamInfo& si) { return si.name == stream; });
+    if (found == all.end()) return make_error("dataset.stream", "dataset has no stream '" + stream + "'");
+    d.streams.push_back({stream, sensor.value().id, found->kind});
+  }
+  d.fingerprint = data::compute_fingerprint(r.root(), r.files());
+  MSCAL_TRY(store_->add_dataset(d));
+  return d;
+}
+
+Result<DatasetCheck> Engine::check_dataset(const std::string& dataset_id) {
+  auto d = store_->dataset(dataset_id);
+  if (!d.ok()) return d.error();
+  DatasetCheck c;
+  const fs::path p = store_->resolve_dataset_path(d.value());
+  c.path_exists = fs::exists(p);
+  if (!c.path_exists) return c;
+  auto reader = data::open_reader(d.value().reader, p);
+  if (!reader.ok()) return c;
+  c.current = data::compute_fingerprint(reader.value()->root(), reader.value()->files());
+  c.unchanged = c.current.manifest_sha256 == d.value().fingerprint.manifest_sha256;
+  return c;
+}
+
+Result<std::vector<algorithms::ResolvedDataset>> Engine::resolve(const std::vector<std::string>& ids) {
+  std::vector<algorithms::ResolvedDataset> out;
+  for (const auto& id : ids) {
+    auto d = store_->dataset(id);
+    if (!d.ok()) return d.error();
+    out.push_back({d.value(), store_->resolve_dataset_path(d.value())});
+  }
+  return out;
+}
+
+// ---- tasks
+
+Result<model::Task> Engine::create_task(const TaskSpec& spec) {
+  std::shared_ptr<algorithms::Algorithm> algo;
+  if (!spec.algorithm_id.empty()) {
+    algo = registry_->algorithm(spec.algorithm_id);
+  } else {
+    const auto candidates = registry_->algorithms_for(spec.kind);
+    if (candidates.size() == 1) algo = candidates.front();
+  }
+  if (!algo) return make_error("task.algorithm", "no algorithm '" + spec.algorithm_id + "' for kind '" + spec.kind + "'");
+  if (!spec.kind.empty() && algo->info().kind != spec.kind) {
+    return make_error("task.algorithm", "algorithm " + algo->info().id + " is for kind " + algo->info().kind);
+  }
+  if (spec.sensors.empty()) return make_error("task.sensors", "a task needs at least one sensor");
+  model::Task t;
+  t.id = new_id("tsk");
+  t.kind = algo->info().kind;
+  t.name = spec.name.empty() ? t.kind : spec.name;
+  for (const auto& key : spec.sensors) {
+    auto s = find_sensor(key);
+    if (!s.ok()) return s.error();
+    t.sensors.push_back(s.value().id);
+  }
+  t.algorithm_id = algo->info().id;
+  t.settings = algo->info().default_settings();
+  for (auto it = spec.settings.begin(); it != spec.settings.end(); ++it) t.settings[it.key()] = it.value();
+  for (const auto& id : spec.dataset_ids) {
+    auto d = store_->dataset(id);
+    if (!d.ok()) return d.error();
+  }
+  t.dataset_ids = spec.dataset_ids;
+  t.validation_data = spec.validation_data;
+  for (const auto& c : algo->info().checks) {
+    if (!c.default_threshold.is_null()) t.acceptance.thresholds[c.id] = c.default_threshold;
+    if (c.check_class == model::CheckClass::Optional && c.enabled_by_default) {
+      t.acceptance.enabled_optional_checks.push_back(c.id);
+    }
+  }
+  for (auto it = spec.thresholds.begin(); it != spec.thresholds.end(); ++it) t.acceptance.thresholds[it.key()] = it.value();
+  t.acceptance.applied_at = t.created_at = t.updated_at = utc_now_iso8601();
+  MSCAL_TRY(algo->check_settings(t.settings));
+  MSCAL_TRY(store_->save_task(t));
+  return t;
+}
+
+Result<model::Task> Engine::update_task_settings(const std::string& task_id, const Json& patch) {
+  auto t = store_->task(task_id);
+  if (!t.ok()) return t.error();
+  model::Task task = t.value();
+  for (auto it = patch.begin(); it != patch.end(); ++it) task.settings[it.key()] = it.value();
+  auto algo = registry_->algorithm(task.algorithm_id);
+  if (!algo) return make_error("task.algorithm", "algorithm " + task.algorithm_id + " is not available");
+  MSCAL_TRY(algo->check_settings(task.settings));
+  ++task.revision;
+  task.updated_at = utc_now_iso8601();
+  MSCAL_TRY(store_->save_task(task));
+  return task;
+}
+
+Result<model::Task> Engine::apply_acceptance(const std::string& task_id, const Json& thresholds,
+                                             const std::vector<std::string>& enabled_optional) {
+  auto t = store_->task(task_id);
+  if (!t.ok()) return t.error();
+  model::Task task = t.value();
+  auto algo = registry_->algorithm(task.algorithm_id);
+  if (!algo) return make_error("task.algorithm", "algorithm " + task.algorithm_id + " is not available");
+  // Mandatory and required checks cannot be disabled; thresholds only where the algorithm allows.
+  for (auto it = thresholds.begin(); it != thresholds.end(); ++it) {
+    const auto* c = algorithms::find_check(algo->info(), it.key());
+    if (!c) return make_error("acceptance.unknown_check", "no check '" + it.key() + "'");
+    if (!c->threshold_adjustable) return make_error("acceptance.fixed", "threshold of '" + it.key() + "' is fixed by the algorithm");
+    task.acceptance.thresholds[it.key()] = it.value();
+  }
+  for (const auto& id : enabled_optional) {
+    const auto* c = algorithms::find_check(algo->info(), id);
+    if (!c || c->check_class != model::CheckClass::Optional) {
+      return make_error("acceptance.not_optional", "'" + id + "' is not an optional check");
+    }
+  }
+  task.acceptance.enabled_optional_checks = enabled_optional;
+  ++task.acceptance.revision;
+  task.acceptance.applied_at = task.updated_at = utc_now_iso8601();
+
+  // Write re-evaluations first, then the task (the commit point of this operation).
+  const std::string key = model::slot_key(task.kind, task.sensors);
+  for (const auto& s : slots()) {
+    if (s.slot_key != key) continue;
+    auto v = validate_locked(s.run, task, model::ValidationMode::Acceptance);
+    if (!v.ok()) return v.error();
+  }
+  MSCAL_TRY(store_->save_task(task));
+  return task;
+}
+
+// ---- runs
+
+std::shared_ptr<RunHandle> Engine::current_run() const {
+  std::lock_guard<std::mutex> g(run_mu_);
+  return current_run_;
+}
+
+Result<std::shared_ptr<RunHandle>> Engine::start_run(const std::string& task_id) {
+  std::lock_guard<std::mutex> g(run_mu_);
+  if (current_run_ && !current_run_->finished()) {
+    return make_error("engine.busy", "a solver is already running (" + current_run_->run_id() + ")");
+  }
+  auto t = store_->task(task_id);
+  if (!t.ok()) return t.error();
+  const model::Task task = t.value();
+  auto algo = registry_->algorithm(task.algorithm_id);
+  if (!algo) return make_error("task.algorithm", "algorithm " + task.algorithm_id + " is not available");
+  MSCAL_TRY(algo->check_settings(task.settings));
+  if (task.dataset_ids.empty()) return make_error("run.preflight", "task has no dataset");
+  auto datasets = resolve(task.dataset_ids);
+  if (!datasets.ok()) return datasets.error();
+
+  model::Run run;
+  run.id = new_id("run");
+  run.task_id = task.id;
+  run.task_revision = task.revision;
+  run.kind = task.kind;
+  run.sensors = task.sensors;
+  run.algorithm_id = algo->info().id;
+  run.algorithm_version = algo->info().version;
+  run.software_version = kVersion;
+  run.settings = task.settings;
+  run.constraints = task.constraints;
+  run.validation_data = task.validation_data;
+  run.status = RunStatus::Running;
+  run.started_at = utc_now_iso8601();
+  // Preflight: data must be present and unchanged since import.
+  for (const auto& d : datasets.value()) {
+    auto chk = check_dataset(d.record.id);
+    if (!chk.ok()) return chk.error();
+    if (!chk.value().path_exists) return make_error("run.preflight", "dataset path missing: " + d.path.string());
+    if (!chk.value().unchanged) {
+      return make_error("run.preflight", "dataset '" + d.record.name +
+                                             "' changed on disk since import (fingerprint mismatch); re-import it");
+    }
+    run.datasets.push_back({d.record.id, chk.value().current.manifest_sha256});
+  }
+  MSCAL_TRY(store_->begin_run(run));
+
+  auto handle = std::shared_ptr<RunHandle>(new RunHandle());
+  handle->run_id_ = run.id;
+  RunHandle* h = handle.get();
+  store::WorkspaceStore* st = store_.get();
+  h->thread_ = std::thread([h, st, algo, run, ds = datasets.value()]() mutable {
+    algorithms::RunOutput out;
+    try {
+      const algorithms::RunContext ctx{run, ds, st->run_dir(run.id),
+                                       [h](const algorithms::Progress& p) {
+                                         std::lock_guard<std::mutex> lk(h->mu_);
+                                         h->progress_ = p;
+                                       },
+                                       h->cancel_};
+      out = algo->run(ctx);
+    } catch (const std::exception& e) {
+      out.status = RunStatus::Failed;
+      out.message = std::string("algorithm error: ") + e.what();
+    }
+    if (h->cancel_.requested() && out.status == RunStatus::Succeeded) {
+      out.status = RunStatus::Cancelled;
+      out.message = "cancelled after the solver finished; result discarded";
+      out.result = Json::object();
+    }
+    run.status = out.status;
+    run.message = out.message;
+    run.result = out.result;
+    run.diagnostics = out.diagnostics;
+    run.selection = out.selection;
+    run.artifacts = out.artifacts;
+    run.finished_at = utc_now_iso8601();
+    auto sealed = st->seal_run(run);
+    {
+      std::lock_guard<std::mutex> lk(h->mu_);
+      h->outcome_ = std::make_unique<Result<model::Run>>(std::move(sealed));
+      h->progress_ = {"done", model::to_string(run.status) + ": " + run.message, 1.0};
+    }
+    h->finished_ = true;
+    h->cv_.notify_all();
+  });
+  current_run_ = handle;
+  return handle;
+}
+
+// ---- validations
+
+Result<model::Validation> Engine::validate(const std::string& run_id, model::ValidationMode mode) {
+  auto r = store_->run(run_id);
+  if (!r.ok()) return r.error();
+  if (r.value().content_sha256.empty()) return make_error("validate.running", "run " + run_id + " is not sealed yet");
+  auto t = store_->task(r.value().task_id);
+  if (!t.ok()) return t.error();
+  return validate_locked(r.value(), t.value(), mode);
+}
+
+Result<model::Validation> Engine::validate_locked(const model::Run& run, const model::Task& task,
+                                                  model::ValidationMode mode) {
+  auto algo = registry_->algorithm(run.algorithm_id);
+  const std::string vid = algo ? algo->info().validator_id : "";
+  auto validator = registry_->validator(vid);
+  if (!validator) return make_error("validate.validator", "no validator for algorithm " + run.algorithm_id);
+  std::vector<algorithms::ResolvedDataset> extra;
+  if (task.validation_data.mode == "dataset" && !task.validation_data.dataset_id.empty()) {
+    auto d = resolve({task.validation_data.dataset_id});
+    if (!d.ok()) return d.error();
+    extra = d.value();
+  }
+  algorithms::CancelToken never;
+  const algorithms::ValidationContext ctx{run, store_->run_dir(run.id), task, mode, extra, never};
+  algorithms::ValidationOutput out = validator->validate(ctx);
+  model::Validation v;
+  v.run_id = run.id;
+  v.task_id = task.id;
+  v.validator_id = validator->id();
+  v.validator_version = validator->version();
+  v.mode = mode;
+  v.acceptance_revision = task.acceptance.revision;
+  v.thresholds = task.acceptance.thresholds;
+  v.data = out.data;
+  v.data["validation_data"] = Json(task.validation_data);
+  v.checks = out.checks;
+  v.outcome = model::compute_outcome(v.checks);
+  v.compatibility = out.compatibility;
+  v.metrics = out.metrics;
+  return store_->add_validation(v);
+}
+
+// ---- status
+
+std::vector<std::string> Engine::run_reasons(const model::Run& run, bool verify_datasets) {
+  std::vector<std::string> reasons;
+  std::map<std::string, model::AdoptionEvent> active;
+  for (const auto& e : store_->events()) active[e.slot_key] = e;
+  for (const auto& in : run.inputs) {
+    if (in.source != "active") continue;
+    const auto it = active.find(in.slot_key);
+    if (it == active.end() || it->second.run_id != in.run_id) reasons.push_back(short_reason_stale(in.slot_key));
+  }
+  if (verify_datasets) {
+    for (const auto& d : run.datasets) {
+      auto chk = check_dataset(d.dataset_id);
+      if (!chk.ok() || !chk.value().path_exists) {
+        reasons.push_back("dataset missing: " + d.dataset_id);
+      } else if (chk.value().current.manifest_sha256 != d.fingerprint) {
+        reasons.push_back("dataset changed: " + d.dataset_id);
+      }
+    }
+  }
+  return reasons;
+}
+
+std::vector<SlotStatus> Engine::slots(bool verify_datasets) {
+  std::map<std::string, model::AdoptionEvent> latest;
+  for (const auto& e : store_->events()) {
+    if (e.type == "adopt") latest[e.slot_key] = e;
+  }
+  std::vector<SlotStatus> out;
+  for (const auto& [key, ev] : latest) {
+    SlotStatus s;
+    s.slot_key = key;
+    s.active = ev;
+    auto r = store_->run(ev.run_id);
+    auto v = store_->validation(ev.validation_id);
+    if (!r.ok() || !v.ok()) {
+      s.reasons.push_back("invalid: adopted records are unreadable");
+      out.push_back(s);
+      continue;
+    }
+    s.run = r.value();
+    s.validation = v.value();
+    s.task_id = s.run.task_id;
+    auto t = store_->task(s.run.task_id);
+    if (t.ok() && t.value().acceptance.revision > s.validation.acceptance_revision) {
+      // Formally applied newer acceptance settings: use the newest acceptance validation.
+      const model::Validation* newest = nullptr;
+      const auto all = store_->validations();
+      for (const auto& x : all) {
+        if (x.run_id == s.run.id && x.mode == model::ValidationMode::Acceptance &&
+            x.acceptance_revision == t.value().acceptance.revision) {
+          newest = &x;
+        }
+      }
+      if (!newest) s.reasons.push_back("invalid: not re-evaluated under acceptance revision " +
+                                       std::to_string(t.value().acceptance.revision));
+      else if (newest->outcome != model::Outcome::Passed)
+        s.reasons.push_back("invalid: " + model::to_string(newest->outcome) + " under acceptance revision " +
+                            std::to_string(t.value().acceptance.revision));
+    }
+    for (auto& reason : run_reasons(s.run, verify_datasets)) s.reasons.push_back(reason);
+    out.push_back(std::move(s));
+  }
+  // Blocked by upstream: any input slot that itself has reasons.
+  for (auto& s : out) {
+    for (const auto& in : s.run.inputs) {
+      for (const auto& up : out) {
+        if (up.slot_key == in.slot_key && !up.reasons.empty()) {
+          s.reasons.push_back("blocked by upstream: " + in.slot_key);
+        }
+      }
+    }
+  }
+  return out;
+}
+
+// ---- adoption
+
+Result<AdoptPreview> Engine::preview_adopt(const std::string& validation_id) {
+  auto v = store_->validation(validation_id);
+  if (!v.ok()) return v.error();
+  auto r = store_->run(v.value().run_id);
+  if (!r.ok()) return r.error();
+  auto t = store_->task(r.value().task_id);
+  if (!t.ok()) return t.error();
+  const auto& run = r.value();
+  const auto& val = v.value();
+  AdoptPreview p;
+  p.slot_key = model::slot_key(run.kind, run.sensors);
+  p.proposed = run.result;
+  p.proposed_metrics = val.metrics;
+  if (run.status != RunStatus::Succeeded) p.blockers.push_back("run status is " + model::to_string(run.status));
+  if (val.mode != model::ValidationMode::Acceptance) p.blockers.push_back("validation is exploratory, not acceptance");
+  if (val.outcome != model::Outcome::Passed) p.blockers.push_back("validation outcome is " + model::to_string(val.outcome));
+  if (val.acceptance_revision != t.value().acceptance.revision) {
+    p.blockers.push_back("validation used acceptance revision " + std::to_string(val.acceptance_revision) +
+                         "; current is " + std::to_string(t.value().acceptance.revision));
+  }
+  if (val.compatibility != "compatible") p.blockers.push_back("validator incompatible: " + val.compatibility);
+  for (const auto& reason : run_reasons(run, true)) p.blockers.push_back(reason);
+
+  for (const auto& s : slots()) {
+    if (s.slot_key != p.slot_key) continue;
+    if (s.active.run_id == run.id) p.blockers.push_back("this run is already the Active result");
+    p.current = s.run.result;
+    p.current_metrics = s.validation.metrics;
+    std::map<std::string, Json> a, b;
+    flatten(s.run.result, "", a);
+    flatten(run.result, "", b);
+    for (const auto& [field, val_b] : b) {
+      const auto it = a.find(field);
+      Json row = {{"field", field}, {"proposed", val_b}, {"current", it == a.end() ? Json() : it->second}};
+      if (it != a.end()) row["delta"] = val_b.get<double>() - it->second.get<double>();
+      p.changes.push_back(row);
+    }
+  }
+  p.allowed = p.blockers.empty();
+  return p;
+}
+
+Result<model::AdoptionEvent> Engine::adopt(const std::string& validation_id, const std::string& actor,
+                                           const std::string& note) {
+  auto p = preview_adopt(validation_id);
+  if (!p.ok()) return p.error();
+  if (!p.value().allowed) {
+    std::string why;
+    for (const auto& b : p.value().blockers) why += (why.empty() ? "" : "; ") + b;
+    return make_error("adopt.blocked", why);
+  }
+  auto v = store_->validation(validation_id).value();
+  model::AdoptionEvent e;
+  e.type = "adopt";
+  e.slot_key = p.value().slot_key;
+  e.run_id = v.run_id;
+  e.validation_id = v.id;
+  e.actor = actor;
+  e.note = note;
+  return store_->append_event(e);
+}
+
+}  // namespace mscal::engine

@@ -1,0 +1,173 @@
+#pragma once
+
+// Calibration engine: the services shared by the CLI and the GUI.
+// No GUI or OpenCV types in this header.
+
+#include <atomic>
+#include <condition_variable>
+#include <filesystem>
+#include <map>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "mscal/algorithms/algorithm.hpp"
+#include "mscal/core/result.hpp"
+#include "mscal/model/records.hpp"
+#include "mscal/store/workspace_store.hpp"
+
+namespace mscal::engine {
+
+namespace fs = std::filesystem;
+using model::Json;
+
+struct DatasetImport {
+  fs::path path;
+  std::string reader = "auto";
+  std::string name;
+  std::map<std::string, std::string> bindings;  // stream name -> sensor id
+};
+
+struct TaskSpec {
+  std::string name;
+  std::string kind;
+  std::vector<std::string> sensors;
+  std::string algorithm_id;           // empty: the only algorithm for `kind`
+  Json settings = Json::object();     // merged over the algorithm defaults
+  std::vector<std::string> dataset_ids;
+  model::ValidationDataSpec validation_data;
+  Json thresholds = Json::object();   // overrides of default check thresholds
+};
+
+struct DatasetCheck {
+  bool path_exists = false;
+  bool unchanged = false;
+  model::Fingerprint current;
+};
+
+// Live view of a running solver. Thread-safe.
+class RunHandle {
+ public:
+  const std::string& run_id() const { return run_id_; }
+  void cancel() { cancel_.request(); }
+  bool cancel_requested() const { return cancel_.requested(); }
+  bool finished() const { return finished_.load(); }
+  algorithms::Progress progress() const;
+  // Blocks until the run is sealed; returns the sealed record (or the sealing error).
+  Result<model::Run> wait();
+  ~RunHandle();
+
+ private:
+  friend class Engine;
+  std::string run_id_;
+  algorithms::CancelToken cancel_;
+  std::atomic<bool> finished_{false};
+  mutable std::mutex mu_;
+  std::condition_variable cv_;
+  algorithms::Progress progress_;
+  std::unique_ptr<Result<model::Run>> outcome_;
+  std::thread thread_;
+};
+
+struct SlotStatus {
+  std::string slot_key;
+  std::string task_id;
+  model::AdoptionEvent active;
+  model::Run run;
+  model::Validation validation;
+  std::vector<std::string> reasons;  // empty = formally valid
+};
+
+struct AdoptPreview {
+  bool allowed = false;
+  std::vector<std::string> blockers;
+  std::string slot_key;
+  Json current = nullptr;   // result of the current Active (null if none)
+  Json proposed;            // result of the run being adopted
+  Json changes = Json::array();  // [{field, current, proposed, delta}]
+  Json current_metrics = nullptr;
+  Json proposed_metrics;
+};
+
+struct ExportOptions {
+  fs::path out_dir;  // empty: <workspace>/exports/<timestamp>_<kind>
+  bool json = true;
+  bool yaml = true;
+  bool html = true;
+};
+
+struct ExportResult {
+  fs::path dir;
+  bool formal = false;  // false = diagnostic export
+  std::vector<std::string> reasons;
+  std::vector<fs::path> files;
+};
+
+class Engine {
+ public:
+  static Result<std::unique_ptr<Engine>> create_workspace(const fs::path& root, const std::string& name,
+                                                          model::WorkspaceKind kind);
+  static Result<std::unique_ptr<Engine>> open_workspace(const fs::path& root);
+  // Creates an implicit (standalone) workspace under WorkspaceStore::default_standalone_dir().
+  static Result<std::unique_ptr<Engine>> create_standalone(const std::string& name);
+  ~Engine();
+
+  store::WorkspaceStore& store() { return *store_; }
+  const algorithms::Registry& registry() const { return *registry_; }
+
+  // Sensors
+  Result<model::Sensor> add_sensor(const std::string& name, model::SensorRole role,
+                                   const std::string& frame_id = "", const std::string& model = "");
+  Result<model::Sensor> find_sensor(const std::string& id_or_name) const;
+
+  // Datasets
+  Result<model::Dataset> import_dataset(const DatasetImport& spec);
+  Result<DatasetCheck> check_dataset(const std::string& dataset_id);
+
+  // Tasks
+  Result<model::Task> create_task(const TaskSpec& spec);
+  Result<model::Task> update_task_settings(const std::string& task_id, const Json& patch);
+  // Formally applies new acceptance settings: bumps the acceptance revision and re-evaluates
+  // the Active result of the task's slot with a new Acceptance validation (no solver).
+  Result<model::Task> apply_acceptance(const std::string& task_id, const Json& thresholds,
+                                       const std::vector<std::string>& enabled_optional_checks);
+
+  // Runs (one solver at a time)
+  Result<std::shared_ptr<RunHandle>> start_run(const std::string& task_id);
+  std::shared_ptr<RunHandle> current_run() const;
+
+  // Validations
+  Result<model::Validation> validate(const std::string& run_id, model::ValidationMode mode);
+
+  // Adoption
+  Result<AdoptPreview> preview_adopt(const std::string& validation_id);
+  Result<model::AdoptionEvent> adopt(const std::string& validation_id, const std::string& actor,
+                                     const std::string& note = "");
+
+  // Status
+  std::vector<SlotStatus> slots(bool verify_datasets = false);
+  std::vector<std::string> run_reasons(const model::Run& run, bool verify_datasets = false);
+
+  // Export
+  Result<ExportResult> export_slot(const std::string& slot_key, const ExportOptions& opts);
+  Result<ExportResult> export_run(const std::string& run_id, const std::string& validation_id,
+                                  const ExportOptions& opts);
+
+ private:
+  explicit Engine(std::unique_ptr<store::WorkspaceStore> store);
+  Result<std::vector<algorithms::ResolvedDataset>> resolve(const std::vector<std::string>& ids);
+  Result<model::Validation> validate_locked(const model::Run& run, const model::Task& task,
+                                            model::ValidationMode mode);
+  Result<ExportResult> export_impl(const model::Run& run, const model::Validation* validation,
+                                   const model::AdoptionEvent* active, const std::vector<std::string>& reasons,
+                                   const ExportOptions& opts);
+
+  std::unique_ptr<store::WorkspaceStore> store_;
+  algorithms::Registry* registry_;
+  mutable std::mutex run_mu_;
+  std::shared_ptr<RunHandle> current_run_;
+};
+
+}  // namespace mscal::engine

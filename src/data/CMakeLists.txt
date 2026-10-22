@@ -1,0 +1,7 @@
+add_library(mscal_data src/dataset_reader.cpp)
+add_library(mscal::data ALIAS mscal_data)
+target_include_directories(mscal_data PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(mscal_data
+  PUBLIC mscal::model mscal::core
+  PRIVATE opencv_core opencv_imgcodecs yaml-cpp)
+mscal_set_warnings(mscal_data)

@@ -1,0 +1,195 @@
+#include "mscal/targets/target.hpp"
+
+#include <yaml-cpp/yaml.h>
+
+#include <cmath>
+
+namespace mscal::targets {
+namespace {
+
+template <class... Ts>
+struct Overloaded : Ts... {
+  using Ts::operator()...;
+};
+template <class... Ts>
+Overloaded(Ts...) -> Overloaded<Ts...>;
+
+YAML::Node first_of(const YAML::Node& root, std::initializer_list<const char*> keys) {
+  for (const char* k : keys) {
+    if (root[k]) return root[k];
+  }
+  return YAML::Node{};
+}
+
+template <class T>
+Status read_scalar(const YAML::Node& n, const char* field, T* out) {
+  if (!n || !n.IsScalar()) {
+    return make_error("target.invalid", std::string("missing or non-scalar '") + field + "'");
+  }
+  try {
+    *out = n.as<T>();
+  } catch (const std::exception& e) {
+    return make_error("target.invalid", std::string("bad value for '") + field + "': " + e.what());
+  }
+  return ok_status();
+}
+
+}  // namespace
+
+std::string type_name(const TargetConfig& t) {
+  return std::holds_alternative<Checkerboard>(t) ? "checkerboard" : "aprilgrid";
+}
+
+Status validate(const TargetConfig& t) {
+  return std::visit(
+      Overloaded{
+          [](const Checkerboard& c) -> Status {
+            if (c.rows < 2 || c.cols < 2) {
+              return make_error("target.invalid", "checkerboard needs >= 2 inner corners per side");
+            }
+            if (!(c.square_size_m > 0.0)) return make_error("target.invalid", "square size must be > 0");
+            return ok_status();
+          },
+          [](const AprilGrid& a) -> Status {
+            if (a.tag_rows < 1 || a.tag_cols < 1) return make_error("target.invalid", "aprilgrid needs >= 1 tag");
+            if (!(a.tag_size_m > 0.0)) return make_error("target.invalid", "tag size must be > 0");
+            if (a.tag_spacing < 0.0) return make_error("target.invalid", "tag spacing must be >= 0");
+            if (a.tag_border_bits < 0 || a.tag_border_bits > 2) {
+              return make_error("target.invalid", "tag_border_bits must be 0 (auto), 1 or 2");
+            }
+            if (a.tag_family != "tag36h11") {
+              return make_error("target.unsupported", "only tag36h11 AprilGrids are supported");
+            }
+            return ok_status();
+          }},
+      t);
+}
+
+int point_count(const TargetConfig& t) {
+  return std::visit(Overloaded{[](const Checkerboard& c) { return c.rows * c.cols; },
+                               [](const AprilGrid& a) { return a.tag_rows * a.tag_cols * 4; }},
+                    t);
+}
+
+std::array<double, 3> object_point(const TargetConfig& t, int id) {
+  return std::visit(
+      Overloaded{
+          [id](const Checkerboard& c) -> std::array<double, 3> {
+            const int r = id / c.cols;
+            const int col = id % c.cols;
+            return {col * c.square_size_m, r * c.square_size_m, 0.0};
+          },
+          [id](const AprilGrid& a) -> std::array<double, 3> {
+            const int tag = id / 4;
+            const int k = id % 4;
+            const double size = a.tag_size_m;
+            const double pitch = size * (1.0 + a.tag_spacing);
+            const double x0 = (tag % a.tag_cols) * pitch;
+            const double y0 = (tag / a.tag_cols) * pitch;
+            switch (k) {
+              case 0: return {x0, y0, 0.0};
+              case 1: return {x0 + size, y0, 0.0};
+              case 2: return {x0 + size, y0 + size, 0.0};
+              default: return {x0, y0 + size, 0.0};
+            }
+          }},
+      t);
+}
+
+Result<TargetConfig> load_kalibr_yaml(const std::filesystem::path& path) {
+  YAML::Node root;
+  try {
+    root = YAML::LoadFile(path.string());
+  } catch (const std::exception& e) {
+    return make_error("target.invalid", "cannot read target YAML '" + path.string() + "': " + e.what());
+  }
+  if (!root.IsMap()) return make_error("target.invalid", "target YAML root must be a mapping");
+  std::string type;
+  MSCAL_TRY(read_scalar(first_of(root, {"target_type", "targetType"}), "target_type", &type));
+
+  TargetConfig out;
+  if (type == "aprilgrid") {
+    AprilGrid a;
+    MSCAL_TRY(read_scalar(first_of(root, {"tagRows", "tag_rows"}), "tagRows", &a.tag_rows));
+    MSCAL_TRY(read_scalar(first_of(root, {"tagCols", "tag_cols"}), "tagCols", &a.tag_cols));
+    MSCAL_TRY(read_scalar(first_of(root, {"tagSize", "tag_size"}), "tagSize", &a.tag_size_m));
+    MSCAL_TRY(read_scalar(first_of(root, {"tagSpacing", "tag_spacing"}), "tagSpacing", &a.tag_spacing));
+    if (auto fam = first_of(root, {"tagFamily", "tag_family"}); fam && fam.IsScalar()) {
+      a.tag_family = fam.as<std::string>();
+    }
+    out = a;
+  } else if (type == "checkerboard") {
+    Checkerboard c;
+    MSCAL_TRY(read_scalar(first_of(root, {"targetRows", "target_rows"}), "targetRows", &c.rows));
+    MSCAL_TRY(read_scalar(first_of(root, {"targetCols", "target_cols"}), "targetCols", &c.cols));
+    YAML::Node sz = first_of(root, {"squareSizeMeters", "square_size_meters"});
+    if (sz.IsDefined() && sz.IsScalar()) {  // a default Node is "defined" (null), so test IsScalar
+      MSCAL_TRY(read_scalar(sz, "squareSizeMeters", &c.square_size_m));
+    } else {
+      double row = 0.0, col = 0.0;
+      MSCAL_TRY(read_scalar(first_of(root, {"rowSpacingMeters", "row_spacing_meters"}),
+                            "rowSpacingMeters", &row));
+      MSCAL_TRY(read_scalar(first_of(root, {"colSpacingMeters", "col_spacing_meters"}),
+                            "colSpacingMeters", &col));
+      if (std::abs(row - col) > 1e-9) {
+        return make_error("target.unsupported", "non-square checkerboard cells are not supported");
+      }
+      c.square_size_m = row;
+    }
+    out = c;
+  } else {
+    return make_error("target.unsupported", "unsupported target_type '" + type + "'");
+  }
+  MSCAL_TRY(validate(out));
+  return out;
+}
+
+nlohmann::json to_json(const TargetConfig& t) {
+  return std::visit(
+      Overloaded{[](const Checkerboard& c) {
+                   return nlohmann::json{{"type", "checkerboard"}, {"rows", c.rows},
+                                         {"cols", c.cols}, {"square_size_m", c.square_size_m}};
+                 },
+                 [](const AprilGrid& a) {
+                   return nlohmann::json{{"type", "aprilgrid"},
+                                         {"tag_rows", a.tag_rows},
+                                         {"tag_cols", a.tag_cols},
+                                         {"tag_size_m", a.tag_size_m},
+                                         {"tag_spacing", a.tag_spacing},
+                                         {"tag_family", a.tag_family},
+                                         {"min_detected_tags", a.min_detected_tags},
+                                         {"subpix_window", a.subpix_window},
+                                         {"tag_border_bits", a.tag_border_bits}};
+                 }},
+      t);
+}
+
+Result<TargetConfig> from_json(const nlohmann::json& j) {
+  try {
+    const std::string type = j.at("type").get<std::string>();
+    TargetConfig out;
+    if (type == "checkerboard") {
+      out = Checkerboard{j.at("rows").get<int>(), j.at("cols").get<int>(),
+                         j.at("square_size_m").get<double>()};
+    } else if (type == "aprilgrid") {
+      AprilGrid a;
+      a.tag_rows = j.at("tag_rows").get<int>();
+      a.tag_cols = j.at("tag_cols").get<int>();
+      a.tag_size_m = j.at("tag_size_m").get<double>();
+      a.tag_spacing = j.at("tag_spacing").get<double>();
+      a.tag_family = j.value("tag_family", std::string("tag36h11"));
+      a.min_detected_tags = j.value("min_detected_tags", 4);
+      a.subpix_window = j.value("subpix_window", 2);
+      a.tag_border_bits = j.value("tag_border_bits", 0);
+      out = a;
+    } else {
+      return make_error("target.unsupported", "unsupported target type '" + type + "'");
+    }
+    MSCAL_TRY(validate(out));
+    return out;
+  } catch (const std::exception& e) {
+    return make_error("target.invalid", std::string("invalid target settings: ") + e.what());
+  }
+}
+
+}  // namespace mscal::targets
