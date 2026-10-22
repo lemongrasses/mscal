@@ -222,6 +222,9 @@ Findings:
 
 ## Initial guess and board outline (algorithm 1.3.0, 2026-10-22)
 
+(The prior-sensitivity runs used 1.2.0 and 1.3.0 binaries — the build changed while they ran; the solver
+is the same in both, 1.3.0 only adds the Advisory outline check, so errors and outcomes are comparable.)
+
 One drive per process (`scripts/kitti/prior_sensitivity.py`, `board_outline.py`,
 `displacement.py`; the outline check peaks at ~200–270 MB — its first version allocated an N×N
 SVD matrix, which is what exhausted memory). Reference-tool comparison throughout.

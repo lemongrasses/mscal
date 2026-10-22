@@ -1,0 +1,98 @@
+# LiDAR–IMU (motion-based) — evidence log
+
+## Data path (offline conversion, owner decision)
+
+ROS 1 bags are converted outside mscal by `scripts/convert/rosbag1_lidar_imu.py` (needs the
+`rosbags` Python package, which reads the bz2/lz4 chunks) into the EuRoC-ASL layout:
+`mav0/<imu>/data.csv`, `mav0/<lidar>/data.csv` + `data/<ns>.xyzit` (float32 x y z intensity t, t in
+seconds after the scan timestamp), `sequence.json` (bag, sha256, topics, frame ids, window). Points
+stay in the message frame. The `euroc_asl` reader treats a stream whose files are point clouds as a
+LiDAR stream.
+
+Hilti SLAM Challenge 2021 `UZH_Tracking_Area_Run_2.bag` (CC BY-NC-SA, outside the repository),
+inspected before conversion: Ouster `/os_cloud_node/points` 64 × 2048 in frame `os_sensor`, per-point
+`t` uint32 ns from 0 to 99.8 ms after the header stamp (stamp = start of the sweep);
+`/alphasense/imu` 199.8 Hz (`imu_sensor_frame`), `/os_cloud_node/imu` 100 Hz (`os_imu`),
+`/alphasense/imu_adis` 817 Hz. 60 s window from 10 s: 600 scans, 910 MB, import 0.56 s / 55 MB.
+
+**calibration.yaml convention (real-data check).** Ouster IMU vs alphasense IMU from their
+angular velocities (independent quick check, |w| correlation + Kabsch): time offset −1.0 ms,
+correlation 0.9994, rotation ≈ 180° about x. Against the yaml's `os_imu` entry read as the child's
+pose in its parent (ROS tf, p_imu = R p_os_imu): 0.17°; read as the inverse: 0.56°; quaternions are
+x y z w. The Ouster points are in `os_sensor`, child of `os_lidar` (identity rotation, z −0.036 m),
+so the reference LiDAR pose is T_imu_os_sensor = T_imu_os_lidar · T_os_lidar_os_sensor.
+
+## Algorithm `lidar_imu.odometry_alignment` 1.0.0 (kind `lidar_imu`)
+
+Conventions: `T_lidar_imu`: p_lidar = R p_imu + t (`T_imu_lidar` is its inverse, the LiDAR pose in
+the IMU frame); `timeshift_lidar_imu_s`: t_imu = t_lidar + shift.
+
+1. LiDAR odometry, independent of the IMU: each scan registered to the previous one by point-to-plane
+   Gauss–Newton (Huber) on plane cells (0.6 m voxel hash; cells must be planar *and* spread in two
+   directions — a single scan ring is a line), source = 0.25 m voxel centroids. De-skew with the
+   per-point times: the first pass at constant velocity from the scan's own pair (lags the sweep by
+   one period), passes 2–3 along the previous pass's trajectory. Scan 0 is re-de-skewed once the
+   first pair's motion is known. Scans are read one at a time per pass.
+2. Rates from consecutive registered poses (failed pairs skipped); time shift by |w| correlation,
+   then refined with the full angular velocity (`refine_shift`: vector residual with R and the gyro
+   bias fixed, re-estimated at the best shift); rotation and gyro bias by Kabsch with outlier
+   rejection. Same on each half.
+3. Lever arm, gravity and accelerometer bias by linear IMU pre-integration between LiDAR poses
+   0.5 s apart (the camera–IMU estimator with the LiDAR in place of the camera); free-scale fit as a
+   diagnostic; each half.
+
+Validator `lidar_imu.checks` 1.0.0: Mandatory — rotation-rate excitation ≥ 0.2 rad/s (smallest
+axis), angular-acceleration excitation ≥ 0.2 rad/s² (lever arm), |w| correlation peak ≥ 0.9;
+Required — rate residual ≤ 0.05 rad/s, failed odometry pairs ≤ 5 %, |‖g‖ − 9.81| ≤ 0.1 m/s²,
+|1 − trajectory scale| ≤ 3 %, halves: rotation ≤ 1°, time shift ≤ 5 ms, translation ≤ 3 cm;
+Optional — accelerometer residual ≤ 0.1 m/s; Advisory — translation std ≤ 1 cm, time-shift margin.
+Parameter uncertainty never decides the outcome (requirements 4.12.13).
+
+## Synthetic known answer (`test_lidar_imu`)
+
+Room 12 × 8 × 4 m with four boxes; smooth trajectory exciting all rotation axes; IMU 400 Hz with
+biases and noise (gyro 1e-3 rad/s, accel 1e-2 m/s² per sample); spinning LiDAR 10 Hz, ±25°
+elevation, every point ray-cast at its own firing time (1 cm range noise); Ouster-like mount
+(≈180° about x + 5.6°), t_il = (0.05, −0.03, 0.12) m; LiDAR clock 15 ms behind the IMU.
+
+| case | rotation | translation | time shift (true 15.0 ms) | validation |
+|---|---|---|---|---|
+| estimator on the *true* LiDAR poses (16 s) | 0.011° | — | 15.03 ms | — |
+| 16 beams × 512, 16 s | 0.11° | 47 mm | 16.6 ms | Failed (scale, halves) |
+| 32 × 1024, 30 s, 1 odometry pass | 0.083° | 48 mm | 13.0 ms | Failed |
+| 32 × 1024, 30 s, 2 passes | 0.035° | 9.9 mm | 13.7 ms | Failed (halves 33.5 mm) |
+| **32 × 1024, 30 s, 3 passes (default, test)** | **0.033°** | **10.0 mm** | **14.1 ms** | **Passed** |
+| 32 × 1024, 60 s, 2 passes | 0.010° | 9.1 mm | 13.7 ms | Passed |
+| rotation about one axis only | — | — | — | Failed (rotational excitation) |
+
+Findings: the |w| correlation alone was 2.9 ms off even on true poses (broad peak for smooth
+motion); the vector refinement fixes the estimator (15.03 ms). With odometry poses the remaining
+errors are noise-limited by the odometry (rates ≈ 0.012 rad/s, positions ≈ 3 mm per pair) and by
+de-skew convergence; a sparse 16-beam scan over 16 s leaves the lever arm to ≈ 4 cm and validation
+fails it, as it should.
+
+Regression guards in `RecoversKnownExtrinsicAndTimeOffset`: rotation < 0.1°, translation < 25 mm,
+|Δshift| < 2.5 ms, outcome Passed, adopted and exported (`lidar_imu.yaml`).
+
+## Hilti 2021 UZH tracking area run 2 (reference-tool comparison, 2026-10-23)
+
+60 s window, Ouster vs each IMU, defaults (`scripts/hilti/compare_lidar_imu.py`):
+
+| | rotation vs calibration.yaml | translation | time shift | validation |
+|---|---|---|---|---|
+| Ouster – alphasense IMU | 0.35° | 162 mm off | +16.4 ms | **Failed** |
+| Ouster – Ouster IMU | 0.26° | 195 mm off | +17.5 ms | **Failed** |
+
+- Rotation agrees with the provider's calibration within 0.3°; the two time shifts differ by
+  1.1 ms, matching the −1.0 ms between the two IMUs found independently.
+- The recording is a SLAM walk, not a calibration motion: rotation-rate excitation 0.17 rad/s on the
+  weakest axis (Mandatory ≥ 0.2 fails), gravity 8.74 m/s², trajectory scale 0.86, halves 23 cm
+  apart. Translation is not determined by this recording and the validation says so.
+- Runtime 277 s, 67 MB peak for 600 Ouster scans × 3 passes.
+- **Odometry vs Vicon** (`/vicon/phasma`, ground truth of the prism, `scripts/hilti/odometry_vs_vicon.py`):
+  over 1 s windows the odometry displacement is a median **0.970** of Vicon's (508 windows > 0.2 m);
+  path lengths 59.6 m vs 68.4 m (Vicon's includes prism jitter). The scan-to-scan odometry is about
+  3 % short on real data (not seen on the synthetic scene: 0.994–1.002) — the known pull of
+  scan-to-scan registration towards no motion when both scans share the sensor's ring pattern. Part
+  of the trajectory-scale failure (0.86) comes from it. Next: scan-to-local-map registration
+  (`docs/known-issues.md` KI-4).

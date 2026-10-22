@@ -52,6 +52,17 @@ mscal task create --kind lidar_camera --sensor cam0 --sensor velo --dataset late
 
 Formats: `kitti_cam_to_cam`, `kitti_velo_to_cam`, `kalibr_camchain` (camera_intrinsics, camera_imu).
 
+LiDAR–IMU (motion-based; record 30–60 s with rotation about every axis). ROS 1 bags are converted
+offline first (development tool, needs `pip install rosbags`):
+
+```
+python3 -I scripts/convert/rosbag1_lidar_imu.py --pkgs <rosbags dir> --bag run.bag --out $MSCAL_DATASETS/seq \
+      --lidar /os_cloud_node/points=lidar0 --imu /alphasense/imu=imu0 --start 10 --duration 60
+mscal sensor add ouster --role lidar && mscal sensor add imu0 --role imu
+mscal dataset import $MSCAL_DATASETS/seq --bind lidar0=ouster --bind imu0=imu0
+mscal task create --kind lidar_imu --sensor ouster --sensor imu0 --dataset latest
+```
+
 ## CI and target checks
 
 - `.github/workflows/ci.yml`: build + tests on x86_64 (`headless`, `dev`) and ARM64
