@@ -48,8 +48,9 @@ Rule: lower layers never depend on higher ones; no GUI framework below `apps/gui
 
 - CMake ≥ 3.22, C++20 (GCC 11). Presets: `dev` (GUI on), `headless` (no Qt, -Werror),
   `release`. Use `scripts/dev.sh build|test|run`.
-- Dependencies: system OpenCV 4, Eigen 3, yaml-cpp; nlohmann_json, CLI11, apriltag and
-  GoogleTest from the system if found, else fetched at pinned releases.
+- Dependencies: system OpenCV 4, Eigen 3, yaml-cpp; nlohmann_json, CLI11, apriltag, GoogleTest and
+  (optional, `MSCAL_WITH_CERES`) Ceres Solver from the system if found, else fetched at pinned
+  releases (Ceres 2.2.0 built Eigen-only, no glog/SuiteSparse/LAPACK/CUDA).
 - GUI: Qt Widgets 5.15 (the Jetson's version; Qt 6 also accepted).
 
 ## Status
@@ -69,6 +70,6 @@ Rule: lower layers never depend on higher ones; no GUI framework below `apps/gui
 | 7c LiDAR–camera, target-based (`lidar_camera.target_planes` 1.3: free distance scale, equal boards, held-out normal check, optional board-normal rotation, advisory board outline) | done on synthetic known answer; five KITTI calibration drives 1.72° / 16.6 cm mean from KITTI's reference (KITTI boards all at 5–8 m: rotation/translation trade-off not observable, KI-2/KI-3); evidence in `docs/evidence/lidar_camera.md` |
 | 7d External parameter sets (`mscal params`; KITTI, Kalibr formats) as task inputs | done |
 | 8 Camera–IMU full extrinsic (`camera_imu`: + translation by IMU pre-integration, linear) | done; EuRoC 10 mm, TUM-VI 1.4 mm from references |
-| later: joint nonlinear camera–IMU refinement (Ceres) | approved by the owner as an addition; the linear method stays |
+| 8b Camera–IMU nonlinear refinement (`refine = ceres`, option; Ceres 2.0/2.2) | done: synthetic 0.03° / 2 mm vs linear 0.2° / 20–80 mm; real data mixed (EuRoC/TUM-VI) → stays an option, linear is the default; evidence in `docs/evidence/camera_imu.md` |
 | 9 LiDAR–IMU, motion-based (`lidar_imu.odometry_alignment` 1.1: LiDAR odometry with local map, rates + refined time shift, lever arm by pre-integration); ROS 1 bags converted offline (`scripts/convert`), LiDAR streams in the ASL layout | done on synthetic known answer (32-beam 30 s: 0.006° / 1.3 mm / 0.3 ms, validation Passed); Hilti 2021 0.14° / 32 mm from the provider calibration, validation Failed (the SLAM walk lacks rotation about every axis; odometry 2 % short vs Vicon, KI-4); evidence in `docs/evidence/lidar_imu.md` |
 | later: visual GUI — capture window (frame view with detected corners, X/Y/Size/Skew coverage bars, accept/reject, then Calibrate, like ROS `camera_calibration`), interactive residual / overlay views, 3D LiDAR view | planned after the algorithms (owner, 2026-10-22); first frame source is replay of recorded datasets/bags (no hardware); ROS 2 topics or Basler pylon later, after owner approval |

@@ -38,6 +38,9 @@ mscal status && mscal history
 mscal export --slot <slot from status> --out ./export   # calibration.json, camchain/OpenCV YAML, report.html
 ```
 
+Camera–IMU (`--kind camera_imu`) solves linearly by default; `--set refine=ceres` adds a nonlinear
+batch refinement (needs a build with Ceres; see `docs/evidence/camera_imu.md` for when it helps).
+
 `mscal init --standalone` creates an implicit workspace under `~/.local/share/mscal/workspaces/`.
 
 Calibrations not solved by mscal (vendor, datasheet, another tool) can be imported with their

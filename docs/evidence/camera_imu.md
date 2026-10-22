@@ -142,3 +142,62 @@ exceeds 5 mm and the mandatory rotational-excitation check (< 0.2 rad/s) rejects
 `e2e_cli_datasets` guards: translation within 20 mm (EuRoC) and 5 mm (TUM-VI) of the
 references, acceptance passed. A joint nonlinear refinement (e.g. continuous-time, Kalibr-style)
 is not implemented; it would need a nonlinear least-squares library (decision pending).
+
+## Nonlinear refinement (`refine = ceres`, algorithm 1.1.0 option; 2026-10-23)
+
+Owner's request: add a Ceres refinement for camera–IMU, keep the linear method as the baseline, compare
+accuracy, stability and cost on synthetic data, EuRoC and TUM-VI, and do not force it if it does not
+clearly help.
+
+**Method** (`camera_imu/vi_refine.cpp`): batch adjustment from the linear solution. Per posed frame the
+IMU orientation, position and velocity (target frame); T_cam_imu, time shift, constant gyro and
+accelerometer biases, gravity. Residuals: every target corner as the difference between predicted and
+observed unit rays (tangent plane of the observed ray × focal length; fixed Active intrinsics; exact
+for TUM-VI's fisheye), Huber 1 px; IMU pre-integration between consecutive frames (first-order bias
+Jacobians), whitened by covariances propagated with unit noise densities and scaled by gyro / accel
+variance factors re-estimated from the residuals (no IMU noise model assumed). Time shift as a
+first-order pose correction (gyro rate, velocity), re-linearised with the pre-integration in 4 outer
+passes. The halves are refined too, so the split-half checks score the refined output; refined runs
+add the Required check `refined_reprojection_rms` ≤ 1 px. Ceres 2.0 (apt) or 2.2.0 (fetched, Eigen only).
+
+**Adoption rule, fixed before the results:** default only if it beats the baseline on synthetic data
+across seeds (rotation, translation, time shift), does not worsen TUM-VI against its reference, does
+not worsen the halves' agreement, and its cost is acceptable; otherwise an option.
+
+**Synthetic, known truth** (`test_camera_imu_refine`; 40 s, 7×9 board, 0.3 px corner noise, 200 Hz IMU
+with EuRoC-class noise densities and biases, 7 cm lever arm, 12 ms offset; 3 seeds × pinhole-radtan
+and fisheye; the same corners feed every variant):
+
+| variant | rotation | translation | time shift error | time |
+|---|---|---|---|---|
+| linear (shipped) | 0.18–0.30° | 19–84 mm | −3.7 … +8.3 ms | 0.11 s |
+| linear + vector time shift | 0.11–0.22° | 22–86 mm | −3.7 … +4.4 ms | 0.22 s |
+| **Ceres** | **0.007–0.034°** | **1.3–1.8 mm** | **−0.44 … −0.09 ms** | 2.0–2.7 s (32 threads) |
+| Ceres from a 1° / 2 cm / 5 ms perturbed start | 0.005–0.035° | 1.3–1.8 mm | −0.44 … −0.01 ms | |
+
+Shift corrections shrink over the outer passes; the corner noise estimate is 0.30 px (true 0.3). The
+linear baseline is weaker here than on EuRoC because the smooth sinusoidal motion gives a broad |w|
+correlation (peak 0.62–0.83 vs 0.996 on EuRoC). The vector time-shift variant alone does not help
+reliably and is not offered.
+
+**Real data (reference-tool comparison: the references are Kalibr batch estimates):**
+
+| | EuRoC linear | EuRoC Ceres | TUM-VI 1024 linear | TUM-VI 1024 Ceres |
+|---|---|---|---|---|
+| rotation vs reference | 0.083° | 0.246° | 0.055° | 0.063° |
+| translation vs reference | 10.0 mm | 8.8 mm | 1.4 mm | 1.7 mm |
+| time shift (ref ≈ 0, hardware-synchronised) | −0.48 ms | +0.05 ms | +0.19 ms | +0.15 ms |
+| halves: rotation / translation | 0.26° / 4.3 mm | 0.135° / 2.4 mm | 0.014° / 5.9 mm | 0.028° / 1.9 mm |
+| reprojection RMS (refined) | — | 0.51 px | — | 0.23 px |
+| run time | ~4 s | 17 s | ~8 s | 16 s |
+
+EuRoC with EuRoC's published cam0 intrinsics (MH sequences' sensor.yaml, entered by hand as an
+external parameter set): linear 0.309° / 9.4 mm / −0.16 ms, **Ceres 0.018° / 5.4 mm / −0.02 ms**
+(halves 0.31° / 10.9 mm). With the intrinsics the reference was made with, the refinement reproduces
+EuRoC's calibration; with mscal's intrinsics the rotation moves by ~0.16°. Batch adjustment propagates
+intrinsics differences into the rotation; the rate-based linear rotation is nearly insensitive to them.
+
+**Decision: `refine = ceres` stays an option; the default remains `none`.** Synthetic: clearly better.
+Real data as run: mixed — TUM-VI slightly worse against its reference (+0.008°, +0.3 mm), EuRoC
+rotation sensitive to the intrinsics, the halves better on EuRoC and partly on TUM-VI. Revisit when
+intrinsics and camera–IMU are refined jointly or on the owner's rig data.
