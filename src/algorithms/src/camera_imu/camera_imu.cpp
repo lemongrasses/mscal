@@ -36,6 +36,10 @@ Result<Settings> parse(const Json& j) {
     if (!j.contains("target") || j["target"].is_null()) return make_error("settings.invalid", "setting 'target' is required");
     auto t = targets::from_json(j["target"]);
     if (!t.ok()) return t.error();
+    // Poses need one rigid target frame per image; a set has an independent frame per board.
+    if (std::holds_alternative<targets::CheckerboardSet>(t.value())) {
+      return make_error("settings.invalid", "camera_imu_rotation needs a single-board target, not checkerboard_set");
+    }
     s.target = t.value();
     s.max_shift_s = j.value("max_shift_s", 0.1);
     s.max_detect_frames = j.value("max_detect_frames", 0);

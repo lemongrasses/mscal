@@ -6,14 +6,17 @@
 #include <csignal>
 #include <cstdio>
 #include <iostream>
+#include <set>
 #include <thread>
 #include <unistd.h>
 
+#include "mscal/core/fs.hpp"
 #include "mscal/core/version.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/targets/target.hpp"
 
 #include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
 
 namespace {
 
@@ -502,10 +505,11 @@ int main(int argc, char** argv) {
   // ---- detect (diagnostic)
   auto* detect = app.add_subcommand("detect", "Diagnostic: detect a target in images (no workspace needed)");
   std::vector<std::string> dt_images, dt_sets;
-  std::string dt_target;
+  std::string dt_target, dt_draw;
   detect->add_option("images", dt_images, "Image files")->required();
   detect->add_option("--target", dt_target, "Kalibr target YAML or target JSON")->required();
   detect->add_option("--set", dt_sets, "Override a target field, e.g. tag_border_bits=2");
+  detect->add_option("--draw", dt_draw, "Write each image with its detected corners into this directory");
   detect->callback([&] {
     Json tj;
     if (dt_target.size() > 0 && dt_target[0] == '{') {
@@ -530,7 +534,35 @@ int main(int argc, char** argv) {
       const cv::Mat gray = cv::imread(path, cv::IMREAD_GRAYSCALE);
       if (gray.empty()) { std::cout << path << ": unreadable\n"; continue; }
       const auto d = det.value()->detect(gray);
-      std::cout << fs::path(path).filename().string() << ": " << d.ids.size() << " points\n";
+      std::set<int> boards;
+      for (int id : d.ids) boards.insert(mscal::targets::board_of(target.value(), id));
+      std::cout << fs::path(path).filename().string() << ": " << d.ids.size() << " points";
+      if (boards.size() > 1) std::cout << " on " << boards.size() << " boards";
+      std::cout << "\n";
+      if (!dt_draw.empty()) {
+        cv::Mat vis;
+        cv::cvtColor(gray, vis, cv::COLOR_GRAY2BGR);
+        for (std::size_t i = 0; i < d.ids.size(); ++i) {
+          const int b = mscal::targets::board_of(target.value(), d.ids[i]);
+          const cv::Scalar color((b * 97) % 256, (b * 57 + 128) % 256, (b * 31 + 64) % 256);
+          const cv::Point p(static_cast<int>(std::lround(d.image_points[i][0])), static_cast<int>(std::lround(d.image_points[i][1])));
+          cv::circle(vis, p, 3, color, 1, cv::LINE_AA);
+          if (i == 0 || mscal::targets::board_of(target.value(), d.ids[i - 1]) != b) {
+            cv::putText(vis, std::to_string(b), p + cv::Point(4, -4), cv::FONT_HERSHEY_SIMPLEX, 0.6, cv::Scalar(0, 0, 255), 2);
+          }
+        }
+        std::error_code ec;
+        fs::create_directories(dt_draw, ec);
+        cv::imwrite((fs::path(dt_draw) / fs::path(path).filename()).string(), vis);
+        Json pts = Json::array();
+        for (std::size_t i = 0; i < d.ids.size(); ++i) {
+          const auto o = mscal::targets::object_point(target.value(), d.ids[i]);
+          pts.push_back({{"id", d.ids[i]}, {"board", mscal::targets::board_of(target.value(), d.ids[i])},
+                         {"image", {d.image_points[i][0], d.image_points[i][1]}}, {"object", {o[0], o[1], o[2]}}});
+        }
+        (void)mscal::write_file_atomic(fs::path(dt_draw) / (fs::path(path).stem().string() + ".json"),
+                                       Json{{"points", pts}}.dump() + "\n");
+      }
       found += d.found() ? 1 : 0;
       points += d.ids.size();
     }

@@ -52,12 +52,25 @@ struct AprilGrid {
   int max_hamming = 2;
 };
 
-using TargetConfig = std::variant<Checkerboard, AprilGrid>;
+// Several checkerboards of unknown size with one square size, all visible in one image
+// (e.g. KITTI's calibration scene). Each board is detected with its own grid (rows x cols
+// inner corners, orientation arbitrary). Corner id = board << 16 | row << 8 | col; object
+// points are per board (z = 0, origin at the board's first detected corner).
+struct CheckerboardSet {
+  double square_size_m = 0.0;
+  int min_corners = 12;  // smallest board kept (rows * cols)
+};
+
+using TargetConfig = std::variant<Checkerboard, AprilGrid, CheckerboardSet>;
 
 std::string type_name(const TargetConfig& t);
 Status validate(const TargetConfig& t);
+// Points of one complete target (0 for CheckerboardSet: board sizes are found per image).
 int point_count(const TargetConfig& t);
 std::array<double, 3> object_point(const TargetConfig& t, int point_id);
+// Board index of a corner id (0 for single-board targets).
+int board_of(const TargetConfig& t, int point_id);
+constexpr int set_point_id(int board, int row, int col) { return (board << 16) | (row << 8) | col; }
 
 // Kalibr-style target YAML (target_type/targetType: aprilgrid | checkerboard).
 Result<TargetConfig> load_kalibr_yaml(const std::filesystem::path& path);

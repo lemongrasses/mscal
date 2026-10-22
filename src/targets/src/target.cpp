@@ -37,7 +37,10 @@ Status read_scalar(const YAML::Node& n, const char* field, T* out) {
 }  // namespace
 
 std::string type_name(const TargetConfig& t) {
-  return std::holds_alternative<Checkerboard>(t) ? "checkerboard" : "aprilgrid";
+  return std::visit(Overloaded{[](const Checkerboard&) { return std::string("checkerboard"); },
+                               [](const AprilGrid&) { return std::string("aprilgrid"); },
+                               [](const CheckerboardSet&) { return std::string("checkerboard_set"); }},
+                    t);
 }
 
 Status validate(const TargetConfig& t) {
@@ -61,14 +64,24 @@ Status validate(const TargetConfig& t) {
               return make_error("target.unsupported", "only tag36h11 AprilGrids are supported");
             }
             return ok_status();
+          },
+          [](const CheckerboardSet& s) -> Status {
+            if (!(s.square_size_m > 0.0)) return make_error("target.invalid", "square size must be > 0");
+            if (s.min_corners < 9) return make_error("target.invalid", "checkerboard_set min_corners must be >= 9");
+            return ok_status();
           }},
       t);
 }
 
 int point_count(const TargetConfig& t) {
   return std::visit(Overloaded{[](const Checkerboard& c) { return c.rows * c.cols; },
-                               [](const AprilGrid& a) { return a.tag_rows * a.tag_cols * 4; }},
+                               [](const AprilGrid& a) { return a.tag_rows * a.tag_cols * 4; },
+                               [](const CheckerboardSet&) { return 0; }},
                     t);
+}
+
+int board_of(const TargetConfig& t, int id) {
+  return std::holds_alternative<CheckerboardSet>(t) ? id >> 16 : 0;
 }
 
 std::array<double, 3> object_point(const TargetConfig& t, int id) {
@@ -92,6 +105,11 @@ std::array<double, 3> object_point(const TargetConfig& t, int id) {
               case 2: return {x0 + size, y0 + size, 0.0};
               default: return {x0, y0 + size, 0.0};
             }
+          },
+          [id](const CheckerboardSet& s) -> std::array<double, 3> {
+            const int r = (id >> 8) & 0xff;
+            const int col = id & 0xff;
+            return {col * s.square_size_m, r * s.square_size_m, 0.0};
           }},
       t);
 }
@@ -165,6 +183,11 @@ nlohmann::json to_json(const TargetConfig& t) {
                                          {"decode_sharpening", a.decode_sharpening},
                                          {"quad_sigma", a.quad_sigma},
                                          {"max_hamming", a.max_hamming}};
+                 },
+                 [](const CheckerboardSet& s) {
+                   return nlohmann::json{{"type", "checkerboard_set"},
+                                         {"square_size_m", s.square_size_m},
+                                         {"min_corners", s.min_corners}};
                  }},
       t);
 }
@@ -192,6 +215,11 @@ Result<TargetConfig> from_json(const nlohmann::json& j) {
       a.quad_sigma = j.value("quad_sigma", 0.0);
       a.max_hamming = j.value("max_hamming", 2);
       out = a;
+    } else if (type == "checkerboard_set") {
+      CheckerboardSet s;
+      s.square_size_m = j.at("square_size_m").get<double>();
+      s.min_corners = j.value("min_corners", 12);
+      out = s;
     } else {
       return make_error("target.unsupported", "unsupported target type '" + type + "'");
     }

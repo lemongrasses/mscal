@@ -12,7 +12,7 @@ Short, current description of how vNext is built. Decisions with alternatives ar
 | model | `mscal_model` | Versioned JSON records: Workspace, Sensor, Dataset, Task, Run, Validation, AdoptionEvent; outcome rules; slot keys |
 | store | `mscal_store` | The only code touching workspace files: lock, immutable records, Run `.partial` → seal, recovery of unsealed runs as Aborted, adoption log (seq + CRC, torn last line quarantined) |
 | data | `mscal_data` | Dataset readers (`euroc_asl`, `image_folder`), sampled-hash fingerprints over the files a reader uses |
-| targets | `mscal_targets` | Checkerboard / AprilGrid configs (Kalibr YAML + JSON), object points, detectors (OpenCV, AprilRobotics apriltag; 1- or 2-bit tag borders, sub-pixel refinement) |
+| targets | `mscal_targets` | Checkerboard / AprilGrid / checkerboard-set configs (Kalibr YAML + JSON), object points, detectors (OpenCV, AprilRobotics apriltag with 1- or 2-bit tag borders; several checkerboards of unknown size per image after Geiger et al. 2012) |
 | algorithms | `mscal_algorithms` | Algorithm/validator contracts and built-in registry; `camera_intrinsics.opencv` (pinhole-radtan [+k3], pinhole-equi) and validator `camera_intrinsics.reprojection` |
 | engine | `mscal_engine` | Services for CLI and GUI: sensors, dataset import/check, tasks, runs (one solver, worker thread, cancel, preflight), validation, acceptance re-evaluation, adoption, status reasons, export (JSON, camchain YAML, OpenCV YAML, HTML) |
 

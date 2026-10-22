@@ -51,6 +51,9 @@ Result<Settings> parse_settings(const Json& j) {
     }
     auto t = targets::from_json(j["target"]);
     if (!t.ok()) return t.error();
+    if (std::holds_alternative<targets::CheckerboardSet>(t.value())) {  // per-board views: next change
+      return make_error("settings.invalid", "checkerboard_set targets are not supported by camera intrinsics yet");
+    }
     s.target = t.value();
     s.stream = j.value("stream", std::string());
     s.max_detect_frames = j.value("max_detect_frames", 300);
