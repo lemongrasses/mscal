@@ -73,6 +73,45 @@ TEST(KittiRaw, StreamsTimestampsAndClouds) {
   EXPECT_EQ(r.value()->files().size(), 6u);
 }
 
+// LiDAR/IMU sequence in the ASL layout written by scripts/convert/rosbag1_lidar_imu.py.
+TEST(EurocAsl, LidarStreamWithPointTimes) {
+  TempDir dir;
+  const fs::path m = dir.path() / "mav0";
+  write_text(m / "imu0" / "data.csv",
+             "#timestamp [ns],w_RS_S_x [rad s^-1],w_RS_S_y [rad s^-1],w_RS_S_z [rad s^-1],a_RS_S_x [m s^-2],"
+             "a_RS_S_y [m s^-2],a_RS_S_z [m s^-2]\n1000000000,0.1,0,0,0,0,9.81\n1005000000,0.2,0,0,0,0,9.81\n");
+  fs::create_directories(m / "lidar0" / "data");
+  const float rec[10] = {1.f, 2.f, 3.f, 7.f, 0.f, 4.f, 5.f, 6.f, 8.f, 0.0995f};
+  std::ofstream(m / "lidar0" / "data" / "1000000000.xyzit", std::ios::binary)
+      .write(reinterpret_cast<const char*>(rec), sizeof(rec));
+  write_text(m / "lidar0" / "data.csv", "#timestamp [ns],filename\n1000000000,1000000000.xyzit\n1100000000,missing.xyzit\n");
+  write_text(m / "lidar0" / "sensor.yaml", "sensor_type: lidar\nrate_hz: 10\n");
+
+  auto r = open_reader("auto", dir.path());
+  ASSERT_TRUE(r.ok()) << r.error().to_string();
+  EXPECT_EQ(r.value()->reader_id(), "euroc_asl");
+  const auto streams = r.value()->streams();
+  ASSERT_EQ(streams.size(), 2u);
+  EXPECT_EQ(streams[0].kind, "imu");
+  EXPECT_EQ(streams[1].name, "lidar0");
+  EXPECT_EQ(streams[1].kind, "lidar");
+  EXPECT_EQ(streams[1].count, 1u);
+  EXPECT_EQ(streams[1].details["missing_scans"], 1);
+  EXPECT_FALSE(r.value()->image_frames("lidar0").ok());
+  const auto clouds = r.value()->cloud_frames("lidar0").value();
+  ASSERT_EQ(clouds.size(), 1u);
+  EXPECT_EQ(clouds[0].timestamp_ns, 1000000000);
+  const auto c = read_cloud(clouds[0].path).value();
+  ASSERT_EQ(c.points.size(), 2u);
+  ASSERT_EQ(c.time_s.size(), 2u);
+  EXPECT_FLOAT_EQ(c.points[1][2], 6.f);
+  EXPECT_FLOAT_EQ(c.points[1][3], 8.f);
+  EXPECT_FLOAT_EQ(c.time_s[1], 0.0995f);
+  EXPECT_FALSE(read_cloud(dir.path() / "mav0" / "imu0" / "data.csv").ok());
+  // data.csv, sensor.yaml and the scan of lidar0; data.csv of imu0.
+  EXPECT_EQ(r.value()->files().size(), 4u);
+}
+
 TEST(KittiRaw, TimestampCountMismatchIsAnError) {
   TempDir dir;
   fs::create_directories(dir.path() / "velodyne_points" / "data");

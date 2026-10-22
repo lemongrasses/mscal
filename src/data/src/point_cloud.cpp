@@ -8,6 +8,25 @@ namespace mscal::data {
 
 Result<PointCloud> read_cloud(const fs::path& file) {
   PointCloud cloud;
+  if (file.extension() == ".xyzit") {
+    std::ifstream in(file, std::ios::binary | std::ios::ate);
+    if (!in) return make_error("data.io", "cannot read '" + file.string() + "'");
+    const auto bytes = static_cast<std::size_t>(in.tellg());
+    if (bytes % (5 * sizeof(float)) != 0) {
+      return make_error("data.format", "'" + file.string() + "' is not a float32 x/y/z/intensity/time array");
+    }
+    std::vector<std::array<float, 5>> rec(bytes / (5 * sizeof(float)));
+    in.seekg(0);
+    in.read(reinterpret_cast<char*>(rec.data()), static_cast<std::streamsize>(bytes));
+    if (!in) return make_error("data.io", "short read on '" + file.string() + "'");
+    cloud.points.reserve(rec.size());
+    cloud.time_s.reserve(rec.size());
+    for (const auto& p : rec) {
+      cloud.points.push_back({p[0], p[1], p[2], p[3]});
+      cloud.time_s.push_back(p[4]);
+    }
+    return cloud;
+  }
   if (file.extension() == ".bin") {
     std::ifstream in(file, std::ios::binary | std::ios::ate);
     if (!in) return make_error("data.io", "cannot read '" + file.string() + "'");
@@ -44,7 +63,7 @@ Result<PointCloud> read_cloud(const fs::path& file) {
     }
     return cloud;
   }
-  return make_error("data.format", "unsupported point cloud file '" + file.string() + "' (.bin or .txt)");
+  return make_error("data.format", "unsupported point cloud file '" + file.string() + "' (.bin, .txt or .xyzit)");
 }
 
 }  // namespace mscal::data

@@ -2,7 +2,8 @@
 
 // Offline dataset readers. A reader turns a dataset path into named streams.
 // Supported readers:
-//   "euroc_asl"    EuRoC / ASL folder (mav0/<stream>/data.csv + data/); also TUM-VI exports
+//   "euroc_asl"    EuRoC / ASL folder (mav0/<stream>/data.csv + data/); also TUM-VI exports and
+//                  LiDAR/IMU sequences (a stream whose data/ holds point clouds is a LiDAR stream)
 //   "image_folder" a directory of images (sorted by name; numeric names are timestamps in ns)
 //   "tum_vi_npy"   TUM-VI static IMU .npy (float64 rows: t[s], gyro xyz, accel xyz, temperature)
 //   "imu_csv"      CSV with header, columns t[s], wx, wy, wz, ax, ay, az (rad/s, m/s^2)
@@ -38,9 +39,11 @@ struct CloudFrame {
 // Points in the LiDAR frame: x, y, z [m] and intensity (scale depends on the sensor).
 struct PointCloud {
   std::vector<std::array<float, 4>> points;
+  std::vector<float> time_s;  // per point, seconds after the scan timestamp; empty if not recorded
 };
 
-// Reads one scan: KITTI .bin (float32 x y z i) or ASCII .txt (x y z [i] per line).
+// Reads one scan: KITTI .bin (float32 x y z i), ASCII .txt (x y z [i] per line) or .xyzit
+// (float32 x y z intensity t, t in seconds after the scan timestamp; see scripts/convert).
 Result<PointCloud> read_cloud(const fs::path& file);
 
 struct StreamInfo {

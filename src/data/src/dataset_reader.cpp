@@ -80,6 +80,12 @@ class EurocAslReader final : public DatasetReader {
     return it->second;
   }
 
+  Result<std::vector<CloudFrame>> cloud_frames(const std::string& stream) const override {
+    const auto it = clouds_.find(stream);
+    if (it == clouds_.end()) return make_error("data.stream", "no LiDAR stream '" + stream + "'");
+    return it->second;
+  }
+
   Result<ImuColumns> read_imu(const std::string& stream, const std::vector<int>& axes, double t_start_s,
                               double t_end_s) const override {
     for (const auto& si : streams_) {
@@ -100,6 +106,9 @@ class EurocAslReader final : public DatasetReader {
       if (const auto it = frames_.find(s.name); it != frames_.end()) {
         for (const auto& fr : it->second) out.push_back(fr.path);
       }
+      if (const auto it = clouds_.find(s.name); it != clouds_.end()) {
+        for (const auto& fr : it->second) out.push_back(fr.path);
+      }
     }
     return out;
   }
@@ -117,9 +126,24 @@ class EurocAslReader final : public DatasetReader {
       StreamInfo info;
       info.name = dir.filename().string();
       nlohmann::json sensor = sensor_yaml(dir / "sensor.yaml");
-      const bool has_images = fs::is_directory(dir / "data");
-      info.kind = has_images ? "images" : (info.name.rfind("imu", 0) == 0 ? "imu" : "other");
-      if (info.kind == "images") {
+      const bool has_files = fs::is_directory(dir / "data");
+      info.kind = has_files ? "images" : (info.name.rfind("imu", 0) == 0 ? "imu" : "other");
+      if (has_files) {
+        auto listed = read_image_csv(dir);
+        if (!listed.ok()) return listed.error();
+        if (!listed.value().empty() && is_cloud(listed.value().front().path)) info.kind = "lidar";
+      }
+      if (info.kind == "lidar") {
+        std::size_t missing = 0;
+        auto frames = read_image_csv(dir, &missing);
+        if (!frames.ok()) return frames.error();
+        std::vector<CloudFrame> clouds;
+        for (const auto& f : frames.value()) clouds.push_back({f.timestamp_ns, f.path});
+        info.count = clouds.size();
+        info.details = {{"format", clouds.front().path.extension().string()}};
+        if (missing > 0) info.details["missing_scans"] = missing;
+        clouds_[info.name] = std::move(clouds);
+      } else if (info.kind == "images") {
         std::size_t missing = 0;
         auto frames = read_image_csv(dir, &missing);
         if (!frames.ok()) return frames.error();
@@ -195,10 +219,16 @@ class EurocAslReader final : public DatasetReader {
     return j;
   }
 
+  static bool is_cloud(const fs::path& p) {
+    const auto e = p.extension().string();
+    return e == ".bin" || e == ".xyzit";
+  }
+
   fs::path root_;
   fs::path mav0_;
   std::vector<StreamInfo> streams_;
   std::map<std::string, std::vector<ImageFrame>> frames_;
+  std::map<std::string, std::vector<CloudFrame>> clouds_;
 };
 
 // ---------------------------------------------------------------- image folder
