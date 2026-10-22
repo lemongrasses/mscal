@@ -16,6 +16,7 @@
 #include <opencv2/imgcodecs.hpp>
 
 #include "gui.hpp"
+#include "lidar_imu_scene.hpp"
 #include "mscal/core/ids.hpp"
 #include "mscal/targets/target.hpp"
 #include "synthetic.hpp"
@@ -116,6 +117,67 @@ TEST(Gui, RunAndValidateThroughWidgets) {
   w.close();
   if (!std::getenv("MSCAL_KEEP_TEST_DIR")) fs::remove_all(root);
   else std::printf("kept %s\n", root.c_str());
+}
+
+// A LiDAR-IMU task (no target, LiDAR + IMU sensor slots) runs and validates through the widgets.
+// Short sparse recording: the run must succeed and the validation report its checks; the outcome
+// itself is not asserted (16 beams over 8 s do not pin the lever arm).
+TEST(Gui, LidarImuTaskRunsThroughWidgets) {
+  int argc = 1;
+  char name[] = "test_gui";
+  char* argv[] = {name, nullptr};
+  QApplication app(argc, argv);
+  const fs::path root = fs::temp_directory_path() / ("mscal_gui_li_" + new_id("t"));
+  testing::LidarImuScene scene;
+  scene.duration_s = 8;
+  scene.write(root / "seq", 5);
+  {
+    auto e = Engine::create_workspace(root / "ws", "gui lidar imu", model::WorkspaceKind::Project).value();
+    ASSERT_TRUE(e->add_sensor("ouster", model::SensorRole::Lidar).ok());
+    ASSERT_TRUE(e->add_sensor("imu", model::SensorRole::Imu).ok());
+    engine::DatasetImport imp;
+    imp.path = root / "seq";
+    imp.reader = "euroc_asl";
+    imp.bindings["lidar0"] = "ouster";
+    imp.bindings["imu0"] = "imu";
+    const auto d = e->import_dataset(imp);
+    ASSERT_TRUE(d.ok()) << d.error().to_string();
+    engine::TaskSpec spec;
+    spec.kind = "lidar_imu";
+    spec.name = "lidar imu";
+    spec.sensors = {"ouster", "imu"};
+    spec.dataset_ids = {d.value().id};
+    ASSERT_TRUE(e->create_task(spec).ok());
+  }
+  MainWindow w;
+  w.show();
+  ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
+  w.tabs()->setCurrentIndex(2);
+  QWidget* tasks = w.tabs()->currentWidget();
+  // Sensor slots follow the algorithm: a LiDAR and an IMU combo with the task's sensors.
+  QStringList chosen;
+  for (auto* c : tasks->findChildren<QComboBox*>()) chosen << c->currentText();
+  EXPECT_TRUE(chosen.contains("ouster")) << chosen.join(",").toStdString();
+  EXPECT_TRUE(chosen.contains("imu")) << chosen.join(",").toStdString();
+  QPushButton* run = button(tasks, "Run");
+  ASSERT_NE(run, nullptr);
+  run->click();
+  ASSERT_TRUE(wait_until([&] { return run->isEnabled(); }, 120000)) << "run did not finish";
+  w.tabs()->setCurrentIndex(3);
+  QWidget* history = w.tabs()->currentWidget();
+  auto* runs = history->findChild<QTableWidget*>("runs");
+  ASSERT_NE(runs, nullptr);
+  ASSERT_EQ(runs->rowCount(), 1);
+  EXPECT_EQ(runs->item(0, 1)->text(), "succeeded");
+  QPushButton* validate = button(history, "Validate (acceptance)");
+  ASSERT_NE(validate, nullptr);
+  validate->click();
+  auto* validations = history->findChild<QTableWidget*>("validations");
+  ASSERT_TRUE(wait_until([&] { return validations->rowCount() == 1; }, 30000));
+  auto* checks = history->findChild<QTableWidget*>("checks");
+  ASSERT_TRUE(wait_until([&] { return checks->rowCount() >= 13; }, 5000));  // every lidar_imu check listed
+  w.close();
+  if (!std::getenv("MSCAL_KEEP_TEST_DIR")) fs::remove_all(root);
 }
 
 TEST(Gui, TargetEditorRoundTrips) {
