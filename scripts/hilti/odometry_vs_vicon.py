@@ -5,7 +5,8 @@ The odometry is turned into a prism trajectory (p_prism_w = R_wl p_prism_l + p_w
 position in the LiDAR frame from the provider calibration: /tf_static imu -> prism and
 calibration.yaml's os_sensor pose (both ROS tf convention), so both trajectories describe the same
 point; then path lengths and displacements over 1 s windows are compared (norms, so the unknown
-odometry-world to Vicon rotation does not matter).
+odometry-world to Vicon rotation does not matter). Diagnostics for a shortfall: the Vicon-LiDAR time
+offset that best aligns the speeds, and the ratio binned by the window's rotation and speed.
 
 usage: python3 -I scripts/hilti/odometry_vs_vicon.py --pkgs <dir with rosbags> --bag <bag> --run <run dir>
          --origin-ns <IMU origin ns of the run's IMU stream> --calibration <calibration.yaml>
@@ -85,3 +86,32 @@ d_vic = np.linalg.norm(pv_i[step:] - pv_i[:-step], axis=1)[both]
 moving = d_vic > 0.2
 print(f"prism displacement over 1 s (> 0.2 m, n={moving.sum()}): median ratio odometry/Vicon "
       f"{np.median(d_odo[moving] / d_vic[moving]):.4f}, median |difference| {np.median(np.abs(d_odo - d_vic)[moving]) * 1e3:.1f} mm")
+
+# Time offset between the Vicon and LiDAR stamps: maximise the correlation of 0.1 s speeds.
+sp_odo = np.linalg.norm(np.diff(prism_odo, axis=0), axis=1)
+best = (0.0, -1.0)
+for off in np.arange(-0.5, 0.5001, 0.005):
+    pv_o = np.stack([np.interp(t_odo + off, tv, pv[:, k]) for k in range(3)], 1)
+    sp_v = np.linalg.norm(np.diff(pv_o, axis=0), axis=1)
+    c = np.corrcoef(sp_odo[inside[1:]], sp_v[inside[1:]])[0, 1]
+    if c > best[1]:
+        best = (off, c)
+off = best[0]
+pv_o = np.stack([np.interp(t_odo + off, tv, pv[:, k]) for k in range(3)], 1)
+d_vo = np.linalg.norm(pv_o[step:] - pv_o[:-step], axis=1)[both]
+ratio = d_odo / np.maximum(d_vo, 1e-9)
+mv = d_vo > 0.2
+print(f"best Vicon time offset {off * 1e3:+.0f} ms (speed correlation {best[1]:.3f}); ratio after it {np.median(ratio[mv]):.4f}")
+# Rotation of the LiDAR over each window (from the odometry quaternions) and speed.
+rot = []
+for i in range(len(q_odo) - step):
+    Ra, Rb = quat(q_odo[i]), quat(q_odo[i + step])
+    rot.append(np.degrees(np.arccos(np.clip((np.trace(Ra.T @ Rb) - 1) / 2, -1, 1))))
+rot = np.array(rot)[both]
+for name, v, edges in (("rotation per s [deg]", rot, [0, 10, 20, 40, 400]), ("prism speed [m/s]", d_vo, [0.2, 0.6, 1.0, 1.4, 5])):
+    cells = []
+    for lo, hi in zip(edges[:-1], edges[1:]):
+        m = mv & (v >= lo) & (v < hi)
+        if m.sum() >= 10:
+            cells.append(f"[{lo},{hi}) n={m.sum()} {np.median(ratio[m]):.3f}")
+    print(f"ratio by {name}: " + "; ".join(cells))

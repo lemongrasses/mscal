@@ -46,6 +46,10 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
   1 s windows, median ratio 0.970 with scan-to-scan registration (1.0), 0.980 with a local map of
   10 scans (1.1). Synthetic scene: 0.994–1.002.
 - Effect: the lever-arm fit sees a shortened trajectory (trajectory_scale, Required: 0.91 with 1.1).
-- The local map removed part of it (the ring-pattern pull). Remaining suspects (unverified): Ouster
-  range or beam-angle calibration, a Vicon/LiDAR time offset, the hall's geometry.
-- Next: a recording with calibration motion; compare segment by segment against Vicon.
+- The local map removed part of it (the ring-pattern pull).
+- Breakdown (2026-10-23, `scripts/hilti/odometry_vs_vicon.py`): by rotation over the 1 s window
+  0.983 / 0.986 / 0.985 below 40 deg/s, **0.943 above 40 deg/s** (65 windows); by speed no trend
+  (0.97–1.03). Best Vicon/LiDAR stamp alignment −50 ms, ratio 0.981 after it (time offset is not
+  the cause). So: ~1.5 % independent of motion (range scale or the reference — unresolved) plus a
+  larger shortfall in fast rotations (de-skew or registration during fast turns).
+- Next: a recording with calibration motion; look at fast-rotation windows (de-skew).
