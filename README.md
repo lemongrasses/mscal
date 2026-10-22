@@ -56,6 +56,9 @@ Formats: `kitti_cam_to_cam`, `kitti_velo_to_cam`, `kalibr_camchain` (camera_intr
 
 - `.github/workflows/ci.yml`: build + tests on x86_64 (`headless`, `dev`) and ARM64
   (`ubuntu-22.04-arm`, `headless`) for `vnext/**` pushes and pull requests. Dataset tests skip there.
+  Job `jetson-like` reproduces the Jetson's package set (device snapshot 2026-10-20, JetPack 6.2) on
+  the ARM64 runner, including NVIDIA's OpenCV 4.8.0 from the Jetson apt repository — the device
+  builds against 4.8.0, not Ubuntu's 4.5.4. It is not the device (no Tegra kernel, GPU, sensors).
 - On the Jetson: `scripts/jetson_check.sh [headless|dev]` builds and runs the tests and writes
   `build/<preset>/jetson_check.txt` (environment + summary). It does not touch any sensor.
 

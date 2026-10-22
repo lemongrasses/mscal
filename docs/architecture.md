@@ -71,3 +71,4 @@ Rule: lower layers never depend on higher ones; no GUI framework below `apps/gui
 | 8 Camera–IMU full extrinsic (`camera_imu`: + translation by IMU pre-integration, linear) | done; EuRoC 10 mm, TUM-VI 1.4 mm from references |
 | later: joint nonlinear camera–IMU refinement (Ceres) | approved by the owner as an addition; the linear method stays |
 | later: LiDAR–IMU | not started; Hilti bags (bz2 ROS 1) to be converted offline first (owner) |
+| later: visual GUI — capture window (frame view with detected corners, X/Y/Size/Skew coverage bars, accept/reject, then Calibrate, like ROS `camera_calibration`), interactive residual / overlay views, 3D LiDAR view | planned after the algorithms (owner, 2026-10-22); first frame source is replay of recorded datasets/bags (no hardware); ROS 2 topics or Basler pylon later, after owner approval |

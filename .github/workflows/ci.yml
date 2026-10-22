@@ -38,3 +38,43 @@ jobs:
         with:
           name: ctest-${{ matrix.runner }}-${{ matrix.preset }}
           path: build/${{ matrix.preset }}/Testing/Temporary/LastTest.log
+
+  jetson-like:
+    # The Jetson's build environment on an ARM64 runner, from the device snapshot of 2026-10-20
+    # (Orin NX, JetPack 6.2 / L4T R36.4.3): Ubuntu 22.04, GCC 11.4, CMake 3.22.1, Eigen 3.4.0,
+    # yaml-cpp 0.7.0, Qt 5.15.3, and NVIDIA's OpenCV 4.8.0 (libopencv-dev from the Jetson repo,
+    # replacing Ubuntu's 4.5.4 headers). Not the device itself: no Tegra kernel, GPU or sensors.
+    runs-on: ubuntu-22.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        preset: [headless, dev]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install dependencies (Jetson package set)
+        run: |
+          curl -fsSL https://repo.download.nvidia.com/jetson/jetson-ota-public.asc \
+            | sudo gpg --dearmor -o /usr/share/keyrings/jetson-ota.gpg
+          echo "deb [arch=arm64 signed-by=/usr/share/keyrings/jetson-ota.gpg] https://repo.download.nvidia.com/jetson/common r36.4 main" \
+            | sudo tee /etc/apt/sources.list.d/jetson-common.list
+          sudo apt-get update
+          sudo apt-get install -y ninja-build libeigen3-dev libyaml-cpp-dev python3 python3-numpy python3-opencv \
+                                  libopencv=4.8.0-1-g6371ee1 libopencv-dev=4.8.0-1-g6371ee1
+          if [ "${{ matrix.preset }}" = "dev" ]; then sudo apt-get install -y qtbase5-dev; fi
+          gcc --version | head -1; cmake --version | head -1
+          dpkg-query -W libopencv-dev libeigen3-dev libyaml-cpp-dev
+      - name: Build
+        run: scripts/dev.sh build ${{ matrix.preset }}
+      - name: Linked against NVIDIA OpenCV 4.8
+        run: |
+          grep OpenCV_DIR build/${{ matrix.preset }}/CMakeCache.txt
+          ldd build/${{ matrix.preset }}/bin/mscal | grep opencv_core
+          ldd build/${{ matrix.preset }}/bin/mscal | grep -q 'libopencv_core\.so\.408 => /usr/lib/'
+      - name: Test
+        run: scripts/dev.sh test ${{ matrix.preset }} --output-on-failure
+      - name: Keep test logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ctest-jetson-like-${{ matrix.preset }}
+          path: build/${{ matrix.preset }}/Testing/Temporary/LastTest.log
