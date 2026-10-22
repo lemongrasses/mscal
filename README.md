@@ -61,9 +61,12 @@ Formats: `kitti_cam_to_cam`, `kitti_velo_to_cam`, `kalibr_camchain` (camera_intr
   builds against 4.8.0, not Ubuntu's 4.5.4. It is not the device (no Tegra kernel, GPU, sensors).
 - On the Jetson: `scripts/jetson_check.sh [headless|dev]` builds and runs the tests and writes
   `build/<preset>/jetson_check.txt` (environment + summary). It does not touch any sensor.
+- Without the Jetson: `scripts/docker_check.sh [headless|dev]` runs the same check in an ARM64
+  image with the Jetson's package set (`docker/jetson-like`; QEMU on x86, slow).
 
 ## Documentation
 
 - `docs/architecture.md` — layers, data model, status
 - `docs/adr/` — architecture decisions
 - `docs/legacy.md` — where the old code and its test baseline are
+- `docs/known-issues.md` — open issues (kept open until the cause is found)

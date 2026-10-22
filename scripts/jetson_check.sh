@@ -14,7 +14,11 @@ OUT="$ROOT/build/$PRESET/jetson_check.txt"
 mkdir -p "$ROOT/build/$PRESET"
 {
   echo "date: $(date -Iseconds)"
-  echo "git: $(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null) $(git -C "$ROOT" status --porcelain | wc -l) dirty file(s)"
+  if head=$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null); then
+    echo "git: $head $(git -C "$ROOT" status --porcelain | wc -l) dirty file(s)"
+  else
+    echo "git: unknown (no repository metadata, e.g. a container mount of a worktree)"
+  fi
   echo "machine: $(uname -m) $(uname -r)"
   [ -f /etc/nv_tegra_release ] && echo "l4t: $(head -1 /etc/nv_tegra_release)"
   echo "os: $(. /etc/os-release; echo "$PRETTY_NAME")"
