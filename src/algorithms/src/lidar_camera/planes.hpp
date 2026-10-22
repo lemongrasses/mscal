@@ -54,6 +54,7 @@ Pose align_planes(const std::vector<std::pair<Plane, Plane>>& pairs, const cv::V
 struct PlaneGroup {
   Plane cam_plane;
   std::vector<cv::Vec3d> lidar_points;
+  double weight = 1.0;  // per-point weight in the refinement (e.g. 1/points for equal boards)
 };
 struct RefineResult {
   bool ok = false;
@@ -68,7 +69,7 @@ struct RefineResult {
 // in scale (wrong square size or focal length, or a LiDAR range bias), which no rigid T absorbs.
 RefineResult refine_point_to_plane(const std::vector<PlaneGroup>& groups, const Pose& init, int max_iterations = 50,
                                    bool estimate_scale = false);
-double point_to_plane_rms(const std::vector<PlaneGroup>& groups, const Pose& pose);
+double point_to_plane_rms(const std::vector<PlaneGroup>& groups, const Pose& pose, double scale = 1.0);
 
 // sqrt of the smallest eigenvalue of mean(n n^T) over unit normals: 0 when all normals lie in
 // one plane (a translation direction is unobservable), 1/sqrt(3) for three orthogonal ones.

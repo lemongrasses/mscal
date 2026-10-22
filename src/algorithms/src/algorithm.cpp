@@ -9,6 +9,44 @@
 
 namespace mscal::algorithms {
 
+namespace {
+
+Status check_rigid(const Json& T, const std::string& what) {
+  try {
+    double R[3][3];
+    for (int r = 0; r < 3; ++r) {
+      for (int c = 0; c < 3; ++c) R[r][c] = T.at("rotation").at(static_cast<std::size_t>(r)).at(static_cast<std::size_t>(c)).get<double>();
+    }
+    for (int r = 0; r < 3; ++r) (void)T.at("translation").at(static_cast<std::size_t>(r)).get<double>();
+    for (int a = 0; a < 3; ++a) {  // orthonormal rows
+      for (int b = 0; b < 3; ++b) {
+        double d = 0;
+        for (int k = 0; k < 3; ++k) d += R[a][k] * R[b][k];
+        if (std::abs(d - (a == b ? 1.0 : 0.0)) > 1e-4) return make_error("params.values", what + ".rotation is not a rotation matrix");
+      }
+    }
+  } catch (const std::exception& e) {
+    return make_error("params.values", what + " needs rotation (3x3) and translation (3): " + e.what());
+  }
+  return ok_status();
+}
+
+}  // namespace
+
+Status check_result_values(const std::string& kind, const Json& values) {
+  if (kind == "camera_intrinsics") {
+    auto c = camera_intrinsics::CameraModel::from_json(values);
+    if (!c.ok()) return c.error();
+    if (c.value().width <= 0 || c.value().height <= 0 || !(c.value().fx > 0) || !(c.value().fy > 0)) {
+      return make_error("params.values", "camera intrinsics need a positive image size and focal length");
+    }
+    return ok_status();
+  }
+  if (kind == "camera_imu") return values.contains("T_cam_imu") ? check_rigid(values["T_cam_imu"], "T_cam_imu") : make_error("params.values", "missing T_cam_imu");
+  if (kind == "lidar_camera") return values.contains("T_cam_lidar") ? check_rigid(values["T_cam_lidar"], "T_cam_lidar") : make_error("params.values", "missing T_cam_lidar");
+  return make_error("params.kind", "external parameters of kind '" + kind + "' are not supported");
+}
+
 Json AlgorithmInfo::default_settings() const {
   Json j = Json::object();
   for (const auto& s : settings) j[s.key] = s.default_value;

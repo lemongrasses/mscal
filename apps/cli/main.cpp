@@ -235,10 +235,45 @@ int main(int argc, char** argv) {
   });
 
   // ---- task
+  // ---- external parameter sets
+  auto* params = app.add_subcommand("params", "External calibration parameters (not solved by mscal)")->require_subcommand(1);
+  auto* p_import = params->add_subcommand("import", "Import a calibration file (kept with its source and frames)");
+  mscal::engine::ParameterImport p_spec;
+  std::string p_file;
+  p_import->add_option("file", p_file)->required();
+  p_import->add_option("--format", p_spec.format, "kitti_cam_to_cam | kitti_velo_to_cam | kalibr_camchain")->required();
+  p_import->add_option("--kind", p_spec.kind, "camera_intrinsics | camera_imu | lidar_camera")->required();
+  p_import->add_option("--sensor", p_spec.sensors, "subject sensors in the kind's order")->required();
+  p_import->add_option("--select", p_spec.selector, "part of the file, e.g. 00 (KITTI camera) or cam0 (Kalibr)");
+  p_import->add_option("--source-type", p_spec.source_type,
+                       "vendor_certificate | datasheet | document | prior_system | reference_dataset | manual");
+  p_import->add_option("--description", p_spec.description, "where the values come from, in words");
+  p_import->add_option("--name", p_spec.name);
+  p_import->add_option("--notes", p_spec.notes);
+  p_import->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    p_spec.file = p_file;
+    auto p = eng->import_parameters(p_spec);
+    if (!p.ok()) { rc = fail(p.error()); return; }
+    std::cout << p.value().id << "  " << p.value().kind << "  " << p.value().name << "\n"
+              << "  source " << p.value().source.type << ": " << p.value().source.format << " "
+              << p.value().source.selector << " " << p.value().source.file << "\n"
+              << "  frames " << p.value().frames.dump() << "\n";
+  });
+  params->add_subcommand("list", "List external parameter sets")->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    for (const auto& p : eng->parameter_sets()) {
+      std::cout << p.id << "  " << p.kind << "  " << p.name << "  [" << p.source.type << ", " << p.source.format
+                << (p.source.selector.empty() ? "" : " " + p.source.selector) << "]\n";
+    }
+  });
+
   auto* task = app.add_subcommand("task", "Manage calibration tasks")->require_subcommand(1);
   auto* task_create = task->add_subcommand("create", "Create a task");
   std::string t_kind = "camera_intrinsics", t_algo, t_name, t_target, t_vmode = "holdout", t_vds;
-  std::vector<std::string> t_sensors, t_datasets, t_sets;
+  std::vector<std::string> t_sensors, t_datasets, t_sets, t_inputs;
   double t_hold = 0.2;
   task_create->add_option("--kind", t_kind);
   task_create->add_option("--name", t_name);
@@ -250,6 +285,7 @@ int main(int argc, char** argv) {
   task_create->add_option("--validation", t_vmode, "holdout | none | dataset");
   task_create->add_option("--holdout-fraction", t_hold);
   task_create->add_option("--validation-dataset", t_vds);
+  task_create->add_option("--input", t_inputs, "input=parameter-set id (repeatable); default: the Active result");
   task_create->callback([&] {
     auto eng = open_or_die(workspace_dir(ws_opt), &rc);
     if (!eng) return;
@@ -258,6 +294,11 @@ int main(int argc, char** argv) {
     spec.name = t_name;
     spec.algorithm_id = t_algo;
     spec.sensors = t_sensors;
+    for (const auto& kv : t_inputs) {
+      const auto eq = kv.find('=');
+      if (eq == std::string::npos) { rc = fail("--input expects input=parameter-set"); return; }
+      spec.input_sources[kv.substr(0, eq)] = kv.substr(eq + 1);
+    }
     for (const auto& d : t_datasets) {
       auto id = resolve_id(eng->store().datasets(), d, "dataset");
       if (!id.ok()) { rc = fail(id.error()); return; }

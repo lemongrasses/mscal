@@ -215,12 +215,12 @@ Pose align_planes(const std::vector<std::pair<Plane, Plane>>& pairs, const cv::V
   return pose;
 }
 
-double point_to_plane_rms(const std::vector<PlaneGroup>& groups, const Pose& pose) {
+double point_to_plane_rms(const std::vector<PlaneGroup>& groups, const Pose& pose, double scale) {
   double sum = 0;
   std::size_t n = 0;
   for (const auto& g : groups) {
     for (const auto& p : g.lidar_points) {
-      const double r = g.cam_plane.n.dot(pose.R * p + pose.t) + g.cam_plane.d;
+      const double r = g.cam_plane.n.dot(pose.R * p + pose.t) + scale * g.cam_plane.d;
       sum += r * r;
       ++n;
     }
@@ -249,10 +249,10 @@ RefineResult refine_point_to_plane(const std::vector<PlaneGroup>& groups, const 
         const cv::Vec3d jw = q.cross(n);  // d r / d omega
         J[0] = jw[0], J[1] = jw[1], J[2] = jw[2], J[3] = n[0], J[4] = n[1], J[5] = n[2], J[6] = g.cam_plane.d;
         for (int i = 0; i < np; ++i) {
-          b->at<double>(i) += J[i] * r;
-          for (int j = 0; j < np; ++j) A->at<double>(i, j) += J[i] * J[j];
+          b->at<double>(i) += g.weight * J[i] * r;
+          for (int j = 0; j < np; ++j) A->at<double>(i, j) += g.weight * J[i] * J[j];
         }
-        cost += r * r;
+        cost += g.weight * r * r;
       }
     }
     return cost;
@@ -298,7 +298,7 @@ RefineResult refine_point_to_plane(const std::vector<PlaneGroup>& groups, const 
     }
   }
   res.scale = scale;
-  res.rms = std::sqrt(cost / static_cast<double>(res.points));
+  res.rms = point_to_plane_rms(groups, res.pose, scale);  // unweighted
   res.ok = invertible && std::isfinite(cost);
   return res;
 }

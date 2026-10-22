@@ -1,9 +1,7 @@
 # ADR-0004: vNext core data model and workspace persistence
 
-**Status:** Accepted (owner, 2026-10-22: "storage uses versioned JSON first"). The three open
-questions below remain open; implementation takes the conservative choice for each
-(no manual retire of Active; datasheet-sourced inputs are allowed but labelled; local ext4
-only, with a warning elsewhere) until the owner decides.
+**Status:** Accepted (owner, 2026-10-22: "storage uses versioned JSON first"). The open
+questions were delegated to engineering by the owner on 2026-10-22 and are decided below.
 **Date:** 2026-10-22
 **Deciders:** Product/project owner (user); engineering
 
@@ -182,16 +180,24 @@ Workspaces are supported only on local POSIX file systems (ext4).
 - multiple users need access;
 - projects must live on external drives formatted as exFAT/NTFS.
 
-## Open questions (owner decisions)
+## Former open questions (decided 2026-10-22, engineering, delegated by the owner)
 
-1. Can a user manually retire an Active (logged as an event, with no replacement)?
-2. Can results that consumed `datasheet`-labelled inputs count toward formal System acceptance,
-   or only diagnostic?
-3. Is local ext4 an acceptable restriction for workspaces on the Jetson?
+1. Manual retire of an Active: **not in v1.** An Active changes only by adopting a replacement;
+   Invalid / Stale / Blocked are shown, never cleared by hand.
+2. Inputs from external parameter sets (datasheet, vendor certificate, document, prior system,
+   reference dataset): **allowed in formal acceptance, always labelled.** The owner confirmed
+   external calibrations may be imported if their source and frames are kept and they are not
+   treated as mscal Runs. Implemented as `ExternalParameterSet` (`params/<id>.json`, immutable,
+   content-hashed; kind, sensors, values in the kind's result format, source type / description /
+   file / file sha256 / format / selector, frame conventions). A Task names it per input
+   (`input_sources`, Task schema v2; v1 tasks read as "all inputs from Active"); the Run binding
+   records `source: external` + id + revision, and exports print the source. Parameter sets are
+   never Active and cannot be adopted.
+3. Workspaces on local POSIX file systems (ext4 on the Jetson): **accepted.**
 
 ## Action items
 
-1. [ ] Owner answers the three open questions.
+1. [x] Open questions decided (see above).
 2. [ ] Draft JSON Schemas for every entity, the ID scheme (ULID candidate), and unit / frame /
        time-offset conventions (E-02).
 3. [ ] Specify the persistence contract and fault-injection tests: kill during a write, torn log

@@ -9,6 +9,7 @@
 #include "mscal/core/version.hpp"
 #include "mscal/data/dataset_reader.hpp"
 #include "mscal/targets/target.hpp"
+#include "param_formats.hpp"
 
 namespace mscal::engine {
 namespace {
@@ -230,6 +231,11 @@ Result<model::Task> Engine::create_task(const TaskSpec& spec) {
   }
   t.dataset_ids = spec.dataset_ids;
   t.validation_data = spec.validation_data;
+  for (const auto& [input, set] : spec.input_sources) {
+    auto id = check_input_source(*algo, t.sensors, input, set);
+    if (!id.ok()) return id.error();
+    t.input_sources[input] = id.value();
+  }
   for (const auto& c : algo->info().checks) {
     if (!c.default_threshold.is_null()) t.acceptance.thresholds[c.id] = c.default_threshold;
     if (c.check_class == model::CheckClass::Optional && c.enabled_by_default) {
@@ -241,6 +247,123 @@ Result<model::Task> Engine::create_task(const TaskSpec& spec) {
   MSCAL_TRY(algo->check_settings(t.settings));
   MSCAL_TRY(store_->save_task(t));
   return t;
+}
+
+// ---- external parameter sets
+
+namespace {
+
+// Sensor roles of a kind's subject sensors (as the algorithms of that kind declare them).
+const std::map<std::string, std::vector<model::SensorRole>>& parameter_kinds() {
+  static const std::map<std::string, std::vector<model::SensorRole>> kinds = {
+      {"camera_intrinsics", {model::SensorRole::Camera}},
+      {"camera_imu", {model::SensorRole::Camera, model::SensorRole::Imu}},
+      {"lidar_camera", {model::SensorRole::Camera, model::SensorRole::Lidar}}};
+  return kinds;
+}
+
+Result<std::string> file_sha256(const fs::path& p) {
+  auto text = read_file(p);
+  if (!text.ok()) return text.error();
+  return sha256_hex(text.value());
+}
+
+}  // namespace
+
+Result<model::ExternalParameterSet> Engine::import_parameters(const ParameterImport& spec) {
+  const auto& kinds = parameter_kinds();
+  const auto k = kinds.find(spec.kind);
+  if (k == kinds.end()) return make_error("params.kind", "external parameters of kind '" + spec.kind + "' are not supported");
+  static const std::vector<std::string> source_types = {"vendor_certificate", "datasheet", "document",
+                                                        "prior_system", "reference_dataset", "manual"};
+  if (std::find(source_types.begin(), source_types.end(), spec.source_type) == source_types.end()) {
+    return make_error("params.source", "source type must be one of vendor_certificate, datasheet, document, "
+                                       "prior_system, reference_dataset, manual");
+  }
+  if (spec.sensors.size() != k->second.size()) {
+    return make_error("params.sensors", spec.kind + " needs " + std::to_string(k->second.size()) + " sensor(s)");
+  }
+  model::ExternalParameterSet p;
+  for (std::size_t i = 0; i < spec.sensors.size(); ++i) {
+    auto s = find_sensor(spec.sensors[i]);
+    if (!s.ok()) return s.error();
+    if (s.value().role != k->second[i]) {
+      return make_error("params.sensors", "sensor '" + s.value().name + "' is a " + model::to_string(s.value().role) +
+                                              "; position " + std::to_string(i + 1) + " needs a " +
+                                              model::to_string(k->second[i]));
+    }
+    p.sensors.push_back(s.value().id);
+  }
+  std::error_code ec;
+  const fs::path file = fs::absolute(spec.file, ec);
+  auto parsed = detail::parse_parameter_file(spec.format, file, spec.kind, spec.selector);
+  if (!parsed.ok()) return parsed.error();
+  MSCAL_TRY(algorithms::check_result_values(spec.kind, parsed.value().values));
+  auto sha = file_sha256(file);
+  if (!sha.ok()) return sha.error();
+  p.id = new_id("par");
+  p.kind = spec.kind;
+  p.name = spec.name.empty() ? spec.kind + " from " + file.filename().string() : spec.name;
+  p.values = parsed.value().values;
+  p.frames = parsed.value().frames;
+  p.source.type = spec.source_type;
+  p.source.description = spec.description;
+  p.source.file = file.string();
+  p.source.file_sha256 = sha.value();
+  p.source.format = spec.format;
+  p.source.selector = parsed.value().selector;
+  p.notes = spec.notes;
+  p.created_at = utc_now_iso8601();
+  return store_->add_parameters(p);
+}
+
+std::vector<model::ExternalParameterSet> Engine::parameter_sets() const { return store_->parameter_sets(); }
+
+Result<model::ExternalParameterSet> Engine::find_parameters(const std::string& id_or_prefix) const {
+  std::vector<model::ExternalParameterSet> hits;
+  for (auto& p : store_->parameter_sets()) {
+    if (p.id == id_or_prefix) return p;
+    if (!id_or_prefix.empty() && p.id.rfind(id_or_prefix, 0) == 0) hits.push_back(p);
+  }
+  if (hits.size() == 1) return hits.front();
+  return make_error("params.not_found", hits.empty() ? "no parameter set '" + id_or_prefix + "'"
+                                                      : "parameter set prefix '" + id_or_prefix + "' is ambiguous");
+}
+
+Result<std::string> Engine::check_input_source(const algorithms::Algorithm& algo, const std::vector<std::string>& sensors,
+                                               const std::string& input, const std::string& parameter_set) const {
+  const auto& inputs = algo.info().inputs;
+  const auto in = std::find_if(inputs.begin(), inputs.end(), [&](const algorithms::InputSpec& i) { return i.name == input; });
+  if (in == inputs.end()) return make_error("task.input", algo.info().id + " has no input '" + input + "'");
+  auto p = find_parameters(parameter_set);
+  if (!p.ok()) return p.error();
+  if (p.value().kind != in->kind) {
+    return make_error("task.input", "input '" + input + "' needs " + in->kind + ", parameter set is " + p.value().kind);
+  }
+  if (in->sensor_index >= sensors.size() || p.value().sensors != std::vector<std::string>{sensors[in->sensor_index]}) {
+    return make_error("task.input", "parameter set " + p.value().id + " belongs to other sensors than input '" + input + "'");
+  }
+  return p.value().id;
+}
+
+Result<model::Task> Engine::set_task_input_source(const std::string& task_id, const std::string& input,
+                                                  const std::string& parameter_set_id) {
+  auto t = store_->task(task_id);
+  if (!t.ok()) return t.error();
+  model::Task task = t.value();
+  auto algo = registry_->algorithm(task.algorithm_id);
+  if (!algo) return make_error("task.algorithm", "algorithm " + task.algorithm_id + " is not available");
+  if (parameter_set_id.empty()) {
+    task.input_sources.erase(input);
+  } else {
+    auto id = check_input_source(*algo, task.sensors, input, parameter_set_id);
+    if (!id.ok()) return id.error();
+    task.input_sources[input] = id.value();
+  }
+  ++task.revision;
+  task.updated_at = utc_now_iso8601();
+  MSCAL_TRY(store_->save_task(task));
+  return task;
 }
 
 Result<model::Task> Engine::update_task_settings(const std::string& task_id, const Json& patch) {
@@ -339,12 +462,28 @@ Result<std::shared_ptr<RunHandle>> Engine::start_run(const std::string& task_id)
     }
     run.datasets.push_back({d.record.id, chk.value().current.manifest_sha256});
   }
-  // Inputs: bind each declared upstream calibration to the current Active result (identity and
-  // values are copied into the Run). A missing or not-valid required input stops the run.
+  // Inputs: bind each declared upstream calibration to the current Active result, or to the
+  // external parameter set the task names for it (identity and values are copied into the Run).
+  // A missing or not-valid required input stops the run.
   if (!algo->info().inputs.empty()) {
     const auto active = active_slots(false);
     for (const auto& in : algo->info().inputs) {
       if (in.sensor_index >= task.sensors.size()) return make_error("run.preflight", "input " + in.name + ": no such sensor");
+      if (const auto ext = task.input_sources.find(in.name); ext != task.input_sources.end()) {
+        auto id = check_input_source(*algo, task.sensors, in.name, ext->second);
+        if (!id.ok()) return id.error();
+        auto p = store_->parameters(id.value());
+        if (!p.ok()) return p.error();
+        model::InputBinding b;
+        b.name = in.name;
+        b.source = "external";
+        b.external_id = p.value().id;
+        b.external_revision = p.value().revision;
+        b.values = p.value().values;
+        b.values_sha256 = sha256_hex(b.values.dump());
+        run.inputs.push_back(std::move(b));
+        continue;
+      }
       const std::string key = model::slot_key(in.kind, {task.sensors[in.sensor_index]});
       const auto it = std::find_if(active.begin(), active.end(), [&](const SlotStatus& st) { return st.slot_key == key; });
       std::string problem;

@@ -72,8 +72,9 @@ struct LidarCameraScene {
     return pts;
   }
 
-  // Writes image_00/ (two identical frames) and velodyne_points/ (two .bin scans).
-  void write_kitti_raw(const std::filesystem::path& dir, double noise, unsigned seed) const {
+  // Writes image_00/ (two identical frames) and velodyne_points/ (two .bin scans). `range_scale`
+  // scales every LiDAR range (a range-calibration error), 1 = exact.
+  void write_kitti_raw(const std::filesystem::path& dir, double noise, unsigned seed, double range_scale = 1.0) const {
     namespace fs = std::filesystem;
     fs::create_directories(dir / "image_00" / "data");
     fs::create_directories(dir / "velodyne_points" / "data");
@@ -88,7 +89,7 @@ struct LidarCameraScene {
       vts << "2011-09-26 15:52:4" << f << ".010000000\n";
       std::ofstream bin(dir / "velodyne_points" / "data" / (std::string(name) + ".bin"), std::ios::binary);
       for (std::size_t i = static_cast<std::size_t>(f); i < pts.size(); i += 2) {  // alternate points per scan
-        const cv::Vec3d l = R.t() * (pts[i] - t);
+        const cv::Vec3d l = range_scale * (R.t() * (pts[i] - t));
         const float v[4] = {static_cast<float>(l[0]), static_cast<float>(l[1]), static_cast<float>(l[2]), 0.f};
         bin.write(reinterpret_cast<const char*>(v), sizeof(v));
       }

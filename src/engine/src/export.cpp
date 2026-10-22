@@ -161,6 +161,25 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     datasets.push_back({{"id", d.dataset_id}, {"name", rec.ok() ? rec.value().name : ""},
                         {"path", rec.ok() ? rec.value().path : ""}, {"fingerprint", d.fingerprint}});
   }
+  // Inputs with their provenance: an Active result (run, validation) or an external parameter
+  // set (never solved by mscal: its source and frame conventions are carried along).
+  Json inputs = Json::array();
+  for (const auto& in : run.inputs) {
+    Json i = {{"name", in.name}, {"source", in.source}, {"values_sha256", in.values_sha256}};
+    if (in.source == "external") {
+      i["external_id"] = in.external_id;
+      i["external_revision"] = in.external_revision;
+      if (auto p = store_->parameters(in.external_id); p.ok()) {
+        i["parameter_set"] = {{"name", p.value().name}, {"source", p.value().source}, {"frames", p.value().frames},
+                              {"content_sha256", p.value().content_sha256}};
+      }
+    } else {
+      i["slot_key"] = in.slot_key;
+      i["run_id"] = in.run_id;
+      i["validation_id"] = in.validation_id;
+    }
+    inputs.push_back(std::move(i));
+  }
   Json doc = {
       {"schema", "mscal.calibration_export.v1"},
       {"status", res.formal ? "formal" : "diagnostic"},
@@ -174,7 +193,7 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
       {"provenance",
        {{"run_id", run.id}, {"run_content_sha256", run.content_sha256}, {"task_id", run.task_id},
         {"task_revision", run.task_revision}, {"algorithm", {{"id", run.algorithm_id}, {"version", run.algorithm_version}}},
-        {"settings", run.settings}, {"datasets", datasets}, {"selection", run.selection}}}};
+        {"settings", run.settings}, {"datasets", datasets}, {"inputs", inputs}, {"selection", run.selection}}}};
   if (val) {
     doc["validation"] = {{"id", val->id}, {"mode", model::to_string(val->mode)},
                          {"validator", {{"id", val->validator_id}, {"version", val->validator_version}}},
@@ -329,6 +348,21 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     for (const auto& d : datasets) {
       h << "<tr><th>Dataset</th><td>" << esc(d["name"]) << " — <code>" << esc(d["path"]) << "</code><br>fingerprint <code>"
         << esc(d["fingerprint"]) << "</code></td></tr>";
+    }
+    for (const auto& i : inputs) {
+      h << "<tr><th>Input " << esc(i["name"]) << "</th><td>";
+      if (i["source"] == "external") {
+        const Json ps = i.value("parameter_set", Json::object());
+        const Json src = ps.value("source", Json::object());
+        h << "<b>external parameters</b> (not solved by mscal) <code>" << esc(i["external_id"]) << "</code> "
+          << esc(ps.value("name", "")) << "<br>source: " << esc(src.value("type", "")) << " — "
+          << esc(src.value("description", "")) << "<br>file <code>" << esc(src.value("file", "")) << "</code> ("
+          << esc(src.value("format", "")) << " " << esc(src.value("selector", "")) << "), sha256 <code>"
+          << esc(src.value("file_sha256", "")) << "</code><br>frames: " << esc(ps.value("frames", Json::object()).dump());
+      } else {
+        h << "Active result <code>" << esc(i["run_id"]) << "</code>, validation <code>" << esc(i["validation_id"]) << "</code>";
+      }
+      h << "</td></tr>";
     }
     if (active) h << "<tr><th>Adopted</th><td>" << esc(active->at) << " by " << esc(active->actor) << " (event " << active->seq << ")</td></tr>";
     h << "<tr><th>Settings</th><td><pre>" << esc(run.settings.dump(2)) << "</pre></td></tr></table>";

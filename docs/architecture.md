@@ -9,7 +9,7 @@ Short, current description of how vNext is built. Decisions with alternatives ar
 | Layer | Library | Responsibility |
 |---|---|---|
 | core | `mscal_core` | `Result`/`Error`, IDs (ULID), hashes, time, crash-safe file IO, workspace lock |
-| model | `mscal_model` | Versioned JSON records: Workspace, Sensor, Dataset, Task, Run, Validation, AdoptionEvent; outcome rules; slot keys |
+| model | `mscal_model` | Versioned JSON records: Workspace, Sensor, Dataset, Task, Run, Validation, AdoptionEvent, ExternalParameterSet; outcome rules; slot keys |
 | store | `mscal_store` | The only code touching workspace files: lock, immutable records, Run `.partial` → seal, recovery of unsealed runs as Aborted, adoption log (seq + CRC, torn last line quarantined) |
 | data | `mscal_data` | Dataset readers (`euroc_asl`, `image_folder`, `kitti_raw`, IMU files), point-cloud scans, sampled-hash fingerprints over the files a reader uses |
 | targets | `mscal_targets` | Checkerboard / AprilGrid / checkerboard-set configs (Kalibr YAML + JSON), object points, detectors (OpenCV, AprilRobotics apriltag with 1- or 2-bit tag borders; several checkerboards of unknown size per image after Geiger et al. 2012) |
@@ -26,6 +26,11 @@ Inconclusive / NotEvaluated. Adopting a Passed acceptance Validation appends an 
 makes the Run the **Active** result of its slot (kind + sensors). Validity reasons (Invalid,
 Stale, Blocked by upstream, dataset changed) are computed from the records, never stored;
 the Active pointer only moves on adoption.
+
+An algorithm input binds the Active result of its slot, or an **ExternalParameterSet** the Task
+names for it: a calibration not solved by mscal (vendor certificate, datasheet, document, prior
+system, reference dataset), imported from a file with its source and frame conventions. It is
+never a Run, never Active and cannot be adopted; Runs and exports record it as an external input.
 
 ## Ported from legacy
 
@@ -61,7 +66,8 @@ Rule: lower layers never depend on higher ones; no GUI framework below `apps/gui
 | 6b Camera–IMU rotation + time offset initialisation (`camera_imu_rotation`) | done on EuRoC and TUM-VI 1024 px; evidence in `docs/evidence/camera_imu.md` |
 | 7a Multi-checkerboard detection (`checkerboard_set`), intrinsics from board sets | done; KITTI 13/13 boards |
 | 7b KITTI raw reader (images, Velodyne `.bin`/`.txt`), stream kind `lidar` | done |
-| 7c LiDAR–camera, target-based (`lidar_camera.target_planes`) | done on synthetic known answer; KITTI run validates as Failed (single-shot intrinsics); evidence in `docs/evidence/lidar_camera.md` |
+| 7c LiDAR–camera, target-based (`lidar_camera.target_planes` 1.1: free distance scale, equal boards) | done on synthetic known answer; KITTI 0.79° / 6.6 cm from its reference with KITTI's intrinsics (validation Failed on normal agreement); evidence in `docs/evidence/lidar_camera.md` |
+| 7d External parameter sets (`mscal params`; KITTI, Kalibr formats) as task inputs | done |
 | 8 Camera–IMU full extrinsic (`camera_imu`: + translation by IMU pre-integration, linear) | done; EuRoC 10 mm, TUM-VI 1.4 mm from references |
-| later: joint nonlinear (continuous-time) camera–IMU refinement | optional; would need a nonlinear least-squares library (e.g. Ceres) — user decision |
-| later: LiDAR–IMU | not started (Hilti bags are bz2-compressed ROS 1; needs a bag reader or conversion and LiDAR odometry) |
+| later: joint nonlinear camera–IMU refinement (Ceres) | approved by the owner as an addition; the linear method stays |
+| later: LiDAR–IMU | not started; Hilti bags (bz2 ROS 1) to be converted offline first (owner) |

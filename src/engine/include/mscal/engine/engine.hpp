@@ -39,6 +39,21 @@ struct TaskSpec {
   std::vector<std::string> dataset_ids;
   model::ValidationDataSpec validation_data;
   Json thresholds = Json::object();   // overrides of default check thresholds
+  // Input name -> ExternalParameterSet id (id or unique id prefix); other inputs bind Active results.
+  std::map<std::string, std::string> input_sources;
+};
+
+// Import of a calibration not solved by mscal (ADR-0004 §6): kept with its source and frames.
+struct ParameterImport {
+  std::string name;
+  std::string kind;                  // camera_intrinsics | camera_imu | lidar_camera
+  std::vector<std::string> sensors;  // names or ids, in the kind's sensor order
+  fs::path file;
+  std::string format;                // kitti_cam_to_cam | kitti_velo_to_cam | kalibr_camchain
+  std::string selector;              // part of the file, e.g. "00" or "cam0" (format default if empty)
+  std::string source_type = "document";  // vendor_certificate | datasheet | document | prior_system | reference_dataset | manual
+  std::string description;
+  std::string notes;
 };
 
 struct StreamSummary {
@@ -144,8 +159,16 @@ class Engine {
   Result<model::Dataset> import_dataset(const DatasetImport& spec);
   Result<DatasetCheck> check_dataset(const std::string& dataset_id);
 
+  // External parameter sets (never Runs, never Active; bindable as task inputs)
+  Result<model::ExternalParameterSet> import_parameters(const ParameterImport& spec);
+  std::vector<model::ExternalParameterSet> parameter_sets() const;
+  Result<model::ExternalParameterSet> find_parameters(const std::string& id_or_prefix) const;
+
   // Tasks
   Result<model::Task> create_task(const TaskSpec& spec);
+  // Binds `input` to an external parameter set (empty: back to the Active result); new revision.
+  Result<model::Task> set_task_input_source(const std::string& task_id, const std::string& input,
+                                            const std::string& parameter_set_id);
   Result<model::Task> update_task_settings(const std::string& task_id, const Json& patch);
   // Formally applies new acceptance settings: bumps the acceptance revision and re-evaluates
   // the Active result of the task's slot with a new Acceptance validation (no solver).
@@ -176,6 +199,9 @@ class Engine {
  private:
   explicit Engine(std::unique_ptr<store::WorkspaceStore> store);
   Result<std::vector<algorithms::ResolvedDataset>> resolve(const std::vector<std::string>& ids);
+  // Checks that a parameter set fits `input` of `algo` for the task sensors; returns its id.
+  Result<std::string> check_input_source(const algorithms::Algorithm& algo, const std::vector<std::string>& sensors,
+                                         const std::string& input, const std::string& parameter_set) const;
   Result<model::Validation> validate_locked(const model::Run& run, const model::Task& task,
                                             model::ValidationMode mode);
   Result<ExportResult> export_impl(const model::Run& run, const model::Validation* validation,

@@ -3,6 +3,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdio>
+#include <fstream>
 
 #include <opencv2/imgcodecs.hpp>
 
@@ -388,6 +389,41 @@ TEST_F(EngineTest, StaleAndBlockedByUpstream) {
   // Re-adopting the original upstream run clears it again.
   adopt(up1, accept(up1));
   EXPECT_TRUE(reasons_of("downstream").empty());
+}
+
+// Kalibr camchain import: intrinsics and camera-IMU extrinsic as external parameter sets.
+TEST_F(EngineTest, KalibrCamchainImport) {
+  ASSERT_TRUE(engine_->add_sensor("imu0", model::SensorRole::Imu).ok());
+  const fs::path yaml = root_ / "camchain-imucam.yaml";
+  std::ofstream(yaml) << "cam0:\n  T_cam_imu:\n  - [0.0, -1.0, 0.0, 0.05]\n  - [0.0, 0.0, -1.0, -0.02]\n"
+                         "  - [1.0, 0.0, 0.0, 0.01]\n  - [0.0, 0.0, 0.0, 1.0]\n  camera_model: pinhole\n"
+                         "  distortion_coeffs: [0.01, -0.02, 0.003, -0.001]\n  distortion_model: equidistant\n"
+                         "  intrinsics: [380.8, 380.9, 510.3, 514.3]\n  resolution: [1024, 1024]\n"
+                         "  timeshift_cam_imu: 0.0042\n";
+  ParameterImport pi;
+  pi.kind = "camera_intrinsics";
+  pi.sensors = {"cam0"};
+  pi.file = yaml;
+  pi.format = "kalibr_camchain";
+  pi.source_type = "prior_system";
+  auto intr = engine_->import_parameters(pi);
+  ASSERT_TRUE(intr.ok()) << intr.error().to_string();
+  EXPECT_EQ(intr.value().values["model"], "pinhole-equi");
+  EXPECT_EQ(intr.value().values["width"], 1024);
+  EXPECT_EQ(intr.value().source.selector, "cam0");
+  pi.kind = "camera_imu";
+  pi.sensors = {"cam0", "imu0"};
+  auto ci = engine_->import_parameters(pi);
+  ASSERT_TRUE(ci.ok()) << ci.error().to_string();
+  EXPECT_DOUBLE_EQ(ci.value().values["T_cam_imu"]["translation"][0].get<double>(), 0.05);
+  EXPECT_DOUBLE_EQ(ci.value().values["timeshift_cam_imu_s"].get<double>(), 0.0042);
+  // Wrong sensor roles and unknown source types are refused.
+  pi.sensors = {"imu0", "cam0"};
+  EXPECT_FALSE(engine_->import_parameters(pi).ok());
+  pi.sensors = {"cam0", "imu0"};
+  pi.source_type = "guess";
+  EXPECT_FALSE(engine_->import_parameters(pi).ok());
+  EXPECT_EQ(engine_->parameter_sets().size(), 2u);
 }
 
 // A static multi-board scene (KITTI-style single shot): one view per board, repeated frames

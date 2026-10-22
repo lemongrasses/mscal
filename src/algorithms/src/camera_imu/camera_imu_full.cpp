@@ -19,7 +19,7 @@ using model::CheckClass;
 constexpr const char* kFullAlgorithmId = "camera_imu.accel_lever_arm";
 constexpr const char* kFullAlgorithmVersion = "1.0.0";
 constexpr const char* kFullValidatorId = "camera_imu.checks";
-constexpr const char* kFullValidatorVersion = "1.0.0";
+constexpr const char* kFullValidatorVersion = "1.1.0";
 constexpr double kGravity = 9.81;
 
 double max_std(const cv::Matx33d& cov) {

@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cstdio>
+#include <fstream>
 #include <iostream>
 
 #include <opencv2/calib3d.hpp>
@@ -96,13 +97,15 @@ class LidarCameraE2E : public ::testing::Test {
     fs::remove_all(base_);
   }
 
-  model::Run run_lidar_camera(const model::Json& prior) {
+  model::Run run_lidar_camera(const model::Json& prior, const model::Json& extra = model::Json::object(),
+                              const std::string& dataset = "") {
     TaskSpec spec;
     spec.kind = "lidar_camera";
     spec.sensors = {"cam0", "lidar0"};
-    spec.dataset_ids = {scene_dataset_};
+    spec.dataset_ids = {dataset.empty() ? scene_dataset_ : dataset};
     spec.settings["target"] = {{"type", "checkerboard_set"}, {"square_size_m", scene_.square}};
     if (!prior.is_null()) spec.settings["initial_T_cam_lidar"] = prior;
+    for (auto it = extra.begin(); it != extra.end(); ++it) spec.settings[it.key()] = it.value();
     auto t = engine_->create_task(spec);
     EXPECT_TRUE(t.ok()) << (t.ok() ? "" : t.error().to_string());
     auto h = engine_->start_run(t.value().id);
@@ -157,6 +160,109 @@ TEST_F(LidarCameraE2E, RecoversKnownExtrinsicFromPerturbedPrior) {
   model::Json prior = {{"rotation", {{R(0, 0), R(0, 1), R(0, 2)}, {R(1, 0), R(1, 1), R(1, 2)}, {R(2, 0), R(2, 1), R(2, 2)}}},
                        {"translation", {t[0], t[1], t[2]}}};
   expect_truth(run_lidar_camera(prior));
+}
+
+// LiDAR ranges 1.4% too long (as the camera/LiDAR scale mismatch seen on KITTI): the rigid model
+// is biased; fit_scale recovers the extrinsic (t scales with the ranges: t = k t_true) and k.
+TEST_F(LidarCameraE2E, FreeScaleFitAbsorbsRangeScaleError) {
+  const double k = 1.014;
+  scene_.write_kitti_raw(base_ / "scene_scaled", 0.01, 7, k);
+  DatasetImport ds;
+  ds.path = base_ / "scene_scaled";
+  ds.reader = "kitti_raw";
+  ds.bindings["image_00"] = "cam0";
+  ds.bindings["velodyne_points"] = "lidar0";
+  auto d = engine_->import_dataset(ds);
+  ASSERT_TRUE(d.ok()) << d.error().to_string();
+  const auto error = [&](const model::Run& run, const cv::Vec3d& t_true) {
+    const cv::Matx33d R = mat(run.result["T_cam_lidar"]["rotation"]);
+    const auto& tj = run.result["T_cam_lidar"]["translation"];
+    const cv::Vec3d t(tj[0].get<double>(), tj[1].get<double>(), tj[2].get<double>());
+    return std::make_pair(angle_deg(R, scene_.R), cv::norm(t - t_true));
+  };
+  const auto rigid = run_lidar_camera(nullptr, {{"fit_scale", false}}, d.value().id);
+  ASSERT_EQ(rigid.status, RunStatus::Succeeded) << rigid.message;
+  const auto free = run_lidar_camera(nullptr, {{"fit_scale", true}}, d.value().id);
+  ASSERT_EQ(free.status, RunStatus::Succeeded) << free.message;
+  const auto [r_rot, r_t] = error(rigid, scene_.t);
+  const auto [f_rot, f_t] = error(free, k * scene_.t);
+  std::cout << "range scale " << k << ": rigid " << r_rot << " deg / " << r_t * 100 << " cm; free scale " << f_rot
+            << " deg / " << f_t * 100 << " cm, s = " << free.result["distance_scale_applied"] << "\n";
+  EXPECT_EQ(free.result["scale_model"], "free_scale");
+  EXPECT_NEAR(free.result["distance_scale_applied"].get<double>(), k, 0.004);
+  EXPECT_LT(f_rot, 0.3);
+  EXPECT_LT(f_t, 0.02);
+  EXPECT_GT(r_t, f_t);  // the rigid model is biased by the scale error
+  auto v = engine_->validate(free.id, ValidationMode::Acceptance);
+  ASSERT_TRUE(v.ok());
+  EXPECT_EQ(v.value().outcome, Outcome::Passed);  // |1 - s| = 1.4% < 2%
+}
+
+// Intrinsics from an external parameter set (KITTI calib_cam_to_cam format) instead of the Active
+// result: bound with source "external", provenance kept, same answer.
+TEST_F(LidarCameraE2E, ExternalIntrinsicsInput) {
+  const fs::path calib = base_ / "calib_cam_to_cam.txt";
+  std::ofstream(calib) << "calib_time: 09-Jan-2012 13:57:47\ncorner_dist: 1.000000e-01\nS_00: 1280 720\n"
+                          "K_00: 600 0 640 0 600 360 0 0 1\nD_00: 0 0 0 0 0\n";
+  ParameterImport pi;
+  pi.kind = "camera_intrinsics";
+  pi.sensors = {"cam0"};
+  pi.file = calib;
+  pi.format = "kitti_cam_to_cam";
+  pi.selector = "00";
+  pi.source_type = "reference_dataset";
+  pi.description = "renderer intrinsics";
+  auto par = engine_->import_parameters(pi);
+  ASSERT_TRUE(par.ok()) << par.error().to_string();
+  EXPECT_EQ(par.value().source.format, "kitti_cam_to_cam");
+  EXPECT_EQ(par.value().source.file_sha256.size(), 64u);
+  EXPECT_TRUE(par.value().frames.contains("image"));
+  EXPECT_EQ(par.value().values["intrinsics"]["fx"], 600.0);
+
+  // A set of another kind cannot be bound as intrinsics.
+  const fs::path velo = base_ / "calib_velo_to_cam.txt";
+  std::ofstream(velo) << "R: 0 -1 0 0 0 -1 1 0 0\nT: 0 0 0\n";
+  ParameterImport pv = pi;
+  pv.kind = "lidar_camera";
+  pv.sensors = {"cam0", "lidar0"};
+  pv.file = velo;
+  pv.format = "kitti_velo_to_cam";
+  auto vpar = engine_->import_parameters(pv);
+  ASSERT_TRUE(vpar.ok()) << vpar.error().to_string();
+  TaskSpec bad;
+  bad.kind = "lidar_camera";
+  bad.sensors = {"cam0", "lidar0"};
+  bad.dataset_ids = {scene_dataset_};
+  bad.settings["target"] = {{"type", "checkerboard_set"}, {"square_size_m", scene_.square}};
+  bad.input_sources["intrinsics"] = vpar.value().id;
+  EXPECT_FALSE(engine_->create_task(bad).ok());
+
+  TaskSpec spec = bad;
+  spec.input_sources["intrinsics"] = par.value().id;
+  auto t = engine_->create_task(spec);
+  ASSERT_TRUE(t.ok()) << t.error().to_string();
+  const auto run = engine_->start_run(t.value().id).value()->wait().value();
+  ASSERT_EQ(run.status, RunStatus::Succeeded) << run.message;
+  ASSERT_EQ(run.inputs.size(), 1u);
+  EXPECT_EQ(run.inputs[0].source, "external");
+  EXPECT_EQ(run.inputs[0].external_id, par.value().id);
+  EXPECT_TRUE(run.inputs[0].slot_key.empty());
+  const cv::Matx33d R = mat(run.result["T_cam_lidar"]["rotation"]);
+  EXPECT_LT(angle_deg(R, scene_.R), 0.3);
+  // The export carries the input's source and frames.
+  auto v = engine_->validate(run.id, ValidationMode::Acceptance);
+  ASSERT_TRUE(v.ok()) << v.error().to_string();
+  ExportOptions opts;
+  opts.out_dir = base_ / "export_external";
+  auto ex = engine_->export_run(run.id, v.value().id, opts);
+  ASSERT_TRUE(ex.ok()) << ex.error().to_string();
+  std::ifstream in(opts.out_dir / "calibration.json");
+  const auto doc = model::Json::parse(in);
+  const auto& input = doc["provenance"]["inputs"][0];
+  EXPECT_EQ(input["source"], "external");
+  EXPECT_EQ(input["parameter_set"]["source"]["format"], "kitti_cam_to_cam");
+  EXPECT_EQ(input["parameter_set"]["source"]["type"], "reference_dataset");
+  EXPECT_TRUE(input["parameter_set"]["frames"].contains("image"));
 }
 
 }  // namespace

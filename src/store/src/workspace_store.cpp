@@ -32,12 +32,16 @@ Result<T> load_record(const fs::path& p) {
   auto j = load_json(p);
   if (!j.ok()) return j.error();
   const std::string schema = j.value().value("schema", "");
-  if (schema != T::kSchema) {
+  bool previous = false;  // a previous schema version this build still reads
+  if constexpr (requires { T::kPreviousSchema; }) previous = schema == T::kPreviousSchema;
+  if (schema != T::kSchema && !previous) {
     return make_error("store.schema",
                       "'" + p.string() + "' has schema '" + schema + "', expected '" + T::kSchema + "'");
   }
   try {
-    return j.value().template get<T>();
+    T record = j.value().template get<T>();
+    record.schema = T::kSchema;  // upgraded in memory; written in the current version when saved
+    return record;
   } catch (const std::exception& e) {
     return make_error("store.corrupt", "cannot read '" + p.string() + "': " + e.what());
   }
@@ -107,7 +111,7 @@ Result<std::unique_ptr<WorkspaceStore>> WorkspaceStore::create(const fs::path& r
   if (fs::exists(root, ec) && !fs::is_empty(root, ec)) {
     return make_error("store.exists", "directory is not empty: '" + root.string() + "'");
   }
-  for (const char* sub : {"datasets", "tasks", "runs", "validations", "active", "exports"}) {
+  for (const char* sub : {"datasets", "tasks", "runs", "validations", "active", "exports", "params"}) {
     fs::create_directories(root / sub, ec);
     if (ec) return make_error("io.error", "cannot create '" + (root / sub).string() + "'");
   }
@@ -131,7 +135,7 @@ Result<std::unique_ptr<WorkspaceStore>> WorkspaceStore::open(const fs::path& roo
   if (!lock.ok()) return lock.error();
   std::unique_ptr<WorkspaceStore> store(new WorkspaceStore(root, std::move(lock).value()));
   std::error_code ec;
-  for (const char* sub : {"datasets", "tasks", "runs", "validations", "active", "exports"}) {
+  for (const char* sub : {"datasets", "tasks", "runs", "validations", "active", "exports", "params"}) {
     fs::create_directories(root / sub, ec);
   }
   MSCAL_TRY(store->recover());
@@ -256,6 +260,24 @@ std::vector<model::Dataset> WorkspaceStore::datasets() const {
 fs::path WorkspaceStore::resolve_dataset_path(const model::Dataset& d) const {
   const fs::path p(d.path);
   return p.is_absolute() ? p : (root_ / p).lexically_normal();
+}
+
+Result<model::ExternalParameterSet> WorkspaceStore::add_parameters(model::ExternalParameterSet p) {
+  std::lock_guard<std::mutex> g(mu_);
+  p.schema = model::ExternalParameterSet::kSchema;
+  p.content_sha256 = content_hash(Json(p));
+  MSCAL_TRY(write_file_new(root_ / "params" / (p.id + ".json"), pretty(Json(p))));
+  return p;
+}
+
+Result<model::ExternalParameterSet> WorkspaceStore::parameters(const std::string& id) const {
+  std::lock_guard<std::mutex> g(mu_);
+  return load_record<model::ExternalParameterSet>(root_ / "params" / (id + ".json"));
+}
+
+std::vector<model::ExternalParameterSet> WorkspaceStore::parameter_sets() const {
+  std::lock_guard<std::mutex> g(mu_);
+  return load_all<model::ExternalParameterSet>(root_ / "params");
 }
 
 Status WorkspaceStore::save_task(const model::Task& t) {

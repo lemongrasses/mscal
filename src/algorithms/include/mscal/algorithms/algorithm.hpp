@@ -168,4 +168,8 @@ model::CheckResult numeric_check(const CheckSpec& spec, const Json& thresholds, 
 model::CheckResult skipped_check(const CheckSpec& spec, const std::string& reason, bool enabled = true);
 const CheckSpec* find_check(const AlgorithmInfo& info, const std::string& id);
 
+// Checks that `values` has the result format of `kind` that consuming algorithms read
+// (camera_intrinsics, camera_imu, lidar_camera), e.g. before binding external parameters.
+Status check_result_values(const std::string& kind, const Json& values);
+
 }  // namespace mscal::algorithms

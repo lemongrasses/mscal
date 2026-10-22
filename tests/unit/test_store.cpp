@@ -208,5 +208,34 @@ TEST(Model, SlotKey) {
   EXPECT_EQ(model::slot_key("camera_imu", {"snr_c", "snr_i"}), "camera_imu:snr_c,snr_i");
 }
 
+TEST_F(StoreTest, PreviousTaskSchemaIsReadAndUpgraded) {
+  auto s = make();
+  // A v1 task file (written before input_sources existed).
+  std::ofstream(root_ / "tasks" / "tsk_v1.json") << R"({"schema": "mscal.task.v1", "id": "tsk_v1", "name": "old",
+      "kind": "camera_intrinsics", "sensors": ["snr_a"], "revision": 3})";
+  auto t = s->task("tsk_v1");
+  ASSERT_TRUE(t.ok()) << t.error().to_string();
+  EXPECT_EQ(t.value().schema, model::Task::kSchema);  // upgraded in memory
+  EXPECT_TRUE(t.value().input_sources.empty());       // v1: every input binds the Active result
+  EXPECT_EQ(t.value().revision, 3);
+  // An unknown schema is still refused.
+  std::ofstream(root_ / "tasks" / "tsk_v9.json") << R"({"schema": "mscal.task.v9", "id": "tsk_v9"})";
+  EXPECT_EQ(s->task("tsk_v9").error().code, "store.schema");
+}
+
+TEST_F(StoreTest, ParameterSetsAreImmutableWithContentHash) {
+  auto s = make();
+  model::ExternalParameterSet p;
+  p.id = new_id("par");
+  p.kind = "camera_intrinsics";
+  p.source.type = "datasheet";
+  auto added = s->add_parameters(p);
+  ASSERT_TRUE(added.ok());
+  EXPECT_FALSE(added.value().content_sha256.empty());
+  EXPECT_FALSE(s->add_parameters(p).ok());  // same id: never overwritten
+  EXPECT_EQ(s->parameters(p.id).value().source.type, "datasheet");
+  EXPECT_EQ(s->parameter_sets().size(), 1u);
+}
+
 }  // namespace
 }  // namespace mscal

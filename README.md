@@ -40,6 +40,18 @@ mscal export --slot <slot from status> --out ./export   # calibration.json, camc
 
 `mscal init --standalone` creates an implicit workspace under `~/.local/share/mscal/workspaces/`.
 
+Calibrations not solved by mscal (vendor, datasheet, another tool) can be imported with their
+source and frames and used as a task input instead of the Active result:
+
+```
+mscal params import calib_cam_to_cam.txt --format kitti_cam_to_cam --select 00 \
+      --kind camera_intrinsics --sensor cam0 --source-type reference_dataset --description "KITTI K_00"
+mscal task create --kind lidar_camera --sensor cam0 --sensor velo --dataset latest \
+      --set 'target={"type":"checkerboard_set","square_size_m":0.0995}' --input intrinsics=<par id>
+```
+
+Formats: `kitti_cam_to_cam`, `kitti_velo_to_cam`, `kalibr_camchain` (camera_intrinsics, camera_imu).
+
 ## Documentation
 
 - `docs/architecture.md` — layers, data model, status

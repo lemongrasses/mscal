@@ -9,6 +9,7 @@
 //   <root>/runs/<id>.partial/        a running Run (writable)
 //   <root>/runs/<id>/run.json        a sealed Run (immutable) + artifacts/
 //   <root>/validations/<id>.json     immutable
+//   <root>/params/<id>.json          immutable external parameter sets (not Runs, never Active)
 //   <root>/active/events.jsonl       append-only adoption log: {"seq","crc","event"}
 //   <root>/exports/                  user exports
 //   <root>/.lock                     exclusive lock while open
@@ -57,6 +58,11 @@ class WorkspaceStore {
   Result<model::Dataset> dataset(const std::string& id) const;
   std::vector<model::Dataset> datasets() const;
   fs::path resolve_dataset_path(const model::Dataset& d) const;
+
+  // External parameter sets (immutable; content hash set on add)
+  Result<model::ExternalParameterSet> add_parameters(model::ExternalParameterSet p);
+  Result<model::ExternalParameterSet> parameters(const std::string& id) const;
+  std::vector<model::ExternalParameterSet> parameter_sets() const;
 
   // Tasks (mutable; caller bumps revision)
   Status save_task(const model::Task& t);

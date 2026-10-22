@@ -34,6 +34,8 @@ struct Settings {
   int max_detect_frames = 5;
   int max_scans = 0;
   int min_board_points = 30;
+  bool fit_scale = true;
+  bool equal_boards = true;  // board_weighting = equal
   int threads = 0;
 };
 
@@ -68,6 +70,10 @@ Result<Settings> parse(const Json& j) {
     s.max_detect_frames = j.value("max_detect_frames", 5);
     s.max_scans = j.value("max_scans", 0);
     s.min_board_points = j.value("min_board_points", 30);
+    s.fit_scale = j.value("fit_scale", true);
+    const std::string weighting = j.value("board_weighting", std::string("equal"));
+    if (weighting != "equal" && weighting != "points") return make_error("settings.invalid", "board_weighting must be equal or points");
+    s.equal_boards = weighting == "equal";
     s.threads = j.value("threads", 0);
   } catch (const std::exception& e) {
     return make_error("settings.invalid", e.what());
@@ -175,6 +181,17 @@ std::vector<PlaneGroup> board_points(const std::vector<Board>& boards, const std
     }
   }
   return groups;
+}
+
+// Equal boards: per-point weight mean(points) / points, so each board counts the same and the
+// mean weight per point stays 1.
+void set_weights(std::vector<PlaneGroup>& groups, bool equal_boards) {
+  double total = 0;
+  for (const auto& g : groups) total += static_cast<double>(g.lidar_points.size());
+  const double mean = groups.empty() ? 1.0 : total / static_cast<double>(groups.size());
+  for (auto& g : groups) {
+    g.weight = equal_boards && !g.lidar_points.empty() ? mean / static_cast<double>(g.lidar_points.size()) : 1.0;
+  }
 }
 
 std::vector<cv::Vec3d> normals_of(const std::vector<PlaneGroup>& groups) {
@@ -410,6 +427,7 @@ class PlaneAlgorithm final : public Algorithm {
         if (static_cast<int>(all[b].lidar_points.size()) >= s.min_board_points) groups.push_back(all[b]), group_board.push_back(b);
       }
       if (groups.size() < 3) return fail(out, "only " + std::to_string(groups.size()) + " boards have LiDAR points (need >= 3)");
+      set_weights(groups, s.equal_boards);
       rr = refine_point_to_plane(groups, pose);
       if (!rr.ok) return fail(out, "point-to-plane refinement is singular (board planes do not constrain all directions)");
       pose = rr.pose;
@@ -425,6 +443,7 @@ class PlaneAlgorithm final : public Algorithm {
       for (auto& g : board_points(boards, fine, scaled_pose, gate, scale)) {
         if (static_cast<int>(g.lidar_points.size()) >= s.min_board_points) sg.push_back(std::move(g));
       }
+      set_weights(sg, s.equal_boards);
       const auto fit = sg.size() >= 3 ? refine_point_to_plane(sg, scaled_pose, 50, true) : RefineResult{};
       if (!fit.ok) {
         scale_ok = false;
@@ -432,14 +451,37 @@ class PlaneAlgorithm final : public Algorithm {
       }
       scale = fit.scale, scaled_pose = fit.pose;
     }
-    if (scale_ok) out.diagnostics["distance_scale"] = scale;  // absent when the fit failed (NaN is not JSON)
+    if (scale_ok) {  // absent when the fit failed (NaN is not JSON)
+      out.diagnostics["distance_scale"] = scale;
+      out.diagnostics["T_cam_lidar_free_scale"] = {{"rotation", mat_json(scaled_pose.R)},
+                                                   {"translation", {scaled_pose.t[0], scaled_pose.t[1], scaled_pose.t[2]}}};
+    }
+    // Free-scale model: the extrinsic and every statistic below come from the fit with the scale.
+    double model_scale = 1.0;
+    if (s.fit_scale) {
+      if (!scale_ok) return fail(out, "the free-scale fit failed (fit_scale = true)");
+      std::vector<PlaneGroup> sg;
+      std::vector<std::size_t> sb;
+      const auto all = board_points(boards, fine, scaled_pose, 0.05, scale);
+      for (std::size_t b = 0; b < all.size(); ++b) {
+        if (static_cast<int>(all[b].lidar_points.size()) >= s.min_board_points) sg.push_back(all[b]), sb.push_back(b);
+      }
+      set_weights(sg, s.equal_boards);
+      const auto fit = sg.size() >= 3 ? refine_point_to_plane(sg, scaled_pose, 50, true) : RefineResult{};
+      if (!fit.ok) return fail(out, "the free-scale fit failed (fit_scale = true)");
+      groups = std::move(sg);
+      group_board = std::move(sb);
+      rr = fit;
+      pose = fit.pose;
+      model_scale = fit.scale;
+    }
 
     // ---- consistency: camera (PnP) normal vs the normal of the board's own LiDAR points (trimmed fit)
     // The check uses the median angle (a residual statistic); the uncertainty estimates per board
     // are diagnostics only (parameter uncertainty is never an acceptance criterion).
     Json normal_agreement = Json::array();
     std::vector<double> angles;
-    const auto inner = board_points(boards, fine, pose, 0.05);
+    const auto inner = board_points(boards, fine, pose, 0.05, model_scale);
     for (std::size_t b = 0; b < inner.size(); ++b) {
       std::vector<cv::Vec3d> pts = inner[b].lidar_points;
       if (static_cast<int>(pts.size()) < s.min_board_points) continue;
@@ -476,12 +518,13 @@ class PlaneAlgorithm final : public Algorithm {
       for (std::size_t j = 0; j < groups.size(); ++j) {
         if (j != k) rest.push_back(groups[j]);
       }
+      set_weights(rest, s.equal_boards);
       if (normal_diversity(normals_of(rest)) < 0.05) {
         lobo.push_back({{"board", boards[group_board[k]].id}, {"evaluated", false}});
         continue;
       }
-      const auto r = refine_point_to_plane(rest, pose);
-      const double held = point_to_plane_rms({groups[k]}, r.pose);
+      const auto r = refine_point_to_plane(rest, pose, 50, s.fit_scale);
+      const double held = point_to_plane_rms({groups[k]}, r.pose, r.scale);
       lobo_max = std::max(lobo_max, held);
       ++lobo_evaluated;
       lobo.push_back({{"board", boards[group_board[k]].id}, {"evaluated", true}, {"held_out_rms_m", held},
@@ -503,6 +546,8 @@ class PlaneAlgorithm final : public Algorithm {
     cv::Rodrigues(pose.R, rvec);
     out.result = {{"T_cam_lidar", {{"rotation", mat_json(pose.R)}, {"translation", {pose.t[0], pose.t[1], pose.t[2]}},
                                    {"rotation_vector", {rvec[0], rvec[1], rvec[2]}}}},
+                  {"scale_model", s.fit_scale ? "free_scale" : "rigid"},
+                  {"distance_scale_applied", model_scale},
                   {"conventions", {{"T_cam_lidar", "p_cam = R * p_lidar + t (KITTI calib_velo_to_cam: velodyne -> camera)"}}}};
     Json per_board = Json::array();
     for (std::size_t k = 0; k < groups.size(); ++k) {
@@ -510,7 +555,7 @@ class PlaneAlgorithm final : public Algorithm {
       per_board.push_back({{"board", b.id}, {"corners", b.corners}, {"pnp_rms_px", b.pnp_rms},
                            {"normal_cam", {b.plane.n[0], b.plane.n[1], b.plane.n[2]}}, {"distance_m", b.plane.d},
                            {"lidar_points", groups[k].lidar_points.size()},
-                           {"rms_m", point_to_plane_rms({groups[k]}, pose)}});
+                           {"rms_m", point_to_plane_rms({groups[k]}, pose, model_scale)}});
     }
     out.diagnostics["boards"] = per_board;
     out.diagnostics["boards_with_points"] = groups.size();
@@ -542,7 +587,7 @@ class PlaneAlgorithm final : public Algorithm {
     csv << "board,lidar_points,rms_m,normal_x,normal_y,normal_z,distance_m\n";
     for (std::size_t k = 0; k < groups.size(); ++k) {
       const auto& b = boards[group_board[k]];
-      csv << b.id << "," << groups[k].lidar_points.size() << "," << point_to_plane_rms({groups[k]}, pose) << ","
+      csv << b.id << "," << groups[k].lidar_points.size() << "," << point_to_plane_rms({groups[k]}, pose, model_scale) << ","
           << b.plane.n[0] << "," << b.plane.n[1] << "," << b.plane.n[2] << "," << b.plane.d << "\n";
     }
     if (auto st = write_file_atomic(adir / "boards.csv", csv.str()); !st.ok()) return fail(out, st.error().to_string());
@@ -661,6 +706,11 @@ AlgorithmInfo make_info() {
       {"max_detect_frames", "int", 5, {}, true, "Camera frames searched for the most boards"},
       {"max_scans", "int", 0, {}, true, "Scans merged (0 = all)"},
       {"min_board_points", "int", 30, {}, true, "LiDAR points needed on a board"},
+      {"board_weighting", "enum", "equal", {"equal", "points"}, true,
+       "Refinement weight: every board equally, or every LiDAR point (boards with many points dominate)"},
+      {"fit_scale", "bool", true, {}, true,
+       "Fit a free camera/LiDAR distance scale with the extrinsic (tolerates a target-size, focal-length or range-scale "
+       "error; the scale is reported and still checked)"},
       {"threads", "int", 0, {}, true, "Detection threads (0 = automatic)"},
   };
   info.validator_id = kValidatorId;

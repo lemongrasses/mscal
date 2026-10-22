@@ -7,6 +7,7 @@
 // schemas stay stable while algorithms evolve.
 
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -104,7 +105,8 @@ struct AcceptanceSettings {
 };
 
 struct Task {
-  static constexpr const char* kSchema = "mscal.task.v1";
+  static constexpr const char* kSchema = "mscal.task.v2";
+  static constexpr const char* kPreviousSchema = "mscal.task.v1";  // read as v2 (no input_sources)
   std::string schema = kSchema;
   std::string id;
   std::string name;
@@ -116,9 +118,42 @@ struct Task {
   std::vector<std::string> dataset_ids;
   ValidationDataSpec validation_data;
   AcceptanceSettings acceptance;
+  // Input name -> ExternalParameterSet id. Inputs not listed bind the Active result (v2).
+  std::map<std::string, std::string> input_sources;
   int revision = 1;
   std::string created_at;
   std::string updated_at;
+};
+
+// ---------------------------------------------------------------- external parameters
+
+// Where an externally obtained calibration came from (ADR-0004 §6).
+struct ParameterSource {
+  std::string type;         // vendor_certificate | datasheet | document | prior_system | reference_dataset | manual
+  std::string description;  // free text, e.g. "KITTI raw 2011_09_26 calib_cam_to_cam.txt"
+  std::string file;         // file imported (absolute path at import time)
+  std::string file_sha256;
+  std::string format;       // kitti_cam_to_cam | kitti_velo_to_cam | kalibr_camchain
+  std::string selector;     // part of the file used, e.g. "00" or "cam0"
+};
+
+// A calibration not solved by mscal (vendor, datasheet, other tool, reference dataset). It can be
+// bound as a task input, keeping its source and frame conventions; it is never a Run and never
+// Active. Immutable; a corrected set is a new record.
+struct ExternalParameterSet {
+  static constexpr const char* kSchema = "mscal.params.v1";
+  std::string schema = kSchema;
+  std::string id;
+  std::string name;
+  std::string kind;                  // result kind, e.g. "camera_intrinsics"
+  std::vector<std::string> sensors;  // ordered subject sensor ids
+  int revision = 1;
+  Json values = Json::object();      // same format as a Run result of `kind`
+  ParameterSource source;
+  Json frames = Json::object();      // coordinate frames / conventions of the values
+  std::string notes;
+  std::string created_at;
+  std::string content_sha256;
 };
 
 // ---------------------------------------------------------------- run
@@ -301,8 +336,13 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(AcceptanceSettings, revision, th
                                                 enabled_optional_checks, applied_at)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Task, schema, id, name, kind, sensors,
                                                 algorithm_id, settings, constraints, dataset_ids,
-                                                validation_data, acceptance, revision, created_at,
-                                                updated_at)
+                                                validation_data, acceptance, input_sources, revision,
+                                                created_at, updated_at)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ParameterSource, type, description, file, file_sha256,
+                                                format, selector)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ExternalParameterSet, schema, id, name, kind, sensors,
+                                                revision, values, source, frames, notes, created_at,
+                                                content_sha256)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(DatasetRef, dataset_id, fingerprint)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(InputBinding, name, source, slot_key, run_id,
                                                 validation_id, external_id, external_revision,
