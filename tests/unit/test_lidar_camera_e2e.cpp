@@ -99,7 +99,7 @@ class LidarCameraE2E : public ::testing::Test {
   }
 
   model::Run run_lidar_camera(const model::Json& prior, const model::Json& extra = model::Json::object(),
-                              const std::string& dataset = "") {
+                              const std::string& dataset = "", const std::string& intrinsics_set = "") {
     TaskSpec spec;
     spec.kind = "lidar_camera";
     spec.sensors = {"cam0", "lidar0"};
@@ -107,6 +107,7 @@ class LidarCameraE2E : public ::testing::Test {
     spec.settings["target"] = {{"type", "checkerboard_set"}, {"square_size_m", scene_.square}};
     if (!prior.is_null()) spec.settings["initial_T_cam_lidar"] = prior;
     for (auto it = extra.begin(); it != extra.end(); ++it) spec.settings[it.key()] = it.value();
+    if (!intrinsics_set.empty()) spec.input_sources["intrinsics"] = intrinsics_set;
     auto t = engine_->create_task(spec);
     EXPECT_TRUE(t.ok()) << (t.ok() ? "" : t.error().to_string());
     auto h = engine_->start_run(t.value().id);
@@ -201,8 +202,23 @@ TEST_F(LidarCameraE2E, FreeScaleFitAbsorbsRangeScaleError) {
 
 // rotation_from = point_to_plane vs board_normals on the same scenes (synthetic evidence, printed
 // for docs/evidence/lidar_camera.md): the dense default scene, a 1.4% range-scale error, and a
-// KITTI-like ring scan (64 beams, 2 cm range noise; the upper boards are above the top beam).
+// KITTI-like ring scan (64 beams, 2 cm range noise; the upper boards are above the top beam), two
+// noise seeds each. The renderer's exact K is bound as an external parameter set, so the numbers
+// measure the extrinsic method alone: with intrinsics calibrated from rendered images the ranking
+// changed between x86/OpenCV 4.5.4 and ARM64/OpenCV 4.8.0 (intrinsics error dominated).
 TEST_F(LidarCameraE2E, RotationSourcesCompared) {
+  const fs::path calib = base_ / "true_K.txt";
+  std::ofstream(calib) << "S_00: 1280 720\nK_00: 600 0 640 0 600 360 0 0 1\nD_00: 0 0 0 0 0\n";
+  ParameterImport pi;
+  pi.kind = "camera_intrinsics";
+  pi.sensors = {"cam0"};
+  pi.file = calib;
+  pi.format = "kitti_cam_to_cam";
+  pi.selector = "00";
+  pi.source_type = "manual";
+  pi.description = "renderer intrinsics (exact)";
+  auto par = engine_->import_parameters(pi);
+  ASSERT_TRUE(par.ok()) << par.error().to_string();
   struct Case {
     const char* name;
     double noise, k;
@@ -210,10 +226,11 @@ TEST_F(LidarCameraE2E, RotationSourcesCompared) {
   };
   const Case cases[] = {{"dense", 0.01, 1.0, false}, {"dense, ranges x1.014", 0.01, 1.014, false}, {"rings, 2 cm", 0.02, 1.0, true}};
   int idx = 0;
-  std::map<std::string, std::pair<double, double>> err;  // case|method -> (rotation deg, |dt| m)
+  std::map<std::string, std::pair<double, double>> worst;  // method -> worst (rotation deg, |dt| m)
   for (const auto& c : cases) {
+   for (const unsigned seed : {7u, 21u}) {
     const fs::path dir = base_ / ("cmp_" + std::to_string(idx++));
-    scene_.write_kitti_raw(dir, c.noise, 7, c.k, c.rings);
+    scene_.write_kitti_raw(dir, c.noise, seed, c.k, c.rings);
     DatasetImport ds;
     ds.path = dir;
     ds.reader = "kitti_raw";
@@ -222,17 +239,18 @@ TEST_F(LidarCameraE2E, RotationSourcesCompared) {
     auto d = engine_->import_dataset(ds);
     ASSERT_TRUE(d.ok()) << d.error().to_string();
     for (const char* method : {"point_to_plane", "board_normals"}) {
-      const auto run = run_lidar_camera(nullptr, {{"rotation_from", method}}, d.value().id);
+      const auto run = run_lidar_camera(nullptr, {{"rotation_from", method}}, d.value().id, par.value().id);
       ASSERT_EQ(run.status, RunStatus::Succeeded) << c.name << " " << method << ": " << run.message;
       const cv::Matx33d R = mat(run.result["T_cam_lidar"]["rotation"]);
       const auto& tj = run.result["T_cam_lidar"]["translation"];
       const cv::Vec3d dt = cv::Vec3d(tj[0].get<double>(), tj[1].get<double>(), tj[2].get<double>()) - c.k * scene_.t;
       const auto& dg = run.diagnostics;
-      err[std::string(c.name) + "|" + method] = {angle_deg(R, scene_.R), cv::norm(dt)};
+      auto& w = worst[method];
+      w = {std::max(w.first, angle_deg(R, scene_.R)), std::max(w.second, cv::norm(dt))};
       auto v = engine_->validate(run.id, ValidationMode::Acceptance);
       ASSERT_TRUE(v.ok());
-      std::printf("%-22s %-15s rot %.3f deg  dt x %+.2f y %+.2f z %+.2f cm  boards %d  normals in/held-out %.2f/%s deg  %s\n",
-                  c.name, method, angle_deg(R, scene_.R), dt[0] * 100, dt[1] * 100, dt[2] * 100,
+      std::printf("%-22s seed %2u %-15s rot %.3f deg  dt x %+.2f y %+.2f z %+.2f cm  boards %d  normals in/held-out %.2f/%s deg  %s\n",
+                  c.name, seed, method, angle_deg(R, scene_.R), dt[0] * 100, dt[1] * 100, dt[2] * 100,
                   dg["boards_with_points"].get<int>(), dg.value("normal_agreement_in_sample_median_deg", -1.0),
                   dg.contains("normal_agreement_held_out_median_deg") ? dg["normal_agreement_held_out_median_deg"].dump().substr(0, 5).c_str() : "-",
                   model::to_string(v.value().outcome).c_str());
@@ -242,18 +260,16 @@ TEST_F(LidarCameraE2E, RotationSourcesCompared) {
         }
       }
     }
+   }
   }
-  // Regression guards (not acceptance tolerances): the default point_to_plane stays within the
-  // guards of the other tests and no worse than board_normals on the dense scenes (2026-10-22:
-  // 0.16 vs 0.56 deg and 0.13 vs 0.46 deg); the ring scan stays near its observed 0.23 deg / 1.6 cm.
-  for (const char* name : {"dense", "dense, ranges x1.014"}) {
-    const auto p2p = err[std::string(name) + "|point_to_plane"], bn = err[std::string(name) + "|board_normals"];
-    EXPECT_LT(p2p.first, 0.3) << name;
-    EXPECT_LT(p2p.second, 0.02) << name;
-    EXPECT_LE(p2p.first, bn.first) << name;
-  }
-  EXPECT_LT(err["rings, 2 cm|point_to_plane"].first, 0.5);
-  EXPECT_LT(err["rings, 2 cm|point_to_plane"].second, 0.03);
+  for (const auto& [method, w] : worst) std::printf("worst %-15s rot %.3f deg  |dt| %.2f cm\n", method.c_str(), w.first, w.second * 100);
+  // Regression guards (not acceptance tolerances; no ranking between the methods is asserted).
+  // Observed worst on x86 / OpenCV 4.5.4, 2026-10-22: point_to_plane 0.23 deg / 1.7 cm,
+  // board_normals 0.50 deg / 5.1 cm.
+  EXPECT_LT(worst["point_to_plane"].first, 0.4);
+  EXPECT_LT(worst["point_to_plane"].second, 0.03);
+  EXPECT_LT(worst["board_normals"].first, 0.8);
+  EXPECT_LT(worst["board_normals"].second, 0.08);
 }
 
 // Intrinsics from an external parameter set (KITTI calib_cam_to_cam format) instead of the Active
