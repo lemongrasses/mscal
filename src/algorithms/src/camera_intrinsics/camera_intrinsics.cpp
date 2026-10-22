@@ -87,7 +87,7 @@ void draw_coverage(const fs::path& p, cv::Size size, const std::vector<View>& ca
   for (int c = 1; c < 8; ++c) cv::line(img, {c * size.width / 8, 0}, {c * size.width / 8, size.height}, {70, 70, 70});
   for (int r = 1; r < 6; ++r) cv::line(img, {0, r * size.height / 6}, {size.width, r * size.height / 6}, {70, 70, 70});
   for (const auto& v : holdout) {
-    for (const auto& q : v.image_points) cv::circle(img, q, 2, {255, 160, 60}, -1);
+    for (const auto& q : v.image_points) cv::circle(img, q, 2, {0, 140, 255}, -1);  // BGR orange
   }
   for (const auto& v : calib) {
     for (const auto& q : v.image_points) cv::circle(img, q, 2, {80, 220, 80}, -1);
@@ -184,6 +184,34 @@ class CameraIntrinsicsAlgorithm final : public Algorithm {
     const auto& frames = frames_r.value();
     if (frames.empty()) return fail(out, "stream '" + stream + "' has no images");
 
+    // ---- AprilGrid tag border: decided once per run (a physical board has one border width)
+    targets::TargetConfig target = s.target;
+    if (auto* grid = std::get_if<targets::AprilGrid>(&target); grid && grid->tag_border_bits == 0) {
+      ctx.progress({"probe", "probing AprilGrid tag border width", -1});
+      std::size_t best_tags = 0;
+      int best = 1;
+      Json counts = Json::object();
+      for (int bits : {1, 2}) {
+        targets::AprilGrid g = *grid;
+        g.tag_border_bits = bits;
+        auto d = targets::make_detector(targets::TargetConfig{g});
+        if (!d.ok()) return fail(out, d.error().to_string());
+        std::size_t tags = 0;
+        for (std::size_t i : spread(frames.size(), 20)) {
+          if (ctx.cancel.requested()) return cancelled(out, "cancelled while probing the target");
+          cv::Mat gray = cv::imread(frames[i].path.string(), cv::IMREAD_GRAYSCALE);
+          if (!gray.empty()) tags += d.value()->detect(gray).ids.size() / 4;
+        }
+        counts[std::to_string(bits)] = tags;
+        if (tags > best_tags) {
+          best_tags = tags;
+          best = bits;
+        }
+      }
+      grid->tag_border_bits = best;
+      out.diagnostics["aprilgrid_border_probe"] = {{"tags_by_border_bits", counts}, {"chosen", best}};
+    }
+
     // ---- detection (parallel, cancellable)
     const auto picked = spread(frames.size(), static_cast<std::size_t>(std::max(0, s.max_detect_frames)));
     std::vector<targets::Detection> det(picked.size());
@@ -196,7 +224,7 @@ class CameraIntrinsicsAlgorithm final : public Algorithm {
     const unsigned hw = std::max(1u, std::thread::hardware_concurrency());
     const unsigned nthreads = s.threads > 0 ? static_cast<unsigned>(s.threads) : std::min(hw, 8u);
     auto worker = [&] {
-      auto d = targets::make_detector(s.target);
+      auto d = targets::make_detector(target);
       if (!d.ok()) {
         det_error = true;
         std::lock_guard<std::mutex> g(size_mu);
@@ -243,7 +271,7 @@ class CameraIntrinsicsAlgorithm final : public Algorithm {
       for (std::size_t i = 0; i < det[k].ids.size(); ++i) {
         v.image_points.emplace_back(static_cast<float>(det[k].image_points[i][0]),
                                     static_cast<float>(det[k].image_points[i][1]));
-        const auto o = targets::object_point(s.target, det[k].ids[i]);
+        const auto o = targets::object_point(target, det[k].ids[i]);
         v.object_points.emplace_back(static_cast<float>(o[0]), static_cast<float>(o[1]),
                                      static_cast<float>(o[2]));
       }
@@ -359,6 +387,7 @@ class CameraIntrinsicsAlgorithm final : public Algorithm {
     for (const auto& v : holdout) hold_idx.push_back(v.frame_index);
     out.selection = {
         {"dataset_id", ds.record.id},
+        {"resolved_target", targets::to_json(target)},
         {"stream", stream},
         {"frames_searched", picked.size()},
         {"calibration_frames", cal_idx},
@@ -524,7 +553,9 @@ class ReprojectionValidator final : public Validator {
       *why = "validation dataset missing";
       return out;
     }
-    auto target = targets::from_json(ctx.run.settings.value("target", Json()));
+    // Use the target exactly as the run resolved it (e.g. the probed AprilGrid border).
+    auto target = targets::from_json(ctx.run.selection.contains("resolved_target") ? ctx.run.selection["resolved_target"]
+                                                                                 : ctx.run.settings.value("target", Json()));
     if (!target.ok()) return out;
     const auto& ds = ctx.extra_datasets.front();
     auto reader = data::open_reader(ds.record.reader, ds.path);

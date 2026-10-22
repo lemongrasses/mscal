@@ -20,16 +20,23 @@ Datasets from `$MSCAL_DATASETS` (see `docs/datasets.md`); default settings unles
 
 | | value |
 |---|---|
-| frames searched / with target | 300 / — (36 calibration views used) |
-| fx, fy | 455.73, 454.57 |
-| cx, cy | 363.03, 248.99 |
-| k1, k2, p1, p2 | −0.2830, 0.0746, −0.00035, 0.00041 |
-| RMS calibration / held-out | 0.677 / 0.686 px |
+| tag border probe (20 frames) | 1-bit: 20 tags, 2-bit: 243 tags → 2-bit |
+| frames searched / with target | 300 / 179 |
+| views calibration / held-out | 49 / 36 |
+| fx, fy | 460.20, 458.81 |
+| cx, cy | 365.54, 247.94 |
+| k1, k2, p1, p2 | −0.2865, 0.0765, 0.00047, 0.00021 |
+| RMS calibration / held-out | 0.608 / 0.577 px |
 | Acceptance validation | Passed |
 
 No reference intrinsics are available locally: the EuRoC calibration folders contain only
-`T_BS`, not intrinsics (those are in the sequence archives, not downloaded). Before AprilGrid
-sub-pixel refinement was added, the same run gave RMS 0.82 px and fx 451.2.
+`T_BS`, not intrinsics (those are in the sequence archives, not downloaded).
+
+History of this number during development (same data): legacy-style 1-bit decoding without
+sub-pixel refinement found the target in 45/300 frames (RMS 0.82 px, fx 451.2); adding
+sub-pixel refinement gave RMS 0.68 px, fx 455.7; decoding the board's actual 2-bit tag borders
+raised the yield to 179/300 frames with the result above. The legacy detector's low yield on
+this data (378/1450 frames in M5ax) has the same cause.
 
 ### TUM-VI `dataset-calib-cam1_512_16` (cam0, AprilGrid 6×6 with 2-bit tag borders, pinhole-equi)
 

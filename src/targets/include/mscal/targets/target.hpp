@@ -37,7 +37,8 @@ struct AprilGrid {
   int min_detected_tags = 4;
   int subpix_window = 2;  // cornerSubPix half-window in px (0 = off)
   // Black border width of each tag in bits: 1 (AprilTag standard), 2 (Kalibr's default
-  // generator, e.g. TUM-VI), or 0 = auto (try 1, fall back to 2 per image).
+  // generator, e.g. EuRoC and TUM-VI), or 0 = auto. Calibration runs resolve auto once per
+  // run by probing; a detector created with 0 tries 1 then 2 per image.
   int tag_border_bits = 0;
 };
 
