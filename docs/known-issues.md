@@ -38,7 +38,10 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
   (0.97–1.03). Best Vicon/LiDAR stamp alignment −50 ms, ratio 0.981 after it (time offset is not
   the cause). So: ~1.5 % independent of motion (range scale or the reference — unresolved) plus a
   larger shortfall in fast rotations (de-skew or registration during fast turns).
-- Next: a recording with calibration motion; look at fast-rotation windows (de-skew). Option, not
+- lidar_imu 1.2 (four forward de-skew iterations; fixes fast rotation on synthetic data) did not
+  change it: 0.978 overall, 0.929 above 40 deg/s. So the fast-rotation part is probably not
+  de-skew; remaining suspects: the Vicon prism track during fast turns, range scale.
+- Next: a recording with calibration motion; look at fast-rotation windows. Option, not
   taken: de-skew with the gyro once rotation and time shift are known — it would feed the IMU into
   the LiDAR trajectory it is calibrated against, so it needs a separate check that it does not bias
   the result.

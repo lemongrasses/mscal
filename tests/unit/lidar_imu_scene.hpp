@@ -32,6 +32,7 @@ struct LidarImuScene {
   int beams = 16, columns = 512;
   double gyro_noise = 1e-3, accel_noise = 1e-2, range_noise = 0.01;
   bool single_axis = false;  // rotate about the IMU z axis only (rotation not observable)
+  double rotation_speed = 1.0;  // scales the rotation's time axis (angular rates x this), not the translation
 
   LidarImuScene() {
     // An Ouster-like mount: about 180 deg about x, plus a few degrees.
@@ -44,6 +45,7 @@ struct LidarImuScene {
   // IMU pose in the world (room) frame: p_w = R_wi p_i + p_wi.
   void pose(double t, cv::Matx33d* R, cv::Vec3d* p) const {
     *p = {0.6 * std::sin(0.7 * t), 0.5 * std::sin(0.9 * t + 1.0), 1.5 + 0.25 * std::sin(1.3 * t + 2.0)};
+    t *= rotation_speed;
     const cv::Vec3d th = single_axis ? cv::Vec3d(0, 0, 0.9 * std::sin(0.9 * t + 1.0))
                                      : cv::Vec3d(0.5 * std::sin(1.5 * t), 0.45 * std::sin(1.3 * t + 0.5), 0.9 * std::sin(0.9 * t + 1.0));
     cv::Rodrigues(th, *R);

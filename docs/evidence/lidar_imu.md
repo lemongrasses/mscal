@@ -22,7 +22,7 @@ pose in its parent (ROS tf, p_imu = R p_os_imu): 0.17°; read as the inverse: 0.
 x y z w. The Ouster points are in `os_sensor`, child of `os_lidar` (identity rotation, z −0.036 m),
 so the reference LiDAR pose is T_imu_os_sensor = T_imu_os_lidar · T_os_lidar_os_sensor.
 
-## Algorithm `lidar_imu.odometry_alignment` 1.1.0 (kind `lidar_imu`)
+## Algorithm `lidar_imu.odometry_alignment` 1.2.0 (kind `lidar_imu`)
 
 Conventions: `T_lidar_imu`: p_lidar = R p_imu + t (`T_imu_lidar` is its inverse, the LiDAR pose in
 the IMU frame); `timeshift_lidar_imu_s`: t_imu = t_lidar + shift.
@@ -34,7 +34,12 @@ the IMU frame); `timeshift_lidar_imu_s`: t_imu = t_lidar + shift.
    one period), passes 2–3 along the previous pass's trajectory. Scan 0 is re-de-skewed once the
    first pair's motion is known. Since 1.1.0 the refinement passes register each scan to a local map
    of the last 10 de-skewed scans in the world frame (0.1 m voxel centroids; `map_scans`), not to the
-   previous scan alone. Scans are read one at a time per pass.
+   previous scan alone. Since 1.2.0 the forward pass iterates de-skew and registration four times
+   per scan (it was two): under strong angular acceleration the constant-velocity start otherwise
+   leads the refinement passes into wrong solutions (synthetic, 3x rotation speed ~140 deg/s:
+   worst pair 4.4 deg -> 1.3 deg, path length 1.145 -> 1.018; starting the refinement from the
+   true trajectory gives 1.2 deg / 1.006, so the start was the main cause). Scans are read one at
+   a time per pass.
 2. Rates from consecutive registered poses (failed pairs skipped); time shift by |w| correlation,
    then refined with the full angular velocity (`refine_shift`: vector residual with R and the gyro
    bias fixed, re-estimated at the best shift); rotation and gyro bias by Kabsch with outlier
@@ -65,7 +70,8 @@ elevation, every point ray-cast at its own firing time (1 cm range noise); Ouste
 | 32 × 1024, 30 s, 2 passes | 0.035° | 9.9 mm | 13.7 ms | Failed (halves 33.5 mm) |
 | 32 × 1024, 30 s, 3 passes, scan-to-scan (1.0.0) | 0.033° | 10.0 mm | 14.1 ms | Passed |
 | 32 × 1024, 30 s, 3 passes, local map of 5 scans | 0.010° | 3.5 mm | 14.4 ms | Passed |
-| **32 × 1024, 30 s, 3 passes, local map of 10 (1.1.0 default, test)** | **0.006°** | **1.3 mm** | **14.7 ms** | **Passed** |
+| 32 × 1024, 30 s, 3 passes, local map of 10 (1.1.0) | 0.006° | 1.3 mm | 14.7 ms | Passed |
+| **same, 1.2.0 (four forward iterations; test)** | **0.007°** | **1.6 mm** | **14.7 ms** | **Passed** |
 | 32 × 1024, 60 s, 2 passes | 0.010° | 9.1 mm | 13.7 ms | Passed |
 | rotation about one axis only | — | — | — | Failed (rotational excitation) |
 
@@ -86,8 +92,14 @@ Regression guards in `RecoversKnownExtrinsicAndTimeOffset`: rotation < 0.05°, t
 |---|---|---|---|---|
 | Ouster – alphasense IMU, 1.0.0 (scan-to-scan) | 0.35° | 162 mm off | +16.4 ms | **Failed** |
 | Ouster – Ouster IMU, 1.0.0 | 0.26° | 195 mm off | +17.5 ms | **Failed** |
-| **Ouster – alphasense IMU, 1.1.0 (local map)** | **0.14°** | **32 mm off** | +15.8 ms | **Failed** |
-| **Ouster – Ouster IMU, 1.1.0** | **0.25°** | **55 mm off** | +16.4 ms | **Failed** |
+| Ouster – alphasense IMU, 1.1.0 (local map) | 0.14° | 32 mm off | +15.8 ms | **Failed** |
+| Ouster – Ouster IMU, 1.1.0 | 0.25° | 55 mm off | +16.4 ms | **Failed** |
+| **Ouster – alphasense IMU, 1.2.0** | **0.13°** | **16.8 mm off** | +11.0 ms | **Failed** |
+| **Ouster – Ouster IMU, 1.2.0** | **0.24°** | **21.8 mm off** | +12.0 ms | **Failed** |
+
+(The 1.2.0 Hilti runs were made before the version bump, so their run records say 1.1.0; the code was
+1.2.0's.) With 1.2.0 the halves agree on the time shift within 0.37 ms (1.1.0: 1.8 ms); trajectory scale
+0.947, accelerometer residual 0.047 m/s. calibration.yaml gives no time offset to compare with.
 
 1.1.0 also moved gravity from 8.74 to 9.56 m/s², trajectory scale from 0.86 to 0.91 and the halves'
 translation difference from 23 cm to 2.1 cm.

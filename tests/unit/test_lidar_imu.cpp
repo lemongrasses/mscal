@@ -18,6 +18,7 @@ namespace {
 
 namespace fs = std::filesystem;
 using algorithms::lidar_imu::OdometryParams;
+using algorithms::lidar_imu::refine_odometry;
 using algorithms::lidar_imu::run_odometry;
 using algorithms::lidar_imu::Scan;
 
@@ -42,11 +43,14 @@ class LidarImu : public ::testing::Test {
   fs::path base_;
 };
 
-TEST_F(LidarImu, OdometryFollowsTheTrueMotion) {
+// Odometry against the true LiDAR motion, without and with de-skew; `rotation_speed` scales the
+// angular rates (1: peaks ~45 deg/s; 3: ~140 deg/s with ~6.6 rad/s^2).
+void odometry_case(const fs::path& dir, double rotation_speed) {
   testing::LidarImuScene scene;
   scene.duration_s = 6;
-  scene.write(base_ / "seq", 3);
-  auto r = data::open_reader("auto", base_ / "seq");
+  scene.rotation_speed = rotation_speed;
+  scene.write(dir, 3);
+  auto r = data::open_reader("auto", dir);
   ASSERT_TRUE(r.ok()) << r.error().to_string();
   const auto frames = r.value()->cloud_frames("lidar0").value();
   std::vector<double> t;
@@ -65,7 +69,19 @@ TEST_F(LidarImu, OdometryFollowsTheTrueMotion) {
     if (const char* v = std::getenv("MSCAL_LI_CELL")) p.cell_m = std::atof(v);
     if (const char* v = std::getenv("MSCAL_LI_PASSES")) p.passes = std::atoi(v);
     if (const char* v = std::getenv("MSCAL_LI_MAP")) p.map_scans = std::atoi(v);
-    const auto poses = run_odometry(t, load, p);
+    auto poses = run_odometry(t, load, p);
+    if (deskew && std::getenv("MSCAL_LI_ORACLE")) {  // diagnostic: refinement from the true trajectory
+      std::vector<algorithms::lidar_imu::ScanPose> truth(frames.size());
+      for (std::size_t k = 0; k < frames.size(); ++k) {
+        cv::Matx33d R;
+        cv::Vec3d pw;
+        scene.pose(0.2 + k / scene.lidar_rate + scene.shift_s, &R, &pw);
+        truth[k].t = t[k];
+        truth[k].R_wl = R * scene.R_il;
+        truth[k].p_wl = R * scene.t_il + pw;
+      }
+      poses = refine_odometry(t, load, p, truth, std::atoi(std::getenv("MSCAL_LI_ORACLE")));
+    }
     ASSERT_EQ(poses.size(), frames.size());
     std::vector<double> rot_err, pos_err;
     double len = 0, len_true = 0;
@@ -98,9 +114,16 @@ TEST_F(LidarImu, OdometryFollowsTheTrueMotion) {
                 deskew, poses.size() - 1, failed, rot_err[rot_err.size() / 2], rot_err.back(), pos_err[pos_err.size() / 2] * 1e3,
                 pos_err.back() * 1e3, len / len_true);
     EXPECT_EQ(failed, 0u);
-    // Regression guards (16 beams x 512 columns, 1 cm range noise; observed 2026-10-22 with deskew:
-    // 0.05 deg / 2.9 mm median, 0.27 deg / 6.8 mm max; without: 0.34 deg / 6.1 mm median).
-    if (deskew) {
+    // Regression guards (16 beams x 512 columns, 1 cm range noise).
+    if (deskew && rotation_speed >= 3) {
+      // Observed 2026-10-23: 0.24 deg / 6.8 mm median, 1.27 deg / 24.8 mm max, path 1.018 (before
+      // four de-skew iterations per scan in the forward pass: 4.4 deg / 123 mm max, path 1.145).
+      EXPECT_LT(rot_err.back(), 2.5);
+      EXPECT_LT(pos_err.back(), 0.06);
+      EXPECT_NEAR(len / len_true, 1.0, 0.05);
+    } else if (deskew) {
+      // Observed 2026-10-22/23: 0.04 deg / 2.0 mm median, 0.29 deg / 6.8 mm max; without de-skew
+      // 0.34 deg / 6.1 mm median.
       EXPECT_LT(rot_err[rot_err.size() / 2], 0.12);
       EXPECT_LT(rot_err.back(), 0.5);
       EXPECT_LT(pos_err[pos_err.size() / 2], 0.005);
@@ -108,6 +131,13 @@ TEST_F(LidarImu, OdometryFollowsTheTrueMotion) {
     }
   }
 }
+
+TEST_F(LidarImu, OdometryFollowsTheTrueMotion) {
+  const char* v = std::getenv("MSCAL_LI_ROTSPEED");
+  odometry_case(base_ / "seq", v ? std::atof(v) : 1.0);
+}
+
+TEST_F(LidarImu, OdometryUnderFastRotation) { odometry_case(base_ / "seq_fast", 3.0); }
 
 // Diagnostic: the time shift from rates of the true LiDAR poses vs from odometry poses (same gyro).
 TEST_F(LidarImu, TimeShiftFromTrueAndOdometryPoses) {

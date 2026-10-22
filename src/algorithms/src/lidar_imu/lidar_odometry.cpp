@@ -229,7 +229,7 @@ std::vector<ScanPose> forward_pass(const std::vector<double>& t, const std::func
     const bool timed = p.deskew && !s.time_s.empty();
     // Scan 0 has no motion to de-skew it with: the first pair is re-registered against scan 0
     // de-skewed with the first pair's own motion (extra passes).
-    for (int pass = 0; pass < (timed ? (k == 1 ? 4 : 2) : 1); ++pass) {
+    for (int pass = 0; pass < (timed ? 4 : 1); ++pass) {
       if (pass > 0) {
         desk = deskew(s, reg.m, dt, true);  // de-skew with this pair's own motion
         if (k == 1) target = plane_cells(deskew(first, reg.m, dt, true), p);
@@ -295,6 +295,13 @@ std::vector<ScanPose> refine_pass(const std::vector<double>& t, const std::funct
 }
 
 }  // namespace
+
+std::vector<ScanPose> refine_odometry(const std::vector<double>& t, const std::function<Scan(std::size_t)>& load,
+                                      const OdometryParams& p, std::vector<ScanPose> poses, int passes,
+                                      const std::function<bool()>& cancelled) {
+  for (int pass = 0; pass < passes && !poses.empty(); ++pass) poses = refine_pass(t, load, p, poses, cancelled);
+  return poses;
+}
 
 std::vector<ScanPose> run_odometry(const std::vector<double>& t, const std::function<Scan(std::size_t)>& load,
                                    const OdometryParams& p, const std::function<bool()>& cancelled) {

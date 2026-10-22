@@ -55,6 +55,12 @@ struct ScanPose {
 std::vector<ScanPose> run_odometry(const std::vector<double>& t, const std::function<Scan(std::size_t)>& load,
                                    const OdometryParams& params, const std::function<bool()>& cancelled = {});
 
+// Refinement passes only (`passes` of them), starting from a given trajectory (one pose per scan):
+// each sweep de-skewed along the current trajectory, registered to the local map.
+std::vector<ScanPose> refine_odometry(const std::vector<double>& t, const std::function<Scan(std::size_t)>& load,
+                                      const OdometryParams& params, std::vector<ScanPose> initial, int passes,
+                                      const std::function<bool()>& cancelled = {});
+
 cv::Matx33d exp_so3(const cv::Vec3d& w);
 cv::Vec3d log_so3(const cv::Matx33d& R);
 
