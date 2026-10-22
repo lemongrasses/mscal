@@ -432,7 +432,7 @@ class PlaneAlgorithm final : public Algorithm {
       }
       scale = fit.scale, scaled_pose = fit.pose;
     }
-    out.diagnostics["distance_scale"] = scale_ok ? scale : std::nan("");
+    if (scale_ok) out.diagnostics["distance_scale"] = scale;  // absent when the fit failed (NaN is not JSON)
 
     // ---- consistency: camera (PnP) normal vs the normal of the board's own LiDAR points (trimmed fit)
     Json normal_agreement = Json::array();
@@ -614,7 +614,12 @@ class PlaneValidator final : public Validator {
       const auto c = spec("leave_one_board_out");
       out.checks.push_back(skipped_check(c, "no board can be left out without losing a constrained direction", enabled(c)));
     }
-    push("distance_scale", std::abs(d.value("distance_scale", 0.0) - 1.0));
+    if (d.contains("distance_scale") && d["distance_scale"].is_number()) {
+      push("distance_scale", std::abs(d["distance_scale"].get<double>() - 1.0));
+    } else {
+      const auto c = spec("distance_scale");
+      out.checks.push_back(skipped_check(c, "distance-scale fit failed", enabled(c)));
+    }
     if (d.value("normal_agreement_boards", 0) > 0) {
       push("normal_agreement", d.value("normal_agreement_max_z", 1e9));
     } else {

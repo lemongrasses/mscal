@@ -459,7 +459,12 @@ Result<model::Validation> Engine::validate_locked(const model::Run& run, const m
   }
   algorithms::CancelToken never;
   const algorithms::ValidationContext ctx{run, store_->run_dir(run.id), task, mode, extra, never};
-  algorithms::ValidationOutput out = validator->validate(ctx);
+  algorithms::ValidationOutput out;
+  try {
+    out = validator->validate(ctx);
+  } catch (const std::exception& e) {  // e.g. an unexpected diagnostics value in an old run
+    return make_error("validation.error", "validator " + validator->id() + " failed: " + e.what());
+  }
   model::Validation v;
   v.run_id = run.id;
   v.task_id = task.id;

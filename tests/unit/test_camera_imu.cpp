@@ -3,12 +3,15 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 #include <iostream>
 #include <random>
 
 #include <opencv2/calib3d.hpp>
 
 #include "camera_imu/lever_arm.hpp"
+#include "mscal/algorithms/algorithm.hpp"
 #include "camera_imu/rotation_offset.hpp"
 
 namespace mscal::algorithms::camera_imu {
@@ -222,8 +225,35 @@ TEST(CameraImu, LeverArmUnobservableWithoutRotation) {
   simulate(m, x, 7, &poses, &imu);
   const auto e = estimate_lever_arm(poses, imu, x.R_ci, x.gyro_bias, x.shift, LeverArmParams{});
   ASSERT_TRUE(e.ok);
-  // ~15x the well-excited case (0.8 mm): a 5 mm translation-std check rejects it.
+  // Well-excited case: 4.0 mm (conservative, overlap-inflated); this one exceeds the 5 mm check.
   EXPECT_GT(std::sqrt(cv::trace(e.cov_t)), 0.005) << "uncertainty must reveal the poor observability";
+}
+
+TEST(CameraImu, FailedScaleFitIsSkippedNotPassed) {
+  // A run whose trajectory-scale fit failed has no "trajectory_scale" (NaN is not JSON; an old
+  // record could hold null). Validation must skip that required check, never pass or throw.
+  auto validator = Registry::builtin().validator("camera_imu.checks");
+  ASSERT_TRUE(validator);
+  model::Run run;
+  run.algorithm_id = "camera_imu.accel_lever_arm";
+  run.algorithm_version = "1.0.0";
+  run.status = model::RunStatus::Succeeded;
+  run.result = {{"timeshift_cam_imu_s", 0.0}};
+  run.diagnostics = {{"excitation_rad_s", {0.5, 0.6, 0.7}}, {"correlation_peak", 0.99}, {"residual_rms_rad_s", 0.01},
+                     {"max_shift_s", 0.1},
+                     {"segments", {{"rotation_diff_deg", 0.1}, {"timeshift_diff_ms", 0.1}, {"translation_diff_m", 0.001}}},
+                     {"accel", {{"residual_rms_m_s", 0.01}, {"gravity_norm_m_s2", 9.81}, {"translation_std_m", 0.001}}}};
+  model::Task task;
+  CancelToken never;
+  for (const bool null_value : {false, true}) {
+    if (null_value) run.diagnostics["accel"]["trajectory_scale"] = nullptr;
+    const ValidationContext ctx{run, fs::path(), task, model::ValidationMode::Acceptance, {}, never};
+    const auto out = validator->validate(ctx);
+    const auto it = std::find_if(out.checks.begin(), out.checks.end(), [](const model::CheckResult& c) { return c.id == "trajectory_scale"; });
+    ASSERT_NE(it, out.checks.end());
+    EXPECT_NE(it->status, model::CheckStatus::Passed);
+    EXPECT_NE(model::compute_outcome(out.checks), model::Outcome::Passed);
+  }
 }
 
 }  // namespace

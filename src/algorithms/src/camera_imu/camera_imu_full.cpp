@@ -146,8 +146,8 @@ class FullAlgorithm final : public Algorithm {
                                 {"triples", lever.triples},
                                 {"inliers", lever.inliers},
                                 {"gravity_norm_m_s2", cv::norm(lever.gravity_t)},
-                                {"translation_std_m", max_std(lever.cov_t)},
-                                {"trajectory_scale", with_scale.ok ? with_scale.scale : std::nan("")}};
+                                {"translation_std_m", max_std(lever.cov_t)}};
+    if (with_scale.ok) out.diagnostics["accel"]["trajectory_scale"] = with_scale.scale;  // absent when the fit failed
     out.diagnostics["segments"] = {
         {"timeshift_s", {s1.shift_s, s2.shift_s}},
         {"timeshift_diff_ms", std::abs(s1.shift_s - s2.shift_s) * 1e3},
@@ -222,7 +222,12 @@ class FullValidator final : public Validator {
     push("residual_rms", d.value("residual_rms_rad_s", 1e9));
     push("translation_std", a.value("translation_std_m", 1e9));
     push("gravity_magnitude", std::abs(a.value("gravity_norm_m_s2", 0.0) - kGravity));
-    push("trajectory_scale", std::abs(a.value("trajectory_scale", 0.0) - 1.0));
+    if (a.contains("trajectory_scale") && a["trajectory_scale"].is_number()) {
+      push("trajectory_scale", std::abs(a["trajectory_scale"].get<double>() - 1.0));
+    } else {
+      const auto c = spec("trajectory_scale");
+      out.checks.push_back(skipped_check(c, "trajectory-scale fit failed", enabled(c)));
+    }
     push("segment_rotation_diff", d["segments"].value("rotation_diff_deg", 180.0));
     push("segment_timeshift_diff", d["segments"].value("timeshift_diff_ms", 1e9));
     push("segment_translation_diff", d["segments"].value("translation_diff_m", 1e9));
