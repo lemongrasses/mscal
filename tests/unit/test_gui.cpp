@@ -9,6 +9,7 @@
 #include <QComboBox>
 #include <QElapsedTimer>
 #include <QListWidget>
+#include <QProgressBar>
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -178,6 +179,101 @@ TEST(Gui, LidarImuTaskRunsThroughWidgets) {
   ASSERT_TRUE(wait_until([&] { return checks->rowCount() >= 13; }, 5000));  // every lidar_imu check listed
   w.close();
   if (!std::getenv("MSCAL_KEEP_TEST_DIR")) fs::remove_all(root);
+}
+
+// Capture window (ADR-0006) over rendered frames: auto-accept fills the coverage bars, Calibrate creates a
+// camera_intrinsics task over exactly the accepted frames. MSCAL_GUI_SHOT=<dir> saves screenshots.
+TEST(Gui, CaptureWindowAcceptsAndCalibrates) {
+  int argc = 1;
+  char name[] = "test_gui";
+  char* argv[] = {name, nullptr};
+  QApplication app(argc, argv);
+  const fs::path root = fs::temp_directory_path() / ("mscal_gui_cap_" + new_id("t"));
+  fs::create_directories(root / "images");
+  const cv::Matx33d K(500, 0, 320, 0, 500, 240, 0, 0, 1);
+  auto poses = testing::random_poses(40, 8 * 0.03, 5 * 0.03, 21);
+  for (std::size_t i = 0; i < poses.size(); ++i) {
+    poses[i].tvec += cv::Vec3d(0.3 * (static_cast<double>(i % 5) - 2.0) / 2.0, 0.18 * (static_cast<double>((i / 5) % 3) - 1.0),
+                               0.25 * static_cast<double>((i / 15) % 3));
+    char f[32];
+    std::snprintf(f, sizeof(f), "%04zu.png", i);
+    cv::imwrite((root / "images" / f).string(), testing::render_checkerboard(K, poses[i], 6, 9, 0.03, {640, 480}));
+  }
+  auto e = Engine::create_workspace(root / "ws", "gui capture", model::WorkspaceKind::Project).value();
+  ASSERT_TRUE(e->add_sensor("cam0", model::SensorRole::Camera).ok());
+  engine::DatasetImport imp;
+  imp.path = root / "images";
+  imp.reader = "image_folder";
+  imp.bindings["images"] = "cam0";
+  const auto d = e->import_dataset(imp);
+  ASSERT_TRUE(d.ok()) << d.error().to_string();
+  std::string cam;
+  for (const auto& sn : e->store().workspace().sensors) cam = sn.id;
+  const Json target = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+  auto session = engine::CaptureSession::open(*e, d.value().id, "", target);
+  ASSERT_TRUE(session.ok()) << session.error().to_string();
+  CaptureWindow w(*e, std::move(session).value(), cam, {{"camera_model", "pinhole-radtan"}, {"target", target}});
+  w.show();
+  QPushButton* calibrate = button(&w, "Calibrate");
+  ASSERT_NE(calibrate, nullptr);
+  EXPECT_FALSE(calibrate->isEnabled());  // at most frame 0 accepted so far (needs 10)
+  const char* shots = std::getenv("MSCAL_GUI_SHOT");
+  for (int i = 0; i < 39; ++i) {
+    w.step();
+    if (shots && i == 12) w.grab().save(QString::fromStdString((fs::path(shots) / "capture_mid.png").string()));
+  }
+  if (shots) w.grab().save(QString::fromStdString((fs::path(shots) / "capture_end.png").string()));
+  const auto cov = w.session().coverage();
+  EXPECT_GE(cov.accepted, 10u);
+  EXPECT_GT(cov.x, 0.3);
+  EXPECT_TRUE(calibrate->isEnabled());
+  auto bars = w.findChildren<QProgressBar*>();
+  ASSERT_EQ(bars.size(), 4);
+  int filled = 0;
+  for (auto* b : bars) filled += b->value() > 0 ? 1 : 0;
+  EXPECT_GE(filled, 3);
+  const std::size_t accepted = cov.accepted;
+  w.calibrate();
+  ASSERT_FALSE(w.created_task().empty());
+  const auto task = e->store().task(w.created_task()).value();
+  EXPECT_EQ(task.kind, "camera_intrinsics");
+  EXPECT_EQ(task.settings["frames"].size(), accepted);
+  e.reset();
+  if (!std::getenv("MSCAL_KEEP_TEST_DIR")) fs::remove_all(root);
+}
+
+// Manual visual check only (skipped unless MSCAL_DATASETS and MSCAL_GUI_SHOT are set): the capture
+// window on EuRoC cam_april, screenshots after scrubbing.
+TEST(Gui, CaptureWindowEurocScreenshot) {
+  const char* root = std::getenv("MSCAL_DATASETS");
+  const char* shots = std::getenv("MSCAL_GUI_SHOT");
+  const fs::path cam = fs::path(root ? root : "") / "euroc" / "calibration_datasets" / "cam_april";
+  if (!root || !shots || !fs::exists(cam / "april_6x6.yaml")) GTEST_SKIP() << "manual: MSCAL_DATASETS and MSCAL_GUI_SHOT";
+  int argc = 1;
+  char name[] = "test_gui";
+  char* argv[] = {name, nullptr};
+  QApplication app(argc, argv);
+  const fs::path ws = fs::temp_directory_path() / ("mscal_gui_euroc_" + new_id("t"));
+  auto e = Engine::create_workspace(ws, "euroc capture", model::WorkspaceKind::Project).value();
+  ASSERT_TRUE(e->add_sensor("cam0", model::SensorRole::Camera).ok());
+  engine::DatasetImport imp;
+  imp.path = cam;
+  imp.reader = "euroc_asl";
+  imp.bindings["cam0"] = "cam0";
+  const auto d = e->import_dataset(imp);
+  ASSERT_TRUE(d.ok()) << d.error().to_string();
+  const Json target = targets::to_json(targets::load_kalibr_yaml(cam / "april_6x6.yaml").value());
+  auto session = engine::CaptureSession::open(*e, d.value().id, "cam0", target);
+  ASSERT_TRUE(session.ok()) << session.error().to_string();
+  CaptureWindow w(*e, std::move(session).value(), e->store().workspace().sensors.front().id,
+                  {{"camera_model", "pinhole-radtan"}, {"target", target}});
+  w.show();
+  for (std::size_t i = 0; i < 600; i += 5) w.show_frame(i);
+  w.grab().save(QString::fromStdString((fs::path(shots) / "capture_euroc_600.png").string()));
+  w.show_frame(603);  // between accepted frames: shows a detected-not-accepted state
+  w.grab().save(QString::fromStdString((fs::path(shots) / "capture_euroc_603.png").string()));
+  e.reset();
+  fs::remove_all(ws);
 }
 
 TEST(Gui, TargetEditorRoundTrips) {

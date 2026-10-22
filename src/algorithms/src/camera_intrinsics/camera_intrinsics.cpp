@@ -37,6 +37,7 @@ struct Settings {
   double outlier_factor = 3.0;
   int threads = 0;
   bool estimate_k3 = false;
+  std::vector<std::string> frames;  // explicit frame selection (image paths relative to the dataset root)
 };
 
 Result<Settings> parse_settings(const Json& j) {
@@ -59,6 +60,10 @@ Result<Settings> parse_settings(const Json& j) {
     s.outlier_factor = j.value("outlier_factor", 3.0);
     s.threads = j.value("threads", 0);
     s.estimate_k3 = j.value("estimate_k3", false);
+    if (j.contains("frames") && !j["frames"].is_null()) {
+      if (!j["frames"].is_array()) return make_error("settings.invalid", "frames must be a list of image paths");
+      for (const auto& f : j["frames"]) s.frames.push_back(f.get<std::string>());
+    }
   } catch (const std::exception& e) {
     return make_error("settings.invalid", e.what());
   }
@@ -183,8 +188,28 @@ class CameraIntrinsicsAlgorithm final : public Algorithm {
     const targets::TargetConfig target = resolved.value();
     if (!probe.is_null()) out.diagnostics["aprilgrid_border_probe"] = probe;
 
+    // ---- frames: the task's explicit selection (e.g. accepted in the capture window), else evenly spread
+    std::vector<std::size_t> picked;
+    if (!s.frames.empty()) {
+      std::map<std::string, std::size_t> by_path;
+      for (std::size_t i = 0; i < frames.size(); ++i) by_path[fs::relative(frames[i].path, ds.path).generic_string()] = i;
+      std::size_t missing = 0;
+      for (const auto& f : s.frames) {
+        const auto it = by_path.find(f);
+        if (it == by_path.end()) ++missing;
+        else picked.push_back(it->second);
+      }
+      if (missing > 0) {
+        return fail(out, std::to_string(missing) + " of the task's " + std::to_string(s.frames.size()) +
+                             " selected frames are not in stream '" + stream + "'");
+      }
+      std::sort(picked.begin(), picked.end());
+      picked.erase(std::unique(picked.begin(), picked.end()), picked.end());
+      out.diagnostics["frames_selected"] = picked.size();
+    } else {
+      picked = spread(frames.size(), static_cast<std::size_t>(std::max(0, s.max_detect_frames)));
+    }
     // ---- detection (parallel, cancellable)
-    const auto picked = spread(frames.size(), static_cast<std::size_t>(std::max(0, s.max_detect_frames)));
     auto batch = detect_frames(frames, picked, target, s.threads, ctx.cancel, ctx.progress);
     if (!batch.ok()) return fail(out, batch.error().to_string());
     if (ctx.cancel.requested()) return cancelled(out, "cancelled during target detection");
@@ -689,6 +714,9 @@ AlgorithmInfo make_info() {
       {"threads", "int", 0, {}, true, "Detection threads (0 = automatic)"},
       {"estimate_k3", "bool", false, {}, true,
        "pinhole-radtan only: also estimate k3 (OpenCV 5-coefficient form; not representable in Kalibr radtan)"},
+      {"frames", "object", Json::array(), {}, true,
+       "Explicit frames (image paths relative to the dataset root), e.g. accepted in the capture window; empty = "
+       "max_detect_frames evenly spread"},
   };
   info.validator_id = kValidatorId;
   info.checks = {

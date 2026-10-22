@@ -281,10 +281,13 @@ TaskPage::TaskPage(QWidget* parent) : Page(parent) {
 
   auto* actions = new QHBoxLayout;
   save_ = new QPushButton("Save task");
+  capture_ = new QPushButton("Capture frames…");
+  capture_->setToolTip("Review the recording frame by frame (corners, coverage), accept frames, then calibrate");
   run_btn_ = new QPushButton("Run");
   cancel_ = new QPushButton("Cancel run");
   cancel_->setEnabled(false);
   actions->addWidget(save_);
+  actions->addWidget(capture_);
   actions->addStretch(1);
   actions->addWidget(run_btn_);
   actions->addWidget(cancel_);
@@ -303,6 +306,7 @@ TaskPage::TaskPage(QWidget* parent) : Page(parent) {
   connect(new_btn, &QPushButton::clicked, this, &TaskPage::new_task);
   connect(save_, &QPushButton::clicked, this, &TaskPage::save_task);
   connect(run_btn_, &QPushButton::clicked, this, &TaskPage::run_task);
+  connect(capture_, &QPushButton::clicked, this, &TaskPage::open_capture);
   connect(apply_acc_, &QPushButton::clicked, this, &TaskPage::apply_acceptance);
   connect(cancel_, &QPushButton::clicked, this, [this] {
     if (run_ && !run_->finished()) {
@@ -328,6 +332,7 @@ void TaskPage::rebuild_forms(const std::string& algorithm_id) {
   delete advanced_;
   basic_ = new SettingsForm(algo->info().settings, false);
   advanced_ = new SettingsForm(algo->info().settings, true);
+  capture_->setVisible(algo->info().kind == "camera_intrinsics");
   basic_host_->layout()->addWidget(basic_);
   advanced_host_->layout()->addWidget(advanced_);
   bool has_target = false;
@@ -523,10 +528,48 @@ void TaskPage::new_task() {
   save_->setText("Create task");
 }
 
+void TaskPage::open_capture() {
+  if (!engine_) return;
+  const std::string dataset = ss(dataset_->currentData().toString());
+  const std::string sensor = sensor_combos_.empty() ? "" : ss(sensor_combos_.front()->currentData().toString());
+  if (dataset.empty() || sensor.empty()) {
+    return show_error(this, make_error("gui.input", "choose a dataset and the camera first"));
+  }
+  // The image stream of the dataset bound to the chosen camera.
+  std::string stream;
+  if (auto d = engine_->store().dataset(dataset); d.ok()) {
+    for (const auto& b : d.value().streams) {
+      if (b.sensor_id == sensor && b.kind == "images") stream = b.stream;
+    }
+  }
+  if (stream.empty()) return show_error(this, make_error("gui.input", "the dataset has no image stream bound to this camera"));
+  Json base = basic_->values();
+  const Json advanced = advanced_->values();
+  for (auto& [k, v] : advanced.items()) base[k] = v;
+  base["target"] = target_->value();
+  auto session = engine::CaptureSession::open(*engine_, dataset, stream, base["target"]);
+  if (!session.ok()) return show_error(this, session.error());
+  CaptureWindow dlg(*engine_, std::move(session).value(), sensor, base, this);
+  if (dlg.exec() != QDialog::Accepted || dlg.created_task().empty()) return;
+  emit changed();
+  const std::string id = dlg.created_task();
+  for (int i = 0; i < tasks_->count(); ++i) {
+    if (ss(tasks_->item(i)->data(Qt::UserRole).toString()) == id) tasks_->setCurrentRow(i);
+  }
+  load_task(id);
+  run_task();
+}
+
 void TaskPage::save_task() {
   if (!engine_) return;
-  Json settings = basic_->values();
-  const Json advanced = advanced_->values();  // items() only references it: keep it alive
+  // Start from the task's settings so ones without a form field (e.g. frames from the capture window)
+  // are kept; the forms overwrite what they show.
+  Json settings = Json::object();
+  if (!task_id_.empty()) {
+    if (auto t = engine_->store().task(task_id_); t.ok()) settings = t.value().settings;
+  }
+  const Json basic = basic_->values(), advanced = advanced_->values();  // items() only references them
+  for (auto& [k, v] : basic.items()) settings[k] = v;
   for (auto& [k, v] : advanced.items()) settings[k] = v;
   if (target_->isVisibleTo(this)) settings["target"] = target_->value();
   if (task_id_.empty()) {

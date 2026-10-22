@@ -12,6 +12,7 @@
 #include <map>
 #include <memory>
 
+#include "mscal/engine/capture.hpp"
 #include "mscal/engine/engine.hpp"
 
 class QCheckBox;
@@ -25,6 +26,7 @@ class QListWidget;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
+class QSlider;
 class QSpinBox;
 class QStackedWidget;
 class QTableWidget;
@@ -130,6 +132,45 @@ class AdoptDialog : public QDialog {
   QLineEdit* note_;
 };
 
+// ---------------------------------------------------------------- capture window (ADR-0006)
+
+// ROS camera_calibration-style frame review over a replayed image stream: frame with the detected
+// corners, X / Y / Size / Skew coverage of the accepted frames, accept / reject, then Calibrate, which
+// creates a camera_intrinsics task over exactly the accepted frames (engine::CaptureSession holds the
+// logic; this window only draws and forwards).
+class CaptureWindow : public QDialog {
+  Q_OBJECT
+ public:
+  // `base_settings`: task settings to start from (camera_model, target, ...); `sensor_id`: the camera.
+  CaptureWindow(Engine& engine, std::unique_ptr<engine::CaptureSession> session, std::string sensor_id,
+                Json base_settings, QWidget* parent = nullptr);
+  ~CaptureWindow() override;
+  const std::string& created_task() const { return created_task_; }
+  // Also used by tests.
+  void show_frame(std::size_t index);
+  void step();
+  void accept_current();
+  void reject_current();
+  void set_auto_accept(bool on);
+  void calibrate();
+  engine::CaptureSession& session() { return *session_; }
+
+ private:
+  void refresh_bars();
+  Engine& engine_;
+  std::unique_ptr<engine::CaptureSession> session_;
+  std::string sensor_id_, created_task_;
+  Json base_;
+  std::size_t current_ = 0;
+  QLabel *image_, *frame_label_, *accepted_label_, *hint_;
+  QSlider* slider_;
+  QProgressBar *bar_x_, *bar_y_, *bar_size_, *bar_skew_;
+  QCheckBox* auto_;
+  QPushButton *play_, *calibrate_;
+  QLineEdit* name_;
+  QTimer timer_;
+};
+
 // ---------------------------------------------------------------- pages
 
 class Page : public QWidget {
@@ -198,7 +239,8 @@ class TaskPage : public Page {
   SettingsForm* basic_ = nullptr;
   SettingsForm* advanced_ = nullptr;
   QTableWidget* acceptance_;
-  QPushButton *save_, *run_btn_, *cancel_, *apply_acc_;
+  QPushButton *save_, *run_btn_, *cancel_, *apply_acc_, *capture_;
+  void open_capture();
   QLabel* run_state_;
   QProgressBar* progress_;
   QTimer poll_;

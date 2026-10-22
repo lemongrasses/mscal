@@ -1,0 +1,182 @@
+// Capture session (ADR-0006) on rendered checkerboard frames: board parameters, the ROS acceptance
+// rule, coverage, and a camera_intrinsics task over exactly the accepted frames (synthetic).
+
+#include <gtest/gtest.h>
+
+#include <cstdio>
+
+#include <opencv2/imgcodecs.hpp>
+
+#include "mscal/core/ids.hpp"
+#include "mscal/engine/capture.hpp"
+#include "mscal/engine/engine.hpp"
+#include "mscal/targets/target.hpp"
+#include "synthetic.hpp"
+
+namespace mscal::engine {
+namespace {
+
+namespace fs = std::filesystem;
+
+class CaptureTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    base_ = fs::temp_directory_path() / ("mscal_capture_" + new_id("t"));
+    const fs::path images = base_ / "images";
+    fs::create_directories(images);
+    // 60 frames: the board swept over the image, near and far, tilted (rendered, 640 x 480).
+    const cv::Matx33d K(500, 0, 320, 0, 500, 240, 0, 0, 1);
+    auto poses = testing::random_poses(60, 8 * 0.03, 5 * 0.03, 21);
+    for (std::size_t i = 0; i < poses.size(); ++i) {
+      poses[i].tvec += cv::Vec3d(0.3 * (static_cast<double>(i % 5) - 2.0) / 2.0, 0.18 * (static_cast<double>((i / 5) % 3) - 1.0),
+                                 0.25 * static_cast<double>((i / 15) % 3));
+      char name[32];
+      std::snprintf(name, sizeof(name), "%04zu.png", i);
+      cv::imwrite((images / name).string(), testing::render_checkerboard(K, poses[i], 6, 9, 0.03, {640, 480}));
+    }
+    engine_ = Engine::create_workspace(base_ / "ws", "capture", model::WorkspaceKind::Project).value();
+    ASSERT_TRUE(engine_->add_sensor("cam0", model::SensorRole::Camera).ok());
+    DatasetImport di;
+    di.path = images;
+    di.reader = "image_folder";
+    di.bindings["images"] = "cam0";
+    auto d = engine_->import_dataset(di);
+    ASSERT_TRUE(d.ok()) << d.error().to_string();
+    dataset_ = d.value().id;
+  }
+  void TearDown() override {
+    engine_.reset();
+    if (!std::getenv("MSCAL_KEEP_TEST_DIR")) fs::remove_all(base_);
+  }
+  const model::Json target_ = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+  fs::path base_;
+  std::unique_ptr<Engine> engine_;
+  std::string dataset_;
+};
+
+TEST_F(CaptureTest, AcceptanceCoverageAndTask) {
+  auto s = CaptureSession::open(*engine_, dataset_, "", target_);
+  ASSERT_TRUE(s.ok()) << s.error().to_string();
+  auto& session = *s.value();
+  EXPECT_EQ(session.frame_count(), 60u);
+  EXPECT_EQ(session.width(), 640);
+  double last = 0;
+  std::size_t detected = 0;
+  for (std::size_t i = 0; i < session.frame_count(); ++i) {
+    auto f = session.frame(i);
+    ASSERT_TRUE(f.ok()) << f.error().to_string();
+    if (f.value().detected) {
+      ++detected;
+      const auto& p = f.value().params;
+      for (double v : {p.x, p.y, p.size, p.skew}) {
+        EXPECT_GE(v, 0.0);
+        EXPECT_LE(v, 1.0);
+      }
+    }
+    ASSERT_TRUE(session.offer(i).ok());
+    const auto c = session.coverage();
+    const double sum = c.x + c.y + c.size + c.skew;
+    EXPECT_GE(sum, last - 1e-12);  // accepting frames never shrinks coverage
+    last = sum;
+  }
+  const auto c = session.coverage();
+  std::printf("detected %zu of 60, accepted %zu; coverage x %.2f y %.2f size %.2f skew %.2f\n", detected, c.accepted, c.x, c.y,
+              c.size, c.skew);
+  EXPECT_GE(detected, 45u);  // observed 50 of 60 (some boards are pushed partly out of view)
+  EXPECT_GE(c.accepted, 10u);
+  EXPECT_LT(c.accepted, detected);  // the ROS rule skips frames too similar to accepted ones
+  EXPECT_GT(c.x, 0.3);
+  EXPECT_GT(c.y, 0.2);
+  // An accepted frame offered again is not accepted twice; a rejected one leaves the set.
+  const auto acc = session.accepted();
+  EXPECT_FALSE(session.offer(acc.front()).value());
+  session.reject(acc.front());
+  EXPECT_EQ(session.accepted().size(), acc.size() - 1);
+  ASSERT_TRUE(session.accept(acc.front()).ok());
+
+  // The task: exactly the accepted frames, as relative paths; the run uses them.
+  const auto settings = session.task_settings({{"camera_model", "pinhole-radtan"}});
+  ASSERT_EQ(settings["frames"].size(), session.accepted().size());
+  EXPECT_EQ(settings["frames"][0].get<std::string>().find('/'), std::string::npos);  // "0000.png" style, relative
+  TaskSpec spec;
+  spec.kind = "camera_intrinsics";
+  spec.sensors = {"cam0"};
+  spec.dataset_ids = {dataset_};
+  spec.settings = settings;
+  auto t = engine_->create_task(spec);
+  ASSERT_TRUE(t.ok()) << t.error().to_string();
+  const auto run = engine_->start_run(t.value().id).value()->wait().value();
+  ASSERT_EQ(run.status, model::RunStatus::Succeeded) << run.message;
+  EXPECT_EQ(run.diagnostics["frames_selected"].get<std::size_t>(), session.accepted().size());
+  std::printf("calibrated from %zu accepted frames: fx %.2f (true 500), rms %s px\n", session.accepted().size(),
+              run.result["intrinsics"]["fx"].get<double>(), run.diagnostics.value("rms_px", model::Json()).dump().c_str());
+  EXPECT_NEAR(run.result["intrinsics"]["fx"].get<double>(), 500.0, 5.0);
+}
+
+// Real data (when MSCAL_DATASETS is set): EuRoC cam_april (AprilGrid 6x6, 752 x 480). Every 5th frame
+// is offered (a user scrubbing the replay), then calibrated with estimate_k3 as in the intrinsics
+// evidence (full recording, k3 estimated: fx 461.28, fy 460.02).
+TEST_F(CaptureTest, EurocCamApril) {
+  const char* root = std::getenv("MSCAL_DATASETS");
+  const fs::path cam = fs::path(root ? root : "") / "euroc" / "calibration_datasets" / "cam_april";
+  if (!root || !fs::exists(cam / "april_6x6.yaml")) GTEST_SKIP() << "EuRoC cam_april not found (MSCAL_DATASETS)";
+  ASSERT_TRUE(engine_->add_sensor("euroc_cam0", model::SensorRole::Camera).ok());
+  DatasetImport di;
+  di.path = cam;
+  di.reader = "euroc_asl";
+  di.bindings["cam0"] = "euroc_cam0";
+  auto d = engine_->import_dataset(di);
+  ASSERT_TRUE(d.ok()) << d.error().to_string();
+  auto t = targets::load_kalibr_yaml(cam / "april_6x6.yaml");
+  ASSERT_TRUE(t.ok());
+  auto s = CaptureSession::open(*engine_, d.value().id, "cam0", targets::to_json(t.value()));
+  ASSERT_TRUE(s.ok()) << s.error().to_string();
+  auto& session = *s.value();
+  std::size_t detected = 0, offered = 0;
+  for (std::size_t i = 0; i < session.frame_count(); i += 5, ++offered) {
+    ASSERT_TRUE(session.offer(i).ok());
+    detected += session.frame(i).value().detected ? 1 : 0;
+  }
+  const auto c = session.coverage();
+  std::printf("EuRoC cam_april: %zu frames, offered %zu, detected %zu, accepted %zu; coverage x %.2f y %.2f size %.2f "
+              "skew %.2f%s\n", session.frame_count(), offered, detected, c.accepted, c.x, c.y, c.size, c.skew,
+              c.good_enough ? " (good)" : "");
+  TaskSpec spec;
+  spec.kind = "camera_intrinsics";
+  spec.sensors = {engine_->store().workspace().sensors.back().id};
+  spec.dataset_ids = {d.value().id};
+  spec.settings = session.task_settings({{"camera_model", "pinhole-radtan"}, {"estimate_k3", true}});
+  auto task = engine_->create_task(spec);
+  ASSERT_TRUE(task.ok()) << task.error().to_string();
+  const auto run = engine_->start_run(task.value().id).value()->wait().value();
+  ASSERT_EQ(run.status, model::RunStatus::Succeeded) << run.message;
+  const auto& k = run.result["intrinsics"];
+  auto v = engine_->validate(run.id, model::ValidationMode::Acceptance);
+  ASSERT_TRUE(v.ok());
+  std::printf("calibrated from %zu accepted frames: fx %.2f fy %.2f cx %.2f cy %.2f, rms %s px; validation %s\n",
+              c.accepted, k["fx"].get<double>(), k["fy"].get<double>(), k["cx"].get<double>(), k["cy"].get<double>(),
+              run.diagnostics.value("rms_px", model::Json()).dump().c_str(), model::to_string(v.value().outcome).c_str());
+  // Regression guards (reference: mscal's own full-recording result, not ground truth).
+  EXPECT_NEAR(k["fx"].get<double>(), 461.28, 461.28 * 0.01);
+  EXPECT_NEAR(k["fy"].get<double>(), 460.02, 460.02 * 0.01);
+}
+
+TEST_F(CaptureTest, MissingFrameIsAnError) {
+  TaskSpec spec;
+  spec.kind = "camera_intrinsics";
+  spec.sensors = {"cam0"};
+  spec.dataset_ids = {dataset_};
+  spec.settings = {{"target", target_}, {"frames", {"0000.png", "nope.png"}}};
+  auto t = engine_->create_task(spec);
+  ASSERT_TRUE(t.ok()) << t.error().to_string();
+  const auto run = engine_->start_run(t.value().id).value()->wait().value();
+  EXPECT_EQ(run.status, model::RunStatus::Failed);
+  EXPECT_NE(run.message.find("1 of the task's 2 selected frames"), std::string::npos) << run.message;
+}
+
+TEST_F(CaptureTest, CheckerboardSetIsRefused) {
+  EXPECT_FALSE(CaptureSession::open(*engine_, dataset_, "", {{"type", "checkerboard_set"}, {"square_size_m", 0.03}}).ok());
+}
+
+}  // namespace
+}  // namespace mscal::engine

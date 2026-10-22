@@ -16,7 +16,7 @@
 namespace mscal::algorithms::camera_intrinsics {
 
 constexpr const char* kAlgorithmId = "camera_intrinsics.opencv";
-constexpr const char* kAlgorithmVersion = "1.0.0";
+constexpr const char* kAlgorithmVersion = "1.1.0";
 constexpr const char* kValidatorId = "camera_intrinsics.reprojection";
 constexpr const char* kValidatorVersion = "1.0.0";
 
