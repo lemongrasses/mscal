@@ -55,7 +55,9 @@ Workspace: intrinsics from `cam_april` (AprilGrid, `estimate_k3=true`) adopted, 
 ## TUM-VI 512 px (`dataset-calib-imu1_512_16`) — not usable with the current detector
 
 The run completed but validation **failed** (correctly): only 194 of 1038 frames posed, 53 frame
-pairs, halves disagreed by 71 ms and 5.5°.
+pairs, halves disagreed by 71 ms and 5.5°. Re-run after 741cd8b (with the all-frames 512 px
+intrinsics adopted): still 194 / 1038 posed and 53 pairs, halves 37 ms / 4.4°, failed — the
+detector, not the pose code, limits this recording.
 
 Root cause (investigated with the new `mscal detect` tool): on TUM-VI's printed AprilGrid the tag
 borders touch the small corner squares, so all black merges into one connected region and the

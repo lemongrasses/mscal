@@ -72,8 +72,11 @@ fx 190.978, fy 190.973, cx 254.932, cy 256.897.
 
 | settings | views (cal/hold) | fx, fy | cx, cy | RMS cal / held-out |
 |---|---|---|---|---|
-| defaults | 34 / — | 193.07, 193.03 | 255.22, 256.93 | 0.294 / 0.638 px |
-| all frames, max_views 150 | 79 / 21 | 193.09, 192.96 | 255.28, 257.09 | 0.590 / 0.474 px |
+| defaults | 34 / — | 193.07, 193.03 | 255.22, 256.93 | 0.294 / 0.637 px |
+| all frames, max_views 150 | 79 / 21 | 193.09, 192.96 | 255.28, 257.09 | 0.590 / 0.472 px |
+
+Held-out values re-measured after 741cd8b (fisheye held-out poses refined in pixels); before it
+they were 0.638 / 0.474 px. Calibration results unchanged.
 
 **Reference comparison on the same detected corners** (pose re-solved per view): ours 0.597 px
 vs Kalibr 0.602 px (calibration views), ours 0.474 vs Kalibr 0.473 px (held-out). The 1% focal
