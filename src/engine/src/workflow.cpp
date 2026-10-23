@@ -265,8 +265,8 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
     }
     p.state = StepState::ValidationFailed;
     p.action = StepAction::ReviewValidation;
-    p.summary = "The acceptance validation is " + model::to_string(acc->outcome) +
-                "; review the checks (better data or settings may be needed).";
+    p.summary = "The acceptance validation did not pass (" + model::to_string(acc->outcome) +
+                "); review the checks (better data or settings may be needed).";
     for (const auto& c : acc->checks) {
       if (c.enabled && c.check_class != model::CheckClass::Advisory && c.status != model::CheckStatus::Passed) {
         p.details.push_back(c.title + ": " + model::to_string(c.status) + (c.reason.empty() ? "" : " (" + c.reason + ")"));

@@ -663,7 +663,8 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
       if (!ck.enabled || ck.status == model::CheckStatus::Passed) continue;
       const auto it = kind_advice.find(ck.id);
       const std::string what = ck.title + " " + model::to_string(ck.status) +
-                               (ck.value.is_number() ? " (" + fmt_g(ck.value.get<double>()) + " " + ck.unit + ")" : "");
+                               (ck.value.is_number() ? " (" + fmt_g(ck.value.get<double>()) + (ck.unit.empty() ? "" : " " + ck.unit) + ")"
+                                                     : "");
       const Level level = ck.check_class == model::CheckClass::Advisory ? Level::Warning : Level::Problem;
       ev.hints.push_back({level, what + (it != kind_advice.end() ? ": " + it->second : (ck.reason.empty() ? "" : ": " + ck.reason))});
     }
