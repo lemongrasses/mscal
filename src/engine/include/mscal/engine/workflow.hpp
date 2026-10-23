@@ -141,6 +141,9 @@ struct SlotLabel {
   std::string caution;
 };
 SlotLabel describe_slot(Engine& engine, const SlotStatus& slot);
+// The state of any run, with the same labels: its slot's label when it is the adopted run, else run
+// failed / cancelled / not validated / validation failed / validated / outdated (upstream changed).
+SlotLabel describe_run(Engine& engine, const model::Run& run);
 
 std::string to_string(StepState s);
 std::string to_string(StepPhase p);

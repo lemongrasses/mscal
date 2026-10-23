@@ -228,6 +228,38 @@ SlotLabel describe_slot(Engine& engine, const SlotStatus& slot) {
   return l;
 }
 
+SlotLabel describe_run(Engine& engine, const model::Run& run) {
+  for (const auto& s : engine.active_slots(false)) {
+    if (s.active.run_id == run.id) return describe_slot(engine, s);
+  }
+  SlotLabel l;
+  if (auto algo = engine.registry().algorithm(run.algorithm_id)) l.caution = algo->info().caution;
+  switch (run.status) {
+    case model::RunStatus::Pending:
+    case model::RunStatus::Running: return {StepPhase::Running, "Running", l.caution};
+    case model::RunStatus::Cancelled: return {StepPhase::Cancelled, "Run cancelled", l.caution};
+    case model::RunStatus::Aborted: return {StepPhase::Cancelled, "Run aborted", l.caution};
+    case model::RunStatus::Failed:
+    case model::RunStatus::NotConverged: return {StepPhase::RunFailed, "Run failed", l.caution};
+    case model::RunStatus::Succeeded: break;
+  }
+  const auto issues = engine.run_issues(run, false);
+  if (std::find(issues.begin(), issues.end(), SlotIssue::StaleUpstream) != issues.end()) {
+    return {StepPhase::Outdated, "Outdated — upstream result changed", l.caution};
+  }
+  const model::Validation* acc = nullptr;
+  for (const auto& v : engine.store().validations()) {
+    if (v.run_id == run.id && v.mode == model::ValidationMode::Acceptance) acc = &v;
+  }
+  auto task = engine.store().task(run.task_id);
+  if (!acc || (task.ok() && acc->acceptance_revision != task.value().acceptance.revision)) {
+    return {StepPhase::NotValidated, "Not validated", l.caution};
+  }
+  if (acc->outcome == model::Outcome::Passed) return {StepPhase::Validated, "Validated — ready to adopt", l.caution};
+  return {StepPhase::ValidationFailed, acc->outcome == model::Outcome::Inconclusive ? "Validation inconclusive" : "Validation failed",
+          l.caution};
+}
+
 Status set_deferred(Engine& engine, const std::string& slot_key, bool deferred) {
   auto ws = engine.store().workspace();
   auto list = deferred_slots(ws);
@@ -560,6 +592,13 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
         if (newest && newest->id != a.active.run_id) {
           const auto p = progress(*newest, find_task(newest->task_id));
           s.details.push_back("Newer run " + newest->id + ": " + p.summary);
+          // A recalibration in progress: continue it (the adopted result stays until the new one is adopted).
+          if (p.state == StepState::NeedsValidation || p.state == StepState::ReadyToAdopt || p.state == StepState::Running) {
+            s.action = p.action;
+            s.run_id = newest->id;
+            s.validation_id = p.validation_id;
+            s.summary += " A newer run is waiting: " + p.summary;
+          }
         }
         continue;
       }
@@ -674,6 +713,7 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
       case StepState::NeedsValidation:
       case StepState::ReadyToAdopt:
       case StepState::ActiveNotValid: return true;
+      case StepState::Active: return s.action != StepAction::None;  // recalibration in progress
       default: return false;
     }
   };

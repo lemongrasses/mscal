@@ -11,6 +11,7 @@
 #include "camera_intrinsics/camera_intrinsics.hpp"  // camera model, views, projection (private)
 #include "mscal/core/fs.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/workflow.hpp"
 
 namespace mscal::engine {
 namespace {
@@ -643,8 +644,37 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
     ev.validation_id = val->id;
     ev.validation_outcome = model::to_string(val->outcome);
   }
+  {
+    const auto label = describe_run(engine, run);
+    ev.state = label.label;
+    ev.phase = static_cast<int>(label.phase);
+  }
   if (run.status != model::RunStatus::Succeeded) {
+    // Why the run failed: its message, what it recorded, and what to check for this kind (no message parsing).
     ev.hints.push_back({Level::Problem, "The run did not succeed: " + run.message});
+    ev.run_failure.push_back(run.message.empty() ? "The run ended " + model::to_string(run.status) + "." : run.message);
+    std::string recorded;
+    for (auto it = run.diagnostics.begin(); it != run.diagnostics.end(); ++it) {
+      if (it.value().is_number() || it.value().is_string() || it.value().is_boolean()) {
+        recorded += (recorded.empty() ? "" : ", ") + it.key() + " " +
+                    (it.value().is_number_float() ? fmt_g(it.value().get<double>()) : it.value().dump());
+      }
+    }
+    if (!recorded.empty()) ev.run_failure.push_back("The run recorded: " + recorded + ".");
+    static const std::map<std::string, std::string> checklist = {
+        {"camera_intrinsics", "Check the target: type, inner corners (rows x columns) and square size must match the "
+                              "printed board; the whole board must be visible and sharp in enough frames; the stream "
+                              "bound to the camera must be the right one."},
+        {"imu_noise", "Check the IMU stream binding and that the selected start/end range contains data."},
+        {"camera_imu", "Check the target settings, that the camera's intrinsics are adopted (or bound to external "
+                       "parameters), that camera and IMU were recorded together, and that the rig moves."},
+        {"camera_imu_rotation", "Check the target settings, the adopted intrinsics, and that the rig rotates."},
+        {"lidar_camera", "Check the board settings (checkerboard set and square size), that the boards are seen by "
+                         "both sensors, and the initial guess of T_cam_lidar (within about 10 deg / 0.3 m)."},
+        {"lidar_imu", "Check that LiDAR and IMU overlap in time, that the rig rotates about every axis, and that the "
+                      "LiDAR scans carry per-point times."},
+    };
+    if (const auto it = checklist.find(run.kind); it != checklist.end()) ev.run_failure.push_back(it->second);
     return ev;
   }
   Ctx c{engine, run, engine.store().run_dir(run.id), val, ev};
@@ -662,11 +692,22 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
     for (const auto& ck : val->checks) {
       if (!ck.enabled || ck.status == model::CheckStatus::Passed) continue;
       const auto it = kind_advice.find(ck.id);
-      const std::string what = ck.title + " " + model::to_string(ck.status) +
-                               (ck.value.is_number() ? " (" + fmt_g(ck.value.get<double>()) + (ck.unit.empty() ? "" : " " + ck.unit) + ")"
-                                                     : "");
-      const Level level = ck.check_class == model::CheckClass::Advisory ? Level::Warning : Level::Problem;
-      ev.hints.push_back({level, what + (it != kind_advice.end() ? ": " + it->second : (ck.reason.empty() ? "" : ": " + ck.reason))});
+      const std::string advice_text = it != kind_advice.end() ? it->second : ck.reason;
+      const std::string unit = ck.unit.empty() ? "" : " " + ck.unit;
+      if (ck.check_class == model::CheckClass::Advisory) {  // never decides: a warning, not a failed check
+        ev.hints.push_back({Level::Warning, ck.title + " " + model::to_string(ck.status) +
+                                                (ck.value.is_number() ? " (" + fmt_g(ck.value.get<double>()) + unit + ")" : "") +
+                                                (advice_text.empty() ? "" : ": " + advice_text)});
+        continue;
+      }
+      FailedCheck f;
+      f.title = ck.title;
+      f.check_class = model::to_string(ck.check_class);
+      f.status = model::to_string(ck.status);
+      f.value = ck.value.is_number() ? fmt_g(ck.value.get<double>()) + unit : "";
+      f.limit = ck.threshold.is_number() ? ck.comparator + " " + fmt_g(ck.threshold.get<double>()) + unit : "";
+      f.advice = advice_text;
+      ev.failed_checks.push_back(f);
     }
   } else {
     ev.hints.push_back({Level::Info, "Not validated yet: validate the run to check it against the acceptance thresholds."});

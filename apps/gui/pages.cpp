@@ -728,7 +728,7 @@ HistoryPage::HistoryPage(QWidget* parent) : Page(parent) {
   top->addWidget(task_filter_, 1);
   lay->addLayout(top);
   auto* split = new QSplitter(Qt::Vertical);
-  runs_ = make_table({"Run", "Status", "Started", "Algorithm", "Message"});
+  runs_ = make_table({"Run", "Status", "State", "Started", "Algorithm", "Message"});
   runs_->setObjectName("runs");
   split->addWidget(runs_);
 
@@ -815,9 +815,11 @@ void HistoryPage::refresh() {
     if (!filter.empty() && r.task_id != filter) continue;
     const int row = runs_->rowCount();
     runs_->insertRow(row);
-    set_row(runs_, row, {qs(r.id), qs(model::to_string(r.status)), qs(r.started_at), qs(r.algorithm_id + " " + r.algorithm_version),
-                         qs(r.message)}, qs(r.id));
+    const auto state = engine::describe_run(*engine_, r);  // same label as the Workflow and Status pages
+    set_row(runs_, row, {qs(r.id), qs(model::to_string(r.status)), qs(state.label), qs(r.started_at),
+                         qs(r.algorithm_id + " " + r.algorithm_version), qs(r.message)}, qs(r.id));
     runs_->item(row, 1)->setForeground(QColor(color_for(model::to_string(r.status))));
+    runs_->item(row, 2)->setForeground(QColor(phase_color(state.phase, !state.caution.empty())));
     if (r.id == keep_run) runs_->selectRow(row);
   }
   runs_->blockSignals(false);

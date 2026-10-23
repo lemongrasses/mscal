@@ -1,0 +1,450 @@
+// Complete user flows through the real widgets (offscreen, synthetic data): what a user does from an
+// empty workspace to an export, and what they see when something goes wrong (wrong target, failed
+// validation, cancelled or interrupted run, outdated result after recalibrating upstream). The Workflow
+// page's Next button leads; every step is a click on the real GUI.
+
+#include <gtest/gtest.h>
+
+#include <fstream>
+
+#include <QComboBox>
+#include <QFileDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QDoubleSpinBox>
+#include <QTableWidget>
+#include <QTreeWidget>
+
+#include <opencv2/imgcodecs.hpp>
+
+#include "gui.hpp"
+#include "gui_test_util.hpp"
+#include "lidar_camera_scene.hpp"
+#include "lidar_imu_scene.hpp"
+#include "mscal/core/ids.hpp"
+#include "synthetic.hpp"
+
+namespace mscal::gui {
+namespace {
+
+using ui_test::button;
+using ui_test::on_modal;
+using ui_test::open_tab;
+using ui_test::wait_until;
+
+void render_board_frames(const fs::path& dir, int n, const cv::Matx33d& K, cv::Size size, unsigned seed) {
+  fs::create_directories(dir);
+  auto poses = mscal::testing::random_poses(n, 8 * 0.03, 5 * 0.03, seed);
+  for (std::size_t i = 0; i < poses.size(); ++i) {
+    if (size.width > 640) {  // spread over a wide image
+      poses[i].tvec += cv::Vec3d(0.35 * (static_cast<double>(i % 5) - 2.0) / 2.0, 0.2 * (static_cast<double>((i / 5) % 3) - 1.0), 0.1);
+    }
+    char f[32];
+    std::snprintf(f, sizeof(f), "%019zu.png", 1000000000 + i * 50000000);
+    cv::imwrite((dir / f).string(), mscal::testing::render_checkerboard(K, poses[i], 6, 9, 0.03, size));
+  }
+}
+
+const engine::WorkflowStep* step_of(WorkflowPage* wf, const std::string& kind) {
+  for (const auto& s : wf->plan().steps) {
+    if (s.kind == kind) return &s;
+  }
+  return nullptr;
+}
+
+std::string status_row_label(MainWindow& w, const std::string& slot_prefix) {
+  auto* table = open_tab(w, "Status")->findChild<QTableWidget*>();
+  for (int r = 0; table && r < table->rowCount(); ++r) {
+    if (table->item(r, 0)->text().startsWith(QString::fromStdString(slot_prefix))) return table->item(r, 4)->text().toStdString();
+  }
+  return "";
+}
+
+// Wait for a run started from the Tasks page to finish (its Run button comes back).
+void wait_run(QWidget* tasks, int ms = 120000) {
+  QPushButton* run = button(tasks, "Run");
+  ASSERT_NE(run, nullptr);
+  ASSERT_TRUE(wait_until([&] { return run->isEnabled(); }, ms)) << "run did not finish";
+}
+
+TEST(GuiFlow, EmptyWorkspaceToExportAndReopen) {
+  ui_test::App app;
+  const fs::path root = fs::temp_directory_path() / ("mscal_flow_" + new_id("t"));
+  render_board_frames(root / "board", 24, {500, 0, 320, 0, 500, 240, 0, 0, 1}, {640, 480}, 9);
+  { auto e = Engine::create_workspace(root / "ws", "flow", model::WorkspaceKind::Project).value(); }
+  const fs::path exp = root / "export";
+  {
+    MainWindow w;
+    w.show();
+    ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
+    auto* wf = qobject_cast<WorkflowPage*>(open_tab(w, "Workflow"));
+    auto* next = wf->findChild<QPushButton*>("next_button");
+    // No sensors: the Next button leads to Sensors & datasets; add cam0 there.
+    EXPECT_EQ(next->text(), "Sensors && data…");
+    next->click();
+    QWidget* setup = w.tabs()->currentWidget();
+    QLineEdit* sensor_name = nullptr;
+    for (auto* l : setup->findChildren<QLineEdit*>()) {
+      if (l->placeholderText().startsWith("name")) sensor_name = l;
+    }
+    ASSERT_NE(sensor_name, nullptr);
+    sensor_name->setText("cam0");
+    button(setup, "Add sensor")->click();
+    // Import through the dialog: folder, inspect, the stream is bound to cam0, Import.
+    open_tab(w, "Workflow");
+    ASSERT_EQ(next->text(), "Import data…");
+    on_modal([&](QWidget* m) {
+      auto edits = m->findChildren<QLineEdit*>();
+      ASSERT_FALSE(edits.empty());
+      edits[0]->setText(QString::fromStdString((root / "board").string()));
+      button(m, "Inspect streams")->click();
+      QStringList bound;
+      for (auto* c : m->findChildren<QComboBox*>()) bound << c->currentText();
+      EXPECT_TRUE(bound.contains("cam0")) << bound.join(",").toStdString();
+      button(m, "Import")->click();
+    });
+    next->click();
+    auto* datasets = setup->findChildren<QTableWidget*>()[1];
+    ASSERT_TRUE(wait_until([&] { return datasets->rowCount() == 1; }, 30000)) << "import did not finish";
+    // Create (prefilled), run, validate, look at the result, adopt.
+    open_tab(w, "Workflow");
+    ASSERT_EQ(next->text(), "Create task…");
+    next->click();
+    QWidget* tasks = w.tabs()->currentWidget();
+    button(tasks, "Create task")->click();
+    open_tab(w, "Workflow");
+    EXPECT_EQ(step_of(wf, "camera_intrinsics")->label, "Not started — run the task");
+    ASSERT_EQ(next->text(), "Open task");
+    next->click();
+    button(tasks, "Run")->click();
+    wait_run(tasks);
+    open_tab(w, "Workflow");
+    EXPECT_EQ(step_of(wf, "camera_intrinsics")->label, "Not validated");
+    ASSERT_EQ(next->text(), "Validate");
+    next->click();
+    QWidget* history = w.tabs()->currentWidget();
+    auto* validations = history->findChild<QTableWidget*>("validations");
+    ASSERT_TRUE(wait_until([&] { return validations->rowCount() == 1; }, 30000));
+    open_tab(w, "Workflow");
+    EXPECT_EQ(step_of(wf, "camera_intrinsics")->label, "Validated — ready to adopt");
+    button(wf, "View result")->click();
+    auto* result = w.tabs()->currentWidget()->findChild<ResultView*>();
+    EXPECT_EQ(result->evidence().validation_outcome, "passed");
+    EXPECT_FALSE(result->evidence().plots.empty());
+    open_tab(w, "Workflow");
+    ASSERT_EQ(next->text(), "Adopt…");
+    bool can_adopt = false;
+    int proposed_rows = 0;
+    on_modal([&](QWidget* m) {  // the user confirms in the dialog; nothing is adopted without it
+      can_adopt = button(m, "Adopt") && button(m, "Adopt")->isEnabled();
+      proposed_rows = m->findChild<QTableWidget*>()->rowCount();
+      qobject_cast<QDialog*>(m)->accept();
+    });
+    next->click();
+    EXPECT_TRUE(can_adopt);
+    EXPECT_GT(proposed_rows, 0);
+    open_tab(w, "Workflow");
+    EXPECT_EQ(step_of(wf, "camera_intrinsics")->label, "Adopted");
+    EXPECT_EQ(status_row_label(w, "camera_intrinsics"), "Adopted");
+    // History records the adoption.
+    auto* hist = open_tab(w, "History");
+    bool adopted_line = false;
+    for (auto* l : hist->findChildren<QLabel*>()) adopted_line = adopted_line || l->text().contains("adopted #1");
+    EXPECT_TRUE(adopted_line);
+    // Export from the Workflow page.
+    open_tab(w, "Workflow");
+    wf->select_step(step_of(wf, "camera_intrinsics")->slot_key);
+    on_modal([&](QWidget* m) {
+      auto* fd = qobject_cast<QFileDialog*>(m);
+      ASSERT_NE(fd, nullptr);
+      fs::create_directories(exp);
+      fd->setDirectory(QString::fromStdString(exp.string()));
+      on_modal([](QWidget* box) { qobject_cast<QDialog*>(box)->accept(); });
+      static_cast<QDialog*>(fd)->accept();
+    });
+    button(wf, "Export…")->click();
+    w.close();
+  }
+  ASSERT_TRUE(fs::exists(exp / "calibration.json"));
+  std::ifstream in(exp / "calibration.json");
+  const auto doc = model::Json::parse(in);
+  EXPECT_EQ(doc["status"], "formal");
+  EXPECT_EQ(doc["state"], "Adopted");
+  // Reopening the project shows the same state.
+  {
+    MainWindow w;
+    w.show();
+    ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
+    auto* wf = qobject_cast<WorkflowPage*>(open_tab(w, "Workflow"));
+    EXPECT_EQ(step_of(wf, "camera_intrinsics")->label, "Adopted");
+    EXPECT_EQ(status_row_label(w, "camera_intrinsics"), "Adopted");
+    // The recording changes on disk (one frame replaced): "Check data" shows the adopted result as outdated.
+    const fs::path frame = *fs::directory_iterator(root / "board");
+    cv::imwrite(frame.string(), cv::Mat(480, 640, CV_8U, cv::Scalar(77)));
+    open_tab(w, "Workflow");
+    button(wf, "Check data")->click();
+    const auto* s = step_of(wf, "camera_intrinsics");
+    EXPECT_EQ(s->label, "Outdated — data changed or missing");
+    EXPECT_EQ(s->action, engine::StepAction::CheckData);
+    EXPECT_EQ(wf->findChild<QPushButton*>("next_button")->text(), "Check the data");
+    w.close();
+  }
+  fs::remove_all(root);
+}
+
+TEST(GuiFlow, WrongTargetAndFailedValidationAreExplainedAndNotAdoptable) {
+  ui_test::App app;
+  const fs::path root = fs::temp_directory_path() / ("mscal_flow_fail_" + new_id("t"));
+  render_board_frames(root / "board", 24, {500, 0, 320, 0, 500, 240, 0, 0, 1}, {640, 480}, 9);
+  {
+    auto e = Engine::create_workspace(root / "ws", "failures", model::WorkspaceKind::Project).value();
+    ASSERT_TRUE(e->add_sensor("cam0", model::SensorRole::Camera).ok());
+    engine::DatasetImport imp;
+    imp.path = root / "board";
+    imp.reader = "image_folder";
+    imp.bindings["images"] = "cam0";
+    ASSERT_TRUE(e->import_dataset(imp).ok());
+  }
+  MainWindow w;
+  w.show();
+  ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
+  auto* wf = qobject_cast<WorkflowPage*>(open_tab(w, "Workflow"));
+  auto* next = wf->findChild<QPushButton*>("next_button");
+  next->click();  // Create task…
+  QWidget* tasks = w.tabs()->currentWidget();
+  auto* target = tasks->findChild<TargetEditor*>();
+  // Wrong board (5 x 7 inner corners on a 6 x 9 board): no view is detected, the run fails.
+  target->set_value({{"type", "checkerboard"}, {"rows", 5}, {"cols", 7}, {"square_size_m", 0.03}});
+  button(tasks, "Create task")->click();
+  button(tasks, "Run")->click();
+  wait_run(tasks);
+  open_tab(w, "Workflow");
+  const auto* s = step_of(wf, "camera_intrinsics");
+  EXPECT_EQ(s->label, "Run failed");
+  EXPECT_EQ(s->phase, engine::StepPhase::RunFailed);
+  EXPECT_NE(s->summary.find("failed"), std::string::npos) << s->summary;
+  EXPECT_FALSE(s->details.empty());  // ways forward
+  button(wf, "View result")->click();
+  auto* result = w.tabs()->currentWidget()->findChild<ResultView*>();
+  EXPECT_EQ(result->evidence().status, "failed");
+  EXPECT_EQ(result->evidence().state, "Run failed");
+  // Why: the message, what the run recorded and the checklist for intrinsics (target settings first).
+  ASSERT_GE(result->evidence().run_failure.size(), 2u);
+  EXPECT_NE(result->evidence().run_failure.back().find("inner corners"), std::string::npos);
+  EXPECT_NE(result->findChild<QLabel*>("why_failed"), nullptr);
+
+  // Fix the target, run again (a second run of the same task): it succeeds.
+  open_tab(w, "Tasks");
+  target->set_value({{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}});
+  button(tasks, "Save task")->click();
+  button(tasks, "Run")->click();
+  wait_run(tasks);
+  // Formally stricter acceptance (RMS limit 0.0001 px): the validation fails.
+  auto* acc = tasks->findChildren<QTableWidget*>().front();
+  for (int r = 0; r < acc->rowCount(); ++r) {
+    if (acc->item(r, 0)->text() == "Reprojection RMS (calibration views)") {
+      qobject_cast<QDoubleSpinBox*>(acc->cellWidget(r, 2))->setValue(0.0001);
+    }
+  }
+  on_modal([](QWidget* m) { qobject_cast<QMessageBox*>(m)->button(QMessageBox::Yes)->click(); });
+  button(tasks, "Apply acceptance settings (formal)")->click();
+  open_tab(w, "Workflow");
+  ASSERT_EQ(next->text(), "Validate");
+  next->click();
+  auto* history = w.tabs()->currentWidget();
+  auto* validations = history->findChild<QTableWidget*>("validations");
+  ASSERT_TRUE(wait_until([&] { return validations->rowCount() == 1; }, 30000));
+  open_tab(w, "Workflow");
+  s = step_of(wf, "camera_intrinsics");
+  EXPECT_EQ(s->label, "Validation failed");
+  const auto details = std::accumulate(s->details.begin(), s->details.end(), std::string());
+  EXPECT_NE(details.find("Reprojection RMS (calibration views)"), std::string::npos) << details;
+  // The result viewer names the failed check with its advice.
+  button(wf, "View result")->click();
+  result = w.tabs()->currentWidget()->findChild<ResultView*>();
+  bool named = false;
+  for (const auto& f : result->evidence().failed_checks) {
+    named = named || (f.title == "Reprojection RMS (calibration views)" && f.limit == "<= 0.0001 px" && !f.advice.empty());
+  }
+  EXPECT_TRUE(named);
+  auto* why_box = result->findChild<QLabel*>("why_failed");  // shown at the top of the viewer
+  ASSERT_NE(why_box, nullptr);
+  EXPECT_TRUE(why_box->text().contains("&lt;= 0.0001 px")) << why_box->text().toStdString();  // the limit is visible
+  EXPECT_EQ(result->evidence().state, "Validation failed");
+  // Adopting is not possible: the dialog explains why and its Adopt button is disabled.
+  history = open_tab(w, "History");
+  validations->selectRow(0);
+  bool adopt_enabled = true;
+  QString why;
+  on_modal([&](QWidget* m) {
+    adopt_enabled = button(m, "Adopt")->isEnabled();
+    for (auto* l : m->findChildren<QLabel*>()) why += l->text();
+    qobject_cast<QDialog*>(m)->reject();
+  });
+  button(history, "Adopt selected validation…")->click();
+  EXPECT_FALSE(adopt_enabled);
+  EXPECT_TRUE(why.contains("cannot be adopted")) << why.toStdString();
+  // Both runs are in the history; the newest one decides the state.
+  EXPECT_EQ(history->findChild<QTableWidget*>("runs")->rowCount(), 2);
+  w.close();
+  fs::remove_all(root);
+}
+
+TEST(GuiFlow, CancelledAndInterruptedRuns) {
+  ui_test::App app;
+  const fs::path root = fs::temp_directory_path() / ("mscal_flow_cancel_" + new_id("t"));
+  mscal::testing::LidarImuScene scene;
+  scene.duration_s = 8;
+  scene.write(root / "seq", 5);
+  std::string task_id;
+  {
+    auto e = Engine::create_workspace(root / "ws", "cancel", model::WorkspaceKind::Project).value();
+    ASSERT_TRUE(e->add_sensor("lidar", model::SensorRole::Lidar).ok());
+    ASSERT_TRUE(e->add_sensor("imu", model::SensorRole::Imu).ok());
+    engine::DatasetImport imp;
+    imp.path = root / "seq";
+    imp.reader = "euroc_asl";
+    imp.bindings = {{"lidar0", "lidar"}, {"imu0", "imu"}};
+    const auto d = e->import_dataset(imp).value();
+    engine::TaskSpec spec;
+    spec.kind = "lidar_imu";
+    spec.sensors = {"lidar", "imu"};
+    spec.dataset_ids = {d.id};
+    task_id = e->create_task(spec).value().id;
+  }
+  {
+    MainWindow w;
+    w.show();
+    ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
+    QWidget* tasks = open_tab(w, "Tasks");
+    button(tasks, "Run")->click();
+    button(tasks, "Cancel run")->click();  // stops at the next safe point
+    wait_run(tasks);
+    auto* wf = qobject_cast<WorkflowPage*>(open_tab(w, "Workflow"));
+    const auto* s = step_of(wf, "lidar_imu");
+    EXPECT_EQ(s->label, "Run cancelled");
+    EXPECT_EQ(wf->findChild<QPushButton*>("next_button")->text(), "Run again");
+    w.close();
+  }
+  // A run interrupted by a crash (left unsealed) is recorded as aborted when the project is reopened.
+  {
+    auto e = Engine::open_workspace(root / "ws").value();
+    model::Run r;
+    r.id = new_id("run");
+    r.task_id = task_id;
+    r.kind = "lidar_imu";
+    r.sensors = e->store().task(task_id).value().sensors;
+    r.status = model::RunStatus::Running;
+    ASSERT_TRUE(e->store().begin_run(r).ok());
+  }
+  {
+    MainWindow w;
+    w.show();
+    ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
+    auto* wf = qobject_cast<WorkflowPage*>(open_tab(w, "Workflow"));
+    EXPECT_EQ(step_of(wf, "lidar_imu")->label, "Run aborted");
+    EXPECT_EQ(wf->findChild<QPushButton*>("next_button")->text(), "Run again");
+    w.close();
+  }
+  fs::remove_all(root);
+}
+
+TEST(GuiFlow, LidarCameraAdoptedWithCautionThenOutdatedByRecalibration) {
+  ui_test::App app;
+  const fs::path root = fs::temp_directory_path() / ("mscal_flow_lc_" + new_id("t"));
+  mscal::testing::LidarCameraScene scene;
+  render_board_frames(root / "intrinsics", 30, scene.K, scene.size, 11);
+  scene.write_kitti_raw(root / "scene", 0.01, 7);
+  {
+    auto e = Engine::create_workspace(root / "ws", "lidar rig", model::WorkspaceKind::Project).value();
+    ASSERT_TRUE(e->add_sensor("cam0", model::SensorRole::Camera).ok());
+    ASSERT_TRUE(e->add_sensor("lidar0", model::SensorRole::Lidar).ok());
+    engine::DatasetImport di;
+    di.path = root / "intrinsics";
+    di.reader = "image_folder";
+    di.name = "board";
+    di.bindings["images"] = "cam0";
+    const auto d = e->import_dataset(di).value();
+    engine::TaskSpec spec;
+    spec.kind = "camera_intrinsics";
+    spec.name = "cam0 intrinsics";
+    spec.sensors = {"cam0"};
+    spec.dataset_ids = {d.id};
+    spec.settings["target"] = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+    spec.settings["max_detect_frames"] = 0;
+    const auto t = e->create_task(spec).value();
+    const auto r = e->start_run(t.id).value()->wait().value();
+    ASSERT_TRUE(e->adopt(e->validate(r.id, model::ValidationMode::Acceptance).value().id, "t").ok());
+    engine::DatasetImport ds;
+    ds.path = root / "scene";
+    ds.reader = "kitti_raw";
+    ds.name = "scene";
+    ds.bindings = {{"image_00", "cam0"}, {"velodyne_points", "lidar0"}};
+    ASSERT_TRUE(e->import_dataset(ds).ok());
+  }
+  MainWindow w;
+  w.show();
+  ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
+  auto* wf = qobject_cast<WorkflowPage*>(open_tab(w, "Workflow"));
+  auto* next = wf->findChild<QPushButton*>("next_button");
+  // The LiDAR-camera step: create (the boards of the scene, not the intrinsics board), run, validate, adopt.
+  ASSERT_EQ(next->text(), "Create task…");
+  next->click();
+  QWidget* tasks = w.tabs()->currentWidget();
+  tasks->findChild<TargetEditor*>()->set_value({{"type", "checkerboard_set"}, {"square_size_m", scene.square}});
+  button(tasks, "Create task")->click();
+  open_tab(w, "Workflow");
+  next->click();  // Open task
+  button(tasks, "Run")->click();
+  wait_run(tasks);
+  open_tab(w, "Workflow");
+  ASSERT_EQ(next->text(), "Validate") << step_of(wf, "lidar_camera")->summary;
+  next->click();
+  auto* validations = w.tabs()->currentWidget()->findChild<QTableWidget*>("validations");
+  ASSERT_TRUE(wait_until([&] { return validations->rowCount() == 1; }, 60000));
+  open_tab(w, "Workflow");
+  ASSERT_EQ(next->text(), "Adopt…") << step_of(wf, "lidar_camera")->summary;
+  on_modal([](QWidget* m) { qobject_cast<QDialog*>(m)->accept(); });
+  next->click();
+  open_tab(w, "Workflow");
+  // Adopted, but never shown as plainly done: Workflow, header, Status and the viewer carry the caution.
+  EXPECT_EQ(step_of(wf, "lidar_camera")->label, "Adopted — accuracy not formally accepted");
+  bool header = false;
+  for (auto* l : wf->findChildren<QLabel*>()) header = header || l->text().contains("without formal accuracy acceptance");
+  EXPECT_TRUE(header);
+  EXPECT_EQ(status_row_label(w, "lidar_camera"), "Adopted — accuracy not formally accepted");
+  open_tab(w, "Workflow");
+  wf->select_step(step_of(wf, "lidar_camera")->slot_key);
+  button(wf, "View result")->click();
+  EXPECT_NE(w.tabs()->currentWidget()->findChild<ResultView*>()->evidence().caution.find("not formally accepted"), std::string::npos);
+
+  // Recalibrate the intrinsics (run, validate, adopt): the LiDAR-camera result becomes outdated.
+  open_tab(w, "Workflow");
+  wf->select_step(step_of(wf, "camera_intrinsics")->slot_key);
+  button(wf, "Open task")->click();
+  button(tasks, "Run")->click();
+  wait_run(tasks);
+  open_tab(w, "Workflow");
+  ASSERT_EQ(next->text(), "Validate");
+  next->click();
+  ASSERT_TRUE(wait_until([&] {
+    return w.tabs()->currentWidget()->findChild<QTableWidget*>("validations")->rowCount() >= 1;
+  }, 30000));
+  open_tab(w, "Workflow");
+  ASSERT_EQ(next->text(), "Adopt…");
+  on_modal([](QWidget* m) { qobject_cast<QDialog*>(m)->accept(); });
+  next->click();
+  open_tab(w, "Workflow");
+  const auto* lc = step_of(wf, "lidar_camera");
+  EXPECT_EQ(lc->label, "Outdated — upstream result changed");
+  EXPECT_EQ(lc->action, engine::StepAction::Rerun);
+  EXPECT_EQ(next->text(), "Run again");
+  EXPECT_EQ(status_row_label(w, "lidar_camera"), "Outdated — upstream result changed");
+  w.close();
+  fs::remove_all(root);
+}
+
+}  // namespace
+}  // namespace mscal::gui

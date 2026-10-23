@@ -161,12 +161,17 @@ TEST_F(EvidenceTest, ImuNoiseAllanCurvesAndShortRecordingHint) {
   EXPECT_TRUE(gyro->log_x && gyro->log_y);
   EXPECT_TRUE(std::any_of(gyro->series.begin(), gyro->series.end(), [](const PlotSeries& s) { return s.dashed; }));
   EXPECT_NE(plot(ev, "Accelerometer Allan"), nullptr);
-  // The failed duration check, with its value and the advice for IMU noise (once, not twice).
-  EXPECT_TRUE(hint(ev, Level::Problem, "(900 s): The recording is too short")) << (ev.hints.empty() ? "" : ev.hints[0].text);
-  EXPECT_EQ(std::count_if(ev.hints.begin(), ev.hints.end(),
-                          [](const QualityHint& h) { return h.text.find("too short") != std::string::npos ||
-                                                            h.text.find("min; the Allan") != std::string::npos; }),
-            1);
+  // The failed duration check, with measured value, limit and the advice for IMU noise; not repeated as a hint.
+  ASSERT_FALSE(ev.failed_checks.empty());
+  const auto dur = std::find_if(ev.failed_checks.begin(), ev.failed_checks.end(),
+                                [](const FailedCheck& f) { return f.title == "Recording duration"; });
+  ASSERT_NE(dur, ev.failed_checks.end());
+  EXPECT_EQ(dur->value, "900 s");
+  EXPECT_EQ(dur->limit, ">= 7.2e+03 s");
+  EXPECT_NE(dur->advice.find("record 2 h or more"), std::string::npos);
+  EXPECT_EQ(dur->check_class, "required");
+  EXPECT_FALSE(hint(ev, Level::Problem, "min; the Allan"));
+  EXPECT_EQ(ev.state, "Validation failed");
 }
 
 TEST_F(EvidenceTest, LidarImuTrajectoryCorrelationAndCaution) {

@@ -318,13 +318,46 @@ void ResultView::set_evidence(engine::ResultEvidence ev) {
   ev_ = std::move(ev);
   auto* content = new QWidget;
   auto* lay = new QVBoxLayout(content);
-  const QString outcome = QString::fromStdString(ev_.validation_outcome.empty() ? "not validated" : "validation " + ev_.validation_outcome);
-  auto* head = new QLabel(QString("<b>%1</b> — %2 — %3<br><span style='color:#5f6368'>%4</span>")
-                              .arg(QString::fromStdString(ev_.title).toHtmlEscaped(), QString::fromStdString(ev_.status), outcome,
+  // The same strip for every kind: state (as the Workflow and Status pages show it), run, validation.
+  const QString outcome = QString::fromStdString(ev_.validation_outcome.empty() ? "not validated" : ev_.validation_outcome);
+  const QString state_color = phase_color(static_cast<engine::StepPhase>(ev_.phase), !ev_.caution.empty());
+  auto* head = new QLabel(QString("<b>%1</b><br><span style='color:%2;font-weight:bold'>%3</span>"
+                                  " &nbsp;·&nbsp; run: %4 &nbsp;·&nbsp; validation: %5<br><span style='color:#5f6368'>%6</span>")
+                              .arg(QString::fromStdString(ev_.title).toHtmlEscaped(), state_color,
+                                   QString::fromStdString(ev_.state).toHtmlEscaped(), QString::fromStdString(ev_.status), outcome,
                                    QString::fromStdString(ev_.message).toHtmlEscaped()));
+  head->setObjectName("result_state");
   head->setTextFormat(Qt::RichText);
   head->setWordWrap(true);
   lay->addWidget(head);
+  // Why it did not pass: the failed checks with what to change, or why the run failed.
+  if (!ev_.failed_checks.empty() || !ev_.run_failure.empty()) {
+    QString why = "<b>Why it did not pass</b>";
+    if (!ev_.run_failure.empty()) {
+      why += "<ul style='margin:2px'>";
+      for (const auto& line : ev_.run_failure) why += "<li>" + QString::fromStdString(line).toHtmlEscaped() + "</li>";
+      why += "</ul>";
+    }
+    if (!ev_.failed_checks.empty()) {
+      why += "<table cellspacing='0' cellpadding='3'><tr><th align='left'>Check</th><th align='left'>Measured</th>"
+             "<th align='left'>Limit</th><th align='left'>What to change</th></tr>";
+      for (const auto& f : ev_.failed_checks) {
+        why += QString("<tr><td valign='top'>%1 <span style='color:#5f6368'>(%2, %3)</span></td><td valign='top'>%4</td>"
+                       "<td valign='top'>%5</td><td valign='top'>%6</td></tr>")
+                   .arg(QString::fromStdString(f.title).toHtmlEscaped(), QString::fromStdString(f.check_class),
+                        QString::fromStdString(f.status), QString::fromStdString(f.value.empty() ? "—" : f.value).toHtmlEscaped(),
+                        QString::fromStdString(f.limit.empty() ? "—" : f.limit).toHtmlEscaped(),  // "<=" is not a tag
+                        QString::fromStdString(f.advice).toHtmlEscaped());
+      }
+      why += "</table>";
+    }
+    auto* box = new QLabel(why);
+    box->setObjectName("why_failed");
+    box->setTextFormat(Qt::RichText);
+    box->setWordWrap(true);
+    box->setStyleSheet("background:#fce8e6;border:1px solid #d93025;padding:6px");
+    lay->addWidget(box);
+  }
   if (!ev_.caution.empty()) {
     auto* c = new QLabel("<b>Caution:</b> " + QString::fromStdString(ev_.caution).toHtmlEscaped());
     c->setTextFormat(Qt::RichText);

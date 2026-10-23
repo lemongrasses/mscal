@@ -23,6 +23,7 @@
 #include <opencv2/imgcodecs.hpp>
 
 #include "gui.hpp"
+#include "gui_test_util.hpp"
 #include "lidar_imu_scene.hpp"
 #include "mscal/core/ids.hpp"
 #include "mscal/targets/target.hpp"
@@ -31,48 +32,10 @@
 namespace mscal::gui {
 namespace {
 
-QPushButton* button(QWidget* root, const QString& text) {
-  for (auto* b : root->findChildren<QPushButton*>()) {
-    if (b->text() == text) return b;
-  }
-  return nullptr;
-}
-
-// Switches to the tab whose label starts with `label` (tab order may change) and returns its page.
-QWidget* open_tab(MainWindow& w, const QString& label) {
-  for (int i = 0; i < w.tabs()->count(); ++i) {
-    if (w.tabs()->tabText(i).startsWith(label)) {
-      w.tabs()->setCurrentIndex(i);
-      return w.tabs()->widget(i);
-    }
-  }
-  ADD_FAILURE() << "no tab " << label.toStdString();
-  return nullptr;
-}
-
-bool wait_until(const std::function<bool()>& cond, int ms) {
-  QElapsedTimer t;
-  t.start();
-  while (!cond()) {
-    if (t.elapsed() > ms) return false;
-    QApplication::processEvents(QEventLoop::AllEvents, 50);
-  }
-  return true;
-}
-
-// Runs `f` on the next modal dialog once it is up.
-void on_modal(std::function<void(QWidget*)> f) {
-  auto* poll = new QTimer;
-  poll->setInterval(100);
-  QObject::connect(poll, &QTimer::timeout, [poll, f] {
-    if (QWidget* m = QApplication::activeModalWidget()) {
-      poll->stop();
-      poll->deleteLater();
-      f(m);
-    }
-  });
-  poll->start();
-}
+using ui_test::button;
+using ui_test::on_modal;
+using ui_test::open_tab;
+using ui_test::wait_until;
 
 TEST(Gui, RunAndValidateThroughWidgets) {
   int argc = 1;
@@ -642,7 +605,7 @@ TEST(Gui, ScreenshotWorkspaceTabs) {
     QWidget* content = result->findChild<QScrollArea*>()->widget();
     content->resize(1360, content->sizeHint().height());
     QApplication::processEvents();
-    const QString file = QString("%1/result_%2_%3.png").arg(out).arg(r).arg(runs->item(r, 3)->text().section('.', 0, 0));
+    const QString file = QString("%1/result_%2_%3.png").arg(out).arg(r).arg(runs->item(r, 4)->text().section('.', 0, 0));
     content->grab().save(file);
     std::printf("saved %s\n", file.toStdString().c_str());
   }

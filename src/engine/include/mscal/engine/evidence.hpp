@@ -64,10 +64,26 @@ struct ViewOverlay {
   std::vector<std::array<double, 2>> detected, reprojected;
 };
 
+// A check that did not pass, with what to change for this calibration kind.
+struct FailedCheck {
+  std::string title;
+  std::string check_class;  // mandatory | required | optional | advisory
+  std::string status;       // failed | skipped | not_evaluated
+  std::string value;        // measured, with unit ("" when not evaluated)
+  std::string limit;        // e.g. "<= 1 px"
+  std::string advice;       // what to change (kind-specific), else the validator's reason
+};
+
 struct ResultEvidence {
   std::string run_id, kind, title, status, message;
   std::string validation_id, validation_outcome;  // newest validation (acceptance preferred)
+  std::string state;  // as every surface shows it (describe_run): "Adopted", "Validation failed", ...
+  int phase = 0;      // engine::StepPhase of `state` (int: this header does not include workflow.hpp)
   std::vector<std::pair<std::string, std::string>> summary;  // label, value with unit
+  // Why it did not pass: failed checks with advice; for a failed run the message, what the run recorded
+  // (diagnostics) and a checklist for the kind.
+  std::vector<FailedCheck> failed_checks;
+  std::vector<std::string> run_failure;
   std::vector<QualityHint> hints;
   std::string caution;  // the algorithm's caution (e.g. accuracy not formally accepted)
   std::vector<Plot> plots;

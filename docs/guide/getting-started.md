@@ -49,18 +49,35 @@ The **Workflow** tab is the first page. It shows:
 
 States you will see:
 
+The same state names appear on the Workflow page, the Status tab, in History, in `mscal status` /
+`mscal workflow` and in exports (`"state"` in `calibration.json`):
+
 | State | Meaning |
 |---|---|
-| ○ Needs data | no dataset has streams of these sensors yet: import a recording |
-| ◌ Waits for step N | an earlier step must be done first |
-| ○ To do | data is there: create a task / run it |
-| ● Validate / ● Ready to adopt | a run succeeded: check it, then make it the Active result |
-| ✖ Run failed / Validation not passed | look at the run or the checks; often the recording needs to be better |
-| ✔ Active | done |
-| ✔ Active — accuracy not formally accepted | LiDAR–camera and LiDAR–IMU: a passed validation is not a formal accuracy acceptance (known issues KI-2/3/4) |
-| ✖ Active, not valid | something it depends on changed (an earlier result, the data, the acceptance settings); the step says what to do |
+| ○ Not started — create a task / run the task | suitable data is there |
+| ○ Needs data | no recording of these sensors yet: import one |
+| ○ Needs suitable data | a recording is there but cannot be used; **Not suitable** says why (e.g. *imu0 has 72 s of data; IMU noise needs 2.0 h or more with the IMU at rest*, or an empty stream) |
+| ◌ Waiting for step N | an earlier step must be adopted first |
+| … Running | a run is in progress |
+| ✖ Run failed | the run stopped with an error; the result viewer says why and what to check |
+| ■ Run cancelled / Run aborted | you cancelled it, or it was interrupted (e.g. the program was closed); run it again |
+| ● Not validated | the run succeeded; validate it |
+| ✖ Validation failed / inconclusive | at least one check did not pass; the result viewer lists them with what to change |
+| ● Validated — ready to adopt | adopt it (you confirm in a dialog; results that did not pass can never be adopted) |
+| ✔ Adopted | done |
+| ✔ Adopted — accuracy not formally accepted | LiDAR–camera and LiDAR–IMU: a passed validation is not a formal accuracy acceptance (known issues KI-2/3/4) |
+| ↻ Outdated — *reason* | something it depends on changed: *upstream result changed* (an earlier step was recalibrated), *data changed or missing*, *acceptance settings changed*, or *an earlier step is not valid*; the step offers what to do |
 
 Clicking a sensor on the left shows only its calibrations.
+
+**When a step cannot be done now** (no suitable recording, or a validation that keeps failing), select it
+and click **Not now**. The step keeps its state on the page, but the Next button moves on to the other
+steps. **Back in the plan** undoes it. Failed steps never block the rest: the Next button first finishes
+started work, then starts new steps, and only then comes back to failed ones.
+
+**Recalibrating:** running an adopted calibration again keeps the adopted result until the new one is
+validated and adopted; the Next button leads through that. Results that used the old one are then
+shown as *Outdated — upstream result changed*.
 
 ## 2. Where the data comes from
 
@@ -171,11 +188,19 @@ The next step asks for IMU data: **Import data…**. Its **Recording** line says
 
 ![History page, Result tab](img/12_result_top.jpg)
 
-Select a step and click **View result**. The History page opens on the **Result** tab:
-- the values;
-- **Quality** hints: ✔ good, ℹ information, ▲ worth improving, ✖ problem. Hints say what to change in
-  the recording;
-- the plots for this kind of calibration.
+Select a step and click **View result**. The History page opens on the **Result** tab. Every kind of
+calibration shows the same parts in the same place:
+- at the top, the state (the same name as on the Workflow page), the run status and the validation outcome;
+- **Why it did not pass** (red box, only when something failed): for a failed validation, each failed
+  check with the measured value, the limit and what to change; for a failed run, the message, what the
+  run recorded, and a checklist for this calibration (e.g. the board's inner corners and square size);
+- the caution for LiDAR results;
+- the values, and **Quality** hints: ✔ good, ℹ information, ▲ worth improving, ✖ problem. Hints say
+  what to change in the recording;
+- the plots for this kind of calibration, then tables, views and evidence images.
+
+The **Validate**, **Adopt** and **Export** buttons are always above these tabs on the History page, and
+the **History** run list shows each run's state in the same words.
 
 ![The whole camera intrinsics result](img/13_result_full.jpg)
 

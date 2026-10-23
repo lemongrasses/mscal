@@ -17,6 +17,9 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+#include <functional>
+#include <set>
+
 #include "gui.hpp"
 
 namespace mscal::gui {
@@ -328,12 +331,15 @@ ImportDialog::ImportDialog(Engine& engine, QWidget* parent) : QDialog(parent), e
   auto* form = new QFormLayout;
   auto* row = new QHBoxLayout;
   path_ = new QLineEdit;
-  auto* browse = new QPushButton("Browse…");
+  auto* browse = new QPushButton("Folder…");
+  auto* browse_file = new QPushButton("File…");
+  browse_file->setToolTip("A single-file recording: TUM-VI IMU .npy, or an IMU .csv");
   row->addWidget(path_, 1);
   row->addWidget(browse);
-  form->addRow("Folder", row);
+  row->addWidget(browse_file);
+  form->addRow("Recording", row);
   reader_ = new QComboBox;
-  reader_->addItems({"auto", "euroc_asl", "image_folder"});
+  reader_->addItems({"auto", "euroc_asl", "image_folder", "kitti_raw", "tum_vi_npy", "imu_csv"});
   form->addRow("Reader", reader_);
   name_ = new QLineEdit;
   form->addRow("Name", name_);
@@ -356,6 +362,13 @@ ImportDialog::ImportDialog(Engine& engine, QWidget* parent) : QDialog(parent), e
     const QString d = QFileDialog::getExistingDirectory(this, "Dataset folder");
     if (!d.isEmpty()) {
       path_->setText(d);
+      inspect();
+    }
+  });
+  connect(browse_file, &QPushButton::clicked, this, [this] {
+    const QString f = QFileDialog::getOpenFileName(this, "Recording file", QString(), "IMU recordings (*.npy *.csv);;All files (*)");
+    if (!f.isEmpty()) {
+      path_->setText(f);
       inspect();
     }
   });
@@ -383,7 +396,7 @@ void ImportDialog::inspect() {
       if (fits) combo->addItem(qs(sensor.name), qs(sensor.id));
     }
     if (combo->count() == 2 && s.name.rfind("cam0", 0) == 0) combo->setCurrentIndex(1);
-    if (combo->count() == 2 && s.name == "images") combo->setCurrentIndex(1);
+    if (combo->count() == 2 && (s.name == "images" || s.name == "imu" || s.name.rfind("imu0", 0) == 0)) combo->setCurrentIndex(1);
     streams_->setCellWidget(r, 3, combo);
   }
   ok_->setEnabled(true);
@@ -422,13 +435,19 @@ AdoptDialog::AdoptDialog(const engine::AdoptPreview& p, QWidget* parent) : QDial
   auto fmt = [](const Json& j) { return j.is_null() ? QString("—") : (j.is_number_float() ? QString::number(j.get<double>(), 'g', 7) : qs(j.dump())); };
   std::map<std::string, Json> proposed;
   if (p.changes.empty()) {
-    // No current result: list the proposed values.
-    for (const auto& key : {"model", "width", "height"}) {
-      if (p.proposed.contains(key)) proposed[key] = p.proposed[key];
-    }
-    if (p.proposed.contains("intrinsics")) {
-      for (auto it = p.proposed["intrinsics"].begin(); it != p.proposed["intrinsics"].end(); ++it) proposed["intrinsics." + it.key()] = it.value();
-    }
+    // No current result: list the proposed values of any kind (numbers, short vectors and matrices, texts),
+    // without convention notes and unit labels.
+    std::function<void(const Json&, const std::string&, int)> flatten = [&](const Json& j, const std::string& prefix, int depth) {
+      static const std::set<std::string> skip = {"conventions", "estimated", "weighting", "order", "units", "note"};
+      for (auto it = j.begin(); it != j.end(); ++it) {
+        if (skip.count(it.key())) continue;
+        const std::string key = prefix.empty() ? it.key() : prefix + "." + it.key();
+        const Json& v = it.value();
+        if (v.is_object() && depth < 3) flatten(v, key, depth + 1);
+        else if (v.is_number() || v.is_string() || v.is_boolean() || (v.is_array() && v.dump().size() < 200)) proposed[key] = v;
+      }
+    };
+    if (p.proposed.is_object()) flatten(p.proposed, "", 0);
     for (const auto& [k, v] : proposed) {
       const int r = table->rowCount();
       table->insertRow(r);
