@@ -13,6 +13,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QPlainTextEdit>
 #include <QDoubleSpinBox>
 #include <QTableWidget>
 #include <QTreeWidget>
@@ -348,6 +349,128 @@ TEST(GuiFlow, CancelledAndInterruptedRuns) {
     EXPECT_EQ(wf->findChild<QPushButton*>("next_button")->text(), "Run again");
     w.close();
   }
+  fs::remove_all(root);
+}
+
+TEST(GuiFlow, ExternalParametersThroughTheDialogAsTaskInput) {
+  ui_test::App app;
+  const fs::path root = fs::temp_directory_path() / ("mscal_flow_params_" + new_id("t"));
+  mscal::testing::LidarCameraScene scene;
+  scene.write_kitti_raw(root / "scene", 0.01, 7);
+  // Vendor-style intrinsics of the scene camera (Kalibr camchain).
+  std::ofstream(root / "camchain.yaml") << "cam0:\n  camera_model: pinhole\n  intrinsics: [600.0, 600.0, 640.0, 360.0]\n"
+                                           "  distortion_model: radtan\n  distortion_coeffs: [0.0, 0.0, 0.0, 0.0]\n"
+                                           "  resolution: [1280, 720]\n";
+  {
+    auto e = Engine::create_workspace(root / "ws", "params", model::WorkspaceKind::Project).value();
+    ASSERT_TRUE(e->add_sensor("cam0", model::SensorRole::Camera).ok());
+    ASSERT_TRUE(e->add_sensor("lidar0", model::SensorRole::Lidar).ok());
+    ASSERT_TRUE(e->add_sensor("imu0", model::SensorRole::Imu).ok());
+    engine::DatasetImport ds;
+    ds.path = root / "scene";
+    ds.reader = "kitti_raw";
+    ds.name = "scene";
+    ds.bindings = {{"image_00", "cam0"}, {"velodyne_points", "lidar0"}};
+    ASSERT_TRUE(e->import_dataset(ds).ok());
+  }
+  MainWindow w;
+  w.show();
+  ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
+  QWidget* setup = open_tab(w, "Sensors");
+  // The dialog: format "auto" by default; the sensor slots follow the kind.
+  int slots_lidar_imu = 0;
+  QString format_shown;
+  on_modal([&](QWidget* m) {
+    auto combos = m->findChildren<QComboBox*>();
+    QComboBox *format = nullptr, *kind = nullptr;
+    for (auto* c : combos) {
+      if (c->findText("kalibr_camchain") >= 0) format = c;
+      if (c->findText("lidar_imu") >= 0) kind = c;
+    }
+    ASSERT_TRUE(format && kind);
+    format_shown = format->currentText();
+    kind->setCurrentText("lidar_imu");
+    QApplication::processEvents();
+    slots_lidar_imu = 0;
+    for (auto* c : m->findChildren<QComboBox*>()) slots_lidar_imu += (c->findText("lidar0") >= 0 || c->findText("imu0") >= 0) ? 1 : 0;
+    kind->setCurrentText("camera_intrinsics");
+    QApplication::processEvents();
+    m->findChildren<QLineEdit*>()[0]->setText(QString::fromStdString((root / "camchain.yaml").string()));
+    qobject_cast<QDialog*>(m)->accept();
+  });
+  button(setup, "Import parameters…")->click();
+  EXPECT_EQ(format_shown, "auto");
+  EXPECT_EQ(slots_lidar_imu, 2);
+  auto* params = setup->findChildren<QTableWidget*>()[2];
+  ASSERT_EQ(params->rowCount(), 1);
+  EXPECT_TRUE(params->item(0, 3)->text().contains("kalibr_camchain")) << params->item(0, 3)->text().toStdString();
+  // A LiDAR-camera task that takes the imported intrinsics instead of an adopted result.
+  QWidget* tasks = open_tab(w, "Tasks");
+  button(tasks, "New task")->click();
+  QComboBox* algorithm = nullptr;  // changing it rebuilds the form's widgets: find first, then change
+  for (auto* c : tasks->findChildren<QComboBox*>()) {
+    if (c->findText("LiDAR–camera extrinsic (calibration boards)") >= 0) algorithm = c;
+  }
+  ASSERT_NE(algorithm, nullptr);
+  algorithm->setCurrentIndex(algorithm->findText("LiDAR–camera extrinsic (calibration boards)"));
+  QApplication::processEvents();
+  for (auto* c : tasks->findChildren<QComboBox*>()) {
+    if (c->count() > 1 && c->itemText(0) == "Active result") c->setCurrentIndex(1);  // external: …
+  }
+  tasks->findChild<TargetEditor*>()->set_value({{"type", "checkerboard_set"}, {"square_size_m", scene.square}});
+  tasks->findChild<QLineEdit*>("task_name")->setText("lidar camera (vendor K)");
+  button(tasks, "Create task")->click();
+  button(tasks, "Run")->click();
+  wait_run(tasks);
+  auto* wf = qobject_cast<WorkflowPage*>(open_tab(w, "Workflow"));
+  const auto* lc = step_of(wf, "lidar_camera");
+  EXPECT_TRUE(lc->upstream_missing.empty());  // not waiting for adopted intrinsics
+  EXPECT_EQ(lc->label, "Not validated") << lc->summary;
+  auto* history = open_tab(w, "History");
+  QString record;
+  for (auto* t : history->findChildren<QPlainTextEdit*>()) record += t->toPlainText();
+  EXPECT_TRUE(record.contains("\"source\": \"external\"")) << "run does not record the external input";
+  w.close();
+  fs::remove_all(root);
+}
+
+TEST(GuiFlow, StricterAcceptanceMakesTheAdoptedResultOutdated) {
+  ui_test::App app;
+  const fs::path root = fs::temp_directory_path() / ("mscal_flow_acc_" + new_id("t"));
+  render_board_frames(root / "board", 24, {500, 0, 320, 0, 500, 240, 0, 0, 1}, {640, 480}, 9);
+  {
+    auto e = Engine::create_workspace(root / "ws", "acceptance", model::WorkspaceKind::Project).value();
+    ASSERT_TRUE(e->add_sensor("cam0", model::SensorRole::Camera).ok());
+    engine::DatasetImport imp;
+    imp.path = root / "board";
+    imp.reader = "image_folder";
+    imp.bindings["images"] = "cam0";
+    const auto d = e->import_dataset(imp).value();
+    engine::TaskSpec spec;
+    spec.kind = "camera_intrinsics";
+    spec.sensors = {"cam0"};
+    spec.dataset_ids = {d.id};
+    spec.settings["target"] = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+    const auto t = e->create_task(spec).value();
+    const auto r = e->start_run(t.id).value()->wait().value();
+    ASSERT_TRUE(e->adopt(e->validate(r.id, model::ValidationMode::Acceptance).value().id, "t").ok());
+  }
+  MainWindow w;
+  w.show();
+  ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
+  QWidget* tasks = open_tab(w, "Tasks");
+  auto* acc = tasks->findChildren<QTableWidget*>().front();
+  for (int r = 0; r < acc->rowCount(); ++r) {
+    if (acc->item(r, 0)->text() == "Reprojection RMS (calibration views)") qobject_cast<QDoubleSpinBox*>(acc->cellWidget(r, 2))->setValue(0.0001);
+  }
+  on_modal([](QWidget* m) { qobject_cast<QMessageBox*>(m)->button(QMessageBox::Yes)->click(); });
+  button(tasks, "Apply acceptance settings (formal)")->click();
+  auto* wf = qobject_cast<WorkflowPage*>(open_tab(w, "Workflow"));
+  const auto* s = step_of(wf, "camera_intrinsics");
+  EXPECT_EQ(s->label, "Outdated — acceptance settings changed");
+  EXPECT_EQ(wf->findChild<QPushButton*>("next_button")->text(), "Run again");
+  EXPECT_EQ(status_row_label(w, "camera_intrinsics"), "Outdated — acceptance settings changed");
+  w.close();
   fs::remove_all(root);
 }
 

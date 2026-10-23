@@ -393,11 +393,17 @@ void ImportDialog::inspect() {
     combo->addItem("(not bound)", QString());
     for (const auto& sensor : sensors) {
       const bool fits = (s.kind == "images" && sensor.role == model::SensorRole::Camera) ||
-                        (s.kind == "imu" && sensor.role == model::SensorRole::Imu);
+                        (s.kind == "imu" && sensor.role == model::SensorRole::Imu) ||
+                        (s.kind == "lidar" && sensor.role == model::SensorRole::Lidar);
       if (fits) combo->addItem(qs(sensor.name), qs(sensor.id));
     }
     if (combo->count() == 2 && s.name.rfind("cam0", 0) == 0) combo->setCurrentIndex(1);
-    if (combo->count() == 2 && (s.name == "images" || s.name == "imu" || s.name.rfind("imu0", 0) == 0)) combo->setCurrentIndex(1);
+    // The first stream of a kind goes to the only sensor of that role (EuRoC cam0/imu0/lidar0, image folders,
+    // TUM-VI .npy, KITTI image_00/velodyne_points); other streams stay unbound for the user to choose.
+    static const std::vector<std::string> first = {"images", "imu", "image_00", "velodyne_points"};
+    const bool is_first = std::find(first.begin(), first.end(), s.name) != first.end() || s.name.rfind("imu0", 0) == 0 ||
+                          s.name.rfind("lidar0", 0) == 0;
+    if (combo->count() == 2 && is_first) combo->setCurrentIndex(1);
     streams_->setCellWidget(r, 3, combo);
   }
   ok_->setEnabled(true);

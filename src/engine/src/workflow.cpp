@@ -247,8 +247,9 @@ SlotLabel describe_run(Engine& engine, const model::Run& run) {
   if (std::find(issues.begin(), issues.end(), SlotIssue::StaleUpstream) != issues.end()) {
     return {StepPhase::Outdated, "Outdated — upstream result changed", l.caution};
   }
+  const auto validations = engine.store().validations();  // kept alive: `acc` points into it
   const model::Validation* acc = nullptr;
-  for (const auto& v : engine.store().validations()) {
+  for (const auto& v : validations) {
     if (v.run_id == run.id && v.mode == model::ValidationMode::Acceptance) acc = &v;
   }
   auto task = engine.store().task(run.task_id);
@@ -767,7 +768,19 @@ TaskSpec suggest_task(Engine& engine, const WorkflowStep& step) {
   spec.kind = step.kind;
   spec.algorithm_id = step.algorithm_id;
   spec.sensors = step.sensors;
-  if (!step.datasets.empty()) spec.dataset_ids = {step.datasets.front()};
+  // Recording: a suitable one that no task of another calibration kind uses (e.g. camera-IMU takes the IMU
+  // recording, not the camera-calibration one that also holds IMU data); else the first suitable one.
+  const auto all_tasks = engine.store().tasks();
+  for (const auto& id : step.datasets) {
+    const bool used_elsewhere = std::any_of(all_tasks.begin(), all_tasks.end(), [&](const model::Task& t) {
+      return t.kind != step.kind && std::find(t.dataset_ids.begin(), t.dataset_ids.end(), id) != t.dataset_ids.end();
+    });
+    if (!used_elsewhere) {
+      spec.dataset_ids = {id};
+      break;
+    }
+  }
+  if (spec.dataset_ids.empty() && !step.datasets.empty()) spec.dataset_ids = {step.datasets.front()};
   std::vector<std::string> names;
   for (const auto& id : step.sensors) {
     auto s = engine.find_sensor(id);

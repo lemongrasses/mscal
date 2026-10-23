@@ -126,8 +126,8 @@ struct WorkflowPlan {
 WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets = false);
 
 // A task for a step (for the user to review before it is created): the step's algorithm and sensors,
-// the first suitable dataset, and the target of an existing task, preferring one on the same dataset,
-// then one on the same sensors (newest wins).
+// a suitable dataset that no task of another kind uses (else the first suitable one), and the target of
+// an existing task, preferring one on the same dataset, then one on the same sensors (newest wins).
 TaskSpec suggest_task(Engine& engine, const WorkflowStep& step);
 
 // Marks a step "not now" (or back). Kept in the workspace settings; only the next-step choice changes.

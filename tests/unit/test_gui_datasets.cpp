@@ -74,6 +74,19 @@ class DatasetFlow : public ::testing::Test {
     wf_ = qobject_cast<WorkflowPage*>(open_tab(*w_, "Workflow"));
     next_ = wf_->findChild<QPushButton*>("next_button");
   }
+  // Imports a recording folder through the dialog with its default stream bindings, as a user would.
+  void import_dialog(const fs::path& path) {
+    QWidget* setup = open_tab(*w_, "Sensors");
+    auto* table = setup->findChildren<QTableWidget*>()[1];
+    const int before = table->rowCount();
+    on_modal([path](QWidget* m) {
+      m->findChildren<QLineEdit*>()[0]->setText(QString::fromStdString(path.string()));
+      button(m, "Inspect streams")->click();
+      button(m, "Import")->click();
+    });
+    button(setup, "Import dataset…")->click();
+    ASSERT_TRUE(wait_until([&] { return table->rowCount() > before; }, 600000)) << "import of " << path;
+  }
   const engine::WorkflowStep* step(const std::string& kind) {
     open_tab(*w_, "Workflow");
     for (const auto& s : wf_->plan().steps) {
@@ -153,10 +166,10 @@ class DatasetFlow : public ::testing::Test {
 TEST_F(DatasetFlow, EurocIntrinsicsCameraImuAndUnsuitableImuNoise) {
   const fs::path e = root_ / "euroc" / "calibration_datasets";
   if (!fs::exists(e / "cam_april" / "april_6x6.yaml") || !fs::exists(e / "imu_april")) GTEST_SKIP() << "EuRoC calibration sets";
-  engine::DatasetImport cam{e / "cam_april", "euroc_asl", "cam_april", {{"cam0", "cam0"}}};
-  engine::DatasetImport imu{e / "imu_april", "euroc_asl", "imu_april", {{"cam0", "cam0"}, {"imu0", "imu0"}}};
-  workspace({{"cam0", model::SensorRole::Camera}, {"imu0", model::SensorRole::Imu}}, {cam, imu});
+  workspace({{"cam0", model::SensorRole::Camera}, {"imu0", model::SensorRole::Imu}}, {});
   open();
+  import_dialog(e / "cam_april");  // default bindings: cam0 -> cam0, imu0 -> imu0 (cam1 left unbound)
+  import_dialog(e / "imu_april");
   const auto* noise = step("imu_noise");
   EXPECT_EQ(noise->label, "Needs suitable data");
   ASSERT_FALSE(noise->unsuitable.empty());
@@ -226,9 +239,9 @@ TEST_F(DatasetFlow, TumViStaticImuNoise) {
 TEST_F(DatasetFlow, KittiLidarCameraFailedValidationIsExplained) {
   const fs::path drive = root_ / "kitti_raw" / "extracted" / "2011_09_26" / "2011_09_26_drive_0119_extract";
   if (!fs::exists(drive / "velodyne_points")) GTEST_SKIP() << "KITTI drive 0119";
-  workspace({{"cam0", model::SensorRole::Camera}, {"velo", model::SensorRole::Lidar}},
-            {{drive, "kitti_raw", "drive_0119", {{"image_00", "cam0"}, {"velodyne_points", "velo"}}}});
+  workspace({{"cam0", model::SensorRole::Camera}, {"velo", model::SensorRole::Lidar}}, {});
   open();
+  import_dialog(drive);  // default bindings: image_00 -> cam0, velodyne_points -> velo
   const Json boards = {{"type", "checkerboard_set"}, {"square_size_m", 0.0995}};
   create_and_run([&](QWidget* tasks) { tasks->findChild<TargetEditor*>()->set_value(boards); }, 600000);
   validate();

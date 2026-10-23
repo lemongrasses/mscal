@@ -37,7 +37,7 @@ when a task exists. A length that cannot be told is not held against a recording
 | `test_consistency` | synthetic + real CLI binary | plan, `mscal status` (with the LiDAR caution line), `mscal workflow --json` and CLI exports agree for adopted, adopted-with-caution and outdated results |
 | `test_evidence` (4) | synthetic | result viewer content per kind; sealed run directory unchanged; failed checks with value, limit and advice; runs without artifacts still open |
 | `test_gui` (7 automated, 3 manual: guide, screenshots) | synthetic | Workflow page Next button through one calibration; adopted LiDAR result shows the caution on the Workflow page, header and Status tab; existing page tests |
-| `test_gui_flow` (4) | synthetic, real widgets | **empty workspace → add sensor → import (dialog) → create (prefilled) → run → validate → result viewer → adopt (dialog) → History → export → reopen → recording changed: "Check data" shows "Outdated — data changed or missing"**; wrong target (run failed, explained with the intrinsics checklist), formally stricter acceptance (validation failed, failed check with limit and advice shown, adopt dialog blocked), repeated runs; cancel (LiDAR–IMU) and an interrupted run (aborted after reopening); real synthetic LiDAR–camera run adopted with the caution, then outdated after recalibrating the intrinsics (Next button leads through the recalibration) |
+| `test_gui_flow` (6) | synthetic, real widgets | **empty workspace → add sensor → import (dialog) → create (prefilled) → run → validate → result viewer → adopt (dialog) → History → export → reopen → recording changed: "Check data" shows "Outdated — data changed or missing"**; wrong target (run failed, explained with the intrinsics checklist), formally stricter acceptance (validation failed, failed check with limit and advice shown, adopt dialog blocked), repeated runs; cancel (LiDAR–IMU) and an interrupted run (aborted after reopening); real synthetic LiDAR–camera run adopted with the caution, then outdated after recalibrating the intrinsics (Next button leads through the recalibration); external parameters through the import dialog (format `auto`, sensor slots follow the kind) used as the intrinsics input of a LiDAR–camera run; formally stricter acceptance on an adopted result ("Outdated — acceptance settings changed", Next "Run again") |
 | `e2e_cli_synthetic` | synthetic, CLI | `mscal workflow --json` state at every step of the CLI flow |
 | `test_gui_datasets` (4, `MSCAL_GUI_DATASET_FLOWS=1`) | dataset runs, real widgets | see below |
 
@@ -50,9 +50,9 @@ does not touch); TUM-VI, which imports through the dialog, passed on the final b
 
 | Dataset | Flow | Outcome | Time |
 |---|---|---|---|
-| EuRoC `cam_april`, `imu_april` | intrinsics (AprilGrid) → camera–IMU (target copied) → result viewer → adopt → export | both adopted; IMU noise *Needs suitable data* ("imu0 has 72 s of data; … needs 2.0 h or more"), set to "not now", no next step left | 23 s |
+| EuRoC `cam_april`, `imu_april` | both folders imported through the dialog (default bindings) → intrinsics (AprilGrid) → camera–IMU (target copied) → result viewer → adopt → export | both adopted; IMU noise *Needs suitable data* ("imu0 has 72 s of data; … needs 2.0 h or more"), set to "not now", no next step left | 23 s |
 | TUM-VI `dataset-calib-imu-static2.npy` | import through the dialog (file) → IMU noise → result viewer → adopt | suitable, validation passed, adopted | 31 s |
-| KITTI 2011_09_26 drive 0119 | intrinsics (board set) adopted → LiDAR–camera (target copied from the same recording) | validation failed (distance scale, normal agreement: the documented single-shot-intrinsics effect), failed checks with advice, caution, adopt blocked, "not now" | 5 s |
+| KITTI 2011_09_26 drive 0119 | folder imported through the dialog (image_00 → camera, velodyne_points → LiDAR) → intrinsics (board set) adopted → LiDAR–camera (target copied from the same recording) | validation failed (distance scale, normal agreement: the documented single-shot-intrinsics effect), failed checks with advice, caution, adopt blocked, "not now" | 5 s |
 | Hilti 2021 UZH run 2 (60 s window) | LiDAR–IMU | validation failed (KI-4), failed checks, trajectory plot, caution, adopt blocked | 289 s |
 
 ### Visual checks
@@ -61,19 +61,22 @@ EuRoC rig workspace (cam0, cam1, imu0), KITTI drive 0119, synthetic IMU noise an
 workspaces: Workflow page, Status, History and result viewers; the KITTI failed LiDAR–camera result shows
 "Why it did not pass" with measured values and limits. Screenshots of EuRoC and KITTI stay local.
 
+## Sanitizers
+
+ASan + LSan (`scripts/dev.sh build asan && scripts/dev.sh test asan`, leak detection on, Qt offscreen
+suppressions in `tests/lsan.supp`): 134/134 passed (manual and dataset-gated tests skipped). The first run
+found a heap-use-after-free in `describe_run` (a pointer into a temporary vector of validations, read after
+the loop; reached from the History run list and the result viewer); fixed, and the affected GUI and
+evidence tests pass under ASan.
+
 ## Not covered
 
 - The capture window on real data is exercised by the guide run only (`Gui.GuideFirstCalibration`), not
-  by an assertion-based dataset test; its design is still awaiting the owner's evaluation.
-- Import of KITTI raw and EuRoC folders through the dialog on real data (the dialog is tested with an image
-  folder and, on real data, with the TUM-VI `.npy` file).
-- External parameter import through the GUI dialog (`ParamsDialog`) end to end; only binding an
-  imported set as a task input is tested.
-- Formally applying new acceptance settings to an already adopted result from the GUI (tested in the
-  engine and the CLI e2e, not through the GUI).
+  by an assertion-based dataset test.
+- External parameter import of each format through the GUI dialog (the dialog is tested with a Kalibr file;
+  every format is tested through the engine in `test_interchange`).
 - Camera–IMU and LiDAR–IMU flows on TUM-VI 1024 and on the own Basler data (not yet recorded).
 - Performance with many runs: the History run list asks for every run's state (each looks at the
   adopted slots); fine for tens of runs, not measured for hundreds.
 - The real Jetson display, live cameras and the Basler SDK (hardware; not operated in this phase).
-- ASan run of the new GUI flow tests (the asan preset was not run in this round).
 - GUI on ARM64: the emulated Jetson-like container (aarch64, NVIDIA OpenCV 4.8.0, `scripts/docker_check.sh`) builds and tests the headless preset only: 107/107 passed on 5b2d14c. The GUI build on ARM64 and the real Jetson are not covered.
