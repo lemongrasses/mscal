@@ -76,3 +76,4 @@ workspaces: Workflow page, Status, History and result viewers; the KITTI failed 
   adopted slots); fine for tens of runs, not measured for hundreds.
 - The real Jetson display, live cameras and the Basler SDK (hardware; not operated in this phase).
 - ASan run of the new GUI flow tests (the asan preset was not run in this round).
+- GUI on ARM64: the emulated Jetson-like container (aarch64, NVIDIA OpenCV 4.8.0, `scripts/docker_check.sh`) builds and tests the headless preset only: 107/107 passed on 5b2d14c. The GUI build on ARM64 and the real Jetson are not covered.
