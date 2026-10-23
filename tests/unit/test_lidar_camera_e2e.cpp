@@ -157,6 +157,7 @@ class LidarCameraE2E : public ::testing::Test {
     std::ifstream html_in(opts.out_dir / "report.html");
     const std::string html((std::istreambuf_iterator<char>(html_in)), std::istreambuf_iterator<char>());
     EXPECT_NE(html.find("Caution"), std::string::npos);
+    EXPECT_NE(html.find("accuracy not formally accepted"), std::string::npos);  // in the banner, not only below it
     // Result viewer: per-board table, board distances, the overlay image and the caution.
     auto ev = result_evidence(*engine_, run.id);
     ASSERT_TRUE(ev.ok()) << ev.error().to_string();

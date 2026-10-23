@@ -8,6 +8,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QElapsedTimer>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QProgressBar>
@@ -16,6 +17,8 @@
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTableWidget>
+#include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 
 #include <opencv2/imgcodecs.hpp>
 
@@ -255,6 +258,59 @@ TEST(Gui, WorkflowPageLeadsThroughACalibration) {
   EXPECT_NE(result->findChild<PlotWidget*>(), nullptr);
   w.close();
   if (!std::getenv("MSCAL_KEEP_TEST_DIR")) fs::remove_all(root);
+}
+
+// An Active LiDAR-camera result never reads as plainly done: Workflow state, header and Status row all
+// say the accuracy is not formally accepted (hand-built adopted run; the owner's KI-2/3 constraint).
+TEST(Gui, AdoptedLidarResultShowsCaution) {
+  int argc = 1;
+  char name[] = "test_gui";
+  char* argv[] = {name, nullptr};
+  QApplication app(argc, argv);
+  const fs::path root = fs::temp_directory_path() / ("mscal_gui_caution_" + new_id("t"));
+  {
+    auto e = Engine::create_workspace(root, "lidar rig", model::WorkspaceKind::Project).value();
+    const auto cam = e->add_sensor("cam0", model::SensorRole::Camera).value().id;
+    const auto velo = e->add_sensor("velo", model::SensorRole::Lidar).value().id;
+    auto& st = e->store();
+    model::Run r;
+    r.id = new_id("run");
+    r.kind = "lidar_camera";
+    r.algorithm_id = "lidar_camera.target_planes";
+    r.sensors = {cam, velo};
+    r.status = model::RunStatus::Succeeded;
+    ASSERT_TRUE(st.begin_run(r).ok());
+    r = st.seal_run(r).value();
+    model::Validation v;
+    v.run_id = r.id;
+    v.mode = model::ValidationMode::Acceptance;
+    v.outcome = model::Outcome::Passed;
+    v = st.add_validation(v).value();
+    model::AdoptionEvent ev;
+    ev.type = "adopt";
+    ev.slot_key = model::slot_key(r.kind, r.sensors);
+    ev.run_id = r.id;
+    ev.validation_id = v.id;
+    ASSERT_TRUE(st.append_event(ev).ok());
+  }
+  MainWindow w;
+  w.show();
+  ASSERT_TRUE(w.open_workspace(QString::fromStdString(root.string())));
+  auto* wf = qobject_cast<WorkflowPage*>(open_tab(w, "Workflow"));
+  ASSERT_NE(wf, nullptr);
+  QStringList states;
+  auto* steps = wf->findChild<QTreeWidget*>("steps");
+  for (QTreeWidgetItemIterator it(steps); *it; ++it) states << (*it)->text(2);
+  EXPECT_TRUE(states.contains("✔ Active — accuracy not formally accepted")) << states.join(" | ").toStdString();
+  bool header = false;
+  for (auto* l : wf->findChildren<QLabel*>()) header = header || l->text().contains("1 without formal accuracy acceptance");
+  EXPECT_TRUE(header);
+  auto* status = open_tab(w, "Status");
+  auto* table = status->findChild<QTableWidget*>();
+  ASSERT_TRUE(table && table->rowCount() == 1);
+  EXPECT_EQ(table->item(0, 4)->text(), "valid — accuracy not formally accepted");
+  w.close();
+  fs::remove_all(root);
 }
 
 // A LiDAR-IMU task (no target, LiDAR + IMU sensor slots) runs and validates through the widgets.

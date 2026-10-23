@@ -295,7 +295,10 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
          ".passed{color:#188038}.failed{color:#d93025}.skipped,.not_evaluated{color:#b06000}img{max-width:100%;border:1px solid #ddd}"
          "</style></head><body>";
     h << "<h1>Calibration report: " << esc(run.kind) << "</h1>";
-    if (res.formal) {
+    if (res.formal && !caution.empty()) {
+      h << "<div class=\"formal\"><b>Formal within mscal's acceptance checks</b>: Active, validated, no open validity "
+           "reasons; <b>accuracy not formally accepted</b> (see the caution below).</div>";
+    } else if (res.formal) {
       h << "<div class=\"formal\"><b>Formal result</b>: Active, validated, no open validity reasons.</div>";
     } else {
       h << "<div class=\"diag\"><b>Diagnostic output — not a formal calibration.</b><ul>";

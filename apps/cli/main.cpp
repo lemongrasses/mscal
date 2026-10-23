@@ -477,9 +477,14 @@ int main(int argc, char** argv) {
     const auto slots = eng->active_slots(st_verify);
     if (slots.empty()) std::cout << "no Active results yet\n";
     for (const auto& s : slots) {
+      const auto algo = eng->registry().algorithm(s.run.algorithm_id);
+      const std::string caution = algo ? algo->info().caution : "";
       std::cout << s.slot_key << "\n  active run " << s.active.run_id << " (validation " << s.active.validation_id
-                << ", adopted " << s.active.at << ")\n  state " << (s.reasons.empty() ? "valid" : "NOT VALID") << "\n";
+                << ", adopted " << s.active.at << ")\n  state "
+                << (s.reasons.empty() ? (caution.empty() ? "valid" : "valid (accuracy not formally accepted)") : "NOT VALID")
+                << "\n";
       for (const auto& r : s.reasons) std::cout << "    - " << r << "\n";
+      if (!caution.empty()) std::cout << "  caution: " << caution << "\n";
     }
   });
 
