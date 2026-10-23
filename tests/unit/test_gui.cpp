@@ -411,12 +411,13 @@ TEST(Gui, CaptureWindowEurocScreenshot) {
   fs::remove_all(ws);
 }
 
-// Run the visible flow once to make the user guide (skipped unless MSCAL_GUIDE_DIR is set): Tasks ->
-// Capture frames… -> Calibrate -> run -> History: validate, adopt -> Status -> export, every step through
-// the real widgets, one screenshot (JPEG) per step. Data: EuRoC cam_april when MSCAL_DATASETS is set and
-// MSCAL_GUIDE_SYNTHETIC is not (screenshots then contain EuRoC frames: keep them out of the repository),
-// else rendered checkerboard frames (for docs/guide).
-TEST(Gui, GuideCameraIntrinsics) {
+// Run the visible flow once to make the user guide (skipped unless MSCAL_GUIDE_DIR is set), led by the
+// Workflow page: Next "Create task…" (prefilled) -> Capture frames… -> Calibrate -> run -> Next "Validate"
+// -> Next "Adopt…" -> View result -> Export, every step through the real widgets, one screenshot (JPEG)
+// per step. The rig is cam0 (with data) and imu0 (no data yet), so the stages and dependencies show.
+// Data: EuRoC cam_april when MSCAL_DATASETS is set and MSCAL_GUIDE_SYNTHETIC is not (screenshots then
+// contain EuRoC frames: keep them out of the repository), else rendered checkerboard frames (docs/guide).
+TEST(Gui, GuideFirstCalibration) {
   const char* root = std::getenv("MSCAL_DATASETS");
   const char* guide = std::getenv("MSCAL_GUIDE_DIR");
   if (!guide) GTEST_SKIP() << "guide: MSCAL_GUIDE_DIR";
@@ -445,6 +446,7 @@ TEST(Gui, GuideCameraIntrinsics) {
   {
     auto e = Engine::create_workspace(ws, "my rig", model::WorkspaceKind::Project).value();
     ASSERT_TRUE(e->add_sensor("cam0", model::SensorRole::Camera).ok());
+    ASSERT_TRUE(e->add_sensor("imu0", model::SensorRole::Imu).ok());
     engine::DatasetImport imp;
     imp.path = euroc ? cam : rendered;
     imp.reader = euroc ? "euroc_asl" : "image_folder";
@@ -452,31 +454,31 @@ TEST(Gui, GuideCameraIntrinsics) {
     imp.name = euroc ? "cam_april" : "board_sweep";
     const auto d = e->import_dataset(imp);
     ASSERT_TRUE(d.ok()) << d.error().to_string();
-    engine::TaskSpec spec;
-    spec.kind = "camera_intrinsics";
-    spec.name = "cam0 intrinsics";
-    spec.sensors = {"cam0"};
-    spec.dataset_ids = {d.value().id};
-    spec.settings["target"] = euroc ? targets::to_json(targets::load_kalibr_yaml(cam / "april_6x6.yaml").value())
-                                    : Json{{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
-    if (euroc) spec.settings["estimate_k3"] = true;
-    ASSERT_TRUE(e->create_task(spec).ok());
   }
   const auto shot = [&](QWidget* wdg, const char* file) {
     QApplication::processEvents();
     wdg->grab().save(QString::fromStdString((out / file).string()), "JPG", 85);
     std::printf("saved %s\n", file);
   };
+  setenv("USER", "operator", 1);  // the adoption records the user name; keep the local one off screen
   MainWindow w;
-  w.resize(1400, 860);
+  w.resize(1400, 900);
   w.show();
   ASSERT_TRUE(w.open_workspace(QString::fromStdString(ws.string())));
-  open_tab(w, "Status");
-  shot(&w, "01_status_empty.jpg");
+  auto* wf = qobject_cast<WorkflowPage*>(open_tab(w, "Workflow"));
+  ASSERT_NE(wf, nullptr);
+  auto* next = wf->findChild<QPushButton*>("next_button");
+  shot(&w, "01_workflow_start.jpg");
   open_tab(w, "Sensors");
   shot(&w, "02_sensors_datasets.jpg");
-  QWidget* tasks = open_tab(w, "Tasks");
-  shot(&w, "03_task.jpg");
+  open_tab(w, "Workflow");
+  ASSERT_EQ(next->text(), "Create task…");
+  next->click();  // the Tasks page with a new, prefilled task
+  QWidget* tasks = w.tabs()->currentWidget();
+  if (euroc) {  // what "Load Kalibr YAML…" does with april_6x6.yaml
+    tasks->findChild<TargetEditor*>()->set_value(targets::to_json(targets::load_kalibr_yaml(cam / "april_6x6.yaml").value()));
+  }
+  shot(&w, "03_task_prefilled.jpg");
   // Capture window: scrub the recording (every 5th frame) with auto-accept, then Calibrate.
   on_modal([&](QWidget* m) {
     auto* cw = qobject_cast<CaptureWindow*>(m);
@@ -501,26 +503,37 @@ TEST(Gui, GuideCameraIntrinsics) {
   QPushButton* run = button(tasks, "Run");
   ASSERT_TRUE(wait_until([&] { return run->isEnabled(); }, 600000)) << "run did not finish";
   shot(&w, "07_run_finished.jpg");
-  // History: validate, then adopt.
-  QWidget* history = open_tab(w, "History");
-  auto* runs = history->findChild<QTableWidget*>("runs");
-  ASSERT_TRUE(runs && runs->rowCount() >= 1);
-  runs->selectRow(0);
-  shot(&w, "08_history_run.jpg");
-  button(history, "Validate (acceptance)")->click();
+  // Back on the Workflow page: Next validates (History page, checks shown).
+  open_tab(w, "Workflow");
+  ASSERT_EQ(next->text(), "Validate");
+  shot(&w, "08_workflow_validate.jpg");
+  next->click();
+  QWidget* history = w.tabs()->currentWidget();
   auto* validations = history->findChild<QTableWidget*>("validations");
   ASSERT_TRUE(wait_until([&] { return validations->rowCount() >= 1; }, 60000));
-  validations->selectRow(0);
+  QApplication::processEvents();
   shot(&w, "09_validation.jpg");
+  // Next adopts: the dialog shows the proposed values.
+  open_tab(w, "Workflow");
+  ASSERT_EQ(next->text(), "Adopt…");
   on_modal([&](QWidget* m) {
     shot(m, "10_adopt_dialog.jpg");
     qobject_cast<QDialog*>(m)->accept();
   });
-  button(history, "Adopt selected validation…")->click();
-  QWidget* status = open_tab(w, "Status");
-  if (auto* t = status->findChild<QTableWidget*>()) t->selectRow(0);
-  shot(&w, "11_status_active.jpg");
-  // Export the Active result: choose the folder, confirm.
+  next->click();
+  open_tab(w, "Workflow");
+  wf->select_step(wf->plan().steps[0].slot_key);
+  shot(&w, "11_workflow_done.jpg");
+  // View result: the intrinsics viewer (whole scrollable content).
+  button(wf, "View result")->click();
+  auto* result = w.tabs()->currentWidget()->findChild<ResultView*>();
+  ASSERT_NE(result, nullptr);
+  shot(&w, "12_result_top.jpg");
+  QWidget* content = result->findChild<QScrollArea*>()->widget();
+  content->resize(1360, content->sizeHint().height());
+  shot(content, "13_result_full.jpg");
+  // Export the Active result from the Workflow page: choose the folder, confirm.
+  open_tab(w, "Workflow");  // the camera intrinsics step stays selected
   const fs::path exp = ws.string() + "_export";  // outside the guide folder: no machine-local path on screen
   on_modal([&](QWidget* m) {
     auto* fd = qobject_cast<QFileDialog*>(m);
@@ -528,12 +541,12 @@ TEST(Gui, GuideCameraIntrinsics) {
     fs::create_directories(exp);
     fd->setDirectory(QString::fromStdString(exp.string()));  // directory mode returns the current folder
     on_modal([&](QWidget* box) {
-      shot(box, "12_export_done.jpg");
+      shot(box, "14_export_done.jpg");
       qobject_cast<QDialog*>(box)->accept();
     });
     static_cast<QDialog*>(fd)->accept();
   });
-  button(status, "Export selected Active result…")->click();
+  button(wf, "Export…")->click();
   for (const auto& f : fs::directory_iterator(exp)) std::printf("exported %s\n", f.path().filename().c_str());
   w.close();
   fs::remove_all(ws);
