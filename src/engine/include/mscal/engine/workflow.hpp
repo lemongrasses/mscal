@@ -16,15 +16,16 @@
 //   then registry order, then workspace sensor order.
 // - Several tasks per slot: the newest run across all of them decides the state (tasks are listed).
 // - Only acceptance validations count; exploratory ones are mentioned in the details.
+// - Next step: the first started, unfinished step; else the first step with data but no task; else the
+//   first step that needs data.
 
 #include <string>
 #include <vector>
 
+#include "mscal/engine/engine.hpp"
 #include "mscal/model/records.hpp"
 
 namespace mscal::engine {
-
-class Engine;
 
 enum class StepState {
   NeedsData,           // no dataset has streams of all the step's sensors
@@ -99,6 +100,11 @@ struct WorkflowPlan {
 
 // `verify_datasets` re-checks dataset fingerprints (reads the files; slow on large datasets).
 WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets = false);
+
+// A task for a step (for the user to review before it is created): the step's algorithm and sensors,
+// the first dataset holding all of them, and the target of an existing task, preferring one on the same
+// dataset, then one on the same sensors (newest wins).
+TaskSpec suggest_task(Engine& engine, const WorkflowStep& step);
 
 std::string to_string(StepState s);
 std::string to_string(StepAction a);

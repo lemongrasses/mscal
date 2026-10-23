@@ -220,6 +220,7 @@ TaskPage::TaskPage(QWidget* parent) : Page(parent) {
   auto* right = new QVBoxLayout;
   auto* form = new QFormLayout;
   name_ = new QLineEdit;
+  name_->setObjectName("task_name");
   sensors_host_ = new QWidget;
   new QHBoxLayout(sensors_host_);
   sensors_host_->layout()->setContentsMargins(0, 0, 0, 0);
@@ -485,6 +486,10 @@ void TaskPage::refresh() {
   if (algorithm_->count() == 0) {
     for (const auto& a : engine_->registry().algorithms()) algorithm_->addItem(qs(a->info().title), qs(a->info().id));
   }
+  if (draft_) {  // an unsaved new task stays in the form
+    dataset_->setCurrentIndex(std::max(0, dataset_->findData(cur_ds)));
+    return;
+  }
   if (keep.empty() && tasks_->count() > 0) {
     tasks_->setCurrentRow(0);  // loads the first task via currentItemChanged
   } else if (!keep.empty()) {
@@ -502,6 +507,7 @@ void TaskPage::load_task(const std::string& id) {
   if (!t.ok()) return;
   const auto& task = t.value();
   task_id_ = id;
+  draft_ = false;
   name_->setText(qs(task.name));
   if (!task.dataset_ids.empty()) dataset_->setCurrentIndex(dataset_->findData(qs(task.dataset_ids.front())));
   algorithm_->setCurrentIndex(algorithm_->findData(qs(task.algorithm_id)));
@@ -520,12 +526,46 @@ void TaskPage::load_task(const std::string& id) {
 
 void TaskPage::new_task() {
   task_id_.clear();
+  draft_ = true;
   tasks_->clearSelection();
   name_->setText("camera intrinsics");
   rebuild_forms(ss(algorithm_->currentData().toString()));
   rebuild_sensor_slots(ss(algorithm_->currentData().toString()), {});
   fill_acceptance(nullptr);
   save_->setText("Create task");
+}
+
+void TaskPage::prefill(const engine::TaskSpec& spec) {
+  if (!engine_) return;
+  task_id_.clear();
+  draft_ = true;
+  tasks_->blockSignals(true);
+  tasks_->setCurrentRow(-1);
+  tasks_->clearSelection();
+  tasks_->blockSignals(false);
+  // Algorithm first with its signal blocked: its handler would rebuild the sensor slots empty.
+  algorithm_->blockSignals(true);
+  algorithm_->setCurrentIndex(std::max(0, algorithm_->findData(qs(spec.algorithm_id))));
+  algorithm_->blockSignals(false);
+  rebuild_forms(spec.algorithm_id);
+  rebuild_sensor_slots(spec.algorithm_id, spec.sensors);
+  name_->setText(qs(spec.name));
+  if (!spec.dataset_ids.empty()) dataset_->setCurrentIndex(std::max(0, dataset_->findData(qs(spec.dataset_ids.front()))));
+  basic_->set_values(spec.settings);
+  advanced_->set_values(spec.settings);
+  target_->set_value(spec.settings.contains("target") ? spec.settings["target"] : Json{{"type", "checkerboard"}});
+  vmode_->setCurrentText("holdout");
+  fill_acceptance(nullptr);
+  save_->setText("Create task");
+  run_state_->setText("New task suggested by the workflow: check the target and settings, then Create task.");
+}
+
+void TaskPage::open_task(const std::string& id, bool run) {
+  if (!engine_) return;
+  task_id_ = id;
+  draft_ = false;
+  refresh();  // selects and loads the task
+  if (run) run_task();
 }
 
 void TaskPage::open_capture() {
@@ -586,6 +626,7 @@ void TaskPage::save_task() {
     auto t = engine_->create_task(spec);
     if (!t.ok()) return show_error(this, t.error());
     task_id_ = t.value().id;
+    draft_ = false;
     emit status("Created task " + qs(t.value().name));
   } else {
     auto t = engine_->update_task_settings(task_id_, settings);
@@ -837,6 +878,18 @@ void HistoryPage::show_run(const std::string& run_id) {
   const bool sealed = !run.content_sha256.empty();
   validate_->setEnabled(sealed);
   explore_->setEnabled(sealed);
+}
+
+void HistoryPage::focus(const std::string& run_id, const std::string& validation_id) {
+  if (!engine_ || run_id.empty()) return;
+  task_filter_->blockSignals(true);
+  task_filter_->setCurrentIndex(0);  // all tasks
+  task_filter_->blockSignals(false);
+  run_id_ = run_id;
+  refresh();
+  for (int r = 0; r < validations_->rowCount(); ++r) {
+    if (ss(validations_->item(r, 0)->data(Qt::UserRole).toString()) == validation_id) validations_->selectRow(r);
+  }
 }
 
 std::string HistoryPage::selected_validation() const {

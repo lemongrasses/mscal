@@ -16,16 +16,40 @@ MainWindow::MainWindow() {
   setWindowTitle("mscal");
   resize(1280, 860);
   tabs_ = new QTabWidget;
+  auto* workflow = new WorkflowPage;
   auto* status_page = new StatusPage;
   auto* setup = new SetupPage;
   auto* tasks = new TaskPage;
   auto* history = new HistoryPage;
-  pages_ = {status_page, setup, tasks, history};
+  pages_ = {workflow, status_page, setup, tasks, history};
+  tabs_->addTab(workflow, "Workflow");
   tabs_->addTab(status_page, "Status");
   tabs_->addTab(setup, "Sensors && datasets");
   tabs_->addTab(tasks, "Tasks && runs");
   tabs_->addTab(history, "History");
   setCentralWidget(tabs_);
+  // The Workflow page leads to the page that does a step: switch tab (which refreshes it), then act.
+  Navigator nav;
+  nav.open_setup = [this, setup] { tabs_->setCurrentWidget(setup); };
+  nav.import_data = [this, setup] {
+    tabs_->setCurrentWidget(setup);
+    setup->import_dataset();
+  };
+  nav.new_task = [this, tasks](const engine::TaskSpec& spec) {
+    tabs_->setCurrentWidget(tasks);
+    tasks->prefill(spec);
+  };
+  nav.open_task = [this, tasks](const std::string& id, bool run) {
+    tabs_->setCurrentWidget(tasks);
+    tasks->open_task(id, run);
+  };
+  nav.open_run = [this, history](const std::string& run_id, const std::string& validation_id, Navigator::RunAction a) {
+    tabs_->setCurrentWidget(history);
+    history->focus(run_id, validation_id);
+    if (a == Navigator::RunAction::Validate) history->validate(model::ValidationMode::Acceptance);
+    if (a == Navigator::RunAction::Adopt) history->adopt();
+  };
+  workflow->set_navigator(std::move(nav));
   for (auto* p : pages_) {
     connect(p, &Page::changed, this, &MainWindow::refresh_all);
     connect(p, &Page::status, this, [this](const QString& m) { statusBar()->showMessage(m, 8000); });

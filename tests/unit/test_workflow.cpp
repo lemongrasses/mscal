@@ -254,6 +254,7 @@ TEST_F(WorkflowTest, StatesFollowRunValidateAdoptAndStaleness) {
   const auto* step = find(plan, ci);
   EXPECT_EQ(step->state, StepState::ActiveNotValid);
   EXPECT_EQ(step->action, StepAction::Rerun);
+  EXPECT_EQ(plan.next, index_of(plan, ci));  // started work first, before steps without a task
   ASSERT_FALSE(step->details.empty());
   EXPECT_NE(step->details[0].find("stale"), std::string::npos);
 
@@ -263,6 +264,25 @@ TEST_F(WorkflowTest, StatesFollowRunValidateAdoptAndStaleness) {
   const auto* rot = find(plan, key("camera_imu_rotation", {"cam0", "imu0"}));
   ASSERT_NE(rot, nullptr);
   EXPECT_FALSE(rot->suggested);
+}
+
+TEST_F(WorkflowTest, SuggestedTaskReusesTheTargetOfTheSameData) {
+  auto plan = plan_workflow(*engine_);
+  auto spec = suggest_task(*engine_, *find(plan, key("camera_intrinsics", {"cam0"})));
+  EXPECT_EQ(spec.algorithm_id, "camera_intrinsics.opencv");
+  EXPECT_EQ(spec.sensors, std::vector<std::string>{ids_["cam0"]});
+  ASSERT_EQ(spec.dataset_ids.size(), 1u);
+  EXPECT_EQ(spec.name, "cam0 camera intrinsics");
+  EXPECT_FALSE(spec.settings.contains("target"));  // nothing to copy from yet
+  EXPECT_TRUE(suggest_task(*engine_, *find(plan, key("imu_noise", {"imu0"}))).settings.empty());  // takes no target
+
+  const auto task = intrinsics_task();
+  ASSERT_TRUE(engine_->adopt(engine_->validate(run(task.id).id, ValidationMode::Acceptance).value().id, "t").ok());
+  plan = plan_workflow(*engine_);
+  spec = suggest_task(*engine_, *find(plan, key("camera_imu", {"cam0", "imu0"})));
+  EXPECT_EQ(spec.sensors, (std::vector<std::string>{ids_["cam0"], ids_["imu0"]}));
+  EXPECT_EQ(spec.settings["target"], task.settings["target"]);  // same camera
+  EXPECT_TRUE(engine_->create_task(spec).ok());
 }
 
 TEST_F(WorkflowTest, SeveralTasksPerSlotNewestRunDecides) {

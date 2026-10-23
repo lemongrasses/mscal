@@ -8,6 +8,7 @@
 #include <QApplication>
 #include <QComboBox>
 #include <QElapsedTimer>
+#include <QLineEdit>
 #include <QListWidget>
 #include <QProgressBar>
 #include <QFileDialog>
@@ -34,6 +35,18 @@ QPushButton* button(QWidget* root, const QString& text) {
   return nullptr;
 }
 
+// Switches to the tab whose label starts with `label` (tab order may change) and returns its page.
+QWidget* open_tab(MainWindow& w, const QString& label) {
+  for (int i = 0; i < w.tabs()->count(); ++i) {
+    if (w.tabs()->tabText(i).startsWith(label)) {
+      w.tabs()->setCurrentIndex(i);
+      return w.tabs()->widget(i);
+    }
+  }
+  ADD_FAILURE() << "no tab " << label.toStdString();
+  return nullptr;
+}
+
 bool wait_until(const std::function<bool()>& cond, int ms) {
   QElapsedTimer t;
   t.start();
@@ -42,6 +55,20 @@ bool wait_until(const std::function<bool()>& cond, int ms) {
     QApplication::processEvents(QEventLoop::AllEvents, 50);
   }
   return true;
+}
+
+// Runs `f` on the next modal dialog once it is up.
+void on_modal(std::function<void(QWidget*)> f) {
+  auto* poll = new QTimer;
+  poll->setInterval(100);
+  QObject::connect(poll, &QTimer::timeout, [poll, f] {
+    if (QWidget* m = QApplication::activeModalWidget()) {
+      poll->stop();
+      poll->deleteLater();
+      f(m);
+    }
+  });
+  poll->start();
 }
 
 TEST(Gui, RunAndValidateThroughWidgets) {
@@ -82,8 +109,7 @@ TEST(Gui, RunAndValidateThroughWidgets) {
   ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
 
   // Tasks page: the existing task is selected automatically; click Run.
-  w.tabs()->setCurrentIndex(2);
-  QWidget* tasks = w.tabs()->currentWidget();
+  QWidget* tasks = open_tab(w, "Tasks");
   auto* list = tasks->findChild<QListWidget*>();
   ASSERT_NE(list, nullptr);
   ASSERT_EQ(list->count(), 1);
@@ -95,8 +121,7 @@ TEST(Gui, RunAndValidateThroughWidgets) {
   ASSERT_TRUE(wait_until([&] { return run->isEnabled(); }, 60000)) << "run did not finish";
 
   // History page: newest run succeeded; validate it.
-  w.tabs()->setCurrentIndex(3);
-  QWidget* history = w.tabs()->currentWidget();
+  QWidget* history = open_tab(w, "History");
   auto* runs = history->findChild<QTableWidget*>("runs");
   auto* validations = history->findChild<QTableWidget*>("validations");
   ASSERT_NE(runs, nullptr);
@@ -120,6 +145,105 @@ TEST(Gui, RunAndValidateThroughWidgets) {
   w.close();
   if (!std::getenv("MSCAL_KEEP_TEST_DIR")) fs::remove_all(root);
   else std::printf("kept %s\n", root.c_str());
+}
+
+// The Workflow page lists the rig's steps and its Next button leads through one calibration:
+// create (prefilled task) -> run -> validate -> adopt, then on to the next open step.
+TEST(Gui, WorkflowPageLeadsThroughACalibration) {
+  int argc = 1;
+  char name[] = "test_gui";
+  char* argv[] = {name, nullptr};
+  QApplication app(argc, argv);
+  const fs::path root = fs::temp_directory_path() / ("mscal_gui_wf_" + new_id("t"));
+  const fs::path images = root / "board";
+  fs::create_directories(images);
+  const cv::Matx33d K(500, 0, 320, 0, 500, 240, 0, 0, 1);
+  const auto poses = testing::random_poses(24, 8 * 0.03, 5 * 0.03, 9);
+  for (std::size_t i = 0; i < poses.size(); ++i) {
+    char f[32];
+    std::snprintf(f, sizeof(f), "%04zu.png", i);
+    cv::imwrite((images / f).string(), testing::render_checkerboard(K, poses[i], 6, 9, 0.03, {640, 480}));
+  }
+  {
+    auto e = Engine::create_workspace(root / "ws", "rig", model::WorkspaceKind::Project).value();
+    ASSERT_TRUE(e->add_sensor("cam0", model::SensorRole::Camera).ok());
+    ASSERT_TRUE(e->add_sensor("imu0", model::SensorRole::Imu).ok());
+    engine::DatasetImport imp;
+    imp.path = images;
+    imp.reader = "image_folder";
+    imp.name = "board";
+    imp.bindings["images"] = "cam0";
+    ASSERT_TRUE(e->import_dataset(imp).ok());
+  }
+  MainWindow w;
+  w.show();
+  ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
+  auto* wf = qobject_cast<WorkflowPage*>(open_tab(w, "Workflow"));
+  ASSERT_NE(wf, nullptr);
+  EXPECT_EQ(w.tabs()->currentIndex(), 0);  // the first page
+  auto* next = wf->findChild<QPushButton*>("next_button");
+  ASSERT_NE(next, nullptr);
+  // cam0 intrinsics (data, no task), imu0 noise (no data), camera-IMU (waits for intrinsics).
+  ASSERT_EQ(wf->plan().steps.size(), 3u);
+  EXPECT_EQ(wf->plan().next, 0);
+  EXPECT_EQ(wf->plan().steps[2].state, engine::StepState::WaitingForUpstream);
+  EXPECT_EQ(next->text(), "Create task…");
+
+  // Create: the Tasks page holds a prefilled new task, kept across a tab switch.
+  next->click();
+  QWidget* tasks = w.tabs()->currentWidget();
+  EXPECT_TRUE(w.tabs()->tabText(w.tabs()->currentIndex()).startsWith("Tasks"));
+  auto name_field = [&] { return tasks->findChild<QLineEdit*>("task_name")->text(); };
+  EXPECT_EQ(name_field(), "cam0 camera intrinsics");
+  QStringList combos;
+  for (auto* c : tasks->findChildren<QComboBox*>()) combos << c->currentText();
+  EXPECT_TRUE(combos.contains("cam0")) << combos.join(",").toStdString();
+  EXPECT_TRUE(combos.contains("board")) << combos.join(",").toStdString();
+  open_tab(w, "Workflow");
+  open_tab(w, "Tasks");
+  EXPECT_EQ(name_field(), "cam0 camera intrinsics");
+  QPushButton* create = button(tasks, "Create task");
+  ASSERT_NE(create, nullptr);
+  create->click();
+
+  // Run: Open task, then Run there.
+  open_tab(w, "Workflow");
+  EXPECT_EQ(wf->plan().steps[0].state, engine::StepState::NotRun);
+  EXPECT_EQ(next->text(), "Open task");
+  next->click();
+  QPushButton* run = button(tasks, "Run");
+  ASSERT_NE(run, nullptr);
+  run->click();
+  ASSERT_TRUE(wait_until([&] { return run->isEnabled(); }, 60000)) << "run did not finish";
+
+  // Validate: done from the Next button (History page, acceptance validation).
+  open_tab(w, "Workflow");
+  EXPECT_EQ(wf->plan().steps[0].state, engine::StepState::NeedsValidation);
+  EXPECT_EQ(next->text(), "Validate");
+  next->click();
+  auto* validations = w.tabs()->currentWidget()->findChild<QTableWidget*>("validations");
+  ASSERT_NE(validations, nullptr);
+  ASSERT_TRUE(wait_until([&] { return validations->rowCount() == 1; }, 30000));
+
+  // Adopt: the dialog shows the proposed values; accept it.
+  open_tab(w, "Workflow");
+  EXPECT_EQ(wf->plan().steps[0].state, engine::StepState::ReadyToAdopt);
+  EXPECT_EQ(next->text(), "Adopt…");
+  bool dialog_seen = false;
+  on_modal([&](QWidget* m) {
+    dialog_seen = qobject_cast<AdoptDialog*>(m) != nullptr;
+    qobject_cast<QDialog*>(m)->accept();
+  });
+  next->click();
+  EXPECT_TRUE(dialog_seen);
+
+  // Done; the camera-IMU step no longer waits but needs data, and the next step asks for data.
+  open_tab(w, "Workflow");
+  EXPECT_EQ(wf->plan().steps[0].state, engine::StepState::Active);
+  EXPECT_EQ(wf->plan().steps[2].state, engine::StepState::NeedsData);
+  EXPECT_EQ(next->text(), "Import data…");
+  w.close();
+  if (!std::getenv("MSCAL_KEEP_TEST_DIR")) fs::remove_all(root);
 }
 
 // A LiDAR-IMU task (no target, LiDAR + IMU sensor slots) runs and validates through the widgets.
@@ -155,8 +279,7 @@ TEST(Gui, LidarImuTaskRunsThroughWidgets) {
   MainWindow w;
   w.show();
   ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
-  w.tabs()->setCurrentIndex(2);
-  QWidget* tasks = w.tabs()->currentWidget();
+  QWidget* tasks = open_tab(w, "Tasks");
   // Sensor slots follow the algorithm: a LiDAR and an IMU combo with the task's sensors.
   QStringList chosen;
   for (auto* c : tasks->findChildren<QComboBox*>()) chosen << c->currentText();
@@ -166,8 +289,7 @@ TEST(Gui, LidarImuTaskRunsThroughWidgets) {
   ASSERT_NE(run, nullptr);
   run->click();
   ASSERT_TRUE(wait_until([&] { return run->isEnabled(); }, 120000)) << "run did not finish";
-  w.tabs()->setCurrentIndex(3);
-  QWidget* history = w.tabs()->currentWidget();
+  QWidget* history = open_tab(w, "History");
   auto* runs = history->findChild<QTableWidget*>("runs");
   ASSERT_NE(runs, nullptr);
   ASSERT_EQ(runs->rowCount(), 1);
@@ -334,28 +456,15 @@ TEST(Gui, GuideCameraIntrinsics) {
     wdg->grab().save(QString::fromStdString((out / file).string()), "JPG", 85);
     std::printf("saved %s\n", file);
   };
-  // Runs `f` on the next modal dialog once it is up.
-  const auto on_modal = [](std::function<void(QWidget*)> f) {
-    auto* poll = new QTimer;
-    poll->setInterval(100);
-    QObject::connect(poll, &QTimer::timeout, [poll, f] {
-      if (QWidget* m = QApplication::activeModalWidget()) {
-        poll->stop();
-        poll->deleteLater();
-        f(m);
-      }
-    });
-    poll->start();
-  };
   MainWindow w;
   w.resize(1400, 860);
   w.show();
   ASSERT_TRUE(w.open_workspace(QString::fromStdString(ws.string())));
+  open_tab(w, "Status");
   shot(&w, "01_status_empty.jpg");
-  w.tabs()->setCurrentIndex(1);
+  open_tab(w, "Sensors");
   shot(&w, "02_sensors_datasets.jpg");
-  w.tabs()->setCurrentIndex(2);
-  QWidget* tasks = w.tabs()->currentWidget();
+  QWidget* tasks = open_tab(w, "Tasks");
   shot(&w, "03_task.jpg");
   // Capture window: scrub the recording (every 5th frame) with auto-accept, then Calibrate.
   on_modal([&](QWidget* m) {
@@ -382,8 +491,7 @@ TEST(Gui, GuideCameraIntrinsics) {
   ASSERT_TRUE(wait_until([&] { return run->isEnabled(); }, 600000)) << "run did not finish";
   shot(&w, "07_run_finished.jpg");
   // History: validate, then adopt.
-  w.tabs()->setCurrentIndex(3);
-  QWidget* history = w.tabs()->currentWidget();
+  QWidget* history = open_tab(w, "History");
   auto* runs = history->findChild<QTableWidget*>("runs");
   ASSERT_TRUE(runs && runs->rowCount() >= 1);
   runs->selectRow(0);
@@ -398,8 +506,7 @@ TEST(Gui, GuideCameraIntrinsics) {
     qobject_cast<QDialog*>(m)->accept();
   });
   button(history, "Adopt selected validation…")->click();
-  w.tabs()->setCurrentIndex(0);
-  QWidget* status = w.tabs()->currentWidget();
+  QWidget* status = open_tab(w, "Status");
   if (auto* t = status->findChild<QTableWidget*>()) t->selectRow(0);
   shot(&w, "11_status_active.jpg");
   // Export the Active result: choose the folder, confirm.
@@ -421,6 +528,31 @@ TEST(Gui, GuideCameraIntrinsics) {
   fs::remove_all(ws);
   fs::remove_all(rendered);
   fs::remove_all(exp);
+}
+
+// Visual check (skipped unless MSCAL_SHOT_WORKSPACE and MSCAL_SHOT_DIR are set): opens a copy-free view
+// of an existing workspace and saves one PNG per tab. Screenshots of non-redistributable datasets stay local.
+TEST(Gui, ScreenshotWorkspaceTabs) {
+  const char* ws = std::getenv("MSCAL_SHOT_WORKSPACE");
+  const char* out = std::getenv("MSCAL_SHOT_DIR");
+  if (!ws || !out) GTEST_SKIP() << "visual check: MSCAL_SHOT_WORKSPACE, MSCAL_SHOT_DIR";
+  int argc = 1;
+  char name[] = "test_gui";
+  char* argv[] = {name, nullptr};
+  QApplication app(argc, argv);
+  fs::create_directories(out);
+  MainWindow w;
+  w.resize(1400, 900);
+  w.show();
+  ASSERT_TRUE(w.open_workspace(ws));
+  for (int i = 0; i < w.tabs()->count(); ++i) {
+    w.tabs()->setCurrentIndex(i);
+    QApplication::processEvents();
+    const QString file = QString("%1/tab%2_%3.png").arg(out).arg(i).arg(w.tabs()->tabText(i).section(' ', 0, 0).toLower());
+    w.grab().save(file);
+    std::printf("saved %s\n", file.toStdString().c_str());
+  }
+  w.close();
 }
 
 TEST(Gui, TargetEditorRoundTrips) {
@@ -503,8 +635,7 @@ TEST(Gui, ExternalParameterInputSelection) {
     MainWindow w;
     w.show();
     ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
-    w.tabs()->setCurrentIndex(2);
-    QWidget* tasks = w.tabs()->currentWidget();
+    QWidget* tasks = open_tab(w, "Tasks");
     QComboBox* input = nullptr;
     for (auto* c : tasks->findChildren<QComboBox*>()) {
       if (c->count() > 0 && c->itemText(0) == "Active result") input = c;

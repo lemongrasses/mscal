@@ -388,14 +388,18 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
   }
 
   for (auto& c : cands) plan.steps.push_back(std::move(c.step));
-  auto actionable = [](const WorkflowStep& s) {
-    return s.suggested && s.state != StepState::Active && s.state != StepState::WaitingForUpstream && s.state != StepState::NeedsData;
+  // Next: finish what was started (in plan order), then start a step with data, then ask for data.
+  auto started = [](const WorkflowStep& s) {
+    return s.state != StepState::Active && s.state != StepState::WaitingForUpstream && s.state != StepState::NeedsData &&
+           s.state != StepState::NoTask;
   };
-  for (std::size_t i = 0; i < plan.steps.size() && plan.next < 0; ++i) {
-    if (actionable(plan.steps[i])) plan.next = static_cast<int>(i);
-  }
-  for (std::size_t i = 0; i < plan.steps.size() && plan.next < 0; ++i) {
-    if (plan.steps[i].suggested && plan.steps[i].state == StepState::NeedsData) plan.next = static_cast<int>(i);
+  const std::vector<std::function<bool(const WorkflowStep&)>> passes = {
+      started, [](const WorkflowStep& s) { return s.state == StepState::NoTask; },
+      [](const WorkflowStep& s) { return s.state == StepState::NeedsData; }};
+  for (const auto& pass : passes) {
+    for (std::size_t i = 0; i < plan.steps.size() && plan.next < 0; ++i) {
+      if (plan.steps[i].suggested && pass(plan.steps[i])) plan.next = static_cast<int>(i);
+    }
   }
 
   std::set<model::SensorRole> roles;
@@ -424,6 +428,42 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
   }
   if (ws.sensors.empty()) plan.notes.insert(plan.notes.begin(), "Add the rig's sensors first (Sensors & datasets).");
   return plan;
+}
+
+TaskSpec suggest_task(Engine& engine, const WorkflowStep& step) {
+  TaskSpec spec;
+  spec.kind = step.kind;
+  spec.algorithm_id = step.algorithm_id;
+  spec.sensors = step.sensors;
+  if (!step.datasets.empty()) spec.dataset_ids = {step.datasets.front()};
+  std::vector<std::string> names;
+  for (const auto& id : step.sensors) {
+    auto s = engine.find_sensor(id);
+    names.push_back(s.ok() ? s.value().name : id);
+  }
+  std::string kind = step.kind;
+  std::replace(kind.begin(), kind.end(), '_', ' ');
+  spec.name = join(names, " + ") + " " + kind;
+  auto algo = engine.registry().algorithm(step.algorithm_id);
+  const bool wants_target = algo && std::any_of(algo->info().settings.begin(), algo->info().settings.end(),
+                                                [](const algorithms::SettingSpec& s) { return s.key == "target"; });
+  if (!wants_target) return spec;
+  const model::Task* best = nullptr;
+  int best_score = 0;
+  const auto tasks = engine.store().tasks();
+  for (const auto& t : tasks) {
+    if (!t.settings.contains("target") || t.settings["target"].is_null()) continue;
+    auto shares = [](const std::vector<std::string>& a, const std::vector<std::string>& b) {
+      return std::any_of(a.begin(), a.end(), [&](const std::string& x) { return std::find(b.begin(), b.end(), x) != b.end(); });
+    };
+    const int score = (shares(t.dataset_ids, spec.dataset_ids) ? 2 : 0) + (shares(t.sensors, spec.sensors) ? 1 : 0);
+    if (score > 0 && score >= best_score) {
+      best = &t;
+      best_score = score;
+    }
+  }
+  if (best) spec.settings["target"] = best->settings["target"];
+  return spec;
 }
 
 model::Json to_json(const WorkflowPlan& plan) {

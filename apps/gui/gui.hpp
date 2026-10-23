@@ -9,11 +9,13 @@
 #include <QTimer>
 #include <QWidget>
 
+#include <functional>
 #include <map>
 #include <memory>
 
 #include "mscal/engine/capture.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/workflow.hpp"
 
 class QCheckBox;
 class QComboBox;
@@ -31,6 +33,8 @@ class QSpinBox;
 class QStackedWidget;
 class QTableWidget;
 class QTabWidget;
+class QTextBrowser;
+class QTreeWidget;
 
 namespace mscal::gui {
 
@@ -187,15 +191,56 @@ class Page : public QWidget {
   Engine* engine_ = nullptr;
 };
 
+// Where the Workflow page sends the user; set by the main window (switches tab, then acts).
+struct Navigator {
+  enum class RunAction { View, Validate, Adopt };
+  std::function<void()> open_setup;
+  std::function<void()> import_data;
+  std::function<void(const engine::TaskSpec&)> new_task;  // prefilled, not yet created
+  std::function<void(const std::string& task_id, bool run)> open_task;
+  std::function<void(const std::string& run_id, const std::string& validation_id, RunAction)> open_run;
+};
+
+// Overview of the rig (ADR-0006 §5): sensors, the calibrations they need in dependency order with their
+// state, and the next step, from engine::plan_workflow. Buttons lead to the page that does the step.
+class WorkflowPage : public Page {
+  Q_OBJECT
+ public:
+  explicit WorkflowPage(QWidget* parent = nullptr);
+  void refresh() override;
+  void set_navigator(Navigator n) { nav_ = std::move(n); }
+  const engine::WorkflowPlan& plan() const { return plan_; }
+  // Also used by tests.
+  void select_step(const std::string& slot_key);
+  void do_next();      // the recommended next step
+  void do_selected();  // the selected step's action
+
+ private:
+  void rebuild();
+  void show_step(int index);
+  void perform(int index);
+  void check_data();
+  void export_selected();
+  engine::WorkflowPlan plan_;
+  Navigator nav_;
+  QLabel *header_, *next_title_, *next_text_, *notes_;
+  QPushButton *next_btn_, *action_btn_, *task_btn_, *result_btn_, *export_btn_;
+  QListWidget* sensors_;
+  QTreeWidget* steps_;
+  QTextBrowser* details_;
+  std::string sensor_filter_;
+  std::string selected_slot_;
+};
+
 class SetupPage : public Page {
   Q_OBJECT
  public:
   explicit SetupPage(QWidget* parent = nullptr);
   void refresh() override;
+  void import_dataset();
 
  private:
   void add_sensor();
-  void import_dataset();
   void check_dataset();
   void import_parameters();
   QTableWidget *sensors_, *datasets_, *params_;
@@ -209,6 +254,9 @@ class TaskPage : public Page {
  public:
   explicit TaskPage(QWidget* parent = nullptr);
   void refresh() override;
+  // A new task with these values in the form (not created until the user clicks Create task).
+  void prefill(const engine::TaskSpec& spec);
+  void open_task(const std::string& id, bool run);
 
  private:
   void load_task(const std::string& id);
@@ -245,6 +293,7 @@ class TaskPage : public Page {
   QProgressBar* progress_;
   QTimer poll_;
   std::string task_id_;
+  bool draft_ = false;  // an unsaved new task is in the form; refresh() keeps it
   std::shared_ptr<engine::RunHandle> run_;
 };
 
@@ -253,11 +302,13 @@ class HistoryPage : public Page {
  public:
   explicit HistoryPage(QWidget* parent = nullptr);
   void refresh() override;
+  // Shows this run (all tasks) and selects the validation, if given.
+  void focus(const std::string& run_id, const std::string& validation_id);
+  void validate(model::ValidationMode mode);
+  void adopt();
 
  private:
   void show_run(const std::string& run_id);
-  void validate(model::ValidationMode mode);
-  void adopt();
   void export_run();
   std::string selected_validation() const;
 
