@@ -9,6 +9,9 @@ mscal_add_test(test_engine SOURCES test_engine.cpp LIBS mscal::engine opencv_cal
 mscal_add_test(test_capture SOURCES test_capture.cpp LIBS mscal::engine mscal::targets opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_workflow SOURCES test_workflow.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_evidence SOURCES test_evidence.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
+mscal_add_test(test_consistency SOURCES test_consistency.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
+target_compile_definitions(test_consistency PRIVATE MSCAL_CLI="$<TARGET_FILE:mscal_cli>")
+add_dependencies(test_consistency mscal_cli)
 if(MSCAL_BUILD_GUI)
   # Under ASan, full malloc stacks (slow unwinder) so the narrow Qt-offscreen suppressions in
   # tests/lsan.supp match: Qt is built without frame pointers. Appended to the preset's options.

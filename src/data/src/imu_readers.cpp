@@ -67,9 +67,13 @@ class TumViNpyReader final : public DatasetReader {
   std::string reader_id() const override { return "tum_vi_npy"; }
   const fs::path& root() const override { return root_; }
   std::vector<StreamInfo> streams() const override {
-    return {StreamInfo{"imu", "imu", rows_,
-                       {{"columns", {"t_s", "gyro_x", "gyro_y", "gyro_z", "accel_x", "accel_y", "accel_z", "temperature"}},
-                        {"file", file_.filename().string()}}}};
+    nlohmann::json details = {{"columns", {"t_s", "gyro_x", "gyro_y", "gyro_z", "accel_x", "accel_y", "accel_z", "temperature"}},
+                              {"file", file_.filename().string()}};
+    if (rows_ > 1) {
+      const auto* d = reinterpret_cast<const double*>(static_cast<const char*>(map_) + offset_);
+      details["duration_s"] = d[(rows_ - 1) * cols_] - d[0];
+    }
+    return {StreamInfo{"imu", "imu", rows_, details}};
   }
   Result<std::vector<ImageFrame>> image_frames(const std::string&) const override {
     return make_error("data.stream", "tum_vi_npy has no image streams");
@@ -156,7 +160,11 @@ class ImuCsvReader final : public DatasetReader {
   }
   std::string reader_id() const override { return "imu_csv"; }
   const fs::path& root() const override { return root_; }
-  std::vector<StreamInfo> streams() const override { return {StreamInfo{"imu", "imu", rows_.size(), {}}}; }
+  std::vector<StreamInfo> streams() const override {
+    nlohmann::json details = nlohmann::json::object();
+    if (rows_.size() > 1) details["duration_s"] = rows_.back()[0] - rows_.front()[0];
+    return {StreamInfo{"imu", "imu", rows_.size(), details}};
+  }
   Result<std::vector<ImageFrame>> image_frames(const std::string&) const override {
     return make_error("data.stream", "imu_csv has no image streams");
   }

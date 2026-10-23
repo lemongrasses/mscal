@@ -86,7 +86,7 @@ def main():
         check(step_state(cli) == ("active", "none", -1), "workflow after adoption")
         check("1/1 calibrations Active" in cli("workflow"), "workflow text")
         status = cli("status", "--verify")
-        check("state valid" in status, status)
+        check("state Adopted" in status, status)
         hist = cli("history")
         check("adopted #1" in hist and "acceptance  passed" in hist, hist)
 
@@ -103,7 +103,7 @@ def main():
         # Formally applying an impossible threshold invalidates the Active result but keeps it.
         cli("task", "acceptance", "latest", "--threshold", "rms_px=0.000001")
         status = cli("status")
-        check("NOT VALID" in status and run["id"] in status, status)
+        check("state Outdated — acceptance settings changed" in status and run["id"] in status, status)
         check(step_state(cli)[:2] == ("active_not_valid", "rerun"), "workflow after stricter acceptance")
         out = cli("export", "--slot", slot, "--out", os.path.join(cli.root, "export2"))
         check(out.startswith("DIAGNOSTIC"), out)

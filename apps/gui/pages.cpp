@@ -977,16 +977,14 @@ void StatusPage::refresh() {
     for (const auto& id : s.run.sensors) sensors << qs(sensor_name(*engine_, id));
     QStringList reasons;
     for (const auto& r : s.reasons) reasons << qs(r);
-    // What a passed validation of this kind does not establish (e.g. LiDAR: accuracy not formally accepted).
-    const auto algo = engine_->registry().algorithm(s.run.algorithm_id);
-    const bool caution = algo && !algo->info().caution.empty();
+    // Same label as the Workflow page, `mscal status` and exports (e.g. LiDAR: accuracy not formally accepted).
+    const auto label = engine::describe_slot(*engine_, s);
     const int row = slots_->rowCount();
     slots_->insertRow(row);
-    set_row(slots_, row, {qs(s.slot_key), sensors.join(", "), qs(s.active.run_id), qs(s.active.at),
-                          s.reasons.empty() ? (caution ? "valid — accuracy not formally accepted" : "valid") : "NOT VALID",
+    set_row(slots_, row, {qs(s.slot_key), sensors.join(", "), qs(s.active.run_id), qs(s.active.at), qs(label.label),
                           reasons.join("; ")}, qs(s.slot_key));
-    slots_->item(row, 4)->setForeground(QColor(color_for(s.reasons.empty() ? (caution ? "caution" : "valid") : "failed")));
-    if (caution) slots_->item(row, 4)->setToolTip(qs(algo->info().caution));
+    slots_->item(row, 4)->setForeground(QColor(phase_color(label.phase, !label.caution.empty())));
+    if (!label.caution.empty()) slots_->item(row, 4)->setToolTip(qs(label.caution));
   }
   slots_->resizeColumnsToContents();
 }

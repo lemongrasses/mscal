@@ -30,24 +30,28 @@ struct StateLook {
   QString color;
 };
 
-// How a state reads and looks; an Active result whose kind has a caution is not shown as plainly done.
-StateLook look(const WorkflowStep& s) {
-  switch (s.state) {
-    case StepState::NeedsData: return {"○ Needs data", "#80868b"};
-    case StepState::WaitingForUpstream: return {"◌ Waiting for an earlier step", "#80868b"};
-    case StepState::NoTask: return {"○ To do: create a task", "#3c4043"};
-    case StepState::NotRun: return {"○ To do: run", "#3c4043"};
-    case StepState::Running: return {"… Running", "#1a73e8"};
-    case StepState::RunFailed: return {"✖ Run failed", "#d93025"};
-    case StepState::RunOutdated: return {"↻ Run again (input changed)", "#b06000"};
-    case StepState::NeedsValidation: return {"● Validate", "#1a73e8"};
-    case StepState::ValidationFailed: return {"✖ Validation not passed", "#d93025"};
-    case StepState::ReadyToAdopt: return {"● Ready to adopt", "#1a73e8"};
-    case StepState::Active:
-      return s.caution.empty() ? StateLook{"✔ Active", "#188038"} : StateLook{"✔ Active — accuracy not formally accepted", "#b06000"};
-    case StepState::ActiveNotValid: return {"✖ Active, not valid", "#d93025"};
+QString phase_icon(engine::StepPhase p) {
+  switch (p) {
+    case engine::StepPhase::NotStarted: return "○";
+    case engine::StepPhase::NeedsData: return "○";
+    case engine::StepPhase::Waiting: return "◌";
+    case engine::StepPhase::Running: return "…";
+    case engine::StepPhase::RunFailed: return "✖";
+    case engine::StepPhase::Cancelled: return "■";
+    case engine::StepPhase::NotValidated: return "●";
+    case engine::StepPhase::ValidationFailed: return "✖";
+    case engine::StepPhase::Validated: return "●";
+    case engine::StepPhase::Adopted: return "✔";
+    case engine::StepPhase::Outdated: return "↻";
   }
-  return {"?", "#3c4043"};
+  return "?";
+}
+
+// How a step's state reads (label from the engine) and looks; a deferred step keeps its state.
+StateLook look(const WorkflowStep& s) {
+  QString text = phase_icon(s.phase) + " " + qs(s.label);
+  if (s.deferred) text += "  · not now";
+  return {text, phase_color(s.phase, !s.caution.empty())};
 }
 
 QString action_label(StepAction a) {
@@ -74,6 +78,23 @@ QString stage_title(int stage) {
 }
 
 }  // namespace
+
+QString phase_color(engine::StepPhase phase, bool caution) {
+  switch (phase) {
+    case engine::StepPhase::NotStarted: return "#3c4043";
+    case engine::StepPhase::NeedsData:
+    case engine::StepPhase::Waiting:
+    case engine::StepPhase::Cancelled: return "#80868b";
+    case engine::StepPhase::Running:
+    case engine::StepPhase::NotValidated:
+    case engine::StepPhase::Validated: return "#1a73e8";
+    case engine::StepPhase::RunFailed:
+    case engine::StepPhase::ValidationFailed:
+    case engine::StepPhase::Outdated: return "#d93025";
+    case engine::StepPhase::Adopted: return caution ? "#b06000" : "#188038";
+  }
+  return "#3c4043";
+}
 
 WorkflowPage::WorkflowPage(QWidget* parent) : Page(parent) {
   auto* lay = new QVBoxLayout(this);
@@ -145,8 +166,19 @@ WorkflowPage::WorkflowPage(QWidget* parent) : Page(parent) {
   task_btn_ = new QPushButton("Open task");
   result_btn_ = new QPushButton("View result");
   export_btn_ = new QPushButton("Export…");
+  defer_btn_ = new QPushButton("Not now");
+  defer_btn_->setObjectName("defer_button");
   for (auto* b : {action_btn_, task_btn_, result_btn_, export_btn_}) btns->addWidget(b);
   btns->addStretch(1);
+  btns->addWidget(defer_btn_);
+  connect(defer_btn_, &QPushButton::clicked, this, [this] {
+    for (const auto& s : plan_.steps) {
+      if (s.slot_key != selected_slot_ || !engine_) continue;
+      if (auto st = engine::set_deferred(*engine_, s.slot_key, !s.deferred); !st.ok()) return show_error(this, st.error());
+      emit status(s.deferred ? "Step back in the plan" : "Step set to \"not now\"");
+      return refresh();
+    }
+  });
   rl->addLayout(btns);
   split->addWidget(right);
   split->setStretchFactor(0, 1);
@@ -236,8 +268,12 @@ void WorkflowPage::rebuild() {
     next_text_->setText("Name each camera, IMU and LiDAR, then import recordings and bind their streams to the sensors.");
     next_btn_->setText("Sensors && data…");
   } else if (suggested > 0 && done + cautioned == suggested) {
-    next_title_->setText("<b>All suggested calibrations are Active</b>");
+    next_title_->setText("<b>All suggested calibrations are adopted</b>");
     next_text_->setText("Export them from the Status tab, or select a step to look at its result.");
+    next_btn_->setVisible(false);
+  } else if (std::any_of(plan_.steps.begin(), plan_.steps.end(), [](const WorkflowStep& s) { return s.deferred; })) {
+    next_title_->setText("<b>Only steps set to \"not now\" remain</b>");
+    next_text_->setText("Select one and click \"Back in the plan\" when you have the data for it.");
     next_btn_->setVisible(false);
   } else {
     next_title_->setText("<b>Nothing to do right now</b>");
@@ -291,16 +327,7 @@ void WorkflowPage::rebuild() {
     parent->setFont(0, bold);
     parent->setFlags(Qt::ItemIsEnabled);
     parent->setFirstColumnSpanned(true);
-    auto lk = look(s);
-    if (s.state == StepState::WaitingForUpstream) {  // name the steps it waits for
-      QStringList nums;
-      for (const auto& u : s.upstream_missing) {
-        for (std::size_t k = 0; k < plan_.steps.size(); ++k) {
-          if (plan_.steps[k].slot_key == u) nums << QString::number(k + 1);
-        }
-      }
-      if (!nums.isEmpty()) lk.text = "◌ Waits for step " + nums.join(", ");
-    }
+    const auto lk = look(s);
     auto* item = new QTreeWidgetItem(parent, {QString("%1. %2").arg(i + 1).arg(qs(s.title)), sensor_text(s.sensors), lk.text});
     item->setData(0, Qt::UserRole, static_cast<int>(i));
     item->setForeground(2, QColor(lk.color));
@@ -335,6 +362,7 @@ void WorkflowPage::rebuild() {
 void WorkflowPage::show_step(int index) {
   const bool valid = index >= 0 && index < static_cast<int>(plan_.steps.size());
   action_btn_->setVisible(false);
+  defer_btn_->setVisible(false);
   task_btn_->setEnabled(false);
   result_btn_->setEnabled(false);
   export_btn_->setEnabled(false);
@@ -380,8 +408,13 @@ void WorkflowPage::show_step(int index) {
     auto d = engine_->store().dataset(id);
     recordings << (d.ok() ? qs(d.value().name) : qs(id)).toHtmlEscaped();
   }
-  h += "<tr><td valign='top'><b>Data</b></td><td>" + (recordings.isEmpty() ? QString("none yet") : recordings.join(", ")) +
+  h += "<tr><td valign='top'><b>Data</b></td><td>" + (recordings.isEmpty() ? QString("no suitable recording yet") : recordings.join(", ")) +
        "</td></tr>";
+  if (!s.unsuitable.empty()) {
+    QStringList why;
+    for (const auto& u : s.unsuitable) why << "<span style='color:#d93025'>✖</span> " + qs(u).toHtmlEscaped();
+    h += "<tr><td valign='top'><b>Not suitable</b></td><td>" + why.join("<br>") + "</td></tr>";
+  }
   if (!s.recording.empty()) h += "<tr><td valign='top'><b>Recording</b></td><td>" + qs(s.recording).toHtmlEscaped() + "</td></tr>";
   QStringList tasks;
   for (const auto& id : s.tasks) {
@@ -399,6 +432,10 @@ void WorkflowPage::show_step(int index) {
 
   action_btn_->setText(action_label(s.action));
   action_btn_->setVisible(s.action != StepAction::None);
+  defer_btn_->setText(s.deferred ? "Back in the plan" : "Not now");
+  defer_btn_->setToolTip(s.deferred ? "Consider this step again when choosing the next step"
+                                    : "Skip this step when choosing the next step (its state is still shown)");
+  defer_btn_->setVisible(s.suggested && s.state != StepState::Active);
   task_btn_->setEnabled(!s.task_id.empty());
   result_btn_->setEnabled(!s.run_id.empty());
   export_btn_->setEnabled(s.state == StepState::Active || s.state == StepState::ActiveNotValid);

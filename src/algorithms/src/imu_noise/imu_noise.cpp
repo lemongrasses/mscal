@@ -392,6 +392,7 @@ AlgorithmInfo make_info() {
   info.recording =
       "The IMU at rest (no motion, no vibration) at a steady temperature for 2 h or more (the acceptance check "
       "needs 7200 s); a recording with motion cannot be used.";
+  info.data_requirements = {{0, "duration_s", DataRequirement::Measure::DurationS, "with the IMU at rest"}};
   info.settings = {
       {"stream", "string", "", {}, true, "IMU stream; empty = stream bound to the task sensor"},
       {"start_s", "number", 0.0, {}, false, "Start of the analysed range [s from first sample]"},

@@ -705,6 +705,7 @@ AlgorithmInfo make_info() {
   info.recording =
       "The target moved over the whole image: centre, edges and corners, near and far, tilted in every direction; "
       "the target sharp (no motion blur) in the frames used.";
+  info.data_requirements = {{0, "min_views", DataRequirement::Measure::Samples, "frames with the whole target visible"}};
   info.settings = {
       {"camera_model", "enum", "pinhole-radtan", {"pinhole-radtan", "pinhole-equi"}, false,
        "Projection + distortion model"},

@@ -221,7 +221,7 @@ class Engine {
                                             model::ValidationMode mode);
   Result<ExportResult> export_impl(const model::Run& run, const model::Validation* validation,
                                    const model::AdoptionEvent* active, const std::vector<std::string>& reasons,
-                                   const ExportOptions& opts);
+                                   const std::string& state_label, const ExportOptions& opts);
 
   std::unique_ptr<store::WorkspaceStore> store_;
   algorithms::Registry* registry_;

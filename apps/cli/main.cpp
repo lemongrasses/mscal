@@ -477,25 +477,37 @@ int main(int argc, char** argv) {
     const auto slots = eng->active_slots(st_verify);
     if (slots.empty()) std::cout << "no Active results yet\n";
     for (const auto& s : slots) {
-      const auto algo = eng->registry().algorithm(s.run.algorithm_id);
-      const std::string caution = algo ? algo->info().caution : "";
+      const auto label = mscal::engine::describe_slot(*eng, s);  // same label as GUI, workflow and export
       std::cout << s.slot_key << "\n  active run " << s.active.run_id << " (validation " << s.active.validation_id
-                << ", adopted " << s.active.at << ")\n  state "
-                << (s.reasons.empty() ? (caution.empty() ? "valid" : "valid (accuracy not formally accepted)") : "NOT VALID")
-                << "\n";
+                << ", adopted " << s.active.at << ")\n  state " << label.label << "\n";
       for (const auto& r : s.reasons) std::cout << "    - " << r << "\n";
-      if (!caution.empty()) std::cout << "  caution: " << caution << "\n";
+      if (!label.caution.empty()) std::cout << "  caution: " << label.caution << "\n";
     }
   });
 
   // ---- workflow
   auto* workflow = app.add_subcommand("workflow", "Calibration steps the rig needs, their order and state, and the next step");
   bool wf_verify = false, wf_json = false;
+  int wf_defer = 0, wf_resume = 0;
   workflow->add_flag("--verify", wf_verify, "Also re-check dataset fingerprints");
   workflow->add_flag("--json", wf_json, "Print the plan as JSON");
+  workflow->add_option("--defer", wf_defer, "Set step N to \"not now\" (skipped when choosing the next step)");
+  workflow->add_option("--resume", wf_resume, "Put step N back in the plan");
   workflow->callback([&] {
     auto eng = open_or_die(workspace_dir(ws_opt), &rc);
     if (!eng) return;
+    for (const auto& [n, deferred] : {std::pair<int, bool>{wf_defer, true}, {wf_resume, false}}) {
+      if (n == 0) continue;
+      const auto before = mscal::engine::plan_workflow(*eng, false);
+      if (n < 1 || n > static_cast<int>(before.steps.size())) {
+        rc = fail("no step " + std::to_string(n) + " (1-" + std::to_string(before.steps.size()) + ")");
+        return;
+      }
+      if (auto st = mscal::engine::set_deferred(*eng, before.steps[static_cast<std::size_t>(n - 1)].slot_key, deferred); !st.ok()) {
+        rc = fail(st.error());
+        return;
+      }
+    }
     const auto plan = mscal::engine::plan_workflow(*eng, wf_verify);
     if (wf_json) {
       std::cout << mscal::engine::to_json(plan).dump(2) << "\n";
@@ -512,9 +524,10 @@ int main(int argc, char** argv) {
       std::string sensors;
       for (const auto& id : s.sensors) sensors += (sensors.empty() ? "" : " + ") + (names.count(id) ? names[id] : id);
       std::cout << (static_cast<int>(i) == plan.next ? "> " : "  ") << i + 1 << ". [stage " << s.stage << "] " << s.title << " — "
-                << sensors << (s.suggested ? "" : " (not suggested)") << "\n     " << mscal::engine::to_string(s.state) << ": "
-                << s.summary << "\n";
+                << sensors << (s.suggested ? "" : " (not suggested)") << (s.deferred ? " (not now)" : "") << "\n     "
+                << s.label << ": " << s.summary << "\n";
       if (s.action != mscal::engine::StepAction::None) std::cout << "     next: " << mscal::engine::to_string(s.action) << "\n";
+      for (const auto& u : s.unsuitable) std::cout << "     not suitable: " << u << "\n";
       for (const auto& d : s.details) std::cout << "     - " << d << "\n";
       if (!s.recording.empty() && (s.state == mscal::engine::StepState::NeedsData || s.state == mscal::engine::StepState::NoTask)) {
         std::cout << "     recording: " << s.recording << "\n";

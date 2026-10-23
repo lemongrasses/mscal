@@ -46,6 +46,8 @@ using model::Json;
 QString qs(const std::string& s);
 std::string ss(const QString& s);
 void show_error(QWidget* parent, const Error& e);
+// Colour of a state as shown everywhere (labels come from the engine; `caution`: adopted with a caution).
+QString phase_color(engine::StepPhase phase, bool caution = false);
 
 // ---------------------------------------------------------------- widgets
 
@@ -275,7 +277,7 @@ class WorkflowPage : public Page {
   engine::WorkflowPlan plan_;
   Navigator nav_;
   QLabel *header_, *next_title_, *next_text_, *notes_;
-  QPushButton *next_btn_, *action_btn_, *task_btn_, *result_btn_, *export_btn_;
+  QPushButton *next_btn_, *action_btn_, *task_btn_, *result_btn_, *export_btn_, *defer_btn_;
   QListWidget* sensors_;
   QTreeWidget* steps_;
   QTextBrowser* details_;

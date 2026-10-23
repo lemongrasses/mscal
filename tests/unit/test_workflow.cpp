@@ -179,7 +179,11 @@ TEST_F(WorkflowTest, StepsFollowSensorsDataAndDependencies) {
   // States before anything was done.
   EXPECT_EQ(i0->state, StepState::NoTask);
   EXPECT_EQ(i0->action, StepAction::CreateTask);
-  EXPECT_EQ(i0->datasets.size(), 2u);
+  // The board sweep is suitable; the rig recording's single cam0 frame is below the min_views check.
+  ASSERT_EQ(i0->datasets.size(), 1u);
+  ASSERT_EQ(i0->unsuitable.size(), 1u);
+  EXPECT_NE(i0->unsuitable[0].find("has 1 samples"), std::string::npos) << i0->unsuitable[0];
+  EXPECT_NE(i0->unsuitable[0].find("at least 10"), std::string::npos) << i0->unsuitable[0];
   EXPECT_EQ(i1->state, StepState::NeedsData);
   EXPECT_EQ(i1->action, StepAction::ImportData);
   EXPECT_EQ(ci->state, StepState::WaitingForUpstream);
@@ -298,6 +302,236 @@ TEST_F(WorkflowTest, SeveralTasksPerSlotNewestRunDecides) {
   ASSERT_EQ(run(b.id).status, RunStatus::Succeeded);
   plan = plan_workflow(*engine_);
   EXPECT_EQ(find(plan, slot)->task_id, b.id);
+}
+
+// Hand-built records for states the toy data cannot produce by running.
+class WorkflowStatesTest : public WorkflowTest {
+ protected:
+  model::Run seal(const std::string& kind, const std::vector<std::string>& sensors, RunStatus status,
+                  const std::vector<model::InputBinding>& inputs = {}, const std::string& task_id = "") {
+    model::Run r;
+    r.id = new_id("run");
+    r.kind = kind;
+    r.sensors = sensors;
+    r.task_id = task_id;
+    r.status = status;
+    r.inputs = inputs;
+    EXPECT_TRUE(engine_->store().begin_run(r).ok());
+    return engine_->store().seal_run(r).value();
+  }
+  model::Validation accept(const model::Run& r, model::Outcome outcome = Outcome::Passed) {
+    model::Validation v;
+    v.run_id = r.id;
+    v.mode = ValidationMode::Acceptance;
+    v.acceptance_revision = 1;  // a new task's revision
+    v.outcome = outcome;
+    return engine_->store().add_validation(v).value();
+  }
+  void adopt(const model::Run& r, const model::Validation& v) {
+    model::AdoptionEvent e;
+    e.type = "adopt";
+    e.slot_key = model::slot_key(r.kind, r.sensors);
+    e.run_id = r.id;
+    e.validation_id = v.id;
+    ASSERT_TRUE(engine_->store().append_event(e).ok());
+  }
+  model::InputBinding bound_to(const model::Run& upstream, const model::Validation& v) {
+    model::InputBinding in;
+    in.name = "intrinsics";
+    in.source = "active";
+    in.slot_key = model::slot_key(upstream.kind, upstream.sensors);
+    in.run_id = upstream.id;
+    in.validation_id = v.id;
+    return in;
+  }
+  std::vector<std::string> ci_sensors() { return {ids_["cam0"], ids_["imu0"]}; }
+};
+
+TEST_F(WorkflowStatesTest, EmptyStreamsAndShortRecordingsAreNotSuitable) {
+  // A recording that lists images that are missing (count 0) for cam1, and 5 s of IMU data for imu0.
+  const fs::path m = root_ / "partial" / "mav0";
+  fs::create_directories(m / "cam1" / "data");
+  write_text(m / "cam1" / "data.csv", "#timestamp [ns],filename\n1000000000,1000000000.png\n1050000000,1050000000.png\n");
+  std::string imu = "#timestamp [ns],w_RS_S_x [rad s^-1],w_RS_S_y [rad s^-1],w_RS_S_z [rad s^-1],a_RS_S_x [m s^-2],"
+                    "a_RS_S_y [m s^-2],a_RS_S_z [m s^-2]\n";
+  for (int i = 0; i <= 1000; ++i) imu += std::to_string(1000000000LL + i * 5000000LL) + ",0,0,0,0,0,9.81\n";
+  write_text(m / "imu0" / "data.csv", imu);
+  DatasetImport imp;
+  imp.path = root_ / "partial";
+  imp.reader = "euroc_asl";
+  imp.name = "partial";
+  imp.bindings = {{"cam1", ids_["cam1"]}, {"imu0", ids_["imu0"]}};
+  ASSERT_TRUE(engine_->import_dataset(imp).ok());
+
+  auto plan = plan_workflow(*engine_);
+  const auto* cam1 = find(plan, key("camera_intrinsics", {"cam1"}));
+  ASSERT_NE(cam1, nullptr);
+  EXPECT_EQ(cam1->state, StepState::NeedsData);
+  EXPECT_EQ(cam1->label, "Needs suitable data");
+  ASSERT_EQ(cam1->unsuitable.size(), 1u);
+  EXPECT_NE(cam1->unsuitable[0].find("cam1 (cam1) has no data (2 listed files missing)"), std::string::npos) << cam1->unsuitable[0];
+  // The pair is listed (both sensors are bound) but not suitable either: the camera stream is empty.
+  const auto* pair = find(plan, key("camera_imu", {"cam1", "imu0"}));
+  ASSERT_NE(pair, nullptr);
+  EXPECT_FALSE(pair->unsuitable.empty());
+  // IMU noise: 5 s against the 2 h of the duration check; the rig's IMU (2 samples, 5 ms) is too short too.
+  const auto* noise = find(plan, key("imu_noise", {"imu0"}));
+  ASSERT_NE(noise, nullptr);
+  EXPECT_EQ(noise->state, StepState::NeedsData);
+  EXPECT_TRUE(noise->datasets.empty());
+  ASSERT_EQ(noise->unsuitable.size(), 2u);
+  const std::string all = noise->unsuitable[0] + noise->unsuitable[1];
+  EXPECT_NE(all.find("partial: imu0 has 5 s of data; IMU noise (Allan variance) needs 2.0 h or more with the IMU at rest"),
+            std::string::npos) << all;
+  EXPECT_NE(noise->summary.find("No suitable recording yet"), std::string::npos);
+  EXPECT_EQ(noise->action, StepAction::ImportData);
+
+  // A task that formally lowers the duration threshold makes the recording acceptable for that task.
+  TaskSpec spec;
+  spec.kind = "imu_noise";
+  spec.sensors = {ids_["imu0"]};
+  spec.dataset_ids = {engine_->store().datasets().back().id};
+  spec.thresholds = {{"duration_s", 1.0}};
+  ASSERT_TRUE(engine_->create_task(spec).ok());
+  plan = plan_workflow(*engine_);
+  noise = find(plan, key("imu_noise", {"imu0"}));
+  EXPECT_EQ(noise->state, StepState::NotRun);
+  EXPECT_EQ(noise->datasets.size(), 1u);
+}
+
+TEST_F(WorkflowStatesTest, CancelledAndAbortedRunsAreNotFailures) {
+  TaskSpec spec;
+  spec.kind = "lidar_imu";
+  spec.sensors = {ids_["lidar0"], ids_["imu0"]};
+  spec.dataset_ids = {engine_->store().datasets().back().id};
+  const auto task = engine_->create_task(spec).value();
+  const std::string li = key("lidar_imu", {"lidar0", "imu0"});
+  seal("lidar_imu", spec.sensors, RunStatus::Cancelled, {}, task.id);
+  auto plan = plan_workflow(*engine_);
+  EXPECT_EQ(find(plan, li)->state, StepState::RunCancelled);
+  EXPECT_EQ(find(plan, li)->phase, StepPhase::Cancelled);
+  EXPECT_EQ(find(plan, li)->label, "Run cancelled");
+  EXPECT_EQ(find(plan, li)->action, StepAction::Rerun);
+  seal("lidar_imu", spec.sensors, RunStatus::Aborted, {}, task.id);
+  EXPECT_EQ(find(plan_workflow(*engine_), li)->label, "Run aborted");
+  seal("lidar_imu", spec.sensors, RunStatus::Failed, {}, task.id);
+  EXPECT_EQ(find(plan_workflow(*engine_), li)->label, "Run failed");
+}
+
+TEST_F(WorkflowStatesTest, FailedStepHasAWayOutAndNotNowMovesTheNextStep) {
+  // Intrinsics adopted (real run); camera-IMU has a run whose validation failed; an older run passed.
+  const auto task = intrinsics_task();
+  const auto r1 = run(task.id);
+  const auto v1 = engine_->validate(r1.id, ValidationMode::Acceptance).value();
+  ASSERT_TRUE(engine_->adopt(v1.id, "t").ok());
+  const std::string ci = key("camera_imu", {"cam0", "imu0"});
+  const auto older = seal("camera_imu", ci_sensors(), RunStatus::Succeeded, {bound_to(r1, v1)});
+  accept(older, Outcome::Passed);
+  const auto failed = seal("camera_imu", ci_sensors(), RunStatus::Succeeded, {bound_to(r1, v1)});
+  accept(failed, Outcome::Failed);
+  // Everything else out of the way: the other steps set to "not now", except the failed one.
+  for (const auto& s : plan_workflow(*engine_).steps) {
+    if (s.slot_key != ci && s.state != StepState::Active) ASSERT_TRUE(set_deferred(*engine_, s.slot_key, true).ok());
+  }
+  auto plan = plan_workflow(*engine_);
+  const auto* step = find(plan, ci);
+  EXPECT_EQ(step->state, StepState::ValidationFailed);
+  EXPECT_EQ(step->label, "Validation failed");
+  EXPECT_EQ(plan.next, index_of(plan, ci));
+  const auto details = std::accumulate(step->details.begin(), step->details.end(), std::string());
+  EXPECT_NE(details.find("Ways forward"), std::string::npos);
+  EXPECT_NE(details.find(older.id + " passed its acceptance validation earlier"), std::string::npos) << details;
+  // "Not now": the next step moves (here: nothing left), the state is still shown.
+  ASSERT_TRUE(set_deferred(*engine_, ci, true).ok());
+  plan = plan_workflow(*engine_);
+  EXPECT_EQ(plan.next, -1);
+  EXPECT_TRUE(find(plan, ci)->deferred);
+  EXPECT_EQ(find(plan, ci)->state, StepState::ValidationFailed);
+  // Back in the plan.
+  ASSERT_TRUE(set_deferred(*engine_, ci, false).ok());
+  EXPECT_EQ(plan_workflow(*engine_).next, index_of(plan, ci));
+  // Deferral survives reopening the workspace.
+  ASSERT_TRUE(set_deferred(*engine_, ci, true).ok());
+  engine_.reset();
+  engine_ = Engine::open_workspace(root_).value();
+  EXPECT_TRUE(find(plan_workflow(*engine_), ci)->deferred);
+}
+
+TEST_F(WorkflowStatesTest, DownstreamOutdatedAfterUpstreamChanges) {
+  const auto task = intrinsics_task();
+  const auto r1 = run(task.id);
+  const auto v1 = engine_->validate(r1.id, ValidationMode::Acceptance).value();
+  ASSERT_TRUE(engine_->adopt(v1.id, "t").ok());
+  const std::string ci = key("camera_imu", {"cam0", "imu0"});
+  const std::string lc = key("lidar_camera", {"cam0", "lidar0"});
+  // camera-IMU adopted on r1; LiDAR-camera validated on r1 but not adopted.
+  const auto c1 = seal("camera_imu", ci_sensors(), RunStatus::Succeeded, {bound_to(r1, v1)});
+  adopt(c1, accept(c1));
+  TaskSpec ls;
+  ls.kind = "lidar_camera";
+  ls.sensors = {ids_["cam0"], ids_["lidar0"]};
+  ls.dataset_ids = {engine_->store().datasets().back().id};
+  ls.settings["target"] = {{"type", "checkerboard_set"}, {"square_size_m", 0.1}};
+  const auto lt = engine_->create_task(ls).value();
+  const auto l1 = seal("lidar_camera", ls.sensors, RunStatus::Succeeded, {bound_to(r1, v1)}, lt.id);
+  const auto lv = accept(l1);
+  auto plan = plan_workflow(*engine_);
+  EXPECT_EQ(find(plan, ci)->label, "Adopted");
+  EXPECT_EQ(find(plan, lc)->state, StepState::ReadyToAdopt);
+
+  // (1, 2) Recalibrating the intrinsics: the adopted camera-IMU and the validated LiDAR-camera are outdated.
+  const auto r2 = run(task.id);
+  ASSERT_TRUE(engine_->adopt(engine_->validate(r2.id, ValidationMode::Acceptance).value().id, "t").ok());
+  plan = plan_workflow(*engine_);
+  EXPECT_EQ(find(plan, ci)->phase, StepPhase::Outdated);
+  EXPECT_EQ(find(plan, ci)->label, "Outdated — upstream result changed");
+  EXPECT_EQ(find(plan, ci)->action, StepAction::Rerun);
+  EXPECT_EQ(find(plan, lc)->state, StepState::RunOutdated);
+  EXPECT_EQ(find(plan, lc)->label, "Outdated — upstream result changed");
+  const auto preview = engine_->preview_adopt(lv.id).value();
+  EXPECT_FALSE(preview.allowed);  // and the adopt dialog is blocked
+  EXPECT_FALSE(engine_->adopt(lv.id, "t").ok());
+
+  // (4) Re-adopting the original intrinsics run clears it.
+  ASSERT_TRUE(engine_->adopt(engine_->validate(r1.id, ValidationMode::Acceptance).value().id, "t").ok());
+  plan = plan_workflow(*engine_);
+  EXPECT_EQ(find(plan, ci)->label, "Adopted");
+  EXPECT_EQ(find(plan, lc)->state, StepState::ReadyToAdopt);
+
+  // (3) The upstream itself becomes invalid (stricter acceptance, re-evaluation fails): blocked downstream.
+  ASSERT_TRUE(engine_->apply_acceptance(task.id, {{"rms_px", 1e-6}}, {}).ok());
+  plan = plan_workflow(*engine_);
+  EXPECT_EQ(find(plan, key("camera_intrinsics", {"cam0"}))->label, "Outdated — acceptance settings changed");
+  EXPECT_EQ(find(plan, ci)->label, "Outdated — an earlier step is not valid");
+  EXPECT_EQ(find(plan, ci)->action, StepAction::DoUpstream);
+  for (const auto& s : engine_->active_slots()) {  // every surface takes this label
+    if (s.slot_key == ci) EXPECT_EQ(describe_slot(*engine_, s).label, find(plan, ci)->label);
+  }
+}
+
+TEST_F(WorkflowStatesTest, ExternalIntrinsicsInputIsNotWaiting) {
+  const fs::path yaml = root_ / "camchain.yaml";
+  write_text(yaml, "cam0:\n  camera_model: pinhole\n  distortion_coeffs: [0.0, 0.0, 0.0, 0.0]\n  distortion_model: radtan\n"
+                   "  intrinsics: [500, 500, 320, 240]\n  resolution: [640, 480]\n");
+  ParameterImport pi;
+  pi.kind = "camera_intrinsics";
+  pi.sensors = {ids_["cam0"]};
+  pi.file = yaml;
+  pi.format = "kalibr_camchain";
+  pi.source_type = "datasheet";
+  const auto par = engine_->import_parameters(pi);
+  ASSERT_TRUE(par.ok()) << par.error().to_string();
+  TaskSpec spec;
+  spec.kind = "camera_imu";
+  spec.sensors = ci_sensors();
+  spec.dataset_ids = {engine_->store().datasets().back().id};
+  spec.settings["target"] = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+  spec.input_sources["intrinsics"] = par.value().id;
+  ASSERT_TRUE(engine_->create_task(spec).ok());
+  const auto plan = plan_workflow(*engine_);
+  const auto* ci = find(plan, key("camera_imu", {"cam0", "imu0"}));
+  EXPECT_TRUE(ci->upstream_missing.empty());
+  EXPECT_EQ(ci->state, StepState::NotRun);  // not waiting for the (missing) Active intrinsics
 }
 
 TEST(Workflow, EmptyWorkspaceAsksForSensors) {

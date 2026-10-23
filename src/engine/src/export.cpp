@@ -10,6 +10,7 @@
 #include "mscal/core/time.hpp"
 #include "mscal/core/version.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/workflow.hpp"
 
 namespace mscal::engine {
 namespace {
@@ -106,7 +107,7 @@ std::string opencv_yaml(const Json& result) {
 
 Result<ExportResult> Engine::export_slot(const std::string& slot_key, const ExportOptions& opts) {
   for (const auto& s : active_slots(true)) {
-    if (s.slot_key == slot_key) return export_impl(s.run, &s.validation, &s.active, s.reasons, opts);
+    if (s.slot_key == slot_key) return export_impl(s.run, &s.validation, &s.active, s.reasons, describe_slot(*this, s).label, opts);
   }
   return make_error("export.no_active", "no Active result for slot '" + slot_key + "'");
 }
@@ -125,14 +126,15 @@ Result<ExportResult> Engine::export_run(const std::string& run_id, const std::st
   }
   std::vector<std::string> reasons = {"not the Active result (diagnostic export)"};
   for (const auto& s : active_slots(true)) {
-    if (s.active.run_id == run_id) return export_impl(s.run, &s.validation, &s.active, s.reasons, opts);
+    if (s.active.run_id == run_id) return export_impl(s.run, &s.validation, &s.active, s.reasons, describe_slot(*this, s).label, opts);
   }
-  return export_impl(r.value(), vp, nullptr, reasons, opts);
+  return export_impl(r.value(), vp, nullptr, reasons, "Not adopted", opts);
 }
 
 Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Validation* val,
                                          const model::AdoptionEvent* active,
-                                         const std::vector<std::string>& reasons_in, const ExportOptions& opts) {
+                                         const std::vector<std::string>& reasons_in, const std::string& state_label,
+                                         const ExportOptions& opts) {
   ExportResult res;
   res.reasons = reasons_in;
   if (run.status != model::RunStatus::Succeeded) res.reasons.push_back("run status is " + model::to_string(run.status));
@@ -183,6 +185,7 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
   Json doc = {
       {"schema", "mscal.calibration_export.v1"},
       {"status", res.formal ? "formal" : "diagnostic"},
+      {"state", state_label},  // as the Workflow page, Status tab and `mscal status` show it
       {"reasons", res.reasons},
       {"exported_at", utc_now_iso8601()},
       {"software_version", kVersion},

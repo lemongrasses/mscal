@@ -57,6 +57,18 @@ struct InputSpec {
   std::string description;
 };
 
+// Data a calibration cannot do without, checked on a dataset's stream summary before a task is
+// suggested. Only hard facts: a requirement ties a measurable quantity of one sensor's stream to an
+// existing check, whose threshold (the task's acceptance setting, else the check default) applies. An
+// empty stream never qualifies, with or without a requirement.
+struct DataRequirement {
+  enum class Measure { Samples, DurationS };
+  std::size_t sensor_index = 0;
+  std::string check_id;  // e.g. "duration_s", "min_views"
+  Measure measure = Measure::Samples;
+  std::string what;      // what the data must show, e.g. "with the IMU at rest"
+};
+
 struct AlgorithmInfo {
   std::string id;
   std::string version;
@@ -75,6 +87,7 @@ struct AlgorithmInfo {
   std::string covered_by_kind;
   std::string caution;
   std::string recording;
+  std::vector<DataRequirement> data_requirements;
 
   Json default_settings() const;
 };

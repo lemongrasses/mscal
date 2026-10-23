@@ -142,6 +142,9 @@ class EurocAslReader final : public DatasetReader {
         info.count = clouds.size();
         info.details = {{"format", clouds.front().path.extension().string()}};
         if (missing > 0) info.details["missing_scans"] = missing;
+        if (clouds.size() > 1) {
+          info.details["duration_s"] = static_cast<double>(clouds.back().timestamp_ns - clouds.front().timestamp_ns) * 1e-9;
+        }
         clouds_[info.name] = std::move(clouds);
       } else if (info.kind == "images") {
         std::size_t missing = 0;
@@ -151,9 +154,15 @@ class EurocAslReader final : public DatasetReader {
         info.details = frames.value().empty() ? nlohmann::json::object()
                                               : image_details(frames.value().front().path);
         if (missing > 0) info.details["missing_images"] = missing;
+        if (frames.value().size() > 1) {
+          info.details["duration_s"] =
+              static_cast<double>(frames.value().back().timestamp_ns - frames.value().front().timestamp_ns) * 1e-9;
+        }
         frames_[info.name] = std::move(frames).value();
       } else {
-        info.count = count_csv_rows(dir / "data.csv");
+        std::int64_t first = 0, last = 0;
+        info.count = count_csv_rows(dir / "data.csv", &first, &last);
+        if (info.count > 1 && last > first) info.details["duration_s"] = static_cast<double>(last - first) * 1e-9;
       }
       if (!sensor.empty()) info.details["sensor_yaml"] = sensor;
       streams_.push_back(std::move(info));
@@ -191,12 +200,17 @@ class EurocAslReader final : public DatasetReader {
     return frames;
   }
 
-  static std::size_t count_csv_rows(const fs::path& csv) {
+  // Data rows of an ASL data.csv, with the first and last timestamp (first column, ns).
+  static std::size_t count_csv_rows(const fs::path& csv, std::int64_t* first, std::int64_t* last) {
     std::ifstream in(csv);
     std::string line;
     std::size_t n = 0;
     while (std::getline(in, line)) {
-      if (!line.empty() && line[0] != '#') ++n;
+      if (line.empty() || line[0] == '#') continue;
+      const std::int64_t t = std::strtoll(line.c_str(), nullptr, 10);
+      if (n == 0) *first = t;
+      *last = t;
+      ++n;
     }
     return n;
   }

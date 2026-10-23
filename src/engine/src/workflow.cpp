@@ -1,11 +1,11 @@
 #include "mscal/engine/workflow.hpp"
 
 #include <algorithm>
+#include <cmath>
+#include <cstdio>
 #include <functional>
 #include <map>
 #include <set>
-
-#include "mscal/engine/engine.hpp"
 
 namespace mscal::engine {
 namespace {
@@ -27,13 +27,103 @@ void combinations(const std::vector<std::vector<std::string>>& choices, std::siz
   }
 }
 
-bool binds(const model::Dataset& d, const std::string& sensor) {
-  return std::any_of(d.streams.begin(), d.streams.end(), [&](const model::StreamBinding& b) { return b.sensor_id == sensor; });
+const model::StreamBinding* binding(const model::Dataset& d, const std::string& sensor) {
+  for (const auto& b : d.streams) {
+    if (b.sensor_id == sensor) return &b;
+  }
+  return nullptr;
 }
 
 std::string join(const std::vector<std::string>& v, const std::string& sep) {
   std::string out;
   for (std::size_t i = 0; i < v.size(); ++i) out += (i ? sep : "") + v[i];
+  return out;
+}
+
+std::string human_duration(double s) {
+  char b[64];
+  if (s < 120) std::snprintf(b, sizeof(b), "%.0f s", s);
+  else if (s < 7200) std::snprintf(b, sizeof(b), "%.0f min", s / 60);
+  else std::snprintf(b, sizeof(b), "%.1f h", s / 3600);
+  return b;
+}
+
+// Summary of one stream of a dataset record (count, length) as recorded at import.
+struct StreamFacts {
+  bool found = false;
+  std::string kind;
+  std::size_t count = 0;
+  std::size_t missing = 0;
+  double duration_s = std::nan("");  // NaN: not known
+};
+
+StreamFacts facts(const model::Dataset& d, const std::string& stream) {
+  StreamFacts f;
+  if (!d.metadata.contains("streams")) return f;
+  for (const auto& s : d.metadata["streams"]) {
+    if (s.value("name", "") != stream) continue;
+    f.found = true;
+    f.kind = s.value("kind", "");
+    f.count = s.value("count", std::size_t{0});
+    const Json det = s.value("details", Json::object());
+    f.missing = det.value("missing_images", std::size_t{0}) + det.value("missing_scans", std::size_t{0});
+    if (det.contains("duration_s") && det["duration_s"].is_number()) {
+      f.duration_s = det["duration_s"].get<double>();
+    } else if (det.contains("sensor_yaml") && det["sensor_yaml"].contains("rate_hz") && f.count > 1) {
+      // Older imports: length from the sample count and the nominal rate.
+      const Json& r = det["sensor_yaml"]["rate_hz"];
+      const double rate = r.is_number() ? r.get<double>() : std::atof(r.get<std::string>().c_str());
+      if (rate > 0) f.duration_s = static_cast<double>(f.count - 1) / rate;
+    }
+  }
+  return f;
+}
+
+// Why a recording cannot serve a step ("" when it can). Hard facts only: empty streams, and the data
+// requirements tied to existing checks (threshold from the task's acceptance settings, else the default).
+std::string unsuitable_reason(const algorithms::AlgorithmInfo& info, const std::vector<std::string>& sensors,
+                              const model::Dataset& d, const model::Task* task,
+                              const std::function<std::string(const std::string&)>& name) {
+  for (std::size_t i = 0; i < sensors.size(); ++i) {
+    const auto* b = binding(d, sensors[i]);
+    if (!b) return d.name + ": no stream of " + name(sensors[i]);
+    const auto f = facts(d, b->stream);
+    if (f.found && f.count == 0) {
+      return d.name + ": " + name(sensors[i]) + " (" + b->stream + ") has no data" +
+             (f.missing ? " (" + std::to_string(f.missing) + " listed files missing)" : "");
+    }
+  }
+  for (const auto& req : info.data_requirements) {
+    if (req.sensor_index >= sensors.size()) continue;
+    const auto* check = algorithms::find_check(info, req.check_id);
+    if (!check || !check->default_threshold.is_number()) continue;
+    double threshold = check->default_threshold.get<double>();
+    if (task && task->acceptance.thresholds.contains(req.check_id) && task->acceptance.thresholds[req.check_id].is_number()) {
+      threshold = task->acceptance.thresholds[req.check_id].get<double>();
+    }
+    const auto* b = binding(d, sensors[req.sensor_index]);
+    if (!b) continue;
+    const auto f = facts(d, b->stream);
+    if (req.measure == algorithms::DataRequirement::Measure::DurationS) {
+      if (std::isfinite(f.duration_s) && f.duration_s < threshold) {
+        return d.name + ": " + name(sensors[req.sensor_index]) + " has " + human_duration(f.duration_s) + " of data; " +
+               info.title + " needs " + human_duration(threshold) + " or more " + req.what + " (check \"" + check->title + "\")";
+      }
+    } else if (f.found && static_cast<double>(f.count) < threshold) {
+      return d.name + ": " + name(sensors[req.sensor_index]) + " has " + std::to_string(f.count) + " samples; " + info.title +
+             " needs at least " + std::to_string(static_cast<long long>(threshold)) + " " + req.what + " (check \"" +
+             check->title + "\")";
+    }
+  }
+  return "";
+}
+
+std::vector<std::string> deferred_slots(const model::Workspace& ws) {
+  std::vector<std::string> out;
+  if (!ws.settings.contains("workflow") || !ws.settings["workflow"].contains("deferred")) return out;
+  for (const auto& s : ws.settings["workflow"]["deferred"]) {
+    if (s.is_string()) out.push_back(s.get<std::string>());
+  }
   return out;
 }
 
@@ -45,6 +135,25 @@ struct Progress {
   std::string validation_id;
 };
 
+StepPhase phase_of(StepState s) {
+  switch (s) {
+    case StepState::NeedsData: return StepPhase::NeedsData;
+    case StepState::WaitingForUpstream: return StepPhase::Waiting;
+    case StepState::NoTask:
+    case StepState::NotRun: return StepPhase::NotStarted;
+    case StepState::Running: return StepPhase::Running;
+    case StepState::RunFailed: return StepPhase::RunFailed;
+    case StepState::RunCancelled: return StepPhase::Cancelled;
+    case StepState::RunOutdated:
+    case StepState::ActiveNotValid: return StepPhase::Outdated;
+    case StepState::NeedsValidation: return StepPhase::NotValidated;
+    case StepState::ValidationFailed: return StepPhase::ValidationFailed;
+    case StepState::ReadyToAdopt: return StepPhase::Validated;
+    case StepState::Active: return StepPhase::Adopted;
+  }
+  return StepPhase::NotStarted;
+}
+
 }  // namespace
 
 std::string to_string(StepState s) {
@@ -55,12 +164,30 @@ std::string to_string(StepState s) {
     case StepState::NotRun: return "not_run";
     case StepState::Running: return "running";
     case StepState::RunFailed: return "run_failed";
+    case StepState::RunCancelled: return "run_cancelled";
     case StepState::RunOutdated: return "run_outdated";
     case StepState::NeedsValidation: return "needs_validation";
     case StepState::ValidationFailed: return "validation_failed";
     case StepState::ReadyToAdopt: return "ready_to_adopt";
     case StepState::Active: return "active";
     case StepState::ActiveNotValid: return "active_not_valid";
+  }
+  return "unknown";
+}
+
+std::string to_string(StepPhase p) {
+  switch (p) {
+    case StepPhase::NotStarted: return "not_started";
+    case StepPhase::NeedsData: return "needs_data";
+    case StepPhase::Waiting: return "waiting";
+    case StepPhase::Running: return "running";
+    case StepPhase::RunFailed: return "run_failed";
+    case StepPhase::Cancelled: return "cancelled";
+    case StepPhase::NotValidated: return "not_validated";
+    case StepPhase::ValidationFailed: return "validation_failed";
+    case StepPhase::Validated: return "validated";
+    case StepPhase::Adopted: return "adopted";
+    case StepPhase::Outdated: return "outdated";
   }
   return "unknown";
 }
@@ -83,6 +210,34 @@ std::string to_string(StepAction a) {
   return "unknown";
 }
 
+SlotLabel describe_slot(Engine& engine, const SlotStatus& slot) {
+  SlotLabel l;
+  if (auto algo = engine.registry().algorithm(slot.run.algorithm_id)) l.caution = algo->info().caution;
+  if (slot.reasons.empty()) {
+    l.phase = StepPhase::Adopted;
+    l.label = l.caution.empty() ? "Adopted" : "Adopted — accuracy not formally accepted";
+    return l;
+  }
+  l.phase = StepPhase::Outdated;
+  auto has = [&](SlotIssue i) { return std::find(slot.issues.begin(), slot.issues.end(), i) != slot.issues.end(); };
+  if (has(SlotIssue::BlockedByUpstream)) l.label = "Outdated — an earlier step is not valid";
+  else if (has(SlotIssue::DatasetMissing) || has(SlotIssue::DatasetChanged)) l.label = "Outdated — data changed or missing";
+  else if (has(SlotIssue::StaleUpstream)) l.label = "Outdated — upstream result changed";
+  else if (has(SlotIssue::NotReevaluated) || has(SlotIssue::FailedReevaluation)) l.label = "Outdated — acceptance settings changed";
+  else l.label = "Outdated — records unreadable";
+  return l;
+}
+
+Status set_deferred(Engine& engine, const std::string& slot_key, bool deferred) {
+  auto ws = engine.store().workspace();
+  auto list = deferred_slots(ws);
+  list.erase(std::remove(list.begin(), list.end(), slot_key), list.end());
+  if (deferred) list.push_back(slot_key);
+  if (!ws.settings.is_object()) ws.settings = Json::object();
+  ws.settings["workflow"]["deferred"] = list;
+  return engine.store().save_workspace(ws);
+}
+
 WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
   auto& st = engine.store();
   const auto ws = st.workspace();
@@ -91,6 +246,7 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
   const auto runs = st.runs();  // oldest first
   const auto validations = st.validations();
   const auto slots = engine.active_slots(verify_datasets);
+  const auto deferred = deferred_slots(ws);
 
   std::map<std::string, const SlotStatus*> active;
   for (const auto& s : slots) active[s.slot_key] = &s;
@@ -100,9 +256,10 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
     sensor_order[ws.sensors[i].id] = i;
     sensor_names[ws.sensors[i].id] = ws.sensors[i].name;
   }
+  auto name = [&](const std::string& id) { return sensor_names.count(id) ? sensor_names[id] : id; };
   auto names = [&](const std::vector<std::string>& ids) {
     std::vector<std::string> n;
-    for (const auto& id : ids) n.push_back(sensor_names.count(id) ? sensor_names[id] : id);
+    for (const auto& id : ids) n.push_back(name(id));
     return join(n, " + ");
   };
   std::map<std::string, std::vector<const model::Task*>> tasks_by_slot;
@@ -110,6 +267,18 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
   auto valid_active = [&](const std::string& key) {
     const auto it = active.find(key);
     return it != active.end() && it->second->reasons.empty();
+  };
+  auto find_task = [&](const std::string& id) -> const model::Task* {
+    for (const auto& t : tasks) {
+      if (t.id == id) return &t;
+    }
+    return nullptr;
+  };
+  auto dataset_name = [&](const std::string& id) {
+    for (const auto& d : datasets) {
+      if (d.id == id) return d.name;
+    }
+    return id;
   };
 
   // One algorithm per kind (the first registered), in registry order.
@@ -123,7 +292,9 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
   struct Candidate {
     WorkflowStep step;
     std::size_t kind_index = 0;
+    const algorithms::AlgorithmInfo* info = nullptr;
     std::vector<std::pair<std::string, std::string>> inputs;  // input name, upstream slot key
+    std::vector<std::string> bound;                            // datasets binding all the step's sensors
   };
   std::vector<Candidate> cands;
   std::set<std::string> keys;
@@ -144,13 +315,15 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
     for (const auto& combo : combos) {
       const std::string key = model::slot_key(info.kind, combo);
       const bool has_records = tasks_by_slot.count(key) || active.count(key);
-      std::vector<std::string> data;
+      std::vector<std::string> bound;
       for (const auto& d : datasets) {
-        if (std::all_of(combo.begin(), combo.end(), [&](const std::string& id) { return binds(d, id); })) data.push_back(d.id);
+        if (std::all_of(combo.begin(), combo.end(), [&](const std::string& id) { return binding(d, id) != nullptr; })) {
+          bound.push_back(d.id);
+        }
       }
       bool include = true;
       if (covered) include = has_records;
-      else if (info.sensors.size() > 1) include = !data.empty() || has_records || combos.size() == 1;
+      else if (info.sensors.size() > 1) include = !bound.empty() || has_records || combos.size() == 1;
       if (!include) {
         if (!covered) plan.notes.push_back(info.title + " for " + names(combo) + ": no dataset has streams of all these "
                                            "sensors; import one to add this step.");
@@ -158,12 +331,13 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
       }
       Candidate c;
       c.kind_index = k;
+      c.info = &info;
+      c.bound = bound;
       c.step.slot_key = key;
       c.step.kind = info.kind;
       c.step.algorithm_id = info.id;
       c.step.title = info.title;
       c.step.sensors = combo;
-      c.step.datasets = data;
       c.step.caution = info.caution;
       c.step.recording = info.recording;
       c.step.suggested = !covered;
@@ -216,6 +390,14 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
     return order_of(a.step.sensors) < order_of(b.step.sensors);
   });
 
+  // Newest acceptance validation of a run, if any.
+  auto acceptance_of = [&](const model::Run& run) -> const model::Validation* {
+    const model::Validation* acc = nullptr;
+    for (const auto& v : validations) {
+      if (v.run_id == run.id && v.mode == model::ValidationMode::Acceptance) acc = &v;
+    }
+    return acc;
+  };
   // Progress of a run that is not (yet) the Active one.
   auto progress = [&](const model::Run& run, const model::Task* task) {
     Progress p;
@@ -225,10 +407,18 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
       p.summary = "A run is in progress.";
       return p;
     }
+    if (run.status == model::RunStatus::Cancelled || run.status == model::RunStatus::Aborted) {
+      p.state = StepState::RunCancelled;
+      p.action = StepAction::Rerun;
+      p.summary = run.status == model::RunStatus::Cancelled ? "The last run was cancelled; run it again when ready."
+                                                            : "The last run was interrupted (aborted); run it again.";
+      return p;
+    }
     if (run.status != model::RunStatus::Succeeded) {
       p.state = StepState::RunFailed;
       p.action = StepAction::ReviewRun;
-      p.summary = "The last run ended " + model::to_string(run.status) + ": " + run.message;
+      p.summary = "The last run " + std::string(run.status == model::RunStatus::NotConverged ? "did not converge" : "failed") +
+                  ": " + run.message;
       return p;
     }
     std::vector<std::string> reasons;
@@ -240,14 +430,10 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
       p.details = reasons;
       return p;
     }
-    const model::Validation* acc = nullptr;
     std::size_t exploratory = 0;
-    for (const auto& v : validations) {
-      if (v.run_id != run.id) continue;
-      if (v.mode == model::ValidationMode::Acceptance) acc = &v;
-      else ++exploratory;
-    }
+    for (const auto& v : validations) exploratory += v.run_id == run.id && v.mode == model::ValidationMode::Exploratory ? 1 : 0;
     if (exploratory) p.details.push_back(std::to_string(exploratory) + " exploratory validation(s); they cannot be adopted.");
+    const auto* acc = acceptance_of(run);
     const int revision = task ? task->acceptance.revision : 0;
     if (!acc || (task && acc->acceptance_revision != revision)) {
       p.state = StepState::NeedsValidation;
@@ -260,13 +446,14 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
     if (acc->outcome == model::Outcome::Passed) {
       p.state = StepState::ReadyToAdopt;
       p.action = StepAction::Adopt;
-      p.summary = "The acceptance validation passed; adopt the result to make it Active.";
+      p.summary = "The acceptance validation passed; adopt the result to make it Active (you confirm in a dialog).";
       return p;
     }
     p.state = StepState::ValidationFailed;
     p.action = StepAction::ReviewValidation;
-    p.summary = "The acceptance validation did not pass (" + model::to_string(acc->outcome) +
-                "); review the checks (better data or settings may be needed).";
+    p.summary = "The acceptance validation " +
+                std::string(acc->outcome == model::Outcome::Inconclusive ? "was inconclusive" : "failed") +
+                ": look at the failed checks, then record better data or adjust the task and run again.";
     for (const auto& c : acc->checks) {
       if (c.enabled && c.check_class != model::CheckClass::Advisory && c.status != model::CheckStatus::Passed) {
         p.details.push_back(c.title + ": " + model::to_string(c.status) + (c.reason.empty() ? "" : " (" + c.reason + ")"));
@@ -274,32 +461,63 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
     }
     return p;
   };
-  auto find_task = [&](const std::string& id) -> const model::Task* {
-    for (const auto& t : tasks) {
-      if (t.id == id) return &t;
+  auto run_label = [](StepState s, const model::Run* run, const model::Validation* acc) -> std::string {
+    switch (s) {
+      case StepState::NeedsData: return "Needs data";
+      case StepState::WaitingForUpstream: return "Waiting for an earlier step";
+      case StepState::NoTask: return "Not started — create a task";
+      case StepState::NotRun: return "Not started — run the task";
+      case StepState::Running: return "Running";
+      case StepState::RunFailed: return "Run failed";
+      case StepState::RunCancelled: return run && run->status == model::RunStatus::Aborted ? "Run aborted" : "Run cancelled";
+      case StepState::RunOutdated: return "Outdated — upstream result changed";
+      case StepState::NeedsValidation: return "Not validated";
+      case StepState::ValidationFailed:
+        return acc && acc->outcome == model::Outcome::Inconclusive ? "Validation inconclusive" : "Validation failed";
+      case StepState::ReadyToAdopt: return "Validated — ready to adopt";
+      case StepState::Active: return "Adopted";
+      case StepState::ActiveNotValid: return "Outdated";
     }
-    return nullptr;
-  };
-  auto dataset_name = [&](const std::string& id) {
-    for (const auto& d : datasets) {
-      if (d.id == id) return d.name;
-    }
-    return id;
+    return "";
   };
 
   for (auto& c : cands) {
     auto& s = c.step;
+    s.deferred = std::find(deferred.begin(), deferred.end(), s.slot_key) != deferred.end();
     const auto ts = tasks_by_slot.count(s.slot_key) ? tasks_by_slot[s.slot_key] : std::vector<const model::Task*>{};
     for (const auto* t : ts) s.tasks.push_back(t->id);
     const model::Run* newest = nullptr;
+    std::vector<const model::Run*> slot_runs;
     for (const auto& r : runs) {
-      if (model::slot_key(r.kind, r.sensors) == s.slot_key) newest = &r;
+      if (model::slot_key(r.kind, r.sensors) != s.slot_key) continue;
+      newest = &r;
+      slot_runs.push_back(&r);
     }
     const model::Task* task = newest ? find_task(newest->task_id) : (ts.empty() ? nullptr : ts.back());
     if (task) s.task_id = task->id;
     if (ts.size() > 1) s.details.push_back(std::to_string(ts.size()) + " tasks for this calibration; the newest run decides the state.");
-    for (const auto& [name, key] : c.inputs) {
-      if (task && task->input_sources.count(name)) continue;  // bound to an external parameter set
+
+    // Recordings: suitable ones, and the bound ones that cannot serve with the reason.
+    std::string task_data_problem;
+    for (const auto& id : c.bound) {
+      const model::Dataset* d = nullptr;
+      for (const auto& x : datasets) {
+        if (x.id == id) d = &x;
+      }
+      const std::string why = c.info && d ? unsuitable_reason(*c.info, s.sensors, *d, task, name) : "";
+      if (why.empty()) {
+        s.datasets.push_back(id);
+      } else {
+        s.unsuitable.push_back(why);
+        if (task && std::find(task->dataset_ids.begin(), task->dataset_ids.end(), id) != task->dataset_ids.end()) {
+          task_data_problem = why;
+        }
+      }
+    }
+    if (!task_data_problem.empty()) s.details.push_back("The task's recording is not suitable: " + task_data_problem + ".");
+
+    for (const auto& [input, key] : c.inputs) {
+      if (task && task->input_sources.count(input)) continue;  // bound to an external parameter set
       if (!valid_active(key)) s.upstream_missing.push_back(key);
     }
     auto upstream_text = [&] {
@@ -312,16 +530,33 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
       }
       return join(parts, ", ");
     };
+    // An older run that passed validation and could still be adopted when the newest one failed.
+    auto older_adoptable = [&]() -> std::string {
+      for (auto it = slot_runs.rbegin(); it != slot_runs.rend(); ++it) {
+        const model::Run* r = *it;
+        if (r == newest || r->status != model::RunStatus::Succeeded) continue;
+        const auto* acc = acceptance_of(*r);
+        const auto* t = find_task(r->task_id);
+        if (!acc || acc->outcome != model::Outcome::Passed || (t && acc->acceptance_revision != t->acceptance.revision)) continue;
+        const auto issues = engine.run_issues(*r, false);
+        if (std::find(issues.begin(), issues.end(), SlotIssue::StaleUpstream) != issues.end()) continue;
+        if (active.count(s.slot_key) && active[s.slot_key]->active.run_id == r->id) continue;
+        return r->id;
+      }
+      return "";
+    };
 
     if (const auto it = active.find(s.slot_key); it != active.end()) {
       const SlotStatus& a = *it->second;
+      const auto label = describe_slot(engine, a);
+      s.label = label.label;
       s.run_id = a.active.run_id;
       s.validation_id = a.active.validation_id;
       if (!a.task_id.empty()) s.task_id = a.task_id;
       if (a.reasons.empty()) {
         s.state = StepState::Active;
         s.action = StepAction::None;
-        s.summary = "Active since " + a.active.at + ".";
+        s.summary = "Adopted on " + a.active.at + ".";
         if (newest && newest->id != a.active.run_id) {
           const auto p = progress(*newest, find_task(newest->task_id));
           s.details.push_back("Newer run " + newest->id + ": " + p.summary);
@@ -329,7 +564,7 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
         continue;
       }
       s.state = StepState::ActiveNotValid;
-      s.summary = "The Active result is not valid: " + a.reasons.front();
+      s.summary = "The adopted result is outdated: " + a.reasons.front();
       s.details.insert(s.details.end(), a.reasons.begin(), a.reasons.end());
       auto has = [&](SlotIssue i) { return std::find(a.issues.begin(), a.issues.end(), i) != a.issues.end(); };
       if (newest && newest->id != a.active.run_id) {  // a newer attempt exists: continue from it
@@ -353,22 +588,27 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
     if (!s.upstream_missing.empty()) {
       s.state = StepState::WaitingForUpstream;
       s.action = StepAction::DoUpstream;
-      s.summary = "Needs the Active " + upstream_text() + " first.";
+      s.summary = "Needs the adopted " + upstream_text() + " first.";
       if (newest) s.run_id = newest->id;
       continue;
     }
-    if (ts.empty()) {
+    if (ts.empty() && !newest) {
       if (s.datasets.empty()) {
         s.state = StepState::NeedsData;
         s.action = StepAction::ImportData;
-        s.summary = s.sensors.size() > 1 ? "No dataset has streams of " + names(s.sensors) + " together; import a recording of them."
-                                         : "No dataset has data of " + names(s.sensors) + " yet; import a recording.";
+        if (!s.unsuitable.empty()) {
+          s.summary = "No suitable recording yet. " + join(s.unsuitable, "; ") +
+                      ". Record data as described under Recording and import it.";
+        } else {
+          s.summary = s.sensors.size() > 1 ? "No dataset has streams of " + names(s.sensors) + " together; import a recording of them."
+                                           : "No dataset has data of " + names(s.sensors) + " yet; import a recording.";
+        }
       } else {
         std::vector<std::string> dn;
         for (const auto& id : s.datasets) dn.push_back(dataset_name(id));
         s.state = StepState::NoTask;
         s.action = StepAction::CreateTask;
-        s.summary = "Data is available (" + join(dn, ", ") + "); create a task.";
+        s.summary = "Suitable data is available (" + join(dn, ", ") + "); create a task.";
       }
       continue;
     }
@@ -385,21 +625,73 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
     s.run_id = newest->id;
     s.validation_id = p.validation_id;
     s.details.insert(s.details.end(), p.details.begin(), p.details.end());
+    if (s.state == StepState::RunFailed || s.state == StepState::ValidationFailed) {
+      if (!task_data_problem.empty()) {  // the way out is other data, not another look at the same result
+        s.action = StepAction::ImportData;
+        s.summary += " The task's recording is not suitable; import a better one.";
+      }
+      if (const auto older = older_adoptable(); !older.empty()) {
+        s.details.push_back("Run " + older + " passed its acceptance validation earlier and can still be adopted (History).");
+      }
+      s.details.push_back("Ways forward: record and import better data, adjust the task and run again, or set this step to "
+                          "\"not now\" to continue with the other steps.");
+    }
   }
 
   for (auto& c : cands) plan.steps.push_back(std::move(c.step));
-  // Next: finish what was started (in plan order), then start a step with data, then ask for data.
-  auto started = [](const WorkflowStep& s) {
-    return s.state != StepState::Active && s.state != StepState::WaitingForUpstream && s.state != StepState::NeedsData &&
-           s.state != StepState::NoTask;
+  // Labels: the user-facing state of every step (waiting steps name the steps they wait for).
+  for (auto& s : plan.steps) {
+    s.phase = phase_of(s.state);
+    if (!s.label.empty()) continue;  // adopted slots: describe_slot
+    const model::Run* run = nullptr;
+    for (const auto& r : runs) {
+      if (r.id == s.run_id) run = &r;
+    }
+    const model::Validation* acc = nullptr;
+    for (const auto& v : validations) {
+      if (v.id == s.validation_id) acc = &v;
+    }
+    s.label = run_label(s.state, run, acc);
+    if (s.state == StepState::NeedsData && !s.unsuitable.empty()) s.label = "Needs suitable data";
+    if (s.state == StepState::WaitingForUpstream) {
+      std::vector<std::string> nums;
+      for (const auto& u : s.upstream_missing) {
+        for (std::size_t k = 0; k < plan.steps.size(); ++k) {
+          if (plan.steps[k].slot_key == u) nums.push_back(std::to_string(k + 1));
+        }
+      }
+      if (!nums.empty()) s.label = "Waiting for step " + join(nums, ", ");
+    }
+  }
+
+  // Next step: started work, then new work with data, then failed steps, then steps needing data.
+  auto in_progress = [](const WorkflowStep& s) {
+    switch (s.state) {
+      case StepState::Running:
+      case StepState::NotRun:
+      case StepState::RunCancelled:
+      case StepState::RunOutdated:
+      case StepState::NeedsValidation:
+      case StepState::ReadyToAdopt:
+      case StepState::ActiveNotValid: return true;
+      default: return false;
+    }
   };
   const std::vector<std::function<bool(const WorkflowStep&)>> passes = {
-      started, [](const WorkflowStep& s) { return s.state == StepState::NoTask; },
+      in_progress, [](const WorkflowStep& s) { return s.state == StepState::NoTask; },
+      [](const WorkflowStep& s) { return s.state == StepState::RunFailed || s.state == StepState::ValidationFailed; },
       [](const WorkflowStep& s) { return s.state == StepState::NeedsData; }};
   for (const auto& pass : passes) {
     for (std::size_t i = 0; i < plan.steps.size() && plan.next < 0; ++i) {
-      if (plan.steps[i].suggested && pass(plan.steps[i])) plan.next = static_cast<int>(i);
+      const auto& s = plan.steps[i];
+      const bool doable = s.action != StepAction::None || s.state == StepState::Running;
+      if (s.suggested && !s.deferred && doable && pass(s)) plan.next = static_cast<int>(i);
     }
+  }
+  const auto n_deferred = std::count_if(plan.steps.begin(), plan.steps.end(), [](const WorkflowStep& s) { return s.deferred; });
+  if (n_deferred > 0) {
+    plan.notes.push_back(std::to_string(n_deferred) + " step(s) set to \"not now\": shown with their state, skipped when "
+                         "choosing the next step.");
   }
 
   std::set<model::SensorRole> roles;
@@ -475,11 +767,12 @@ model::Json to_json(const WorkflowPlan& plan) {
   for (const auto& s : plan.steps) {
     j["steps"].push_back({{"slot_key", s.slot_key}, {"kind", s.kind}, {"algorithm_id", s.algorithm_id}, {"title", s.title},
                           {"sensors", s.sensors}, {"stage", s.stage}, {"upstream", s.upstream},
-                          {"upstream_missing", s.upstream_missing}, {"datasets", s.datasets}, {"tasks", s.tasks},
-                          {"task_id", s.task_id}, {"run_id", s.run_id}, {"validation_id", s.validation_id},
-                          {"state", to_string(s.state)}, {"action", to_string(s.action)}, {"summary", s.summary},
-                          {"details", s.details}, {"caution", s.caution}, {"recording", s.recording},
-                          {"suggested", s.suggested}});
+                          {"upstream_missing", s.upstream_missing}, {"datasets", s.datasets}, {"unsuitable", s.unsuitable},
+                          {"tasks", s.tasks}, {"task_id", s.task_id}, {"run_id", s.run_id}, {"validation_id", s.validation_id},
+                          {"state", to_string(s.state)}, {"phase", to_string(s.phase)}, {"label", s.label},
+                          {"action", to_string(s.action)}, {"summary", s.summary}, {"details", s.details},
+                          {"caution", s.caution}, {"recording", s.recording}, {"suggested", s.suggested},
+                          {"deferred", s.deferred}});
   }
   return j;
 }
