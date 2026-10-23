@@ -97,7 +97,8 @@ indicators, then imports the recording and creates the task.
   the kind's existing check thresholds (the task's acceptance settings when a task exists): IMU noise
   (elapsed time against the duration check, motion detection, sample-rate jitter), camera–IMU (target
   visibility, rotation per axis against the excitation check, translation), later LiDAR–camera and
-  LiDAR–IMU. A full bar means "this aspect meets its check", never "passed".
+  LiDAR–IMU. IMU noise and camera–IMU are built (`engine::ImuCaptureSession`,
+  `engine::CameraImuCaptureSession`, GUI "Review recording…"). A full bar means "this aspect meets its check", never "passed".
 
 ## Consequences
 

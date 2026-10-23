@@ -14,6 +14,7 @@
 #include <map>
 #include <memory>
 
+#include "mscal/engine/camera_imu_capture.hpp"
 #include "mscal/engine/capture.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/evidence.hpp"
@@ -257,6 +258,40 @@ class ImuCaptureWindow : public QDialog {
   PlotWidget *gyro_plot_, *accel_plot_;
   QProgressBar *bar_length_, *bar_rest_, *bar_timing_;
   QLabel *summary_, *hints_;
+  QSlider* slider_;
+  QPushButton *play_, *calibrate_;
+  QLineEdit* name_;
+  QTimer timer_;
+};
+
+// Camera-IMU capture window (ADR-0006 principles, its own indicators): replays a camera + IMU recording
+// and shows the target in view and the rotation per IMU axis and in the weakest direction against the
+// excitation check; Calibrate creates a camera_imu task (engine::CameraImuCaptureSession holds the logic).
+class CameraImuCaptureWindow : public QDialog {
+  Q_OBJECT
+ public:
+  // `inputs`: the task form's input sources (e.g. external intrinsics), kept by the created task.
+  CameraImuCaptureWindow(Engine& engine, std::unique_ptr<engine::CameraImuCaptureSession> session,
+                         std::vector<std::string> sensors, Json base, Json thresholds,
+                         std::map<std::string, std::string> inputs, QWidget* parent = nullptr);
+  ~CameraImuCaptureWindow() override;
+  const std::string& created_task() const { return created_task_; }
+  // Also used by tests.
+  void show_frame(std::size_t index);
+  void calibrate();
+  engine::CameraImuCaptureSession& session() { return *session_; }
+
+ private:
+  Engine& engine_;
+  std::unique_ptr<engine::CameraImuCaptureSession> session_;
+  std::vector<std::string> sensors_;
+  std::string created_task_;
+  Json base_, thresholds_;
+  std::map<std::string, std::string> inputs_;
+  std::size_t current_ = 0;
+  QLabel *image_, *frame_label_, *summary_, *hints_;
+  QProgressBar* bars_[4];
+  QProgressBar* visible_;
   QSlider* slider_;
   QPushButton *play_, *calibrate_;
   QLineEdit* name_;

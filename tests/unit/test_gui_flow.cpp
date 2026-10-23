@@ -546,6 +546,104 @@ TEST(GuiFlow, ImuRecordingReviewCalibratesOverTheSegmentAtRest) {
   fs::remove_all(root);
 }
 
+TEST(GuiFlow, CameraImuRecordingReviewCreatesTheTask) {
+  ui_test::App app;
+  const fs::path root = fs::temp_directory_path() / ("mscal_flow_ci_" + new_id("t"));
+  {  // 30 frames at 10 Hz with the board in view; 200 Hz IMU rotating about every axis
+    const fs::path m = root / "rec" / "mav0";
+    fs::create_directories(m / "cam0" / "data");
+    fs::create_directories(m / "imu0");
+    const cv::Matx33d K(500, 0, 320, 0, 500, 240, 0, 0, 1);
+    const auto poses = mscal::testing::random_poses(30, 8 * 0.03, 5 * 0.03, 4);
+    std::ofstream cams(m / "cam0" / "data.csv");
+    cams << "#timestamp [ns],filename\n";
+    for (int i = 0; i < 30; ++i) {
+      const long long t = 1'000'000'000LL + i * 100'000'000LL;
+      cv::imwrite((m / "cam0" / "data" / (std::to_string(t) + ".png")).string(),
+                  mscal::testing::render_checkerboard(K, poses[static_cast<std::size_t>(i)], 6, 9, 0.03, {640, 480}));
+      cams << t << "," << t << ".png\n";
+    }
+    std::ofstream imu(m / "imu0" / "data.csv");
+    imu << "#timestamp [ns],wx,wy,wz,ax,ay,az\n";
+    for (int k = 0; k <= 600; ++k) {
+      const double t = k * 0.005;
+      imu << 1'000'000'000LL + k * 5'000'000LL << "," << 0.9 * std::sin(2 * M_PI * 1.3 * t) << ","
+          << 0.7 * std::sin(2 * M_PI * 2.1 * t + 1) << "," << 0.8 * std::sin(2 * M_PI * 2.9 * t + 2) << ","
+          << 2.0 * std::sin(7 * t) << ",0,9.81\n";
+    }
+  }
+  {
+    auto e = Engine::create_workspace(root / "ws", "camera imu review", model::WorkspaceKind::Project).value();
+    ASSERT_TRUE(e->add_sensor("cam0", model::SensorRole::Camera).ok());
+    ASSERT_TRUE(e->add_sensor("imu0", model::SensorRole::Imu).ok());
+    engine::DatasetImport imp;
+    imp.path = root / "rec";
+    imp.reader = "euroc_asl";
+    imp.bindings = {{"cam0", "cam0"}, {"imu0", "imu0"}};
+    const auto d = e->import_dataset(imp).value();
+    engine::TaskSpec spec;
+    spec.kind = "camera_imu";
+    spec.name = "cam0 imu0";
+    spec.sensors = {"cam0", "imu0"};
+    spec.dataset_ids = {d.id};
+    spec.settings["target"] = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+    // The camera's intrinsics come from an external file (no adopted intrinsics in this workspace).
+    std::ofstream(root / "camchain.yaml") << "cam0:\n  camera_model: pinhole\n  intrinsics: [500.0, 500.0, 320.0, 240.0]\n"
+                                             "  distortion_model: radtan\n  distortion_coeffs: [0.0, 0.0, 0.0, 0.0]\n"
+                                             "  resolution: [640, 480]\n";
+    engine::ParameterImport pi;
+    pi.kind = "camera_intrinsics";
+    pi.sensors = {"cam0"};
+    pi.file = root / "camchain.yaml";
+    pi.source_type = "datasheet";
+    spec.input_sources["intrinsics"] = e->import_parameters(pi).value().id;
+    ASSERT_TRUE(e->create_task(spec).ok());
+  }
+  {
+    MainWindow w;
+    w.show();
+    ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
+    QWidget* tasks = open_tab(w, "Tasks");
+    QPushButton* review = button(tasks, "Review recording…");
+    ASSERT_NE(review, nullptr);
+    bool disabled_at_start = false, enabled_after = false;
+  QString weakest;
+  on_modal([&](QWidget* m) {
+    auto* win = qobject_cast<CameraImuCaptureWindow*>(m);
+    ASSERT_NE(win, nullptr);
+    disabled_at_start = !button(m, "Calibrate")->isEnabled();
+    for (std::size_t i = 0; i < win->session().frame_count(); ++i) win->show_frame(i);
+    enabled_after = button(m, "Calibrate")->isEnabled();
+    weakest = m->findChildren<QProgressBar*>()[3]->text();
+    qobject_cast<QDialog*>(m)->reject();  // the new task is checked below through Calibrate in a second pass
+  });
+  review->click();
+  EXPECT_TRUE(disabled_at_start);
+  EXPECT_TRUE(enabled_after);
+  EXPECT_TRUE(weakest.contains("needs 0.20")) << weakest.toStdString();
+  // Calibrate creates the task (sensors, recording, target); the task page then runs it.
+  on_modal([&](QWidget* m) {
+    auto* win = qobject_cast<CameraImuCaptureWindow*>(m);
+    for (std::size_t i = 0; i < win->session().frame_count(); ++i) win->show_frame(i);
+    win->calibrate();
+  });
+  review->click();
+  wait_run(tasks);
+  auto* list = tasks->findChild<QListWidget*>();
+  ASSERT_EQ(list->count(), 2);
+  EXPECT_TRUE(list->item(1)->text().startsWith("camera-IMU (reviewed)"));
+  w.close();
+  }
+  // The created task keeps the external intrinsics input and the target.
+  auto e = Engine::open_workspace(root / "ws").value();
+  const auto ts = e->store().tasks();
+  ASSERT_EQ(ts.size(), 2u);
+  EXPECT_EQ(ts[1].input_sources.count("intrinsics"), 1u);
+  EXPECT_EQ(ts[1].settings["target"]["type"], "checkerboard");
+  e.reset();
+  fs::remove_all(root);
+}
+
 TEST(GuiFlow, LidarCameraAdoptedWithCautionThenOutdatedByRecalibration) {
   ui_test::App app;
   const fs::path root = fs::temp_directory_path() / ("mscal_flow_lc_" + new_id("t"));

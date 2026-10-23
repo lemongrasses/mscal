@@ -335,10 +335,11 @@ void TaskPage::rebuild_forms(const std::string& algorithm_id) {
   advanced_ = new SettingsForm(algo->info().settings, true);
   // Capture windows per kind (ADR-0006 principles, each with its own indicators).
   const std::string kind = algo->info().kind;
-  capture_->setVisible(kind == "camera_intrinsics" || kind == "imu_noise");
-  capture_->setText(kind == "imu_noise" ? "Review recording…" : "Capture frames…");
-  capture_->setToolTip(kind == "imu_noise" ? "Replay the IMU recording: how much of it is at rest, against the duration check"
-                                           : "Review the recording frame by frame (corners, coverage), accept frames, then calibrate");
+  capture_->setVisible(kind == "camera_intrinsics" || kind == "imu_noise" || kind == "camera_imu");
+  capture_->setText(kind == "camera_intrinsics" ? "Capture frames…" : "Review recording…");
+  capture_->setToolTip(kind == "imu_noise"    ? "Replay the IMU recording: how much of it is at rest, against the duration check"
+                       : kind == "camera_imu" ? "Replay camera and IMU: target in view, rotation per axis against the excitation check"
+                                              : "Review the recording frame by frame (corners, coverage), accept frames, then calibrate");
   basic_host_->layout()->addWidget(basic_);
   advanced_host_->layout()->addWidget(advanced_);
   bool has_target = false;
@@ -579,6 +580,39 @@ void TaskPage::open_capture() {
   const std::string sensor = sensor_combos_.empty() ? "" : ss(sensor_combos_.front()->currentData().toString());
   if (dataset.empty() || sensor.empty()) {
     return show_error(this, make_error("gui.input", "choose a dataset and the sensor first"));
+  }
+  std::optional<model::Task> current_task;
+  if (!task_id_.empty()) {
+    if (auto t = engine_->store().task(task_id_); t.ok()) current_task = t.value();
+  }
+  if (auto a = engine_->registry().algorithm(ss(algorithm_->currentData().toString())); a && a->info().kind == "camera_imu") {
+    if (sensor_combos_.size() < 2) return;
+    const std::string imu = ss(sensor_combos_[1]->currentData().toString());
+    std::string cam_stream, imu_stream;
+    if (auto d = engine_->store().dataset(dataset); d.ok()) {
+      for (const auto& b : d.value().streams) {
+        if (b.sensor_id == sensor && b.kind == "images") cam_stream = b.stream;
+        if (b.sensor_id == imu && b.kind == "imu") imu_stream = b.stream;
+      }
+    }
+    if (cam_stream.empty() || imu_stream.empty()) {
+      return show_error(this, make_error("gui.input", "the dataset needs an image stream of the camera and an IMU stream of the IMU"));
+    }
+    Json base = basic_->values();
+    const Json advanced = advanced_->values();  // items() only references it
+    for (auto& [k, v] : advanced.items()) base[k] = v;
+    auto session = engine::CameraImuCaptureSession::open(*engine_, dataset, cam_stream, imu_stream, target_->value(),
+                                                         current_task ? &*current_task : nullptr);
+    if (!session.ok()) return show_error(this, session.error());
+    CameraImuCaptureWindow dlg(*engine_, std::move(session).value(), {sensor, imu}, base,
+                               current_task ? current_task->acceptance.thresholds : Json::object(), selected_inputs(), this);
+    if (dlg.exec() != QDialog::Accepted || dlg.created_task().empty()) return;
+    emit changed();
+    task_id_ = dlg.created_task();
+    draft_ = false;
+    refresh();
+    run_task();
+    return;
   }
   if (auto a = engine_->registry().algorithm(ss(algorithm_->currentData().toString())); a && a->info().kind == "imu_noise") {
     std::string imu_stream;

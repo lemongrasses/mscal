@@ -179,10 +179,28 @@ TEST_F(DatasetFlow, EurocIntrinsicsCameraImuAndUnsuitableImuNoise) {
   validate();
   adopt();
   EXPECT_EQ(step("camera_intrinsics")->label, "Adopted");
-  // Camera-IMU: the target is copied from the camera's task; run, validate, look at the result, adopt.
-  create_and_run([&](QWidget* tasks) {
-    EXPECT_EQ(tasks->findChild<TargetEditor*>()->value().value("type", ""), "aprilgrid");
-  }, 900000);
+  // Camera-IMU: the target is copied from the camera's task; review the recording (target in view,
+  // rotation per axis), Calibrate creates the task and runs it; validate, look at the result, adopt.
+  ASSERT_EQ(next_text(), "Create task…");
+  next_->click();
+  QWidget* tasks = w_->tabs()->currentWidget();
+  EXPECT_EQ(tasks->findChild<TargetEditor*>()->value().value("type", ""), "aprilgrid");
+  bool review_enough = false;
+  on_modal([&](QWidget* m) {
+    auto* win = qobject_cast<CameraImuCaptureWindow*>(m);
+    ASSERT_NE(win, nullptr);
+    for (std::size_t i = 0; i < win->session().frame_count(); i += 3) win->show_frame(i);
+    review_enough = win->session().status().enough;
+    if (const char* shots = std::getenv("MSCAL_SHOT_DIR")) {
+      QApplication::processEvents();
+      m->grab().save(QString::fromStdString((fs::path(shots) / "camera_imu_review_euroc.png").string()));
+    }
+    win->calibrate();
+  });
+  button(tasks, "Review recording…")->click();
+  EXPECT_TRUE(review_enough);
+  QPushButton* run = button(tasks, "Run");
+  ASSERT_TRUE(wait_until([&] { return run->isEnabled(); }, 900000)) << "run did not finish";
   validate();
   const auto& ev = view_result("camera_imu");
   EXPECT_EQ(ev.validation_outcome, "passed");
