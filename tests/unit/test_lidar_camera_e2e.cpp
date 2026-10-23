@@ -15,6 +15,7 @@
 #include "lidar_camera_scene.hpp"
 #include "mscal/core/ids.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/evidence.hpp"
 
 namespace mscal::engine {
 namespace {
@@ -156,6 +157,14 @@ class LidarCameraE2E : public ::testing::Test {
     std::ifstream html_in(opts.out_dir / "report.html");
     const std::string html((std::istreambuf_iterator<char>(html_in)), std::istreambuf_iterator<char>());
     EXPECT_NE(html.find("Caution"), std::string::npos);
+    // Result viewer: per-board table, board distances, the overlay image and the caution.
+    auto ev = result_evidence(*engine_, run.id);
+    ASSERT_TRUE(ev.ok()) << ev.error().to_string();
+    EXPECT_FALSE(ev.value().caution.empty());
+    ASSERT_FALSE(ev.value().tables.empty());
+    EXPECT_EQ(ev.value().tables[0].rows.size(), run.diagnostics["boards"].size());
+    ASSERT_FALSE(ev.value().plots.empty());
+    EXPECT_EQ(ev.value().plots[0].title, "Board distances");
   }
 
   testing::LidarCameraScene scene_;

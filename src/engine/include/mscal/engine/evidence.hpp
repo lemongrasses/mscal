@@ -1,0 +1,82 @@
+#pragma once
+
+// Result viewers (ADR-0006 §5): what a run's result is and how good it looks, per calibration kind.
+// Computed in memory from the sealed run (result, diagnostics, artifacts) and its newest validation;
+// nothing is written. Each kind has its own plots and quality hints (what to record differently);
+// failed checks come with advice for that kind. Plain types: the GUI draws them.
+
+#include <array>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "mscal/core/result.hpp"
+
+namespace mscal::engine {
+
+class Engine;
+
+struct PlotSeries {
+  enum class Style { Line, Points, Bars };
+  Style style = Style::Line;
+  std::string name;
+  std::vector<double> x, y;
+  std::string color;  // "#rrggbb"; empty: palette
+  bool dashed = false;
+};
+
+struct RefLine {
+  bool vertical = false;
+  double value = 0;
+  std::string label;
+};
+
+struct Plot {
+  std::string title, x_label, y_label;
+  bool log_x = false, log_y = false;
+  bool equal_aspect = false;  // same scale on both axes (residual scatter, image coordinates)
+  bool y_down = false;        // image coordinates: y grows downwards
+  std::vector<PlotSeries> series;
+  std::vector<RefLine> lines;  // thresholds and markers
+  bool has_frame = false;      // rectangle drawn and used as the plot range (e.g. the image)
+  std::array<double, 4> frame{};  // x0, y0, x1, y1
+  std::string caption;
+};
+
+struct EvidenceTable {
+  std::string title;
+  std::vector<std::string> columns;
+  std::vector<std::vector<std::string>> rows;
+};
+
+struct QualityHint {
+  enum class Level { Good, Info, Warning, Problem };
+  Level level = Level::Info;
+  std::string text;
+};
+
+// A camera view to inspect: detected corners and the corners reprojected with the result.
+struct ViewOverlay {
+  std::string name;        // image path relative to the dataset root
+  std::string image_path;  // absolute
+  bool holdout = false;    // not used by the solver (pose solved with the intrinsics fixed)
+  double rms_px = 0;
+  std::vector<std::array<double, 2>> detected, reprojected;
+};
+
+struct ResultEvidence {
+  std::string run_id, kind, title, status, message;
+  std::string validation_id, validation_outcome;  // newest validation (acceptance preferred)
+  std::vector<std::pair<std::string, std::string>> summary;  // label, value with unit
+  std::vector<QualityHint> hints;
+  std::string caution;  // the algorithm's caution (e.g. accuracy not formally accepted)
+  std::vector<Plot> plots;
+  std::vector<EvidenceTable> tables;
+  std::vector<ViewOverlay> views;  // worst first
+  std::vector<std::pair<std::string, std::string>> images;  // caption, absolute path of PNG artifacts
+  std::vector<std::string> missing;  // evidence this run does not have (e.g. written by older versions)
+};
+
+Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id);
+
+}  // namespace mscal::engine

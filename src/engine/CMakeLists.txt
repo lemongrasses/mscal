@@ -1,8 +1,9 @@
-add_library(mscal_engine src/engine.cpp src/export.cpp src/param_formats.cpp src/capture.cpp src/workflow.cpp)
+add_library(mscal_engine src/engine.cpp src/export.cpp src/param_formats.cpp src/capture.cpp src/workflow.cpp
+  src/evidence.cpp)
 add_library(mscal::engine ALIAS mscal_engine)
 target_include_directories(mscal_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
-  PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)  # capture: resolve_target of camera_intrinsics
+  PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)  # capture, evidence: camera_intrinsics internals
 target_link_libraries(mscal_engine
   PUBLIC mscal::algorithms mscal::store mscal::model mscal::core
-  PRIVATE mscal::data mscal::targets yaml-cpp opencv_imgcodecs Threads::Threads)
+  PRIVATE mscal::data mscal::targets yaml-cpp opencv_imgcodecs opencv_calib3d Threads::Threads)
 mscal_set_warnings(mscal_engine)

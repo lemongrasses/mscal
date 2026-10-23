@@ -4,6 +4,7 @@
 // All calibration logic lives in the engine; this layer only presents and edits.
 
 #include <QDialog>
+#include <QImage>
 #include <QMainWindow>
 #include <QScrollArea>
 #include <QTimer>
@@ -15,6 +16,7 @@
 
 #include "mscal/engine/capture.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/evidence.hpp"
 #include "mscal/engine/workflow.hpp"
 
 class QCheckBox;
@@ -93,6 +95,55 @@ class EvidenceView : public QWidget {
   QListWidget* list_;
   QLabel* image_;
   std::vector<std::pair<QString, QString>> images_;
+};
+
+// ---------------------------------------------------------------- result viewer
+
+// An engine::Plot drawn with QPainter: lines, points or bars; log axes, equal aspect, image frame
+// (y down), reference lines, legend.
+class PlotWidget : public QWidget {
+  Q_OBJECT
+ public:
+  explicit PlotWidget(engine::Plot plot, QWidget* parent = nullptr);
+  QSize sizeHint() const override { return {560, 340}; }
+
+ protected:
+  void paintEvent(QPaintEvent* e) override;
+
+ private:
+  engine::Plot plot_;
+};
+
+// A camera frame with the detected corners (green circles) and the corners reprojected with the
+// result (red crosses); residuals drawn magnified so small errors are visible.
+class ViewOverlayWidget : public QWidget {
+  Q_OBJECT
+ public:
+  explicit ViewOverlayWidget(QWidget* parent = nullptr);
+  void set_view(const engine::ViewOverlay* view);
+  QSize sizeHint() const override { return {640, 420}; }
+
+ protected:
+  void paintEvent(QPaintEvent* e) override;
+
+ private:
+  const engine::ViewOverlay* view_ = nullptr;
+  QImage image_;
+};
+
+// Result viewer of one run (engine::result_evidence): summary, quality hints, the kind's plots and
+// tables, views to inspect (camera intrinsics) and evidence images. Each kind brings its own content.
+class ResultView : public QWidget {
+  Q_OBJECT
+ public:
+  explicit ResultView(QWidget* parent = nullptr);
+  void set_evidence(engine::ResultEvidence ev);
+  void show_message(const QString& text);
+  const engine::ResultEvidence& evidence() const { return ev_; }
+
+ private:
+  engine::ResultEvidence ev_;
+  QScrollArea* scroll_;
 };
 
 class ImportDialog : public QDialog {
@@ -319,6 +370,8 @@ class HistoryPage : public Page {
   QTableWidget* checks_;
   QPlainTextEdit* details_;
   EvidenceView* evidence_;
+  ResultView* result_;
+  QTabWidget* detail_tabs_;
   QPushButton *validate_, *explore_, *adopt_, *export_;
   std::string run_id_;
 };

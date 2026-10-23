@@ -746,6 +746,9 @@ HistoryPage::HistoryPage(QWidget* parent) : Page(parent) {
   btns->addStretch(1);
   dl->addLayout(btns);
   auto* tabs = new QTabWidget;
+  detail_tabs_ = tabs;
+  result_ = new ResultView;
+  tabs->addTab(result_, "Result");
   auto* vtab = new QWidget;
   auto* vl = new QVBoxLayout(vtab);
   validations_ = make_table({"Validation", "Mode", "Outcome", "Acceptance rev", "Validator", "Created"});
@@ -874,6 +877,8 @@ void HistoryPage::show_run(const std::string& run_id) {
     if (a.path.size() > 4 && a.path.substr(a.path.size() - 4) == ".png") images.emplace_back(qs(a.description), qs((dir / a.path).string()));
   }
   evidence_->set_images(images);
+  if (auto ev = engine::result_evidence(*engine_, run.id); ev.ok()) result_->set_evidence(std::move(ev).value());
+  else result_->show_message(qs(ev.error().message));
   details_->setPlainText(qs(Json(run).dump(2)));
   const bool sealed = !run.content_sha256.empty();
   validate_->setEnabled(sealed);
@@ -887,6 +892,7 @@ void HistoryPage::focus(const std::string& run_id, const std::string& validation
   task_filter_->blockSignals(false);
   run_id_ = run_id;
   refresh();
+  detail_tabs_->setCurrentWidget(result_);
   for (int r = 0; r < validations_->rowCount(); ++r) {
     if (ss(validations_->item(r, 0)->data(Qt::UserRole).toString()) == validation_id) validations_->selectRow(r);
   }
@@ -909,6 +915,7 @@ void HistoryPage::validate(model::ValidationMode mode) {
                                              if (!v.ok()) return show_error(this, v.error());
                                              emit status("Validation " + qs(model::to_string(v.value().outcome)));
                                              emit changed();
+                                             detail_tabs_->setCurrentIndex(1);  // Validations: the checks
                                            });
 }
 

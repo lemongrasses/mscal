@@ -242,6 +242,17 @@ TEST(Gui, WorkflowPageLeadsThroughACalibration) {
   EXPECT_EQ(wf->plan().steps[0].state, engine::StepState::Active);
   EXPECT_EQ(wf->plan().steps[2].state, engine::StepState::NeedsData);
   EXPECT_EQ(next->text(), "Import data…");
+
+  // View result: History opens on the Result tab with the intrinsics viewer (plots, views, hints).
+  wf->select_step(wf->plan().steps[0].slot_key);
+  button(wf, "View result")->click();
+  auto* result = w.tabs()->currentWidget()->findChild<ResultView*>();
+  ASSERT_NE(result, nullptr);
+  EXPECT_TRUE(result->isVisible());
+  EXPECT_EQ(result->evidence().kind, "camera_intrinsics");
+  EXPECT_GE(result->evidence().plots.size(), 3u);
+  EXPECT_FALSE(result->evidence().views.empty());
+  EXPECT_NE(result->findChild<PlotWidget*>(), nullptr);
   w.close();
   if (!std::getenv("MSCAL_KEEP_TEST_DIR")) fs::remove_all(root);
 }
@@ -550,6 +561,20 @@ TEST(Gui, ScreenshotWorkspaceTabs) {
     QApplication::processEvents();
     const QString file = QString("%1/tab%2_%3.png").arg(out).arg(i).arg(w.tabs()->tabText(i).section(' ', 0, 0).toLower());
     w.grab().save(file);
+    std::printf("saved %s\n", file.toStdString().c_str());
+  }
+  // The Result view of every run (whole scrollable content).
+  QWidget* history = open_tab(w, "History");
+  auto* runs = history->findChild<QTableWidget*>("runs");
+  auto* result = history->findChild<ResultView*>();
+  for (int r = 0; runs && result && r < runs->rowCount(); ++r) {
+    runs->selectRow(r);
+    QApplication::processEvents();
+    QWidget* content = result->findChild<QScrollArea*>()->widget();
+    content->resize(1360, content->sizeHint().height());
+    QApplication::processEvents();
+    const QString file = QString("%1/result_%2_%3.png").arg(out).arg(r).arg(runs->item(r, 3)->text().section('.', 0, 0));
+    content->grab().save(file);
     std::printf("saved %s\n", file.toStdString().c_str());
   }
   w.close();
