@@ -10,6 +10,8 @@
 #include <QElapsedTimer>
 #include <QListWidget>
 #include <QProgressBar>
+#include <QFileDialog>
+#include <QDialog>
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTableWidget>
@@ -274,6 +276,151 @@ TEST(Gui, CaptureWindowEurocScreenshot) {
   w.grab().save(QString::fromStdString((fs::path(shots) / "capture_euroc_603.png").string()));
   e.reset();
   fs::remove_all(ws);
+}
+
+// Run the visible flow once to make the user guide (skipped unless MSCAL_GUIDE_DIR is set): Tasks ->
+// Capture frames… -> Calibrate -> run -> History: validate, adopt -> Status -> export, every step through
+// the real widgets, one screenshot (JPEG) per step. Data: EuRoC cam_april when MSCAL_DATASETS is set and
+// MSCAL_GUIDE_SYNTHETIC is not (screenshots then contain EuRoC frames: keep them out of the repository),
+// else rendered checkerboard frames (for docs/guide).
+TEST(Gui, GuideCameraIntrinsics) {
+  const char* root = std::getenv("MSCAL_DATASETS");
+  const char* guide = std::getenv("MSCAL_GUIDE_DIR");
+  if (!guide) GTEST_SKIP() << "guide: MSCAL_GUIDE_DIR";
+  const fs::path cam = fs::path(root ? root : "") / "euroc" / "calibration_datasets" / "cam_april";
+  const bool euroc = root && !std::getenv("MSCAL_GUIDE_SYNTHETIC") && fs::exists(cam / "april_6x6.yaml");
+  int argc = 1;
+  char name[] = "test_gui";
+  char* argv[] = {name, nullptr};
+  QApplication app(argc, argv);
+  const fs::path out(guide);
+  fs::create_directories(out);
+  const fs::path ws = fs::temp_directory_path() / ("mscal_guide_" + new_id("t"));
+  const fs::path rendered = ws.string() + "_images";
+  if (!euroc) {  // 240 rendered frames: the board swept over the image, near and far, tilted
+    fs::create_directories(rendered);
+    const cv::Matx33d K(500, 0, 320, 0, 500, 240, 0, 0, 1);
+    auto poses = testing::random_poses(240, 8 * 0.03, 5 * 0.03, 5);
+    for (std::size_t i = 0; i < poses.size(); ++i) {
+      poses[i].tvec += cv::Vec3d(0.3 * (static_cast<double>(i % 5) - 2.0) / 2.0, 0.18 * (static_cast<double>((i / 5) % 3) - 1.0),
+                                 0.25 * static_cast<double>((i / 15) % 3));
+      char f[32];
+      std::snprintf(f, sizeof(f), "%04zu.png", i);
+      cv::imwrite((rendered / f).string(), testing::render_checkerboard(K, poses[i], 6, 9, 0.03, {640, 480}));
+    }
+  }
+  {
+    auto e = Engine::create_workspace(ws, "my rig", model::WorkspaceKind::Project).value();
+    ASSERT_TRUE(e->add_sensor("cam0", model::SensorRole::Camera).ok());
+    engine::DatasetImport imp;
+    imp.path = euroc ? cam : rendered;
+    imp.reader = euroc ? "euroc_asl" : "image_folder";
+    imp.bindings[euroc ? "cam0" : "images"] = "cam0";
+    imp.name = euroc ? "cam_april" : "board_sweep";
+    const auto d = e->import_dataset(imp);
+    ASSERT_TRUE(d.ok()) << d.error().to_string();
+    engine::TaskSpec spec;
+    spec.kind = "camera_intrinsics";
+    spec.name = "cam0 intrinsics";
+    spec.sensors = {"cam0"};
+    spec.dataset_ids = {d.value().id};
+    spec.settings["target"] = euroc ? targets::to_json(targets::load_kalibr_yaml(cam / "april_6x6.yaml").value())
+                                    : Json{{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+    if (euroc) spec.settings["estimate_k3"] = true;
+    ASSERT_TRUE(e->create_task(spec).ok());
+  }
+  const auto shot = [&](QWidget* wdg, const char* file) {
+    QApplication::processEvents();
+    wdg->grab().save(QString::fromStdString((out / file).string()), "JPG", 85);
+    std::printf("saved %s\n", file);
+  };
+  // Runs `f` on the next modal dialog once it is up.
+  const auto on_modal = [](std::function<void(QWidget*)> f) {
+    auto* poll = new QTimer;
+    poll->setInterval(100);
+    QObject::connect(poll, &QTimer::timeout, [poll, f] {
+      if (QWidget* m = QApplication::activeModalWidget()) {
+        poll->stop();
+        poll->deleteLater();
+        f(m);
+      }
+    });
+    poll->start();
+  };
+  MainWindow w;
+  w.resize(1400, 860);
+  w.show();
+  ASSERT_TRUE(w.open_workspace(QString::fromStdString(ws.string())));
+  shot(&w, "01_status_empty.jpg");
+  w.tabs()->setCurrentIndex(1);
+  shot(&w, "02_sensors_datasets.jpg");
+  w.tabs()->setCurrentIndex(2);
+  QWidget* tasks = w.tabs()->currentWidget();
+  shot(&w, "03_task.jpg");
+  // Capture window: scrub the recording (every 5th frame) with auto-accept, then Calibrate.
+  on_modal([&](QWidget* m) {
+    auto* cw = qobject_cast<CaptureWindow*>(m);
+    ASSERT_NE(cw, nullptr);
+    cw->resize(1300, 760);
+    cw->show_frame(0);
+    shot(cw, "04_capture_start.jpg");
+    const std::size_t n = cw->session().frame_count(), stride = euroc ? 5 : 1;
+    for (std::size_t i = 0; i < n / 2; i += stride) cw->show_frame(i);
+    shot(cw, "05_capture_scrubbing.jpg");
+    for (std::size_t i = n / 2; i < n; i += stride) cw->show_frame(i);
+    const bool was = true;  // show the last accepted frame (auto-accept off while jumping back)
+    cw->set_auto_accept(false);
+    cw->show_frame(cw->session().accepted().back());
+    cw->set_auto_accept(was);
+    shot(cw, "06_capture_ready.jpg");
+    cw->calibrate();
+  });
+  QPushButton* capture = button(tasks, "Capture frames…");
+  ASSERT_NE(capture, nullptr);
+  capture->click();  // returns after Calibrate; the task page then runs the new task
+  QPushButton* run = button(tasks, "Run");
+  ASSERT_TRUE(wait_until([&] { return run->isEnabled(); }, 600000)) << "run did not finish";
+  shot(&w, "07_run_finished.jpg");
+  // History: validate, then adopt.
+  w.tabs()->setCurrentIndex(3);
+  QWidget* history = w.tabs()->currentWidget();
+  auto* runs = history->findChild<QTableWidget*>("runs");
+  ASSERT_TRUE(runs && runs->rowCount() >= 1);
+  runs->selectRow(0);
+  shot(&w, "08_history_run.jpg");
+  button(history, "Validate (acceptance)")->click();
+  auto* validations = history->findChild<QTableWidget*>("validations");
+  ASSERT_TRUE(wait_until([&] { return validations->rowCount() >= 1; }, 60000));
+  validations->selectRow(0);
+  shot(&w, "09_validation.jpg");
+  on_modal([&](QWidget* m) {
+    shot(m, "10_adopt_dialog.jpg");
+    qobject_cast<QDialog*>(m)->accept();
+  });
+  button(history, "Adopt selected validation…")->click();
+  w.tabs()->setCurrentIndex(0);
+  QWidget* status = w.tabs()->currentWidget();
+  if (auto* t = status->findChild<QTableWidget*>()) t->selectRow(0);
+  shot(&w, "11_status_active.jpg");
+  // Export the Active result: choose the folder, confirm.
+  const fs::path exp = ws.string() + "_export";  // outside the guide folder: no machine-local path on screen
+  on_modal([&](QWidget* m) {
+    auto* fd = qobject_cast<QFileDialog*>(m);
+    ASSERT_NE(fd, nullptr);
+    fs::create_directories(exp);
+    fd->setDirectory(QString::fromStdString(exp.string()));  // directory mode returns the current folder
+    on_modal([&](QWidget* box) {
+      shot(box, "12_export_done.jpg");
+      qobject_cast<QDialog*>(box)->accept();
+    });
+    static_cast<QDialog*>(fd)->accept();
+  });
+  button(status, "Export selected Active result…")->click();
+  for (const auto& f : fs::directory_iterator(exp)) std::printf("exported %s\n", f.path().filename().c_str());
+  w.close();
+  fs::remove_all(ws);
+  fs::remove_all(rendered);
+  fs::remove_all(exp);
 }
 
 TEST(Gui, TargetEditorRoundTrips) {

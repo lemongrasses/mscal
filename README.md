@@ -80,6 +80,7 @@ mscal task create --kind lidar_imu --sensor ouster --sensor imu0 --dataset lates
 
 ## Documentation
 
+- `docs/guide/camera-intrinsics.md` — step-by-step GUI walkthrough (capture, calibrate, validate, adopt, export)
 - `docs/architecture.md` — layers, data model, status
 - `docs/adr/` — architecture decisions
 - `docs/legacy.md` — where the old code and its test baseline are
