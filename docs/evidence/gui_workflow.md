@@ -33,10 +33,10 @@ when a task exists. A length that cannot be told is not held against a recording
 
 | Test | Evidence | What it shows |
 |---|---|---|
-| `test_workflow` (11) | synthetic | steps from sensors and declared inputs; order; empty streams and short recordings unsuitable with the reason; a task that lowers the duration threshold; cancelled/aborted not "failed"; failed step: ways forward, older passed run pointed out, "not now" moves the next step and survives reopening; outdated: upstream re-adopted (adopted and validated-not-adopted downstream, adopt blocked), upstream itself invalid, original re-adopted, external intrinsics input not waiting |
+| `test_workflow` (10) | synthetic | steps from sensors and declared inputs; order; empty streams and short recordings unsuitable with the reason; a task that lowers the duration threshold; cancelled/aborted not "failed"; failed step: ways forward, older passed run pointed out, "not now" moves the next step and survives reopening; outdated: upstream re-adopted (adopted and validated-not-adopted downstream, adopt blocked), upstream itself invalid, original re-adopted, external intrinsics input not waiting |
 | `test_consistency` | synthetic + real CLI binary | plan, `mscal status` (with the LiDAR caution line), `mscal workflow --json` and CLI exports agree for adopted, adopted-with-caution and outdated results |
 | `test_evidence` (4) | synthetic | result viewer content per kind; sealed run directory unchanged; failed checks with value, limit and advice; runs without artifacts still open |
-| `test_gui` (8) | synthetic | Workflow page Next button through one calibration; adopted LiDAR result shows the caution on the Workflow page, header and Status tab; existing page tests |
+| `test_gui` (7 automated, 3 manual: guide, screenshots) | synthetic | Workflow page Next button through one calibration; adopted LiDAR result shows the caution on the Workflow page, header and Status tab; existing page tests |
 | `test_gui_flow` (4) | synthetic, real widgets | **empty workspace → add sensor → import (dialog) → create (prefilled) → run → validate → result viewer → adopt (dialog) → History → export → reopen → recording changed: "Check data" shows "Outdated — data changed or missing"**; wrong target (run failed, explained with the intrinsics checklist), formally stricter acceptance (validation failed, failed check with limit and advice shown, adopt dialog blocked), repeated runs; cancel (LiDAR–IMU) and an interrupted run (aborted after reopening); real synthetic LiDAR–camera run adopted with the caution, then outdated after recalibrating the intrinsics (Next button leads through the recalibration) |
 | `e2e_cli_synthetic` | synthetic, CLI | `mscal workflow --json` state at every step of the CLI flow |
 | `test_gui_datasets` (4, `MSCAL_GUI_DATASET_FLOWS=1`) | dataset runs, real widgets | see below |
@@ -44,7 +44,9 @@ when a task exists. A length that cannot be told is not held against a recording
 ### Dataset GUI flows
 
 Run with `MSCAL_GUI_DATASET_FLOWS=1 MSCAL_DATASETS=… build/dev/bin/test_gui_datasets` (not on every
-commit). Each flow is led by the Workflow page's Next button.
+commit). Each flow is led by the Workflow page's Next button. Builds: EuRoC, KITTI and Hilti passed on the
+build of commit 096f86a without its import-dialog change (they import through the engine, which that change
+does not touch); TUM-VI, which imports through the dialog, passed on the final build of that commit.
 
 | Dataset | Flow | Outcome | Time |
 |---|---|---|---|

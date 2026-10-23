@@ -517,7 +517,7 @@ int main(int argc, char** argv) {
     for (const auto& s : plan.sensors) {
       names[s.id] = s.name;
       std::cout << "sensor " << s.name << " (" << model::to_string(s.role) << "): " << s.streams << " stream(s), "
-                << s.active << "/" << s.steps << " calibrations Active" << (s.calibratable ? "" : ", no calibration in this build") << "\n";
+                << s.active << "/" << s.steps << " calibrations adopted" << (s.calibratable ? "" : ", no calibration in this build") << "\n";
     }
     for (std::size_t i = 0; i < plan.steps.size(); ++i) {
       const auto& s = plan.steps[i];

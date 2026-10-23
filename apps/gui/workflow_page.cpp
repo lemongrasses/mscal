@@ -251,7 +251,7 @@ void WorkflowPage::rebuild() {
     ++suggested;
     if (s.state == StepState::Active) (s.caution.empty() ? done : cautioned)++;
   }
-  QString progress = QString("%1 of %2 calibrations Active").arg(done + cautioned).arg(suggested);
+  QString progress = QString("%1 of %2 calibrations adopted").arg(done + cautioned).arg(suggested);
   if (cautioned) progress += QString(" (%1 without formal accuracy acceptance)").arg(cautioned);
   header_->setText(QString("<b>%1</b> — %2").arg(qs(ws.name).toHtmlEscaped(), progress));
 
@@ -290,7 +290,7 @@ void WorkflowPage::rebuild() {
   for (const auto& s : plan_.sensors) {
     QString text = qs(s.name) + "  ·  " + qs(model::to_string(s.role));
     if (!s.model.empty()) text += "  ·  " + qs(s.model);
-    text += s.calibratable ? QString("\n%1 of %2 calibrations Active · %3 data stream(s)").arg(s.active).arg(s.steps).arg(s.streams)
+    text += s.calibratable ? QString("\n%1 of %2 calibrations adopted · %3 data stream(s)").arg(s.active).arg(s.steps).arg(s.streams)
                            : QString("\nno calibration for this sensor type");
     auto* it = new QListWidgetItem(text);
     it->setData(Qt::UserRole, qs(s.id));

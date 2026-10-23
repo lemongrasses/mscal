@@ -84,7 +84,7 @@ def main():
         out = cli("adopt", "latest", "--yes", "--note", "e2e")
         check("adopted (event 1)" in out, out)
         check(step_state(cli) == ("active", "none", -1), "workflow after adoption")
-        check("1/1 calibrations Active" in cli("workflow"), "workflow text")
+        check("1/1 calibrations adopted" in cli("workflow"), "workflow text")
         status = cli("status", "--verify")
         check("state Adopted" in status, status)
         hist = cli("history")

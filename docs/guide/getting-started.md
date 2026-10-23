@@ -42,7 +42,7 @@ The **Workflow** tab is the first page. It shows:
   - **Stage 2** uses results from stage 1: camera–IMU needs the camera's intrinsics first, so it
     *waits for step 1*.
 - The panel below shows the selected step:
-  - what it needs (✔ when that result is Active);
+  - what it needs (✔ when that result is adopted);
   - which recordings can be used, and **Recording**, which describes what a good recording for this
     calibration looks like;
   - the tasks belonging to the step.
@@ -145,7 +145,7 @@ validation, so 65 were used to solve.
 
 ![Workflow page: validate](img/08_workflow_validate.jpg)
 
-The Workflow page now shows **● Validate** for this step. Click **Validate**.
+The Workflow page now shows **● Not validated** for this step, and the Next button says **Validate**. Click it.
 
 ## 9. The validation
 
@@ -167,18 +167,18 @@ Here every check passed, including the error on the held-back frames.
 
 ![Adopt dialog with the proposed values](img/10_adopt_dialog.jpg)
 
-Back on the Workflow page the step shows **● Ready to adopt**. Click **Adopt…**.
-- The dialog compares the current Active values (none yet) with the proposed ones.
+Back on the Workflow page the step shows **● Validated — ready to adopt**. Click **Adopt…**.
+- The dialog compares the currently adopted values (none yet) with the proposed ones.
 - Add a note if you like, then click **Adopt**.
 
 Only a validation that passed in acceptance mode can be adopted. Each adoption is kept, so you can
-always see what was Active before.
+always see what was adopted before.
 
 ## 11. Done, and what comes next
 
 ![Workflow page after adoption](img/11_workflow_done.jpg)
 
-The camera intrinsics step is **✔ Active**, and `cam0` shows *1 of 2 calibrations Active*.
+The camera intrinsics step is **✔ Adopted**, and `cam0` shows *1 of 2 calibrations adopted*.
 
 Camera–IMU no longer waits for the intrinsics, but it needs a recording with camera and IMU together.
 The next step asks for IMU data: **Import data…**. Its **Recording** line says what to record, here
@@ -231,7 +231,7 @@ A failed check always comes with advice for that calibration.
 
 ![Export confirmation](img/14_export_done.jpg)
 
-On the Workflow page, select an Active step and click **Export…** (or use the **Status** tab), then
+On the Workflow page, select an adopted step and click **Export…** (or use the **Status** tab), then
 choose a folder:
 
 | File | Content |
@@ -243,7 +243,7 @@ choose a folder:
 
 ## Notes
 
-- The other tabs are still there for direct work: **Status** (Active results and their validity),
+- The other tabs are still there for direct work: **Status** (adopted results and their state),
   **Tasks & runs** (all tasks and their settings), **History** (every run, validation and adoption;
   nothing is ever changed or deleted).
 - **Check data** on the Workflow page re-reads the dataset fingerprints, to notice changed or missing

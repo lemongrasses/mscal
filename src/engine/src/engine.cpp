@@ -1,4 +1,5 @@
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/workflow.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -782,7 +783,16 @@ Result<model::AdoptionEvent> Engine::adopt(const std::string& validation_id, con
   e.validation_id = v.id;
   e.actor = actor;
   e.note = note;
-  return store_->append_event(e);
+  auto appended = store_->append_event(e);
+  if (!appended.ok()) return appended;
+  // An adopted step is back in the plan: a "not now" set earlier must not hide it once it becomes outdated.
+  const auto ws = store_->workspace();
+  if (ws.settings.contains("workflow") && ws.settings["workflow"].contains("deferred")) {
+    for (const auto& s : ws.settings["workflow"]["deferred"]) {
+      if (s == e.slot_key) MSCAL_TRY(set_deferred(*this, e.slot_key, false));
+    }
+  }
+  return appended;
 }
 
 }  // namespace mscal::engine

@@ -324,6 +324,7 @@ class WorkflowStatesTest : public WorkflowTest {
     v.run_id = r.id;
     v.mode = ValidationMode::Acceptance;
     v.acceptance_revision = 1;  // a new task's revision
+    v.compatibility = "compatible";
     v.outcome = outcome;
     return engine_->store().add_validation(v).value();
   }
@@ -425,9 +426,15 @@ TEST_F(WorkflowStatesTest, FailedStepHasAWayOutAndNotNowMovesTheNextStep) {
   const auto v1 = engine_->validate(r1.id, ValidationMode::Acceptance).value();
   ASSERT_TRUE(engine_->adopt(v1.id, "t").ok());
   const std::string ci = key("camera_imu", {"cam0", "imu0"});
-  const auto older = seal("camera_imu", ci_sensors(), RunStatus::Succeeded, {bound_to(r1, v1)});
+  TaskSpec cs;
+  cs.kind = "camera_imu";
+  cs.sensors = ci_sensors();
+  cs.dataset_ids = {engine_->store().datasets().back().id};
+  cs.settings["target"] = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+  const auto ct = engine_->create_task(cs).value();
+  const auto older = seal("camera_imu", ci_sensors(), RunStatus::Succeeded, {bound_to(r1, v1)}, ct.id);
   accept(older, Outcome::Passed);
-  const auto failed = seal("camera_imu", ci_sensors(), RunStatus::Succeeded, {bound_to(r1, v1)});
+  const auto failed = seal("camera_imu", ci_sensors(), RunStatus::Succeeded, {bound_to(r1, v1)}, ct.id);
   accept(failed, Outcome::Failed);
   // Everything else out of the way: the other steps set to "not now", except the failed one.
   for (const auto& s : plan_workflow(*engine_).steps) {
@@ -455,6 +462,16 @@ TEST_F(WorkflowStatesTest, FailedStepHasAWayOutAndNotNowMovesTheNextStep) {
   engine_.reset();
   engine_ = Engine::open_workspace(root_).value();
   EXPECT_TRUE(find(plan_workflow(*engine_), ci)->deferred);
+  // Adopting the step (here the older passed run) clears "not now".
+  const model::Validation* older_v = nullptr;
+  const auto vals = engine_->store().validations();
+  for (const auto& v : vals) {
+    if (v.run_id == older.id) older_v = &v;
+  }
+  ASSERT_NE(older_v, nullptr);
+  const auto adopted = engine_->adopt(older_v->id, "t");
+  ASSERT_TRUE(adopted.ok()) << adopted.error().to_string();
+  EXPECT_FALSE(find(plan_workflow(*engine_), ci)->deferred);
 }
 
 TEST_F(WorkflowStatesTest, DownstreamOutdatedAfterUpstreamChanges) {
