@@ -1,0 +1,73 @@
+# Calibration interchange: import and export formats
+
+mscal reads calibrations made elsewhere (vendor, another tool, an earlier system) as **external
+parameter sets**: kept with their source and frames, usable as task inputs, never adopted. It writes
+adopted (or diagnostic) results in the same formats, so a result exported by mscal imports back with the
+same values. Implementation: `src/engine/src/param_formats.cpp` (import), `src/engine/src/export.cpp`
+(export); tests: `tests/unit/test_interchange.cpp`.
+
+## Formats
+
+| Format | Kind | Import | Export file | Notes |
+|---|---|---|---|---|
+| `mscal_json` | any | yes | `calibration.json` | lossless: the whole result with provenance, state and caution |
+| `kalibr_camchain` | camera_intrinsics | yes (`--select cam0`) | `camchain.yaml` | pinhole + radtan (4 coefficients) or equidistant |
+| `kalibr_camchain` | camera_imu | yes | `camchain-imucam.yaml` | `T_cam_imu`, `timeshift_cam_imu`, with the intrinsics the run used |
+| `kalibr_imu` | imu_noise | yes (top level or `imu0`) | `imu.yaml` | noise densities, random walks, `update_rate` |
+| `opencv_yaml` | camera_intrinsics | yes | `opencv_camera.yaml` | `cv::FileStorage` K / D (or `camera_matrix` / `distortion_coefficients`) |
+| `ros_camera_info` | camera_intrinsics | yes | `camera_info.yaml` | ROS `camera_calibration` (ost.yaml): `plumb_bob` or `equidistant` |
+| `kitti_cam_to_cam` | camera_intrinsics | yes (`--select 00`) | — | KITTI raw `calib_cam_to_cam.txt`, unrectified K / D |
+| `kitti_velo_to_cam` | lidar_camera | yes | `calib_velo_to_cam.txt` | KITTI raw R / T |
+| `kitti_imu_to_velo` | lidar_imu | yes | `calib_imu_to_velo.txt` | KITTI raw R / T |
+| `auto` | | yes | | recognised from the content; the two KITTI R / T files by the kind asked for |
+
+The mscal-only files `camera_imu.yaml`, `lidar_camera.yaml` and `lidar_imu.yaml` are still written for
+reading by people; they are not import formats (use the standard ones above).
+
+## Conventions
+
+| Quantity | Convention | Unit |
+|---|---|---|
+| `T_cam_imu` | p_cam = T_cam_imu · p_imu (Kalibr "imu0 to cam0") | m |
+| `timeshift_cam_imu_s` | t_imu = t_cam + shift (Kalibr) | s |
+| `T_cam_lidar` | p_cam = R · p_lidar + T (KITTI `calib_velo_to_cam`) | m |
+| `T_lidar_imu` | p_lidar = R · p_imu + T (KITTI `calib_imu_to_velo`); `T_imu_lidar` is its inverse | m |
+| `timeshift_lidar_imu_s` | t_imu = t_lidar + shift | s |
+| intrinsics | fx, fy, cx, cy of the distorted (raw) image; radtan k1 k2 p1 p2 [k3]; equidistant k1..k4 (OpenCV fisheye = Kalibr equidistant) | px |
+| IMU noise | densities: rad/s/√Hz, m/s²/√Hz; random walks: rad/s²/√Hz, m/s³/√Hz | |
+
+None of the formats is rescaled on import or export. Rotations must be proper rotations: a reflection
+(determinant −1, a left-handed frame) is refused.
+
+## What does not travel
+
+| Case | Why | What to use |
+|---|---|---|
+| radtan with k3 in Kalibr | Kalibr radtan has 4 coefficients | `opencv_camera.yaml`, `camera_info.yaml` (plumb_bob, 5), `calibration.json` |
+| LiDAR–IMU time offset in KITTI files | the KITTI file has no time field | `calibration.json` (or `lidar_imu.yaml` to read) |
+| camera–IMU intrinsics with k3 in `camchain-imucam.yaml` | Kalibr radtan has 4 coefficients | the file is written without the intrinsics block; export the intrinsics separately |
+| ROS `rational_polynomial`, Kalibr `omni` / `ds` / `fov` models | not supported by mscal's camera models | refused with the model's name |
+| Kalibr multi-camera chains | one camera per import (`--select camN`); `T_cn_cnm1` is not read | import each camera |
+| rectification / projection (KITTI `R_rect`, `P_rect`; ROS `R`, `P`) | describe rectified images | not part of a camera_intrinsics set |
+
+## Round trip (tests)
+
+`test_interchange` (synthetic, every commit): for every kind, an adopted result is exported and every
+exported file is imported again, with its format and with `auto`: intrinsics (radtan, radtan + k3,
+equidistant) through JSON, Kalibr, OpenCV and ROS files; camera–IMU through JSON and camchain-imucam
+(transform, direction checked by mapping a point, time-shift sign, and the intrinsics block); LiDAR–camera
+and LiDAR–IMU through JSON and the KITTI files; IMU noise through JSON and Kalibr `imu.yaml`. Values agree
+to 1e-12 (doubles are written with 17 significant digits). With `MSCAL_DATASETS`, reference files from
+other tools import with their published values: TUM-VI Kalibr camchain-imucam and imu YAML, KITTI raw
+2011_09_26 `calib_imu_to_velo.txt` and `calib_velo_to_cam.txt` (reference comparison).
+
+## Use
+
+```
+mscal params import camchain-imucam.yaml --kind camera_imu --sensor cam0 --sensor imu0 \
+      --source-type prior_system --description "Kalibr run 2024-05"      # --format auto (default)
+mscal params list
+```
+
+GUI: Sensors & datasets → Import parameters… (format `auto` by default). An imported set can be chosen as a
+task input instead of the adopted result (e.g. vendor intrinsics for a camera–IMU task).

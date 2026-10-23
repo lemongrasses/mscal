@@ -69,6 +69,11 @@ struct DatasetPreview {
   std::vector<StreamSummary> streams;
 };
 
+// External parameter import: the formats (`auto` first: by content and kind) and the kinds with the
+// roles of their sensors, in order. Formats and conventions: src/engine/src/param_formats.hpp.
+const std::vector<std::string>& parameter_formats();
+const std::map<std::string, std::vector<model::SensorRole>>& parameter_kinds();
+
 // Reads a dataset without registering it (for binding streams to sensors before import).
 Result<DatasetPreview> inspect_dataset(const fs::path& path, const std::string& reader = "auto");
 // Kalibr-style target YAML -> target settings JSON ({"type": ..., ...}).

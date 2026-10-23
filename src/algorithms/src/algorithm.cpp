@@ -26,6 +26,9 @@ Status check_rigid(const Json& T, const std::string& what) {
         if (std::abs(d - (a == b ? 1.0 : 0.0)) > 1e-4) return make_error("params.values", what + ".rotation is not a rotation matrix");
       }
     }
+    const double det = R[0][0] * (R[1][1] * R[2][2] - R[1][2] * R[2][1]) - R[0][1] * (R[1][0] * R[2][2] - R[1][2] * R[2][0]) +
+                       R[0][2] * (R[1][0] * R[2][1] - R[1][1] * R[2][0]);
+    if (det < 0) return make_error("params.values", what + ".rotation is a reflection (det -1), not a rotation (a left-handed frame?)");
   } catch (const std::exception& e) {
     return make_error("params.values", what + " needs rotation (3x3) and translation (3): " + e.what());
   }
@@ -46,6 +49,15 @@ Status check_result_values(const std::string& kind, const Json& values) {
   if (kind == "camera_imu") return values.contains("T_cam_imu") ? check_rigid(values["T_cam_imu"], "T_cam_imu") : make_error("params.values", "missing T_cam_imu");
   if (kind == "lidar_camera") return values.contains("T_cam_lidar") ? check_rigid(values["T_cam_lidar"], "T_cam_lidar") : make_error("params.values", "missing T_cam_lidar");
   if (kind == "lidar_imu") return values.contains("T_lidar_imu") ? check_rigid(values["T_lidar_imu"], "T_lidar_imu") : make_error("params.values", "missing T_lidar_imu");
+  if (kind == "imu_noise") {
+    if (!values.contains("kalibr")) return make_error("params.values", "missing the noise densities and random walks (kalibr)");
+    for (const char* key : {"accelerometer_noise_density", "accelerometer_random_walk", "gyroscope_noise_density", "gyroscope_random_walk"}) {
+      if (!values["kalibr"].contains(key) || !values["kalibr"][key].is_number() || !(values["kalibr"][key].get<double>() > 0)) {
+        return make_error("params.values", std::string(key) + " must be a positive number");
+      }
+    }
+    return ok_status();
+  }
   return make_error("params.kind", "external parameters of kind '" + kind + "' are not supported");
 }
 

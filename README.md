@@ -85,4 +85,5 @@ mscal task create --kind lidar_imu --sensor ouster --sensor imu0 --dataset lates
 - `docs/architecture.md` — layers, data model, status
 - `docs/adr/` — architecture decisions
 - `docs/legacy.md` — where the old code and its test baseline are
+- `docs/interchange.md` — import/export formats (Kalibr, OpenCV, ROS camera_info, KITTI, mscal JSON), frames, units, time offsets
 - `docs/known-issues.md` — open issues (kept open until the cause is found)

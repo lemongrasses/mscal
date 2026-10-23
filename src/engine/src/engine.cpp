@@ -252,16 +252,20 @@ Result<model::Task> Engine::create_task(const TaskSpec& spec) {
 
 // ---- external parameter sets
 
-namespace {
+const std::vector<std::string>& parameter_formats() { return detail::parameter_formats(); }
 
 // Sensor roles of a kind's subject sensors (as the algorithms of that kind declare them).
 const std::map<std::string, std::vector<model::SensorRole>>& parameter_kinds() {
   static const std::map<std::string, std::vector<model::SensorRole>> kinds = {
       {"camera_intrinsics", {model::SensorRole::Camera}},
       {"camera_imu", {model::SensorRole::Camera, model::SensorRole::Imu}},
-      {"lidar_camera", {model::SensorRole::Camera, model::SensorRole::Lidar}}};
+      {"lidar_camera", {model::SensorRole::Camera, model::SensorRole::Lidar}},
+      {"lidar_imu", {model::SensorRole::Lidar, model::SensorRole::Imu}},
+      {"imu_noise", {model::SensorRole::Imu}}};
   return kinds;
 }
+
+namespace {
 
 Result<std::string> file_sha256(const fs::path& p) {
   auto text = read_file(p);
@@ -311,7 +315,7 @@ Result<model::ExternalParameterSet> Engine::import_parameters(const ParameterImp
   p.source.description = spec.description;
   p.source.file = file.string();
   p.source.file_sha256 = sha.value();
-  p.source.format = spec.format;
+  p.source.format = parsed.value().format;  // "auto" resolved
   p.source.selector = parsed.value().selector;
   p.notes = spec.notes;
   p.created_at = utc_now_iso8601();

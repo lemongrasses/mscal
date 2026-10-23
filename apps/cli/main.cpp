@@ -242,8 +242,12 @@ int main(int argc, char** argv) {
   mscal::engine::ParameterImport p_spec;
   std::string p_file;
   p_import->add_option("file", p_file)->required();
-  p_import->add_option("--format", p_spec.format, "kitti_cam_to_cam | kitti_velo_to_cam | kalibr_camchain")->required();
-  p_import->add_option("--kind", p_spec.kind, "camera_intrinsics | camera_imu | lidar_camera")->required();
+  std::string formats, kinds;
+  for (const auto& f : mscal::engine::parameter_formats()) formats += (formats.empty() ? "" : " | ") + f;
+  for (const auto& [k, roles] : mscal::engine::parameter_kinds()) kinds += (kinds.empty() ? "" : " | ") + k;
+  p_spec.format = "auto";
+  p_import->add_option("--format", p_spec.format, formats + " (default auto: by content and kind)");
+  p_import->add_option("--kind", p_spec.kind, kinds)->required();
   p_import->add_option("--sensor", p_spec.sensors, "subject sensors in the kind's order")->required();
   p_import->add_option("--select", p_spec.selector, "part of the file, e.g. 00 (KITTI camera) or cam0 (Kalibr)");
   p_import->add_option("--source-type", p_spec.source_type,

@@ -148,14 +148,193 @@ Result<ParsedParameters> kalibr_camchain(const std::filesystem::path& file, cons
   return make_error("params.kind", "kalibr_camchain provides camera_intrinsics or camera_imu");
 }
 
+Result<ParsedParameters> kitti_imu_to_velo(const std::filesystem::path& file, const std::string& kind) {
+  if (kind != "lidar_imu") return make_error("params.kind", "kitti_imu_to_velo provides lidar_imu");
+  auto k = read_kitti(file);
+  if (!k.ok()) return k.error();
+  const auto& m = k.value();
+  const auto R = m.find("R"), T = m.find("T");
+  if (R == m.end() || R->second.size() != 9 || T == m.end() || T->second.size() != 3) {
+    return make_error("params.format", "R (9 numbers) and T (3 numbers) expected");
+  }
+  ParsedParameters p;
+  p.values = {{"T_lidar_imu", {{"rotation", rows3(R->second, 3)}, {"translation", T->second}}},
+              {"conventions", {{"T_lidar_imu", "p_lidar = T_lidar_imu * p_imu (KITTI calib_imu_to_velo: imu -> velodyne)"}}}};
+  p.frames = {{"T_lidar_imu", "p_velodyne = R p_imu + T (KITTI devkit (R|T)_imu_to_velo, OXTS IMU frame)"},
+              {"time", "no time offset in this file (timeshift not set)"}};
+  return p;
+}
+
+// YAML file, tolerating OpenCV FileStorage's "%YAML:1.0" directive (not YAML 1.2).
+Result<YAML::Node> load_yaml(const std::filesystem::path& file) {
+  std::ifstream in(file);
+  if (!in) return make_error("params.io", "cannot read '" + file.string() + "'");
+  std::ostringstream text;
+  std::string line;
+  while (std::getline(in, line)) {
+    if (line.rfind("%YAML", 0) == 0) continue;
+    text << line << "\n";
+  }
+  try {
+    return YAML::Load(text.str());
+  } catch (const std::exception& e) {
+    return make_error("params.format", "'" + file.filename().string() + "' is not valid YAML: " + e.what());
+  }
+}
+
+// Matrix data of {rows, cols, data} (OpenCV !!opencv-matrix and ROS camera_info) or a plain sequence.
+std::vector<double> matrix_data(const YAML::Node& n) {
+  if (n.IsMap() && n["data"]) return n["data"].as<std::vector<double>>();
+  return n.as<std::vector<double>>();
+}
+
+Result<ParsedParameters> camera_from_kd(const std::vector<double>& K, std::vector<double> D, int w, int h,
+                                        const std::string& distortion, const std::string& what) {
+  if (K.size() != 9) return make_error("params.format", "the camera matrix needs 9 numbers");
+  std::string model;
+  if (distortion == "equidistant" || distortion == "fisheye") {
+    model = "pinhole-equi";
+    if (D.size() != 4) return make_error("params.format", "equidistant distortion needs 4 coefficients (k1..k4)");
+  } else if (distortion.empty() || distortion == "radtan" || distortion == "plumb_bob") {
+    model = "pinhole-radtan";
+    if (D.size() == 5 && D[4] == 0.0) D.resize(4);  // k3 = 0: the 4-coefficient (Kalibr radtan) form
+    if (D.size() != 4 && D.size() != 5) return make_error("params.format", "radtan / plumb_bob needs 4 or 5 coefficients");
+  } else {
+    return make_error("params.format", "distortion model '" + distortion + "' is not supported (radtan/plumb_bob, equidistant)");
+  }
+  ParsedParameters p;
+  p.values = camera_values(model, w, h, K[0], K[4], K[2], K[5], D);
+  p.frames = {{"image", "distorted (raw) image, " + std::to_string(w) + "x" + std::to_string(h) + " px"},
+              {"intrinsics", what + ", " + (model == "pinhole-equi" ? "equidistant (OpenCV fisheye)" : "radtan k1 k2 p1 p2 [k3]")}};
+  return p;
+}
+
+Result<ParsedParameters> opencv_yaml(const std::filesystem::path& file, const std::string& kind) {
+  if (kind != "camera_intrinsics") return make_error("params.kind", "opencv_yaml provides camera_intrinsics");
+  auto y = load_yaml(file);
+  if (!y.ok()) return y.error();
+  const auto& n = y.value();
+  try {
+    const YAML::Node K = n["K"] ? n["K"] : n["camera_matrix"];
+    const YAML::Node D = n["D"] ? n["D"] : n["distortion_coefficients"];
+    if (!K || !D) return make_error("params.format", "K / D (or camera_matrix / distortion_coefficients) expected");
+    const int w = n["image_width"].as<int>(), h = n["image_height"].as<int>();
+    const std::string dist = n["distortion_model"] ? n["distortion_model"].as<std::string>() : "";
+    return camera_from_kd(matrix_data(K), matrix_data(D), w, h, dist, "OpenCV camera matrix and distortion");
+  } catch (const std::exception& e) {
+    return make_error("params.format", std::string("invalid OpenCV camera file: ") + e.what());
+  }
+}
+
+Result<ParsedParameters> ros_camera_info(const std::filesystem::path& file, const std::string& kind) {
+  if (kind != "camera_intrinsics") return make_error("params.kind", "ros_camera_info provides camera_intrinsics");
+  auto y = load_yaml(file);
+  if (!y.ok()) return y.error();
+  const auto& n = y.value();
+  try {
+    if (!n["camera_matrix"] || !n["distortion_coefficients"]) return make_error("params.format", "camera_matrix / distortion_coefficients expected");
+    auto p = camera_from_kd(matrix_data(n["camera_matrix"]), matrix_data(n["distortion_coefficients"]), n["image_width"].as<int>(),
+                            n["image_height"].as<int>(), n["distortion_model"] ? n["distortion_model"].as<std::string>() : "plumb_bob",
+                            "ROS camera_info camera_matrix (K) and D");
+    if (p.ok() && n["camera_name"]) p.value().selector = n["camera_name"].as<std::string>();
+    if (p.ok()) p.value().frames["not_applicable"] = "rectification_matrix / projection_matrix (rectified images) are not part of this set";
+    return p;
+  } catch (const std::exception& e) {
+    return make_error("params.format", std::string("invalid camera_info file: ") + e.what());
+  }
+}
+
+Result<ParsedParameters> kalibr_imu(const std::filesystem::path& file, const std::string& kind, std::string sel) {
+  if (kind != "imu_noise") return make_error("params.kind", "kalibr_imu provides imu_noise");
+  auto y = load_yaml(file);
+  if (!y.ok()) return y.error();
+  YAML::Node n = y.value();
+  if (!n["accelerometer_noise_density"]) {  // results file: imu0: {...}
+    if (sel.empty()) sel = "imu0";
+    n = n[sel];
+    if (!n || !n["accelerometer_noise_density"]) return make_error("params.format", "no IMU noise parameters (top level or '" + sel + "')");
+  }
+  ParsedParameters p;
+  p.selector = sel;
+  try {
+    Json k = Json::object();
+    for (const char* key : {"accelerometer_noise_density", "accelerometer_random_walk", "gyroscope_noise_density", "gyroscope_random_walk"}) {
+      if (!n[key]) return make_error("params.format", std::string(key) + " missing");
+      k[key] = n[key].as<double>();
+    }
+    p.values = {{"model", "kalibr_imu_noise"}, {"kalibr", k}};
+    if (n["update_rate"]) p.values["data"] = {{"sample_rate_hz", n["update_rate"].as<double>()}};
+  } catch (const std::exception& e) {
+    return make_error("params.format", std::string("invalid Kalibr IMU file: ") + e.what());
+  }
+  p.frames = {{"units", "noise density: rad/s/sqrt(Hz), m/s^2/sqrt(Hz); random walk: rad/s^2/sqrt(Hz), m/s^3/sqrt(Hz)"},
+              {"note", "values as written in the file (Kalibr users often inflate them; no scaling applied)"}};
+  return p;
+}
+
+Result<ParsedParameters> mscal_json(const std::filesystem::path& file, const std::string& kind) {
+  std::ifstream in(file);
+  if (!in) return make_error("params.io", "cannot read '" + file.string() + "'");
+  const Json doc = Json::parse(in, nullptr, false);
+  if (doc.is_discarded() || doc.value("schema", "") != "mscal.calibration_export.v1") {
+    return make_error("params.format", "not an mscal calibration export (schema mscal.calibration_export.v1)");
+  }
+  if (doc.value("kind", "") != kind) {
+    return make_error("params.kind", "the file holds a " + doc.value("kind", std::string("?")) + " result, not " + kind);
+  }
+  ParsedParameters p;
+  p.values = doc["result"];
+  p.frames = doc["result"].value("conventions", Json::object());
+  p.frames["origin"] = "mscal export of run " + doc["provenance"].value("run_id", std::string("?")) + " (" +
+                       doc.value("state", doc.value("status", std::string("?"))) + ")";
+  if (doc.contains("caution")) p.frames["caution"] = doc["caution"];
+  return p;
+}
+
+// Format of a file from its content (and, for the two KITTI R/T files, the kind asked for).
+std::string detect_format(const std::filesystem::path& file, const std::string& kind) {
+  std::ifstream in(file);
+  std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+  auto has = [&](const char* s) { return text.find(s) != std::string::npos; };
+  if (has("mscal.calibration_export")) return "mscal_json";
+  if (has("S_00:") || has("K_00:")) return "kitti_cam_to_cam";
+  if (has("\nR:") || text.rfind("R:", 0) == 0) {
+    if (kind == "lidar_imu") return "kitti_imu_to_velo";
+    if (kind == "lidar_camera") return "kitti_velo_to_cam";
+  }
+  if (has("accelerometer_noise_density")) return "kalibr_imu";
+  if (has("T_cam_imu") || has("camera_model:") || has("distortion_coeffs")) return "kalibr_camchain";
+  if (has("camera_name") || has("rectification_matrix") || has("projection_matrix")) return "ros_camera_info";
+  if (has("opencv-matrix") || has("%YAML:1.0") || has("camera_matrix") || has("\nK:")) return "opencv_yaml";
+  return "";
+}
+
 }  // namespace
 
-Result<ParsedParameters> parse_parameter_file(const std::string& format, const std::filesystem::path& file,
+const std::vector<std::string>& parameter_formats() {
+  static const std::vector<std::string> f = {"auto", "mscal_json", "kalibr_camchain", "kalibr_imu", "opencv_yaml",
+                                             "ros_camera_info", "kitti_cam_to_cam", "kitti_velo_to_cam", "kitti_imu_to_velo"};
+  return f;
+}
+
+Result<ParsedParameters> parse_parameter_file(const std::string& format_in, const std::filesystem::path& file,
                                               const std::string& kind, const std::string& selector) {
-  if (format == "kitti_cam_to_cam") return kitti_cam_to_cam(file, kind, selector);
-  if (format == "kitti_velo_to_cam") return kitti_velo_to_cam(file, kind);
-  if (format == "kalibr_camchain") return kalibr_camchain(file, kind, selector);
-  return make_error("params.format", "unknown format '" + format + "' (kitti_cam_to_cam, kitti_velo_to_cam, kalibr_camchain)");
+  std::string format = format_in;
+  if (format == "auto" || format.empty()) {
+    format = detect_format(file, kind);
+    if (format.empty()) return make_error("params.format", "cannot tell the format of '" + file.filename().string() + "'; choose it");
+  }
+  Result<ParsedParameters> p = make_error("params.format", "unknown format '" + format + "'");
+  if (format == "mscal_json") p = mscal_json(file, kind);
+  else if (format == "kalibr_camchain") p = kalibr_camchain(file, kind, selector);
+  else if (format == "kalibr_imu") p = kalibr_imu(file, kind, selector);
+  else if (format == "opencv_yaml") p = opencv_yaml(file, kind);
+  else if (format == "ros_camera_info") p = ros_camera_info(file, kind);
+  else if (format == "kitti_cam_to_cam") p = kitti_cam_to_cam(file, kind, selector);
+  else if (format == "kitti_velo_to_cam") p = kitti_velo_to_cam(file, kind);
+  else if (format == "kitti_imu_to_velo") p = kitti_imu_to_velo(file, kind);
+  if (p.ok()) p.value().format = format;
+  return p;
 }
 
 }  // namespace mscal::engine::detail

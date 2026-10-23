@@ -67,21 +67,77 @@ std::string num(const Json& j) {
   return esc(j.dump());
 }
 
-std::string camchain_yaml(const Json& result) {
-  const std::string model = result.value("model", "");
-  const Json& in = result.at("intrinsics");
+// Kalibr camchain: `intrinsics` (a camera_intrinsics result, may be null) and, for camchain-imucam, the
+// camera-IMU extrinsic and time shift (a camera_imu result, may be null). Full double precision.
+std::string camchain_yaml(const Json& intrinsics, const Json& camera_imu = nullptr) {
   YAML::Emitter y;
+  y.SetDoublePrecision(17);
   y << YAML::BeginMap << YAML::Key << "cam0" << YAML::Value << YAML::BeginMap;
-  y << YAML::Key << "camera_model" << YAML::Value << "pinhole";
-  y << YAML::Key << "intrinsics" << YAML::Value << YAML::Flow
-    << std::vector<double>{in["fx"].get<double>(), in["fy"].get<double>(), in["cx"].get<double>(), in["cy"].get<double>()};
-  y << YAML::Key << "distortion_model" << YAML::Value << (model == "pinhole-equi" ? "equidistant" : "radtan");
-  y << YAML::Key << "distortion_coeffs" << YAML::Value << YAML::Flow
-    << result.at("distortion").at("coefficients").get<std::vector<double>>();
-  y << YAML::Key << "resolution" << YAML::Value << YAML::Flow
-    << std::vector<int>{result.at("width").get<int>(), result.at("height").get<int>()};
+  if (!camera_imu.is_null()) {
+    const Json& T = camera_imu.at("T_cam_imu");
+    y << YAML::Key << "T_cam_imu" << YAML::Value << YAML::BeginSeq;
+    for (std::size_t r = 0; r < 3; ++r) {
+      y << YAML::Flow << std::vector<double>{T["rotation"][r][0].get<double>(), T["rotation"][r][1].get<double>(),
+                                             T["rotation"][r][2].get<double>(), T["translation"][r].get<double>()};
+    }
+    y << YAML::Flow << std::vector<double>{0.0, 0.0, 0.0, 1.0} << YAML::EndSeq;
+    y << YAML::Key << "timeshift_cam_imu" << YAML::Value << camera_imu.value("timeshift_cam_imu_s", 0.0);
+  }
+  if (!intrinsics.is_null()) {
+    const std::string model = intrinsics.value("model", "");
+    const Json& in = intrinsics.at("intrinsics");
+    y << YAML::Key << "camera_model" << YAML::Value << "pinhole";
+    y << YAML::Key << "intrinsics" << YAML::Value << YAML::Flow
+      << std::vector<double>{in["fx"].get<double>(), in["fy"].get<double>(), in["cx"].get<double>(), in["cy"].get<double>()};
+    y << YAML::Key << "distortion_model" << YAML::Value << (model == "pinhole-equi" ? "equidistant" : "radtan");
+    y << YAML::Key << "distortion_coeffs" << YAML::Value << YAML::Flow
+      << intrinsics.at("distortion").at("coefficients").get<std::vector<double>>();
+    y << YAML::Key << "resolution" << YAML::Value << YAML::Flow
+      << std::vector<int>{intrinsics.at("width").get<int>(), intrinsics.at("height").get<int>()};
+  }
   y << YAML::EndMap << YAML::EndMap;
-  return std::string("# Kalibr-style camchain written by mscal ") + kVersion + "\n" + y.c_str() + "\n";
+  return std::string("# Kalibr-style camchain written by mscal ") + kVersion +
+         (camera_imu.is_null() ? "" : "\n# p_cam = T_cam_imu * p_imu; t_imu = t_cam + timeshift_cam_imu [s]") + "\n" + y.c_str() + "\n";
+}
+
+// ROS camera_info / camera_calibration YAML (ost.yaml): plumb_bob (radtan, k3 = 0 when not estimated) or
+// equidistant. Rectification identity and projection = K (no stereo rectification).
+std::string ros_camera_info_yaml(const Json& result, const std::string& camera_name) {
+  const Json& in = result.at("intrinsics");
+  auto coeffs = result.at("distortion").at("coefficients").get<std::vector<double>>();
+  const bool equi = result.value("model", "") == "pinhole-equi";
+  if (!equi && coeffs.size() == 4) coeffs.push_back(0.0);
+  const double fx = in["fx"].get<double>(), fy = in["fy"].get<double>(), cx = in["cx"].get<double>(), cy = in["cy"].get<double>();
+  std::ostringstream o;
+  o.precision(17);
+  auto mat = [&](const char* name, int rows, int cols, const std::vector<double>& d) {
+    o << name << ":\n  rows: " << rows << "\n  cols: " << cols << "\n  data: [";
+    for (std::size_t i = 0; i < d.size(); ++i) o << (i ? ", " : "") << d[i];
+    o << "]\n";
+  };
+  o << "# ROS camera_info written by mscal " << kVersion << "\n";
+  o << "image_width: " << result.value("width", 0) << "\nimage_height: " << result.value("height", 0) << "\n";
+  o << "camera_name: " << camera_name << "\n";
+  mat("camera_matrix", 3, 3, {fx, 0, cx, 0, fy, cy, 0, 0, 1});
+  o << "distortion_model: " << (equi ? "equidistant" : "plumb_bob") << "\n";
+  mat("distortion_coefficients", 1, static_cast<int>(coeffs.size()), coeffs);
+  mat("rectification_matrix", 3, 3, {1, 0, 0, 0, 1, 0, 0, 0, 1});
+  mat("projection_matrix", 3, 4, {fx, 0, cx, 0, 0, fy, cy, 0, 0, 0, 1, 0});
+  return o.str();
+}
+
+// KITTI raw calibration text (calib_velo_to_cam.txt / calib_imu_to_velo.txt): p_to = R p_from + T.
+std::string kitti_rt(const Json& T, const std::string& what) {
+  std::ostringstream o;
+  o.precision(17);
+  o << "calib_time: " << utc_now_iso8601() << " (written by mscal " << kVersion << ": " << what << ")\nR:";
+  for (std::size_t r = 0; r < 3; ++r) {
+    for (std::size_t c = 0; c < 3; ++c) o << " " << T["rotation"][r][c].get<double>();
+  }
+  o << "\nT:";
+  for (std::size_t r = 0; r < 3; ++r) o << " " << T["translation"][r].get<double>();
+  o << "\n";
+  return o.str();
 }
 
 // OpenCV FileStorage-compatible camera file (cv::FileStorage reads it with K, D, image size).
@@ -94,6 +150,7 @@ std::string opencv_yaml(const Json& result) {
   o << "# camera model: " << result.value("model", "") << " (" << result["distortion"].value("model", "")
     << "); for pinhole-equi use cv::fisheye with D\n";
   o << "image_width: " << result.value("width", 0) << "\nimage_height: " << result.value("height", 0) << "\n";
+  o << "distortion_model: " << result["distortion"].value("model", "") << "\n";  // radtan | equidistant (read back by mscal)
   o << "K: !!opencv-matrix\n   rows: 3\n   cols: 3\n   dt: d\n   data: [ " << in["fx"].get<double>() << ", 0., "
     << in["cx"].get<double>() << ", 0., " << in["fy"].get<double>() << ", " << in["cy"].get<double>()
     << ", 0., 0., 1. ]\n";
@@ -216,15 +273,17 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
   if (opts.yaml && run.kind == "imu_noise" && run.result.contains("kalibr")) {
     const Json& k = run.result["kalibr"];
     std::ostringstream y;
-    y.precision(10);
+    y.precision(17);
     y << "# Kalibr-style IMU noise parameters written by mscal " << kVersion << "\n"
       << "# Values are Allan-variance estimates (maximum over axes), NOT inflated.\n"
       << "# Kalibr users commonly inflate them (e.g. noise x2, random walk x10) for real motion.\n"
       << "accelerometer_noise_density: " << k.value("accelerometer_noise_density", 0.0) << "  # [m/s^2/sqrt(Hz)]\n"
       << "accelerometer_random_walk: " << k.value("accelerometer_random_walk", 0.0) << "  # [m/s^3/sqrt(Hz)]\n"
       << "gyroscope_noise_density: " << k.value("gyroscope_noise_density", 0.0) << "  # [rad/s/sqrt(Hz)]\n"
-      << "gyroscope_random_walk: " << k.value("gyroscope_random_walk", 0.0) << "  # [rad/s^2/sqrt(Hz)]\n"
-      << "update_rate: " << run.result["data"].value("sample_rate_hz", 0.0) << "  # [Hz]\n";
+      << "gyroscope_random_walk: " << k.value("gyroscope_random_walk", 0.0) << "  # [rad/s^2/sqrt(Hz)]\n";
+    const double rate = run.result.value("data", Json::object()).value("sample_rate_hz", 0.0);
+    if (rate > 0) y << "update_rate: " << rate << "  # [Hz]\n";
+    else y << "# update_rate: unknown (set it to the IMU rate for Kalibr)\n";
     MSCAL_TRY(write_file_atomic(res.dir / "imu.yaml", y.str()));
     res.files.push_back(res.dir / "imu.yaml");
   }
@@ -236,11 +295,37 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     }
     MSCAL_TRY(write_file_atomic(res.dir / "opencv_camera.yaml", opencv_yaml(run.result)));
     res.files.push_back(res.dir / "opencv_camera.yaml");
+    const std::string camera_name = sensors.empty() ? "camera" : sensors[0].value("name", "camera");
+    MSCAL_TRY(write_file_atomic(res.dir / "camera_info.yaml", ros_camera_info_yaml(run.result, camera_name)));
+    res.files.push_back(res.dir / "camera_info.yaml");
+  }
+  if (opts.yaml && run.kind == "camera_imu" && run.result.contains("T_cam_imu")) {
+    // Kalibr camchain-imucam: the extrinsic and time shift with the camera intrinsics the run used (when
+    // Kalibr can represent them: 4 distortion coefficients).
+    Json intrinsics = nullptr;
+    for (const auto& in : run.inputs) {
+      if (in.name == "intrinsics" && in.values.contains("intrinsics") &&
+          in.values["distortion"]["coefficients"].size() == 4) {
+        intrinsics = in.values;
+      }
+    }
+    MSCAL_TRY(write_file_atomic(res.dir / "camchain-imucam.yaml", camchain_yaml(intrinsics, run.result)));
+    res.files.push_back(res.dir / "camchain-imucam.yaml");
+  }
+  if (opts.yaml && run.kind == "lidar_camera" && run.result.contains("T_cam_lidar")) {
+    MSCAL_TRY(write_file_atomic(res.dir / "calib_velo_to_cam.txt",
+                                kitti_rt(run.result["T_cam_lidar"], "T_cam_lidar, p_cam = R p_lidar + T, metres")));
+    res.files.push_back(res.dir / "calib_velo_to_cam.txt");
+  }
+  if (opts.yaml && run.kind == "lidar_imu" && run.result.contains("T_lidar_imu")) {
+    MSCAL_TRY(write_file_atomic(res.dir / "calib_imu_to_velo.txt",
+                                kitti_rt(run.result["T_lidar_imu"], "T_lidar_imu, p_lidar = R p_imu + T, metres; time shift in lidar_imu.yaml")));
+    res.files.push_back(res.dir / "calib_imu_to_velo.txt");
   }
   if (opts.yaml && run.kind == "camera_imu" && run.result.contains("T_cam_imu")) {
     const Json& T = run.result["T_cam_imu"];
     std::ostringstream y;
-    y.precision(12);
+    y.precision(17);
     y << "# Camera-IMU extrinsic written by mscal " << kVersion << " (Kalibr camchain conventions)\n"
       << "# p_cam = T_cam_imu * p_imu; t_imu = t_cam + timeshift_cam_imu\n"
       << "T_cam_imu:\n";
@@ -257,7 +342,7 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
   if (opts.yaml && run.kind == "lidar_camera" && run.result.contains("T_cam_lidar")) {
     const Json& T = run.result["T_cam_lidar"];
     std::ostringstream y;
-    y.precision(12);
+    y.precision(17);
     y << "# LiDAR-camera extrinsic written by mscal " << kVersion << "\n"
       << "# p_cam = T_cam_lidar * p_lidar (same direction as KITTI calib_velo_to_cam R|T)\n"
       << "T_cam_lidar:\n";
@@ -272,12 +357,22 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
   }
   if (opts.yaml && run.kind == "lidar_imu" && run.result.contains("T_lidar_imu")) {
     std::ostringstream y;
-    y.precision(12);
+    y.precision(17);
     y << "# LiDAR-IMU extrinsic written by mscal " << kVersion << "\n"
       << "# p_lidar = T_lidar_imu * p_imu; T_imu_lidar = inverse (LiDAR pose in the IMU frame)\n"
       << "# t_imu = t_lidar + timeshift_lidar_imu\n";
-    for (const char* name : {"T_lidar_imu", "T_imu_lidar"}) {
-      const Json& T = run.result[name];
+    // The inverse is computed here (not read), so it always matches T_lidar_imu, also for imported results.
+    const Json& F = run.result["T_lidar_imu"];
+    Json inv = {{"rotation", Json::array()}, {"translation", Json::array()}};
+    for (std::size_t r = 0; r < 3; ++r) {
+      inv["rotation"].push_back({F["rotation"][0][r], F["rotation"][1][r], F["rotation"][2][r]});
+    }
+    for (std::size_t r = 0; r < 3; ++r) {
+      double t = 0;
+      for (std::size_t c = 0; c < 3; ++c) t -= F["rotation"][c][r].get<double>() * F["translation"][c].get<double>();
+      inv["translation"].push_back(t);
+    }
+    for (const auto& [name, T] : std::vector<std::pair<const char*, Json>>{{"T_lidar_imu", F}, {"T_imu_lidar", inv}}) {
       y << name << ":\n";
       for (std::size_t r = 0; r < 3; ++r) {
         y << "  - [" << T["rotation"][r][0].get<double>() << ", " << T["rotation"][r][1].get<double>() << ", "
@@ -341,8 +436,8 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
         << "<tr><th>fx, fy</th><td>" << num(in["fx"]) << ", " << num(in["fy"]) << " px</td></tr>"
         << "<tr><th>cx, cy</th><td>" << num(in["cx"]) << ", " << num(in["cy"]) << " px</td></tr>"
         << "<tr><th>Distortion (" << esc(run.result["distortion"].value("model", "")) << ")</th><td>";
-      const auto& coeffs = run.result["distortion"]["coefficients"];
-      const auto& order = run.result["distortion"]["order"];
+      const Json coeffs = run.result["distortion"].value("coefficients", Json::array());
+      const Json order = run.result["distortion"].value("order", Json::array());  // absent in older/hand-made results
       for (std::size_t i = 0; i < coeffs.size(); ++i) {
         h << (i ? ", " : "") << esc(order.size() > i ? order[i].get<std::string>() : "") << "=" << num(coeffs[i]);
       }

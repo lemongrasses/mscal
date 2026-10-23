@@ -253,10 +253,12 @@ ParamsDialog::ParamsDialog(Engine& engine, QWidget* parent) : QDialog(parent), e
   row->addWidget(browse);
   form->addRow("File", row);
   format_ = new QComboBox;
-  format_->addItems({"kitti_cam_to_cam", "kitti_velo_to_cam", "kalibr_camchain"});
+  for (const auto& f : engine::parameter_formats()) format_->addItem(qs(f));  // "auto" first
+  format_->setToolTip("auto: recognised from the file (mscal export, Kalibr, OpenCV, ROS camera_info, KITTI)");
   form->addRow("Format", format_);
   kind_ = new QComboBox;
-  kind_->addItems({"camera_intrinsics", "camera_imu", "lidar_camera"});
+  for (const auto& [k, roles] : engine::parameter_kinds()) kind_->addItem(qs(k));
+  kind_->setCurrentText("camera_intrinsics");
   form->addRow("Kind", kind_);
   sensors_host_ = new QWidget;
   new QHBoxLayout(sensors_host_);
@@ -295,9 +297,8 @@ void ParamsDialog::rebuild_sensors() {
     delete item;
   }
   const std::string kind = ss(kind_->currentText());
-  std::vector<model::SensorRole> roles = {model::SensorRole::Camera};
-  if (kind == "camera_imu") roles.push_back(model::SensorRole::Imu);
-  if (kind == "lidar_camera") roles.push_back(model::SensorRole::Lidar);
+  const auto it = engine::parameter_kinds().find(kind);
+  const std::vector<model::SensorRole> roles = it == engine::parameter_kinds().end() ? std::vector<model::SensorRole>{} : it->second;
   for (const auto role : roles) {
     auto* combo = new QComboBox;
     for (const auto& s : engine_.store().workspace().sensors) {
