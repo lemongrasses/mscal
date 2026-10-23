@@ -201,6 +201,10 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
                          {"checks", val->checks}, {"content_sha256", val->content_sha256}};
   }
   if (active) doc["adoption"] = {{"seq", active->seq}, {"at", active->at}, {"actor", active->actor}};
+  // What a passed validation of this kind does not establish (e.g. accuracy not formally accepted).
+  std::string caution;
+  if (auto algo = registry_->algorithm(run.algorithm_id)) caution = algo->info().caution;
+  if (!caution.empty()) doc["caution"] = caution;
 
   if (opts.json) {
     MSCAL_TRY(write_file_atomic(res.dir / "calibration.json", doc.dump(2) + "\n"));
@@ -298,6 +302,7 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
       for (const auto& r : res.reasons) h << "<li>" << esc(r) << "</li>";
       h << "</ul></div>";
     }
+    if (!caution.empty()) h << "<div class=\"diag\"><b>Caution</b>: " << esc(caution) << "</div>";
     h << "<h2>Sensor</h2><table><tr><th>Name</th><th>Frame</th><th>Model</th><th>ID</th></tr>";
     for (const auto& s : sensors) {
       h << "<tr><td>" << esc(s["name"]) << "</td><td>" << esc(s["frame_id"]) << "</td><td>" << esc(s["model"])

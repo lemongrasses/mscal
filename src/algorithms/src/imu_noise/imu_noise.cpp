@@ -389,6 +389,9 @@ AlgorithmInfo make_info() {
       "Overlapping Allan deviation per axis (MATLAB AllanVar.m compatible) with white-noise, rate random "
       "walk and bias-instability fits. Requires a static recording.";
   info.sensors = {{model::SensorRole::Imu, "imu"}};
+  info.recording =
+      "The IMU at rest (no motion, no vibration) at a steady temperature for 2 h or more (the acceptance check "
+      "needs 7200 s); a recording with motion cannot be used.";
   info.settings = {
       {"stream", "string", "", {}, true, "IMU stream; empty = stream bound to the task sensor"},
       {"start_s", "number", 0.0, {}, false, "Start of the analysed range [s from first sample]"},

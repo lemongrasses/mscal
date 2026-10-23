@@ -127,6 +127,7 @@ TEST_F(EngineTest, FullWorkflowImportRunValidateAdoptExport) {
   const auto doc = model::Json::parse(read_file(opts.out_dir / "calibration.json").value());
   EXPECT_EQ(doc["status"], "formal");
   EXPECT_EQ(doc["provenance"]["run_id"], run.id);
+  EXPECT_FALSE(doc.contains("caution"));  // camera intrinsics declares none
 }
 
 TEST_F(EngineTest, ExploratoryValidationCannotBeAdopted) {

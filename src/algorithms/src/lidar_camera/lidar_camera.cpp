@@ -776,6 +776,12 @@ AlgorithmInfo make_info() {
       "/ 0.3 m), closed-form plane alignment and point-to-plane refinement.";
   info.sensors = {{model::SensorRole::Camera, "camera"}, {model::SensorRole::Lidar, "lidar"}};
   info.inputs = {{"intrinsics", "camera_intrinsics", 0, true, "Active intrinsics of the camera"}};
+  info.caution =
+      "Accuracy not formally accepted: known answer only on synthetic data; on KITTI the result is 1.7 deg / 17 cm "
+      "from the reference and validation passes runs with 15-24 cm translation error (known issues KI-2, KI-3).";
+  info.recording =
+      "A static scene with several checkerboards (or one board in several poses) fully visible to camera and LiDAR, "
+      "at different distances (near ones too, not only 5-8 m) and orientations; camera and LiDAR recorded together.";
   info.settings = {
       {"target", "object", Json(), {}, false, "Calibration target (checkerboard_set for several boards in one image)"},
       {"initial_T_cam_lidar", "object", default_prior(), {}, false,

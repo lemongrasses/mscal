@@ -13,6 +13,7 @@
 #include "mscal/core/fs.hpp"
 #include "mscal/core/version.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/workflow.hpp"
 #include "mscal/targets/target.hpp"
 
 #include <opencv2/imgcodecs.hpp>
@@ -480,6 +481,43 @@ int main(int argc, char** argv) {
                 << ", adopted " << s.active.at << ")\n  state " << (s.reasons.empty() ? "valid" : "NOT VALID") << "\n";
       for (const auto& r : s.reasons) std::cout << "    - " << r << "\n";
     }
+  });
+
+  // ---- workflow
+  auto* workflow = app.add_subcommand("workflow", "Calibration steps the rig needs, their order and state, and the next step");
+  bool wf_verify = false, wf_json = false;
+  workflow->add_flag("--verify", wf_verify, "Also re-check dataset fingerprints");
+  workflow->add_flag("--json", wf_json, "Print the plan as JSON");
+  workflow->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    const auto plan = mscal::engine::plan_workflow(*eng, wf_verify);
+    if (wf_json) {
+      std::cout << mscal::engine::to_json(plan).dump(2) << "\n";
+      return;
+    }
+    std::map<std::string, std::string> names;
+    for (const auto& s : plan.sensors) {
+      names[s.id] = s.name;
+      std::cout << "sensor " << s.name << " (" << model::to_string(s.role) << "): " << s.streams << " stream(s), "
+                << s.active << "/" << s.steps << " calibrations Active" << (s.calibratable ? "" : ", no calibration in this build") << "\n";
+    }
+    for (std::size_t i = 0; i < plan.steps.size(); ++i) {
+      const auto& s = plan.steps[i];
+      std::string sensors;
+      for (const auto& id : s.sensors) sensors += (sensors.empty() ? "" : " + ") + (names.count(id) ? names[id] : id);
+      std::cout << (static_cast<int>(i) == plan.next ? "> " : "  ") << i + 1 << ". [stage " << s.stage << "] " << s.title << " — "
+                << sensors << (s.suggested ? "" : " (not suggested)") << "\n     " << mscal::engine::to_string(s.state) << ": "
+                << s.summary << "\n";
+      if (s.action != mscal::engine::StepAction::None) std::cout << "     next: " << mscal::engine::to_string(s.action) << "\n";
+      for (const auto& d : s.details) std::cout << "     - " << d << "\n";
+      if (!s.recording.empty() && (s.state == mscal::engine::StepState::NeedsData || s.state == mscal::engine::StepState::NoTask)) {
+        std::cout << "     recording: " << s.recording << "\n";
+      }
+      if (!s.caution.empty()) std::cout << "     caution: " << s.caution << "\n";
+    }
+    for (const auto& n : plan.notes) std::cout << "note: " << n << "\n";
+    if (plan.next < 0 && !plan.steps.empty()) std::cout << "no actionable step\n";
   });
 
   // ---- history

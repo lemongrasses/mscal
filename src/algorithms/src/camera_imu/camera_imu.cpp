@@ -217,6 +217,8 @@ AlgorithmInfo make_info() {
       "velocities, with gyro bias. Translation is not estimated; this is not a full camera-IMU extrinsic calibration.";
   info.sensors = {{model::SensorRole::Camera, "camera"}, {model::SensorRole::Imu, "imu"}};
   info.inputs = {{"intrinsics", "camera_intrinsics", 0, true, "Active intrinsics of the camera"}};
+  info.covered_by_kind = "camera_imu";  // the full extrinsic estimates this rotation and time shift too
+  info.recording = "The target static and in view; the rig rotated about every axis (camera and IMU recorded together).";
   info.settings = {
       {"target", "object", Json(), {}, false, "Calibration target (checkerboard or aprilgrid)"},
       {"max_shift_s", "number", 0.1, {}, false, "Time-shift search window +/- [s]"},

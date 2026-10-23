@@ -29,6 +29,7 @@ CLI (same engine), e.g. EuRoC camera intrinsics:
 mscal init ~/mscal/euroc && export MSCAL_WORKSPACE=~/mscal/euroc
 mscal sensor add cam0 --role camera
 mscal dataset import $MSCAL_DATASETS/euroc/calibration_datasets/cam_april --bind cam0=cam0
+mscal workflow            # which calibrations the rig needs, in order, their state and the next step
 mscal task create --sensor cam0 --dataset latest \
       --target $MSCAL_DATASETS/euroc/calibration_datasets/cam_april/april_6x6.yaml --set estimate_k3=true
 mscal run latest          # Ctrl+C cancels safely

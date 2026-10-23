@@ -68,6 +68,13 @@ struct AlgorithmInfo {
   std::vector<SettingSpec> settings;
   std::string validator_id;
   std::vector<CheckSpec> checks;
+  // Workflow metadata (no effect on results). `covered_by_kind`: a result of that kind for the same
+  // sensors contains this one (e.g. a rotation-only initialisation), so the workflow overview suggests
+  // that kind instead. `caution`: what a passed validation does not establish, shown with every result
+  // of this kind (workflow, viewer, export). `recording`: what data the calibration needs, for the user.
+  std::string covered_by_kind;
+  std::string caution;
+  std::string recording;
 
   Json default_settings() const;
 };

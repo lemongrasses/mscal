@@ -104,6 +104,17 @@ class RunHandle {
   std::thread thread_;
 };
 
+// Why an Active result (or a run) is not formally valid; the machine-readable twin of the reason text.
+enum class SlotIssue {
+  Unreadable,          // adopted records cannot be read
+  NotReevaluated,      // newer acceptance settings applied, no validation under them yet
+  FailedReevaluation,  // validation under the newer acceptance settings did not pass
+  StaleUpstream,       // an input's Active result was replaced after the run
+  DatasetMissing,
+  DatasetChanged,      // fingerprint differs from the one recorded by the run
+  BlockedByUpstream,   // an input slot is itself not valid
+};
+
 struct SlotStatus {
   std::string slot_key;
   std::string task_id;
@@ -111,6 +122,7 @@ struct SlotStatus {
   model::Run run;
   model::Validation validation;
   std::vector<std::string> reasons;  // empty = formally valid
+  std::vector<SlotIssue> issues;     // one per reason, same order
 };
 
 struct AdoptPreview {
@@ -190,6 +202,9 @@ class Engine {
   // Status
   std::vector<SlotStatus> active_slots(bool verify_datasets = false);
   std::vector<std::string> run_reasons(const model::Run& run, bool verify_datasets = false);
+  // The same checks with their codes (`reasons`, when given, receives the text in the same order).
+  std::vector<SlotIssue> run_issues(const model::Run& run, bool verify_datasets = false,
+                                    std::vector<std::string>* reasons = nullptr);
 
   // Export
   Result<ExportResult> export_slot(const std::string& slot_key, const ExportOptions& opts);

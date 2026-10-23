@@ -702,6 +702,9 @@ AlgorithmInfo make_info() {
       "Detects a checkerboard or AprilGrid, solves pinhole-radtan (OpenCV calibrateCamera, k3 fixed) "
       "or pinhole-equi (OpenCV fisheye), rejects outlier views and re-solves.";
   info.sensors = {{model::SensorRole::Camera, "camera"}};
+  info.recording =
+      "The target moved over the whole image: centre, edges and corners, near and far, tilted in every direction; "
+      "the target sharp (no motion blur) in the frames used.";
   info.settings = {
       {"camera_model", "enum", "pinhole-radtan", {"pinhole-radtan", "pinhole-equi"}, false,
        "Projection + distortion model"},

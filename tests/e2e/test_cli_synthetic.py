@@ -42,6 +42,13 @@ def render(folder, n=30, seed=4):
         cv2.imwrite(os.path.join(folder, f"{1000000000 + i * 50000000:019d}.png"), img)
 
 
+def step_state(cli):
+    """(state, action, next) of the only workflow step: camera intrinsics of cam0."""
+    plan = json.loads(cli("workflow", "--json"))
+    check(len(plan["steps"]) == 1 and plan["steps"][0]["kind"] == "camera_intrinsics", plan)
+    return plan["steps"][0]["state"], plan["steps"][0]["action"], plan["next"]
+
+
 def main():
     cli = Cli(sys.argv[1], "synthetic")
     try:
@@ -50,14 +57,18 @@ def main():
         render(images)
         cli("init", cli.ws, "--name", "synthetic")
         cli("sensor", "add", "cam0", "--role", "camera")
+        check(step_state(cli) == ("needs_data", "import_data", 0), "workflow before data")
         out = cli("dataset", "import", images, "--reader", "image_folder", "--bind", "images=cam0")
         check("images (images, 30 items)" in out, out)
         check(cli("dataset", "check", "latest") == "unchanged", "dataset check")
+        check(step_state(cli) == ("no_task", "create_task", 0), "workflow before the task")
         target = json.dumps({"type": "checkerboard", "rows": ROWS, "cols": COLS, "square_size_m": SQ})
         cli("task", "create", "--sensor", "cam0", "--dataset", "latest", "--set", f"target={target}",
             "--set", "max_detect_frames=0")
+        check(step_state(cli) == ("not_run", "run_task", 0), "workflow before the run")
 
         cli("run", "latest")
+        check(step_state(cli) == ("needs_validation", "validate", 0), "workflow after the run")
         run = cli.latest_run()
         check(run["status"] == "succeeded", run["message"])
         fx = run["result"]["intrinsics"]["fx"]
@@ -69,8 +80,11 @@ def main():
 
         out = cli("validate", "latest")
         check(": passed" in out.splitlines()[0], out)
+        check(step_state(cli) == ("ready_to_adopt", "adopt", 0), "workflow after validation")
         out = cli("adopt", "latest", "--yes", "--note", "e2e")
         check("adopted (event 1)" in out, out)
+        check(step_state(cli) == ("active", "none", -1), "workflow after adoption")
+        check("1/1 calibrations Active" in cli("workflow"), "workflow text")
         status = cli("status", "--verify")
         check("state valid" in status, status)
         hist = cli("history")
@@ -90,6 +104,7 @@ def main():
         cli("task", "acceptance", "latest", "--threshold", "rms_px=0.000001")
         status = cli("status")
         check("NOT VALID" in status and run["id"] in status, status)
+        check(step_state(cli)[:2] == ("active_not_valid", "rerun"), "workflow after stricter acceptance")
         out = cli("export", "--slot", slot, "--out", os.path.join(cli.root, "export2"))
         check(out.startswith("DIAGNOSTIC"), out)
 

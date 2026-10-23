@@ -630,24 +630,34 @@ Result<model::Validation> Engine::validate_locked(const model::Run& run, const m
 
 std::vector<std::string> Engine::run_reasons(const model::Run& run, bool verify_datasets) {
   std::vector<std::string> reasons;
+  run_issues(run, verify_datasets, &reasons);
+  return reasons;
+}
+
+std::vector<SlotIssue> Engine::run_issues(const model::Run& run, bool verify_datasets, std::vector<std::string>* reasons) {
+  std::vector<SlotIssue> issues;
+  auto add = [&](SlotIssue code, std::string text) {
+    issues.push_back(code);
+    if (reasons) reasons->push_back(std::move(text));
+  };
   std::map<std::string, model::AdoptionEvent> active;
   for (const auto& e : store_->events()) active[e.slot_key] = e;
   for (const auto& in : run.inputs) {
     if (in.source != "active") continue;
     const auto it = active.find(in.slot_key);
-    if (it == active.end() || it->second.run_id != in.run_id) reasons.push_back(short_reason_stale(in.slot_key));
+    if (it == active.end() || it->second.run_id != in.run_id) add(SlotIssue::StaleUpstream, short_reason_stale(in.slot_key));
   }
   if (verify_datasets) {
     for (const auto& d : run.datasets) {
       auto chk = check_dataset(d.dataset_id);
       if (!chk.ok() || !chk.value().path_exists) {
-        reasons.push_back("dataset missing: " + d.dataset_id);
+        add(SlotIssue::DatasetMissing, "dataset missing: " + d.dataset_id);
       } else if (chk.value().current.manifest_sha256 != d.fingerprint) {
-        reasons.push_back("dataset changed: " + d.dataset_id);
+        add(SlotIssue::DatasetChanged, "dataset changed: " + d.dataset_id);
       }
     }
   }
-  return reasons;
+  return issues;
 }
 
 std::vector<SlotStatus> Engine::active_slots(bool verify_datasets) {
@@ -664,6 +674,7 @@ std::vector<SlotStatus> Engine::active_slots(bool verify_datasets) {
     auto v = store_->validation(ev.validation_id);
     if (!r.ok() || !v.ok()) {
       s.reasons.push_back("invalid: adopted records are unreadable");
+      s.issues.push_back(SlotIssue::Unreadable);
       out.push_back(s);
       continue;
     }
@@ -681,13 +692,19 @@ std::vector<SlotStatus> Engine::active_slots(bool verify_datasets) {
           newest = &x;
         }
       }
-      if (!newest) s.reasons.push_back("invalid: not re-evaluated under acceptance revision " +
-                                       std::to_string(t.value().acceptance.revision));
-      else if (newest->outcome != model::Outcome::Passed)
+      if (!newest) {
+        s.reasons.push_back("invalid: not re-evaluated under acceptance revision " +
+                            std::to_string(t.value().acceptance.revision));
+        s.issues.push_back(SlotIssue::NotReevaluated);
+      } else if (newest->outcome != model::Outcome::Passed) {
         s.reasons.push_back("invalid: " + model::to_string(newest->outcome) + " under acceptance revision " +
                             std::to_string(t.value().acceptance.revision));
+        s.issues.push_back(SlotIssue::FailedReevaluation);
+      }
     }
-    for (auto& reason : run_reasons(s.run, verify_datasets)) s.reasons.push_back(reason);
+    std::vector<std::string> run_text;
+    for (auto code : run_issues(s.run, verify_datasets, &run_text)) s.issues.push_back(code);
+    for (auto& reason : run_text) s.reasons.push_back(reason);
     out.push_back(std::move(s));
   }
   // Blocked by upstream: any input slot that itself has reasons.
@@ -696,6 +713,7 @@ std::vector<SlotStatus> Engine::active_slots(bool verify_datasets) {
       for (const auto& up : out) {
         if (up.slot_key == in.slot_key && !up.reasons.empty()) {
           s.reasons.push_back("blocked by upstream: " + in.slot_key);
+          s.issues.push_back(SlotIssue::BlockedByUpstream);
         }
       }
     }

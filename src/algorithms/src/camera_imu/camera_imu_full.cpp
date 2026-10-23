@@ -41,6 +41,9 @@ AlgorithmInfo make_full_info() {
       "poses (PnP with the Active intrinsics) by unweighted linear least squares.";
   info.sensors = {{model::SensorRole::Camera, "camera"}, {model::SensorRole::Imu, "imu"}};
   info.inputs = {{"intrinsics", "camera_intrinsics", 0, true, "Active intrinsics of the camera"}};
+  info.recording =
+      "The target static and in view; the rig rotated about every axis and moved along every axis for about 60 s "
+      "(camera and IMU recorded together); good light and short exposure against motion blur.";
   info.settings = {
       {"target", "object", Json(), {}, false, "Calibration target (checkerboard or aprilgrid)"},
       {"max_shift_s", "number", 0.1, {}, false, "Time-shift search window +/- [s]"},

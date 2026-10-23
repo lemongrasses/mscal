@@ -100,6 +100,12 @@ AlgorithmInfo make_info() {
       "LiDAR trajectory; rotation and time shift from angular velocities, the lever arm, gravity and accelerometer bias "
       "from IMU pre-integration between LiDAR poses (unweighted linear least squares).";
   info.sensors = {{model::SensorRole::Lidar, "lidar"}, {model::SensorRole::Imu, "imu"}};
+  info.caution =
+      "Accuracy not formally accepted: known answer only on synthetic data; on real data (Hilti 2021) the LiDAR "
+      "odometry is about 2 % short and the validation failed (known issue KI-4).";
+  info.recording =
+      "The rig rotated about every axis and moved along every axis in a structured environment (walls, corners) for "
+      "30 s or more; LiDAR and IMU recorded together.";
   info.settings = {
       {"max_shift_s", "number", 0.1, {}, false, "Time-shift search window +/- [s]"},
       {"window_s", "number", 0.5, {}, true, "Pose spacing for IMU pre-integration in the lever-arm fit [s]"},

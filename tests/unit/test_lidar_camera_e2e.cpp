@@ -149,6 +149,13 @@ class LidarCameraE2E : public ::testing::Test {
     ASSERT_TRUE(ex.ok()) << ex.error().to_string();
     EXPECT_TRUE(ex.value().formal);
     EXPECT_TRUE(fs::exists(opts.out_dir / "lidar_camera.yaml"));
+    // A formal export still carries what a passed validation of this kind does not establish.
+    std::ifstream doc_in(opts.out_dir / "calibration.json");
+    const auto doc = model::Json::parse(doc_in);
+    EXPECT_NE(doc.value("caution", "").find("not formally accepted"), std::string::npos);
+    std::ifstream html_in(opts.out_dir / "report.html");
+    const std::string html((std::istreambuf_iterator<char>(html_in)), std::istreambuf_iterator<char>());
+    EXPECT_NE(html.find("Caution"), std::string::npos);
   }
 
   testing::LidarCameraScene scene_;
