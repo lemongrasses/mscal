@@ -15,6 +15,7 @@
 #include <fstream>
 
 #include <QFileDialog>
+#include <QLabel>
 #include <QLineEdit>
 #include <QTableWidget>
 
@@ -186,11 +187,13 @@ TEST_F(DatasetFlow, EurocIntrinsicsCameraImuAndUnsuitableImuNoise) {
   QWidget* tasks = w_->tabs()->currentWidget();
   EXPECT_EQ(tasks->findChild<TargetEditor*>()->value().value("type", ""), "aprilgrid");
   bool review_enough = false;
+  double review_weakest = 0;
   on_modal([&](QWidget* m) {
     auto* win = qobject_cast<CameraImuCaptureWindow*>(m);
     ASSERT_NE(win, nullptr);
     for (std::size_t i = 0; i < win->session().frame_count(); i += 3) win->show_frame(i);
     review_enough = win->session().status().enough;
+    review_weakest = win->session().status().excitation[0];
     if (const char* shots = std::getenv("MSCAL_SHOT_DIR")) {
       QApplication::processEvents();
       m->grab().save(QString::fromStdString((fs::path(shots) / "camera_imu_review_euroc.png").string()));
@@ -204,6 +207,16 @@ TEST_F(DatasetFlow, EurocIntrinsicsCameraImuAndUnsuitableImuNoise) {
   validate();
   const auto& ev = view_result("camera_imu");
   EXPECT_EQ(ev.validation_outcome, "passed");
+  {  // The window's weakest direction measures what the rotational_excitation check measures, before
+     // solving: the run also leaves out pose pairs that disagree with the gyro and removes the bias (EuRoC
+     // imu_april: window 0.52, run 0.48 rad/s). Regression guard, not an acceptance tolerance.
+    std::ifstream f(base_ / "ws" / "runs" / ev.run_id / "run.json");
+    const Json run = Json::parse(f);
+    const double run_weakest = run["diagnostics"]["excitation_rad_s"][0].get<double>();
+    std::printf("[excitation] review %.3f rad/s, run %.3f rad/s (run kept %d of %d pose pairs)\n", review_weakest, run_weakest,
+                run["diagnostics"].value("inliers", 0), run["diagnostics"].value("pairs", 0));
+    EXPECT_NEAR(review_weakest, run_weakest, 0.15 * run_weakest);
+  }
   bool corr = false;
   for (const auto& p : ev.plots) corr = corr || p.title == "Rate correlation against time shift";
   EXPECT_TRUE(corr);
@@ -306,11 +319,57 @@ TEST_F(DatasetFlow, HiltiLidarImuFailedValidationIsExplained) {
             {{seq, "euroc_asl", "uzh_run2", {{"lidar0", "ouster"}, {"imu0", "imu0"}}}});
   open();
   EXPECT_EQ(step("lidar_imu")->state, engine::StepState::NoTask);
-  create_and_run(nullptr, 1800000);
+  // Review the recording (scans from above, excitation bars, the KI-4 caution); Calibrate when the bars
+  // meet their checks at the end of the replay, else create the task from the form.
+  ASSERT_EQ(next_text(), "Create task…");
+  next_->click();
+  QWidget* tasks = w_->tabs()->currentWidget();
+  engine::LidarImuCaptureStatus review;
+  bool calibrated = false;
+  on_modal([&](QWidget* m) {
+    auto* win = qobject_cast<LidarImuCaptureWindow*>(m);
+    ASSERT_NE(win, nullptr);
+    for (std::size_t i = 0; i < win->session().scan_count(); i += 25) win->show_scan(i);
+    win->show_scan(win->session().scan_count() - 1);
+    review = win->session().status(win->session().scan_count() - 1);
+    auto* caution = m->findChild<QLabel*>("lidar_imu_caution");
+    ASSERT_NE(caution, nullptr);
+    EXPECT_TRUE(caution->text().contains("KI-4"));
+    if (const char* shots = std::getenv("MSCAL_SHOT_DIR")) {
+      QApplication::processEvents();
+      m->grab().save(QString::fromStdString((fs::path(shots) / "lidar_imu_review_hilti.png").string()));
+    }
+    calibrated = button(m, "Calibrate")->isEnabled();
+    if (calibrated) win->calibrate();
+    else qobject_cast<QDialog*>(m)->reject();
+  });
+  button(tasks, "Review recording…")->click();
+  std::printf("[review] %zu scans, %zu pairs, weakest %.3f rad/s, angular acceleration %.3f rad/s^2, enough %d\n", review.scans,
+              review.pairs, review.excitation[0], review.angular_acceleration[0], review.enough ? 1 : 0);
+  QPushButton* run = button(tasks, "Run");
+  if (calibrated) {
+    ASSERT_TRUE(wait_until([&] { return run->isEnabled(); }, 1800000)) << "run did not finish";
+  } else {
+    button(tasks, "Create task")->click();
+    ASSERT_EQ(next_text(), "Open task");
+    next_->click();
+    run->click();
+    ASSERT_TRUE(wait_until([&] { return run->isEnabled(); }, 1800000)) << "run did not finish";
+  }
   validate();
   const auto* li = step("lidar_imu");
   EXPECT_EQ(li->label, "Validation failed") << li->summary;
   const auto& ev = view_result("lidar_imu");
+  {  // The window measures what the excitation checks measure: the angular acceleration from the same
+     // samples; the rotation before odometry (all scan pairs, bias not removed). Regression guards.
+    std::ifstream f(base_ / "ws" / "runs" / ev.run_id / "run.json");
+    const Json d = Json::parse(f)["diagnostics"];
+    const double rot = d["excitation_rad_s"][0].get<double>(), acc = d["angular_acceleration_excitation_rad_s2"][0].get<double>();
+    std::printf("[excitation] review %.3f rad/s, run %.3f rad/s; angular acceleration review %.3f, run %.3f rad/s^2\n",
+                review.excitation[0], rot, review.angular_acceleration[0], acc);
+    EXPECT_NEAR(review.angular_acceleration[0], acc, 1e-6 * acc);
+    EXPECT_NEAR(review.excitation[0], rot, 0.15 * rot);
+  }
   EXPECT_NE(ev.caution.find("KI-4"), std::string::npos);
   bool trajectory = false;
   for (const auto& p : ev.plots) trajectory = trajectory || p.title == "LiDAR trajectory (top view)";

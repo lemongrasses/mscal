@@ -19,6 +19,7 @@
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/evidence.hpp"
 #include "mscal/engine/imu_capture.hpp"
+#include "mscal/engine/lidar_imu_capture.hpp"
 #include "mscal/engine/workflow.hpp"
 
 class QCheckBox;
@@ -292,6 +293,38 @@ class CameraImuCaptureWindow : public QDialog {
   QLabel *image_, *frame_label_, *summary_, *hints_;
   QProgressBar* bars_[4];
   QProgressBar* visible_;
+  QSlider* slider_;
+  QPushButton *play_, *calibrate_;
+  QLineEdit* name_;
+  QTimer timer_;
+};
+
+// LiDAR-IMU capture window (ADR-0006 principles, its own indicators): replays a LiDAR + IMU recording
+// with each scan from above, the rotation between scans per IMU axis and in the weakest direction, the
+// angular acceleration and the scan pairs against their checks, and the kind's caution (KI-4); Calibrate
+// creates a lidar_imu task over the whole recording (engine::LidarImuCaptureSession holds the logic).
+class LidarImuCaptureWindow : public QDialog {
+  Q_OBJECT
+ public:
+  LidarImuCaptureWindow(Engine& engine, std::unique_ptr<engine::LidarImuCaptureSession> session,
+                        std::vector<std::string> sensors, Json base, Json thresholds, QWidget* parent = nullptr);
+  ~LidarImuCaptureWindow() override;
+  const std::string& created_task() const { return created_task_; }
+  // Also used by tests.
+  void show_scan(std::size_t index);
+  void calibrate();
+  engine::LidarImuCaptureSession& session() { return *session_; }
+
+ private:
+  Engine& engine_;
+  std::unique_ptr<engine::LidarImuCaptureSession> session_;
+  std::vector<std::string> sensors_;
+  std::string created_task_;
+  Json base_, thresholds_;
+  std::size_t current_ = 0;
+  QLabel *view_, *scan_label_, *summary_, *hints_;
+  QProgressBar* bars_[4];
+  QProgressBar *angular_, *pairs_;
   QSlider* slider_;
   QPushButton *play_, *calibrate_;
   QLineEdit* name_;

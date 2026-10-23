@@ -2,9 +2,10 @@
 
 // Capture session for camera-IMU (ADR-0006 principles, ADR-0007 §6): what a camera + IMU recording
 // offers, shown while it is replayed. The camera frames go through the camera capture session (target
-// detection as in the intrinsics capture window); the IMU samples around each frame with the target in
-// view feed the rotation excitation the camera_imu validator checks: the square roots of the eigenvalues
-// of the angular-rate second moment, the smallest against the rotational_excitation threshold (the task's
+// detection as in the intrinsics capture window); the mean angular rate over one frame interval around
+// each frame with the target in view (the run averages the gyro between consecutive poses) feeds the
+// rotation excitation the camera_imu validator checks: the square roots of the eigenvalues of the
+// angular-rate second moment, the smallest against the rotational_excitation threshold (the task's
 // acceptance settings when a task is given, else the default). Per-axis rates say which way to rotate
 // more. A full indicator means "this aspect meets its check", not that the calibration passed.
 

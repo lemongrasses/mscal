@@ -7,6 +7,7 @@
 
 #include <opencv2/core.hpp>
 
+#include "camera_imu/rotation_offset.hpp"  // GyroSeries: the gyro means the run uses (private)
 #include "mscal/data/dataset_reader.hpp"
 #include "mscal/engine/engine.hpp"
 
@@ -16,14 +17,17 @@ struct CameraImuCaptureSession::Impl {
   std::unique_ptr<CaptureSession> camera;
   std::vector<std::int64_t> imu_t;  // absolute ns
   std::vector<std::array<double, 3>> gyro, accel;
+  std::unique_ptr<algorithms::camera_imu::GyroSeries> rate;  // seconds after the first IMU sample
   bool clocks_known = true;
   double gravity = 9.81;
   double required = 0.2;
   double frame_dt_ns = 5e7;
   std::set<std::size_t> seen;
-  // Second moment of the angular rate and accelerometer dynamics over the samples around frames in view.
+  // Second moment of the mean angular rate over one frame interval around each frame in view (as the
+  // camera_imu algorithms average the gyro between consecutive poses), and the accelerometer dynamics over
+  // the samples around those frames.
   cv::Matx33d M = cv::Matx33d::zeros();
-  double n = 0, acc_dyn2 = 0;
+  double n = 0, acc_n = 0, acc_dyn2 = 0;
   std::set<std::size_t> used_samples;
   std::size_t detected = 0;
 };
@@ -55,6 +59,15 @@ Result<std::unique_ptr<CameraImuCaptureSession>> CameraImuCaptureSession::open(E
     impl->accel.push_back({c.columns[4][i], c.columns[5][i], c.columns[6][i]});
     if (i % 10 == 0) norms.push_back(std::sqrt(c.columns[4][i] * c.columns[4][i] + c.columns[5][i] * c.columns[5][i] + c.columns[6][i] * c.columns[6][i]));
   }
+  {
+    std::vector<double> ts(c.count);
+    std::vector<cv::Vec3d> w(c.count);
+    for (std::size_t i = 0; i < c.count; ++i) {
+      ts[i] = static_cast<double>(impl->imu_t[i] - impl->imu_t[0]) * 1e-9;
+      w[i] = {impl->gyro[i][0], impl->gyro[i][1], impl->gyro[i][2]};
+    }
+    impl->rate = std::make_unique<algorithms::camera_imu::GyroSeries>(std::move(ts), std::move(w));
+  }
   std::nth_element(norms.begin(), norms.begin() + static_cast<std::ptrdiff_t>(norms.size() / 2), norms.end());
   impl->gravity = norms[norms.size() / 2];
   if (impl->camera->frame_count() > 1) {
@@ -83,18 +96,23 @@ Result<CaptureFrame> CameraImuCaptureSession::frame(std::size_t index) {
   if (!f.ok()) return f.error();
   if (impl_->seen.insert(index).second && f.value().detected) {
     ++impl_->detected;
-    // IMU samples within half a frame interval of the frame (each sample counted once).
     const std::int64_t t = f.value().timestamp_ns, half = static_cast<std::int64_t>(impl_->frame_dt_ns / 2);
+    // Mean rate over the frame interval around the frame, when the IMU covers it.
+    if (t - half >= impl_->imu_t.front() && t + half <= impl_->imu_t.back()) {
+      const double tc = static_cast<double>(t - impl_->imu_t.front()) * 1e-9, h = static_cast<double>(half) * 1e-9;
+      const cv::Vec3d w = impl_->rate->mean(tc - h, tc + h);
+      impl_->M += w * w.t();
+      impl_->n += 1;
+    }
+    // Accelerometer samples within half a frame interval of the frame (each sample counted once).
     auto lo = std::lower_bound(impl_->imu_t.begin(), impl_->imu_t.end(), t - half);
     for (auto it = lo; it != impl_->imu_t.end() && *it <= t + half; ++it) {
       const auto k = static_cast<std::size_t>(it - impl_->imu_t.begin());
       if (!impl_->used_samples.insert(k).second) continue;
-      const cv::Vec3d w(impl_->gyro[k][0], impl_->gyro[k][1], impl_->gyro[k][2]);
-      impl_->M += w * w.t();
       const auto& a = impl_->accel[k];
       const double dyn = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) - impl_->gravity;
       impl_->acc_dyn2 += dyn * dyn;
-      impl_->n += 1;
+      impl_->acc_n += 1;
     }
   }
   return f;
@@ -121,8 +139,8 @@ CameraImuCaptureStatus CameraImuCaptureSession::status() const {
     cv::Mat ev;
     cv::eigen(cv::Mat(M), ev);  // descending
     for (int i = 0; i < 3; ++i) st.excitation[static_cast<std::size_t>(2 - i)] = std::sqrt(std::max(0.0, ev.at<double>(i)));
-    st.accel_dynamic_rms = std::sqrt(impl_->acc_dyn2 / impl_->n);
   }
+  if (impl_->acc_n > 0) st.accel_dynamic_rms = std::sqrt(impl_->acc_dyn2 / impl_->acc_n);
   st.enough = st.excitation[0] >= st.required_rad_s && st.frames_detected >= 20 && st.overlap_s > 0;
   // What to do, in the user's terms.
   char b[200];
@@ -149,6 +167,10 @@ CameraImuCaptureStatus CameraImuCaptureSession::status() const {
     std::snprintf(b, sizeof(b), "The weakest rotation direction has %.2f rad/s: meets the %.2f of the excitation check.", st.excitation[0],
                   st.required_rad_s);
     st.hints.push_back(b);
+    if (st.excitation[0] < 1.15 * st.required_rad_s) {
+      st.hints.push_back("Close to the check: the run leaves out frame pairs whose camera rotation disagrees with the gyro and "
+                         "may measure less. More rotation in the weakest direction gives a margin.");
+    }
   } else if (st.rate_rms[0] >= st.required_rad_s && st.rate_rms[1] >= st.required_rad_s && st.rate_rms[2] >= st.required_rad_s) {
     std::snprintf(b, sizeof(b), "Every axis rotates, but always together (weakest direction %.2f rad/s): rotate about each axis separately too.",
                   st.excitation[0]);

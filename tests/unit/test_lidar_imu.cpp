@@ -12,6 +12,7 @@
 #include "mscal/core/ids.hpp"
 #include "mscal/data/dataset_reader.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/lidar_imu_capture.hpp"
 
 namespace mscal {
 namespace {
@@ -212,6 +213,12 @@ class LidarImuE2E : public LidarImu {
     EXPECT_TRUE(t.ok()) << (t.ok() ? "" : t.error().to_string());
     return engine_->start_run(t.value().id).value()->wait().value();
   }
+  // The recording review over the run's recording and settings, at the last scan (whole recording).
+  engine::LidarImuCaptureStatus review(const model::Run& r) {
+    auto s = engine::LidarImuCaptureSession::open(*engine_, r.datasets.at(0).dataset_id, "lidar0", "imu0", r.settings);
+    EXPECT_TRUE(s.ok()) << (s.ok() ? "" : s.error().to_string());
+    return s.value()->status(s.value()->scan_count() - 1);
+  }
   std::unique_ptr<engine::Engine> engine_;
 };
 
@@ -254,6 +261,17 @@ TEST_F(LidarImuE2E, RecoversKnownExtrinsicAndTimeOffset) {
   EXPECT_LT(cv::norm(t - t_true), 0.01);
   EXPECT_NEAR(shift, scene.shift_s, 0.0015);
   EXPECT_EQ(v.value().outcome, model::Outcome::Passed);
+  // The recording review measures what the excitation checks measure: the angular acceleration from the
+  // same samples as the run; the rotation before odometry (all scan pairs, gyro bias not removed).
+  // Regression guards, not acceptance tolerances.
+  const auto st = review(r);
+  std::printf("  review: excitation %.3f (run %.3f) rad/s, angular acceleration %.3f (run %.3f) rad/s^2, %zu pairs\n",
+              st.excitation[0], d["excitation_rad_s"][0].get<double>(), st.angular_acceleration[0],
+              d["angular_acceleration_excitation_rad_s2"][0].get<double>(), st.pairs);
+  EXPECT_NEAR(st.angular_acceleration[0], d["angular_acceleration_excitation_rad_s2"][0].get<double>(),
+              1e-6 * d["angular_acceleration_excitation_rad_s2"][0].get<double>());
+  EXPECT_NEAR(st.excitation[0], d["excitation_rad_s"][0].get<double>(), 0.05 * d["excitation_rad_s"][0].get<double>());
+  EXPECT_TRUE(st.enough);
   // Adopted and exported formally, with the extrinsic YAML.
   ASSERT_TRUE(engine_->adopt(v.value().id, "tester").ok());
   std::string slot;
@@ -272,6 +290,13 @@ TEST_F(LidarImuE2E, SingleAxisRotationDoesNotPass) {
   testing::LidarImuScene scene;
   scene.single_axis = true;
   const auto r = run(scene, "seq_z");
+  // The recording review says so before the run: the weakest direction does not meet the check.
+  const auto st = review(r);
+  EXPECT_LT(st.excitation[0], st.required_rad_s);
+  EXPECT_FALSE(st.enough);
+  bool named = false;
+  for (const auto& h : st.hints) named = named || h.find("rotate more about x") != std::string::npos;
+  EXPECT_TRUE(named);
   if (r.status != model::RunStatus::Succeeded) {
     std::printf("single axis: run %s (%s)\n", model::to_string(r.status).c_str(), r.message.c_str());
     return;  // a failed run is not a pass either

@@ -644,6 +644,88 @@ TEST(GuiFlow, CameraImuRecordingReviewCreatesTheTask) {
   fs::remove_all(root);
 }
 
+TEST(GuiFlow, LidarImuRecordingReviewShowsTheCautionAndCreatesTheTask) {
+  ui_test::App app;
+  const fs::path root = fs::temp_directory_path() / ("mscal_flow_li_" + new_id("t"));
+  mscal::testing::LidarImuScene scene, flat;
+  scene.duration_s = flat.duration_s = 8;
+  flat.single_axis = true;  // rotation about the IMU z axis only
+  scene.write(root / "seq", 5);
+  flat.write(root / "seq_z", 5);
+  {
+    auto e = Engine::create_workspace(root / "ws", "lidar imu review", model::WorkspaceKind::Project).value();
+    ASSERT_TRUE(e->add_sensor("lidar", model::SensorRole::Lidar).ok());
+    ASSERT_TRUE(e->add_sensor("imu", model::SensorRole::Imu).ok());
+    for (const char* name : {"seq_z", "seq"}) {
+      engine::DatasetImport imp;
+      imp.path = root / name;
+      imp.reader = "euroc_asl";
+      imp.bindings = {{"lidar0", "lidar"}, {"imu0", "imu"}};
+      const auto d = e->import_dataset(imp).value();
+      engine::TaskSpec spec;
+      spec.kind = "lidar_imu";
+      spec.name = name;
+      spec.sensors = {"lidar", "imu"};
+      spec.dataset_ids = {d.id};
+      ASSERT_TRUE(e->create_task(spec).ok());
+    }
+  }
+  {
+    MainWindow w;
+    w.show();
+    ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
+    QWidget* tasks = open_tab(w, "Tasks");
+    auto* list = tasks->findChild<QListWidget*>();
+    ASSERT_EQ(list->count(), 2);
+    QPushButton* review = button(tasks, "Review recording…");
+    ASSERT_NE(review, nullptr);
+    // Rotation about z only: the x and y bars stay short, Calibrate stays disabled at the end.
+    list->setCurrentRow(0);
+    bool flat_enabled = true;
+    QString flat_hints, caution;
+    on_modal([&](QWidget* m) {
+      auto* win = qobject_cast<LidarImuCaptureWindow*>(m);
+      ASSERT_NE(win, nullptr);
+      win->show_scan(win->session().scan_count() - 1);
+      flat_enabled = button(m, "Calibrate")->isEnabled();
+      flat_hints = m->findChild<QLabel*>("lidar_imu_hints")->text();
+      caution = m->findChild<QLabel*>("lidar_imu_caution")->text();
+      qobject_cast<QDialog*>(m)->reject();
+    });
+    review->click();
+    EXPECT_FALSE(flat_enabled);
+    EXPECT_TRUE(flat_hints.contains("rotate more about x")) << flat_hints.toStdString();
+    EXPECT_TRUE(caution.contains("KI-4")) << caution.toStdString();
+    // Rotation about every axis: disabled at the start, enabled at the end; Calibrate creates the task.
+    list->setCurrentRow(1);
+    bool disabled_at_start = false, enabled_at_end = false;
+    on_modal([&](QWidget* m) {
+      auto* win = qobject_cast<LidarImuCaptureWindow*>(m);
+      ASSERT_NE(win, nullptr);
+      disabled_at_start = !button(m, "Calibrate")->isEnabled();
+      for (std::size_t i = 0; i < win->session().scan_count(); i += 7) win->show_scan(i);
+      win->show_scan(win->session().scan_count() - 1);
+      enabled_at_end = button(m, "Calibrate")->isEnabled();
+      win->calibrate();
+    });
+    review->click();
+    EXPECT_TRUE(disabled_at_start);
+    EXPECT_TRUE(enabled_at_end);
+    button(tasks, "Cancel run")->click();  // the run itself is tested elsewhere
+    wait_run(tasks);
+    ASSERT_EQ(list->count(), 3);
+    EXPECT_TRUE(list->item(2)->text().startsWith("LiDAR-IMU (reviewed)"));
+    w.close();
+  }
+  auto e = Engine::open_workspace(root / "ws").value();
+  const auto ts = e->store().tasks();
+  ASSERT_EQ(ts.size(), 3u);
+  EXPECT_EQ(ts[2].kind, "lidar_imu");
+  EXPECT_EQ(ts[2].sensors, ts[1].sensors);
+  e.reset();
+  fs::remove_all(root);
+}
+
 TEST(GuiFlow, LidarCameraAdoptedWithCautionThenOutdatedByRecalibration) {
   ui_test::App app;
   const fs::path root = fs::temp_directory_path() / ("mscal_flow_lc_" + new_id("t"));
