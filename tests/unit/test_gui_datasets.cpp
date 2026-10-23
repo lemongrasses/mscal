@@ -228,6 +228,21 @@ TEST_F(DatasetFlow, TumViStaticImuNoise) {
   EXPECT_EQ(noise->state, engine::StepState::NoTask) << noise->summary;  // long enough
   EXPECT_TRUE(noise->unsuitable.empty());
   create_and_run(nullptr, 1800000);
+  // The review window on the real recording: long enough and at rest (screenshot with MSCAL_SHOT_DIR).
+  bool enough = false;
+  on_modal([&](QWidget* m) {
+    auto* win = qobject_cast<ImuCaptureWindow*>(m);
+    ASSERT_NE(win, nullptr);
+    win->show_position(win->session().length_s());
+    enough = win->session().status().enough;
+    if (const char* shots = std::getenv("MSCAL_SHOT_DIR")) {
+      QApplication::processEvents();
+      m->grab().save(QString::fromStdString((fs::path(shots) / "imu_review_tumvi.png").string()));
+    }
+    qobject_cast<QDialog*>(m)->reject();
+  });
+  button(open_tab(*w_, "Tasks"), "Review recording…")->click();
+  EXPECT_TRUE(enough);
   validate();
   const auto& ev = view_result("imu_noise");
   EXPECT_EQ(ev.validation_outcome, "passed");

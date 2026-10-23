@@ -17,6 +17,7 @@
 #include "mscal/engine/capture.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/evidence.hpp"
+#include "mscal/engine/imu_capture.hpp"
 #include "mscal/engine/workflow.hpp"
 
 class QCheckBox;
@@ -108,6 +109,10 @@ class PlotWidget : public QWidget {
  public:
   explicit PlotWidget(engine::Plot plot, QWidget* parent = nullptr);
   QSize sizeHint() const override { return {560, 340}; }
+  void set_plot(engine::Plot plot) {
+    plot_ = std::move(plot);
+    update();
+  }
 
  protected:
   void paintEvent(QPaintEvent* e) override;
@@ -223,6 +228,36 @@ class CaptureWindow : public QDialog {
   QSlider* slider_;
   QProgressBar *bar_x_, *bar_y_, *bar_size_, *bar_skew_;
   QCheckBox* auto_;
+  QPushButton *play_, *calibrate_;
+  QLineEdit* name_;
+  QTimer timer_;
+};
+
+// IMU noise capture window (ADR-0006 principles, its own indicators): replays an IMU recording and shows
+// how much of it is at rest, against the duration check; Calibrate creates an imu_noise task over the
+// longest segment at rest (engine::ImuCaptureSession holds the logic).
+class ImuCaptureWindow : public QDialog {
+  Q_OBJECT
+ public:
+  ImuCaptureWindow(Engine& engine, std::unique_ptr<engine::ImuCaptureSession> session, std::string sensor_id,
+                   Json thresholds, QWidget* parent = nullptr);
+  ~ImuCaptureWindow() override;
+  const std::string& created_task() const { return created_task_; }
+  // Also used by tests.
+  void show_position(double t_s);
+  void calibrate();
+  engine::ImuCaptureSession& session() { return *session_; }
+
+ private:
+  Engine& engine_;
+  std::unique_ptr<engine::ImuCaptureSession> session_;
+  std::string sensor_id_, created_task_;
+  Json thresholds_;
+  double position_ = 0;
+  PlotWidget *gyro_plot_, *accel_plot_;
+  QProgressBar *bar_length_, *bar_rest_, *bar_timing_;
+  QLabel *summary_, *hints_;
+  QSlider* slider_;
   QPushButton *play_, *calibrate_;
   QLineEdit* name_;
   QTimer timer_;

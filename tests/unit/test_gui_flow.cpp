@@ -5,7 +5,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <fstream>
+#include <random>
 
 #include <QComboBox>
 #include <QFileDialog>
@@ -14,6 +16,7 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPlainTextEdit>
+#include <QProgressBar>
 #include <QDoubleSpinBox>
 #include <QTableWidget>
 #include <QTreeWidget>
@@ -470,6 +473,75 @@ TEST(GuiFlow, StricterAcceptanceMakesTheAdoptedResultOutdated) {
   EXPECT_EQ(s->label, "Outdated — acceptance settings changed");
   EXPECT_EQ(wf->findChild<QPushButton*>("next_button")->text(), "Run again");
   EXPECT_EQ(status_row_label(w, "camera_intrinsics"), "Outdated — acceptance settings changed");
+  w.close();
+  fs::remove_all(root);
+}
+
+TEST(GuiFlow, ImuRecordingReviewCalibratesOverTheSegmentAtRest) {
+  ui_test::App app;
+  const fs::path root = fs::temp_directory_path() / ("mscal_flow_imu_" + new_id("t"));
+  {  // 100 Hz: 120 s still, 10 s moving, 300 s still
+    const fs::path m = root / "imu" / "mav0" / "imu0";
+    fs::create_directories(m);
+    std::ofstream f(m / "data.csv");
+    f << "#timestamp [ns],w_RS_S_x [rad s^-1],w_RS_S_y [rad s^-1],w_RS_S_z [rad s^-1],a_RS_S_x [m s^-2],a_RS_S_y [m s^-2],"
+         "a_RS_S_z [m s^-2]\n";
+    std::mt19937 rng(2);
+    std::normal_distribution<double> gn(0, 0.002), an(0, 0.01);
+    for (int k = 0; k < 43000; ++k) {
+      const double t = k * 0.01;
+      const bool moving = t >= 120 && t < 130;
+      const double w = moving ? std::sin(2 * M_PI * 0.8 * t) : 0.0;
+      f << 1000000000LL + static_cast<long long>(k) * 10000000LL << "," << w + gn(rng) << "," << gn(rng) << "," << gn(rng) << ","
+        << (moving ? 1.5 * w : 0.0) + an(rng) << "," << an(rng) << "," << 9.81 + an(rng) << "\n";
+    }
+  }
+  {
+    auto e = Engine::create_workspace(root / "ws", "imu review", model::WorkspaceKind::Project).value();
+    ASSERT_TRUE(e->add_sensor("imu0", model::SensorRole::Imu).ok());
+    engine::DatasetImport imp;
+    imp.path = root / "imu";
+    imp.reader = "euroc_asl";
+    imp.bindings["imu0"] = "imu0";
+    const auto d = e->import_dataset(imp).value();
+    engine::TaskSpec spec;
+    spec.kind = "imu_noise";
+    spec.name = "imu0 noise";
+    spec.sensors = {"imu0"};
+    spec.dataset_ids = {d.id};
+    spec.thresholds = {{"duration_s", 200.0}};  // formally lowered for this short recording
+    ASSERT_TRUE(e->create_task(spec).ok());
+  }
+  MainWindow w;
+  w.show();
+  ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
+  QWidget* tasks = open_tab(w, "Tasks");
+  QPushButton* review = button(tasks, "Review recording…");
+  ASSERT_NE(review, nullptr);
+  bool disabled_before_end = false, enabled_at_end = false;
+  QString bars, hints;
+  on_modal([&](QWidget* m) {
+    auto* win = qobject_cast<ImuCaptureWindow*>(m);
+    ASSERT_NE(win, nullptr);
+    disabled_before_end = !button(m, "Calibrate")->isEnabled();
+    win->show_position(win->session().length_s());
+    enabled_at_end = button(m, "Calibrate")->isEnabled();
+    for (auto* b : m->findChildren<QProgressBar*>()) bars += b->text() + "|";
+    hints = m->findChild<QLabel*>("imu_hints")->text();
+    win->calibrate();
+  });
+  review->click();  // returns after Calibrate; the task page then runs the new task
+  wait_run(tasks);
+  EXPECT_TRUE(disabled_before_end);
+  EXPECT_TRUE(enabled_at_end);
+  EXPECT_TRUE(bars.contains("of 200 s")) << bars.toStdString();
+  EXPECT_TRUE(hints.contains("Motion or vibration")) << hints.toStdString();
+  // The new task covers the segment at rest; its run analysed only that segment.
+  auto* history = open_tab(w, "History");
+  QString record;
+  for (auto* t : history->findChildren<QPlainTextEdit*>()) record += t->toPlainText();
+  EXPECT_TRUE(record.contains("\"status\": \"succeeded\"")) << "run did not succeed";
+  EXPECT_TRUE(record.contains("\"start_s\": 130") || record.contains("\"start_s\": 131")) << "segment start";
   w.close();
   fs::remove_all(root);
 }

@@ -333,7 +333,12 @@ void TaskPage::rebuild_forms(const std::string& algorithm_id) {
   delete advanced_;
   basic_ = new SettingsForm(algo->info().settings, false);
   advanced_ = new SettingsForm(algo->info().settings, true);
-  capture_->setVisible(algo->info().kind == "camera_intrinsics");
+  // Capture windows per kind (ADR-0006 principles, each with its own indicators).
+  const std::string kind = algo->info().kind;
+  capture_->setVisible(kind == "camera_intrinsics" || kind == "imu_noise");
+  capture_->setText(kind == "imu_noise" ? "Review recording…" : "Capture frames…");
+  capture_->setToolTip(kind == "imu_noise" ? "Replay the IMU recording: how much of it is at rest, against the duration check"
+                                           : "Review the recording frame by frame (corners, coverage), accept frames, then calibrate");
   basic_host_->layout()->addWidget(basic_);
   advanced_host_->layout()->addWidget(advanced_);
   bool has_target = false;
@@ -573,7 +578,30 @@ void TaskPage::open_capture() {
   const std::string dataset = ss(dataset_->currentData().toString());
   const std::string sensor = sensor_combos_.empty() ? "" : ss(sensor_combos_.front()->currentData().toString());
   if (dataset.empty() || sensor.empty()) {
-    return show_error(this, make_error("gui.input", "choose a dataset and the camera first"));
+    return show_error(this, make_error("gui.input", "choose a dataset and the sensor first"));
+  }
+  if (auto a = engine_->registry().algorithm(ss(algorithm_->currentData().toString())); a && a->info().kind == "imu_noise") {
+    std::string imu_stream;
+    if (auto d = engine_->store().dataset(dataset); d.ok()) {
+      for (const auto& b : d.value().streams) {
+        if (b.sensor_id == sensor && b.kind == "imu") imu_stream = b.stream;
+      }
+    }
+    if (imu_stream.empty()) return show_error(this, make_error("gui.input", "the dataset has no IMU stream bound to this sensor"));
+    std::optional<model::Task> task;
+    if (!task_id_.empty()) {
+      if (auto t = engine_->store().task(task_id_); t.ok()) task = t.value();
+    }
+    auto session = engine::ImuCaptureSession::open(*engine_, dataset, imu_stream, task ? &*task : nullptr);
+    if (!session.ok()) return show_error(this, session.error());
+    ImuCaptureWindow dlg(*engine_, std::move(session).value(), sensor, task ? task->acceptance.thresholds : Json::object(), this);
+    if (dlg.exec() != QDialog::Accepted || dlg.created_task().empty()) return;
+    emit changed();
+    task_id_ = dlg.created_task();
+    draft_ = false;
+    refresh();
+    run_task();
+    return;
   }
   // The image stream of the dataset bound to the chosen camera.
   std::string stream;

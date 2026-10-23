@@ -42,8 +42,9 @@ std::vector<double> nice_ticks(double lo, double hi, int target = 6) {
 }
 
 QString tick_text(double v, bool log) {
-  if (log) return QString("1e%1").arg(static_cast<int>(std::round(std::log10(v))));
-  return QString::number(v, 'g', 4);
+  const double e = std::log10(v);
+  if (log && std::abs(e - std::round(e)) < 1e-9) return QString("1e%1").arg(static_cast<int>(std::round(e)));
+  return QString::number(v, 'g', 4);  // also 2e-3, 5e-3 on log axes spanning less than a decade
 }
 
 }  // namespace
@@ -130,6 +131,21 @@ void PlotWidget::paintEvent(QPaintEvent*) {
     if (!log) return nice_ticks(lo, hi);
     std::vector<double> t;
     for (double e = std::ceil(lo); e <= std::floor(hi); e += 1) t.push_back(std::pow(10.0, e));
+    if (t.size() < 2) {  // less than a decade in view: 1-2-5 steps
+      t.clear();
+      for (double e = std::floor(lo); e <= std::ceil(hi); e += 1) {
+        for (double m : {1.0, 2.0, 5.0}) {
+          const double v = m * std::pow(10.0, e);
+          if (std::log10(v) >= lo && std::log10(v) <= hi) t.push_back(v);
+        }
+      }
+    }
+    if (t.size() < 2) {  // narrower still: linear nice ticks inside the visible range
+      t.clear();
+      for (double v : nice_ticks(std::pow(10.0, lo), std::pow(10.0, hi), 4)) {
+        if (v > 0) t.push_back(v);
+      }
+    }
     return t;
   };
   for (double v : ticks(X0, X1, plot_.log_x)) {
