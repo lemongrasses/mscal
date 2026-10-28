@@ -112,6 +112,18 @@ TEST(EurocAsl, LidarStreamWithPointTimes) {
   EXPECT_EQ(r.value()->files().size(), 4u);
 }
 
+TEST(EurocAsl, ImuOriginKeepsEveryNanosecond) {
+  TempDir dir;  // ns timestamps near 1.6e18: a double scale of 1e-9 put the origin ~100 ns off
+  write_text(dir.path() / "mav0" / "imu0" / "data.csv",
+             "#timestamp [ns],wx,wy,wz,ax,ay,az\n1600000000000000123,0,0,0,0,0,9.81\n1600000000005000123,0,0,0,0,0,9.81\n");
+  auto r = open_reader("euroc_asl", dir.path());
+  ASSERT_TRUE(r.ok()) << r.error().to_string();
+  auto c = r.value()->read_imu("imu0", {-1});
+  ASSERT_TRUE(c.ok());
+  EXPECT_EQ(c.value().origin_ns, 1600000000000000123LL);
+  EXPECT_DOUBLE_EQ(c.value().columns[0][1], 0.005);
+}
+
 TEST(KittiRaw, TimestampCountMismatchIsAnError) {
   TempDir dir;
   fs::create_directories(dir.path() / "velodyne_points" / "data");

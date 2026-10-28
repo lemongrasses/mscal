@@ -18,7 +18,9 @@ namespace {
 // Rows of [t_s, wx, wy, wz, ax, ay, az] held in memory (small files).
 using Row = std::array<double, 7>;
 
-Result<std::vector<Row>> parse_rows(const fs::path& csv, double time_scale, std::int64_t* origin_ns = nullptr) {
+// `ns_per_unit`: nanoseconds per unit of the time column (1 for ns, 1e9 for s), exact for these, so
+// the absolute origin of ns timestamps (~1.6e18) keeps every digit (a double scale of 1e-9 was ~100 ns off).
+Result<std::vector<Row>> parse_rows(const fs::path& csv, long double ns_per_unit, std::int64_t* origin_ns = nullptr) {
   std::ifstream in(csv);
   if (!in) return make_error("data.not_found", "cannot read '" + csv.string() + "'");
   std::vector<Row> rows;
@@ -39,9 +41,9 @@ Result<std::vector<Row>> parse_rows(const fs::path& csv, double time_scale, std:
   }
   if (rows.empty()) return make_error("data.format", "no IMU rows in '" + csv.string() + "'");
   for (std::size_t i = 0; i < rows.size(); ++i) {
-    rows[i][0] = static_cast<double>((raw_t[i] - raw_t.front()) * static_cast<long double>(time_scale));
+    rows[i][0] = static_cast<double>((raw_t[i] - raw_t.front()) * ns_per_unit / 1e9L);
   }
-  if (origin_ns) *origin_ns = static_cast<std::int64_t>(raw_t.front() * static_cast<long double>(time_scale) * 1e9L);
+  if (origin_ns) *origin_ns = static_cast<std::int64_t>(std::llround(raw_t.front() * ns_per_unit));
   return rows;
 }
 
@@ -152,7 +154,7 @@ class TumViNpyReader final : public DatasetReader {
 class ImuCsvReader final : public DatasetReader {
  public:
   static Result<std::unique_ptr<DatasetReader>> open(const fs::path& file) {
-    auto rows = parse_rows(file, 1.0);
+    auto rows = parse_rows(file, 1e9L);
     if (!rows.ok()) return rows.error();
     std::unique_ptr<ImuCsvReader> r(new ImuCsvReader(file));
     r->rows_ = std::move(rows).value();
@@ -232,7 +234,7 @@ ImuColumns build_columns(std::size_t n, const std::function<double(std::size_t, 
 
 Result<ImuColumns> read_asl_imu_csv(const fs::path& csv, const std::vector<int>& axes, double a, double b) {
   std::int64_t origin = 0;
-  auto rows = parse_rows(csv, 1e-9, &origin);
+  auto rows = parse_rows(csv, 1.0L, &origin);
   if (!rows.ok()) return rows.error();
   ImuColumns out = from_rows(rows.value(), axes, a, b);
   out.origin_ns = origin;

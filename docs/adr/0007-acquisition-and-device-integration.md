@@ -1,8 +1,11 @@
 # ADR-0007: Data acquisition and native SDK integration
 
-**Status:** Proposed — the device layer (sections 2–5) waits for the owner's approval; it adds a layer to
-the architecture and, once enabled, operates hardware. Sections 1 and 6 (recorded data, replay capture
-sessions) do not operate hardware and proceed now.
+**Status:** Accepted (owner, 2026-10-28): a unified device layer that separates acquisition from the
+algorithms and the GUI, so the same workflows run on recorded datasets, ROS 2 recordings and later live
+sensors; offline interfaces and mock devices first; Basler first among the native drivers, through its
+native SDK. **No hardware is connected to, configured or operated until the owner authorises it.**
+Timing is not assumed (no hardware trigger, GNSS time or PTP assumed): `docs/timing.md`.
+Implemented so far: section 1, the offline part of 2 and 3 (`src/devices`, `docs/devices.md`), section 6.
 **Date:** 2026-10-23
 **Deciders:** Product/project owner (layer, gates, SDK choice, when hardware is enabled), engineering
 (details)
@@ -26,7 +29,7 @@ sessions) do not operate hardware and proceed now.
 - Rules: runs reproducible from recorded inputs; GUI and CLI call the same engine; no GUI framework below
   `apps/gui`; third-party types out of `model`, `store`, `engine` public headers.
 
-## Decision (proposed)
+## Decision
 
 ### 1. Everything is calibrated from a recording
 
@@ -38,7 +41,7 @@ The manifest records, per stream: device identity (vendor, model, serial, firmwa
 **read-only snapshot of the device settings** at capture time (exposure, gain, trigger mode, rates,
 IMU ranges), the clock domain of each timestamp, and the capture software version.
 
-### 2. A `devices` layer (requires approval)
+### 2. A `devices` layer
 
 ```
 core -> model -> store -> data/targets -> devices -> algorithms -> engine -> apps
@@ -106,5 +109,8 @@ indicators, then imports the recording and creates the task.
 - The device layer is testable without hardware (`ReplayDevice`), and nothing touches hardware until the
   owner turns gate 2 on.
 - New dependencies (pylon SDK, vendor protocols) stay optional and out of the default and CI builds.
-- Open: the owner's choice on the layer (section 2), the SDKs to integrate first, the time-sync setup
-  of the rig, and when hardware may be enabled.
+- Decided (2026-10-28): the layer (section 2), Basler first via the pylon SDK.
+- Time base until synchronisation is confirmed: the Recorder writes the host receive time of every
+  stream into `data.csv` (one base) and keeps device timestamps beside it; the devices' own time is used
+  only when every stream declares one known clock (`docs/timing.md`).
+- Open: the rig's timing (`docs/timing.md`, questions 1–8) and when hardware may be enabled.

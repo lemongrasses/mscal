@@ -20,8 +20,11 @@ Permanent repository-wide guardrails for the vNext codebase. Architecture overvi
 
 ## Architecture rules
 
-- Layering: `core -> model -> store -> data/targets -> algorithms -> engine -> apps`.
+- Layering: `core -> model -> store -> data/targets -> devices -> algorithms -> engine -> apps`.
   Lower layers never include higher ones.
+- Hardware stays behind the gates in `src/devices` (build option, the owner's machine-level policy file,
+  no configuration interface); never write the policy file, enumerate or open devices without the
+  owner's authorisation; tests use replay and mock devices only.
 - No GUI framework (Qt, ImGui, GLFW) below `apps/gui`. OpenCV/third-party types stay out of
   `model`, `store` and `engine` public headers.
 - Persisted records are versioned JSON (`schema` field). A schema change bumps the version

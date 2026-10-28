@@ -70,6 +70,22 @@ class EurocAslReader final : public DatasetReader {
   const fs::path& root() const override { return root_; }
   std::vector<StreamInfo> streams() const override { return streams_; }
   nlohmann::json time_base() const override {
+    // A recording made by mscal (devices::Recorder) states its time base in capture.json.
+    if (std::ifstream f(root_ / "capture.json"); f) {
+      try {
+        const auto m = nlohmann::json::parse(f);
+        if (m.value("schema", std::string()).rfind("mscal.capture/", 0) == 0 && m.contains("time_base")) {
+          nlohmann::json clocks = nlohmann::json::object();
+          for (const auto& s : m.value("streams", nlohmann::json::array())) clocks[s.value("name", "")] = s.value("device_clock", "unknown");
+          return {{"unit", "ns"},
+                  {"clock_domain", m["time_base"].value("clock_domain", "unknown")},
+                  {"data_csv", m["time_base"].value("data_csv", "")},
+                  {"device_clocks", clocks},
+                  {"source", "capture.json"}};
+        }
+      } catch (const std::exception&) {
+      }
+    }
     return {{"unit", "ns"}, {"clock_domain", "unknown"},
             {"note", "EuRoC/ASL data.csv timestamps; time base not stated by the format"}};
   }
@@ -98,6 +114,7 @@ class EurocAslReader final : public DatasetReader {
 
   std::vector<fs::path> files() const override {
     std::vector<fs::path> out;
+    if (fs::exists(root_ / "capture.json")) out.push_back(root_ / "capture.json");
     for (const auto& s : streams_) {
       const fs::path dir = mav0_ / s.name;
       for (const char* f : {"data.csv", "sensor.yaml"}) {

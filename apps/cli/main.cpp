@@ -2,6 +2,7 @@
 
 #include <CLI/CLI.hpp>
 
+#include <atomic>
 #include <cmath>
 #include <csignal>
 #include <cstdio>
@@ -12,7 +13,10 @@
 
 #include "mscal/core/fs.hpp"
 #include "mscal/core/version.hpp"
+#include "mscal/devices/gates.hpp"
+#include "mscal/devices/sources.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/recording.hpp"
 #include "mscal/engine/workflow.hpp"
 #include "mscal/targets/target.hpp"
 
@@ -683,6 +687,70 @@ int main(int argc, char** argv) {
                   << c.default_threshold.dump() << " " << c.unit << "\n";
       }
     }
+  });
+
+  // ---- devices (ADR-0007): gates and recording. Nothing here enumerates or opens hardware while the
+  // hardware gate is closed; `record` takes a replayed dataset or the simulated rig.
+  app.add_subcommand("devices", "Device gates and adapters (does not enumerate hardware)")->callback([&] {
+    const auto policy = mscal::devices::read_hardware_policy();
+    const auto adapters = mscal::devices::compiled_adapters();
+    std::string list;
+    for (const auto& a : adapters) list += (list.empty() ? "" : ", ") + a;
+    std::cout << "adapters in this build:  " << (list.empty() ? "none (build options off)" : list) << "\n"
+              << "hardware:                " << (policy.hardware_enabled ? "enabled" : "disabled") << " (" << policy.source << ")\n"
+              << "writing device settings: not implemented (settings are recorded, never changed)\n"
+              << "sources without hardware: replay (a recorded dataset), mock (simulated rig)\n";
+  });
+  auto* record = app.add_subcommand("record", "Record a source into a new dataset folder (ASL layout + capture.json)");
+  std::string rec_replay, rec_reader = "auto", rec_out, rec_time = "host";
+  bool rec_mock = false;
+  double rec_duration = 0, rec_speed = 0;
+  record->add_option("--replay", rec_replay, "Dataset to replay");
+  record->add_option("--reader", rec_reader, "Reader of the replayed dataset")->capture_default_str();
+  record->add_flag("--mock", rec_mock, "Simulated camera + IMU rig (each on its own clock)");
+  record->add_option("--out", rec_out, "New dataset folder (must not exist or be empty)")->required();
+  record->add_option("--duration", rec_duration, "Stop after this many seconds (mock: simulated length, default 5)");
+  record->add_option("--speed", rec_speed, "Replay pace: 1 = real time, 0 = as fast as possible")->capture_default_str();
+  record->add_option("--time-base", rec_time, "host: receive time (default); device: the devices' own (one known clock only)")
+      ->check(CLI::IsMember({"host", "device"}))
+      ->capture_default_str();
+  record->callback([&] {
+    if (rec_mock == !rec_replay.empty()) {
+      rc = fail("give either --replay DATASET or --mock");
+      return;
+    }
+    std::unique_ptr<mscal::devices::Device> device;
+    if (rec_mock) {
+      device = mscal::devices::make_mock_device(mscal::devices::mock_camera_imu_rig(rec_duration > 0 ? rec_duration : 5));
+    } else {
+      mscal::devices::ReplayOptions ro;
+      ro.speed = rec_speed;
+      auto d = mscal::devices::make_replay_device(rec_replay, rec_reader, ro);
+      if (!d.ok()) {
+        rc = fail(d.error());
+        return;
+      }
+      device = std::move(d).value();
+    }
+    mscal::engine::RecordRequest req;
+    req.options.out_dir = rec_out;
+    req.options.time_base = rec_time == "device" ? mscal::devices::TimeBase::Device : mscal::devices::TimeBase::HostReceive;
+    req.max_duration_s = rec_mock ? 0 : rec_duration;
+    req.options.wait_when_full = rec_mock || rec_speed <= 0;  // not real time: wait rather than drop
+    static std::atomic<bool> cancel{false};
+    std::signal(SIGINT, [](int) { cancel = true; });
+    auto sum = mscal::engine::record(*device, req, &cancel);
+    std::signal(SIGINT, SIG_DFL);
+    if (!sum.ok()) {
+      rc = fail(sum.error());
+      return;
+    }
+    std::cout << "recorded " << rec_out << " (time base: " << (rec_time == "device" ? "device" : "host receive") << ")\n";
+    for (const auto& [name, c] : sum.value().streams) {
+      std::printf("  %-8s received %zu, written %zu, dropped %zu (queue) %zu (time not increasing)\n", name.c_str(), c.received,
+                  c.written, c.dropped_queue, c.dropped_time);
+    }
+    std::cout << "import: mscal dataset import " << rec_out << " --reader euroc_asl\n";
   });
 
   CLI11_PARSE(app, argc, argv);
