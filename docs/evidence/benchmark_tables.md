@@ -97,12 +97,21 @@ TUM-VI cam1: T_cam_imu 512 vs 1024 reference: 0.025 deg, 1.9 mm
 | tumvi/calib-imu1_512 | own_intr | - | - | one camera failed (succeeded, failed) |
 | tumvi/calib-imu1_512 | own_intr_shift0.2 | - | - | one camera failed (succeeded, failed) |
 | tumvi/calib-imu1_512 | ref_intr | - | - | one camera failed (succeeded, failed) |
+| tumvi/calib-imu2_1024 | own_intr | 0.038 | 0.6 | 101.5 (101.0) |
+| tumvi/calib-imu2_1024 | own_intr_shift0.2 | 0.038 | 0.6 | 101.5 (101.0) |
+| tumvi/calib-imu2_1024 | ref_intr | 0.023 | 0.4 | 101.3 (101.0) |
 | tumvi/calib-imu2_512 | own_intr | - | - | one camera failed (succeeded, failed) |
 | tumvi/calib-imu2_512 | own_intr_shift0.2 | - | - | one camera failed (succeeded, failed) |
 | tumvi/calib-imu2_512 | ref_intr | - | - | one camera failed (succeeded, failed) |
+| tumvi/calib-imu3_1024 | own_intr | 0.047 | 0.8 | 101.1 (101.0) |
+| tumvi/calib-imu3_1024 | own_intr_shift0.2 | 0.047 | 0.8 | 101.1 (101.0) |
+| tumvi/calib-imu3_1024 | ref_intr | 0.037 | 0.4 | 101.1 (101.0) |
 | tumvi/calib-imu3_512 | own_intr | 1.553 | 25.5 | 93.1 (101.1) |
 | tumvi/calib-imu3_512 | own_intr_shift0.2 | 1.553 | 25.5 | 93.1 (101.1) |
 | tumvi/calib-imu3_512 | ref_intr | 1.487 | 21.0 | 93.2 (101.1) |
+| tumvi/calib-imu4_1024 | own_intr | 0.044 | 0.6 | 101.3 (101.0) |
+| tumvi/calib-imu4_1024 | own_intr_shift0.2 | 0.044 | 0.6 | 101.3 (101.0) |
+| tumvi/calib-imu4_1024 | ref_intr | 0.025 | 0.3 | 101.2 (101.0) |
 | tumvi/calib-imu4_512 | own_intr | 3.166 | 69.9 | 148.9 (101.1) |
 | tumvi/calib-imu4_512 | own_intr_shift0.2 | 3.166 | 69.9 | 148.9 (101.1) |
 | tumvi/calib-imu4_512 | ref_intr | 4.125 | 96.3 | 145.9 (101.1) |
@@ -410,7 +419,7 @@ Run outcomes: {'succeeded': 68}
 | passed | 0 | 68 | 0 |
 
 False positives (passed, not accurate): 68; false negatives (not passed, accurate): 0
-Runtime: median 2.4 s, worst 19.8 s; peak RSS median 338 MB, worst 527 MB
+Runtime (32-core PC): wall median 2.4 s, worst 19.8 s; CPU (user+sys) median 11.7 s, worst 36.8 s; peak RSS median 338 MB, worst 527 MB
 
 ## imu_noise (17 runs; revisions ['b39b368'])
 
@@ -446,7 +455,7 @@ Run outcomes: {'succeeded': 17}
 | passed | 0 | 17 | 0 |
 
 False positives (passed, not accurate): 17; false negatives (not passed, accurate): 0
-Runtime: median 2.62 s, worst 33.4 s; peak RSS median 1.26e+03 MB, worst 7.68e+03 MB
+Runtime (32-core PC): wall median 2.62 s, worst 33.4 s; CPU (user+sys) median 8.51 s, worst 89.2 s; peak RSS median 1.26e+03 MB, worst 7.68e+03 MB
 
 ## camera_imu (9 runs; revisions ['b39b368'])
 
@@ -476,7 +485,7 @@ Run outcomes: {'succeeded': 9}
 | passed | 6 | 0 | 0 |
 
 False positives (passed, not accurate): 0; false negatives (not passed, accurate): 0
-Runtime: median 4.59 s, worst 8.11 s; peak RSS median 421 MB, worst 500 MB
+Runtime (32-core PC): wall median 4.59 s, worst 8.11 s; CPU (user+sys) median 23.6 s, worst 37.4 s; peak RSS median 421 MB, worst 500 MB
 
 ## lidar_camera (45 runs; revisions ['b39b368'])
 
@@ -541,7 +550,7 @@ Run outcomes: {'succeeded': 39, 'failed': 6}
 | passed | 0 | 17 | 0 |
 
 False positives (passed, not accurate): 17; false negatives (not passed, accurate): 0
-Runtime: median 2.69 s, worst 3.91 s; peak RSS median 255 MB, worst 375 MB
+Runtime (32-core PC): wall median 2.69 s, worst 3.91 s; CPU (user+sys) median 6.81 s, worst 8.15 s; peak RSS median 255 MB, worst 375 MB
 
 ## lidar_imu (10 runs; revisions ['b39b368'])
 
@@ -571,7 +580,7 @@ Run outcomes: {'succeeded': 10}
 | failed | 9 | 1 | 0 |
 
 False positives (passed, not accurate): 0; false negatives (not passed, accurate): 9
-Runtime: median 290 s, worst 420 s; peak RSS median 93.4 MB, worst 95.9 MB
+Runtime (32-core PC): wall median 290 s, worst 420 s; CPU (user+sys) median 292 s, worst 422 s; peak RSS median 93.4 MB, worst 95.9 MB
 
 # Hold-out (batch 6, run once; the 7 cases of euroc/cam_checkerboard/cam1 re-run after a harness fix)
 
@@ -809,7 +818,7 @@ Run outcomes: {'succeeded': 215}
 | passed | 0 | 192 | 14 |
 
 False positives (passed, not accurate): 192; false negatives (not passed, accurate): 0
-Runtime: median 1.94 s, worst 25.4 s; peak RSS median 369 MB, worst 528 MB
+Runtime (32-core PC): wall median 1.94 s, worst 25.4 s; CPU (user+sys) median 7.51 s, worst 54.7 s; peak RSS median 369 MB, worst 528 MB
 
 ## camera_imu (26 runs; revisions ['b39b368'])
 
@@ -856,7 +865,7 @@ Run outcomes: {'failed': 8, 'succeeded': 18}
 | passed | 3 | 0 | 0 |
 
 False positives (passed, not accurate): 0; false negatives (not passed, accurate): 0
-Runtime: median 2.52 s, worst 8.27 s; peak RSS median 395 MB, worst 502 MB
+Runtime (32-core PC): wall median 2.52 s, worst 8.27 s; CPU (user+sys) median 12.8 s, worst 39.6 s; peak RSS median 395 MB, worst 502 MB
 
 ## lidar_camera (135 runs; revisions ['b39b368'])
 
@@ -1011,7 +1020,7 @@ Run outcomes: {'succeeded': 108, 'failed': 27}
 | passed | 0 | 34 | 0 |
 
 False positives (passed, not accurate): 34; false negatives (not passed, accurate): 12
-Runtime: median 2.69 s, worst 4.05 s; peak RSS median 255 MB, worst 376 MB
+Runtime (32-core PC): wall median 2.69 s, worst 4.05 s; CPU (user+sys) median 6.9 s, worst 8.32 s; peak RSS median 255 MB, worst 376 MB
 
 ## lidar_imu (4 runs; revisions ['b39b368'])
 
@@ -1035,4 +1044,44 @@ Run outcomes: {'succeeded': 4}
 | failed | 3 | 1 | 0 |
 
 False positives (passed, not accurate): 0; false negatives (not passed, accurate): 3
-Runtime: median 325 s, worst 419 s; peak RSS median 104 MB, worst 107 MB
+Runtime (32-core PC): wall median 325 s, worst 419 s; CPU (user+sys) median 327 s, worst 422 s; peak RSS median 104 MB, worst 107 MB
+
+# Extra hold-out (added after the first report: TUM-VI calib-imu2-4 at 1024 px, run once; code identical to b39b368)
+
+## camera_imu (18 runs; revisions ['7d2c65b'])
+
+| Case | Status | Validation | Not passed (enabled checks) | Accurate | Result vs reference | Wall [s] | Peak RSS [MB] |
+|---|---|---|---|---|---|---|---|
+| tumvi/calib-imu2_1024/cam0 [own_intr] | succeeded | passed |  | True | rot 0.061 deg, trans 2.6 mm, shift +0.24 ms | 8.4 | 492 |
+| tumvi/calib-imu2_1024/cam0 [own_intr_shift0.2] | succeeded | passed |  | True | rot 0.061 deg, trans 2.6 mm, shift +0.24 ms | 8.6 | 492 |
+| tumvi/calib-imu2_1024/cam0 [ref_intr] | succeeded | passed |  | True | rot 0.070 deg, trans 2.4 mm, shift +0.24 ms | 8.6 | 492 |
+| tumvi/calib-imu2_1024/cam1 [own_intr] | succeeded | passed |  | True | rot 0.032 deg, trans 2.1 mm, shift +0.25 ms | 8.4 | 492 |
+| tumvi/calib-imu2_1024/cam1 [own_intr_shift0.2] | succeeded | passed |  | True | rot 0.032 deg, trans 2.1 mm, shift +0.25 ms | 8.6 | 493 |
+| tumvi/calib-imu2_1024/cam1 [ref_intr] | succeeded | passed |  | True | rot 0.064 deg, trans 2.1 mm, shift +0.26 ms | 8.4 | 493 |
+| tumvi/calib-imu3_1024/cam0 [own_intr] | succeeded | passed |  | True | rot 0.057 deg, trans 1.8 mm, shift +0.22 ms | 7.9 | 493 |
+| tumvi/calib-imu3_1024/cam0 [own_intr_shift0.2] | succeeded | passed |  | True | rot 0.057 deg, trans 1.8 mm, shift +0.22 ms | 8.2 | 493 |
+| tumvi/calib-imu3_1024/cam0 [ref_intr] | succeeded | passed |  | True | rot 0.044 deg, trans 1.7 mm, shift +0.20 ms | 8.0 | 492 |
+| tumvi/calib-imu3_1024/cam1 [own_intr] | succeeded | passed |  | True | rot 0.032 deg, trans 1.6 mm, shift +0.22 ms | 8.0 | 495 |
+| tumvi/calib-imu3_1024/cam1 [own_intr_shift0.2] | succeeded | passed |  | True | rot 0.032 deg, trans 1.6 mm, shift +0.22 ms | 8.0 | 494 |
+| tumvi/calib-imu3_1024/cam1 [ref_intr] | succeeded | passed |  | True | rot 0.046 deg, trans 1.6 mm, shift +0.19 ms | 7.9 | 495 |
+| tumvi/calib-imu4_1024/cam0 [own_intr] | succeeded | passed |  | True | rot 0.060 deg, trans 1.4 mm, shift +0.22 ms | 7.6 | 489 |
+| tumvi/calib-imu4_1024/cam0 [own_intr_shift0.2] | succeeded | passed |  | True | rot 0.060 deg, trans 1.4 mm, shift +0.22 ms | 7.5 | 490 |
+| tumvi/calib-imu4_1024/cam0 [ref_intr] | succeeded | passed |  | True | rot 0.040 deg, trans 1.5 mm, shift +0.20 ms | 7.5 | 489 |
+| tumvi/calib-imu4_1024/cam1 [own_intr] | succeeded | passed |  | True | rot 0.033 deg, trans 1.3 mm, shift +0.20 ms | 7.5 | 489 |
+| tumvi/calib-imu4_1024/cam1 [own_intr_shift0.2] | succeeded | passed |  | True | rot 0.033 deg, trans 1.3 mm, shift +0.20 ms | 7.5 | 489 |
+| tumvi/calib-imu4_1024/cam1 [ref_intr] | succeeded | passed |  | True | rot 0.039 deg, trans 1.2 mm, shift +0.17 ms | 7.5 | 489 |
+
+| Metric (succeeded runs with a reference) | n | median | 90th pct | worst |
+|---|---|---|---|---|
+| rotation [deg] | 18 | 0.0448 | 0.062 | 0.0704 |
+| translation [mm] | 18 | 1.67 | 2.46 | 2.64 |
+| |time shift| [ms] | 18 | 0.221 | 0.246 | 0.257 |
+
+Run outcomes: {'succeeded': 18}
+
+| Validation \ vs reference | accurate | not accurate | no reference |
+|---|---|---|---|
+| passed | 18 | 0 | 0 |
+
+False positives (passed, not accurate): 0; false negatives (not passed, accurate): 0
+Runtime (32-core PC): wall median 7.95 s, worst 8.57 s; CPU (user+sys) median 37.9 s, worst 41.4 s; peak RSS median 492 MB, worst 495 MB

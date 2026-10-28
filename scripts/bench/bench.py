@@ -265,10 +265,20 @@ def batch_imu_noise(name, out):
 
 # ---------------------------------------------------------------- camera-IMU
 
-def camera_imu_cases(D, holdout):
+def camera_imu_cases(D, holdout, res_extra=None):
     e, t = f"{D}/euroc/calibration_datasets", f"{D}/tum_vi/extracted"
     chain = f"{t}/reference/pinhole-equi-%s/pinhole-equi-%s/camchain-imucam-imucalib.yaml"
     cases = []
+    if res_extra:  # extra hold-out (added after the first one): calib-imu2-4 at 1024 px, both cameras
+        for n in (2, 3, 4):
+            for cam in ("cam0", "cam1"):
+                cases.append(dict(name=f"tumvi/calib-imu{n}_1024/{cam}", cam_seq=f"{t}/exported_euroc_1024_16/dataset-calib-cam1_1024_16",
+                                  imu_seq=f"{t}/exported_euroc_1024_16/dataset-calib-imu{n}_1024_16", cam=cam, model="pinhole-equi",
+                                  target=f"{t}/reference/april_6x6_80x80cm/april_6x6_80x80cm.yaml",
+                                  cam_target=f"{t}/reference/april_6x6_80x80cm/april_6x6_80x80cm.yaml",
+                                  ref=lambda c=cam: refs.kalibr_T_cam_imu(chain % ("1024", "1024"), c),
+                                  ref_intrinsics=("kalibr", chain % ("1024", "1024"))))
+        return cases
     for cam in (["cam1"] if holdout else ["cam0"]):
         cases.append(dict(name=f"euroc/imu_april/{cam}", cam_seq=f"{e}/cam_april", imu_seq=f"{e}/imu_april", cam=cam, model="pinhole-radtan",
                           target=f"{e}/imu_april/april_6x6.yaml", cam_target=f"{e}/cam_april/april_6x6.yaml",
@@ -302,8 +312,8 @@ def euroc_as_camchain(sensor_yaml, path):
     return path
 
 
-def batch_camera_imu(name, out, holdout=False):
-    for c in camera_imu_cases(ARGS.data, holdout):
+def batch_camera_imu(name, out, holdout=False, res_extra=None):
+    for c in camera_imu_cases(ARGS.data, holdout, res_extra):
         if ARGS.only and ARGS.only not in c["name"]:
             continue
         variants = [("own_intr", 0.1), ("own_intr_shift0.2", 0.2)]
@@ -479,6 +489,7 @@ BATCHES = {
     "imu_noise": lambda out: batch_imu_noise("imu_noise", out),
     "camera_imu": lambda out: batch_camera_imu("camera_imu", out),
     "holdout_camera_imu": lambda out: batch_camera_imu("holdout_camera_imu", out, holdout=True),
+    "holdout2_camera_imu_1024": lambda out: batch_camera_imu("holdout2_camera_imu_1024", out, holdout=True, res_extra="1024"),
     "lidar_camera": lambda out: batch_lidar_camera("lidar_camera", out),
     "holdout_lidar_camera": lambda out: batch_lidar_camera("holdout_lidar_camera", out, holdout=True),
     "lidar_imu": lambda out: batch_lidar_imu("lidar_imu", out),

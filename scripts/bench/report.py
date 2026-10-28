@@ -87,4 +87,6 @@ for kind in KINDS:
     print(f"\nFalse positives (passed, not accurate): {fp}; false negatives (not passed, accurate): {fn}")
     walls = [r["timing"].get("wall_s") for r in rs if r.get("timing")]
     rss = [r["timing"].get("max_rss_mb") for r in rs if r.get("timing")]
-    print(f"Runtime: median {q(walls, 50)} s, worst {worst(walls)} s; peak RSS median {q(rss, 50)} MB, worst {worst(rss)} MB")
+    cpu = [r["timing"].get("user_s", 0) + r["timing"].get("sys_s", 0) for r in rs if r.get("timing")]
+    print(f"Runtime (32-core PC): wall median {q(walls, 50)} s, worst {worst(walls)} s; CPU (user+sys) median {q(cpu, 50)} s, "
+          f"worst {worst(cpu)} s; peak RSS median {q(rss, 50)} MB, worst {worst(rss)} MB")

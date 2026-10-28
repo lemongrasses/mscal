@@ -9,15 +9,18 @@ real-device integration? Plan, criteria and hold-out set: `benchmark_plan.md`, c
 reference is a published calibration from a tool (Kalibr, the KITTI toolbox, the Hilti provider), mostly
 made on the same recordings. "Accurate" below means "within the plan's criteria of that reference".
 
-**Size:** 529 runs on the baseline: 149 on development sequences, 380 on the hold-out (run once), plus 7
-re-runs after a harness bug (frame lists named images missing from the incomplete local EuRoC cam1 copy).
-Nothing was re-run to pass; failed runs are kept with their messages.
+**Size:** 547 runs: 149 on development sequences, 380 on the hold-out (run once), 18 on an extra hold-out
+added after review (TUM-VI calib-imu2–4 at 1024 px, the only camera–IMU sequences independent of
+development at a resolution where the method works; code identical to the baseline), plus 7 re-runs after
+a harness bug (frame lists named images missing from the incomplete local EuRoC cam1 copy). Nothing was
+re-run to pass; failed runs are kept with their messages. Raw records: 573 MB under `~/mscal_bench`.
+Two diagnostic runs/reads are labelled as such below; they changed nothing.
 
 ## Verdicts
 
 | Kind | Category | Basis (worst cases next to typical; † = development sequence, optimistic) |
 |---|---|---|
-| Camera–IMU | **Acceptable on well-conditioned data**; fails safely otherwise | TUM-VI 1024 cam0† 0.06° / 1.2 mm / +0.2 ms, cam1 (hold-out) 0.04° / 1.3 mm; stereo consistency 0.04° / 0.5 mm; EuRoC cam0† 0.33° / 9 mm. On TUM-VI 512 (5 sequences) 0.8–5.3°, 10–72 mm, −10…+32 ms or the run stops, and **validation failed every one of them**: 0 false positives in 35 runs |
+| Camera–IMU | **Acceptable on well-conditioned data** (confirmed on independent sequences); fails safely otherwise | Independent TUM-VI calib-imu2–4 at 1024 px, both cameras: 0.03–0.07°, 1.2–2.6 mm, +0.17…+0.26 ms, all 18 passed; stereo consistency 0.02–0.05° / 0.3–0.8 mm. Development: TUM-VI 1024† 0.06° / 1.2 mm, EuRoC cam0† 0.33° / 9 mm (0.08° with k3 intrinsics). At 512 px (5 sequences) 0.8–5.3°, 10–72 mm, −10…+32 ms or the run stops, and **validation failed every one of them**: 0 false positives, 0 false negatives in 53 runs |
 | Camera intrinsics | **Functional, limited evidence; validation defect** | TUM-VI 1024 0.78–1.05 px model RMS (fx +0.2–0.3 %); TUM-VI 512, 16 cameras: fx −1.1…+1.1 %, 0.7–4.4 px RMS; EuRoC† 1.7–4.0 px (fx +0.3…+1.3 %). **No run meets the 1 px criterion** (269 with a reference). On single-image or weak data (KITTI, own capture) errors reach 127 px RMS (cx −104 px) **and validation passes them** |
 | IMU noise | **Functional; white noise well determined, random walk not** | N: five axes within 0.91–1.10 of TUM's values in all 17 windows (9 h to 111 h), spread < ±2 %; accel y at 0.73 (just outside ±25 %). K: 0.10–2.34 of the reference across windows |
 | LiDAR–IMU | **Functional, single-recording evidence; validation (correctly) fails the data** | One 89.5 s Hilti recording, 3 IMUs × 4–5 windows: 0.04–0.32°, 15–23 mm (45–49 mm on the first half alone), against the provider calibration; time shift +9…+12 ms (no reference). Validation failed all 14: rotation excitation 0.13–0.15 rad/s < 0.2 |
@@ -25,22 +28,22 @@ Nothing was re-run to pass; failed runs are kept with their messages.
 
 ## Camera–IMU
 
-- **Data:** EuRoC imu_april cam0†; TUM-VI calib-imu1 512† and 1024† cam0, cam1 (hold-out); calib-imu2–4 512 (downloaded hold-out, both cameras). EuRoC cam1 not evaluable: the local ASL copy has no cam1 images (the bag is complete).
-- **Accuracy:** see verdicts. EuRoC 0.31–0.33° with mscal's or the reference intrinsics (the earlier 0.083° in `camera_imu.md` used k3 intrinsics, not the default).
+- **Data:** EuRoC imu_april cam0†; TUM-VI calib-imu1 512† and 1024† cam0, cam1 (hold-out); calib-imu2–4 at 512 (hold-out) and at 1024 (extra hold-out), both cameras. EuRoC cam1 not evaluable: the local ASL copy has no cam1 images (the bag is complete).
+- **Accuracy:** see verdicts. EuRoC is 0.31–0.33° with the default intrinsics (k3 off) or EuRoC's published 4-coefficient intrinsics. A diagnostic run of the earlier configuration (mscal intrinsics with k3) on the baseline reproduces the 0.083° / 10.0 mm / −0.48 ms of `camera_imu.md` exactly. So there is no regression; on this lens the rotation depends on the distortion model.
 - **Robustness:** `max_shift_s` 0.1 and 0.2 give identical results in every case; reference vs own intrinsics differ by ≤ 1.5 mm on 1024, more on 512 (where both fail).
-- **Repeatability / consistency:** T_cam1_cam0 from the two cameras' results matches the stereo reference to 0.02–0.04° and 0.5–1.9 mm (baseline 100.5 vs 101.0 mm). On 512 it is off by 1.5–4.1° and 21–96 mm.
-- **Validation:** 0 false positives, 0 false negatives (35 runs incl. hold-out). Failing runs stop with explicit reasons (posed-frame pairs, accelerometer fit, timestamps).
+- **Repeatability / consistency:** T_cam1_cam0 from the two cameras' results matches the stereo reference to 0.02–0.05° and 0.3–1.9 mm on all four 1024 sequences (baselines 99.1–101.5 vs 101.0 mm). At 512 it is off by 1.5–4.1° and 21–96 mm. The time shift is +0.17…+0.26 ms on every 1024 sequence (the reference states 0).
+- **Validation:** 0 false positives, 0 false negatives (53 runs incl. both hold-outs). Failing runs stop with explicit reasons (posed-frame pairs, accelerometer fit, timestamps).
 - **Observability / data:** at 512 px the AprilGrid is posed in too few consecutive frames for this method; the 512 results show it, and the validator rejects them.
-- **Runtime:** ≤ 8 s, peak 0.5 GB.
+- **Runtime:** ≤ 9 s wall, ≤ 41 s CPU, peak 0.5 GB.
 
 ## Camera intrinsics
 
 - **Data:** EuRoC cam_april/cam_checkerboard cam0†, cam1 (no reference on disk); TUM-VI calib-cam1 512†/1024† cam0, cam1; calib-cam2–8 512 (hold-out, 14 cameras); KITTI 5 drives × 4 cameras; own capture.
 - **Accuracy:** the 1 px criterion was not met anywhere. On TUM-VI the comparison is limited by the reference itself: its 512 and 1024 exports disagree by 0.36–0.46 px RMS, 1.6–2.2 px max, 0.3–0.4 % in fx. Within that, 1024 is close (0.8–1.0 px RMS). 512 shows a sequence-to-sequence fx spread of about ±1 % (development sequence +0.1…+1.1 %, new sequences −1.1…+0.9 %), larger than the reference's own spread.
 - **Robustness / repeatability** (five 50 % frame subsets): TUM-VI 1024 fx within ±0.1 %; TUM-VI 512 mostly within ±0.2 %, but some subsets reach +1.5…+2.3 % with 0.6–0.9 px reprojection RMS, and their distortion runs away at the image edge (up to 240 px). They still pass. EuRoC within ±0.5 % (checkerboard cam1 −1.6 %). k3 on: unstable wherever the data is weak.
-- **KITTI and own data — validation defect (significant, reproducible):** the KITTI calibration drives are a static scene; the algorithm's duplicate-frame filter leaves one distinct image (13 board views, 10 used). Results reach cx −104 px, cy −84 px, fx +9.5 %, and **validation passes them**: `min_views` counts board views from a single image, and only the Advisory `focal_std_ratio` objects. KITTI's own reference is also single-shot (cx fixed at 690; across dates cy varies 16 px, model difference up to 16 px). The own capture: fx +8.5 % (k3 off) / +2.4 % (k3 on) against an earlier OpenCV result, passing.
+- **KITTI and own data — validation defect (significant, reproducible):** the KITTI calibration drives are a static scene; the algorithm's duplicate-frame filter leaves one distinct image (13 board views, 10 used). Results reach cx −104 px, cy −84 px, fx +9.5 %, and **validation passes them**: `min_views` counts board views from a single image, and only the Advisory `focal_std_ratio` objects. KITTI's own reference is also single-shot (cx fixed at 690; across dates cy varies 16 px, model difference up to 16 px). A diagnostic read of the LiDAR–camera runs confirms the ill-conditioning: on every KITTI camera the boards fit both KITTI's reference intrinsics and mscal's very different ones (cx up to 104 px apart) with PnP reprojection ≤ 0.25 px, and no board is rejected. The single image does not determine the principal point. That the large offsets fall on the right cameras (image_01/03) is not explained further. The own capture: fx +8.5 % (k3 off) / +2.4 % (k3 on) against an earlier OpenCV result, passing.
 - **Validation:** 9 of 269 compared runs failed validation; none of the others is within the criterion. Against the benchmark criterion, then, the validator never rejects an inaccurate intrinsics result except on its own RMS checks. Partly that reflects how strict the criterion is relative to the references, but the KITTI/own cases are errors of tens of pixels.
-- **Runtime:** median 2 s, worst 25 s, peak 0.5 GB.
+- **Runtime:** median 2 s wall (12 s CPU), worst 25 s, peak 0.5 GB.
 
 ## IMU noise (Allan)
 
@@ -56,7 +59,8 @@ Nothing was re-run to pass; failed runs are kept with their messages.
 - **Accuracy vs the provider calibration:** whole run 0.14–0.20°, 18–20 mm for all three IMUs. Halves 0.04–0.32°, 15–23 mm, except the first half: 45–49 mm, mostly along the LiDAR vertical, the same physical error in all three IMU frames, with trajectory scale 0.93–0.95. The time shift is +9…+12 ms in every run, consistent across IMUs and windows; the provider states none.
 - **Robustness:** `max_shift_s` 0.2 gives identical results.
 - **Validation** failed all 14 runs: weakest rotation excitation 0.13–0.15 rad/s against the 0.2 minimum, plus residual, trajectory scale and translation std. Against the provider these are false negatives, but the recording really is weakly excited (the review window shows the same before any run). The LiDAR odometry is 2–7 % short (trajectory scale 0.93–0.98, KI-4).
-- **Runtime:** 3–7 min per run (32 cores), peak 0.1 GB.
+- **Runtime:** 3–7 min per run, effectively single-threaded (CPU time ≈ wall time), peak 0.1 GB. On the Jetson's slower cores expect several times that.
+- **First-half window:** `max_scans` limits the scans only; the angular-acceleration check of those runs still uses the whole IMU stream, so their validation numbers are not purely first-half.
 - **Evidence limit:** one 89 s recording. Independent recordings would need further Hilti sequences (several GB each; owner's decision, see the plan).
 
 ## LiDAR–camera
@@ -105,7 +109,7 @@ Each needs its own development and evaluation cycle, on data other than these be
 
 - **Acquisition and recording infrastructure: yes.** Nothing here blocks the device layer, recording or the Basler adapter work. Calibrations are computed from recordings, so they can be re-run when algorithms improve.
 - **Using calibration results from the own rig:**
-  - **Camera–IMU** (the first rig's main calibration): usable on well-conditioned recordings. Use enough resolution and target views that most frames are posed, and rotation about every axis (the review window shows both). Validation has been reliable here.
+  - **Camera–IMU** (the first rig's main calibration): usable on well-conditioned recordings, confirmed on independent sequences (TUM-VI 1024: ≤ 0.07°, ≤ 2.6 mm, ≤ 0.26 ms). Use enough resolution and target views that most frames are posed, and rotation about every axis (the review window shows both); estimate k3 where the lens needs it (EuRoC: 0.08° vs 0.33°). Validation has been reliable here (0 FP, 0 FN in 53 runs).
   - **Camera intrinsics:** usable on recordings with many distinct poses. Do not trust validation alone until defect 1 is fixed; check that the recording has many distinct frames (the capture window's coverage).
   - **IMU noise:** white-noise values can be used; random walk only as an order of magnitude.
   - **LiDAR–IMU and LiDAR–camera:** not validated to a level that supports accuracy claims; known issues remain. LiDAR is not in the first rig.
