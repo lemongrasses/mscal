@@ -128,6 +128,7 @@ QEMU (emulated, not a Jetson). Results apply to the named commit only.
 |---|---|---|---|
 | d47f554 | full rebuild, 956 s | 118/118 passed (6 dataset tests skipped: no data in the container) | first bounded run; includes the four review windows |
 | 2168c35 | stopped at 120 s on purpose | — | `MSCAL_CHECK_TIMEOUT_S=120`: the container ended itself (exit 124), the summary was published by the trap, the container was removed |
+| 1bb1bf2 | full rebuild, 1028 s | 125/125 passed (6 dataset tests skipped) | includes the device layer (`Devices.*`); pylon adapter not built (option off); container exited 0 and was removed |
 
 Earlier results (107/107 on 5b2d14c; a run on the code of 1076834 whose 118 tests passed at 14:53 UTC on
 Oct 23 but which never wrote its summary and stayed up for four days) do not verify later commits. The
