@@ -7,3 +7,10 @@ target_link_libraries(mscal_devices
   PUBLIC mscal::data mscal::model mscal::core
   PRIVATE opencv_core opencv_imgcodecs opencv_imgproc Threads::Threads)
 mscal_set_warnings(mscal_devices)
+
+if(MSCAL_WITH_PYLON)
+  find_package(pylon CONFIG REQUIRED HINTS /opt/pylon/share/pylon/cmake)
+  target_sources(mscal_devices PRIVATE src/pylon_device.cpp)
+  target_compile_definitions(mscal_devices PRIVATE MSCAL_WITH_PYLON)
+  target_link_libraries(mscal_devices PRIVATE pylon::pylon)
+endif()

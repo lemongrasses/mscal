@@ -101,12 +101,14 @@ TEST_F(Devices, GatesAreClosedByDefaultAndFailClosed) {
   const auto open = devices::read_hardware_policy(base_ / "open.json");  // a test file, not this machine's policy
   EXPECT_TRUE(open.hardware_enabled);
   EXPECT_FALSE(open.configuration_enabled);
-  // No adapter in the default build: the build gate refuses first, whatever the policy says.
-  EXPECT_TRUE(devices::compiled_adapters().empty());
-  for (const auto& policy : {devices::HardwarePolicy{}, open}) {
-    auto d = devices::open_hardware("pylon", "", policy);
-    ASSERT_FALSE(d.ok());
-    EXPECT_EQ(d.error().code, "device.gate.build");
+  // The open policy goes to open_hardware only in a build without adapters, where the build gate refuses
+  // first (in an adapter build it would reach the adapter; test_devices_pylon covers that build).
+  if (devices::compiled_adapters().empty()) {
+    for (const auto& policy : {devices::HardwarePolicy{}, open}) {
+      auto d = devices::open_hardware("pylon", "", policy);
+      ASSERT_FALSE(d.ok());
+      EXPECT_EQ(d.error().code, "device.gate.build");
+    }
   }
 }
 

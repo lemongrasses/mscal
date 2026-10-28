@@ -8,7 +8,8 @@
 # What is tested is a snapshot of the committed HEAD (git archive), not the working tree: the
 # summary names the exact commit, and edits made while the check runs cannot leak into it.
 # Build trees live in the Docker volume "mscal-jetson-build" (kept between runs). Results go to
-# build/docker-jetson/ (jetson_check.txt, jetson_test.log, container.log).
+# build/docker-jetson/ (jetson_check.txt, jetson_test.log from the container; container.log and wrapper.txt
+# from this script, which cannot append to the container's root-owned files).
 #
 # Bounded (2026-10-28: a run whose tests had passed stayed "Up" for four days after its wrapper was
 # killed, and never wrote its summary): the container runs detached under a name, with an init
@@ -29,7 +30,7 @@ TEST_TIMEOUT="${MSCAL_TEST_TIMEOUT_S:-1800}"
 NAME="mscal-arm64-check-$$"
 
 mkdir -p "$OUT"
-rm -f "$OUT/jetson_check.txt" "$OUT/jetson_test.log" "$OUT/container.log"
+rm -f "$OUT/jetson_check.txt" "$OUT/jetson_test.log" "$OUT/jetson_build.log" "$OUT/container.log" "$OUT/wrapper.txt"
 # Snapshot of HEAD (tracked files only; scripts/dev.local.sh and other local files are not in it).
 rev="$(git -C "$ROOT" rev-parse --short HEAD)"
 dirty="$(git -C "$ROOT" status --porcelain | wc -l)"
@@ -61,6 +62,9 @@ else
   rc=124
 fi
 docker logs "$NAME" > "$OUT/container.log" 2>&1 || true
-[ "$rc" = 124 ] && echo "check: TIMEOUT after ${CHECK_TIMEOUT} s" | tee -a "$OUT/jetson_check.txt"
-echo "container exit code: $rc" | tee -a "$OUT/jetson_check.txt"
+{
+  echo "commit: $rev"
+  [ "$rc" = 124 ] && echo "check: TIMEOUT after ${CHECK_TIMEOUT} s"
+  echo "container exit code: $rc"
+} | tee "$OUT/wrapper.txt"
 exit "$rc"

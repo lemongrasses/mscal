@@ -36,6 +36,29 @@ planned now (owner: native SDKs for live sensors).
 
 `mscal devices` prints the state of the gates without touching hardware.
 
+## Basler (pylon) adapter
+
+`src/devices/src/pylon_device.cpp`, built only with `-DMSCAL_WITH_PYLON=ON` (pylon SDK under `/opt/pylon`).
+**Compiled, never run against hardware.** What it would do once the owner opens gate 2:
+
+- `open()`: `PylonInitialize`, enumerate, pick the camera by serial (or the only one), open it. The
+  instant camera is created only here, and its default configuration handler, which writes acquisition
+  and trigger settings when the camera opens, is removed first, so no setting is written.
+- `settings_snapshot()`: reads exposure, gain, trigger, frame rate, pixel format, chunk / PTP nodes as
+  text; never writes.
+- `start()`: grabs with the camera as configured; Mono8 as is, other mono formats as 16-bit, Bayer /
+  colour converted to BGR on the host (the camera's pixel format is not changed). Device stamps are the
+  camera's counter as pylon reports it, recorded with the clock "unit and epoch unconfirmed".
+
+Gate checks come before every SDK call; `pylon::sdk_calls()` counts calls into the SDK. Test
+(`test_devices_pylon`, only in that build): with the gate closed, `open_hardware` and `make_device`
+refuse and the counter stays 0. Tests never pass an open policy to an adapter build.
+
+Found while building it (2026-10-28): the default `test_devices` gate test, run once in the pylon
+build, passed a test-only open policy to `open_hardware`, which constructed (not opened) a device
+object. No `PylonInitialize`, enumeration or camera access happened (those are only in `open()`). The
+test now skips that case in adapter builds, and the adapter creates its camera object only in `open()`.
+
 ## Recording
 
 ```
@@ -75,7 +98,7 @@ fingerprints the manifest with the data.
 
 ## Evidence
 
-Synthetic tests only (`tests/unit/test_devices.cpp`): gates closed and fail-closed; replay → record →
+Synthetic tests only (`tests/unit/test_devices.cpp`; the pylon adapter: compile check and refusal path only): gates closed and fail-closed; replay → record →
 import byte-identical with the dataset's time base; mixed device clocks refused on device time; host
 receive time with each device clock beside the data (the simulated 30 ppm drift recovered from
 `device_stamps.csv`); drops counted and consistent with the files; a recording opened by the existing

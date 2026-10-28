@@ -5,7 +5,8 @@ algorithms and the GUI, so the same workflows run on recorded datasets, ROS 2 re
 sensors; offline interfaces and mock devices first; Basler first among the native drivers, through its
 native SDK. **No hardware is connected to, configured or operated until the owner authorises it.**
 Timing is not assumed (no hardware trigger, GNSS time or PTP assumed): `docs/timing.md`.
-Implemented so far: section 1, the offline part of 2 and 3 (`src/devices`, `docs/devices.md`), section 6.
+Implemented so far: section 1, the offline part of 2 and 3 (`src/devices`, `docs/devices.md`), the Basler
+adapter behind `MSCAL_WITH_PYLON` (compiled, never run against hardware), section 6.
 **Date:** 2026-10-23
 **Deciders:** Product/project owner (layer, gates, SDK choice, when hardware is enabled), engineering
 (details)

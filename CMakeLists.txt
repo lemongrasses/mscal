@@ -18,6 +18,9 @@ option(MSCAL_BUILD_GUI   "Build the Qt Widgets GUI (mscal-gui)" ON)
 option(MSCAL_BUILD_TESTS "Build unit and end-to-end tests" ON)
 option(MSCAL_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" OFF)
 option(MSCAL_WITH_CERES "Ceres Solver for the optional camera-IMU nonlinear refinement" ON)
+# Hardware adapters (ADR-0007): off by default, in CI and in the ARM64 container. Operating a device also
+# needs the owner's machine-level hardware policy (docs/devices.md).
+option(MSCAL_WITH_PYLON "Basler cameras through the native pylon SDK (gate 1 of 3)" OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(Warnings)

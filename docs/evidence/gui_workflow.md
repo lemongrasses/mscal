@@ -117,4 +117,21 @@ evidence tests pass under ASan. The review windows' tests (`GuiFlow`, `ImuCaptur
 - Performance with many runs: the History run list asks for every run's state (each looks at the
   adopted slots); fine for tens of runs, not measured for hundreds.
 - The real Jetson display, live cameras and the Basler SDK (hardware; not operated in this phase).
-- GUI on ARM64: the emulated Jetson-like container (aarch64, NVIDIA OpenCV 4.8.0, `scripts/docker_check.sh`) builds and tests the headless preset only: 107/107 passed on 5b2d14c. The GUI build on ARM64 and the real Jetson are not covered.
+- GUI on ARM64: the emulated Jetson-like container (aarch64, NVIDIA OpenCV 4.8.0, `scripts/docker_check.sh`) builds and tests the headless preset only. The GUI build on ARM64 and the real Jetson are not covered.
+
+## ARM64 (emulated)
+
+`scripts/docker_check.sh` builds and tests a `git archive` snapshot of HEAD in the Jetson-like image under
+QEMU (emulated, not a Jetson). Results apply to the named commit only.
+
+| Commit | Build | Tests | Notes |
+|---|---|---|---|
+| d47f554 | full rebuild, 956 s | 118/118 passed (6 dataset tests skipped: no data in the container) | first bounded run; includes the four review windows |
+| 2168c35 | stopped at 120 s on purpose | — | `MSCAL_CHECK_TIMEOUT_S=120`: the container ended itself (exit 124), the summary was published by the trap, the container was removed |
+
+Earlier results (107/107 on 5b2d14c; a run on the code of 1076834 whose 118 tests passed at 14:53 UTC on
+Oct 23 but which never wrote its summary and stayed up for four days) do not verify later commits. The
+cause of that hang was not determined: the tests had finished and the final copy step never ran. The
+check is now bounded instead: detached named container with `--init`, CPU / memory / process limits, a
+hard time limit inside the container, a host-side wait with timeout, `docker logs` saved, the container
+always removed, `ctest --timeout` per test, results written from a trap.
