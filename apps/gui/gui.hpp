@@ -19,6 +19,7 @@
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/evidence.hpp"
 #include "mscal/engine/imu_capture.hpp"
+#include "mscal/engine/lidar_camera_capture.hpp"
 #include "mscal/engine/lidar_imu_capture.hpp"
 #include "mscal/engine/workflow.hpp"
 
@@ -325,6 +326,41 @@ class LidarImuCaptureWindow : public QDialog {
   QLabel *view_, *scan_label_, *summary_, *hints_;
   QProgressBar* bars_[4];
   QProgressBar *angular_, *pairs_;
+  QSlider* slider_;
+  QPushButton *play_, *calibrate_;
+  QLineEdit* name_;
+  QTimer timer_;
+};
+
+// LiDAR-camera capture window (ADR-0006 principles, its own indicators): replays a static multi-board
+// scene with the boards posed in the frame the run would use and their camera normal diversity against
+// the checks, the frames the run searches, the nearest LiDAR scan drawn under the coarse prior, and the
+// kind's caution (KI-2, KI-3); Calibrate creates a lidar_camera task (engine::LidarCameraCaptureSession
+// holds the logic).
+class LidarCameraCaptureWindow : public QDialog {
+  Q_OBJECT
+ public:
+  // `inputs`: the task form's input sources (e.g. external intrinsics), kept by the created task.
+  LidarCameraCaptureWindow(Engine& engine, std::unique_ptr<engine::LidarCameraCaptureSession> session,
+                           std::vector<std::string> sensors, Json base, Json thresholds,
+                           std::map<std::string, std::string> inputs, QWidget* parent = nullptr);
+  ~LidarCameraCaptureWindow() override;
+  const std::string& created_task() const { return created_task_; }
+  // Also used by tests.
+  void show_frame(std::size_t index);
+  void calibrate();
+  engine::LidarCameraCaptureSession& session() { return *session_; }
+
+ private:
+  Engine& engine_;
+  std::unique_ptr<engine::LidarCameraCaptureSession> session_;
+  std::vector<std::string> sensors_;
+  std::string created_task_;
+  Json base_, thresholds_;
+  std::map<std::string, std::string> inputs_;
+  std::size_t current_ = 0;
+  QLabel *image_, *frame_label_, *summary_, *hints_;
+  QProgressBar *boards_, *diversity_, *searched_;
   QSlider* slider_;
   QPushButton *play_, *calibrate_;
   QLineEdit* name_;

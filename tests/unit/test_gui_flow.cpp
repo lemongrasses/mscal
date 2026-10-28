@@ -726,6 +726,89 @@ TEST(GuiFlow, LidarImuRecordingReviewShowsTheCautionAndCreatesTheTask) {
   fs::remove_all(root);
 }
 
+TEST(GuiFlow, LidarCameraRecordingReviewPicksTheFrameTheRunUses) {
+  ui_test::App app;
+  const fs::path root = fs::temp_directory_path() / ("mscal_flow_lcr_" + new_id("t"));
+  mscal::testing::LidarCameraScene scene;
+  render_board_frames(root / "intrinsics", 30, scene.K, scene.size, 11);
+  scene.write_kitti_raw(root / "scene", 0.01, 7);
+  {
+    auto e = Engine::create_workspace(root / "ws", "lidar rig", model::WorkspaceKind::Project).value();
+    ASSERT_TRUE(e->add_sensor("cam0", model::SensorRole::Camera).ok());
+    ASSERT_TRUE(e->add_sensor("lidar0", model::SensorRole::Lidar).ok());
+    engine::DatasetImport di;
+    di.path = root / "intrinsics";
+    di.reader = "image_folder";
+    di.name = "board";
+    di.bindings["images"] = "cam0";
+    const auto d = e->import_dataset(di).value();
+    engine::TaskSpec spec;
+    spec.kind = "camera_intrinsics";
+    spec.name = "cam0 intrinsics";
+    spec.sensors = {"cam0"};
+    spec.dataset_ids = {d.id};
+    spec.settings["target"] = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+    spec.settings["max_detect_frames"] = 0;
+    const auto t = e->create_task(spec).value();
+    const auto r = e->start_run(t.id).value()->wait().value();
+    ASSERT_TRUE(e->adopt(e->validate(r.id, model::ValidationMode::Acceptance).value().id, "t").ok());
+    engine::DatasetImport ds;
+    ds.path = root / "scene";
+    ds.reader = "kitti_raw";
+    ds.name = "scene";
+    ds.bindings = {{"image_00", "cam0"}, {"velodyne_points", "lidar0"}};
+    ASSERT_TRUE(e->import_dataset(ds).ok());
+  }
+  engine::LidarCameraCaptureStatus review;
+  {
+    MainWindow w;
+    w.show();
+    ASSERT_TRUE(w.open_workspace(QString::fromStdString((root / "ws").string())));
+    auto* wf = qobject_cast<WorkflowPage*>(open_tab(w, "Workflow"));
+    auto* next = wf->findChild<QPushButton*>("next_button");
+    ASSERT_EQ(next->text(), "Create task…");
+    next->click();
+    QWidget* tasks = w.tabs()->currentWidget();
+    tasks->findChild<TargetEditor*>()->set_value({{"type", "checkerboard_set"}, {"square_size_m", scene.square}});
+    bool disabled_at_start = false, enabled_after = false;
+    QString caution, hints;
+    std::size_t lidar_px = 0;
+    on_modal([&](QWidget* m) {
+      auto* win = qobject_cast<LidarCameraCaptureWindow*>(m);
+      ASSERT_NE(win, nullptr);
+      disabled_at_start = !button(m, "Calibrate")->isEnabled();
+      button(m, "Next searched frame")->click();
+      enabled_after = button(m, "Calibrate")->isEnabled();
+      review = win->session().status();
+      lidar_px = win->session().frame(0).value().lidar_px.size();
+      caution = m->findChild<QLabel*>("lidar_camera_caution")->text();
+      hints = m->findChild<QLabel*>("lidar_camera_hints")->text();
+      win->calibrate();
+    });
+    button(tasks, "Review recording…")->click();
+    EXPECT_TRUE(disabled_at_start);  // one of the two searched frames looked at
+    EXPECT_TRUE(enabled_after);
+    EXPECT_GE(review.boards, review.required_boards);
+    EXPECT_GE(review.diversity, review.required_diversity);
+    EXPECT_GT(lidar_px, 0u);  // the scan is drawn in under the default prior
+    EXPECT_TRUE(caution.contains("KI-2")) << caution.toStdString();
+    EXPECT_TRUE(hints.contains("show only in the run")) << hints.toStdString();
+    wait_run(tasks);
+    w.close();
+  }
+  // The window picked the frame the run used, with the same boards.
+  auto e = Engine::open_workspace(root / "ws").value();
+  const auto runs = e->store().runs();
+  const auto it = std::find_if(runs.begin(), runs.end(), [](const model::Run& r) { return r.kind == "lidar_camera"; });
+  ASSERT_NE(it, runs.end());
+  ASSERT_EQ(it->status, model::RunStatus::Succeeded) << it->message;
+  EXPECT_EQ(it->diagnostics["camera_frame"].get<std::size_t>(), review.best_frame);
+  EXPECT_EQ(it->diagnostics["boards_detected"].get<std::size_t>(), review.boards_detected);
+  EXPECT_EQ(it->settings["target"]["type"], "checkerboard_set");
+  e.reset();
+  fs::remove_all(root);
+}
+
 TEST(GuiFlow, LidarCameraAdoptedWithCautionThenOutdatedByRecalibration) {
   ui_test::App app;
   const fs::path root = fs::temp_directory_path() / ("mscal_flow_lc_" + new_id("t"));

@@ -67,6 +67,12 @@ CameraImuCaptureWindow::CameraImuCaptureWindow(Engine& engine, std::unique_ptr<e
   hints_->setWordWrap(true);
   hints_->setTextFormat(Qt::RichText);
   right->addWidget(hints_);
+  auto* preflight = new QLabel("Preflight guidance: a full bar means the recording meets what that check needs as input, "
+                               "not that the calibration will pass or is accurate.");
+  preflight->setObjectName("preflight_note");
+  preflight->setWordWrap(true);
+  preflight->setStyleSheet("color:#5f6368");
+  right->addWidget(preflight);
   right->addWidget(new QLabel("Keep the target in view; rotate about every axis and move along every axis."));
   play_ = new QPushButton("Play");
   auto* step = new QPushButton("Step");

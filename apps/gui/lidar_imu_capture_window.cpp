@@ -103,6 +103,12 @@ LidarImuCaptureWindow::LidarImuCaptureWindow(Engine& engine, std::unique_ptr<eng
   hints_->setWordWrap(true);
   hints_->setTextFormat(Qt::RichText);
   right->addWidget(hints_);
+  auto* preflight = new QLabel("Preflight guidance: a full bar means the recording meets what that check needs as input, "
+                               "not that the calibration will pass or is accurate.");
+  preflight->setObjectName("preflight_note");
+  preflight->setWordWrap(true);
+  preflight->setStyleSheet("color:#5f6368");
+  right->addWidget(preflight);
   if (auto algo = engine_.registry().algorithm(kAlgorithm); algo && !algo->info().caution.empty()) {
     auto* caution = new QLabel("<p style='background:#fef7e0;border:1px solid #f9ab00;padding:4px'><b>Caution:</b> " +
                                qs(algo->info().caution).toHtmlEscaped() + "</p>");

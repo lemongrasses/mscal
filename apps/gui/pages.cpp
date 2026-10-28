@@ -335,11 +335,13 @@ void TaskPage::rebuild_forms(const std::string& algorithm_id) {
   advanced_ = new SettingsForm(algo->info().settings, true);
   // Capture windows per kind (ADR-0006 principles, each with its own indicators).
   const std::string kind = algo->info().kind;
-  capture_->setVisible(kind == "camera_intrinsics" || kind == "imu_noise" || kind == "camera_imu" || kind == "lidar_imu");
+  capture_->setVisible(kind == "camera_intrinsics" || kind == "imu_noise" || kind == "camera_imu" || kind == "lidar_imu" ||
+                       kind == "lidar_camera");
   capture_->setText(kind == "camera_intrinsics" ? "Capture frames…" : "Review recording…");
   capture_->setToolTip(kind == "imu_noise"    ? "Replay the IMU recording: how much of it is at rest, against the duration check"
                        : kind == "camera_imu" ? "Replay camera and IMU: target in view, rotation per axis against the excitation check"
                        : kind == "lidar_imu"  ? "Replay LiDAR and IMU: scans from above, rotation and angular acceleration against the excitation checks"
+                       : kind == "lidar_camera" ? "Replay the board scene: boards posed in the frame the run uses and their orientations, LiDAR drawn in"
                                               : "Review the recording frame by frame (corners, coverage), accept frames, then calibrate");
   basic_host_->layout()->addWidget(basic_);
   advanced_host_->layout()->addWidget(advanced_);
@@ -607,6 +609,37 @@ void TaskPage::open_capture() {
     if (!session.ok()) return show_error(this, session.error());
     CameraImuCaptureWindow dlg(*engine_, std::move(session).value(), {sensor, imu}, base,
                                current_task ? current_task->acceptance.thresholds : Json::object(), selected_inputs(), this);
+    if (dlg.exec() != QDialog::Accepted || dlg.created_task().empty()) return;
+    emit changed();
+    task_id_ = dlg.created_task();
+    draft_ = false;
+    refresh();
+    run_task();
+    return;
+  }
+  if (auto a = engine_->registry().algorithm(ss(algorithm_->currentData().toString())); a && a->info().kind == "lidar_camera") {
+    if (sensor_combos_.size() < 2) return;
+    const std::string lidar = ss(sensor_combos_[1]->currentData().toString());
+    std::string cam_stream, lidar_stream;
+    if (auto d = engine_->store().dataset(dataset); d.ok()) {
+      for (const auto& b : d.value().streams) {
+        if (b.sensor_id == sensor && b.kind == "images") cam_stream = b.stream;
+        if (b.sensor_id == lidar && b.kind == "lidar") lidar_stream = b.stream;
+      }
+    }
+    if (cam_stream.empty() || lidar_stream.empty()) {
+      return show_error(this, make_error("gui.input", "the dataset needs an image stream of the camera and a LiDAR stream of the LiDAR"));
+    }
+    Json base = basic_->values();
+    const Json advanced = advanced_->values();  // items() only references it
+    for (auto& [k, v] : advanced.items()) base[k] = v;
+    base["target"] = target_->value();
+    const auto inputs = selected_inputs();
+    auto session = engine::LidarCameraCaptureSession::open(*engine_, dataset, cam_stream, lidar_stream, base, sensor, inputs,
+                                                           current_task ? &*current_task : nullptr);
+    if (!session.ok()) return show_error(this, session.error());
+    LidarCameraCaptureWindow dlg(*engine_, std::move(session).value(), {sensor, lidar}, base,
+                                 current_task ? current_task->acceptance.thresholds : Json::object(), inputs, this);
     if (dlg.exec() != QDialog::Accepted || dlg.created_task().empty()) return;
     emit changed();
     task_id_ = dlg.created_task();

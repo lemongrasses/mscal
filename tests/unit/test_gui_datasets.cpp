@@ -292,14 +292,55 @@ TEST_F(DatasetFlow, KittiLidarCameraFailedValidationIsExplained) {
   create_and_run([&](QWidget* tasks) { tasks->findChild<TargetEditor*>()->set_value(boards); }, 600000);
   validate();
   adopt();
-  // LiDAR-camera: target copied from the intrinsics task on the same recording.
-  create_and_run([&](QWidget* tasks) {
-    EXPECT_EQ(tasks->findChild<TargetEditor*>()->value().value("type", ""), "checkerboard_set");
-  }, 600000);
+  // LiDAR-camera: target copied from the intrinsics task on the same recording; review the recording
+  // (boards posed in the searched frames, the LiDAR drawn in), Calibrate creates the task and runs it.
+  ASSERT_EQ(next_text(), "Create task…");
+  next_->click();
+  QWidget* tasks = w_->tabs()->currentWidget();
+  EXPECT_EQ(tasks->findChild<TargetEditor*>()->value().value("type", ""), "checkerboard_set");
+  engine::LidarCameraCaptureStatus review;
+  bool calibrated = false;
+  on_modal([&](QWidget* m) {
+    auto* win = qobject_cast<LidarCameraCaptureWindow*>(m);
+    ASSERT_NE(win, nullptr);
+    for (std::size_t i = 0; i < win->session().frame_count(); ++i) win->show_frame(i);
+    review = win->session().status();
+    win->show_frame(review.best_frame);
+    auto* caution = m->findChild<QLabel*>("lidar_camera_caution");
+    ASSERT_NE(caution, nullptr);
+    EXPECT_TRUE(caution->text().contains("KI-2"));
+    if (const char* shots = std::getenv("MSCAL_SHOT_DIR")) {
+      QApplication::processEvents();
+      m->grab().save(QString::fromStdString((fs::path(shots) / "lidar_camera_review_kitti.png").string()));
+    }
+    calibrated = button(m, "Calibrate")->isEnabled();
+    if (calibrated) win->calibrate();
+    else qobject_cast<QDialog*>(m)->reject();
+  });
+  button(tasks, "Review recording…")->click();
+  std::printf("[review] frame %zu, %zu boards detected, %zu posed (needs %zu), diversity %.3f (needs %.2f), best any %zu, enough %d\n",
+              review.best_frame, review.boards_detected, review.boards, review.required_boards, review.diversity,
+              review.required_diversity, review.best_any_boards, review.enough ? 1 : 0);
+  QPushButton* run = button(tasks, "Run");
+  if (!calibrated) {
+    button(tasks, "Create task")->click();
+    ASSERT_EQ(next_text(), "Open task");
+    next_->click();
+    run->click();
+  }
+  ASSERT_TRUE(wait_until([&] { return run->isEnabled(); }, 600000)) << "run did not finish";
   validate();
   const auto* lc = step("lidar_camera");
   EXPECT_EQ(lc->label, "Validation failed") << lc->summary;
   const auto& ev = view_result("lidar_camera");
+  {  // The window picked the frame the run used, with the same boards detected.
+    std::ifstream f(base_ / "ws" / "runs" / ev.run_id / "run.json");
+    const Json d = Json::parse(f)["diagnostics"];
+    std::printf("[run] frame %zu, %zu boards detected, %d with points, diversity %.3f\n", d["camera_frame"].get<std::size_t>(),
+                d["boards_detected"].get<std::size_t>(), d.value("boards_with_points", 0), d.value("normal_diversity", 0.0));
+    EXPECT_EQ(d["camera_frame"].get<std::size_t>(), review.best_frame);
+    EXPECT_EQ(d["boards_detected"].get<std::size_t>(), review.boards_detected);
+  }
   EXPECT_FALSE(ev.caution.empty());
   bool scale_advice = false;
   for (const auto& f : ev.failed_checks) scale_advice = scale_advice || f.advice.find("check the board square size") != std::string::npos;
