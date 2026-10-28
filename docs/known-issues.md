@@ -2,7 +2,25 @@
 
 An issue stays here until its cause is found and fixed. "Could not reproduce" does not close one.
 
+## KI-5 Intrinsics validation accepts calibrations from a single image
+
+- Seen: 2026-10-28, benchmark on b39b368 (`docs/evidence/benchmark.md`, reference-tool comparison).
+  On the KITTI calibration drives (static scene) the duplicate-frame filter leaves one distinct image
+  per camera; its 13 board views satisfy `min_views` (10), and results with cx −104 px, cy −84 px or
+  fx +9.5 % from KITTI's reference pass validation (only the Advisory `focal_std_ratio` objects).
+  Wrong intrinsics then give consistent but wrong LiDAR–camera extrinsics that also pass (10.9°, 44 cm).
+- `min_views` counts board views, not distinct frames or poses. Open; no fix in the benchmark cycle.
+
+## KI-6 IMU noise: random walk unstable across windows, unchecked
+
+- Seen: 2026-10-28, benchmark on TUM-VI imu-static2: K is 0.10–2.34 of TUM's value across 9 h to 111 h
+  windows (white noise N within ±2 % across the same windows). No check reports the instability.
+
 ## KI-2 LiDAR–camera validation passes runs with large translation error on KITTI
+
+- 2026-10-28 benchmark: confirmed on the hold-out cameras image_01..03 (51 passed runs outside 0.5° /
+  5 cm, 12 failed runs inside it, the closest ones failing `normal_agreement` / `leave_one_board_out`).
+  KITTI's references themselves differ by up to 1.0° / 6.8 cm between days.
 
 - Seen: 2026-10-22, algorithm/validator 1.2.0, five KITTI raw calibration drives (reference-tool
   comparison, `docs/evidence/lidar_camera.md`). point_to_plane runs 15–24 cm from KITTI's
@@ -20,6 +38,9 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
   with near and far boards.
 
 ## KI-3 Systematic vertical offset of point_to_plane on KITTI
+
+- 2026-10-28 benchmark: negative on all 20 drive–camera pairs (hold-out cameras included), 12–22 cm on
+  12 of them; smallest (1–6 cm) on drive 0119, the development drive.
 
 - Mean dt y −15.7 cm over five drives against KITTI's reference; board_normals −1.1 cm. Not seen on
   synthetic data. Which one is right is undecided (the reference is a toolbox output). The
