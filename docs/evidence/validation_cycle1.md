@@ -15,6 +15,7 @@ in `benchmark_plan.md` addendum 1 (and amendment 1a) before any regression run.
 | 497319d | intrinsics validator 1.1: `independent_frames` (Mandatory), `pose_diversity` (Required, ≥ 5°), `distortion_monotonic` (Required, over the observed area), Advisory `distortion_monotonic_corners` / `extrapolation_ratio`, `coverage_fraction` Required; older validations get a "validate again" notice | unchanged (validator only) |
 | 7c0fa0a | IMU noise algorithm 1.1 (random-walk diagnostics) and validator 1.1 (white noise and random walk assessed separately) | unchanged (estimates identical, below) |
 | 6f6f522 | LiDAR results (kinds with a caution) never represented as accuracy-accepted; adoption and export stay possible | unchanged; validation logic unchanged |
+| 7f37645 | `calibration.json` schema v2: status `formal_checks_only` and `accuracy_acceptance` for those kinds; v1 still read | unchanged (export format) |
 
 ## Method
 
@@ -102,9 +103,16 @@ survey.
 | N, K, B against the baseline | identical in 17 of 17 windows (the algorithm change only adds diagnostics) |
 | White noise | reliable in 17 of 17 (outcome passed, as before) |
 | Random walk | **not established** in 17 of 17: too few independent clusters where K is read in 14 windows (3.7–7.7, needs 9; even the full 111 h reads K at τ ≈ 23 h), halves disagreeing (up to 2^3.87 ≈ 15×) and in 6 windows no +½ slope at the read point. Matches the benchmark's K spread of 0.10–2.34× the reference |
+| Runtime cost | the halves now cover the full τ range: median wall time 33.4 → 43.1 s (whole 111 h), 8.2 → 10.0 s (27.8 h windows), 2.6 → 3.1 s (9.3 h windows); CPU +15–32 %; peak RSS unchanged (7.7 / 2.4 / 1.3 GB). Same machine, single runs, not a controlled timing benchmark |
 
 Per-window table: `~/mscal_bench/cycle1_imu_compare.md` (reproduced in `benchmark_tables.md` when the
 tables are regenerated).
+
+### ARM64 (emulated)
+
+`scripts/docker_check.sh` on 88bfd37 (the regression commit; 7f37645, export schema v2, is not covered):
+emulated ARM64 container with the Jetson's OpenCV 4.8.0, not the real Jetson. Build ok (1056 s), 131 of
+131 tests passed (the container builds without the GUI), container exited 0 and was removed.
 
 ## Decisions for the owner
 
