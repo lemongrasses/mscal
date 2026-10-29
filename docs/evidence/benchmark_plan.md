@@ -109,6 +109,7 @@ thresholds. This addendum fixes the new checks and the regression method before 
 | Intrinsics | `independent_frames` | Mandatory | ≥ 10 frames | distinct images among the calibration views (several boards in one image are one frame); the existing `min_views` threshold, now applied to frames (KI-5) |
 | Intrinsics | `pose_diversity` | Required | ≥ 5° | spread of the target tilt (std of the normal's angles to the optical axis) in the weakest direction. Synthetic sweep (`CameraIntrinsics.PoseDiversitySweep`, 25 views, 0.3 px noise, known answer): spread 2.9° → fx error median 9.8 % (max 15 %); 5.3° → 0.8 % (max 4.0 %); 10.6° → 0.5 % (max 0.9 %). A multi-board single image looks diverse on this metric; `independent_frames` is what catches it |
 | Intrinsics | `distortion_monotonic` | Required | none (pass / fail) | the radial distortion r_d(r) (radtan) or θ_d(θ) (equidistant) increases monotonically out to the image corners, i.e. the model is invertible over the whole image (radtan up to r = 10, about 84°; equidistant up to 180°) |
+| Intrinsics | — amended 2026-10-29, before any regression run (see below) | | | |
 | Intrinsics | `extrapolation_ratio` | Advisory | ≤ 1.5 | image-corner distorted radius / largest observed corner radius: how far the polynomial distortion is used beyond the data |
 | Intrinsics | `coverage_fraction` | Optional → **Required** | 0.4 (unchanged) | owner asked for coverage to be checked; it can no longer be turned off per task |
 | IMU noise | `random_walk_slope` | Advisory | \|slope − 0.5\| ≤ 0.15 | local log-log slope at the τ where K is read; K is only meaningful on a +½ region |
@@ -139,3 +140,19 @@ labelled "accuracy not formally accepted".
   model difference > 10 px RMS; a newly rejected run with ≤ 3 px RMS is listed as a possible false
   rejection.
 - A new check that rejects good data is reported as such, not retuned.
+
+### Amendment 1a (2026-10-29, before any regression run)
+
+`distortion_monotonic` as written (monotonic out to the image corners) would reject TUM-VI's **published**
+1024 calibration: its equidistant θ_d(θ) stops increasing at θ = 107° (θ_d 1.70) while the lit image
+corners are at θ_d 1.91 (found when the e2e dataset test's TUM-VI 1024 intrinsics failed the check; the
+512 reference has no fold). No calibration constrains the model where there is no data, so:
+
+| Check | Class | Rule |
+|---|---|---|
+| `distortion_monotonic` | Required | the distortion increases monotonically out to the **largest observed corner radius** (the model is invertible where the data is) |
+| `distortion_monotonic_corners` | Advisory (new) | the same out to the image corners: information about use beyond the data |
+| `extrapolation_ratio` | Advisory | unchanged (image-corner radius / largest observed radius ≤ 1.5) |
+
+Consequence known before the regression: EuRoC cam_april with `estimate_k3` folds at 0.924, beyond its
+observed 0.89 but before its corners (0.997): it passes the Required check and fails the Advisory one.

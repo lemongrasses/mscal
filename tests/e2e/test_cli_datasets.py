@@ -142,7 +142,10 @@ def euroc_camera_imu(binary):
             "--dataset", "latest", "--target", os.path.join(base, "imu_april", "april_6x6.yaml"))
         cli("run", "latest", expect=1)  # run.missing_input
         cli("run", cli_task(cli, "camera_intrinsics"))
-        cli("validate", "latest")
+        out = cli("validate", "latest")
+        # Validator 1.1: with k3 the polynomial folds back beyond the observed area, before the image
+        # corners (the Advisory distortion_monotonic_corners says so; the Required check passes).
+        check(any(l.split()[:1] == ["failed"] and "distortion_monotonic_corners" in l for l in out.splitlines()), out)
         cli("adopt", "latest", "--yes")
         cli("run", cli_task(cli, "camera_imu_rotation"))
         run = cli.latest_run()
@@ -317,17 +320,24 @@ def kitti_lidar_camera(binary):
         run = cli.latest_run()
         check(run["status"] == "succeeded", run["message"])
         check(run["diagnostics"]["views_detected"] >= 12, "multi-board detection regressed")
-        cli("validate", "latest")
-        cli("adopt", "latest", "--yes")
+        # Corrected expectation (validator 1.1, KI-5, 2026-10-29): the static scene is one distinct image,
+        # so its 13 board views are one frame and validation fails on independent_frames. Before 1.1 this
+        # single-image calibration passed and was adopted (cx off by up to 100 px on other cameras).
+        out = cli("validate", "latest", expect=3)
+        check(any(l.split()[:1] == ["failed"] and "independent_frames" in l for l in out.splitlines()), out)
+        # The LiDAR-camera part uses KITTI's own K_00/D_00 as external intrinsics instead.
+        cli("params", "import", os.path.join(base, "calib_cam_to_cam.txt"), "--format", "kitti_cam_to_cam", "--kind",
+            "camera_intrinsics", "--sensor", "cam0", "--select", "00", "--source-type", "reference_dataset",
+            "--description", "KITTI raw 2011_09_26 calib_cam_to_cam.txt K_00/D_00")
+        par = cli("params", "list").split()[0]
         cli("task", "create", "--kind", "lidar_camera", "--sensor", "cam0", "--sensor", "velo", "--dataset", "latest",
-            "--set", target)
+            "--set", target, "--input", f"intrinsics={par}")
         cli("run", "latest")
         run = cli.latest_run()
         check(run["status"] == "succeeded", run["message"])
         d = run["diagnostics"]
         # Mechanics only (regression guards). Agreement with KITTI's toolbox calibration is NOT
-        # guarded: with single-shot intrinsics the acceptance checks fail (distance scale, normal
-        # agreement), see docs/evidence/lidar_camera.md.
+        # guarded (KI-2, KI-3; docs/evidence/benchmark.md).
         check(d["boards_with_points"] >= 8, f"boards with LiDAR points {d['boards_with_points']}")
         check(d["normal_diversity"] >= 0.2, f"normal diversity {d['normal_diversity']}")
         out = cli("validate", "latest", expect=None)  # exit 3 when acceptance fails; not guarded

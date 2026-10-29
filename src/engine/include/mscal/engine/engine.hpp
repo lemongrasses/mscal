@@ -128,6 +128,9 @@ struct SlotStatus {
   model::Validation validation;
   std::vector<std::string> reasons;  // empty = formally valid
   std::vector<SlotIssue> issues;     // one per reason, same order
+  // Information that does not change validity, e.g. "validated with an older validator version:
+  // validate again" (validator updates never invalidate adopted results on their own).
+  std::vector<std::string> notices;
 };
 
 struct AdoptPreview {

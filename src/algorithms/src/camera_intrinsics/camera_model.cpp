@@ -1,6 +1,8 @@
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <regex>
+#include <set>
 
 #include <opencv2/calib3d.hpp>
 
@@ -264,6 +266,76 @@ double coverage_fraction(const std::vector<View>& views, cv::Size size) {
     for (bool b : row) hit += b ? 1 : 0;
   }
   return static_cast<double>(hit) / (kCols * kRows);
+}
+
+std::size_t distinct_frames(const std::vector<View>& views) {
+  std::set<int> frames;
+  for (const auto& v : views) frames.insert(v.frame_index);
+  return frames.size();
+}
+
+double tilt_spread_deg(const std::vector<View>& views) {
+  std::vector<cv::Vec2d> tilt;
+  for (const auto& v : views) {
+    if (!v.has_pose) continue;
+    cv::Matx33d R;
+    cv::Rodrigues(v.rvec, R);
+    const cv::Vec3d n(R(0, 2), R(1, 2), R(2, 2));  // target normal in the camera frame
+    tilt.emplace_back(std::atan2(n[0], std::abs(n[2])), std::atan2(n[1], std::abs(n[2])));
+  }
+  if (tilt.size() < 3) return 0.0;
+  cv::Vec2d mean(0, 0);
+  for (const auto& t : tilt) mean += t / static_cast<double>(tilt.size());
+  cv::Matx22d cov = cv::Matx22d::zeros();
+  for (const auto& t : tilt) {
+    const cv::Vec2d d = t - mean;
+    cov += cv::Matx22d(d[0] * d[0], d[0] * d[1], d[0] * d[1], d[1] * d[1]) * (1.0 / static_cast<double>(tilt.size()));
+  }
+  cv::Mat ev;
+  cv::eigen(cv::Mat(cov), ev);  // descending
+  return std::sqrt(std::max(0.0, ev.at<double>(1))) * 180.0 / CV_PI;
+}
+
+DistortionRange distortion_range(const CameraModel& cam) {
+  DistortionRange out;
+  for (const double u : {0.0, static_cast<double>(cam.width)}) {
+    for (const double v : {0.0, static_cast<double>(cam.height)}) {
+      out.corner_radius = std::max(out.corner_radius, std::hypot((u - cam.cx) / cam.fx, (v - cam.cy) / cam.fy));
+    }
+  }
+  // Radial part only (tangential terms are small and do not fold the mapping).
+  const bool equi = cam.is_fisheye();
+  const auto k = [&](std::size_t i) { return i < cam.dist.size() ? cam.dist[i] : 0.0; };
+  const auto f = [&](double x) {
+    const double x2 = x * x;
+    if (equi) return x * (1 + k(0) * x2 + k(1) * x2 * x2 + k(2) * x2 * x2 * x2 + k(3) * x2 * x2 * x2 * x2);
+    return x * (1 + k(0) * x2 + k(1) * x2 * x2 + k(4) * x2 * x2 * x2);
+  };
+  const double x_max = equi ? CV_PI : 10.0;
+  constexpr int kSteps = 20000;
+  double prev = 0;
+  for (int i = 1; i <= kSteps; ++i) {
+    const double fx = f(x_max * i / kSteps);
+    if (!(fx > prev)) break;  // folds back (or not finite)
+    prev = fx;
+    if (prev >= out.corner_radius) break;
+  }
+  out.reachable_radius = prev;
+  out.monotonic_to_corners = out.reachable_radius >= out.corner_radius;
+  return out;
+}
+
+double observed_radius(const CameraModel& cam, const std::vector<View>& views) {
+  double observed = 0;
+  for (const auto& v : views) {
+    for (const auto& p : v.image_points) observed = std::max(observed, std::hypot((p.x - cam.cx) / cam.fx, (p.y - cam.cy) / cam.fy));
+  }
+  return observed;
+}
+
+double extrapolation_ratio(const CameraModel& cam, const std::vector<View>& views) {
+  const double observed = observed_radius(cam, views);
+  return observed > 0 ? distortion_range(cam).corner_radius / observed : std::numeric_limits<double>::infinity();
 }
 
 namespace {

@@ -161,6 +161,27 @@ TEST_F(EngineTest, StricterAcceptanceInvalidatesActiveButKeepsPointer) {
   EXPECT_FALSE(again.value().allowed);
 }
 
+// A validator update (e.g. intrinsics 1.0 -> 1.1, KI-5) never invalidates an adopted result on its own;
+// the slot carries a notice to validate again.
+TEST_F(EngineTest, OlderValidatorVersionIsANoticeNotAnInvalidation) {
+  const auto task = make_task();
+  const auto run = run_task(task.id);
+  auto v = engine_->validate(run.id, ValidationMode::Acceptance).value();
+  ASSERT_TRUE(engine_->adopt(v.id, "tester").ok());
+  ASSERT_TRUE(engine_->active_slots().at(0).notices.empty());
+  // The record as an older validator wrote it (test workspace only).
+  const fs::path file = root_ / "validations" / (v.id + ".json");
+  ASSERT_TRUE(fs::exists(file));
+  Json j = Json::parse(std::ifstream(file));
+  j["validator_version"] = "1.0.0";
+  std::ofstream(file) << j.dump(2);
+  const auto slots = engine_->active_slots();
+  ASSERT_EQ(slots.size(), 1u);
+  EXPECT_TRUE(slots[0].reasons.empty());  // still formally valid
+  ASSERT_EQ(slots[0].notices.size(), 1u);
+  EXPECT_NE(slots[0].notices[0].find("validate again"), std::string::npos) << slots[0].notices[0];
+}
+
 TEST_F(EngineTest, MandatoryChecksCannotBeDisabledAndUnknownChecksRejected) {
   const auto task = make_task();
   EXPECT_FALSE(engine_->apply_acceptance(task.id, {}, {"min_views"}).ok());

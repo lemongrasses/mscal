@@ -14,6 +14,7 @@
 #include <cstdio>
 #include <fstream>
 
+#include <QComboBox>
 #include <QFileDialog>
 #include <QLabel>
 #include <QLineEdit>
@@ -291,13 +292,43 @@ TEST_F(DatasetFlow, KittiLidarCameraFailedValidationIsExplained) {
   const Json boards = {{"type", "checkerboard_set"}, {"square_size_m", 0.0995}};
   create_and_run([&](QWidget* tasks) { tasks->findChild<TargetEditor*>()->set_value(boards); }, 600000);
   validate();
-  adopt();
-  // LiDAR-camera: target copied from the intrinsics task on the same recording; review the recording
-  // (boards posed in the searched frames, the LiDAR drawn in), Calibrate creates the task and runs it.
-  ASSERT_EQ(next_text(), "Create task…");
-  next_->click();
-  QWidget* tasks = w_->tabs()->currentWidget();
-  EXPECT_EQ(tasks->findChild<TargetEditor*>()->value().value("type", ""), "checkerboard_set");
+  // Corrected expectation (validator 1.1, KI-5, 2026-10-29): the static scene is one distinct image;
+  // its board views are one frame, so the intrinsics fail validation (explained) and cannot be adopted.
+  EXPECT_EQ(step("camera_intrinsics")->label, "Validation failed");
+  const auto& iev = view_result("camera_intrinsics");
+  bool frames_explained = false;
+  for (const auto& f : iev.failed_checks) frames_explained = frames_explained || f.advice.find("distinct images") != std::string::npos;
+  EXPECT_TRUE(frames_explained);
+  // KITTI's own K_00/D_00 as external intrinsics (the parameters dialog), then the LiDAR-camera task.
+  QWidget* setup = open_tab(*w_, "Sensors");
+  on_modal([&](QWidget* m) {
+    for (auto* c : m->findChildren<QComboBox*>()) {
+      if (c->findText("kitti_cam_to_cam") >= 0) c->setCurrentText("kitti_cam_to_cam");
+      if (c->findText("lidar_imu") >= 0) c->setCurrentText("camera_intrinsics");
+    }
+    QApplication::processEvents();
+    auto edits = m->findChildren<QLineEdit*>();
+    edits[0]->setText(QString::fromStdString((drive.parent_path() / "calib_cam_to_cam.txt").string()));
+    edits[1]->setText("00");
+    qobject_cast<QDialog*>(m)->accept();
+  });
+  button(setup, "Import parameters…")->click();
+  ASSERT_EQ(setup->findChildren<QTableWidget*>()[2]->rowCount(), 1);
+  // LiDAR-camera with the external intrinsics: review the recording (boards posed in the searched
+  // frames, the LiDAR drawn in); Calibrate creates the task and runs it.
+  QWidget* tasks = open_tab(*w_, "Tasks");
+  button(tasks, "New task")->click();
+  QComboBox* algorithm = nullptr;  // changing it rebuilds the form's widgets: find first, then change
+  for (auto* c : tasks->findChildren<QComboBox*>()) {
+    if (c->findText("LiDAR–camera extrinsic (calibration boards)") >= 0) algorithm = c;
+  }
+  ASSERT_NE(algorithm, nullptr);
+  algorithm->setCurrentIndex(algorithm->findText("LiDAR–camera extrinsic (calibration boards)"));
+  QApplication::processEvents();
+  for (auto* c : tasks->findChildren<QComboBox*>()) {
+    if (c->count() > 1 && c->itemText(0) == "Active result") c->setCurrentIndex(1);  // external: KITTI K_00
+  }
+  tasks->findChild<TargetEditor*>()->set_value(boards);
   engine::LidarCameraCaptureStatus review;
   bool calibrated = false;
   on_modal([&](QWidget* m) {
@@ -342,9 +373,10 @@ TEST_F(DatasetFlow, KittiLidarCameraFailedValidationIsExplained) {
     EXPECT_EQ(d["boards_detected"].get<std::size_t>(), review.boards_detected);
   }
   EXPECT_FALSE(ev.caution.empty());
-  bool scale_advice = false;
-  for (const auto& f : ev.failed_checks) scale_advice = scale_advice || f.advice.find("check the board square size") != std::string::npos;
-  EXPECT_TRUE(scale_advice);
+  // With KITTI's K_00 (no longer mscal's single-image intrinsics) the distance scale passes; the run
+  // still fails other checks (KI-2), each explained.
+  ASSERT_FALSE(ev.failed_checks.empty());
+  for (const auto& f : ev.failed_checks) EXPECT_FALSE(f.advice.empty()) << f.title;
   expect_not_adoptable();
   // The failed step does not trap the user: "not now" moves on.
   open_tab(*w_, "Workflow");

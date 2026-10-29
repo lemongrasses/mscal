@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <fstream>
 #include <map>
 #include <mutex>
@@ -492,6 +493,7 @@ class ReprojectionValidator final : public Validator {
     }
 
     push_numeric("min_views", static_cast<double>(calib.size()));
+    push_numeric("independent_frames", static_cast<double>(distinct_frames(calib)));  // KI-5: views of one image are one frame
 
     std::vector<double> per_view;
     const double rms = rms_error(cam, calib, &per_view);
@@ -530,7 +532,35 @@ class ReprojectionValidator final : public Validator {
     }
     push_numeric("aspect_ratio_deviation", std::abs(cam.fx / cam.fy - 1.0));
 
+    // Validator 1.1: conditioning of the data and behaviour of the model over the whole image.
+    if (calib.empty()) push_skip("pose_diversity", "no calibration views");
+    else push_numeric("pose_diversity", tilt_spread_deg(calib));
+    // Invertible where the data is (Required); out to the image corners, where no data constrains the
+    // polynomial, as information only (published fisheye calibrations fold there too, e.g. TUM-VI 1024).
+    const DistortionRange dr = distortion_range(cam);
+    const double observed = observed_radius(cam, calib);
+    auto range_check = [&](const char* id, double limit, const char* area) {
+      const CheckSpec c = spec(id);
+      model::CheckResult r;
+      r.id = c.id;
+      r.title = c.title;
+      r.check_class = c.check_class;
+      const bool ok = dr.reachable_radius >= limit;
+      r.status = calib.empty() ? model::CheckStatus::Skipped : ok ? model::CheckStatus::Passed : model::CheckStatus::Failed;
+      r.value = dr.reachable_radius;
+      char b[240];
+      std::snprintf(b, sizeof(b), "the distortion %s normalised radius %.3f; the %s reaches %.3f",
+                    ok ? "keeps increasing at least to" : "stops increasing (the model folds back) at", dr.reachable_radius, area, limit);
+      r.reason = b;
+      out.checks.push_back(r);
+    };
+    range_check("distortion_monotonic", observed, "largest observed corner radius");
+    range_check("distortion_monotonic_corners", dr.corner_radius, "image corner radius");
+    if (calib.empty()) push_skip("extrapolation_ratio", "no calibration views");
+    else push_numeric("extrapolation_ratio", dr.corner_radius / observed);
+
     out.data = {{"calibration_views", calib.size()},
+                {"calibration_frames", distinct_frames(calib)},
                 {"evaluation_views", eval.size()},
                 {"evaluation_views_posed", posed},
                 {"evaluation_source", eval_source}};
@@ -705,7 +735,7 @@ AlgorithmInfo make_info() {
   info.recording =
       "The target moved over the whole image: centre, edges and corners, near and far, tilted in every direction; "
       "the target sharp (no motion blur) in the frames used.";
-  info.data_requirements = {{0, "min_views", DataRequirement::Measure::Samples, "frames with the whole target visible"}};
+  info.data_requirements = {{0, "independent_frames", DataRequirement::Measure::Samples, "frames with the whole target visible"}};
   info.settings = {
       {"camera_model", "enum", "pinhole-radtan", {"pinhole-radtan", "pinhole-equi"}, false,
        "Projection + distortion model"},
@@ -726,12 +756,21 @@ AlgorithmInfo make_info() {
   info.checks = {
       {"result_valid", "Intrinsics finite, principal point inside image", CheckClass::Mandatory, Json(), "", "", false, true},
       {"min_views", "Calibration views used", CheckClass::Mandatory, 10, ">=", "views", true, true},
+      {"independent_frames", "Distinct images among the calibration views (boards in one image are one frame)", CheckClass::Mandatory,
+       10, ">=", "frames", true, true},
+      {"pose_diversity", "Target tilt spread, weakest direction", CheckClass::Required, 5.0, ">=", "deg", true, true},
+      {"distortion_monotonic", "Distortion monotonic (model invertible) over the observed image area", CheckClass::Required, Json(), "",
+       "", false, true},
+      {"distortion_monotonic_corners", "Distortion monotonic out to the image corners (beyond the data: information)",
+       CheckClass::Advisory, Json(), "", "", false, true},
       {"rms_px", "Reprojection RMS (calibration views)", CheckClass::Required, 1.0, "<=", "px", true, true},
       {"holdout_rms_px", "Reprojection RMS on held-out data (intrinsics fixed)", CheckClass::Required, 1.5, "<=", "px", true, true},
-      {"coverage_fraction", "Image area covered by corners (8x6 grid)", CheckClass::Optional, 0.4, ">=", "fraction", true, true},
+      {"coverage_fraction", "Image area covered by corners (8x6 grid)", CheckClass::Required, 0.4, ">=", "fraction", true, true},
       {"max_view_rms_px", "Worst single-view RMS", CheckClass::Optional, 2.0, "<=", "px", true, false},
       {"focal_std_ratio", "Focal length std / focal length", CheckClass::Advisory, 0.01, "<=", "ratio", true, true},
       {"aspect_ratio_deviation", "|fx/fy - 1|", CheckClass::Advisory, 0.05, "<=", "ratio", true, true},
+      {"extrapolation_ratio", "Image-corner radius / largest observed radius (distortion used beyond the data)", CheckClass::Advisory,
+       1.5, "<=", "ratio", true, true},
   };
   return info;
 }

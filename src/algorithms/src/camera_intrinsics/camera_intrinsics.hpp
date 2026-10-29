@@ -18,7 +18,7 @@ namespace mscal::algorithms::camera_intrinsics {
 constexpr const char* kAlgorithmId = "camera_intrinsics.opencv";
 constexpr const char* kAlgorithmVersion = "1.1.0";
 constexpr const char* kValidatorId = "camera_intrinsics.reprojection";
-constexpr const char* kValidatorVersion = "1.0.0";
+constexpr const char* kValidatorVersion = "1.1.0";  // 1.1: independent frames, pose diversity, distortion range
 
 // Camera model as stored in Run results.
 //   pinhole-radtan: dist = [k1, k2, p1, p2]          (Kalibr "radtan", OpenCV with k3 = 0)
@@ -80,6 +80,28 @@ SolveResult solve(const std::string& model, cv::Size image_size, std::vector<Vie
 
 // Fraction of an 8x6 grid of image cells containing at least one observed corner.
 double coverage_fraction(const std::vector<View>& views, cv::Size image_size);
+
+// Validation measures (validator 1.1, KI-5).
+// Distinct images among the views (several boards in one image are one frame).
+std::size_t distinct_frames(const std::vector<View>& views);
+// Spread of the target's tilt relative to the optical axis over the posed views, in the weakest
+// direction: sqrt of the smallest eigenvalue of the covariance of (atan(nx/|nz|), atan(ny/|nz|)) of the
+// target normals, in degrees. 0 when every view has the same tilt or the tilt varies about one axis only.
+double tilt_spread_deg(const std::vector<View>& views);
+// Whether the radial distortion is monotonic (the model invertible) out to the image corners:
+// r_d(r) for pinhole-radtan (r up to 10, about 84 deg), theta_d(theta) for pinhole-equi (theta up to
+// 180 deg). corner_radius: the largest distorted normalised radius of the four image corners;
+// reachable_radius: the largest distorted radius before the function folds or the range ends.
+struct DistortionRange {
+  bool monotonic_to_corners = false;
+  double corner_radius = 0, reachable_radius = 0;
+};
+DistortionRange distortion_range(const CameraModel& cam);
+// Largest distorted normalised radius of any observed corner (the extent of the data).
+double observed_radius(const CameraModel& cam, const std::vector<View>& views);
+// Image-corner distorted radius over observed_radius: how far the model is used beyond the data
+// (1 = corners observed).
+double extrapolation_ratio(const CameraModel& cam, const std::vector<View>& views);
 
 // Shared by target-based algorithms (camera intrinsics, camera-IMU).
 // Uniformly spaced subset of [0, n) with at most m elements (m = 0: all).

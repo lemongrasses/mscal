@@ -2,6 +2,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cstdlib>
 #include <random>
 
 #include "camera_intrinsics/camera_intrinsics.hpp"
@@ -36,6 +37,85 @@ std::vector<View> synthetic_views(const CameraModel& gt, int n, double noise_px,
     views.push_back(std::move(v));
   }
   return views;
+}
+
+// Views whose target tilt stays within +-tilt_deg about the camera x and y axes (the rest as
+// random_poses): the degenerate end of pose diversity.
+std::vector<View> tilt_limited_views(const CameraModel& gt, int n, double tilt_deg, double noise_px, unsigned seed) {
+  const int rows = 6, cols = 9;
+  const double sq = 0.03;
+  std::vector<cv::Point3f> obj;
+  std::vector<int> ids;
+  for (int r = 0; r < rows; ++r) {
+    for (int c = 0; c < cols; ++c) {
+      obj.emplace_back(static_cast<float>(c * sq), static_cast<float>(r * sq), 0.f);
+      ids.push_back(r * cols + c);
+    }
+  }
+  std::mt19937 rng(seed);
+  const double a = tilt_deg * CV_PI / 180;
+  std::uniform_real_distribution<double> tilt(-a, a), roll(-0.3, 0.3), dist(0.5, 0.9), shift(-0.15, 0.15);
+  std::normal_distribution<double> noise(0.0, noise_px);
+  std::vector<View> views;
+  for (int i = 0; i < n; ++i) {
+    const cv::Vec3d r(tilt(rng), tilt(rng), roll(rng));
+    cv::Matx33d R;
+    cv::Rodrigues(r, R);
+    const cv::Vec3d t = cv::Vec3d(shift(rng), shift(rng), dist(rng)) - R * cv::Vec3d((cols - 1) * sq / 2, (rows - 1) * sq / 2, 0);
+    View v;
+    v.frame_index = i;
+    v.ids = ids;
+    v.object_points = obj;
+    for (auto p : project(gt, obj, r, t)) {
+      p.x += static_cast<float>(noise(rng));
+      p.y += static_cast<float>(noise(rng));
+      v.image_points.push_back(p);
+    }
+    views.push_back(std::move(v));
+  }
+  return views;
+}
+
+// Evidence for the pose_diversity threshold (synthetic, known answer): focal length and principal
+// point error against the tilt spread of the views. Printed; the assertions only pin the trend. The
+// full table (benchmark_plan.md addendum 1) with MSCAL_POSE_SWEEP=1 (about a minute: near-degenerate
+// solves converge slowly); by default only the 5 and 35 degree levels.
+TEST(CameraIntrinsics, PoseDiversitySweep) {
+  CameraModel gt;
+  gt.model = "pinhole-radtan";
+  gt.width = 752;
+  gt.height = 480;
+  gt.fx = 458.0;
+  gt.fy = 457.0;
+  gt.cx = 367.0;
+  gt.cy = 248.0;
+  gt.dist = {-0.28, 0.07, 0.0002, 0.00002};
+  std::printf("tilt +-[deg]  spread[deg]  |dfx| median/max [%%]  |dc| median/max [px]  (5 seeds, 25 views, 0.3 px noise)\n");
+  const bool full = std::getenv("MSCAL_POSE_SWEEP") != nullptr;
+  std::vector<double> tilts = full ? std::vector<double>{0.5, 2, 5, 10, 20, 35} : std::vector<double>{5, 35};
+  std::vector<double> spread_at(tilts.size()), dfx_max_at(tilts.size());
+  for (std::size_t k = 0; k < tilts.size(); ++k) {
+    std::vector<double> dfx, dc, sp;
+    for (unsigned seed = 1; seed <= 5; ++seed) {
+      auto views = tilt_limited_views(gt, 25, tilts[k], 0.3, seed);
+      const SolveResult r = solve("pinhole-radtan", {gt.width, gt.height}, views);
+      if (!r.ok) {
+        dfx.push_back(100), dc.push_back(1000);
+        continue;
+      }
+      dfx.push_back(std::abs(r.camera.fx / gt.fx - 1) * 100);
+      dc.push_back(std::hypot(r.camera.cx - gt.cx, r.camera.cy - gt.cy));
+      sp.push_back(tilt_spread_deg(views));
+    }
+    std::sort(dfx.begin(), dfx.end());
+    std::sort(dc.begin(), dc.end());
+    std::sort(sp.begin(), sp.end());
+    spread_at[k] = sp.empty() ? 0 : sp[sp.size() / 2];
+    dfx_max_at[k] = dfx.back();
+    std::printf("  %5.1f        %6.2f       %7.3f / %7.3f       %7.2f / %7.2f\n", tilts[k], spread_at[k], dfx[2], dfx.back(), dc[2], dc.back());
+  }
+  EXPECT_LT(spread_at.front(), spread_at.back());
+  EXPECT_GT(dfx_max_at.front(), dfx_max_at.back());  // weakly tilted views determine the focal length worse
 }
 
 TEST(CameraIntrinsics, RecoversPinholeRadtan) {
@@ -149,6 +229,59 @@ TEST(CameraIntrinsics, InfoDeclaresCheckClasses) {
   EXPECT_EQ(find_check(info, "result_valid")->check_class, model::CheckClass::Mandatory);
   EXPECT_EQ(find_check(info, "holdout_rms_px")->check_class, model::CheckClass::Required);
   EXPECT_EQ(find_check(info, "focal_std_ratio")->check_class, model::CheckClass::Advisory);
+  // Validator 1.1 (KI-5): frames, pose diversity and distortion range decide the outcome.
+  EXPECT_EQ(find_check(info, "independent_frames")->check_class, model::CheckClass::Mandatory);
+  EXPECT_EQ(find_check(info, "pose_diversity")->check_class, model::CheckClass::Required);
+  EXPECT_EQ(find_check(info, "distortion_monotonic")->check_class, model::CheckClass::Required);
+  EXPECT_EQ(find_check(info, "coverage_fraction")->check_class, model::CheckClass::Required);
+  EXPECT_EQ(find_check(info, "extrapolation_ratio")->check_class, model::CheckClass::Advisory);
+}
+
+// KI-5: many boards in one image are many views but one frame.
+TEST(CameraIntrinsics, ViewsOfOneImageAreOneFrame) {
+  CameraModel gt;
+  gt.model = "pinhole-radtan";
+  gt.width = 752, gt.height = 480, gt.fx = 458, gt.fy = 457, gt.cx = 367, gt.cy = 248;
+  gt.dist = {-0.28, 0.07, 0, 0};
+  auto views = synthetic_views(gt, 13, 0.1, 3);
+  for (auto& v : views) v.frame_index = 7;  // a static multi-board scene: one image
+  EXPECT_EQ(distinct_frames(views), 1u);
+  for (std::size_t i = 0; i < views.size(); ++i) views[i].frame_index = static_cast<int>(i);
+  EXPECT_EQ(distinct_frames(views), 13u);
+}
+
+TEST(CameraIntrinsics, TiltSpreadSeesDegeneratePoses) {
+  CameraModel gt;
+  gt.model = "pinhole-radtan";
+  gt.width = 752, gt.height = 480, gt.fx = 458, gt.fy = 457, gt.cx = 367, gt.cy = 248;
+  gt.dist = {-0.28, 0.07, 0, 0};
+  auto flat = tilt_limited_views(gt, 25, 1.0, 0.1, 5), tilted = tilt_limited_views(gt, 25, 30.0, 0.1, 5);
+  ASSERT_TRUE(solve("pinhole-radtan", {gt.width, gt.height}, tilted).ok);
+  // Poses from the generator (solve may not pose near-degenerate views reliably): set them directly.
+  for (auto& v : flat) v.has_pose = solve_pose(gt, v);
+  EXPECT_LT(tilt_spread_deg(flat), 5.0);
+  EXPECT_GT(tilt_spread_deg(tilted), 5.0);
+}
+
+TEST(CameraIntrinsics, DistortionRangeFindsFoldingModels) {
+  CameraModel euroc;  // EuRoC cam0 (published): strong barrel distortion, invertible over the image
+  euroc.model = "pinhole-radtan";
+  euroc.width = 752, euroc.height = 480, euroc.fx = 458.654, euroc.fy = 457.296, euroc.cx = 367.215, euroc.cy = 248.375;
+  euroc.dist = {-0.28340811, 0.07395907, 0.00019359, 1.76187114e-05};
+  EXPECT_TRUE(distortion_range(euroc).monotonic_to_corners);
+  CameraModel folding = euroc;  // k1 alone, no compensating k2: r_d(r) peaks at r = 0.82 (r_d 0.54) < corners
+  folding.dist = {-0.5, 0.0, 0.0, 0.0};
+  const auto fr = distortion_range(folding);
+  EXPECT_FALSE(fr.monotonic_to_corners);
+  EXPECT_LT(fr.reachable_radius, fr.corner_radius);
+  CameraModel tum;  // TUM-VI cam0 512 (published, equidistant)
+  tum.model = "pinhole-equi";
+  tum.width = 512, tum.height = 512, tum.fx = 190.978, tum.fy = 190.973, tum.cx = 254.932, tum.cy = 256.897;
+  tum.dist = {0.0034823894, 0.00071503485, -0.0020532361, 0.00020293674};
+  EXPECT_TRUE(distortion_range(tum).monotonic_to_corners);
+  CameraModel tum_bad = tum;  // a runaway k4 term folds theta_d inside the image
+  tum_bad.dist = {0.0034823894, 0.00071503485, -0.0020532361, -0.05};
+  EXPECT_FALSE(distortion_range(tum_bad).monotonic_to_corners);
 }
 
 }  // namespace

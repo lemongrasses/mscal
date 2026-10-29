@@ -1104,6 +1104,7 @@ void StatusPage::refresh() {
     for (const auto& id : s.run.sensors) sensors << qs(sensor_name(*engine_, id));
     QStringList reasons;
     for (const auto& r : s.reasons) reasons << qs(r);
+    for (const auto& n : s.notices) reasons << "note: " + qs(n);
     // Same label as the Workflow page, `mscal status` and exports (e.g. LiDAR: accuracy not formally accepted).
     const auto label = engine::describe_slot(*engine_, s);
     const int row = slots_->rowCount();

@@ -489,6 +489,7 @@ int main(int argc, char** argv) {
       std::cout << s.slot_key << "\n  active run " << s.active.run_id << " (validation " << s.active.validation_id
                 << ", adopted " << s.active.at << ")\n  state " << label.label << "\n";
       for (const auto& r : s.reasons) std::cout << "    - " << r << "\n";
+      for (const auto& n : s.notices) std::cout << "  note: " << n << "\n";
       if (!label.caution.empty()) std::cout << "  caution: " << label.caution << "\n";
     }
   });

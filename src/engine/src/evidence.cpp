@@ -83,6 +83,13 @@ const std::map<std::string, std::map<std::string, std::string>>& advice() {
   static const std::map<std::string, std::map<std::string, std::string>> a = {
       {"camera_intrinsics",
        {{"min_views", "Too few usable views: record more frames with the whole target visible and sharp."},
+        {"independent_frames", "Too few distinct images: several boards in one image count as one frame. Record the target "
+                               "(or move the camera) over many frames."},
+        {"pose_diversity", "The target was hardly tilted: tilt it (or the camera) by 20-40 degrees in different directions."},
+        {"distortion_monotonic", "The distortion model folds back inside the observed image area: the fit is not usable. Record "
+                                 "more views (target in the corners and edges), or use the other camera model / without k3."},
+        {"extrapolation_ratio", "The distortion is used far beyond the observed corners: record the target closer to the image "
+                                "corners."},
         {"rms_px", "The reprojection error is high: check focus and motion blur, the target dimensions, or try another camera model."},
         {"holdout_rms_px", "Held-out frames do not fit: the result does not generalise. Cover the image more evenly and drop blurred frames."},
         {"coverage_fraction", "The corners do not reach large parts of the image: move the target into the corners and along the edges."},

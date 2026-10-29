@@ -10,6 +10,11 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
   fx +9.5 % from KITTI's reference pass validation (only the Advisory `focal_std_ratio` objects).
   Wrong intrinsics then give consistent but wrong LiDAR–camera extrinsics that also pass (10.9°, 44 cm).
 - `min_views` counts board views, not distinct frames or poses. Open; no fix in the benchmark cycle.
+- 2026-10-29: validator `camera_intrinsics.reprojection` 1.1.0 adds `independent_frames` (Mandatory, ≥ 10 distinct
+  images), `pose_diversity` (Required, ≥ 5° tilt spread), `distortion_monotonic` (Required, invertible over the
+  observed area) and Advisory `distortion_monotonic_corners` / `extrapolation_ratio`; `coverage_fraction` is
+  Required. Results validated with 1.0 keep their status with a "validate again" notice. Stays open until the
+  regression re-validation (`docs/evidence/benchmark_plan.md` addendum 1) confirms it.
 
 ## KI-6 IMU noise: random walk unstable across windows, unchecked
 

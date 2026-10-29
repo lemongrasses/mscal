@@ -586,6 +586,7 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
       s.run_id = a.active.run_id;
       s.validation_id = a.active.validation_id;
       if (!a.task_id.empty()) s.task_id = a.task_id;
+      s.details.insert(s.details.end(), a.notices.begin(), a.notices.end());
       if (a.reasons.empty()) {
         s.state = StepState::Active;
         s.action = StepAction::None;
