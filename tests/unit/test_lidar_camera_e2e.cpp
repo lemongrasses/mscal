@@ -174,6 +174,18 @@ class LidarCameraE2E : public ::testing::Test {
           << f << ":\n" << text;
     }
     EXPECT_FALSE(engine_->preview_adopt(v.value().id).value().caution.empty());  // the adopt dialog shows it
+    // The formal export (schema v2, status formal_checks_only) imports back and keeps the limitation.
+    EXPECT_EQ(doc["schema"], "mscal.calibration_export.v2");
+    ParameterImport pi;
+    pi.kind = "lidar_camera";
+    pi.sensors = run.sensors;
+    pi.file = opts.out_dir / "calibration.json";
+    pi.format = "auto";
+    pi.source_type = "prior_system";
+    auto imported = engine_->import_parameters(pi);
+    ASSERT_TRUE(imported.ok()) << imported.error().to_string();
+    EXPECT_EQ(imported.value().source.format, "mscal_json");
+    EXPECT_EQ(imported.value().frames["accuracy_acceptance"]["status"], "not_accepted");
     // Result viewer: per-board table, board distances, the overlay image and the caution.
     auto ev = result_evidence(*engine_, run.id);
     ASSERT_TRUE(ev.ok()) << ev.error().to_string();

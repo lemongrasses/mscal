@@ -240,7 +240,9 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     inputs.push_back(std::move(i));
   }
   Json doc = {
-      {"schema", "mscal.calibration_export.v1"},
+      // v2 (2026-10-29): status "formal_checks_only" for kinds whose accuracy is not accepted, accuracy_acceptance,
+      // validation.quality. v1 files are still read (param_formats.cpp).
+      {"schema", "mscal.calibration_export.v2"},
       {"status", res.formal ? "formal" : "diagnostic"},
       {"state", state_label},  // as the Workflow page, Status tab and `mscal status` show it
       {"reasons", res.reasons},

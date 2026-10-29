@@ -276,8 +276,9 @@ Result<ParsedParameters> mscal_json(const std::filesystem::path& file, const std
   std::ifstream in(file);
   if (!in) return make_error("params.io", "cannot read '" + file.string() + "'");
   const Json doc = Json::parse(in, nullptr, false);
-  if (doc.is_discarded() || doc.value("schema", "") != "mscal.calibration_export.v1") {
-    return make_error("params.format", "not an mscal calibration export (schema mscal.calibration_export.v1)");
+  const std::string schema = doc.is_discarded() ? std::string() : doc.value("schema", "");
+  if (schema != "mscal.calibration_export.v1" && schema != "mscal.calibration_export.v2") {  // v2: + accuracy_acceptance
+    return make_error("params.format", "not an mscal calibration export (schema mscal.calibration_export.v1 or v2)");
   }
   if (doc.value("kind", "") != kind) {
     return make_error("params.kind", "the file holds a " + doc.value("kind", std::string("?")) + " result, not " + kind);
@@ -288,6 +289,7 @@ Result<ParsedParameters> mscal_json(const std::filesystem::path& file, const std
   p.frames["origin"] = "mscal export of run " + doc["provenance"].value("run_id", std::string("?")) + " (" +
                        doc.value("state", doc.value("status", std::string("?"))) + ")";
   if (doc.contains("caution")) p.frames["caution"] = doc["caution"];
+  if (doc.contains("accuracy_acceptance")) p.frames["accuracy_acceptance"] = doc["accuracy_acceptance"];
   return p;
 }
 
