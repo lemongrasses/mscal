@@ -51,8 +51,42 @@ Consequences:
 - **Imported recordings:** the dataset record keeps the reader's time base (`capture.json` for mscal
   recordings, "unknown" for plain ASL folders).
 - **rosbag2 conversion** (`scripts/convert/rosbag2_camera_imu.py`) uses each message's `header.stamp`. What
-  clock that is depends on the ROS 2 driver (host time at receipt, or a device time converted by the
-  driver); it is not known for the rig's drivers yet.
+  clock that is depends on the ROS 2 driver; for the rig's drivers see the next section. Since 1.1 the
+  converter reports, per stream, the header stamp minus the bag receive time (median, spread, drift in
+  ppm) and gaps, refuses stamps that go backwards or repeat (a stepped clock) unless
+  `--allow-nonmonotonic` is given, and warns when a camera and an IMU differ by 50 ms or more (the
+  camera–IMU shift search covers ±100 ms by default) or drift apart by more than the 5 ms halves check.
+  This is a rough indication from the bag, not a time calibration.
+
+## What the device software snapshot says (2026-10-29)
+
+Evidence type: **configuration files and static inspection of the installed driver binaries** in the
+device software snapshot taken on 2026-10-20 (launch files, parameter files, recorder script, package
+list, symbols of the driver binaries; nothing was executed). **Not confirmed on the device**; the camera's
+saved user set (UserSet1) is not in the snapshot.
+
+| Question | What the snapshot shows | Confidence |
+|---|---|---|
+| 1. Camera interface | GigE (firewall rule for GigE Vision control, Basler MAC prefix, GigE MTU parameter). Model and firmware: not in the snapshot. Chunk timestamps: not set by any ROS parameter (UserSet1 unknown) | interface high; rest open |
+| 2. Trigger | no trigger parameter anywhere; `frame_rate` 20 Hz, grab strategy "latest image only" (old frames dropped) → free-run (inferred) | medium |
+| 3. Exposure | the default launch loads UserSet1 with **automatic exposure and gain** (the systemd service starts the default); an alternative profile with fixed exposure exists | high (UserSet1 limits unknown) |
+| 4. OpenRTK330 | UART over a USB-serial adapter, 460800 baud, Aceinna binary packets (raw IMU, GNSS fix, INS); every packet carries GNSS week + milliseconds of week. IMU rate not set by the driver (the monitoring config expects 100 Hz). Fix during calibration: open (RTK corrections configured) | interface/protocol high |
+| 5. Jetson time | chrony installed and synchronised (NTP); the driver launch script **steps the system clock** (`chronyc makestep`) at every start. No linuxptp, phc2sys, gpsd or PPS tools installed. NIC hardware timestamping, PPS wiring: open | high for what is installed |
+| 6. `header.stamp` | **OpenRTK330 driver:** GNSS week/ms converted to Unix time with a fixed 18 s leap-second offset; no host clock call in the IMU path. **pylon wrapper:** host clock (`now()`) at grab, replaced by the camera's acquisition timestamp only when chunk timestamps are enabled | high (static inspection) |
+| 7. Recording excerpt | not in the snapshot; the recorder writes `/openrtk330/imu/data_raw` (`sensor_msgs/Imu`), `/openrtk330/gnss/fix`, `/basler/image_raw` (`bayer_bggr8`) as sqlite3 rosbag2 | — |
+
+Also seen: the driver converts gyro deg/s to rad/s and publishes acceleration in m/s² (the converter's
+unit assumption holds; it checks |a| on the static start anyway); images are flipped in the camera
+(`reverse_x/y`), whether the published Bayer pattern accounts for the flip is unverified; the two camera
+calibrations installed on the device (the DSO one and the ROS camera_info one) differ substantially.
+
+Consequence for camera–IMU on this rig, unless UserSet1 says otherwise: the camera stamps are on the
+**host clock** (NTP-disciplined, stepped at driver start) and the IMU stamps on **GNSS time** — two
+clocks (setup F below). Their difference contains the host clock's error against GNSS time; a step or
+slew of the host clock during a recording breaks the constant-offset assumption (the halves check
+catches a change over 5 ms). Before a valid GNSS time, the IMU stamps may be meaningless (the converter
+refuses backwards steps and warns about large offsets). Automatic exposure moves the exposure middle
+(see above): camera–IMU recordings need fixed exposure.
 
 ## Setups and what each would allow
 
@@ -63,8 +97,12 @@ Consequences:
 | C. Hardware trigger | trigger source clock | trigger-to-exposure delay | the trigger source, edge, and recorded trigger times |
 | D. PTP | PTP | small residual | PTP-capable camera (USB3 cameras have none), grandmaster, hardware timestamping on the Jetson |
 | E. GNSS time + PPS | GNSS / UTC | small residual | GNSS fix during calibration (often absent indoors), PPS wired to the devices |
+| F. Camera on host clock, IMU on GNSS time (what the snapshot suggests for the rig) | the bag's header stamps (two clocks) | host clock error against GNSS + latency, constant only if the host clock is not stepped or slewed during the recording | GNSS time valid during the recording; no clock step; short recordings; the converter's stamp report checked |
 
 ## Information needed from the owner (before implementing hardware synchronisation)
+
+Questions 1–6 are partly answered by the device software snapshot (previous section, not confirmed on
+the device); what remains open is noted there.
 
 1. **Basler camera:** model, interface (USB3 or GigE), firmware; whether frame timestamps or chunk data
    are enabled; which instant the camera timestamp marks for this model.

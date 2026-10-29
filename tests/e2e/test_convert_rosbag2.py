@@ -2,7 +2,8 @@
 the converted dataset (synthetic evidence). The bag mimics the rig's recording: /basler/image_raw (mono8
 rendered checkerboard, header stamps 3 ms before the receive time), a Bayer frame, /openrtk330/imu/data_raw
 (static, 200 Hz). Checks: header stamps used, images bit-exact, Bayer demosaiced, IMU units, g-units refusal,
-camera intrinsics solved on the converted data.
+camera intrinsics solved on the converted data; stamp report (1.1): stamp-minus-receive offsets and drift,
+an IMU on a separate clock (+80 ms, 20 ppm) warned about, a clock stepped backwards refused unless allowed.
 
 usage: test_convert_rosbag2.py <path to mscal>   (needs MSCAL_ROSBAGS_PKGS or an importable `rosbags`)
 """
@@ -37,7 +38,8 @@ CONVERT = os.path.join(HERE, "..", "..", "scripts", "convert", "rosbag2_camera_i
 T0 = 1_700_000_000_000_000_000
 
 
-def write_bag(path, frames, accel_g=False):
+def write_bag(path, frames, accel_g=False, imu_offset_ns=0, imu_ppm=0.0, imu_step_back_at=None):
+    """IMU header stamps on their own clock: host time + offset + drift; optionally stepped back 20 ms."""
     ts = get_typestore(Stores.ROS2_HUMBLE)
     Image, Imu = ts.types["sensor_msgs/msg/Image"], ts.types["sensor_msgs/msg/Imu"]
     Header, Time = ts.types["std_msgs/msg/Header"], ts.types["builtin_interfaces/msg/Time"]
@@ -65,14 +67,17 @@ def write_bag(path, frames, accel_g=False):
         msgs.append((T0 + 3_000_000, bay, ts.serialize_cdr(m, Image.__msgtype__)))
         rng = np.random.default_rng(1)
         for k in range(2000):  # 10 s at 200 Hz, at rest
-            t = T0 + k * 5_000_000
+            t_host = T0 + k * 5_000_000
+            t = t_host + imu_offset_ns + int(imu_ppm * 1e-6 * (t_host - T0))
+            if imu_step_back_at is not None and k >= imu_step_back_at:
+                t -= 20_000_000
             a = np.array([0.0, 0.0, 9.81]) + rng.normal(0, 0.02, 3)
             if accel_g:
                 a = a / 9.80665
             m = Imu(header=header(t, "imu_link"), orientation=Quat(x=0.0, y=0.0, z=0.0, w=1.0), orientation_covariance=cov,
                     angular_velocity=Vec3(x=float(rng.normal(0, 0.001)), y=0.0, z=0.0), angular_velocity_covariance=cov,
                     linear_acceleration=Vec3(x=float(a[0]), y=float(a[1]), z=float(a[2])), linear_acceleration_covariance=cov)
-            msgs.append((t + 1_000_000, imu, ts.serialize_cdr(m, Imu.__msgtype__)))
+            msgs.append((t_host + 1_000_000, imu, ts.serialize_cdr(m, Imu.__msgtype__)))
         for t, c, data in sorted(msgs, key=lambda x: x[0]):
             w.write(c, t, data)
 
@@ -109,6 +114,11 @@ def main():
         bayer = cv2.imread(os.path.join(out, "mav0", "cam1", "data", f"{T0}.png"), cv2.IMREAD_UNCHANGED)
         check(bayer.ndim == 3 and bayer.shape[2] == 3, "Bayer not demosaiced")
         check(seq["streams"]["cam1"]["encodings"] == ["bayer_rggb8"], seq["streams"]["cam1"])
+        # Stamp report: header 3 ms / 1 ms before the receive time, one clock, no warnings.
+        check(seq["converter"] == "rosbag2_camera_imu 1.1" and seq["warnings"] == [], seq["warnings"])
+        check(cam["stamps"]["stamp_minus_receive_ms"]["median"] == -3.0 and cam["stamps"]["backwards"] == 0, cam["stamps"])
+        check(imu["stamps"]["stamp_minus_receive_ms"]["median"] == -1.0 and abs(imu["stamps"]["drift_ppm"]) < 0.5, imu["stamps"])
+        check(imu["stamps"]["gaps_over_3_periods"] == 0, imu["stamps"])
 
         # The converted recording is an ordinary dataset: import, intrinsics task, run.
         cli("init", cli.ws, "--name", "rosbag2")
@@ -134,6 +144,32 @@ def main():
         check(p.returncode != 0 and "g units" in p.stderr, p.stderr)
         p = convert(bag_g, out_g, ["--accel-scale", "9.80665"])
         check(p.returncode == 0, p.stderr)
+        # An IMU on its own clock (+80 ms, 20 ppm): converted, drift measured, the offset warned about.
+        bag_c, out_c = os.path.join(cli.root, "bag_clock"), os.path.join(cli.root, "converted_clock")
+        write_bag(bag_c, frames[:3], imu_offset_ns=80_000_000, imu_ppm=20.0)
+        p = convert(bag_c, out_c)
+        check(p.returncode == 0, p.stderr)
+        with open(os.path.join(out_c, "sequence.json")) as f:
+            seq = json.load(f)
+        st = seq["streams"]["imu0"]["stamps"]
+        check(abs(st["drift_ppm"] - 20.0) < 1.0 and abs(st["stamp_minus_receive_ms"]["median"] - 79.1) < 0.2, st)
+        check(any("cam0 vs imu0" in w and "different clocks" in w for w in seq["warnings"]), seq["warnings"])
+        check("warning: cam0 vs imu0" in p.stdout, p.stdout)
+        # A clock stepped back 20 ms halfway: refused (named), accepted sorted with --allow-nonmonotonic.
+        bag_s, out_s = os.path.join(cli.root, "bag_step"), os.path.join(cli.root, "converted_step")
+        write_bag(bag_s, frames[:3], imu_step_back_at=1000)
+        p = convert(bag_s, out_s)
+        check(p.returncode != 0 and "go backwards 1 times" in p.stderr and "--allow-nonmonotonic" in p.stderr, p.stderr)
+        p = convert(bag_s, out_s, ["--allow-nonmonotonic"])
+        check(p.returncode == 0, p.stderr)
+        with open(os.path.join(out_s, "sequence.json")) as f:
+            seq = json.load(f)
+        st = seq["streams"]["imu0"]["stamps"]
+        check(st["backwards"] == 1 and st["largest_backwards_step_ms"] == 15.0, st)
+        check(any("imu0: stamps went backwards 1 times" in w for w in seq["warnings"]), seq["warnings"])
+        with open(os.path.join(out_s, "mav0", "imu0", "data.csv")) as f:
+            stamps = [int(line.split(",")[0]) for line in f if not line.startswith("#")]
+        check(stamps == sorted(stamps) and len(set(stamps)) == len(stamps), "stamps not sorted / repeated")
         # A missing topic is named.
         p = subprocess.run([sys.executable, "-I", CONVERT, "--bag", bag, "--out", out_g, "--imu", "/nope=imu0"]
                            + (["--pkgs", pkgs] if pkgs else []), capture_output=True, text=True)

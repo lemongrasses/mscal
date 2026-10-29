@@ -17,9 +17,18 @@ sensor_msgs/CompressedImage (jpeg/png) is decoded and written as PNG. IMU messag
 defines them (rad/s, m/s^2); the static start of each IMU stream is checked: a median |a| near 1 means g
 units (refused unless --accel-scale is given), far from 9.81 is reported.
 
+Stamps (1.1): header stamps that go backwards or repeat in bag order (a stepped or reset clock, e.g. a host
+clock step or device time before a GNSS fix) are refused unless --allow-nonmonotonic is given (then sorted,
+repeats dropped). Per stream, sequence.json records the header stamp minus the bag receive time (median,
+5-95 % spread, drift in ppm) and gaps over 3 nominal periods. Warnings (sequence.json "warnings"): a camera
+and an IMU whose median offsets differ by 50 ms or more (camera-IMU searches a constant shift within
+max_shift_s, default 100 ms), and a relative drift that moves the offset by more than 5 ms between the
+halves (the segment_timeshift_diff check). The offsets include each stream's transport latency: a rough
+indication of separate clocks, not a time calibration (docs/timing.md).
+
 usage: python3 -I scripts/convert/rosbag2_camera_imu.py --pkgs <dir with rosbags> --bag <bag dir> --out <dir>
          --image /basler/image_raw=cam0 --imu /openrtk330/imu/data_raw=imu0
-         [--start 10] [--duration 60] [--every 1] [--accel-scale 1] [--receive-time]
+         [--start 10] [--duration 60] [--every 1] [--accel-scale 1] [--receive-time] [--allow-nonmonotonic]
 """
 import argparse
 import hashlib
@@ -28,10 +37,12 @@ import os
 import sys
 import time
 
-CONVERTER = "rosbag2_camera_imu 1.0"
+CONVERTER = "rosbag2_camera_imu 1.1"
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--pkgs", help="directory with the rosbags package (prepended to sys.path)")
+ap.add_argument("--allow-nonmonotonic", action="store_true",
+                help="sort stamps that go backwards and drop repeated stamps instead of refusing the stream")
 ap.add_argument("--bag", required=True, help="rosbag2 directory (with metadata.yaml)")
 ap.add_argument("--out", required=True)
 ap.add_argument("--image", action="append", default=[], help="topic=stream (sensor_msgs/Image or CompressedImage)")
@@ -126,12 +137,13 @@ with Reader(args.bag) as reader:
             die(f"{topic} is {by_topic[topic].msgtype}, not an image")
         os.makedirs(os.path.join(mav0, stream, "data"), exist_ok=True)
         streams[topic] = {"stream": stream, "kind": "camera", "rows": [], "seen": 0, "encodings": set(), "frame_id": "",
-                          "zero_stamps": 0, "size": None}
+                          "zero_stamps": 0, "size": None, "pairs": [], "prev": None, "back": 0, "repeat": 0, "max_back": 0}
     for topic, stream in imus.items():
         if not by_topic[topic].msgtype.endswith("sensor_msgs/msg/Imu"):
             die(f"{topic} is {by_topic[topic].msgtype}, not sensor_msgs/msg/Imu")
         os.makedirs(os.path.join(mav0, stream), exist_ok=True)
-        streams[topic] = {"stream": stream, "kind": "imu", "rows": [], "frame_id": "", "zero_stamps": 0}
+        streams[topic] = {"stream": stream, "kind": "imu", "rows": [], "frame_id": "", "zero_stamps": 0,
+                          "pairs": [], "prev": None, "back": 0, "repeat": 0, "max_back": 0}
     conns = [by_topic[t] for t in streams]
     t0 = None
     for conn, t_recv, raw in reader.messages(connections=conns):
@@ -149,6 +161,14 @@ with Reader(args.bag) as reader:
                 continue
             t = t_recv
         s["frame_id"] = msg.header.frame_id
+        s["pairs"].append((t_recv, t))
+        if s["prev"] is not None and t <= s["prev"]:
+            if t == s["prev"]:
+                s["repeat"] += 1
+            else:
+                s["back"] += 1
+                s["max_back"] = max(s["max_back"], s["prev"] - t)
+        s["prev"] = t
         if s["kind"] == "camera":
             s["seen"] += 1
             if (s["seen"] - 1) % max(1, args.every):
@@ -163,17 +183,48 @@ with Reader(args.bag) as reader:
             w, a = msg.angular_velocity, msg.linear_acceleration
             s["rows"].append((t, w.x, w.y, w.z, a.x, a.y, a.z))
 
+
+
+def stamp_report(s):
+    """Header stamp minus bag receive time, drift and gaps of one stream (all messages in the window)."""
+    recv = np.array([p[0] for p in s["pairs"]], np.int64)
+    off_ms = np.array([p[1] - p[0] for p in s["pairs"]], np.float64) * 1e-6
+    rep = {"backwards": s["back"], "repeated": s["repeat"], "largest_backwards_step_ms": round(s["max_back"] * 1e-6, 3),
+           "stamp_minus_receive_ms": {"median": round(float(np.median(off_ms)), 3),
+                                      "p5": round(float(np.percentile(off_ms, 5)), 3),
+                                      "p95": round(float(np.percentile(off_ms, 95)), 3)},
+           "drift_ppm": None}
+    span_s = (recv.max() - recv.min()) * 1e-9
+    if span_s >= 1.0:  # ms per s of receive time = 1e3 ppm
+        rep["drift_ppm"] = round(float(np.polyfit((recv - recv.min()) * 1e-9, off_ms, 1)[0]) * 1e3, 2)
+    st = np.unique([p[1] for p in s["pairs"]])
+    if len(st) > 2:
+        dt = np.diff(st)
+        med = float(np.median(dt))
+        rep["gaps_over_3_periods"] = int(np.sum(dt > 3 * med))
+        rep["largest_gap_ms"] = round(float(dt.max()) * 1e-6, 3)
+    rep["span_s"] = round(span_s, 3)
+    return rep
+
+
 summary = {}
 for topic, s in streams.items():
     if not s["rows"]:
         why = f" ({s['zero_stamps']} messages with zero header stamps; --receive-time uses the bag time)" if s["zero_stamps"] else ""
         die(f"no messages of {topic} in the selected range{why}")
+    stamps = stamp_report(s)
+    if (s["back"] or s["repeat"]) and not args.allow_nonmonotonic:
+        die(f"{topic}: header stamps go backwards {s['back']} times (largest step {stamps['largest_backwards_step_ms']} ms) "
+            f"and repeat {s['repeat']} times in bag order: the stamp clock was stepped or reset (e.g. a host clock "
+            "step, or device time before a GNSS fix); pass --allow-nonmonotonic to sort them and drop repeats")
     s["rows"].sort(key=lambda r: r[0])
+    s["rows"] = [r for i, r in enumerate(s["rows"]) if i == 0 or r[0] != s["rows"][i - 1][0]]
     ts = [r[0] for r in s["rows"]]
     d = os.path.join(mav0, s["stream"])
     info = {"topic": topic, "stream": s["stream"], "messages": len(ts), "first_ns": ts[0], "last_ns": ts[-1],
             "rate_hz": round(rate(ts), 3), "frame_id": s["frame_id"],
-            "time": "bag receive time (header stamps zero)" if s["zero_stamps"] and args.receive_time else "header.stamp"}
+            "time": "bag receive time (header stamps zero)" if s["zero_stamps"] and args.receive_time else "header.stamp",
+            "stamps": stamps, "kind": s["kind"]}
     if s["kind"] == "camera":
         with open(os.path.join(d, "data.csv"), "w") as f:
             f.write("#timestamp [ns],filename\n")
@@ -205,11 +256,40 @@ for topic, s in streams.items():
             f.write(f"sensor_type: imu\nrate_hz: {info['rate_hz']}\ncomment: '{topic} frame_id {s['frame_id']}'\n")
     summary[s["stream"]] = info
 
+warnings = []
+for name, info in summary.items():
+    st = info["stamps"]
+    if st["backwards"] or st["repeated"]:
+        warnings.append(f"{name}: stamps went backwards {st['backwards']} times and repeated {st['repeated']} times "
+                        "(sorted, repeats dropped: --allow-nonmonotonic)")
+    if st.get("gaps_over_3_periods"):
+        warnings.append(f"{name}: {st['gaps_over_3_periods']} gaps over 3 nominal periods (largest {st['largest_gap_ms']} ms)")
+cams = [n for n, i in summary.items() if i["kind"] == "camera"]
+imu_streams = [n for n, i in summary.items() if i["kind"] == "imu"]
+for c in cams:
+    for m in imu_streams:
+        a, b = summary[c]["stamps"], summary[m]["stamps"]
+        d = a["stamp_minus_receive_ms"]["median"] - b["stamp_minus_receive_ms"]["median"]
+        if abs(d) >= 50.0:
+            warnings.append(f"{c} vs {m}: median stamp-minus-receive offsets differ by {d:.1f} ms (rough, includes "
+                            "transport latency); camera-IMU searches a constant shift within max_shift_s (default "
+                            "100 ms): the stamps are probably on different clocks (docs/timing.md)")
+        if a["drift_ppm"] is not None and b["drift_ppm"] is not None:
+            halves_ms = abs(a["drift_ppm"] - b["drift_ppm"]) * 1e-6 * min(a["span_s"], b["span_s"]) / 2 * 1e3
+            if halves_ms > 5.0:
+                warnings.append(f"{c} vs {m}: relative drift {a['drift_ppm'] - b['drift_ppm']:.1f} ppm moves the offset by "
+                                f"{halves_ms:.1f} ms between the halves (segment_timeshift_diff allows 5 ms)")
+for info in summary.values():
+    del info["kind"]
+
 os.makedirs(args.out, exist_ok=True)
 with open(os.path.join(args.out, "sequence.json"), "w") as f:
     json.dump({"converter": CONVERTER, "bag": os.path.abspath(args.bag), "bag_metadata_sha256": meta_sha,
                "window": {"start_s": args.start, "duration_s": args.duration}, "image_every": args.every,
-               "streams": summary, "seconds": round(time.time() - t_wall, 1)}, f, indent=1)
+               "streams": summary, "warnings": warnings, "seconds": round(time.time() - t_wall, 1)}, f, indent=1)
 for name, info in summary.items():
     print(f"{name}: {info['messages']} messages, {info['rate_hz']} Hz, {info['time']}"
-          + (f", {info.get('accel_note')}" if info.get("accel_note") else ""))
+          + (f", {info.get('accel_note')}" if info.get("accel_note") else "")
+          + f", stamp-receive {info['stamps']['stamp_minus_receive_ms']['median']} ms")
+for w in warnings:
+    print("warning: " + w)
