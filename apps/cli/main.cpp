@@ -90,9 +90,9 @@ std::string val_str(const Json& j) {
   return j.dump();
 }
 
-void print_validation(const model::Validation& v) {
+void print_validation(Engine& eng, const model::Validation& v) {
   std::cout << "validation " << v.id << " (" << model::to_string(v.mode) << ", acceptance rev "
-            << v.acceptance_revision << "): " << model::to_string(v.outcome) << "\n";
+            << v.acceptance_revision << "): " << mscal::engine::outcome_text(eng, v) << "\n";
   for (const auto& c : v.checks) {
     std::printf("  %-14s %-10s %-24s %10s %2s %-8s %s\n", model::to_string(c.status).c_str(),
                 model::to_string(c.check_class).c_str(), c.id.c_str(), val_str(c.value).c_str(),
@@ -434,7 +434,7 @@ int main(int argc, char** argv) {
     if (!id.ok()) { rc = fail(id.error()); return; }
     auto v = eng->validate(id.value(), v_explore ? model::ValidationMode::Exploratory : model::ValidationMode::Acceptance);
     if (!v.ok()) { rc = fail(v.error()); return; }
-    print_validation(v.value());
+    print_validation(*eng, v.value());
     if (v.value().outcome != model::Outcome::Passed) rc = 3;
   });
 
@@ -574,7 +574,7 @@ int main(int argc, char** argv) {
                 << r.algorithm_version << "  " << r.message << "\n";
       for (const auto& v : vals) {
         if (v.run_id != r.id) continue;
-        std::cout << "    " << v.id << "  " << model::to_string(v.mode) << "  " << model::to_string(v.outcome)
+        std::cout << "    " << v.id << "  " << model::to_string(v.mode) << "  " << mscal::engine::outcome_text(*eng, v)
                   << "  acceptance rev " << v.acceptance_revision << "\n";
       }
       for (const auto& e : events) {
@@ -610,7 +610,9 @@ int main(int argc, char** argv) {
       res = eng->export_run(rid.value(), vid, opts);
     }
     if (!res.ok()) { rc = fail(res.error()); return; }
-    std::cout << (res.value().formal ? "formal" : "DIAGNOSTIC") << " export: " << res.value().dir.string() << "\n";
+    std::cout << (res.value().formal ? (res.value().accuracy_limitation.empty() ? "formal" : "formal (checks only, accuracy not formally accepted)")
+                                     : "DIAGNOSTIC")
+              << " export: " << res.value().dir.string() << "\n";
     for (const auto& r : res.value().reasons) std::cout << "  - " << r << "\n";
   });
 

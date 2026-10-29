@@ -157,11 +157,40 @@ TEST(Consistency, SameStateInPlanCliWorkflowAndExport) {
     ASSERT_EQ(rc, 0) << msg;
     const auto doc = model::Json::parse(read_text(out / "calibration.json"));
     EXPECT_EQ(doc["state"], label) << slot;
-    EXPECT_EQ(doc["status"], slot == imu_slot ? "diagnostic" : "formal") << slot;
+    // A cautioned kind is never a plain "formal" export (corrected expectation, 2026-10-29: was "formal").
+    EXPECT_EQ(doc["status"], slot == imu_slot ? "diagnostic" : slot == lidar_slot ? "formal_checks_only" : "formal") << slot;
     EXPECT_EQ(doc.contains("caution"), slot == lidar_slot) << slot;
+    EXPECT_EQ(doc.contains("accuracy_acceptance"), slot == lidar_slot) << slot;
+    if (slot == lidar_slot) {
+      EXPECT_EQ(doc["accuracy_acceptance"]["status"], "not_accepted");
+    }
     const std::string html = read_text(out / "report.html");
     EXPECT_EQ(html.find("accuracy not formally accepted") != std::string::npos, slot == lidar_slot) << slot;
+    if (slot == lidar_slot) {
+      EXPECT_NE(msg.find("checks only"), std::string::npos) << msg;
+    }
   }
+  // No CLI surface shows an unqualified "passed" or "formal" for the LiDAR-camera result.
+  const std::string history = cli(ws, "history", &rc);
+  ASSERT_EQ(rc, 0) << history;
+  const std::string lidar_export =
+      cli(ws, "export --slot '" + lidar_slot + "' --out '" + (base / "export_lidar_again").string() + "'", &rc);
+  bool in_lidar_run = false;
+  std::istringstream lines(history + "\n" + lidar_export);
+  std::string line;
+  std::size_t qualified = 0;
+  while (std::getline(lines, line)) {
+    if (line.find("lidar_camera.target_planes") != std::string::npos) in_lidar_run = true;
+    else if (line.rfind("run_", 0) == 0) in_lidar_run = false;
+    const bool lidar_line = in_lidar_run || line.find("export:") != std::string::npos;
+    if (!lidar_line) continue;
+    for (const char* word : {"passed", "formal"}) {
+      if (line.find(word) == std::string::npos) continue;
+      EXPECT_NE(line.find("accuracy not formally accepted"), std::string::npos) << "unqualified '" << word << "': " << line;
+      ++qualified;
+    }
+  }
+  EXPECT_GE(qualified, 2u);  // the validation line in the history and the export message
   fs::remove_all(base);
 }
 

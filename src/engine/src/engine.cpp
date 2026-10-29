@@ -628,7 +628,18 @@ Result<model::Validation> Engine::validate_locked(const model::Run& run, const m
     v.compatibility = "source dataset changed since the run (fingerprint mismatch)";
   }
   v.metrics = out.metrics;
+  if (algo) {
+    if (auto acc = accuracy_acceptance(algo->info()); !acc.is_null()) v.data["accuracy_acceptance"] = acc;
+  }
   return store_->add_validation(v);
+}
+
+Json accuracy_acceptance(const algorithms::AlgorithmInfo& info) {
+  if (info.caution.empty()) return nullptr;
+  return {{"status", "not_accepted"},
+          {"reasons", {info.caution}},
+          {"basis", "the validation checks of this kind cannot detect its known accuracy problems; a passed validation "
+                    "means the checks passed, not that the accuracy is accepted (independent accuracy evidence needed)"}};
 }
 
 // ---- status
@@ -733,6 +744,16 @@ std::vector<SlotStatus> Engine::active_slots(bool verify_datasets) {
 // ---- adoption
 
 Result<AdoptPreview> Engine::preview_adopt(const std::string& validation_id) {
+  auto with_caution = preview_adopt_impl(validation_id);
+  if (with_caution.ok()) {
+    if (auto run = store_->run(store_->validation(validation_id).value().run_id); run.ok()) {
+      if (auto algo = registry_->algorithm(run.value().algorithm_id)) with_caution.value().caution = algo->info().caution;
+    }
+  }
+  return with_caution;
+}
+
+Result<AdoptPreview> Engine::preview_adopt_impl(const std::string& validation_id) {
   auto v = store_->validation(validation_id);
   if (!v.ok()) return v.error();
   auto r = store_->run(v.value().run_id);

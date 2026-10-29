@@ -31,6 +31,13 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
 - 2026-10-28 benchmark: confirmed on the hold-out cameras image_01..03 (51 passed runs outside 0.5° /
   5 cm, 12 failed runs inside it, the closest ones failing `normal_agreement` / `leave_one_board_out`).
   KITTI's references themselves differ by up to 1.0° / 6.8 cm between days.
+- 2026-10-29 (owner: LiDAR results must not be represented as formally accuracy-accepted on the current checks):
+  validation records of cautioned kinds (LiDAR–camera, LiDAR–IMU) carry `accuracy_acceptance: not_accepted`;
+  outcome texts read "passed — checks only, accuracy not formally accepted" (CLI validate/history, GUI
+  validations, viewer, HTML), "Checks passed — ready to adopt (accuracy not formally accepted)" before
+  adoption, exports are `formal_checks_only` with `accuracy_acceptance` in calibration.json, a line in the KITTI
+  txt and a comment in the YAML; the adopt dialog shows the limitation. Adoption and export stay possible
+  (research use). Validation logic unchanged; the accuracy problem itself stays open.
 
 - Seen: 2026-10-22, algorithm/validator 1.2.0, five KITTI raw calibration drives (reference-tool
   comparison, `docs/evidence/lidar_camera.md`). point_to_plane runs 15–24 cm from KITTI's

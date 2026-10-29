@@ -142,6 +142,7 @@ struct AdoptPreview {
   Json changes = Json::array();  // [{field, current, proposed, delta}]
   Json current_metrics = nullptr;
   Json proposed_metrics;
+  std::string caution;  // non-empty: adopting does not accept the accuracy (shown in the adopt dialog)
 };
 
 struct ExportOptions {
@@ -151,9 +152,15 @@ struct ExportOptions {
   bool html = true;
 };
 
+// What a passed validation of a kind does not establish: for algorithms with a caution (LiDAR-camera,
+// LiDAR-IMU: KI-2/3/4) {"status": "not_accepted", "reasons": [...], "basis": ...}; null otherwise. Stored
+// in their validation records and exports; every surface qualifies "passed" / "formal" with it.
+Json accuracy_acceptance(const algorithms::AlgorithmInfo& info);
+
 struct ExportResult {
   fs::path dir;
   bool formal = false;  // false = diagnostic export
+  std::string accuracy_limitation;  // non-empty: formal within the checks only, accuracy not formally accepted
   std::vector<std::string> reasons;
   std::vector<fs::path> files;
 };
@@ -220,6 +227,7 @@ class Engine {
                                   const ExportOptions& opts);
 
  private:
+  Result<AdoptPreview> preview_adopt_impl(const std::string& validation_id);
   explicit Engine(std::unique_ptr<store::WorkspaceStore> store);
   Result<std::vector<algorithms::ResolvedDataset>> resolve(const std::vector<std::string>& ids);
   // Checks that a parameter set fits `input` of `algo` for the task sensors; returns its id.

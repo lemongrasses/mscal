@@ -666,6 +666,7 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
   if (val) {
     ev.validation_id = val->id;
     ev.validation_outcome = model::to_string(val->outcome);
+    ev.validation_outcome_text = outcome_text(engine, *val);
   }
   {
     const auto label = describe_run(engine, run);

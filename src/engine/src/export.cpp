@@ -264,9 +264,19 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
   if (active) doc["adoption"] = {{"seq", active->seq}, {"at", active->at}, {"actor", active->actor}};
   // What a passed validation of this kind does not establish (e.g. accuracy not formally accepted).
   std::string caution;
-  if (auto algo = registry_->algorithm(run.algorithm_id)) caution = algo->info().caution;
+  if (auto algo = registry_->algorithm(run.algorithm_id)) {
+    caution = algo->info().caution;
+    if (auto acc = accuracy_acceptance(algo->info()); !acc.is_null()) doc["accuracy_acceptance"] = acc;
+  }
   if (!caution.empty()) doc["caution"] = caution;
+  if (!caution.empty() && res.formal) {
+    doc["status"] = "formal_checks_only";  // never a plain "formal" for a kind whose accuracy is not accepted
+    res.accuracy_limitation = caution;
+  }
 
+  // Text exports of a cautioned kind say so in the file itself (KITTI readers skip non-numeric lines).
+  const std::string acc_line = caution.empty() ? "" : "accuracy_acceptance: not_accepted (checks only; caution in calibration.json)\n";
+  const std::string acc_comment = caution.empty() ? "" : "# ACCURACY NOT FORMALLY ACCEPTED (checks only): " + caution + "\n";
   if (opts.json) {
     MSCAL_TRY(write_file_atomic(res.dir / "calibration.json", doc.dump(2) + "\n"));
     res.files.push_back(res.dir / "calibration.json");
@@ -327,12 +337,13 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
   }
   if (opts.yaml && run.kind == "lidar_camera" && run.result.contains("T_cam_lidar")) {
     MSCAL_TRY(write_file_atomic(res.dir / "calib_velo_to_cam.txt",
-                                kitti_rt(run.result["T_cam_lidar"], "T_cam_lidar, p_cam = R p_lidar + T, metres")));
+                                kitti_rt(run.result["T_cam_lidar"], "T_cam_lidar, p_cam = R p_lidar + T, metres") + acc_line));
     res.files.push_back(res.dir / "calib_velo_to_cam.txt");
   }
   if (opts.yaml && run.kind == "lidar_imu" && run.result.contains("T_lidar_imu")) {
     MSCAL_TRY(write_file_atomic(res.dir / "calib_imu_to_velo.txt",
-                                kitti_rt(run.result["T_lidar_imu"], "T_lidar_imu, p_lidar = R p_imu + T, metres; time shift in lidar_imu.yaml")));
+                                kitti_rt(run.result["T_lidar_imu"], "T_lidar_imu, p_lidar = R p_imu + T, metres; time shift in lidar_imu.yaml") +
+                                    acc_line));
     res.files.push_back(res.dir / "calib_imu_to_velo.txt");
   }
   if (opts.yaml && run.kind == "camera_imu" && run.result.contains("T_cam_imu")) {
@@ -356,7 +367,7 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     const Json& T = run.result["T_cam_lidar"];
     std::ostringstream y;
     y.precision(17);
-    y << "# LiDAR-camera extrinsic written by mscal " << kVersion << "\n"
+    y << "# LiDAR-camera extrinsic written by mscal " << kVersion << "\n" << acc_comment
       << "# p_cam = T_cam_lidar * p_lidar (same direction as KITTI calib_velo_to_cam R|T)\n"
       << "T_cam_lidar:\n";
     for (int r = 0; r < 3; ++r) {
@@ -371,7 +382,7 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
   if (opts.yaml && run.kind == "lidar_imu" && run.result.contains("T_lidar_imu")) {
     std::ostringstream y;
     y.precision(17);
-    y << "# LiDAR-IMU extrinsic written by mscal " << kVersion << "\n"
+    y << "# LiDAR-IMU extrinsic written by mscal " << kVersion << "\n" << acc_comment
       << "# p_lidar = T_lidar_imu * p_imu; T_imu_lidar = inverse (LiDAR pose in the IMU frame)\n"
       << "# t_imu = t_lidar + timeshift_lidar_imu\n";
     // The inverse is computed here (not read), so it always matches T_lidar_imu, also for imported results.
@@ -459,7 +470,9 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     }
     if (val) {
       h << "<h2>Validation</h2><p>Outcome: <b class=\"" << model::to_string(val->outcome) << "\">"
-        << model::to_string(val->outcome) << "</b> (" << model::to_string(val->mode) << ", acceptance revision "
+        << model::to_string(val->outcome) << "</b>"
+        << (val->outcome == model::Outcome::Passed && !caution.empty() ? std::string(" — ") + kCheckedNotAccepted : std::string())
+        << " (" << model::to_string(val->mode) << ", acceptance revision "
         << val->acceptance_revision << ", validator " << esc(val->validator_id) << " " << esc(val->validator_version)
         << ")</p><table><tr><th>Check</th><th>Class</th><th>Value</th><th>Threshold</th><th>Status</th><th>Note</th></tr>";
       for (const auto& c : val->checks) {

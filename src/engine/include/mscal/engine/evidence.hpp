@@ -77,6 +77,7 @@ struct FailedCheck {
 struct ResultEvidence {
   std::string run_id, kind, title, status, message;
   std::string validation_id, validation_outcome;  // newest validation (acceptance preferred)
+  std::string validation_outcome_text;            // as every surface shows it (engine::outcome_text)
   std::string state;  // as every surface shows it (describe_run): "Adopted", "Validation failed", ...
   int phase = 0;      // engine::StepPhase of `state` (int: this header does not include workflow.hpp)
   std::vector<std::pair<std::string, std::string>> summary;  // label, value with unit

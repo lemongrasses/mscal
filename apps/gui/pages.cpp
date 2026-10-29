@@ -990,7 +990,7 @@ void HistoryPage::show_run(const std::string& run_id) {
     if (v.run_id != run.id) continue;
     const int row = validations_->rowCount();
     validations_->insertRow(row);
-    set_row(validations_, row, {qs(v.id), qs(model::to_string(v.mode)), qs(model::to_string(v.outcome)),
+    set_row(validations_, row, {qs(v.id), qs(model::to_string(v.mode)), qs(engine::outcome_text(*engine_, v)),
                                 QString::number(v.acceptance_revision), qs(v.validator_id + " " + v.validator_version),
                                 qs(v.created_at)}, qs(v.id));
     validations_->item(row, 2)->setForeground(QColor(color_for(model::to_string(v.outcome))));
@@ -1040,7 +1040,7 @@ void HistoryPage::validate(model::ValidationMode mode) {
                                            [this](const Result<model::Validation>& v) {
                                              setEnabled(true);
                                              if (!v.ok()) return show_error(this, v.error());
-                                             emit status("Validation " + qs(model::to_string(v.value().outcome)));
+                                             emit status("Validation " + qs(engine::outcome_text(*engine_, v.value())));
                                              emit changed();
                                              detail_tabs_->setCurrentIndex(1);  // Validations: the checks
                                            });
@@ -1068,7 +1068,7 @@ void HistoryPage::export_run() {
   opts.out_dir = ss(dir);
   auto r = engine_->export_run(run_id_, selected_validation(), opts);
   if (!r.ok()) return show_error(this, r.error());
-  QString msg = (r.value().formal ? "Formal export written to\n" : "DIAGNOSTIC export written to\n") + qs(r.value().dir.string());
+  QString msg = export_heading(r.value()) + qs(r.value().dir.string());
   for (const auto& reason : r.value().reasons) msg += "\n• " + qs(reason);
   QMessageBox::information(this, "Export", msg);
 }
@@ -1125,8 +1125,7 @@ void StatusPage::export_active() {
   opts.out_dir = ss(dir);
   auto r = engine_->export_slot(ss(slots_->item(slots_->currentRow(), 0)->data(Qt::UserRole).toString()), opts);
   if (!r.ok()) return show_error(this, r.error());
-  QMessageBox::information(this, "Export", (r.value().formal ? "Formal export written to\n" : "DIAGNOSTIC export written to\n") +
-                                               qs(r.value().dir.string()));
+  QMessageBox::information(this, "Export", export_heading(r.value()) + qs(r.value().dir.string()));
 }
 
 }  // namespace mscal::gui

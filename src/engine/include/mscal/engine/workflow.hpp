@@ -145,6 +145,11 @@ SlotLabel describe_slot(Engine& engine, const SlotStatus& slot);
 // failed / cancelled / not validated / validation failed / validated / outdated (upstream changed).
 SlotLabel describe_run(Engine& engine, const model::Run& run);
 
+// A validation outcome as every surface shows it: "passed — checks only, accuracy not formally accepted"
+// for kinds with a caution (records written before this text existed included); the outcome otherwise.
+std::string outcome_text(Engine& engine, const model::Validation& v);
+inline constexpr const char* kCheckedNotAccepted = "checks only, accuracy not formally accepted";
+
 std::string to_string(StepState s);
 std::string to_string(StepPhase p);
 std::string to_string(StepAction a);

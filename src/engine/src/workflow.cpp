@@ -228,6 +228,14 @@ SlotLabel describe_slot(Engine& engine, const SlotStatus& slot) {
   return l;
 }
 
+std::string outcome_text(Engine& engine, const model::Validation& v) {
+  const std::string o = model::to_string(v.outcome);
+  if (v.outcome != model::Outcome::Passed) return o;
+  auto run = engine.store().run(v.run_id);
+  auto algo = run.ok() ? engine.registry().algorithm(run.value().algorithm_id) : nullptr;
+  return algo && !algo->info().caution.empty() ? o + " — " + kCheckedNotAccepted : o;
+}
+
 SlotLabel describe_run(Engine& engine, const model::Run& run) {
   for (const auto& s : engine.active_slots(false)) {
     if (s.active.run_id == run.id) return describe_slot(engine, s);
@@ -256,7 +264,10 @@ SlotLabel describe_run(Engine& engine, const model::Run& run) {
   if (!acc || (task.ok() && acc->acceptance_revision != task.value().acceptance.revision)) {
     return {StepPhase::NotValidated, "Not validated", l.caution};
   }
-  if (acc->outcome == model::Outcome::Passed) return {StepPhase::Validated, "Validated — ready to adopt", l.caution};
+  if (acc->outcome == model::Outcome::Passed) {
+    return {StepPhase::Validated, l.caution.empty() ? "Validated — ready to adopt" : "Checks passed — ready to adopt (accuracy not formally accepted)",
+            l.caution};
+  }
   return {StepPhase::ValidationFailed, acc->outcome == model::Outcome::Inconclusive ? "Validation inconclusive" : "Validation failed",
           l.caution};
 }
@@ -693,6 +704,7 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
       if (v.id == s.validation_id) acc = &v;
     }
     s.label = run_label(s.state, run, acc);
+    if (s.state == StepState::ReadyToAdopt && !s.caution.empty()) s.label = "Checks passed — ready to adopt (accuracy not formally accepted)";
     if (s.state == StepState::NeedsData && !s.unsuitable.empty()) s.label = "Needs suitable data";
     if (s.state == StepState::WaitingForUpstream) {
       std::vector<std::string> nums;

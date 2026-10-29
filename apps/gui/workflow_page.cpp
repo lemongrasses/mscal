@@ -504,7 +504,7 @@ void WorkflowPage::export_selected() {
   opts.out_dir = ss(dir);
   auto r = engine_->export_slot(selected_slot_, opts);
   if (!r.ok()) return show_error(this, r.error());
-  QString msg = (r.value().formal ? "Formal export written to\n" : "DIAGNOSTIC export written to\n") + qs(r.value().dir.string());
+  QString msg = export_heading(r.value()) + qs(r.value().dir.string());
   for (const auto& reason : r.value().reasons) msg += "\n• " + qs(reason);
   QMessageBox::information(this, "Export", msg);
 }

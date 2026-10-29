@@ -424,11 +424,26 @@ engine::DatasetImport ImportDialog::spec() const {
 
 // ---------------------------------------------------------------- AdoptDialog
 
+QString export_heading(const engine::ExportResult& r) {
+  if (!r.formal) return "DIAGNOSTIC export written to\n";
+  return r.accuracy_limitation.empty() ? "Formal export written to\n"
+                                       : "Formal export (checks only — accuracy not formally accepted) written to\n";
+}
+
 AdoptDialog::AdoptDialog(const engine::AdoptPreview& p, QWidget* parent) : QDialog(parent) {
   setWindowTitle("Adopt result");
   resize(620, 460);
   auto* lay = new QVBoxLayout(this);
   lay->addWidget(new QLabel("<b>Slot</b> " + qs(p.slot_key)));
+  if (!p.caution.empty()) {  // adopting makes the result Active for research use; it does not accept its accuracy
+    auto* caution = new QLabel("<p style='background:#fef7e0;border:1px solid #f9ab00;padding:4px'><b>Accuracy not formally "
+                               "accepted.</b> The checks passed; they cannot detect this kind's known accuracy problems. "
+                               "Adopting makes the result Active (exports carry the limitation).<br>" +
+                               qs(p.caution).toHtmlEscaped() + "</p>");
+    caution->setObjectName("adopt_caution");
+    caution->setWordWrap(true);
+    lay->addWidget(caution);
+  }
   if (!p.allowed) {
     QString text = "<b>This result cannot be adopted:</b><ul>";
     for (const auto& b : p.blockers) text += "<li>" + qs(b).toHtmlEscaped() + "</li>";

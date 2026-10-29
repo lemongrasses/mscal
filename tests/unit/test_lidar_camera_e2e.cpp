@@ -15,6 +15,7 @@
 #include "lidar_camera_scene.hpp"
 #include "mscal/core/ids.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/workflow.hpp"
 #include "mscal/engine/evidence.hpp"
 
 namespace mscal::engine {
@@ -158,6 +159,21 @@ class LidarCameraE2E : public ::testing::Test {
     const std::string html((std::istreambuf_iterator<char>(html_in)), std::istreambuf_iterator<char>());
     EXPECT_NE(html.find("Caution"), std::string::npos);
     EXPECT_NE(html.find("accuracy not formally accepted"), std::string::npos);  // in the banner, not only below it
+    // Never represented as accuracy-accepted (2026-10-29): the validation record, every export file and
+    // the outcome text carry the limitation; research use (adopt, export) stays possible.
+    EXPECT_EQ(v.value().data["accuracy_acceptance"]["status"], "not_accepted");
+    EXPECT_EQ(doc["accuracy_acceptance"]["status"], "not_accepted");
+    EXPECT_EQ(doc["status"], "formal_checks_only");
+    EXPECT_FALSE(ex.value().accuracy_limitation.empty());
+    EXPECT_NE(outcome_text(*engine_, v.value()).find("accuracy not formally accepted"), std::string::npos);
+    for (const char* f : {"calib_velo_to_cam.txt", "lidar_camera.yaml"}) {
+      std::ifstream in(opts.out_dir / f);
+      const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      EXPECT_TRUE(text.find("accuracy_acceptance: not_accepted") != std::string::npos ||
+                  text.find("ACCURACY NOT FORMALLY ACCEPTED") != std::string::npos)
+          << f << ":\n" << text;
+    }
+    EXPECT_FALSE(engine_->preview_adopt(v.value().id).value().caution.empty());  // the adopt dialog shows it
     // Result viewer: per-board table, board distances, the overlay image and the caution.
     auto ev = result_evidence(*engine_, run.id);
     ASSERT_TRUE(ev.ok()) << ev.error().to_string();

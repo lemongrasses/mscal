@@ -335,7 +335,7 @@ void ResultView::set_evidence(engine::ResultEvidence ev) {
   auto* content = new QWidget;
   auto* lay = new QVBoxLayout(content);
   // The same strip for every kind: state (as the Workflow and Status pages show it), run, validation.
-  const QString outcome = QString::fromStdString(ev_.validation_outcome.empty() ? "not validated" : ev_.validation_outcome);
+  const QString outcome = QString::fromStdString(ev_.validation_outcome.empty() ? "not validated" : ev_.validation_outcome_text);
   const QString state_color = phase_color(static_cast<engine::StepPhase>(ev_.phase), !ev_.caution.empty());
   auto* head = new QLabel(QString("<b>%1</b><br><span style='color:%2;font-weight:bold'>%3</span>"
                                   " &nbsp;·&nbsp; run: %4 &nbsp;·&nbsp; validation: %5<br><span style='color:#5f6368'>%6</span>")
