@@ -20,6 +20,11 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
 
 - Seen: 2026-10-28, benchmark on TUM-VI imu-static2: K is 0.10–2.34 of TUM's value across 9 h to 111 h
   windows (white noise N within ±2 % across the same windows). No check reports the instability.
+- 2026-10-29: algorithm `imu_noise.allan` 1.1.0 records where K is read (τ, local slope, independent clusters) and
+  K of each half (estimates unchanged); validator 1.1.0 adds Advisory `random_walk_slope`, `random_walk_clusters`,
+  `random_walk_halves` and reports white noise and random walk separately (validation data, result viewer,
+  `mscal validate`, `calibration.json`, comments in `imu.yaml`): random walk is "not established" unless all
+  three pass on every axis. The K estimator is unchanged; open until the regression confirms the reporting.
 
 ## KI-2 LiDAR–camera validation passes runs with large translation error on KITTI
 

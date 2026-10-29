@@ -10,6 +10,7 @@ mscal_add_test(test_capture SOURCES test_capture.cpp LIBS mscal::engine mscal::t
 mscal_add_test(test_workflow SOURCES test_workflow.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_evidence SOURCES test_evidence.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_imu_capture SOURCES test_imu_capture.cpp LIBS mscal::engine)
+mscal_add_test(test_imu_noise_quality SOURCES test_imu_noise_quality.cpp LIBS mscal::engine)
 if(MSCAL_WITH_PYLON)  # the refusal path only: no camera is enumerated or opened
   mscal_add_test(test_devices_pylon SOURCES test_devices_pylon.cpp LIBS mscal::devices)
 endif()

@@ -156,7 +156,7 @@ class AllanAlgorithm final : public Algorithm {
 
     std::vector<AllanCurve> curves(6);
     std::vector<NoiseFit> fits(6);
-    std::vector<std::array<double, 2>> half_n(6, {std::nan(""), std::nan("")});
+    std::vector<std::array<double, 2>> half_n(6, {std::nan(""), std::nan("")}), half_k(6, {std::nan(""), std::nan("")});
     std::array<double, 6> means{};
     Json stats;
     std::atomic<int> done{0};
@@ -185,18 +185,15 @@ class AllanAlgorithm final : public Algorithm {
           double sum = 0;
           for (double v : col) sum += v;
           means[static_cast<std::size_t>(axis)] = sum / static_cast<double>(col.size());
-          if (s.split_check) {  // independent halves, white-noise region only
+          if (s.split_check) {  // independent halves: N (split_consistency) and K (random-walk stability)
             const std::size_t h = col.size() / 2;
             for (int part = 0; part < 2; ++part) {
               std::vector<double> half(col.begin() + static_cast<std::ptrdiff_t>(part * h),
                                        col.begin() + static_cast<std::ptrdiff_t>((part + 1) * h));
-              std::vector<std::size_t> hm;
-              for (std::size_t m : cluster_sizes(h, s.max_num_m)) {
-                if (static_cast<double>(m) * t0 < s.limits.rw_tau_max_s) hm.push_back(m);
-              }
-              const auto hc = allan_deviation(std::move(half), t0, hm, [&] { return ctx.cancel.requested(); });
+              const auto hc = allan_deviation(std::move(half), t0, cluster_sizes(h, s.max_num_m), [&] { return ctx.cancel.requested(); });
               const auto hf = fit_noise(hc, s.max_num_m, s.limits);
               half_n[static_cast<std::size_t>(axis)][static_cast<std::size_t>(part)] = hf.n_ok ? hf.n : std::nan("");
+              half_k[static_cast<std::size_t>(axis)][static_cast<std::size_t>(part)] = hf.k_ok ? hf.k : std::nan("");
             }
           }
           curves[static_cast<std::size_t>(axis)] = allan_deviation(std::move(col), t0, ms, [&] { return ctx.cancel.requested(); });
@@ -260,6 +257,18 @@ class AllanAlgorithm final : public Algorithm {
       fit_flags[kAxisNames[a]] = {{"N", f.n_ok}, {"K", f.k_ok}, {"B", f.b_ok}};
     }
     out.diagnostics["fits_found"] = fit_flags;
+    // Random walk: where K was read, how many independent clusters support it, K of each half.
+    Json rw = Json::object();
+    const double duration = stats["duration_s"].get<double>();
+    for (int a = 0; a < 6; ++a) {
+      const auto& f = fits[static_cast<std::size_t>(a)];
+      const auto& hk = half_k[static_cast<std::size_t>(a)];
+      rw[kAxisNames[a]] = {{"tau_s", num(f.tau_k_s)},
+                           {"slope", num(f.k_slope)},
+                           {"clusters", num(f.tau_k_s > 0 ? duration / f.tau_k_s : std::nan(""))},
+                           {"K_halves", {num(hk[0]), num(hk[1])}}};
+    }
+    out.diagnostics["random_walk"] = rw;
     out.diagnostics["timing_ms"] = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t_begin).count();
     out.selection = {{"dataset_id", ds.record.id}, {"stream", stream}, {"start_s", s.start_s}, {"end_s", s.end_s},
                      {"split_check", s.split_check ? "first half vs second half of the selected range" : "off"}};
@@ -368,7 +377,70 @@ class AllanValidator final : public Validator {
     flag_check("bias_instability_fit", all_fits("B"), "no flat region on at least one axis");
     out.checks.push_back(numeric_check(spec("static_gravity_deviation"), thr,
                                        std::abs(d.value("accel_norm_mean", 0.0) - 9.80665)));
-    out.data = {{"evaluated", "recorded statistics of the run (Allan curves are not recomputed)"}};
+
+    // Random walk (validator 1.1): positive evidence on every axis, else "not established".
+    Json rw_axes = Json::object();
+    std::vector<std::string> rw_reasons;
+    if (!d.contains("random_walk")) {
+      for (const char* id : {"random_walk_slope", "random_walk_clusters", "random_walk_halves"}) {
+        out.checks.push_back(skipped_check(spec(id), "the run has no random-walk diagnostics (algorithm < 1.1.0); run it again"));
+      }
+      rw_reasons.push_back("no random-walk diagnostics (run recorded by algorithm < 1.1.0)");
+    } else {
+      double worst_slope = 0, fewest = 1e300, worst_halves = 0;
+      bool slope_all = true, halves_all = true;
+      for (const char* n : kAxisNames) {
+        const Json& a = d["random_walk"][n];
+        const double slope = a["slope"].is_number() ? a["slope"].get<double>() : std::nan("");
+        const double clusters = a["clusters"].is_number() ? a["clusters"].get<double>() : 0.0;
+        const Json& kh = a["K_halves"];
+        const bool halves_ok = kh.is_array() && kh[0].is_number() && kh[1].is_number() && kh[0].get<double>() > 0 && kh[1].get<double>() > 0;
+        const double ratio = halves_ok ? std::abs(std::log2(kh[0].get<double>() / kh[1].get<double>())) : std::nan("");
+        if (std::isfinite(slope)) worst_slope = std::max(worst_slope, std::abs(slope - 0.5));
+        else slope_all = false;
+        fewest = std::min(fewest, clusters);
+        if (std::isfinite(ratio)) worst_halves = std::max(worst_halves, ratio);
+        else halves_all = false;
+        rw_axes[n] = {{"slope", a["slope"]}, {"tau_s", a["tau_s"]}, {"clusters", a["clusters"]}, {"halves_log2_ratio", num(ratio)}};
+      }
+      auto push = [&](const char* id, bool have, double v, const std::string& why) {
+        const auto c = spec(id);
+        out.checks.push_back(have ? numeric_check(c, thr, v) : skipped_check(c, why));
+      };
+      push("random_walk_slope", slope_all, worst_slope, "no +1/2 slope evaluated on at least one axis");
+      push("random_walk_clusters", fewest < 1e300, fewest, "no K on at least one axis");
+      push("random_walk_halves", halves_all, worst_halves, "K not found in both halves on at least one axis (or split check off)");
+    }
+    auto passed = [&](const char* id) {
+      for (const auto& c : out.checks) {
+        if (c.id == id) return c.status == model::CheckStatus::Passed;
+      }
+      return false;
+    };
+    for (const char* id : {"random_walk_slope", "random_walk_clusters", "random_walk_halves"}) {
+      if (!passed(id)) {
+        for (const auto& c : out.checks) {
+          if (c.id == id) rw_reasons.push_back(c.title + (c.reason.empty() ? std::string() : ": " + c.reason));
+        }
+      }
+    }
+    std::vector<std::string> wn_reasons;
+    for (const char* id : {"white_noise_fit", "duration_s", "rate_jitter", "split_consistency"}) {
+      for (const auto& c : out.checks) {
+        if (c.id == id && c.enabled && c.status != model::CheckStatus::Passed) wn_reasons.push_back(c.title + ": " + model::to_string(c.status));
+      }
+    }
+    std::sort(rw_reasons.begin(), rw_reasons.end());
+    rw_reasons.erase(std::unique(rw_reasons.begin(), rw_reasons.end()), rw_reasons.end());
+    out.data = {{"evaluated", "recorded statistics of the run (Allan curves are not recomputed)"},
+                {"quality",
+                 {{"white_noise", {{"reliable", wn_reasons.empty()}, {"reasons", wn_reasons}}},
+                  {"random_walk",
+                   {{"reliable", rw_reasons.empty()},
+                    {"assessment", rw_reasons.empty() ? "reliable" : "not established"},
+                    {"reasons", rw_reasons},
+                    {"axes", rw_axes}}},
+                  {"bias_instability", {{"reliable", false}, {"assessment", "not assessed (no check)"}}}}}};
     out.metrics = {{"duration_s", d.value("duration_s", 0.0)}, {"sample_rate_hz", d.value("sample_rate_hz", 0.0)}};
     return out;
   }
@@ -413,6 +485,11 @@ AlgorithmInfo make_info() {
       {"split_consistency", "White noise: max relative difference between halves", CheckClass::Optional, 0.2, "<=", "ratio", true, true},
       {"rate_random_walk_fit", "Rate-random-walk fit found on all axes", CheckClass::Advisory, Json(), "", "", false, true},
       {"bias_instability_fit", "Bias-instability fit found on all axes", CheckClass::Advisory, Json(), "", "", false, true},
+      {"random_walk_slope", "Random walk: |slope - 1/2| where K is read (worst axis)", CheckClass::Advisory, 0.15, "<=", "", true, true},
+      {"random_walk_clusters", "Random walk: independent clusters T/tau where K is read (fewest)", CheckClass::Advisory, 9.0, ">=", "",
+       true, true},
+      {"random_walk_halves", "Random walk: |log2(K first half / K second half)| (worst axis)", CheckClass::Advisory, 1.0, "<=", "", true,
+       true},
       {"static_gravity_deviation", "| |mean accel| - g | (static recording)", CheckClass::Advisory, 0.3, "<=", "m/s^2", true, true},
   };
   return info;

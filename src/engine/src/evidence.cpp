@@ -386,6 +386,22 @@ void imu_noise(Ctx& c) {
                                                                      fmt_g(num(k, "accelerometer_random_walk")) + " m/s³/√Hz"});
     c.ev.summary.push_back({"Kalibr values", "maximum over axes, not inflated"});
   }
+  // Separate quality of white noise and random walk (validator 1.1): random walk is only shown as
+  // reliable with positive evidence on every axis.
+  if (c.validation && c.validation->data.contains("quality")) {
+    const Json& q = c.validation->data["quality"];
+    auto line = [](const Json& part, const char* yes, const char* no) {
+      std::string s = part.value("reliable", false) ? yes : no;
+      const auto reasons = part.value("reasons", Json::array());
+      for (std::size_t i = 0; i < reasons.size(); ++i) s += (i ? "; " : " — ") + reasons[i].get<std::string>();
+      return s;
+    };
+    c.ev.summary.push_back({"White noise (N)", line(q.value("white_noise", Json::object()), "reliable", "not reliable")});
+    c.ev.summary.push_back({"Random walk (K)", line(q.value("random_walk", Json::object()), "reliable",
+                                                   "NOT ESTABLISHED: do not use K as a measured value")});
+  } else {
+    c.ev.summary.push_back({"Random walk (K)", "not assessed (no validation by validator 1.1 or later)"});
+  }
   EvidenceTable t{"Allan fits per axis", {"Axis", "N (white noise)", "K (rate random walk)", "B (bias instability)", "τ_B [s]"}, {}};
   for (const char* sensor : {"gyro", "accel"}) {
     if (!r.contains(sensor)) continue;

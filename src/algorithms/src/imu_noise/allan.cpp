@@ -112,6 +112,8 @@ NoiseFit fit_noise(const AllanCurve& c, std::size_t max_num_m, const FitLimits& 
       const double b = std::log10(s.adev[i]) - 0.5 * std::log10(s.tau[i]);
       f.k = std::pow(10.0, 0.5 * std::log10(3.0) + b);
       f.k_ok = true;
+      f.tau_k_s = s.tau[i];
+      f.k_slope = sl[i];
     }
   }
   {  // B: flat region (|slope| < sqrt(1/maxNumM)), lowest adev, divided by scfB = sqrt(2 ln2 / pi)

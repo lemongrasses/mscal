@@ -99,6 +99,12 @@ void print_validation(const model::Validation& v) {
                 c.comparator.c_str(), val_str(c.threshold).c_str(),
                 (c.enabled ? c.reason : "(disabled) " + c.reason).c_str());
   }
+  if (v.data.contains("quality")) {  // IMU noise: white noise and random walk assessed separately
+    const Json& q = v.data["quality"];
+    std::cout << "quality: white noise " << (q["white_noise"].value("reliable", false) ? "reliable" : "NOT reliable")
+              << "; random walk " << q["random_walk"].value("assessment", std::string("not assessed")) << "\n";
+    for (const auto& r : q["random_walk"].value("reasons", Json::array())) std::cout << "  random walk: " << r.get<std::string>() << "\n";
+  }
 }
 
 void print_result(const Json& r) {

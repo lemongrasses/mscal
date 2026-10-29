@@ -28,6 +28,9 @@ struct NoiseFit {
   double k = std::numeric_limits<double>::quiet_NaN();
   double b = std::numeric_limits<double>::quiet_NaN();
   double tau_b_s = std::numeric_limits<double>::quiet_NaN();
+  // Where K was read: tau and the local log-log slope there (+1/2 on a real rate-random-walk region).
+  double tau_k_s = std::numeric_limits<double>::quiet_NaN();
+  double k_slope = std::numeric_limits<double>::quiet_NaN();
 };
 
 struct FitLimits {

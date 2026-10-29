@@ -259,6 +259,7 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
                          {"validator", {{"id", val->validator_id}, {"version", val->validator_version}}},
                          {"acceptance_revision", val->acceptance_revision}, {"outcome", model::to_string(val->outcome)},
                          {"checks", val->checks}, {"content_sha256", val->content_sha256}};
+    if (val->data.contains("quality")) doc["validation"]["quality"] = val->data["quality"];
   }
   if (active) doc["adoption"] = {{"seq", active->seq}, {"at", active->at}, {"actor", active->actor}};
   // What a passed validation of this kind does not establish (e.g. accuracy not formally accepted).
@@ -276,7 +277,19 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     y.precision(17);
     y << "# Kalibr-style IMU noise parameters written by mscal " << kVersion << "\n"
       << "# Values are Allan-variance estimates (maximum over axes), NOT inflated.\n"
-      << "# Kalibr users commonly inflate them (e.g. noise x2, random walk x10) for real motion.\n"
+      << "# Kalibr users commonly inflate them (e.g. noise x2, random walk x10) for real motion.\n";
+    {  // separate quality of the two (validator 1.1)
+      const Json q = val && val->data.contains("quality") ? val->data["quality"] : Json();
+      const bool wn = q.is_object() && q["white_noise"].value("reliable", false);
+      const bool rw = q.is_object() && q["random_walk"].value("reliable", false);
+      y << "# noise_density (white noise): " << (q.is_object() ? (wn ? "reliable" : "NOT reliable") : "not assessed") << "\n"
+        << "# random_walk: " << (q.is_object() ? (rw ? "reliable" : "NOT ESTABLISHED (unstable or too little data)") : "not assessed")
+        << "\n";
+      if (q.is_object() && !rw) {
+        for (const auto& r : q["random_walk"].value("reasons", Json::array())) y << "#   " << r.get<std::string>() << "\n";
+      }
+    }
+    y
       << "accelerometer_noise_density: " << k.value("accelerometer_noise_density", 0.0) << "  # [m/s^2/sqrt(Hz)]\n"
       << "accelerometer_random_walk: " << k.value("accelerometer_random_walk", 0.0) << "  # [m/s^3/sqrt(Hz)]\n"
       << "gyroscope_noise_density: " << k.value("gyroscope_noise_density", 0.0) << "  # [rad/s/sqrt(Hz)]\n"
