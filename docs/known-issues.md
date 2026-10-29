@@ -2,7 +2,7 @@
 
 An issue stays here until its cause is found and fixed. "Could not reproduce" does not close one.
 
-## KI-5 Intrinsics validation accepts calibrations from a single image
+## KI-5 Intrinsics validation accepts calibrations from a single image — resolved 2026-10-29
 
 - Seen: 2026-10-28, benchmark on b39b368 (`docs/evidence/benchmark.md`, reference-tool comparison).
   On the KITTI calibration drives (static scene) the duplicate-frame filter leaves one distinct image
@@ -13,10 +13,19 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
 - 2026-10-29: validator `camera_intrinsics.reprojection` 1.1.0 adds `independent_frames` (Mandatory, ≥ 10 distinct
   images), `pose_diversity` (Required, ≥ 5° tilt spread), `distortion_monotonic` (Required, invertible over the
   observed area) and Advisory `distortion_monotonic_corners` / `extrapolation_ratio`; `coverage_fraction` is
-  Required. Results validated with 1.0 keep their status with a "validate again" notice. Stays open until the
-  regression re-validation (`docs/evidence/benchmark_plan.md` addendum 1) confirms it.
+  Required. Results validated with 1.0 keep their status with a "validate again" notice.
+- Regression (`docs/evidence/validation_cycle1.md`, re-validation of the 283 sealed benchmark runs): gross
+  errors (> 10 px) passing validation 128 → 3; every KITTI single-image calibration rejected
+  (`independent_frames`); no TUM-VI run newly rejected. The remaining 3 are KI-7.
 
-## KI-6 IMU noise: random walk unstable across windows, unchecked
+## KI-7 Intrinsics: distortion used far beyond the data can still pass
+
+- Seen: 2026-10-29 regression. Three TUM-VI 512 frame subsets (27–37 px model RMS against the reference,
+  edges up to 240 px, reprojection 0.6–0.9 px) pass validator 1.1: their distortion is monotonic but
+  extrapolated; only the Advisory `extrapolation_ratio` (1.62–1.71 > 1.5) flags them, and two moderate
+  cases (4–8 px) sit at ≈ 1.51. Making it Required needs a principled threshold first (owner decision).
+
+## KI-6 IMU noise: random walk unstable across windows, unchecked — resolved (reporting) 2026-10-29
 
 - Seen: 2026-10-28, benchmark on TUM-VI imu-static2: K is 0.10–2.34 of TUM's value across 9 h to 111 h
   windows (white noise N within ±2 % across the same windows). No check reports the instability.
@@ -24,7 +33,10 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
   K of each half (estimates unchanged); validator 1.1.0 adds Advisory `random_walk_slope`, `random_walk_clusters`,
   `random_walk_halves` and reports white noise and random walk separately (validation data, result viewer,
   `mscal validate`, `calibration.json`, comments in `imu.yaml`): random walk is "not established" unless all
-  three pass on every axis. The K estimator is unchanged; open until the regression confirms the reporting.
+  three pass on every axis. The K estimator is unchanged.
+- Regression: estimates identical in 17 of 17 TUM-VI windows; white noise reliable in 17, random walk "not
+  established" in 17 (too few clusters at the read point, halves up to 15× apart). An unstable K is now
+  never reported as reliable; a better K estimate needs other data (much longer or a different method).
 
 ## KI-2 LiDAR–camera validation passes runs with large translation error on KITTI
 
@@ -66,6 +78,9 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
 
 ## KI-4 LiDAR odometry about 2 % short on real data (lidar_imu 1.1)
 
+- 2026-10-29, second recording (Hilti LAB_Survey_2): trajectory scale from the accelerometer fit 0.98–0.99
+  (UZH 0.93–0.98); the extrinsic agrees with the provider calibration within 0.18–0.44° / 6–25 mm on all three
+  IMUs; not compared with the OptiTrack trajectory yet.
 - Seen: 2026-10-23, Hilti 2021 UZH run 2, Ouster OS0-64, against Vicon (prism): displacement over
   1 s windows, median ratio 0.970 with scan-to-scan registration (1.0), 0.980 with a local map of
   10 scans (1.1). Synthetic scene: 0.994–1.002.

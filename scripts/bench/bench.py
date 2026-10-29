@@ -439,20 +439,24 @@ def batch_lidar_camera(name, out, holdout=False):
 
 # ---------------------------------------------------------------- LiDAR-IMU
 
-def batch_lidar_imu(name, out, holdout=False):
+def batch_lidar_imu(name, out, holdout=False, sequence="uzh_run2"):
     conv = f"{ARGS.data}/hilti_2021/converted"
     cal = f"{ARGS.data}/hilti_2021/raw/calibration.yaml"
-    imus = {"imu0": "imu", "imu1": "os_imu"} if not holdout else {"imu2": "imu_adis"}
-    windows = [("w10_60", f"{conv}/uzh_run2_10s_60s", {})] if not holdout else []
-    windows += [("whole", f"{conv}/uzh_run2_full", {}), ("first45", f"{conv}/uzh_run2_full", {"max_scans": 450}),
-                ("second45", f"{conv}/uzh_run2_45s_end", {}), ("whole_shift0.2", f"{conv}/uzh_run2_full", {"max_shift_s": 0.2})]
+    if sequence == "lab_survey2":  # second recording (2026-10-29, owner-approved download), all three IMUs
+        imus = {"imu0": "imu", "imu1": "os_imu", "imu2": "imu_adis"}
+        windows = [("whole", f"{conv}/lab_survey2_full", {}), ("first_half", f"{conv}/lab_survey2_full", {"max_scans": 678})]
+    else:
+        imus = {"imu0": "imu", "imu1": "os_imu"} if not holdout else {"imu2": "imu_adis"}
+        windows = [("w10_60", f"{conv}/uzh_run2_10s_60s", {})] if not holdout else []
+        windows += [("whole", f"{conv}/uzh_run2_full", {}), ("first45", f"{conv}/uzh_run2_full", {"max_scans": 450}),
+                    ("second45", f"{conv}/uzh_run2_45s_end", {}), ("whole_shift0.2", f"{conv}/uzh_run2_full", {"max_shift_s": 0.2})]
     for stream, ref_name in imus.items():
         for label, path, settings in windows:
-            case = f"hilti/uzh_run2/{ref_name} [{label}]"
+            case = f"hilti/{sequence}/{ref_name} [{label}]"
             if ARGS.only and ARGS.only not in case:
                 continue
-            ws = Workspace(ARGS.mscal, f"{out}/ws/hilti__{ref_name}__{label}")
-            row = base_row(name, case, "lidar_imu", f"hilti/uzh_run2/{ref_name}", label, settings)
+            ws = Workspace(ARGS.mscal, f"{out}/ws/hilti__{sequence}__{ref_name}__{label}")
+            row = base_row(name, case, "lidar_imu", f"hilti/{sequence}/{ref_name}", label, settings)
             try:
                 ws.cli("sensor", "add", "ouster", "--role", "lidar")
                 ws.cli("sensor", "add", "imu", "--role", "imu")
@@ -494,6 +498,7 @@ BATCHES = {
     "holdout_lidar_camera": lambda out: batch_lidar_camera("holdout_lidar_camera", out, holdout=True),
     "lidar_imu": lambda out: batch_lidar_imu("lidar_imu", out),
     "holdout_lidar_imu": lambda out: batch_lidar_imu("holdout_lidar_imu", out, holdout=True),
+    "lidar_imu_lab": lambda out: batch_lidar_imu("lidar_imu_lab", out, sequence="lab_survey2"),
 }
 
 if __name__ == "__main__":

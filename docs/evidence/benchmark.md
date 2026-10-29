@@ -1,5 +1,9 @@
 # Calibration benchmark report (2026-10-28)
 
+> **Update 2026-10-29:** the validation defects found here were addressed in validation-reliability cycle 1;
+> the re-validated outcomes, the second LiDAR–IMU recording and what remains open are in
+> `validation_cycle1.md`. The accuracy figures below are unchanged (the same sealed runs).
+
 Question (owner): are the five calibration algorithms validated well enough on public data to move on to
 real-device integration? Plan, criteria and hold-out set: `benchmark_plan.md`, committed before any run
 (b39b368, the baseline: algorithms and thresholds unchanged throughout). Every run, number and failure:
