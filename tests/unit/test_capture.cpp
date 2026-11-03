@@ -156,9 +156,30 @@ TEST_F(CaptureTest, EurocCamApril) {
   std::printf("calibrated from %zu accepted frames: fx %.2f fy %.2f cx %.2f cy %.2f, rms %s px; validation %s\n",
               c.accepted, k["fx"].get<double>(), k["fy"].get<double>(), k["cx"].get<double>(), k["cy"].get<double>(),
               run.diagnostics.value("rms_px", model::Json()).dump().c_str(), model::to_string(v.value().outcome).c_str());
+  std::string failing;
+  for (const auto& ch : v.value().checks) {
+    if (ch.status != model::CheckStatus::Passed) std::printf("  %s %s: %s\n", model::to_string(ch.status).c_str(), ch.id.c_str(), ch.reason.c_str());
+    if (ch.status == model::CheckStatus::Failed && ch.check_class != model::CheckClass::Advisory) failing += ch.id + " ";
+  }
   // Regression guards (reference: mscal's own full-recording result, not ground truth).
   EXPECT_NEAR(k["fx"].get<double>(), 461.28, 461.28 * 0.01);
   EXPECT_NEAR(k["fy"].get<double>(), 460.02, 460.02 * 0.01);
+  // Validator 1.2 (requirement change, benchmark_plan.md addendum 2): with k3 the distortion folds before the
+  // lit image corners; that is the only Required failure. The capture window's frames reach the outer band
+  // (radial_coverage passes), and with the default model (no k3) the same frames pass.
+  EXPECT_EQ(failing, "distortion_monotonic ");
+  spec.settings = session.task_settings({{"camera_model", "pinhole-radtan"}});
+  auto task2 = engine_->create_task(spec);
+  ASSERT_TRUE(task2.ok()) << task2.error().to_string();
+  const auto run2 = engine_->start_run(task2.value().id).value()->wait().value();
+  ASSERT_EQ(run2.status, model::RunStatus::Succeeded) << run2.message;
+  auto v2 = engine_->validate(run2.id, model::ValidationMode::Acceptance);
+  ASSERT_TRUE(v2.ok());
+  std::string why;
+  for (const auto& ch : v2.value().checks) {
+    if (ch.status != model::CheckStatus::Passed && ch.check_class != model::CheckClass::Advisory) why += ch.id + ": " + ch.reason + "; ";
+  }
+  EXPECT_EQ(v2.value().outcome, model::Outcome::Passed) << why;
 }
 
 TEST_F(CaptureTest, MissingFrameIsAnError) {
