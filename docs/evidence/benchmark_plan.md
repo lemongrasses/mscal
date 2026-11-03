@@ -156,3 +156,65 @@ corners are at θ_d 1.91 (found when the e2e dataset test's TUM-VI 1024 intrinsi
 
 Consequence known before the regression: EuRoC cam_april with `estimate_k3` folds at 0.924, beyond its
 observed 0.89 but before its corners (0.997): it passes the Required check and fails the Advisory one.
+
+## Addendum 2 (2026-11-04): intrinsics model validity over the image (KI-7), fixed before any regression run
+
+Owner request (2026-11-04): three gross intrinsics errors still pass (KI-7); a distortion model that folds
+inside the usable image must not be only Advisory; design checks from image coverage and model validity,
+do not tune thresholds to the benchmark.
+
+**What motivated the design (diagnosis, done before this addendum):** for the 136 EuRoC / TUM-VI runs,
+the difference to the reference was split by radius. Inside the largest observed corner radius the three
+gross cases are 1.6–4.4 px RMS; beyond it (inside the lit image) 54–69 px. Beyond the data, runs that look
+alike on every existing measure differ by 1–70 px, and `extrapolation_ratio` does not separate them (gross
+1.62–1.71; others 1.5–2.0 at 1–6 px). TUM-VI images are lit to the corners (99 % of pixels), whose rays
+are about 100° off the axis; no planar-target view in any TUM-VI recording reaches beyond about 80°
+(264 px of 362 at 512). Accuracy where there is no data cannot be validated; the checks below therefore
+require the data to reach the area where the model is used, instead of thresholding how far it is
+extrapolated. Thresholds are the existing coverage grid's cell and pass/fail rules, not values fitted to
+these runs.
+
+### Definitions (validator 1.2)
+
+| Term | Definition |
+|---|---|
+| Lit pixel | per-pixel maximum over up to 60 calibration images (Gaussian blur σ 2 px) ≥ 10 % of that image's 99th percentile |
+| Valid image radius R_valid | the largest radius from the principal point whose 2 px ring is at least half lit; the image-corner radius when the images cannot be read (strict fallback) |
+| Area of use R_use | R_valid by default; the task's `radial_coverage` threshold (px) when set: the user declares a smaller area of use, recorded in the validation and the exports ("validated within r ≤ R_use px") |
+| Grid cell c | the existing coverage grid's cell, min(W/8, H/6) px |
+| Supported radius R_s | per distinct frame the largest corner radius; R_s = the second largest of these (reached by at least two independent frames) |
+
+### Checks
+
+| Check | Class | Rule | Rationale |
+|---|---|---|---|
+| `radial_coverage` (new) | Required | R_s + c ≥ R_use | radial distortion is a function of the radius; it is determined only over the radial range of the data. Data must reach the outermost cell-wide band of the area of use. Angular gaps are `coverage_fraction`'s concern |
+| `distortion_monotonic` | Required | monotonic (invertible) out to R_use (normalised: R_use / min(fx, fy)) | owner: a fold inside the usable image is a defect, not information. Replaces "out to the observed radius" (amendment 1a) |
+| `distortion_monotonic_corners` | Advisory | unchanged: out to the image corners | information when the corners are beyond the valid image radius |
+| `coverage_fraction` | Required | ≥ 0.4, unchanged; grid cells whose centre lies beyond R_valid are left out of the denominator | dark corners of a fisheye image cannot be covered |
+| `extrapolation_ratio` | Advisory | R_use / R_s ≤ 1.5 (pixel radii; was corner / observed, normalised) | information |
+
+Considered, not adopted: a threshold on `extrapolation_ratio` (does not separate, above); agreement of two
+calibrations from disjoint halves of the frames (measures variance only, misses a shared extrapolation, and
+sits close to the owner rule that parameter uncertainty is Advisory only).
+
+### Consequences stated before the regression
+
+- TUM-VI: no run reaches the outer band (R_valid ≈ 330–340 px at 512, ≈ 675 px at 1024; c = 64 / 128 px),
+  so TUM-VI intrinsics fail `radial_coverage` unless the user declares a smaller area of use. The
+  published TUM-VI 1024 calibration folds inside its lit corners (amendment 1a) and would fail
+  `distortion_monotonic` over the whole image as well.
+- EuRoC `estimate_k3` runs whose distortion folds before the (lit) image corners fail `distortion_monotonic`
+  (open owner decision 4 of cycle 1 is resolved by this rule). The e2e expectations change accordingly:
+  a requirement change, not a weakened test.
+- The benchmark's camera–IMU cases import the reference intrinsics, so they are unaffected; in a user
+  workflow a camera–IMU task needs passing intrinsics or imported external intrinsics.
+
+### Regression method
+
+As addendum 1: re-validate the 283 sealed intrinsics runs with validator 1.2 (runs untouched; accuracy and
+solver success identical by construction). Primary measure unchanged (central-90 % model difference, the
+1 px criterion and the 10 px gross-error line); possible false rejections (≤ 3 px RMS, passed with 1.1,
+rejected now) listed. Secondary, reported beside it: the difference inside R_s and between R_s and R_valid,
+leaving out grid points where the reference itself is not invertible. Camera–IMU re-validated as a
+control. A new check that rejects good data is reported as such, not retuned.
