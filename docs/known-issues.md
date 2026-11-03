@@ -32,6 +32,10 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
   whole image (they pass for a declared area of use).
 - Limitation: within the one-cell band beyond the data the extrapolation error against the reference can
   still reach ≈ 10 px (TUM-VI 1024 subset1, 8 % of the image).
+- Open (downstream): intrinsics validated only within a **declared** area of use still feed camera–IMU, whose
+  solver uses every detected corner, also beyond that radius, where the distortion is not validated. Not
+  enforced yet; a later step could add a notice to the camera–IMU run when its corners reach beyond the input's
+  area of use (no algorithm change).
 
 ## KI-6 IMU noise: random walk unstable across windows, unchecked — resolved (reporting) 2026-10-29
 
