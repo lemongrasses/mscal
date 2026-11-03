@@ -62,6 +62,8 @@ struct ImuColumns {
   double dt_mean_s = 0;         // (t_last - t_first) / (count - 1) == mean(diff(t))
   double dt_max_dev_ratio = 0;  // max |dt - dt_mean| / dt_mean
   std::size_t non_increasing = 0;  // timestamps that did not increase
+  double dt_max_s = 0;             // largest sample interval
+  std::size_t gaps = 0;            // intervals over 3 x dt_mean (dropped samples)
   std::vector<int> axes;                     // requested axes, in order
   std::vector<std::vector<double>> columns;  // one per requested axis
   nlohmann::json extra = nlohmann::json::object();  // e.g. temperature range

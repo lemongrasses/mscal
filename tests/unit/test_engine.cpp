@@ -9,6 +9,7 @@
 
 #include "mscal/core/ids.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/timing.hpp"
 #include "synthetic.hpp"
 
 namespace mscal::engine {
@@ -554,6 +555,58 @@ TEST(EngineBoardSet, OneViewPerBoardAndDuplicateFramesSkipped) {
   engine.reset();
   fs::remove_all(ws);
   fs::remove_all(data);
+}
+
+// Time quality (synthetic ASL recording): stamps as recorded; a gap and a stepped-back IMU clock are found,
+// the unknown clock domain is stated, nothing is assumed synchronised.
+TEST_F(EngineTest, DatasetTimingFindsGapsAndSteppedClocks) {
+  const fs::path rec = root_ / "rec";
+  fs::create_directories(rec / "mav0" / "cam0" / "data");
+  fs::create_directories(rec / "mav0" / "imu0");
+  {
+    std::ofstream cams(rec / "mav0" / "cam0" / "data.csv");
+    cams << "#timestamp [ns],filename\n";
+    for (int i = 0; i < 20; ++i) {
+      const long long t = 1'000'000'000LL + i * 50'000'000LL;
+      cv::imwrite((rec / "mav0" / "cam0" / "data" / (std::to_string(t) + ".png")).string(), cv::Mat(48, 64, CV_8U, cv::Scalar(100)));
+      cams << t << "," << t << ".png\n";
+    }
+    std::ofstream imu(rec / "mav0" / "imu0" / "data.csv");
+    imu << "#timestamp [ns],w_RS_S_x [rad s^-1],w_RS_S_y [rad s^-1],w_RS_S_z [rad s^-1],a_RS_S_x [m s^-2],a_RS_S_y [m s^-2],"
+           "a_RS_S_z [m s^-2]\n";
+    long long t = 1'000'000'000LL;
+    for (int k = 0; k < 400; ++k) {
+      t += k == 200 ? 30'000'000LL : 5'000'000LL;  // one 30 ms gap at 200 Hz
+      if (k == 300) t -= 12'000'000LL;             // the clock steps back 12 ms
+      imu << t << ",0,0,0,0,0,9.81\n";
+    }
+  }
+  ASSERT_TRUE(engine_->add_sensor("imu0", model::SensorRole::Imu).ok());
+  DatasetImport imp;
+  imp.path = rec;
+  imp.reader = "euroc_asl";
+  imp.bindings["cam0"] = "cam0";
+  imp.bindings["imu0"] = "imu0";
+  auto d = engine_->import_dataset(imp);
+  ASSERT_TRUE(d.ok()) << d.error().to_string();
+  auto t = dataset_timing(*engine_, d.value().id);
+  ASSERT_TRUE(t.ok()) << t.error().to_string();
+  const StreamTiming* imu = nullptr;
+  const StreamTiming* cam = nullptr;
+  for (const auto& s : t.value().streams) (s.kind == "imu" ? imu : cam) = &s;
+  ASSERT_TRUE(imu && cam);
+  EXPECT_EQ(cam->count, 20u);
+  EXPECT_NEAR(cam->rate_hz, 20.0, 0.01);
+  EXPECT_EQ(cam->non_increasing + cam->gaps, 0u);
+  EXPECT_EQ(imu->non_increasing, 1u);
+  EXPECT_EQ(imu->gaps, 1u);
+  EXPECT_NEAR(imu->largest_interval_s, 0.030, 1e-6);
+  std::string all;
+  for (const auto& f : t.value().findings) all += f + "\n";
+  EXPECT_NE(all.find("imu0: 1 timestamps do not increase"), std::string::npos) << all;
+  EXPECT_NE(all.find("imu0: 1 gaps over 3 sample intervals (largest 30.0 ms)"), std::string::npos) << all;
+  EXPECT_NE(all.find("clock domain unknown"), std::string::npos) << all;
+  EXPECT_EQ(all.find("cam0:"), std::string::npos) << all;
 }
 
 }  // namespace

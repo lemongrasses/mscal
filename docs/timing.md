@@ -5,6 +5,13 @@ hardware-triggered, that the OpenRTK330 timestamps are GNSS-synchronised, or tha
 This page states the requirements, derived from the algorithms as implemented, and the information
 needed from the owner before any hardware synchronisation is implemented.
 
+**Principle (owner decision, 2026-11-04):** time synchronisation is the responsibility of the user and the
+sensor system. mscal **keeps** every timestamp as recorded (device and receive times, with their clock
+domains), **checks** the time quality (monotonic stamps, gaps, rate jitter, offset and drift between the
+streams' clocks: `mscal dataset timing`, the rosbag2 converter's stamp report) and **estimates** the time
+offsets a calibration needs (camera–IMU and LiDAR–IMU estimate a constant shift within `max_shift_s`,
+up to 1 s). It never assumes that two streams are synchronised and never changes sensor or clock settings.
+
 ## What each calibration needs from timestamps
 
 | Kind | Uses | Requirement | Estimated by the calibration | Checked |

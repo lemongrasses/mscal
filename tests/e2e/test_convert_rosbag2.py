@@ -155,6 +155,14 @@ def main():
         check(abs(st["drift_ppm"] - 20.0) < 1.0 and abs(st["stamp_minus_receive_ms"]["median"] - 79.1) < 0.2, st)
         check(any("cam0 vs imu0" in w and "different clocks" in w for w in seq["warnings"]), seq["warnings"])
         check("warning: cam0 vs imu0" in p.stdout, p.stdout)
+        # mscal's time quality report on the imported recording carries the converter's findings and says
+        # how wide the camera-IMU time-shift search must be (nothing assumed synchronised).
+        cli("dataset", "import", out_c, "--reader", "euroc_asl", "--bind", "cam0=basler", "--bind", "imu0=openrtk330")
+        out = cli("dataset", "timing", "latest")
+        check("converted by rosbag2_camera_imu 1.1" in out and "finding: converter: cam0 vs imu0" in out, out)
+        check("set the camera-IMU task's max_shift_s to at least 0.13 s" in out, out)
+        rep = json.loads(cli("dataset", "timing", "latest", "--json"))
+        check(rep["converter"]["streams"]["imu0"]["drift_ppm"] > 19, rep["converter"])
         # A clock stepped back 20 ms halfway: refused (named), accepted sorted with --allow-nonmonotonic.
         bag_s, out_s = os.path.join(cli.root, "bag_step"), os.path.join(cli.root, "converted_step")
         write_bag(bag_s, frames[:3], imu_step_back_at=1000)

@@ -18,6 +18,7 @@
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/recording.hpp"
 #include "mscal/engine/workflow.hpp"
+#include "mscal/engine/timing.hpp"
 #include "mscal/targets/target.hpp"
 
 #include <opencv2/imgcodecs.hpp>
@@ -249,6 +250,45 @@ int main(int argc, char** argv) {
     if (!c.ok()) { rc = fail(c.error()); return; }
     std::cout << (!c.value().path_exists ? "missing" : c.value().unchanged ? "unchanged" : "CHANGED") << "\n";
     if (c.value().path_exists && !c.value().unchanged) rc = 3;
+  });
+  auto* ds_timing = dataset->add_subcommand("timing", "Time quality of a dataset (stamps as recorded; nothing assumed synchronised)");
+  std::string dt_id;
+  bool dt_json = false;
+  ds_timing->add_option("id", dt_id)->required();
+  ds_timing->add_flag("--json", dt_json, "Machine-readable report");
+  ds_timing->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    auto id = resolve_id(eng->store().datasets(), dt_id, "dataset");
+    if (!id.ok()) { rc = fail(id.error()); return; }
+    auto t = mscal::engine::dataset_timing(*eng, id.value());
+    if (!t.ok()) { rc = fail(t.error()); return; }
+    if (dt_json) {
+      std::cout << mscal::engine::to_json(t.value()).dump(2) << "\n";
+      return;
+    }
+    const auto& r = t.value();
+    std::cout << "dataset " << r.dataset_name << " (" << r.dataset_id << "), clock domain: "
+              << (r.time_base.is_object() ? r.time_base.value("clock_domain", "unknown") : "unknown") << "\n";
+    std::printf("  %-14s %-7s %9s %10s %9s %9s %11s %9s %6s\n", "stream", "kind", "count", "duration_s", "rate_hz", "jitter",
+                "max_dt_ms", "non_incr", "gaps");
+    for (const auto& s : r.streams) {
+      if (!s.stamped) {
+        std::printf("  %-14s %-7s %9zu   (no timestamps)\n", s.stream.c_str(), s.kind.c_str(), s.count);
+        continue;
+      }
+      std::printf("  %-14s %-7s %9zu %10.2f %9.2f %9.3f %11.2f %9zu %6zu\n", s.stream.c_str(), s.kind.c_str(), s.count, s.duration_s,
+                  s.rate_hz, s.interval_jitter, s.largest_interval_s * 1e3, s.non_increasing, s.gaps);
+    }
+    if (r.converter.is_object()) {
+      std::cout << "converted by " << r.converter.value("converter", "") << ": stamp minus receive time (median ms, drift ppm)\n";
+      for (const auto& [name, st] : r.converter["streams"].items()) {
+        std::printf("  %-14s %10.3f ms  %s\n", name.c_str(), st["stamp_minus_receive_ms"].value("median", 0.0),
+                    st["drift_ppm"].is_number() ? (std::to_string(st["drift_ppm"].get<double>()) + " ppm").c_str() : "-");
+      }
+    }
+    if (r.findings.empty()) std::cout << "findings: none\n";
+    for (const auto& f : r.findings) std::cout << "finding: " << f << "\n";
   });
 
   // ---- task

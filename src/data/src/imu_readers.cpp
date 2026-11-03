@@ -218,6 +218,8 @@ ImuColumns build_columns(std::size_t n, const std::function<double(std::size_t, 
     const double t = get(i, 0);
     const double dt = t - prev;
     if (!(dt > 0)) ++out.non_increasing;
+    if (dt > 3 * out.dt_mean_s) ++out.gaps;
+    out.dt_max_s = std::max(out.dt_max_s, dt);
     worst = std::max(worst, std::abs(dt - out.dt_mean_s));
     prev = t;
   }
