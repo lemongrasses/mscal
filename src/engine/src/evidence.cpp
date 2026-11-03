@@ -86,8 +86,13 @@ const std::map<std::string, std::map<std::string, std::string>>& advice() {
         {"independent_frames", "Too few distinct images: several boards in one image count as one frame. Record the target "
                                "(or move the camera) over many frames."},
         {"pose_diversity", "The target was hardly tilted: tilt it (or the camera) by 20-40 degrees in different directions."},
-        {"distortion_monotonic", "The distortion model folds back inside the observed image area: the fit is not usable. Record "
-                                 "more views (target in the corners and edges), or use the other camera model / without k3."},
+        {"radial_coverage", "The target never reached the outer part of the image, so the distortion there is a guess (it can be "
+                            "off by tens of pixels). Record views with the target near the image edges and corners (tilted for a "
+                            "fisheye), or, if only the central part of the image is used, declare that radius as the task's "
+                            "radial_coverage threshold (the result is then validated only within it)."},
+        {"distortion_monotonic", "The distortion model folds back inside the area of use: pixels there cannot be mapped to rays. "
+                                 "Record views with the target near the edges and corners, or use the other camera model / "
+                                 "without k3."},
         {"extrapolation_ratio", "The distortion is used far beyond the observed corners: record the target closer to the image "
                                 "corners."},
         {"rms_px", "The reprojection error is high: check focus and motion blur, the target dimensions, or try another camera model."},

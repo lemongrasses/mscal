@@ -33,10 +33,21 @@ def render(folder, n=30, seed=4):
     A = np.array([[s, 0, off], [0, s, off], [0, 0, 1]])
     K = np.array([[FX, 0, CX], [0, FY, CY], [0, 0, 1]])
     centre = np.array([(COLS - 1) * SQ / 2, (ROWS - 1) * SQ / 2, 0])
+    b = 1.5 * SQ  # white border around the inner corners
+    outline = np.array([[-b, -b, 0], [(COLS - 1) * SQ + b, -b, 0], [-b, (ROWS - 1) * SQ + b, 0], [(COLS - 1) * SQ + b, (ROWS - 1) * SQ + b, 0]])
+    dirs = [(1, 1), (-1, -1), (1, -1), (-1, 1), (1, 0), (0, 1), (-1, 0), (0, -1)]
     for i in range(n):
         rvec = np.array([rng.uniform(-0.6, 0.6), rng.uniform(-0.6, 0.6), rng.uniform(-0.3, 0.3)])
         R, _ = cv2.Rodrigues(rvec)
         t = np.array([rng.uniform(-0.15, 0.15), rng.uniform(-0.15, 0.15), rng.uniform(0.5, 0.9)]) - R @ centre
+        if i % 2 == 0:  # corners reach the outer band of the image (validator 1.2 radial_coverage)
+            d = dirs[(i // 2) % 8]
+            for _ in range(4):
+                c = outline @ R.T + t
+                u, v = FX * c[:, 0] / c[:, 2] + CX, FY * c[:, 1] / c[:, 2] + CY
+                dx = 636 - u.max() if d[0] > 0 else 4 - u.min() if d[0] < 0 else 0.0
+                dy = 476 - v.max() if d[1] > 0 else 4 - v.min() if d[1] < 0 else 0.0
+                t = t + np.array([dx * c[:, 2].mean() / FX, dy * c[:, 2].mean() / FY, 0])
         H = K @ np.column_stack([R[:, 0], R[:, 1], t]) @ A
         img = cv2.warpPerspective(tex, H, (640, 480), flags=cv2.INTER_LINEAR, borderValue=128)
         cv2.imwrite(os.path.join(folder, f"{1000000000 + i * 50000000:019d}.png"), img)

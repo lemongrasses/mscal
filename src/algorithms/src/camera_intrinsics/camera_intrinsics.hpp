@@ -18,7 +18,9 @@ namespace mscal::algorithms::camera_intrinsics {
 constexpr const char* kAlgorithmId = "camera_intrinsics.opencv";
 constexpr const char* kAlgorithmVersion = "1.1.0";
 constexpr const char* kValidatorId = "camera_intrinsics.reprojection";
-constexpr const char* kValidatorVersion = "1.1.0";  // 1.1: independent frames, pose diversity, distortion range
+// 1.1: independent frames, pose diversity, distortion range. 1.2 (KI-7): area of use (valid image radius),
+// radial coverage, distortion monotonic over the area of use.
+constexpr const char* kValidatorVersion = "1.2.0";
 
 // Camera model as stored in Run results.
 //   pinhole-radtan: dist = [k1, k2, p1, p2]          (Kalibr "radtan", OpenCV with k3 = 0)
@@ -102,6 +104,21 @@ double observed_radius(const CameraModel& cam, const std::vector<View>& views);
 // Image-corner distorted radius over observed_radius: how far the model is used beyond the data
 // (1 = corners observed).
 double extrapolation_ratio(const CameraModel& cam, const std::vector<View>& views);
+
+// Validator 1.2 (KI-7, benchmark_plan.md addendum 2). Radii in pixels from the principal point.
+// Per-pixel maximum over the images (8-bit gray, Gaussian blur sigma 2 px); empty when none is readable.
+cv::Mat lit_maximum(const std::vector<cv::Mat>& gray_images);
+// Largest radius whose 2 px ring is at least half lit (lit: >= 10 % of the maximum image's 99th
+// percentile); the image-corner radius for an empty maximum image (strict fallback).
+double valid_image_radius(const cv::Mat& lit_max, double cx, double cy, cv::Size size);
+double corner_radius_px(double cx, double cy, cv::Size size);
+// The coverage grid's cell size, min(W/8, H/6).
+double grid_cell_px(cv::Size size);
+// Second largest of the per-frame largest corner radii: reached by at least two independent frames
+// (0 with fewer than two frames).
+double supported_radius_px(double cx, double cy, const std::vector<View>& views);
+// coverage_fraction with the cells whose centre lies beyond valid_radius_px left out of the denominator.
+double coverage_fraction_within(const std::vector<View>& views, cv::Size size, double cx, double cy, double valid_radius_px);
 
 // Shared by target-based algorithms (camera intrinsics, camera-IMU).
 // Uniformly spaced subset of [0, n) with at most m elements (m = 0: all).

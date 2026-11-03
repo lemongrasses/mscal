@@ -454,6 +454,21 @@ void TaskPage::fill_acceptance(const model::Task* task) {
       spin->setValue(v);
       spin->setEnabled(c.threshold_adjustable && c.check_class != model::CheckClass::Advisory);
       acceptance_->setCellWidget(r, 2, spin);
+    } else if (c.threshold_adjustable && !c.comparator.empty()) {
+      // Threshold computed by the validator unless declared, e.g. intrinsics radial_coverage: 0 = automatic
+      // (the valid image radius); a value declares a smaller area of use, recorded in the validation.
+      auto* spin = new QDoubleSpinBox;
+      spin->setDecimals(0);
+      spin->setRange(0, 1e5);
+      spin->setSpecialValueText("auto");
+      double v = 0;
+      if (task && task->acceptance.thresholds.contains(c.id) && task->acceptance.thresholds[c.id].is_number()) {
+        v = task->acceptance.thresholds[c.id].get<double>();
+      }
+      spin->setValue(v);
+      spin->setToolTip("auto: computed by the validator; a value declares the area of use (" + qs(c.unit) + ")");
+      spin->setEnabled(c.check_class != model::CheckClass::Advisory);
+      acceptance_->setCellWidget(r, 2, spin);
     }
     auto* enabled = new QCheckBox;
     const bool optional = c.check_class == model::CheckClass::Optional;

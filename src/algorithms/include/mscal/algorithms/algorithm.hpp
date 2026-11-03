@@ -145,6 +145,7 @@ struct ValidationContext {
   const model::Task& task;
   model::ValidationMode mode;
   std::vector<ResolvedDataset> extra_datasets;  // independent validation dataset, if any
+  std::vector<ResolvedDataset> source_datasets;  // the run's own datasets (empty when not resolvable)
   const CancelToken& cancel;
 };
 

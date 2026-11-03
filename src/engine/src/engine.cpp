@@ -601,8 +601,12 @@ Result<model::Validation> Engine::validate_locked(const model::Run& run, const m
                       {"state", !exists ? "missing (not verifiable)" : same ? "unchanged" : "CHANGED"}});
     source_changed = source_changed || (exists && !same);
   }
+  std::vector<std::string> source_ids;
+  for (const auto& rd : run.datasets) source_ids.push_back(rd.dataset_id);
+  auto own = resolve(source_ids);  // the validator may read the run's data (e.g. the valid image area)
   algorithms::CancelToken never;
-  const algorithms::ValidationContext ctx{run, store_->run_dir(run.id), task, mode, extra, never};
+  const algorithms::ValidationContext ctx{run, store_->run_dir(run.id), task, mode, extra,
+                                          own.ok() ? own.value() : std::vector<algorithms::ResolvedDataset>{}, never};
   algorithms::ValidationOutput out;
   try {
     out = validator->validate(ctx);

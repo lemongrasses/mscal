@@ -31,6 +31,37 @@ inline std::vector<Pose> random_poses(int n, double w, double h, unsigned seed =
   return out;
 }
 
+// Moves every `every`-th pose sideways (camera x/y) so that the target, including `border_m` around its
+// (w, h) corner extent, ends `margin_px` from the image border, cycling through the 8 edge and corner
+// directions: a calibration recording whose corners reach the outer band of the image (intrinsics
+// validator 1.2 radial_coverage). Distortion-free projection with K.
+inline void push_to_edges(std::vector<Pose>& poses, double w, double h, const cv::Matx33d& K, cv::Size size, int every = 2,
+                          double border_m = 0.045, double margin_px = 4.0) {
+  static const int dirs[8][2] = {{1, 1}, {-1, -1}, {1, -1}, {-1, 1}, {1, 0}, {0, 1}, {-1, 0}, {0, -1}};
+  const std::vector<cv::Point3d> outline = {{-border_m, -border_m, 0}, {w + border_m, -border_m, 0},
+                                            {-border_m, h + border_m, 0}, {w + border_m, h + border_m, 0}};
+  int k = 0;
+  for (std::size_t i = 0; i < poses.size(); i += static_cast<std::size_t>(every), ++k) {
+    Pose& p = poses[i];
+    const int* d = dirs[k % 8];
+    for (int it = 0; it < 4; ++it) {
+      cv::Matx33d R;
+      cv::Rodrigues(p.rvec, R);
+      double min_x = 1e9, max_x = -1e9, min_y = 1e9, max_y = -1e9, z = 0;
+      for (const auto& o : outline) {
+        const cv::Vec3d c = R * cv::Vec3d(o.x, o.y, o.z) + p.tvec;
+        const double u = K(0, 0) * c[0] / c[2] + K(0, 2), v = K(1, 1) * c[1] / c[2] + K(1, 2);
+        min_x = std::min(min_x, u), max_x = std::max(max_x, u), min_y = std::min(min_y, v), max_y = std::max(max_y, v);
+        z += c[2] / 4;
+      }
+      const double dx = d[0] > 0 ? size.width - margin_px - max_x : d[0] < 0 ? margin_px - min_x : 0.0;
+      const double dy = d[1] > 0 ? size.height - margin_px - max_y : d[1] < 0 ? margin_px - min_y : 0.0;
+      p.tvec[0] += dx * z / K(0, 0);
+      p.tvec[1] += dy * z / K(1, 1);
+    }
+  }
+}
+
 // Renders a pinhole (distortion-free) image of a checkerboard with `rows` x `cols` inner corners.
 inline cv::Mat render_checkerboard(const cv::Matx33d& K, const Pose& pose, int rows, int cols, double square,
                                    cv::Size size) {

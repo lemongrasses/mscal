@@ -8,6 +8,7 @@
 #include <map>
 #include <mutex>
 #include <numeric>
+#include <set>
 #include <thread>
 
 #include <opencv2/imgcodecs.hpp>
@@ -520,7 +521,9 @@ class ReprojectionValidator final : public Validator {
     }
 
     const cv::Size size(cam.width, cam.height);
-    push_numeric("coverage_fraction", coverage_fraction(calib, size));
+    // Coverage of the valid image area (cells beyond the lit radius, e.g. dark fisheye corners, left out).
+    const double valid_px = valid_image_radius(lit_maximum(calibration_images(ctx, calib)), cam.cx, cam.cy, size);
+    push_numeric("coverage_fraction", coverage_fraction_within(calib, size, cam.cx, cam.cy, valid_px));
     if (per_view.empty()) push_skip("max_view_rms_px", "no calibration views");
     else push_numeric("max_view_rms_px", *std::max_element(per_view.begin(), per_view.end()));
 
@@ -535,10 +538,42 @@ class ReprojectionValidator final : public Validator {
     // Validator 1.1: conditioning of the data and behaviour of the model over the whole image.
     if (calib.empty()) push_skip("pose_diversity", "no calibration views");
     else push_numeric("pose_diversity", tilt_spread_deg(calib));
-    // Invertible where the data is (Required); out to the image corners, where no data constrains the
-    // polynomial, as information only (published fisheye calibrations fold there too, e.g. TUM-VI 1024).
+    // Validator 1.2 (KI-7, benchmark_plan.md addendum 2): the model must be supported by the data and
+    // invertible over the area where it is used. Area of use: the valid (lit) image radius, or the radius
+    // the task declares through the radial_coverage threshold.
     const DistortionRange dr = distortion_range(cam);
-    const double observed = observed_radius(cam, calib);
+    const double corner_px = corner_radius_px(cam.cx, cam.cy, size);
+    const bool declared = thr.contains("radial_coverage") && thr["radial_coverage"].is_number() && thr["radial_coverage"].get<double>() > 0;
+    const double use_px = declared ? std::min(thr["radial_coverage"].get<double>(), corner_px) : valid_px;
+    const double cell_px = grid_cell_px(size);
+    const double supported_px = supported_radius_px(cam.cx, cam.cy, calib);
+    {
+      const CheckSpec c = spec("radial_coverage");
+      model::CheckResult r;
+      r.id = c.id;
+      r.title = c.title;
+      r.check_class = c.check_class;
+      r.comparator = c.comparator;
+      r.unit = c.unit;
+      r.threshold = use_px;
+      char b[320];
+      if (distinct_frames(calib) < 2) {
+        r.status = model::CheckStatus::Skipped;
+        r.reason = "fewer than two calibration frames";
+      } else {
+        r.value = supported_px + cell_px;
+        const bool ok = supported_px + cell_px >= use_px;
+        r.status = ok ? model::CheckStatus::Passed : model::CheckStatus::Failed;
+        std::snprintf(b, sizeof(b),
+                      "corners of two or more frames reach %.0f px from the principal point (+ one grid cell %.0f px = %.0f px); "
+                      "the area of use (%s) reaches %.0f px%s",
+                      supported_px, cell_px, supported_px + cell_px, declared ? "declared by the task" : "valid image radius", use_px,
+                      ok ? "" : ": the distortion is not determined by the data in the outer part of the image");
+        r.reason = b;
+      }
+      out.checks.push_back(r);
+    }
+    const double use_norm = use_px / std::min(cam.fx, cam.fy);
     auto range_check = [&](const char* id, double limit, const char* area) {
       const CheckSpec c = spec(id);
       model::CheckResult r;
@@ -554,21 +589,45 @@ class ReprojectionValidator final : public Validator {
       r.reason = b;
       out.checks.push_back(r);
     };
-    range_check("distortion_monotonic", observed, "largest observed corner radius");
+    range_check("distortion_monotonic", std::min(use_norm, dr.corner_radius), "area of use");
     range_check("distortion_monotonic_corners", dr.corner_radius, "image corner radius");
-    if (calib.empty()) push_skip("extrapolation_ratio", "no calibration views");
-    else push_numeric("extrapolation_ratio", dr.corner_radius / observed);
+    if (calib.empty() || supported_px <= 0) push_skip("extrapolation_ratio", "fewer than two calibration frames");
+    else push_numeric("extrapolation_ratio", use_px / supported_px);
 
     out.data = {{"calibration_views", calib.size()},
                 {"calibration_frames", distinct_frames(calib)},
                 {"evaluation_views", eval.size()},
                 {"evaluation_views_posed", posed},
-                {"evaluation_source", eval_source}};
+                {"evaluation_source", eval_source},
+                {"area_of_use",
+                 {{"radius_px", use_px},
+                  {"source", declared ? "declared by the task (radial_coverage threshold)" : "valid image radius"},
+                  {"valid_image_radius_px", valid_px},
+                  {"supported_radius_px", supported_px},
+                  {"image_corner_radius_px", corner_px},
+                  {"principal_point", {cam.cx, cam.cy}}}}};
     out.metrics = {{"rms_px", rms}};
     return out;
   }
 
  private:
+  // Up to 60 of the calibration images (distinct frames, evenly spread), for the valid image area. Empty
+  // when the run's dataset is not available (the valid radius then falls back to the image corners).
+  static std::vector<cv::Mat> calibration_images(const ValidationContext& ctx, const std::vector<View>& calib) {
+    std::vector<cv::Mat> out;
+    if (ctx.source_datasets.empty()) return out;
+    std::vector<std::string> paths;
+    std::set<int> seen;
+    for (const auto& v : calib) {
+      if (!v.image.empty() && seen.insert(v.frame_index).second) paths.push_back(v.image);
+    }
+    for (std::size_t i : spread(paths.size(), 60)) {
+      cv::Mat g = cv::imread((ctx.source_datasets.front().path / paths[i]).string(), cv::IMREAD_GRAYSCALE);
+      if (!g.empty()) out.push_back(std::move(g));
+    }
+    return out;
+  }
+
   std::vector<View> detect_independent(const ValidationContext& ctx, const CameraModel& cam, std::string* why) {
     std::vector<View> out;
     if (ctx.extra_datasets.empty()) {
@@ -759,17 +818,20 @@ AlgorithmInfo make_info() {
       {"independent_frames", "Distinct images among the calibration views (boards in one image are one frame)", CheckClass::Mandatory,
        10, ">=", "frames", true, true},
       {"pose_diversity", "Target tilt spread, weakest direction", CheckClass::Required, 5.0, ">=", "deg", true, true},
-      {"distortion_monotonic", "Distortion monotonic (model invertible) over the observed image area", CheckClass::Required, Json(), "",
-       "", false, true},
-      {"distortion_monotonic_corners", "Distortion monotonic out to the image corners (beyond the data: information)",
-       CheckClass::Advisory, Json(), "", "", false, true},
+      {"radial_coverage", "Data reaches the outer band of the area of use (radius supported by two frames + one grid cell)",
+       CheckClass::Required, Json(), ">=", "px", true, true},
+      {"distortion_monotonic", "Distortion monotonic (model invertible) over the area of use", CheckClass::Required, Json(), "", "",
+       false, true},
+      {"distortion_monotonic_corners", "Distortion monotonic out to the image corners (information)", CheckClass::Advisory, Json(),
+       "", "", false, true},
       {"rms_px", "Reprojection RMS (calibration views)", CheckClass::Required, 1.0, "<=", "px", true, true},
       {"holdout_rms_px", "Reprojection RMS on held-out data (intrinsics fixed)", CheckClass::Required, 1.5, "<=", "px", true, true},
-      {"coverage_fraction", "Image area covered by corners (8x6 grid)", CheckClass::Required, 0.4, ">=", "fraction", true, true},
+      {"coverage_fraction", "Valid image area covered by corners (8x6 grid cells within the lit radius)", CheckClass::Required, 0.4,
+       ">=", "fraction", true, true},
       {"max_view_rms_px", "Worst single-view RMS", CheckClass::Optional, 2.0, "<=", "px", true, false},
       {"focal_std_ratio", "Focal length std / focal length", CheckClass::Advisory, 0.01, "<=", "ratio", true, true},
       {"aspect_ratio_deviation", "|fx/fy - 1|", CheckClass::Advisory, 0.05, "<=", "ratio", true, true},
-      {"extrapolation_ratio", "Image-corner radius / largest observed radius (distortion used beyond the data)", CheckClass::Advisory,
+      {"extrapolation_ratio", "Area-of-use radius / radius supported by the data (distortion used beyond the data)", CheckClass::Advisory,
        1.5, "<=", "ratio", true, true},
   };
   return info;

@@ -49,6 +49,7 @@ class LidarCameraE2E : public ::testing::Test {
     for (std::size_t i = 0; i < poses.size(); ++i) {
       poses[i].tvec += cv::Vec3d(0.35 * (static_cast<double>(i % 5) - 2.0) / 2.0, 0.2 * (static_cast<double>((i / 5) % 3) - 1.0), 0.1);
     }
+    testing::push_to_edges(poses, 8 * 0.03, 5 * 0.03, scene_.K, scene_.size);  // corners reach the image edges (radial_coverage)
     for (std::size_t i = 0; i < poses.size(); ++i) {
       char name[32];
       std::snprintf(name, sizeof(name), "%019zu.png", 1000000000 + i * 50000000);

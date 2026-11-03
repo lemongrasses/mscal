@@ -6,6 +6,8 @@ docs/evidence/camera_intrinsics.md, not product acceptance tolerances.
 usage: test_cli_datasets.py <path to mscal>
 """
 
+import glob
+import json
 import os
 import sys
 
@@ -61,8 +63,27 @@ def tum(binary):
         # Guards: principal point within 2 px; focal within 2% (equidistant focal/k1 trade-off).
         check(abs(cam["cx"] - 254.932) < 2.0 and abs(cam["cy"] - 256.897) < 2.0, f"principal point {cam}")
         check(abs(cam["fx"] / 190.978 - 1.0) < 0.02, f"focal {cam['fx']}")
+        # Validator 1.2 (requirement change, benchmark_plan.md addendum 2): the image is lit to the corners
+        # (rays ~100 deg off the axis) but no target view reaches beyond ~80 deg: the distortion of the outer
+        # band is not determined by the data, so the whole-image result fails radial_coverage.
+        out = cli("validate", "latest", expect=3)
+        check(": failed" in out.splitlines()[0], out)
+        check(any(l.split()[:1] == ["failed"] and "radial_coverage" in l for l in out.splitlines()), out)
+        # The user declares the part of the image they use (r <= 280 px, ~84 deg): validated within it, and
+        # the validation and the export say so.
+        task = cli_task(cli, "camera_intrinsics")
+        cli("task", "acceptance", task, "--threshold", "radial_coverage=280")
         out = cli("validate", "latest")
         check(": passed" in out.splitlines()[0], out)
+        check("area of use: r <= 280 px of the principal point (declared by the task" in out, out)
+        cli("adopt", "latest", "--yes")
+        exp = os.path.join(cli.root, "export")
+        cli("export", "--slot", slot_of(cli), "--out", exp)
+        with open(glob.glob(os.path.join(exp, "**", "calibration.json"), recursive=True)[0]) as f:
+            area = json.load(f)["validation"]["area_of_use"]
+        check(area["radius_px"] == 280 and area["source"].startswith("declared by the task"), area)
+        with open(glob.glob(os.path.join(exp, "**", "opencv_camera.yaml"), recursive=True)[0]) as f:
+            check("# validated within r <= 280 px" in f.read(), "area of use missing in opencv_camera.yaml")
         print(f"TUM-VI calib-cam1: fx={cam['fx']:.3f} cx={cam['cx']:.3f} cy={cam['cy']:.3f}")
     finally:
         cli.cleanup()
@@ -142,10 +163,16 @@ def euroc_camera_imu(binary):
             "--dataset", "latest", "--target", os.path.join(base, "imu_april", "april_6x6.yaml"))
         cli("run", "latest", expect=1)  # run.missing_input
         cli("run", cli_task(cli, "camera_intrinsics"))
+        # Validator 1.2 (requirement change, benchmark_plan.md addendum 2): with k3 the polynomial folds back
+        # before the image corners, inside the lit image: the Required distortion_monotonic fails.
+        out = cli("validate", "latest", expect=3)
+        check(any(l.split()[:1] == ["failed"] and "distortion_monotonic " in l + " " for l in out.splitlines()), out)
+        # Without k3 (the default): passes, adopted, and the camera-IMU task binds it.
+        cli("task", "create", "--sensor", "cam0", "--dataset", cli.latest_run()["datasets"][0]["dataset_id"],
+            "--target", os.path.join(base, "cam_april", "april_6x6.yaml"))
+        cli("run", "latest")
         out = cli("validate", "latest")
-        # Validator 1.1: with k3 the polynomial folds back beyond the observed area, before the image
-        # corners (the Advisory distortion_monotonic_corners says so; the Required check passes).
-        check(any(l.split()[:1] == ["failed"] and "distortion_monotonic_corners" in l for l in out.splitlines()), out)
+        check(": passed" in out.splitlines()[0], out)
         cli("adopt", "latest", "--yes")
         cli("run", cli_task(cli, "camera_imu_rotation"))
         run = cli.latest_run()
@@ -258,6 +285,11 @@ def tum1024_camera_imu(binary):
         # Reference comparison (Kalibr, pinhole-equi-1024): fx 380.81, cx 510.29, cy 514.33.
         check(abs(k["fx"] / 380.810 - 1.0) < 0.01, f"focal {k['fx']}")
         check(abs(k["cx"] - 510.295) < 2.0 and abs(k["cy"] - 514.330) < 2.0, f"principal point {k}")
+        # Validator 1.2 (requirement change, addendum 2): the outer band of the lit image is not reached by
+        # the data; validated for the declared area of use (r <= 560 px, ~84 deg, as the 512 case above).
+        out = cli("validate", "latest", expect=3)
+        check(any(l.split()[:1] == ["failed"] and "radial_coverage" in l for l in out.splitlines()), out)
+        cli("task", "acceptance", cli_task(cli, "camera_intrinsics"), "--threshold", "radial_coverage=560")
         out = cli("validate", "latest")
         check(": passed" in out.splitlines()[0], out)
         cli("adopt", "latest", "--yes")

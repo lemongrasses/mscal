@@ -284,5 +284,33 @@ TEST(CameraIntrinsics, DistortionRangeFindsFoldingModels) {
   EXPECT_FALSE(distortion_range(tum_bad).monotonic_to_corners);
 }
 
+// Validator 1.2 measures (synthetic): the valid image radius follows a lit image circle, falls back to
+// the corners, and the supported radius needs two frames.
+TEST(CameraIntrinsics, ValidImageRadiusFollowsTheLitArea) {
+  const cv::Size size(512, 512);
+  cv::Mat circle(size, CV_8UC1, cv::Scalar(3));  // dark outside the image circle (sensor noise level)
+  cv::circle(circle, {256, 256}, 200, cv::Scalar(180), cv::FILLED);
+  cv::Mat lit = circle.clone();
+  lit.setTo(cv::Scalar(120));
+  const double corner = corner_radius_px(256, 256, size);
+  EXPECT_NEAR(valid_image_radius(lit_maximum({circle}), 256, 256, size), 200.0, 4.0);
+  EXPECT_NEAR(valid_image_radius(lit_maximum({circle, lit}), 256, 256, size), corner, 2.0);  // max over images
+  EXPECT_DOUBLE_EQ(valid_image_radius(cv::Mat(), 256, 256, size), corner);                   // unreadable: strict
+  EXPECT_DOUBLE_EQ(grid_cell_px({640, 480}), 80.0);
+
+  View a, b, c;
+  a.frame_index = 0, b.frame_index = 1, c.frame_index = 1;
+  a.image_points = {{256 + 300, 256}};
+  b.image_points = {{256, 256 + 150}};
+  c.image_points = {{256 - 220, 256}};  // a second board in frame 1
+  EXPECT_DOUBLE_EQ(supported_radius_px(256, 256, {a}), 0.0);
+  EXPECT_DOUBLE_EQ(supported_radius_px(256, 256, {a, b, c}), 220.0);  // second-largest per-frame maximum
+  // Cells beyond the valid radius do not count: only the 4 central cells of an 8x6 grid lie within 70 px.
+  EXPECT_DOUBLE_EQ(coverage_fraction_within({b}, {512, 512}, 256, 256, 70.0), 0.0);
+  View centre;
+  centre.image_points = {{250, 250}, {270, 270}, {250, 270}, {270, 250}};
+  EXPECT_DOUBLE_EQ(coverage_fraction_within({centre}, {512, 512}, 256, 256, 70.0), 1.0);
+}
+
 }  // namespace
 }  // namespace mscal::algorithms::camera_intrinsics

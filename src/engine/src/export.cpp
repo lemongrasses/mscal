@@ -3,6 +3,7 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include <cstdio>
 #include <fstream>
 #include <sstream>
 
@@ -262,6 +263,7 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
                          {"acceptance_revision", val->acceptance_revision}, {"outcome", model::to_string(val->outcome)},
                          {"checks", val->checks}, {"content_sha256", val->content_sha256}};
     if (val->data.contains("quality")) doc["validation"]["quality"] = val->data["quality"];
+    if (val->data.contains("area_of_use")) doc["validation"]["area_of_use"] = val->data["area_of_use"];  // intrinsics 1.2
   }
   if (active) doc["adoption"] = {{"seq", active->seq}, {"at", active->at}, {"actor", active->actor}};
   // What a passed validation of this kind does not establish (e.g. accuracy not formally accepted).
@@ -313,15 +315,24 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     res.files.push_back(res.dir / "imu.yaml");
   }
   if (opts.yaml && run.kind == "camera_intrinsics" && run.result.contains("intrinsics")) {
+    // The area the validation covered (validator 1.2), as a trailing comment (OpenCV YAML must start with %YAML).
+    std::string area;
+    if (val && val->data.contains("area_of_use")) {
+      const Json& a = val->data["area_of_use"];
+      char b[240];
+      std::snprintf(b, sizeof(b), "# validated within r <= %.0f px of the principal point (%s); not validated beyond\n",
+                    a.value("radius_px", 0.0), a.value("source", std::string("area of use")).c_str());
+      area = b;
+    }
     // Kalibr radtan has 4 coefficients; a 5-coefficient (k3) result is OpenCV-only.
     if (run.result["distortion"]["coefficients"].size() == 4) {
-      MSCAL_TRY(write_file_atomic(res.dir / "camchain.yaml", camchain_yaml(run.result)));
+      MSCAL_TRY(write_file_atomic(res.dir / "camchain.yaml", camchain_yaml(run.result) + area));
       res.files.push_back(res.dir / "camchain.yaml");
     }
-    MSCAL_TRY(write_file_atomic(res.dir / "opencv_camera.yaml", opencv_yaml(run.result)));
+    MSCAL_TRY(write_file_atomic(res.dir / "opencv_camera.yaml", opencv_yaml(run.result) + area));
     res.files.push_back(res.dir / "opencv_camera.yaml");
     const std::string camera_name = sensors.empty() ? "camera" : sensors[0].value("name", "camera");
-    MSCAL_TRY(write_file_atomic(res.dir / "camera_info.yaml", ros_camera_info_yaml(run.result, camera_name)));
+    MSCAL_TRY(write_file_atomic(res.dir / "camera_info.yaml", ros_camera_info_yaml(run.result, camera_name) + area));
     res.files.push_back(res.dir / "camera_info.yaml");
   }
   if (opts.yaml && run.kind == "camera_imu" && run.result.contains("T_cam_imu")) {

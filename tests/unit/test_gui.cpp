@@ -47,7 +47,8 @@ TEST(Gui, RunAndValidateThroughWidgets) {
   const fs::path images = root / "images";
   fs::create_directories(images);
   const cv::Matx33d K(500, 0, 320, 0, 500, 240, 0, 0, 1);
-  const auto poses = testing::random_poses(24, 8 * 0.03, 5 * 0.03, 9);
+  auto poses = testing::random_poses(24, 8 * 0.03, 5 * 0.03, 9);
+  testing::push_to_edges(poses, 8 * 0.03, 5 * 0.03, K, {640, 480});  // corners reach the image edges (radial_coverage)
   for (std::size_t i = 0; i < poses.size(); ++i) {
     char f[32];
     std::snprintf(f, sizeof(f), "%04zu.png", i);
@@ -124,7 +125,8 @@ TEST(Gui, WorkflowPageLeadsThroughACalibration) {
   const fs::path images = root / "board";
   fs::create_directories(images);
   const cv::Matx33d K(500, 0, 320, 0, 500, 240, 0, 0, 1);
-  const auto poses = testing::random_poses(24, 8 * 0.03, 5 * 0.03, 9);
+  auto poses = testing::random_poses(24, 8 * 0.03, 5 * 0.03, 9);
+  testing::push_to_edges(poses, 8 * 0.03, 5 * 0.03, K, {640, 480});  // corners reach the image edges (radial_coverage)
   for (std::size_t i = 0; i < poses.size(); ++i) {
     char f[32];
     std::snprintf(f, sizeof(f), "%04zu.png", i);

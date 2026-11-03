@@ -256,7 +256,7 @@ TEST(CameraImu, FailedScaleFitIsSkippedNotPassed) {
   CancelToken never;
   for (const bool null_value : {false, true}) {
     if (null_value) run.diagnostics["accel"]["trajectory_scale"] = nullptr;
-    const ValidationContext ctx{run, fs::path(), task, model::ValidationMode::Acceptance, {}, never};
+    const ValidationContext ctx{run, fs::path(), task, model::ValidationMode::Acceptance, {}, {}, never};
     const auto out = validator->validate(ctx);
     const auto it = std::find_if(out.checks.begin(), out.checks.end(), [](const model::CheckResult& c) { return c.id == "trajectory_scale"; });
     ASSERT_NE(it, out.checks.end());

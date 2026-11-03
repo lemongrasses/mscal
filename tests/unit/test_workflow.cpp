@@ -35,7 +35,8 @@ class WorkflowTest : public ::testing::Test {
     const fs::path board = *data_ / "board";
     fs::create_directories(board);
     const cv::Matx33d K(500, 0, 320, 0, 500, 240, 0, 0, 1);
-    const auto poses = testing::random_poses(30, 8 * 0.03, 5 * 0.03, 21);
+    auto poses = testing::random_poses(30, 8 * 0.03, 5 * 0.03, 21);
+    testing::push_to_edges(poses, 8 * 0.03, 5 * 0.03, K, {640, 480});  // corners reach the image edges (radial_coverage)
     for (std::size_t i = 0; i < poses.size(); ++i) {
       char name[32];
       std::snprintf(name, sizeof(name), "%019zu.png", 1000000000 + i * 50000000);

@@ -1,10 +1,12 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <map>
 #include <regex>
 #include <set>
 
 #include <opencv2/calib3d.hpp>
+#include <opencv2/imgproc.hpp>
 
 #include "camera_intrinsics.hpp"
 
@@ -252,6 +254,10 @@ double rms_error(const CameraModel& cam, const std::vector<View>& views, std::ve
 }
 
 double coverage_fraction(const std::vector<View>& views, cv::Size size) {
+  return coverage_fraction_within(views, size, size.width / 2.0, size.height / 2.0, std::numeric_limits<double>::infinity());
+}
+
+double coverage_fraction_within(const std::vector<View>& views, cv::Size size, double cx, double cy, double valid_radius_px) {
   constexpr int kCols = 8, kRows = 6;
   bool cell[kRows][kCols] = {};
   for (const auto& v : views) {
@@ -261,11 +267,16 @@ double coverage_fraction(const std::vector<View>& views, cv::Size size) {
       cell[r][c] = true;
     }
   }
-  int hit = 0;
-  for (auto& row : cell) {
-    for (bool b : row) hit += b ? 1 : 0;
+  int hit = 0, counted = 0;
+  for (int r = 0; r < kRows; ++r) {
+    for (int c = 0; c < kCols; ++c) {
+      const double u = (c + 0.5) * size.width / kCols, w = (r + 0.5) * size.height / kRows;
+      if (std::hypot(u - cx, w - cy) > valid_radius_px) continue;
+      ++counted;
+      hit += cell[r][c] ? 1 : 0;
+    }
   }
-  return static_cast<double>(hit) / (kCols * kRows);
+  return counted ? static_cast<double>(hit) / counted : 0.0;
 }
 
 std::size_t distinct_frames(const std::vector<View>& views) {
@@ -336,6 +347,66 @@ double observed_radius(const CameraModel& cam, const std::vector<View>& views) {
 double extrapolation_ratio(const CameraModel& cam, const std::vector<View>& views) {
   const double observed = observed_radius(cam, views);
   return observed > 0 ? distortion_range(cam).corner_radius / observed : std::numeric_limits<double>::infinity();
+}
+
+cv::Mat lit_maximum(const std::vector<cv::Mat>& gray_images) {
+  cv::Mat mx;
+  for (const auto& g : gray_images) {
+    if (g.empty() || g.type() != CV_8UC1 || (!mx.empty() && g.size() != mx.size())) continue;
+    cv::Mat f;
+    g.convertTo(f, CV_32F);
+    cv::GaussianBlur(f, f, cv::Size(0, 0), 2.0);
+    if (mx.empty()) mx = f;
+    else cv::max(mx, f, mx);
+  }
+  return mx;
+}
+
+double corner_radius_px(double cx, double cy, cv::Size size) {
+  double r = 0;
+  for (const double u : {0.0, static_cast<double>(size.width)}) {
+    for (const double v : {0.0, static_cast<double>(size.height)}) r = std::max(r, std::hypot(u - cx, v - cy));
+  }
+  return r;
+}
+
+double valid_image_radius(const cv::Mat& lit_max, double cx, double cy, cv::Size size) {
+  const double corner = corner_radius_px(cx, cy, size);
+  if (lit_max.empty() || lit_max.size() != size) return corner;
+  std::vector<float> values(lit_max.begin<float>(), lit_max.end<float>());
+  std::nth_element(values.begin(), values.begin() + static_cast<long>(values.size() * 99 / 100), values.end());
+  const float lit_level = 0.1f * values[values.size() * 99 / 100];
+  // Per 2 px ring: pixels in the image and lit pixels.
+  const int rings = static_cast<int>(corner / 2.0) + 1;
+  std::vector<int> total(static_cast<std::size_t>(rings), 0), lit(static_cast<std::size_t>(rings), 0);
+  for (int y = 0; y < lit_max.rows; ++y) {
+    const float* row = lit_max.ptr<float>(y);
+    for (int x = 0; x < lit_max.cols; ++x) {
+      const auto k = static_cast<std::size_t>(std::min(rings - 1, static_cast<int>(std::hypot(x - cx, y - cy) / 2.0)));
+      ++total[k];
+      lit[k] += row[x] >= lit_level ? 1 : 0;
+    }
+  }
+  double radius = 0;
+  for (std::size_t k = 0; k < total.size(); ++k) {
+    if (total[k] > 0 && 2 * lit[k] >= total[k]) radius = 2.0 * static_cast<double>(k + 1);
+  }
+  return std::min(radius, corner);
+}
+
+double grid_cell_px(cv::Size size) { return std::min(size.width / 8.0, size.height / 6.0); }
+
+double supported_radius_px(double cx, double cy, const std::vector<View>& views) {
+  std::map<int, double> per_frame;
+  for (const auto& v : views) {
+    double& r = per_frame[v.frame_index];
+    for (const auto& p : v.image_points) r = std::max(r, std::hypot(p.x - cx, p.y - cy));
+  }
+  if (per_frame.size() < 2) return 0.0;
+  std::vector<double> r;
+  for (const auto& [frame, radius] : per_frame) r.push_back(radius);
+  std::sort(r.rbegin(), r.rend());
+  return r[1];
 }
 
 namespace {

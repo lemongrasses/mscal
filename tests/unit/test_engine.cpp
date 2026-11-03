@@ -26,7 +26,8 @@ class EngineTest : public ::testing::Test {
     data_dir_ = new fs::path(fs::temp_directory_path() / ("mscal_engine_data_" + new_id("t")));
     fs::create_directories(*data_dir_);
     const cv::Matx33d K(kFx, 0, kCx, 0, kFy, kCy, 0, 0, 1);
-    const auto poses = testing::random_poses(36, 8 * 0.03, 5 * 0.03, 21);
+    auto poses = testing::random_poses(36, 8 * 0.03, 5 * 0.03, 21);
+    testing::push_to_edges(poses, 8 * 0.03, 5 * 0.03, K, {640, 480});  // corners reach the image edges (radial_coverage)
     for (std::size_t i = 0; i < poses.size(); ++i) {
       char name[32];
       std::snprintf(name, sizeof(name), "%019zu.png", 1000000000 + i * 50000000);
@@ -159,6 +160,61 @@ TEST_F(EngineTest, StricterAcceptanceInvalidatesActiveButKeepsPointer) {
   auto again = engine_->preview_adopt(v.id);
   ASSERT_TRUE(again.ok());
   EXPECT_FALSE(again.value().allowed);
+}
+
+// Intrinsics validator 1.2 (KI-7, synthetic): boards kept near the image centre leave the outer band of
+// the image without data; the result fails radial_coverage for the whole (lit) image and is validated
+// only for an area of use the task declares, which the validation records.
+TEST_F(EngineTest, CentralDataFailsRadialCoverageUnlessTheAreaOfUseIsDeclared) {
+  const fs::path central = root_ / "central";
+  fs::create_directories(central);
+  const cv::Matx33d K(kFx, 0, kCx, 0, kFy, kCy, 0, 0, 1);
+  const auto poses = testing::random_poses(36, 8 * 0.03, 5 * 0.03, 21);  // not pushed to the edges
+  for (std::size_t i = 0; i < poses.size(); ++i) {
+    char name[32];
+    std::snprintf(name, sizeof(name), "%019zu.png", 1000000000 + i * 50000000);
+    cv::imwrite((central / name).string(), testing::render_checkerboard(K, poses[i], 6, 9, 0.03, {640, 480}));
+  }
+  DatasetImport imp;
+  imp.path = central;
+  imp.reader = "image_folder";
+  imp.bindings["images"] = "cam0";
+  auto d = engine_->import_dataset(imp);
+  ASSERT_TRUE(d.ok()) << d.error().to_string();
+  TaskSpec spec;
+  spec.kind = "camera_intrinsics";
+  spec.sensors = {"cam0"};
+  spec.dataset_ids = {d.value().id};
+  spec.settings["target"] = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+  spec.settings["max_detect_frames"] = 0;
+  const auto task = engine_->create_task(spec).value();
+  const auto run = run_task(task.id);
+  ASSERT_EQ(run.status, RunStatus::Succeeded) << run.message;
+
+  auto check_of = [](const model::Validation& v, const std::string& id) {
+    for (const auto& c : v.checks) {
+      if (c.id == id) return c;
+    }
+    return model::CheckResult{};
+  };
+  auto v = engine_->validate(run.id, ValidationMode::Acceptance).value();
+  const auto rc = check_of(v, "radial_coverage");
+  EXPECT_EQ(rc.status, model::CheckStatus::Failed) << rc.reason;
+  EXPECT_EQ(v.outcome, Outcome::Failed);
+  const Json& area = v.data["area_of_use"];
+  EXPECT_EQ(area["source"], "valid image radius");
+  EXPECT_NEAR(area["valid_image_radius_px"].get<double>(), 400.0, 4.0);  // lit to the corners (grey background)
+  EXPECT_LT(area["supported_radius_px"].get<double>() + 80.0, 400.0);
+  EXPECT_DOUBLE_EQ(rc.threshold.get<double>(), area["radius_px"].get<double>());
+
+  // Declared area of use within what the data supports: validated there, recorded as declared.
+  const double declared = std::floor(rc.value.get<double>());
+  ASSERT_TRUE(engine_->apply_acceptance(task.id, {{"radial_coverage", declared}}, {}).ok());
+  v = engine_->validate(run.id, ValidationMode::Acceptance).value();
+  EXPECT_EQ(check_of(v, "radial_coverage").status, model::CheckStatus::Passed) << check_of(v, "radial_coverage").reason;
+  EXPECT_EQ(v.outcome, Outcome::Passed);
+  EXPECT_DOUBLE_EQ(v.data["area_of_use"]["radius_px"].get<double>(), declared);
+  EXPECT_EQ(v.data["area_of_use"]["source"].get<std::string>().rfind("declared by the task", 0), 0u);
 }
 
 // A validator update (e.g. intrinsics 1.0 -> 1.1, KI-5) never invalidates an adopted result on its own;

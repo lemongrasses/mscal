@@ -48,7 +48,8 @@ TEST(Consistency, SameStateInPlanCliWorkflowAndExport) {
   const fs::path images = base / "board";
   fs::create_directories(images);
   const cv::Matx33d K(500, 0, 320, 0, 500, 240, 0, 0, 1);
-  const auto poses = testing::random_poses(24, 8 * 0.03, 5 * 0.03, 9);
+  auto poses = testing::random_poses(24, 8 * 0.03, 5 * 0.03, 9);
+  testing::push_to_edges(poses, 8 * 0.03, 5 * 0.03, K, {640, 480});  // corners reach the image edges (radial_coverage)
   for (std::size_t i = 0; i < poses.size(); ++i) {
     char f[32];
     std::snprintf(f, sizeof(f), "%04zu.png", i);
@@ -75,7 +76,11 @@ TEST(Consistency, SameStateInPlanCliWorkflowAndExport) {
     auto run_adopt = [&] {
       const auto r = e->start_run(task.id).value()->wait().value();
       const auto v = e->validate(r.id, ValidationMode::Acceptance).value();
-      EXPECT_EQ(v.outcome, Outcome::Passed);
+      std::string not_passed;
+      for (const auto& c : v.checks) {
+        if (c.status != model::CheckStatus::Passed && c.check_class != model::CheckClass::Advisory) not_passed += c.id + ": " + c.reason + "; ";
+      }
+      EXPECT_EQ(v.outcome, Outcome::Passed) << not_passed;
       EXPECT_TRUE(e->adopt(v.id, "t").ok());
       return std::make_pair(r, v);
     };
