@@ -98,6 +98,10 @@ v3 and v2 import), GUI labels.
   real calibration recording does; their known-answer tolerances are unchanged.
 - New tests: `CameraIntrinsics.ValidImageRadiusFollowsTheLitArea`,
   `EngineTest.CentralDataFailsRadialCoverageUnlessTheAreaOfUseIsDeclared` (synthetic).
+- `CaptureTest.EurocCamApril` (dataset): the 101 frames the capture window accepts pass validator 1.2 with the
+  default model (`radial_coverage` passes); with k3 only `distortion_monotonic` fails.
+- ARM64 (emulated container with the Jetson's OpenCV 4.8.0, not the real Jetson): `scripts/docker_check.sh` on
+  3ad1374 (this cycle's last code commit): build ok (1038 s), 134 of 134 tests passed, container removed.
 
 ## Decisions for the owner
 
