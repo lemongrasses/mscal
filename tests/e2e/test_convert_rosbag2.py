@@ -2,7 +2,8 @@
 the converted dataset (synthetic evidence). The bag mimics the rig's recording: /basler/image_raw (mono8
 rendered checkerboard, header stamps 3 ms before the receive time), a Bayer frame, /openrtk330/imu/data_raw
 (static, 200 Hz). Checks: header stamps used, images bit-exact, Bayer demosaiced, IMU units, g-units refusal,
-camera intrinsics solved on the converted data; stamp report (1.1): stamp-minus-receive offsets and drift,
+camera intrinsics solved on the converted data; the long-recording flow (survey, window conversion, timing,
+review camera-imu); stamp report (1.1): stamp-minus-receive offsets and drift,
 an IMU on a separate clock (+80 ms, 20 ppm) warned about, a clock stepped backwards refused unless allowed.
 
 usage: test_convert_rosbag2.py <path to mscal>   (needs MSCAL_ROSBAGS_PKGS or an importable `rosbags`)
@@ -35,6 +36,7 @@ from test_cli_synthetic import COLS, ROWS, SQ, render  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONVERT = os.path.join(HERE, "..", "..", "scripts", "convert", "rosbag2_camera_imu.py")
+SURVEY = os.path.join(HERE, "..", "..", "scripts", "convert", "rosbag2_survey.py")
 T0 = 1_700_000_000_000_000_000
 
 
@@ -80,6 +82,87 @@ def write_bag(path, frames, accel_g=False, imu_offset_ns=0, imu_ppm=0.0, imu_ste
             msgs.append((t_host + 1_000_000, imu, ts.serialize_cdr(m, Imu.__msgtype__)))
         for t, c, data in sorted(msgs, key=lambda x: x[0]):
             w.write(c, t, data)
+
+
+def write_rig_bag(path, frames, seconds=60):
+    """The rig's topics over `seconds`: 10 Hz board images throughout; a 200 Hz IMU at rest for 0-20 s,
+    rotating about every axis for 20-45 s, at rest again after."""
+    ts = get_typestore(Stores.ROS2_HUMBLE)
+    Image, Imu = ts.types["sensor_msgs/msg/Image"], ts.types["sensor_msgs/msg/Imu"]
+    Header, Time = ts.types["std_msgs/msg/Header"], ts.types["builtin_interfaces/msg/Time"]
+    Vec3, Quat = ts.types["geometry_msgs/msg/Vector3"], ts.types["geometry_msgs/msg/Quaternion"]
+    cov = np.zeros(9, dtype=np.float64)
+    imgs = [cv2.imread(f, cv2.IMREAD_GRAYSCALE) for f in frames]
+    rng = np.random.default_rng(3)
+
+    def header(t, frame):
+        return Header(stamp=Time(sec=t // 1_000_000_000, nanosec=t % 1_000_000_000), frame_id=frame)
+
+    msgs = []
+    with Writer(path, version=8) as w:
+        cam = w.add_connection("/basler/image_raw", Image.__msgtype__, typestore=ts)
+        imu = w.add_connection("/openrtk330/imu/data_raw", Imu.__msgtype__, typestore=ts)
+        for i in range(seconds * 10):
+            t = T0 + i * 100_000_000
+            g = imgs[i % len(imgs)]
+            m = Image(header=header(t, "basler"), height=g.shape[0], width=g.shape[1], encoding="mono8", is_bigendian=0,
+                      step=g.shape[1], data=g.reshape(-1).astype(np.uint8))
+            msgs.append((t + 3_000_000, cam, ts.serialize_cdr(m, Image.__msgtype__)))
+        for k in range(seconds * 200):
+            t = T0 + k * 5_000_000
+            s = k / 200.0
+            wv = np.zeros(3)
+            if 20.0 <= s < 45.0:
+                wv = np.array([0.8 * np.sin(2 * np.pi * 0.5 * s), 0.7 * np.sin(2 * np.pi * 0.37 * s + 1), 0.9 * np.sin(2 * np.pi * 0.29 * s + 2)])
+            wv = wv + rng.normal(0, 0.002, 3)
+            a = np.array([0.0, 0.0, 9.81]) + rng.normal(0, 0.02, 3)
+            m = Imu(header=header(t, "imu_link"), orientation=Quat(x=0.0, y=0.0, z=0.0, w=1.0), orientation_covariance=cov,
+                    angular_velocity=Vec3(x=float(wv[0]), y=float(wv[1]), z=float(wv[2])), angular_velocity_covariance=cov,
+                    linear_acceleration=Vec3(x=float(a[0]), y=float(a[1]), z=float(a[2])), linear_acceleration_covariance=cov)
+            msgs.append((t + 1_000_000, imu, ts.serialize_cdr(m, Imu.__msgtype__)))
+        for t, c, data in sorted(msgs, key=lambda x: x[0]):
+            w.write(c, t, data)
+
+
+def rig_flow(cli, frames):
+    """The flow for a long rig recording (docs/guide/rig-recording.md), synthetic: survey the whole bag, convert
+    the candidate window it names, import, time quality, review for camera-IMU."""
+    bag, out = os.path.join(cli.root, "rig_bag"), os.path.join(cli.root, "rig_window")
+    write_rig_bag(bag, frames)
+    p = subprocess.run([sys.executable, "-I", SURVEY, "--bag", bag, "--image", "/basler/image_raw", "--imu",
+                        "/openrtk330/imu/data_raw", "--window", "5", "--min-segment", "10",
+                        "--json", os.path.join(cli.root, "survey.json")] + (["--pkgs", pkgs] if pkgs else []),
+                       capture_output=True, text=True)
+    check(p.returncode == 0, p.stderr)
+    with open(os.path.join(cli.root, "survey.json")) as f:
+        sv = json.load(f)
+    check(sv["storage"] == "sqlite3" and abs(sv["duration_s"] - 60.0) < 0.2, {k: sv[k] for k in ("storage", "duration_s")})
+    segs = sv["camera_imu_segments"]
+    check(len(segs) == 1 and segs[0]["start_s"] == 20 and segs[0]["duration_s"] == 25, segs)
+    check(max(d for _, d in sv["static_stretches"]) == 20, sv["static_stretches"])
+    check(sv["image"]["stamps"]["median_ms"] == -3.0 and sv["imu"]["stamps"]["median_ms"] == -1.0, (sv["image"], sv["imu"]))
+    check("needs 7200 s at rest" in p.stdout and "--start 20 --duration 25" in p.stdout, p.stdout)
+    # Convert the window the survey names, import it, look at it.
+    p = subprocess.run([sys.executable, "-I", CONVERT, "--bag", bag, "--out", out, "--image", "/basler/image_raw=cam0",
+                        "--imu", "/openrtk330/imu/data_raw=imu0", "--start", "20", "--duration", "25"]
+                       + (["--pkgs", pkgs] if pkgs else []), capture_output=True, text=True)
+    check(p.returncode == 0, p.stderr)
+    cli("dataset", "import", out, "--reader", "euroc_asl", "--bind", "cam0=basler", "--bind", "imu0=openrtk330")
+    out_t = cli("dataset", "timing", "latest")
+    check("finding: converter:" not in out_t, out_t)
+    target = json.dumps({"type": "checkerboard", "rows": ROWS, "cols": COLS, "square_size_m": SQ})
+    out_r = cli("review", "camera-imu", "latest", "--target", target, "--every", "5")
+    check("enough: the recording meets these indicators" in out_r, out_r)
+    # A window at rest: the review says it cannot serve camera-IMU (exit 3), whatever the target shows.
+    out_s = os.path.join(cli.root, "rig_static")
+    p = subprocess.run([sys.executable, "-I", CONVERT, "--bag", bag, "--out", out_s, "--image", "/basler/image_raw=cam0",
+                        "--imu", "/openrtk330/imu/data_raw=imu0", "--start", "2", "--duration", "15"]
+                       + (["--pkgs", pkgs] if pkgs else []), capture_output=True, text=True)
+    check(p.returncode == 0, p.stderr)
+    cli("dataset", "import", out_s, "--reader", "euroc_asl", "--bind", "cam0=basler", "--bind", "imu0=openrtk330")
+    out_r = cli("review", "camera-imu", "latest", "--target", target, "--every", "5", expect=3)
+    check("enough: no" in out_r, out_r)
+    print("rig flow (synthetic): survey -> window 20 s + 25 s -> convert -> timing -> review camera-imu: OK")
 
 
 def convert(bag, out, extra=()):
@@ -182,6 +265,7 @@ def main():
         p = subprocess.run([sys.executable, "-I", CONVERT, "--bag", bag, "--out", out_g, "--imu", "/nope=imu0"]
                            + (["--pkgs", pkgs] if pkgs else []), capture_output=True, text=True)
         check(p.returncode != 0 and "/nope" in p.stderr, p.stderr)
+        rig_flow(cli, frames)
         print("e2e_convert_rosbag2: OK")
         return 0
     finally:

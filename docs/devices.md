@@ -16,7 +16,7 @@ core -> model -> store -> data/targets -> devices -> algorithms -> engine -> app
 |---|---|---|
 | `make_replay_device(path, reader)` | plays a recorded dataset (any reader: ASL, KITTI, ...) in timestamp order | none |
 | `make_mock_device(options)` | simulated rig: camera, IMU, LiDAR with their own clocks (offset, drift, jitter, latency, drops) | none |
-| ROS 2 recordings | converted offline to ASL (`scripts/convert/rosbag2_camera_imu.py`), then replayed or imported | none |
+| ROS 2 recordings | surveyed (`scripts/convert/rosbag2_survey.py`), converted offline to ASL per window (`scripts/convert/rosbag2_camera_imu.py`), then replayed or imported; flow in `docs/guide/rig-recording.md` | none |
 | `open_hardware("pylon", serial, policy)` | Basler camera through the native pylon SDK (first adapter) | **disabled** (see gates) |
 
 A `ros2` adapter (subscribing to driver topics) would fit behind its own build option later; it is not

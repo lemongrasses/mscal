@@ -6,6 +6,7 @@
 #include <cmath>
 #include <csignal>
 #include <cstdio>
+#include <optional>
 #include <iostream>
 #include <set>
 #include <thread>
@@ -19,6 +20,7 @@
 #include "mscal/engine/recording.hpp"
 #include "mscal/engine/workflow.hpp"
 #include "mscal/engine/timing.hpp"
+#include "mscal/engine/camera_imu_capture.hpp"
 #include "mscal/targets/target.hpp"
 
 #include <opencv2/imgcodecs.hpp>
@@ -289,6 +291,60 @@ int main(int argc, char** argv) {
     }
     if (r.findings.empty()) std::cout << "findings: none\n";
     for (const auto& f : r.findings) std::cout << "finding: " << f << "\n";
+  });
+
+  // ---- review (the GUI's "Review recording..." for camera-IMU, same engine session)
+  auto* review = app.add_subcommand("review", "Review what a recording offers for a calibration (indicators only)")->require_subcommand(1);
+  auto* rv_ci = review->add_subcommand("camera-imu", "Target visibility and rotation per axis against the camera-IMU checks");
+  std::string rv_ds, rv_cam, rv_imu, rv_target, rv_task;
+  std::size_t rv_every = 1;
+  rv_ci->add_option("dataset", rv_ds)->required();
+  rv_ci->add_option("--camera", rv_cam, "Camera stream (default: the first image stream)");
+  rv_ci->add_option("--imu", rv_imu, "IMU stream (default: the first IMU stream)");
+  rv_ci->add_option("--target", rv_target, "Kalibr target YAML or target JSON")->required();
+  rv_ci->add_option("--task", rv_task, "A camera_imu task whose acceptance thresholds apply (default: the check defaults)");
+  rv_ci->add_option("--every", rv_every, "Look at every N-th frame (default 1)");
+  rv_ci->callback([&] {
+    auto eng = open_or_die(workspace_dir(ws_opt), &rc);
+    if (!eng) return;
+    auto id = resolve_id(eng->store().datasets(), rv_ds, "dataset");
+    if (!id.ok()) { rc = fail(id.error()); return; }
+    Json tj;
+    if (!rv_target.empty() && rv_target[0] == '{') {
+      tj = Json::parse(rv_target, nullptr, false);
+    } else {
+      auto t = mscal::targets::load_kalibr_yaml(rv_target);
+      if (!t.ok()) { rc = fail(t.error()); return; }
+      tj = mscal::targets::to_json(t.value());
+    }
+    const auto ds = eng->store().dataset(id.value()).value();
+    for (const auto& b : ds.streams) {
+      if (b.kind == "imu" && rv_imu.empty()) rv_imu = b.stream;
+      if (b.kind == "images" && rv_cam.empty()) rv_cam = b.stream;
+    }
+    std::optional<mscal::model::Task> task;
+    if (!rv_task.empty()) {
+      auto tid = resolve_id(eng->store().tasks(), rv_task, "task");
+      if (!tid.ok()) { rc = fail(tid.error()); return; }
+      task = eng->store().task(tid.value()).value();
+    }
+    auto s = mscal::engine::CameraImuCaptureSession::open(*eng, id.value(), rv_cam, rv_imu, tj, task ? &*task : nullptr);
+    if (!s.ok()) { rc = fail(s.error()); return; }
+    for (std::size_t i = 0; i < s.value()->frame_count(); i += std::max<std::size_t>(1, rv_every)) {
+      if (auto f = s.value()->frame(i); !f.ok()) { rc = fail(f.error()); return; }
+    }
+    const auto st = s.value()->status();
+    std::printf("camera %s, IMU %s: %zu frames looked at, target in %zu; camera and IMU overlap %.1f s%s\n", rv_cam.c_str(),
+                rv_imu.c_str(), st.frames_seen, st.frames_detected, st.overlap_s, st.clocks_known ? "" : " (IMU clock unknown)");
+    std::printf("rotation while the target is in view: RMS per IMU axis x %.3f y %.3f z %.3f rad/s\n", st.rate_rms[0], st.rate_rms[1],
+                st.rate_rms[2]);
+    std::printf("rotation excitation (weakest direction first): %.3f %.3f %.3f rad/s; the check needs %.3f\n", st.excitation[0],
+                st.excitation[1], st.excitation[2], st.required_rad_s);
+    std::printf("translation (|a| variation while in view): %.3f m/s^2 (information)\n", st.accel_dynamic_rms);
+    for (const auto& h : st.hints) std::cout << "hint: " << h << "\n";
+    std::cout << (st.enough ? "enough: the recording meets these indicators (not a calibration result)\n"
+                            : "enough: no (see the hints)\n");
+    if (!st.enough) rc = 3;
   });
 
   // ---- task

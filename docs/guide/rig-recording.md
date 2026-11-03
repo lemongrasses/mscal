@@ -1,0 +1,87 @@
+# Calibrating from a rig recording (ROS 2 bag)
+
+How to get from a recording of the rig's ROS 2 drivers (`ros2 bag record -s sqlite3` of `/basler/image_raw`,
+`/openrtk330/imu/data_raw`, `/openrtk330/gnss/fix`) to calibrations in mscal, without operating any
+hardware. Everything here works on a copy of the recording on the development PC.
+
+**Status (2026-11-04):** the flow is tested on synthetic bags only (`tests/e2e/test_convert_rosbag2.py`). The
+existing 34 GB recording is a candidate for the first real-data run; it is not yet known whether it contains
+the target and enough rotation.
+
+## 0. Before you start
+
+- **Copy the recording to the PC yourself** (it stays on the Jetson until you do; mscal never connects to the
+  Jetson). Example: `rsync -a jetson@<jetson-ip>:rosbag2_2026_09_23-11_05_32 <dir on the PC>`.
+- The tools need the `rosbags` Python package (`pip install --target <dir> rosbags`, passed as `--pkgs <dir>`).
+- **What to expect from the 34 GB recording** (estimate, the survey measures it): `bayer_bggr8` at 1280 × 1024 is
+  1.3 MB per frame, at 20 frames/s about 26 MB/s, so 34 GB is roughly 20–25 minutes. **IMU noise needs about 2 h
+  at rest** (check `duration_s`, 7200 s): this recording cannot provide it unless the survey shows a long static
+  stretch. Camera intrinsics and camera–IMU need the target in view.
+
+## 1. Survey the whole recording (minutes, no image data read)
+
+```
+python3 -I scripts/convert/rosbag2_survey.py --pkgs <rosbags dir> --bag <bag dir> \
+    --image /basler/image_raw --imu /openrtk330/imu/data_raw --json survey.json
+```
+
+It prints the duration and rates; the header stamp minus the receive time for each topic (the camera and the
+IMU stamps come from different clocks on this rig, see below); the longest stretch at rest against the IMU
+noise duration; and **camera–IMU candidate segments**: consecutive 10 s windows whose rotation excitation
+(over every IMU sample) reaches 0.2 rad/s and that have frames, each with the converter command. A window below
+the threshold cannot pass camera–IMU; one above it still needs the target in view (step 4).
+
+## 2. Convert the windows you need
+
+```
+python3 -I scripts/convert/rosbag2_camera_imu.py --pkgs <rosbags dir> --bag <bag dir> --out <window dir> \
+    --image /basler/image_raw=cam0 --imu /openrtk330/imu/data_raw=imu0 --start <s> --duration <s>
+```
+
+- For **camera–IMU**: a candidate segment from the survey.
+- For **camera intrinsics**: a window where the target is moved over the whole image, **including the edges
+  and corners** (validator 1.2 requires corners near the edge of the image: `radial_coverage`). Add `--every 5`
+  to keep fewer frames.
+- The converter refuses stamps that go backwards (a stepped clock) unless `--allow-nonmonotonic`, and writes a
+  stamp report into `sequence.json`.
+
+## 3. Import and check the time quality
+
+```
+mscal dataset import <window dir> --reader euroc_asl --bind cam0=<camera sensor> --bind imu0=<imu sensor>
+mscal dataset timing latest
+```
+
+mscal keeps the timestamps as recorded and never assumes the camera and the IMU are synchronised (owner
+principle, `docs/timing.md`). The report lists gaps, stamps that do not increase, interval jitter and the
+converter's findings. On this rig (device software snapshot, not confirmed on the device) the camera is stamped
+with the Jetson's clock and the IMU with GNSS time: expect an offset between them.
+
+- Offset 50 ms … 1 s: set the camera–IMU task's `max_shift_s` as the report says (camera–IMU estimates a constant
+  offset within it and checks it between the halves).
+- Offset over 1 s, or IMU stamps that jump: the sensor system must provide consistent time (e.g. a GNSS fix
+  before recording); mscal does not change clocks or sensor settings.
+
+## 4. Review the window for camera–IMU
+
+```
+mscal review camera-imu latest --target <target yaml or JSON> --every 2
+```
+
+Target visibility and rotation per axis while the target is in view, against the camera–IMU checks (the same
+indicators as the GUI's "Review recording…"). `enough: no` (exit 3) comes with hints (e.g. which axis to rotate
+more). A full indicator is not a calibration result.
+
+## 5. Calibrate
+
+- **Camera intrinsics** (default model, no k3): `mscal task create --sensor <camera> --dataset <intrinsics window> --target <target>`,
+  `mscal run latest`, `mscal validate latest`, `mscal adopt latest`. If the target never reached the outer part
+  of the image, `radial_coverage` fails; either record again with the target near the edges and corners, or
+  declare the radius you use (`mscal task acceptance <task> --threshold radial_coverage=<px>`): the result is
+  then validated, and exported, as "within r ≤ … px" only.
+- **Camera–IMU**: `mscal task create --kind camera_imu --sensor <camera> --sensor <imu> --dataset <camera-IMU window> --target <target> [--set max_shift_s=<s>]`, run, validate.
+- **Known limits of this rig's recordings** (snapshot): the default camera launch uses **automatic exposure**;
+  camera–IMU needs fixed exposure (the exposure middle moves otherwise, see `docs/timing.md`). The image is
+  flipped in the camera (`reverse_x/y`): check the Bayer colours of a converted frame once.
+
+Evidence from this flow on the rig's recording is **real-data evidence (recorded data; no hardware operated)**.
