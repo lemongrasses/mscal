@@ -18,12 +18,20 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
   errors (> 10 px) passing validation 128 → 3; every KITTI single-image calibration rejected
   (`independent_frames`); no TUM-VI run newly rejected. The remaining 3 are KI-7.
 
-## KI-7 Intrinsics: distortion used far beyond the data can still pass
+## KI-7 Intrinsics: distortion used far beyond the data can still pass — resolved 2026-11-04 (limitation below)
 
 - Seen: 2026-10-29 regression. Three TUM-VI 512 frame subsets (27–37 px model RMS against the reference,
   edges up to 240 px, reprojection 0.6–0.9 px) pass validator 1.1: their distortion is monotonic but
   extrapolated; only the Advisory `extrapolation_ratio` (1.62–1.71 > 1.5) flags them, and two moderate
   cases (4–8 px) sit at ≈ 1.51. Making it Required needs a principled threshold first (owner decision).
+- Fix (validator 1.2, `benchmark_plan.md` addendum 2): the result is validated over an **area of use** (the
+  lit image radius measured from the calibration images, or a radius the task declares). Required
+  `radial_coverage`: corners of two frames + one grid cell must reach it; Required `distortion_monotonic`
+  over all of it. Regression (`docs/evidence/validation_cycle2.md`): gross errors passing 3 → 0, false
+  acceptance 118 → 13, false rejection 0; 88 good TUM-VI / EuRoC-k3 results are no longer validated for the
+  whole image (they pass for a declared area of use).
+- Limitation: within the one-cell band beyond the data the extrapolation error against the reference can
+  still reach ≈ 10 px (TUM-VI 1024 subset1, 8 % of the image).
 
 ## KI-6 IMU noise: random walk unstable across windows, unchecked — resolved (reporting) 2026-10-29
 

@@ -43,7 +43,8 @@ with open(args.out, "a") as out:
                "not_passed": [{"id": c["id"], "class": c["check_class"], "status": c["status"], "value": c.get("value")}
                               for c in v.get("checks", []) if c["status"] != "passed" and c.get("enabled", True)],
                "accuracy_acceptance": (v.get("data") or {}).get("accuracy_acceptance"),
-               "quality": (v.get("data") or {}).get("quality")} if v.get("run_id") == r["run_id"] else {"outcome": "not_run",
+               "quality": (v.get("data") or {}).get("quality"),
+               "area_of_use": (v.get("data") or {}).get("area_of_use")} if v.get("run_id") == r["run_id"] else {"outcome": "not_run",
                                                                                                         "message": p.stdout[-300:]}
         row = {"case": case, "kind": r["kind"], "dataset": r["dataset"], "variant": r["variant"], "status": r["status"],
                "baseline_outcome": (r.get("validation") or {}).get("outcome"), "new": new, "accurate": r.get("accurate"),
