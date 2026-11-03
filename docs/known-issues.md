@@ -50,6 +50,11 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
   adoption, exports are `formal_checks_only` with `accuracy_acceptance` in calibration.json, a line in the KITTI
   txt and a comment in the YAML; the adopt dialog shows the limitation. Adoption and export stay possible
   (research use). Validation logic unchanged; the accuracy problem itself stays open.
+- 2026-11-04 (owner: keep adoption for research and comparison, but separate candidate results from formal
+  accuracy acceptance; never deliver them as formally accepted system results): one vocabulary on every
+  surface: "candidate result: checks only, accuracy not formally accepted", "Adopted as candidate",
+  export status `candidate` (calibration.json schema v3; v2 `formal_checks_only` still read),
+  `accuracy_acceptance.result_class: candidate`, "CANDIDATE export" in the CLI and GUI.
 
 - Seen: 2026-10-22, algorithm/validator 1.2.0, five KITTI raw calibration drives (reference-tool
   comparison, `docs/evidence/lidar_camera.md`). point_to_plane runs 15–24 cm from KITTI's

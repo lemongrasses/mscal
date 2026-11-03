@@ -427,7 +427,7 @@ engine::DatasetImport ImportDialog::spec() const {
 QString export_heading(const engine::ExportResult& r) {
   if (!r.formal) return "DIAGNOSTIC export written to\n";
   return r.accuracy_limitation.empty() ? "Formal export written to\n"
-                                       : "Formal export (checks only — accuracy not formally accepted) written to\n";
+                                       : "CANDIDATE export (checks passed — accuracy not formally accepted) written to\n";
 }
 
 AdoptDialog::AdoptDialog(const engine::AdoptPreview& p, QWidget* parent) : QDialog(parent) {

@@ -266,14 +266,14 @@ TEST(Gui, AdoptedLidarResultShowsCaution) {
   QStringList states;
   auto* steps = wf->findChild<QTreeWidget*>("steps");
   for (QTreeWidgetItemIterator it(steps); *it; ++it) states << (*it)->text(2);
-  EXPECT_TRUE(states.contains("✔ Adopted — accuracy not formally accepted")) << states.join(" | ").toStdString();
+  EXPECT_TRUE(states.contains("✔ Adopted as candidate — accuracy not formally accepted")) << states.join(" | ").toStdString();
   bool header = false;
   for (auto* l : wf->findChildren<QLabel*>()) header = header || l->text().contains("1 without formal accuracy acceptance");
   EXPECT_TRUE(header);
   auto* status = open_tab(w, "Status");
   auto* table = status->findChild<QTableWidget*>();
   ASSERT_TRUE(table && table->rowCount() == 1);
-  EXPECT_EQ(table->item(0, 4)->text(), "Adopted — accuracy not formally accepted");
+  EXPECT_EQ(table->item(0, 4)->text(), "Adopted as candidate — accuracy not formally accepted");
   w.close();
   fs::remove_all(root);
 }

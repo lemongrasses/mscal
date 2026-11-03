@@ -641,6 +641,7 @@ Result<model::Validation> Engine::validate_locked(const model::Run& run, const m
 Json accuracy_acceptance(const algorithms::AlgorithmInfo& info) {
   if (info.caution.empty()) return nullptr;
   return {{"status", "not_accepted"},
+          {"result_class", "candidate"},  // for research and comparison; not a formally accepted calibration
           {"reasons", {info.caution}},
           {"basis", "the validation checks of this kind cannot detect its known accuracy problems; a passed validation "
                     "means the checks passed, not that the accuracy is accepted (independent accuracy evidence needed)"}};

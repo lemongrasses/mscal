@@ -164,7 +164,8 @@ class LidarCameraE2E : public ::testing::Test {
     // the outcome text carry the limitation; research use (adopt, export) stays possible.
     EXPECT_EQ(v.value().data["accuracy_acceptance"]["status"], "not_accepted");
     EXPECT_EQ(doc["accuracy_acceptance"]["status"], "not_accepted");
-    EXPECT_EQ(doc["status"], "formal_checks_only");
+    EXPECT_EQ(doc["status"], "candidate");  // owner 2026-11-04: candidate, never formal (schema v3)
+    EXPECT_EQ(doc["accuracy_acceptance"]["result_class"], "candidate");
     EXPECT_FALSE(ex.value().accuracy_limitation.empty());
     EXPECT_NE(outcome_text(*engine_, v.value()).find("accuracy not formally accepted"), std::string::npos);
     for (const char* f : {"calib_velo_to_cam.txt", "lidar_camera.yaml"}) {
@@ -175,8 +176,25 @@ class LidarCameraE2E : public ::testing::Test {
           << f << ":\n" << text;
     }
     EXPECT_FALSE(engine_->preview_adopt(v.value().id).value().caution.empty());  // the adopt dialog shows it
-    // The formal export (schema v2, status formal_checks_only) imports back and keeps the limitation.
-    EXPECT_EQ(doc["schema"], "mscal.calibration_export.v2");
+    // The candidate export (schema v3) imports back and keeps the limitation; so does a v2 file (status
+    // formal_checks_only, written before 2026-11-04).
+    EXPECT_EQ(doc["schema"], "mscal.calibration_export.v3");
+    {
+      model::Json v2 = doc;
+      v2["schema"] = "mscal.calibration_export.v2";
+      v2["status"] = "formal_checks_only";
+      v2["accuracy_acceptance"].erase("result_class");
+      std::ofstream(base_ / "calibration_v2.json") << v2.dump(2);
+      ParameterImport old;
+      old.kind = "lidar_camera";
+      old.sensors = run.sensors;
+      old.file = base_ / "calibration_v2.json";
+      old.format = "auto";
+      old.source_type = "prior_system";
+      auto r2 = engine_->import_parameters(old);
+      ASSERT_TRUE(r2.ok()) << r2.error().to_string();
+      EXPECT_EQ(r2.value().frames["accuracy_acceptance"]["status"], "not_accepted");
+    }
     ParameterImport pi;
     pi.kind = "lidar_camera";
     pi.sensors = run.sensors;

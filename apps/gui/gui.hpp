@@ -187,7 +187,7 @@ class ParamsDialog : public QDialog {
   std::vector<QComboBox*> sensor_combos_;
 };
 
-// "Formal export written to" / "Formal export (checks only — accuracy not formally accepted) written to" /
+// "Formal export written to" / "CANDIDATE export (checks passed — accuracy not formally accepted) written to" /
 // "DIAGNOSTIC export written to", followed by a newline.
 QString export_heading(const engine::ExportResult& r);
 

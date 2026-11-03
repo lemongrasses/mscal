@@ -616,7 +616,7 @@ int main(int argc, char** argv) {
       res = eng->export_run(rid.value(), vid, opts);
     }
     if (!res.ok()) { rc = fail(res.error()); return; }
-    std::cout << (res.value().formal ? (res.value().accuracy_limitation.empty() ? "formal" : "formal (checks only, accuracy not formally accepted)")
+    std::cout << (res.value().formal ? (res.value().accuracy_limitation.empty() ? "formal" : "CANDIDATE (checks passed, accuracy not formally accepted)")
                                      : "DIAGNOSTIC")
               << " export: " << res.value().dir.string() << "\n";
     for (const auto& r : res.value().reasons) std::cout << "  - " << r << "\n";

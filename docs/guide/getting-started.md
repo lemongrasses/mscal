@@ -65,7 +65,7 @@ The same state names appear on the Workflow page, the Status tab, in History, in
 | ✖ Validation failed / inconclusive | at least one check did not pass; the result viewer lists them with what to change |
 | ● Validated — ready to adopt | adopt it (you confirm in a dialog; results that did not pass can never be adopted) |
 | ✔ Adopted | done |
-| ✔ Adopted — accuracy not formally accepted | LiDAR–camera and LiDAR–IMU: a passed validation is not a formal accuracy acceptance (known issues KI-2/3/4) |
+| ✔ Adopted as candidate — accuracy not formally accepted | LiDAR–camera and LiDAR–IMU: a passed validation is not a formal accuracy acceptance (known issues KI-2/3/4) |
 | ↻ Outdated — *reason* | something it depends on changed: *upstream result changed* (an earlier step was recalibrated), *data changed or missing*, *acceptance settings changed*, or *an earlier step is not valid*; the step offers what to do |
 
 Clicking a sensor on the left shows only its calibrations.

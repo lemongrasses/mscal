@@ -241,9 +241,9 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     inputs.push_back(std::move(i));
   }
   Json doc = {
-      // v2 (2026-10-29): status "formal_checks_only" for kinds whose accuracy is not accepted, accuracy_acceptance,
-      // validation.quality. v1 files are still read (param_formats.cpp).
-      {"schema", "mscal.calibration_export.v2"},
+      // v2 (2026-10-29): accuracy_acceptance, validation.quality. v3 (2026-11-04): status "candidate" (was
+      // "formal_checks_only") for kinds whose accuracy is not accepted; validation.area_of_use. v1/v2 still read.
+      {"schema", "mscal.calibration_export.v3"},
       {"status", res.formal ? "formal" : "diagnostic"},
       {"state", state_label},  // as the Workflow page, Status tab and `mscal status` show it
       {"reasons", res.reasons},
@@ -274,13 +274,13 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
   }
   if (!caution.empty()) doc["caution"] = caution;
   if (!caution.empty() && res.formal) {
-    doc["status"] = "formal_checks_only";  // never a plain "formal" for a kind whose accuracy is not accepted
+    doc["status"] = "candidate";  // never "formal" for a kind whose accuracy is not accepted (owner, 2026-11-04)
     res.accuracy_limitation = caution;
   }
 
   // Text exports of a cautioned kind say so in the file itself (KITTI readers skip non-numeric lines).
-  const std::string acc_line = caution.empty() ? "" : "accuracy_acceptance: not_accepted (checks only; caution in calibration.json)\n";
-  const std::string acc_comment = caution.empty() ? "" : "# ACCURACY NOT FORMALLY ACCEPTED (checks only): " + caution + "\n";
+  const std::string acc_line = caution.empty() ? "" : "accuracy_acceptance: not_accepted (candidate result, checks only; caution in calibration.json)\n";
+  const std::string acc_comment = caution.empty() ? "" : "# CANDIDATE RESULT - ACCURACY NOT FORMALLY ACCEPTED (checks only): " + caution + "\n";
   if (opts.json) {
     MSCAL_TRY(write_file_atomic(res.dir / "calibration.json", doc.dump(2) + "\n"));
     res.files.push_back(res.dir / "calibration.json");
@@ -431,8 +431,9 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
          "</style></head><body>";
     h << "<h1>Calibration report: " << esc(run.kind) << "</h1>";
     if (res.formal && !caution.empty()) {
-      h << "<div class=\"formal\"><b>Formal within mscal's acceptance checks</b>: Active, validated, no open validity "
-           "reasons; <b>accuracy not formally accepted</b> (see the caution below).</div>";
+      h << "<div class=\"diag\"><b>Candidate result — accuracy not formally accepted.</b> Active, validated and no open "
+           "validity reasons, but the checks of this kind cannot establish its accuracy (see the caution below): for "
+           "research and comparison, not a formally accepted calibration.</div>";
     } else if (res.formal) {
       h << "<div class=\"formal\"><b>Formal result</b>: Active, validated, no open validity reasons.</div>";
     } else {

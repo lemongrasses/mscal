@@ -215,7 +215,7 @@ SlotLabel describe_slot(Engine& engine, const SlotStatus& slot) {
   if (auto algo = engine.registry().algorithm(slot.run.algorithm_id)) l.caution = algo->info().caution;
   if (slot.reasons.empty()) {
     l.phase = StepPhase::Adopted;
-    l.label = l.caution.empty() ? "Adopted" : "Adopted — accuracy not formally accepted";
+    l.label = l.caution.empty() ? "Adopted" : "Adopted as candidate — accuracy not formally accepted";
     return l;
   }
   l.phase = StepPhase::Outdated;
@@ -265,7 +265,7 @@ SlotLabel describe_run(Engine& engine, const model::Run& run) {
     return {StepPhase::NotValidated, "Not validated", l.caution};
   }
   if (acc->outcome == model::Outcome::Passed) {
-    return {StepPhase::Validated, l.caution.empty() ? "Validated — ready to adopt" : "Checks passed — ready to adopt (accuracy not formally accepted)",
+    return {StepPhase::Validated, l.caution.empty() ? "Validated — ready to adopt" : "Checks passed — can be adopted as a candidate (accuracy not formally accepted)",
             l.caution};
   }
   return {StepPhase::ValidationFailed, acc->outcome == model::Outcome::Inconclusive ? "Validation inconclusive" : "Validation failed",
@@ -704,7 +704,7 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
       if (v.id == s.validation_id) acc = &v;
     }
     s.label = run_label(s.state, run, acc);
-    if (s.state == StepState::ReadyToAdopt && !s.caution.empty()) s.label = "Checks passed — ready to adopt (accuracy not formally accepted)";
+    if (s.state == StepState::ReadyToAdopt && !s.caution.empty()) s.label = "Checks passed — can be adopted as a candidate (accuracy not formally accepted)";
     if (s.state == StepState::NeedsData && !s.unsuitable.empty()) s.label = "Needs suitable data";
     if (s.state == StepState::WaitingForUpstream) {
       std::vector<std::string> nums;

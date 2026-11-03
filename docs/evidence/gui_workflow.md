@@ -22,7 +22,7 @@ Workflow page, Status tab, History run list, result viewer, `mscal status`, `msc
 | Not validated | succeeded, no acceptance validation under the current acceptance settings |
 | Validation failed / Validation inconclusive | |
 | Validated — ready to adopt | |
-| Adopted / Adopted — accuracy not formally accepted | the second for kinds with a caution (LiDAR–camera, LiDAR–IMU: KI-2/3/4) |
+| Adopted / Adopted as candidate — accuracy not formally accepted | the second for kinds with a caution (LiDAR–camera, LiDAR–IMU: KI-2/3/4) |
 | Outdated — upstream result changed / data changed or missing / acceptance settings changed / an earlier step is not valid | |
 
 Data suitability uses hard facts only: an empty stream, or a measured quantity below the threshold of an

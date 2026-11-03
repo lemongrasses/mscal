@@ -871,11 +871,11 @@ TEST(GuiFlow, LidarCameraAdoptedWithCautionThenOutdatedByRecalibration) {
   next->click();
   open_tab(w, "Workflow");
   // Adopted, but never shown as plainly done: Workflow, header, Status and the viewer carry the caution.
-  EXPECT_EQ(step_of(wf, "lidar_camera")->label, "Adopted — accuracy not formally accepted");
+  EXPECT_EQ(step_of(wf, "lidar_camera")->label, "Adopted as candidate — accuracy not formally accepted");
   bool header = false;
   for (auto* l : wf->findChildren<QLabel*>()) header = header || l->text().contains("without formal accuracy acceptance");
   EXPECT_TRUE(header);
-  EXPECT_EQ(status_row_label(w, "lidar_camera"), "Adopted — accuracy not formally accepted");
+  EXPECT_EQ(status_row_label(w, "lidar_camera"), "Adopted as candidate — accuracy not formally accepted");
   open_tab(w, "Workflow");
   wf->select_step(step_of(wf, "lidar_camera")->slot_key);
   button(wf, "View result")->click();

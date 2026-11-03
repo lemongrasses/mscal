@@ -277,8 +277,9 @@ Result<ParsedParameters> mscal_json(const std::filesystem::path& file, const std
   if (!in) return make_error("params.io", "cannot read '" + file.string() + "'");
   const Json doc = Json::parse(in, nullptr, false);
   const std::string schema = doc.is_discarded() ? std::string() : doc.value("schema", "");
-  if (schema != "mscal.calibration_export.v1" && schema != "mscal.calibration_export.v2") {  // v2: + accuracy_acceptance
-    return make_error("params.format", "not an mscal calibration export (schema mscal.calibration_export.v1 or v2)");
+  if (schema != "mscal.calibration_export.v1" && schema != "mscal.calibration_export.v2" &&
+      schema != "mscal.calibration_export.v3") {  // v2: + accuracy_acceptance; v3: status "candidate"
+    return make_error("params.format", "not an mscal calibration export (schema mscal.calibration_export.v1, v2 or v3)");
   }
   if (doc.value("kind", "") != kind) {
     return make_error("params.kind", "the file holds a " + doc.value("kind", std::string("?")) + " result, not " + kind);

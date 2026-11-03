@@ -12,12 +12,15 @@ same values. Implementation: `src/engine/src/param_formats.cpp` (import), `src/e
 |---|---|---|---|---|
 | `mscal_json` | any | yes | `calibration.json` | lossless: the whole result with provenance, state and caution |
 
-`calibration.json` schema `mscal.calibration_export.v2` (2026-10-29; v1 files are still read): `status` is
-`formal` (Active, validated, no open validity reasons), `formal_checks_only` (the same for a kind whose
-accuracy is not formally accepted: LiDAR–camera, LiDAR–IMU; never plain `formal` for them) or
-`diagnostic`; `accuracy_acceptance` (`{"status": "not_accepted", "reasons", "basis"}`) for those kinds;
-`validation.quality` for IMU noise (white noise and random walk assessed separately). An import keeps the
-caution and the accuracy acceptance with the parameter set.
+`calibration.json` schema `mscal.calibration_export.v3` (2026-11-04; v1 and v2 files are still read):
+`status` is `formal` (Active, validated, no open validity reasons), `candidate` (the same for a kind whose
+accuracy is not formally accepted: LiDAR–camera, LiDAR–IMU; for research and comparison, never `formal`;
+v2 called it `formal_checks_only`) or `diagnostic`; `accuracy_acceptance`
+(`{"status": "not_accepted", "result_class": "candidate", "reasons", "basis"}`) for those kinds;
+`validation.quality` for IMU noise (white noise and random walk assessed separately);
+`validation.area_of_use` for camera intrinsics (validator 1.2: the radius the validation covers, declared
+or the valid image radius; the YAML exports carry it as a trailing comment). An import keeps the caution
+and the accuracy acceptance with the parameter set.
 | `kalibr_camchain` | camera_intrinsics | yes (`--select cam0`) | `camchain.yaml` | pinhole + radtan (4 coefficients) or equidistant |
 | `kalibr_camchain` | camera_imu | yes | `camchain-imucam.yaml` | `T_cam_imu`, `timeshift_cam_imu`, with the intrinsics the run used |
 | `kalibr_imu` | imu_noise | yes (top level or `imu0`) | `imu.yaml` | noise densities, random walks, `update_rate` |

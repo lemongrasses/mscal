@@ -127,7 +127,7 @@ TEST(Consistency, SameStateInPlanCliWorkflowAndExport) {
     }
   }  // release the workspace lock for the CLI
   ASSERT_EQ(labels[intr_slot], "Adopted");
-  ASSERT_EQ(labels[lidar_slot], "Adopted — accuracy not formally accepted");
+  ASSERT_EQ(labels[lidar_slot], "Adopted as candidate — accuracy not formally accepted");
   ASSERT_EQ(labels[imu_slot], "Outdated — upstream result changed");
 
   // `mscal status`: the same label per slot, and the LiDAR caution line.
@@ -162,8 +162,9 @@ TEST(Consistency, SameStateInPlanCliWorkflowAndExport) {
     ASSERT_EQ(rc, 0) << msg;
     const auto doc = model::Json::parse(read_text(out / "calibration.json"));
     EXPECT_EQ(doc["state"], label) << slot;
-    // A cautioned kind is never a plain "formal" export (corrected expectation, 2026-10-29: was "formal").
-    EXPECT_EQ(doc["status"], slot == imu_slot ? "diagnostic" : slot == lidar_slot ? "formal_checks_only" : "formal") << slot;
+    // A cautioned kind is never a "formal" export (corrected 2026-10-29: was "formal"; owner 2026-11-04: a
+    // candidate result, schema v3, was "formal_checks_only").
+    EXPECT_EQ(doc["status"], slot == imu_slot ? "diagnostic" : slot == lidar_slot ? "candidate" : "formal") << slot;
     EXPECT_EQ(doc.contains("caution"), slot == lidar_slot) << slot;
     EXPECT_EQ(doc.contains("accuracy_acceptance"), slot == lidar_slot) << slot;
     if (slot == lidar_slot) {
@@ -172,7 +173,7 @@ TEST(Consistency, SameStateInPlanCliWorkflowAndExport) {
     const std::string html = read_text(out / "report.html");
     EXPECT_EQ(html.find("accuracy not formally accepted") != std::string::npos, slot == lidar_slot) << slot;
     if (slot == lidar_slot) {
-      EXPECT_NE(msg.find("checks only"), std::string::npos) << msg;
+      EXPECT_NE(msg.find("CANDIDATE"), std::string::npos) << msg;
     }
   }
   // No CLI surface shows an unqualified "passed" or "formal" for the LiDAR-camera result.
