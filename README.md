@@ -69,8 +69,14 @@ mscal task create --kind lidar_imu --sensor ouster --sensor imu0 --dataset lates
 
 ## CI and target checks
 
+- **Local CI (the default, no GitHub minutes):** `scripts/ci_local.sh` runs the CI jobs on this PC: x86_64
+  `headless` (-Werror) and `dev` on the working tree (dataset tests too when `MSCAL_DATASETS` is set), then
+  ARM64 / Jetson-like `headless` and `dev` emulated in Docker on the committed HEAD (~20 min each;
+  `--no-arm64` skips them). Summary in `build/ci-local/summary.txt`; exit status 0 when all passed.
+  `--act` also runs `ci.yml`'s x86 jobs with [act](https://github.com/nektos/act) when it is installed.
 - `.github/workflows/ci.yml`: build + tests on x86_64 (`headless`, `dev`) and ARM64
-  (`ubuntu-22.04-arm`, `headless`) for `vnext/**` pushes and pull requests. Dataset tests skip there.
+  (`ubuntu-22.04-arm`, `headless`), **started manually only** (Actions tab, `workflow_dispatch`; pushes do
+  not start runs, 2026-11-04). Dataset tests skip there.
   Job `jetson-like` reproduces the Jetson's package set (device snapshot 2026-10-20, JetPack 6.2) on
   the ARM64 runner, including NVIDIA's OpenCV 4.8.0 from the Jetson apt repository — the device
   builds against 4.8.0, not Ubuntu's 4.5.4. It is not the device (no Tegra kernel, GPU, sensors).

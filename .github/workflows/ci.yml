@@ -1,9 +1,9 @@
 name: ci
 
+# Manual only (owner, 2026-11-04: GitHub usage is limited; the same jobs run locally with
+# scripts/ci_local.sh). Pushes do not start runs; start one from the Actions tab when needed.
 on:
-  push:
-    branches: [vnext/**]
-  pull_request:
+  workflow_dispatch:
 
 jobs:
   build-test:
