@@ -71,9 +71,15 @@ mscal task create --kind lidar_imu --sensor ouster --sensor imu0 --dataset lates
 
 - **Local CI (the default, no GitHub minutes):** `scripts/ci_local.sh` runs the CI jobs on this PC: x86_64
   `headless` (-Werror) and `dev` on the working tree (dataset tests too when `MSCAL_DATASETS` is set), then
-  ARM64 / Jetson-like `headless` and `dev` emulated in Docker on the committed HEAD (~20 min each;
-  `--no-arm64` skips them). Summary in `build/ci-local/summary.txt`; exit status 0 when all passed.
-  `--act` also runs `ci.yml`'s x86 jobs with [act](https://github.com/nektos/act) when it is installed.
+  ARM64 / Jetson-like `headless` and `dev`, also on the working tree, with `scripts/cross_check.sh`:
+  cross-compiled (GCC 11 aarch64 against the Jetson-like image's libraries, `docker/cross-arm64`,
+  incremental with ccache) and tested in the Jetson-like image (emulated ARM64). `--quick` leaves out the
+  ARM64 tests over a minute; `--no-arm64` skips ARM64; `--native-arm64` compiles natively under QEMU on the
+  committed HEAD instead (`scripts/docker_check.sh`, slow: for milestones). Summary in
+  `build/ci-local/summary.txt`; exit status 0 when all passed. `--act` also runs `ci.yml`'s x86 jobs with
+  [act](https://github.com/nektos/act) when it is installed.
+  Measured 2026-11-04 (ARM64 headless / dev): full compile 127 s / 200 s cross vs 1025 s / 2301 s
+  emulated; one changed file 8 s; tests 471 s / 673 s full, 81 s quick (headless).
 - `.github/workflows/ci.yml`: build + tests on x86_64 (`headless`, `dev`) and ARM64
   (`ubuntu-22.04-arm`, `headless`), **started manually only** (Actions tab, `workflow_dispatch`; pushes do
   not start runs, 2026-11-04). Dataset tests skip there.
