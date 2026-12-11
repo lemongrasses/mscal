@@ -145,6 +145,13 @@ Result<model::Dataset> Engine::import_dataset(const DatasetImport& spec) {
   // A recording made by mscal states whether it finished; an interrupted one is recovered first (its last
   // rows may be cut, and recovering changes the files the fingerprint covers).
   const std::string capture = devices::capture_state(r.root());
+  if (devices::recording_in_progress(r.root())) {
+    return make_error("dataset.recording", r.root().string() + " is being recorded now: import it when the recording has finished");
+  }
+  if (capture == "unreadable") {
+    return make_error("dataset.capture", r.root().string() + "/capture.json exists but is not a readable mscal manifest: the time base "
+                                         "and the recording's state are unknown (see `mscal record check`)");
+  }
   if (devices::needs_recovery(r.root())) {
     return make_error("dataset.interrupted", r.root().string() + " is a recording that did not finish (capture.json state \"" + capture +
                                                  "\"): run `mscal record recover " + r.root().string() + "` first");

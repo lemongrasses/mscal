@@ -19,7 +19,10 @@
 // "recording") and rewritten at every flush; every write is checked (a sample counts as written only when its
 // file and rows were written; the first error stops the recording: state "failed"); the CSV files are flushed
 // every flush_interval_s; below min_free_bytes on the output file system the recording stops cleanly (state
-// "stopped"). An interrupted folder (state still "recording") is checked and recovered with
+// "stopped"). While it records, the Recorder holds an exclusive lock (flock) on the mav0/ directory: check,
+// recover and import tell a recording in progress from an interrupted one (the kernel drops the lock when
+// the process dies). The CSV files are fdatasync'ed at every flush (image files are not: recover drops rows
+// whose file is cut). An interrupted folder (state still "recording", unlocked) is checked and recovered with
 // check_recording / recover_recording (recording_check.hpp).
 
 #include <cstddef>
@@ -47,7 +50,9 @@ struct RecordOptions {
   std::string software = "mscal";
   double flush_interval_s = 1.0;            // CSV flush and manifest rewrite: the most a crash loses
   std::uint64_t min_free_bytes = 1ull << 30;  // stop cleanly below this much free space on the output file system
-  int png_compression = 1;  // 0-9 for raw pixels written as PNG: 1 is fast (the writer must keep up with a live camera)
+  // Raw pixels written as PNG: -1 (default) OpenCV's own default path, the fastest measured (OpenCV 4.5: ~2.5x
+  // faster than an explicit level 1, docs/evidence/recording_reliability.md); 0-9 an explicit zlib level.
+  int png_compression = -1;
   // Free bytes on the output file system; empty: the file system is asked (std::filesystem::space). Tests replace it.
   std::function<std::uint64_t(const fs::path&)> free_space;
 };

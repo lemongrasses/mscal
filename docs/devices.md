@@ -83,8 +83,8 @@ possible, simulation) wait instead. Counts per stream are in the manifest and in
 
 ### Reliability (2026-12-11, `mscal.capture/2`)
 
-A recording must survive what a field recording meets: a full disk, a failing write, a killed process or a power
-loss. Design (fixed before the code; tests with the simulated rig and replay only):
+A recording must survive what a field recording meets: a full disk, a failing write, a killed process; a power
+loss as far as the design allows (untested). Design (fixed before the code; tests with the simulated rig and replay only):
 
 - **Manifest from the start.** `capture.json` is written when the recording starts with `state: recording` and
   rewritten (atomically) at every flush with the current counts, then at the end with `state` `complete`,
@@ -94,7 +94,8 @@ loss. Design (fixed before the code; tests with the simulated rig and replay onl
   counts as `written` only when its file and its rows were written, else as `write_errors` (per stream). The first
   error stops admitting samples (`state: failed`): a recording with a hole is not continued silently.
 - **Bounded loss.** The writer flushes the CSV files and rewrites the manifest every `flush_interval_s` (1 s): a
-  crash loses at most that much of the rows (image files may exist without their row; `recover` reports them).
+  process crash loses at most that much of the rows (image files may exist without their row; `recover` reports
+  them). Power loss: see "Durability" below.
 - **Free space.** Before starting and at every flush the free space of the output file system is compared with
   `min_free_bytes` (default 1 GiB); below it the recording stops cleanly (`state: stopped`, `stop_reason`), so the
   disk never fills mid-file.
@@ -111,12 +112,19 @@ loss. Design (fixed before the code; tests with the simulated rig and replay onl
   `failed` and `interrupted` (the dataset record keeps the state as `capture_state`).
 - **Simulated pace.** The simulated rig can run in real time (`mscal record --mock --realtime`), so it behaves
   like a live device: it never waits for the writer and drops (counted) when the queue is full.
-- **Keeping up with a camera.** PNG encoding of a multi-megapixel frame takes longer than a 20 Hz frame period on
+- **Keeping up with a camera.** PNG encoding of a colour (bgr8) frame takes longer than a 20 Hz frame period on
   one core (measured, `docs/evidence/recording_reliability.md`), so image files are encoded on `encoder_threads`
   threads (default half the cores, 1–4) while the writer commits their rows in arrival order; a frame that cannot
   be written stops the recording after the rows before it. The queue is bounded by samples (`queue_capacity`) and by
   bytes (`max_queue_bytes`, 512 MiB), so multi-megabyte frames cannot exhaust the memory of the recording computer.
-  Raw pixels are written as PNG level 1 (`png_compression`; 0 trades disk for speed).
+  Raw pixels are written with OpenCV's default PNG path (`png_compression = -1`, the fastest measured).
+- **In progress or interrupted.** The Recorder holds an exclusive `flock` on `mav0/` while it records (the
+  manifest names the writing process and host). `check` reports such a folder as in progress; `recover` and import
+  refuse it. The kernel drops the lock when the process ends, also on a crash, so an interrupted folder is
+  recognised as such. A `capture.json` that is not a readable manifest is refused by import.
+- **Durability.** Process crash: at most one flush interval of rows lost (tested). Power loss: the CSV files are
+  `fdatasync`'ed and the manifest written with `fsync` at every flush, so rows up to the last flush should survive;
+  image files are not synced (`recover` drops rows whose file is cut). Power loss is design only, not tested.
 
 Version 1 manifests (no `state`) are still read; they count as complete.
 

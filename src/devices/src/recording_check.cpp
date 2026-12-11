@@ -1,5 +1,10 @@
 #include "mscal/devices/recording_check.hpp"
 
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+
+#include <cerrno>
 #include <cstdint>
 #include <fstream>
 #include <set>
@@ -167,6 +172,14 @@ Result<RecordingCheck> run(const fs::path& dir, bool recover) {
   out.dir = dir;
   out.schema = man.value("schema", std::string());
   out.state = state_of(man);
+  if (recording_in_progress(dir)) {
+    const auto w = man.value("writer", Json::object());
+    const std::string who = "process " + std::to_string(w.value("pid", 0LL)) + " on " + w.value("host", std::string("?"));
+    if (recover) return make_error("record.in_progress", dir.string() + " is being recorded (" + who + "); recover only after it ended");
+    out.state = "recording (in progress)";
+    out.problems.push_back("being recorded now (" + who + "): check again when it has finished");
+    return out;
+  }
   const bool recoverable = out.state == "recording" || (out.state == "failed" && !man.contains("recovered"));
   if (recover && !recoverable) {
     return make_error("record.recover", dir.string() + " is a finished recording (state " + out.state +
@@ -245,11 +258,21 @@ Result<RecordingCheck> run(const fs::path& dir, bool recover) {
 }  // namespace
 
 std::string capture_state(const fs::path& dir) {
+  if (!fs::exists(dir / "capture.json")) return {};
   auto m = read_manifest(dir);
-  return m.ok() ? state_of(m.value()) : std::string();
+  return m.ok() ? state_of(m.value()) : std::string("unreadable");
+}
+
+bool recording_in_progress(const fs::path& dir) {
+  const int fd = ::open((dir / "mav0").c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (fd < 0) return false;
+  const bool held = ::flock(fd, LOCK_EX | LOCK_NB) != 0 && errno == EWOULDBLOCK;
+  ::close(fd);  // releases the probe's own lock, if it got one
+  return held;
 }
 
 bool needs_recovery(const fs::path& dir) {
+  if (recording_in_progress(dir)) return false;
   auto m = read_manifest(dir);
   if (!m.ok()) return false;
   const auto st = state_of(m.value());

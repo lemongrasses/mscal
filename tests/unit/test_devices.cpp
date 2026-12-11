@@ -294,7 +294,13 @@ TEST_F(Devices, TheManifestExistsFromTheStartAndStatesTheEnd) {
   const Json at_start = Json::parse(slurp(base_ / "rec" / "capture.json"));
   EXPECT_EQ(at_start["schema"], "mscal.capture/2");
   EXPECT_EQ(at_start["state"], "recording");
-  EXPECT_TRUE(devices::needs_recovery(base_ / "rec"));
+  EXPECT_EQ(at_start["writer"]["pid"].get<long long>(), static_cast<long long>(::getpid()));
+  // Being recorded: not interrupted, never recovered.
+  EXPECT_TRUE(devices::recording_in_progress(base_ / "rec"));
+  EXPECT_FALSE(devices::needs_recovery(base_ / "rec"));
+  auto live = devices::recover_recording(base_ / "rec");
+  ASSERT_FALSE(live.ok());
+  EXPECT_EQ(live.error().code, "record.in_progress");
   ASSERT_TRUE(dev->open().ok());
   ASSERT_TRUE(dev->start(*rec.value()).ok());
   while (!dev->wait_finished(0.05)) {
@@ -303,6 +309,7 @@ TEST_F(Devices, TheManifestExistsFromTheStartAndStatesTheEnd) {
   auto sum = rec.value()->finish();
   ASSERT_TRUE(sum.ok()) << sum.error().to_string();
   EXPECT_EQ(sum.value().state, "complete");
+  EXPECT_FALSE(devices::recording_in_progress(base_ / "rec"));
   EXPECT_FALSE(devices::needs_recovery(base_ / "rec"));
   auto c = devices::check_recording(base_ / "rec");
   ASSERT_TRUE(c.ok());
@@ -381,12 +388,29 @@ TEST_F(Devices, AKilledRecordingLosesAtMostOneFlushIntervalAndIsRecovered) {
   }
   for (int i = 0; i < 200 && !fs::exists(dir / "capture.json"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
   std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+  // While the child records: in progress, so neither recovered nor imported nor called interrupted.
+  EXPECT_TRUE(devices::recording_in_progress(dir));
+  EXPECT_FALSE(devices::needs_recovery(dir));
+  auto live = devices::recover_recording(dir);
+  ASSERT_FALSE(live.ok());
+  EXPECT_EQ(live.error().code, "record.in_progress");
+  auto live_check = devices::check_recording(dir);
+  ASSERT_TRUE(live_check.ok());
+  EXPECT_EQ(live_check.value().state, "recording (in progress)");
+  {
+    auto eng = engine::Engine::create_workspace(base_ / "ws_live", "live", model::WorkspaceKind::Project).value();
+    auto refused = eng->import_dataset(asl_import(dir));
+    ASSERT_FALSE(refused.ok());
+    EXPECT_EQ(refused.error().code, "dataset.recording");
+  }
   const std::int64_t killed_at = utc_now_ns();
   ASSERT_EQ(kill(pid, SIGKILL), 0);
   int status = 0;
   ASSERT_EQ(waitpid(pid, &status, 0), pid);
   ASSERT_TRUE(WIFSIGNALED(status));
 
+  EXPECT_FALSE(devices::recording_in_progress(dir));  // the kernel released the dead process's lock
+  EXPECT_TRUE(devices::needs_recovery(dir));
   EXPECT_EQ(devices::capture_state(dir), "recording");
   auto rec = devices::recover_recording(dir);
   ASSERT_TRUE(rec.ok()) << rec.error().to_string();
@@ -530,28 +554,53 @@ TEST_F(Devices, AnImageThatCannotBeWrittenStopsTheRecordingInOrder) {
   for (std::size_t i = 1; i < rows.size(); ++i) EXPECT_EQ(std::stoll(rows[i][0]) - std::stoll(rows[i - 1][0]), 50'000'000LL);
 }
 
+TEST_F(Devices, AnUnreadableManifestIsNotImported) {
+  auto dev = devices::make_mock_device(devices::mock_camera_imu_rig(1));
+  engine::RecordRequest req;
+  req.options.out_dir = base_ / "rec";
+  req.options.wait_when_full = true;
+  req.options.min_free_bytes = 0;
+  ASSERT_TRUE(engine::record(*dev, req).ok());
+  const std::string text = slurp(base_ / "rec" / "capture.json");
+  std::ofstream(base_ / "rec" / "capture.json") << text.substr(0, text.size() / 2);  // cut
+  EXPECT_EQ(devices::capture_state(base_ / "rec"), "unreadable");
+  auto eng = engine::Engine::create_workspace(base_ / "ws", "rec", model::WorkspaceKind::Project).value();
+  auto d = eng->import_dataset(asl_import(base_ / "rec"));
+  ASSERT_FALSE(d.ok());
+  EXPECT_EQ(d.error().code, "dataset.capture");
+  EXPECT_FALSE(devices::check_recording(base_ / "rec").ok());
+}
+
 // A measurement, not a check (run with --gtest_also_run_disabled_tests): how many raw frames per second the
 // writer turns into PNG files. Noise images are the worst case for PNG; a real Bayer image compresses between
 // noise and a flat scene. Emulated ARM64 timings are not representative of a Jetson.
 TEST_F(Devices, DISABLED_WriterThroughputAtCameraResolutions) {
   struct Case {
-    int w, h, png;
-    bool scene;  // false: uniform noise (worst case); true: a textured scene with sensor noise (sigma 3)
-    bool bgr = false;  // bgr8: what the pylon backend delivers for a Bayer camera (converted on the host)
+    int w, h, png;  // png: -1 OpenCV's default path (the recorder's default), else an explicit zlib level
+    bool scene;     // false: uniform noise (worst case); true: a textured scene with sensor noise (sigma 3)
+    bool bgr;       // bgr8: what the pylon backend delivers for a Bayer camera (converted on the host)
+    std::size_t threads;
   };
-  for (const Case c : {Case{1920, 1200, 1, false}, Case{1920, 1200, 0, false}, Case{1920, 1200, 1, true}, Case{1920, 1200, 0, true},
-                       Case{2448, 2048, 1, false}, Case{2448, 2048, 0, false}, Case{2448, 2048, 1, true}, Case{2448, 2048, 0, true},
-                       Case{1920, 1200, 1, true, true}, Case{2448, 2048, 1, true, true}, Case{2448, 2048, 0, true, true}}) {
+  std::vector<Case> cases;
+  for (const auto& [w, h] : {std::pair{1920, 1200}, std::pair{2448, 2048}}) {
+    for (const bool bgr : {false, true}) {
+      for (const std::size_t threads : {std::size_t{1}, std::size_t{4}}) cases.push_back({w, h, -1, true, bgr, threads});
+      cases.push_back({w, h, 1, true, bgr, 4});
+    }
+    cases.push_back({w, h, -1, false, false, 4});
+  }
+  for (const Case& c : cases) {
     devices::MockOptions mo;
     devices::MockStream cam;
     cam.desc = {"cam0", "images", 20, "device:camera"};
     mo.streams = {cam};
     auto dev = devices::make_mock_device(mo);
     devices::RecordOptions o;
-    o.out_dir = base_ / ("tp_" + std::to_string(c.w) + "_" + std::to_string(c.png));
+    o.out_dir = base_ / ("tp_" + std::to_string(c.w) + "_" + std::to_string(c.png) + "_" + std::to_string(c.threads) + (c.bgr ? "_bgr" : ""));
     o.wait_when_full = true;
     o.queue_capacity = 4;
     o.png_compression = c.png;
+    o.encoder_threads = c.threads;
     o.min_free_bytes = 0;
     auto rec = devices::Recorder::create(*dev, o);
     ASSERT_TRUE(rec.ok()) << rec.error().to_string();
@@ -582,8 +631,9 @@ TEST_F(Devices, DISABLED_WriterThroughputAtCameraResolutions) {
     ASSERT_TRUE(sum.ok());
     std::uintmax_t bytes = 0;
     for (const auto& e : fs::directory_iterator(o.out_dir / "mav0" / "cam0" / "data")) bytes += e.file_size();
-    std::printf("%dx%d %s %s, PNG level %d: %.1f frames/s written (%zu of %d), %.1f MB/frame\n", c.w, c.h, c.bgr ? "bgr8" : "mono8",
-                c.scene ? "scene+noise" : "uniform noise", c.png, n / s,
+    std::printf("%dx%d %s %s, PNG %s, %zu encoder thread(s): %.1f frames/s written (%zu of %d), %.1f MB/frame\n", c.w, c.h,
+                c.bgr ? "bgr8" : "mono8", c.scene ? "scene+noise" : "uniform noise", c.png < 0 ? "default" : ("level " + std::to_string(c.png)).c_str(),
+                c.threads, n / s,
                 sum.value().streams.at("cam0").written, n, static_cast<double>(bytes) / n / 1e6);
     fs::remove_all(o.out_dir);
   }

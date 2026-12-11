@@ -45,9 +45,13 @@ struct RecordingCheck {
 };
 
 // The recording state the manifest states, "" when the folder has no mscal capture.json; version 1 counts as
-// "complete".
+// "complete"; "unreadable" when capture.json exists but is not a readable mscal manifest.
 std::string capture_state(const fs::path& dir);
-// True when the folder must be recovered before import: state "recording", or "failed" not yet recovered.
+// True while a Recorder writes the folder (it holds a flock on mav0/; released when its process ends, also on a
+// crash). A folder being recorded is neither checked as interrupted, nor recovered, nor imported.
+bool recording_in_progress(const fs::path& dir);
+// True when the folder must be recovered before import: state "recording" (and no longer being recorded), or
+// "failed" not yet recovered.
 bool needs_recovery(const fs::path& dir);
 
 Result<RecordingCheck> check_recording(const fs::path& dir);

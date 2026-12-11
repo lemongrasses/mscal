@@ -1,5 +1,9 @@
 #include "mscal/devices/recorder.hpp"
 
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -36,6 +40,11 @@ std::int64_t utc_now_ns() {
 
 bool known_clock(const std::string& c) { return !c.empty() && c != "unknown"; }
 
+std::string host_name() {
+  char h[256] = {0};
+  return ::gethostname(h, sizeof(h) - 1) == 0 ? std::string(h) : std::string();
+}
+
 struct StreamState {
   StreamDesc desc;
   StreamCounts counts;
@@ -63,6 +72,7 @@ struct Recorder::Impl {
   mutable std::mutex mu;
   std::condition_variable cv, space;
   std::deque<Sample> queue;
+  int lock_fd = -1;  // mav0/ directory, flock(LOCK_EX) while recording
   std::size_t queued_bytes = 0;
   bool closing = false, finished = false;
   // Image files are encoded and written on `encoders` threads (PNG encoding of a multi-megapixel frame takes
@@ -187,7 +197,9 @@ struct Recorder::Impl {
     cv::Mat out = img;
     if (x.encoding == "rgb8") cv::cvtColor(img, out, cv::COLOR_RGB2BGR);
     try {
-      if (cv::imwrite(file.string(), out, {cv::IMWRITE_PNG_COMPRESSION, png_compression})) return {};
+      const bool ok = png_compression < 0 ? cv::imwrite(file.string(), out)
+                                          : cv::imwrite(file.string(), out, {cv::IMWRITE_PNG_COMPRESSION, png_compression});
+      if (ok) return {};
     } catch (const cv::Exception&) {
     }
     return "cannot write " + file.string() + " (disk full or file error)";
@@ -340,7 +352,8 @@ struct Recorder::Impl {
             {"min_free_bytes", opt.min_free_bytes},
             {"streams", stream_json()},
             {"dropped_total", dropped},
-            {"error", error}};
+            {"error", error},
+            {"writer", {{"pid", static_cast<long long>(::getpid())}, {"host", host_name()}}}};
   }
 
   // Below the free-space limit the recording stops cleanly (not on a write error later).
@@ -373,6 +386,14 @@ struct Recorder::Impl {
       s.csv.flush();
       s.stamps.flush();
       if (!s.csv || !s.stamps) fail(s, "cannot write the rows of stream " + name + " (disk full or file error)", false);
+      // To the disk, not only the page cache: a power loss then loses at most what came after this flush.
+      for (const char* f : {"data.csv", "device_stamps.csv"}) {
+        const int fd = ::open((mav0 / name / f).c_str(), O_RDONLY | O_CLOEXEC);
+        if (fd >= 0) {
+          (void)::fdatasync(fd);
+          ::close(fd);
+        }
+      }
     }
     check_space();
     (void)write_file_atomic(opt.out_dir / "capture.json", manifest("recording", "").dump(2) + "\n");
@@ -421,6 +442,7 @@ Recorder::~Recorder() {
     impl_->space.notify_all();
     impl_->writer.join();
   }
+  if (impl_ && impl_->lock_fd >= 0) ::close(impl_->lock_fd);  // releases the flock
 }
 
 Result<std::unique_ptr<Recorder>> Recorder::create(const Device& device, RecordOptions options) {
@@ -481,6 +503,11 @@ Result<std::unique_ptr<Recorder>> Recorder::create(const Device& device, RecordO
                                             std::to_string(impl->opt.min_free_bytes >> 20) + " MiB)");
     }
   }
+  // Held for the recording's lifetime: tells a recording in progress from an interrupted one (recording_check).
+  impl->lock_fd = ::open(impl->mav0.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+  if (impl->lock_fd < 0 || ::flock(impl->lock_fd, LOCK_EX | LOCK_NB) != 0) {
+    return make_error("record.output", impl->mav0.string() + " is locked by another recording");
+  }
   MSCAL_TRY(write_file_atomic(impl->opt.out_dir / "capture.json", impl->manifest("recording", "").dump(2) + "\n"));
   Impl* p = impl.get();
   std::size_t n_enc = impl->opt.encoder_threads;
@@ -525,7 +552,12 @@ Result<RecordSummary> Recorder::finish() {
   for (const auto& [name, s] : im.streams) sum.streams[name] = s.counts;
   sum.state = !im.error.empty() ? "failed" : !im.stop_reason.empty() ? "stopped" : "complete";
   sum.stop_reason = !im.error.empty() ? im.error : im.stop_reason;
-  MSCAL_TRY(write_file_atomic(im.opt.out_dir / "capture.json", im.manifest(sum.state, utc_now_iso8601()).dump(2) + "\n"));
+  const Status written = write_file_atomic(im.opt.out_dir / "capture.json", im.manifest(sum.state, utc_now_iso8601()).dump(2) + "\n");
+  if (im.lock_fd >= 0) {
+    ::close(im.lock_fd);  // the recording has ended: releases the flock
+    im.lock_fd = -1;
+  }
+  MSCAL_TRY(written);
   if (!im.error.empty()) return make_error("record.write", im.error);
   return sum;
 }
