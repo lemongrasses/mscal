@@ -120,6 +120,16 @@ loss. Design (fixed before the code; tests with the simulated rig and replay onl
 
 Version 1 manifests (no `state`) are still read; they count as complete.
 
+### Rehearsing a rig without hardware: simulated device clocks
+
+`mscal record --replay DATASET --simulate-clock STREAM=offset_s,drift_ppm,latency_s[,latency_jitter_s[,jitter_s]]`
+gives a replayed stream its own clock (`simulated:<stream>`): device stamp = offset + (1 + drift)·t + noise, host
+receive time = t + latency + half-normal jitter. Samples arrive in host receive order, as from devices that each
+have their own clock and transport. Recorded on host receive time, `dataset timing` then fits each device clock
+against the time base from `device_stamps.csv` (drift, device stamp at the first sample, receive-time scatter), and
+camera–IMU estimates what is left between the streams: the difference of their mean receive latencies. Known-answer
+system test: `tests/e2e/test_device_system.py` (evidence: `docs/evidence/device_system.md`).
+
 ### `capture.json` (schema `mscal.capture/2`; `/1` still read)
 
 | Field | Meaning |

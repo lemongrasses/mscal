@@ -4,7 +4,8 @@
 // timestamps as recorded and checks them; it never assumes two streams are synchronised. Per stream:
 // count, rate, interval jitter, timestamps that do not increase, gaps; the dataset's clock domains; for a
 // converted rosbag2 recording the converter's stamp report (stamp minus receive time per stream, drift,
-// warnings). Findings are plain sentences, thresholds from the existing checks. Reads the files.
+// warnings); for an mscal recording on host receive time each device clock against it (device_stamps.csv).
+// Findings are plain sentences, thresholds from the existing checks. Reads the files.
 
 #include <cstdint>
 #include <string>
@@ -34,6 +35,10 @@ struct TimingReport {
   std::vector<StreamTiming> streams;
   model::Json time_base;                  // the reader's (e.g. capture.json clock domains)
   model::Json converter = nullptr;        // sequence.json stamp report and warnings, if any
+  // A recording made by mscal on host receive time: each stream's device clock against that time base, from
+  // device_stamps.csv (least squares after one 5-MAD outlier pass): drift_ppm, device stamp at the first sample,
+  // residual std / max (receive-time scatter: transport latency jitter plus device stamp noise).
+  model::Json device_clocks = nullptr;
   std::vector<std::string> findings;      // what to look at; empty when nothing stands out
 };
 

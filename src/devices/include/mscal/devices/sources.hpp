@@ -6,6 +6,7 @@
 // tested without hardware.
 
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -14,19 +15,6 @@
 
 namespace mscal::devices {
 
-struct ReplayOptions {
-  // Pace: 1 = real time, 2 = twice as fast, 0 = as fast as the sink takes samples.
-  double speed = 0;
-  std::vector<std::string> streams;  // empty = every image, IMU and LiDAR stream
-};
-
-// Plays the dataset at `path` read by `reader` ("auto", "euroc_asl", "kitti_raw", ...) in timestamp
-// order. Device timestamps are the dataset's; every stream declares the clock "dataset:<root name>".
-// Images are passed as their files (encoding "png" / "jpeg"), so a recording of a replay is
-// byte-identical.
-Result<std::unique_ptr<Device>> make_replay_device(const fs::path& path, const std::string& reader = "auto",
-                                                   ReplayOptions options = {});
-
 struct MockClock {
   double offset_s = 0;     // device time at true time 0
   double drift_ppm = 0;    // device clock rate error
@@ -34,6 +22,27 @@ struct MockClock {
   double latency_s = 0;    // host receive delay (mean)
   double latency_jitter_s = 0;  // std of the receive delay
 };
+
+struct ReplayOptions {
+  // Pace: 1 = real time, 2 = twice as fast, 0 = as fast as the sink takes samples.
+  double speed = 0;
+  std::vector<std::string> streams;  // empty = every image, IMU and LiDAR stream
+  // Simulated device clocks (tests, rehearsal without hardware): a stream listed here gets its own clock
+  // ("simulated:<stream>"): device stamp = offset + (1 + drift) * t + jitter, host receive time = start + t +
+  // latency (+ |noise| * latency_jitter), t = dataset time since the dataset's first sample. The samples are then
+  // emitted in host receive order, like a live rig whose devices each have their own clock and transport delay.
+  std::map<std::string, MockClock> clocks;
+  std::uint32_t seed = 1;
+};
+
+// Plays the dataset at `path` read by `reader` ("auto", "euroc_asl", "kitti_raw", ...) in timestamp
+// order. Device timestamps are the dataset's; every stream declares the clock "dataset:<root name>" (unless
+// options.clocks simulates its own).
+// Images are passed as their files (encoding "png" / "jpeg"), so a recording of a replay is
+// byte-identical.
+Result<std::unique_ptr<Device>> make_replay_device(const fs::path& path, const std::string& reader = "auto",
+                                                   ReplayOptions options = {});
+
 
 struct MockStream {
   StreamDesc desc;          // kind "images" | "imu" | "lidar"; desc.device_clock as the simulated device declares it

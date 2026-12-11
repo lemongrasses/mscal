@@ -109,6 +109,73 @@ Result<TimingReport> dataset_timing(Engine& engine, const std::string& dataset_i
     }
   }
 
+  // An mscal recording on host receive time: each device clock against the time base (device_stamps.csv).
+  if (rep.time_base.is_object() && rep.time_base.value("data_csv", "") == "host_receive") {
+    rep.device_clocks = model::Json::object();
+    for (const auto& s : rep.streams) {
+      const fs::path f = root / "mav0" / s.stream / "device_stamps.csv";
+      auto text = read_file(f);
+      if (!text.ok()) continue;
+      std::vector<double> x, y;
+      std::int64_t x0 = 0, y0 = 0;
+      std::size_t pos = 0;
+      const std::string& t = text.value();
+      while (pos < t.size()) {
+        auto nl = t.find('\n', pos);
+        if (nl == std::string::npos) nl = t.size();
+        const std::string line = t.substr(pos, nl - pos);
+        pos = nl + 1;
+        if (line.empty() || line[0] == '#') continue;
+        const auto c1 = line.find(','), c2 = c1 == std::string::npos ? c1 : line.find(',', c1 + 1);
+        if (c2 == std::string::npos || c2 == c1 + 1) continue;  // no device stamp reported
+        try {
+          const std::int64_t w = std::stoll(line.substr(0, c1)), dv = std::stoll(line.substr(c1 + 1, c2 - c1 - 1));
+          if (x.empty()) x0 = w, y0 = dv;
+          x.push_back(static_cast<double>(w - x0) * 1e-9);
+          y.push_back(static_cast<double>(dv - y0) * 1e-9);
+        } catch (const std::exception&) {
+        }
+      }
+      if (x.size() < 10) continue;
+      std::vector<char> use(x.size(), 1);
+      double a = 0, b = 1;
+      auto fit = [&] {
+        double n = 0, sx = 0, sy = 0, sxx = 0, sxy = 0;
+        for (std::size_t i = 0; i < x.size(); ++i) {
+          if (!use[i]) continue;
+          n += 1, sx += x[i], sy += y[i], sxx += x[i] * x[i], sxy += x[i] * y[i];
+        }
+        const double den = n * sxx - sx * sx;
+        b = den > 0 ? (n * sxy - sx * sy) / den : 1.0;
+        a = (sy - b * sx) / n;
+      };
+      fit();
+      std::vector<double> r(x.size());
+      for (std::size_t i = 0; i < x.size(); ++i) r[i] = y[i] - (a + b * x[i]);
+      std::vector<double> ar(r.size());
+      std::transform(r.begin(), r.end(), ar.begin(), [](double v) { return std::abs(v); });
+      std::nth_element(ar.begin(), ar.begin() + static_cast<std::ptrdiff_t>(ar.size() / 2), ar.end());
+      const double mad = 1.4826 * ar[ar.size() / 2];
+      std::size_t outliers = 0;
+      for (std::size_t i = 0; i < x.size(); ++i) {
+        if (mad > 0 && std::abs(r[i]) > 5 * mad) use[i] = 0, ++outliers;
+      }
+      fit();
+      double ss = 0, mx = 0, n = 0;
+      for (std::size_t i = 0; i < x.size(); ++i) {
+        const double v = y[i] - (a + b * x[i]);
+        mx = std::max(mx, std::abs(v));
+        if (use[i]) ss += v * v, n += 1;
+      }
+      rep.device_clocks[s.stream] = {{"samples", x.size()},
+                                     {"outliers", outliers},
+                                     {"drift_ppm", (b - 1.0) * 1e6},
+                                     {"device_first_s", static_cast<double>(y0) * 1e-9 + a},
+                                     {"residual_std_ms", std::sqrt(ss / std::max(1.0, n - 2)) * 1e3},
+                                     {"residual_max_ms", mx * 1e3}};
+    }
+  }
+
   // Findings.
   const double jitter_limit = check_threshold(engine, "imu_noise.allan", "rate_jitter", 0.2);
   for (const auto& s : rep.streams) {
@@ -161,6 +228,15 @@ Result<TimingReport> dataset_timing(Engine& engine, const std::string& dataset_i
       }
     }
   }
+  if (rep.device_clocks.is_object()) {
+    for (const auto& [name, c] : rep.device_clocks.items()) {
+      const double sd = c.value("residual_std_ms", 0.0);
+      if (sd >= 1.0) {
+        rep.findings.push_back(name + fmt(": receive times scatter %.1f ms (std) around the device clock: host receive time "
+                                          "carries the transport's jitter (record on device time if the devices share a clock)", sd));
+      }
+    }
+  }
   const std::string domain = rep.time_base.is_object() ? rep.time_base.value("clock_domain", "unknown") : "unknown";
   if (rep.streams.size() > 1 && (domain == "unknown" || domain.empty())) {
     rep.findings.push_back("clock domain unknown: mscal does not assume the streams share a clock; camera-IMU and LiDAR-IMU "
@@ -178,7 +254,7 @@ model::Json to_json(const TimingReport& r) {
                        {"non_increasing", s.non_increasing}, {"gaps", s.gaps}});
   }
   return {{"dataset_id", r.dataset_id}, {"dataset", r.dataset_name}, {"streams", streams}, {"time_base", r.time_base},
-          {"converter", r.converter}, {"findings", r.findings}};
+          {"converter", r.converter}, {"device_clocks", r.device_clocks}, {"findings", r.findings}};
 }
 
 }  // namespace mscal::engine

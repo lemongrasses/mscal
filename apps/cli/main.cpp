@@ -4,6 +4,7 @@
 
 #include <atomic>
 #include <cmath>
+#include <sstream>
 #include <csignal>
 #include <cstdio>
 #include <optional>
@@ -305,6 +306,13 @@ int main(int argc, char** argv) {
       for (const auto& [name, st] : r.converter["streams"].items()) {
         std::printf("  %-14s %10.3f ms  %s\n", name.c_str(), st["stamp_minus_receive_ms"].value("median", 0.0),
                     st["drift_ppm"].is_number() ? (std::to_string(st["drift_ppm"].get<double>()) + " ppm").c_str() : "-");
+      }
+    }
+    if (r.device_clocks.is_object() && !r.device_clocks.empty()) {
+      std::cout << "device clocks against the time base (device_stamps.csv): drift, device stamp at the first sample, residual std / max\n";
+      for (const auto& [name, c] : r.device_clocks.items()) {
+        std::printf("  %-14s %+10.2f ppm  %14.6f s  %7.3f / %7.3f ms\n", name.c_str(), c.value("drift_ppm", 0.0), c.value("device_first_s", 0.0),
+                    c.value("residual_std_ms", 0.0), c.value("residual_max_ms", 0.0));
       }
     }
     if (r.findings.empty()) std::cout << "findings: none\n";
@@ -883,6 +891,10 @@ int main(int argc, char** argv) {
     if (!c.value().ok()) rc = 3;
   });
   record->add_option("--duration", rec_duration, "Stop after this many seconds (mock: simulated length, default 5)");
+  std::vector<std::string> rec_clocks;
+  record->add_option("--simulate-clock", rec_clocks,
+                     "Replay: give STREAM its own simulated clock, STREAM=offset_s,drift_ppm,latency_s[,latency_jitter_s[,jitter_s]] "
+                     "(rehearsal without hardware; repeatable)");
   record->add_option("--speed", rec_speed, "Replay pace: 1 = real time, 0 = as fast as possible")->capture_default_str();
   double rec_min_free_mb = 1024;
   bool rec_realtime = false;
@@ -897,6 +909,10 @@ int main(int argc, char** argv) {
       rc = fail("--out is required");
       return;
     }
+    if (rec_mock && !rec_clocks.empty()) {
+      rc = fail("--simulate-clock is for --replay (the mock rig has its own clocks)");
+      return;
+    }
     if (rec_mock == !rec_replay.empty()) {
       rc = fail("give either --replay DATASET or --mock");
       return;
@@ -909,6 +925,32 @@ int main(int argc, char** argv) {
     } else {
       mscal::devices::ReplayOptions ro;
       ro.speed = rec_speed;
+      for (const auto& c : rec_clocks) {
+        const auto eq = c.find('=');
+        std::vector<double> v;
+        bool ok = eq != std::string::npos && eq > 0;
+        if (ok) {
+          std::stringstream ss(c.substr(eq + 1));
+          for (std::string x; std::getline(ss, x, ',');) {
+            try {
+              std::size_t used = 0;
+              v.push_back(std::stod(x, &used));
+              ok = ok && used == x.size() && std::isfinite(v.back());
+            } catch (const std::exception&) {
+              ok = false;
+            }
+          }
+        }
+        if (!ok || v.size() < 3 || v.size() > 5) {
+          rc = fail("--simulate-clock expects STREAM=offset_s,drift_ppm,latency_s[,latency_jitter_s[,jitter_s]], got '" + c + "'");
+          return;
+        }
+        mscal::devices::MockClock mc;
+        mc.offset_s = v[0], mc.drift_ppm = v[1], mc.latency_s = v[2];
+        if (v.size() > 3) mc.latency_jitter_s = v[3];
+        if (v.size() > 4) mc.jitter_s = v[4];
+        ro.clocks[c.substr(0, eq)] = mc;
+      }
       auto d = mscal::devices::make_replay_device(rec_replay, rec_reader, ro);
       if (!d.ok()) {
         rc = fail(d.error());

@@ -70,6 +70,7 @@ struct ReplayEvent {
   std::int64_t t = 0;   // dataset time [ns] (0: unknown)
   int kind = 0;         // 0 image, 1 imu, 2 cloud
   std::size_t stream = 0, index = 0;
+  std::int64_t host_rel = 0, device = 0;  // simulated clocks: host receive time since the start, device stamp
 };
 
 class ReplayDevice final : public ThreadedDevice {
@@ -83,7 +84,7 @@ class ReplayDevice final : public ThreadedDevice {
       if (si.kind != "images" && si.kind != "imu" && si.kind != "lidar") continue;
       if (!opt_.streams.empty() && std::find(opt_.streams.begin(), opt_.streams.end(), si.name) == opt_.streams.end()) continue;
       const std::size_t k = streams_.size();
-      StreamDesc d{si.name, si.kind, 0, clock};
+      StreamDesc d{si.name, si.kind, 0, opt_.clocks.count(si.name) ? "simulated:" + si.name : clock};
       if (si.kind == "images") {
         auto f = reader_->image_frames(si.name);
         if (!f.ok()) return f.error();
@@ -106,7 +107,13 @@ class ReplayDevice final : public ThreadedDevice {
       streams_.push_back(d);
     }
     if (streams_.empty()) return make_error("device.replay", "no image, IMU or LiDAR stream in " + path_.string());
+    for (const auto& [name, c] : opt_.clocks) {
+      if (std::none_of(streams_.begin(), streams_.end(), [&](const StreamDesc& d) { return d.name == name; })) {
+        return make_error("device.replay", "simulated clock for '" + name + "': no such stream in " + path_.string());
+      }
+    }
     std::stable_sort(events_.begin(), events_.end(), [](const ReplayEvent& a, const ReplayEvent& b) { return a.t < b.t; });
+    if (!opt_.clocks.empty()) simulate_clocks();
     for (auto& d : streams_) {
       std::size_t n = 0;
       std::int64_t first = 0, last = 0;
@@ -126,10 +133,47 @@ class ReplayDevice final : public ThreadedDevice {
   std::vector<StreamDesc> streams() const override { return streams_; }
   Status open() override { return ok_status(); }
   Json settings_snapshot() const override {
-    return {{"source", path_.string()}, {"reader", reader_->reader_id()}, {"time_base", reader_->time_base()}, {"speed", opt_.speed}};
+    Json out = {{"source", path_.string()}, {"reader", reader_->reader_id()}, {"time_base", reader_->time_base()}, {"speed", opt_.speed}};
+    for (const auto& [name, c] : opt_.clocks) {
+      out["simulated_clocks"][name] = {{"offset_s", c.offset_s}, {"drift_ppm", c.drift_ppm}, {"jitter_s", c.jitter_s},
+                                       {"latency_s", c.latency_s}, {"latency_jitter_s", c.latency_jitter_s}};
+    }
+    if (!opt_.clocks.empty()) out["seed"] = opt_.seed;
+    return out;
   }
 
  protected:
+  // Simulated clocks: each event's host receive time (relative to the start) and device stamp; events in host order.
+  void simulate_clocks() {
+    std::mt19937 rng(opt_.seed);
+    std::normal_distribution<double> normal(0.0, 1.0);
+    std::int64_t first = 0;
+    for (const auto& e : events_) {
+      if (e.t != 0) {
+        first = e.t;
+        break;
+      }
+    }
+    std::map<std::size_t, std::int64_t> prev;
+    for (auto& e : events_) {
+      if (e.t == 0) continue;
+      const double t = static_cast<double>(e.t - first) * 1e-9;
+      const auto it = opt_.clocks.find(streams_[e.stream].name);
+      if (it == opt_.clocks.end()) {
+        e.host_rel = e.t - first;
+        e.device = e.t;
+        continue;
+      }
+      const auto& c = it->second;
+      const auto host = static_cast<std::int64_t>(std::llround((t + c.latency_s + std::abs(normal(rng)) * c.latency_jitter_s) * 1e9));
+      e.host_rel = std::max(host, prev.count(e.stream) ? prev[e.stream] + 1 : host);  // a transport keeps its order
+      prev[e.stream] = e.host_rel;
+      e.device = std::llround((c.offset_s + t * (1.0 + c.drift_ppm * 1e-6) + normal(rng) * c.jitter_s) * 1e9);
+    }
+    std::stable_sort(events_.begin(), events_.end(), [](const ReplayEvent& a, const ReplayEvent& b) { return a.host_rel < b.host_rel; });
+    simulated_ = true;
+  }
+
   void run(StreamSink& sink) override {
     const std::int64_t start = steady_now_ns();
     std::int64_t t0 = 0;
@@ -137,14 +181,15 @@ class ReplayDevice final : public ThreadedDevice {
       if (stopping_) return;
       if (opt_.speed > 0 && e.t != 0) {
         if (t0 == 0) t0 = e.t;
-        const auto due = start + static_cast<std::int64_t>(static_cast<double>(e.t - t0) / opt_.speed);
+        const auto rel = simulated_ ? e.host_rel : e.t - t0;
+        const auto due = start + static_cast<std::int64_t>(static_cast<double>(rel) / opt_.speed);
         while (!stopping_ && steady_now_ns() < due) {
           std::this_thread::sleep_for(std::chrono::nanoseconds(std::min<std::int64_t>(due - steady_now_ns(), 5'000'000)));
         }
       }
       Stamp st;
-      st.host_ns = steady_now_ns();
-      if (e.t != 0) st.device_ns = e.t;
+      st.host_ns = simulated_ && e.t != 0 ? start + e.host_rel : steady_now_ns();
+      if (e.t != 0) st.device_ns = simulated_ ? e.device : e.t;
       const std::string& name = streams_[e.stream].name;
       if (e.kind == 0) emit_image(sink, name, st, images_.at(e.stream)[e.index].path);
       else if (e.kind == 1) {
@@ -188,6 +233,7 @@ class ReplayDevice final : public ThreadedDevice {
   ReplayOptions opt_;
   std::vector<StreamDesc> streams_;
   std::vector<ReplayEvent> events_;
+  bool simulated_ = false;
   std::map<std::size_t, std::vector<data::ImageFrame>> images_;
   std::map<std::size_t, data::ImuColumns> imu_;
   std::map<std::size_t, std::vector<data::CloudFrame>> clouds_;
