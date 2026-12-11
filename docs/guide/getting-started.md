@@ -126,6 +126,23 @@ The bars show how much variety the kept frames cover:
 
 Detected corners are drawn in green.
 
+**Radial reach toward the image edge** shows how far out from the image centre the kept frames
+reach, compared with the area the result will be validated for (the lit image, or an area you
+declare). It predicts the validation check `radial_coverage` and draws on the frame:
+- green circle: reached by the corners of at least two kept frames (frames that will be held back
+  for validation don't count);
+- dashed circle: edge of the area of use;
+- amber band: beyond the data but within one grid cell. `radial_coverage` still passes, but the
+  distortion there is **extrapolated**, and errors of several pixels are possible (KI-7);
+- red band: further out than that. `radial_coverage` will fail.
+
+The bar turns green when the data reaches the edge, amber when only the tolerated band is missing,
+and red when the check would fail. To remove a band, record views with the target nearer the image
+edges and corners. If only the centre of the image matters (for example a fisheye whose rim is never
+used), set **Area of use** to a radius in pixels instead. The task then declares it, the result is
+validated only within it. The figures are an estimate before calibration: they are measured from the image centre,
+while the validator uses the solved principal point.
+
 ## 6. Calibrate
 
 ![Capture window, coverage good](img/06_capture_ready.jpg)

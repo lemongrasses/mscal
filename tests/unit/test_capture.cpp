@@ -3,6 +3,8 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 
 #include <opencv2/imgcodecs.hpp>
@@ -113,6 +115,92 @@ TEST_F(CaptureTest, AcceptanceCoverageAndTask) {
   EXPECT_NEAR(run.result["intrinsics"]["fx"].get<double>(), 500.0, 5.0);
 }
 
+// Radial reach (KI-7 indicator) against validator 1.2 on the same frames: the window's supported radius is the
+// validator's up to the distance between the image centre and the solved principal point (rendered with the
+// principal point at the centre), and its state predicts radial_coverage (synthetic).
+TEST_F(CaptureTest, RadialReachAgreesWithTheValidator) {
+  auto s = CaptureSession::open(*engine_, dataset_, "", target_);
+  ASSERT_TRUE(s.ok()) << s.error().to_string();
+  auto& session = *s.value();
+  EXPECT_EQ(session.radial_reach().state, RadialReach::State::NoData);
+  // Detected frames by how far their corners reach from the centre.
+  std::vector<std::pair<double, std::size_t>> by_reach;
+  for (std::size_t i = 0; i < session.frame_count(); ++i) {
+    const auto f = session.frame(i).value();
+    if (!f.detected) continue;
+    double r = 0;
+    for (const auto& c : f.corners) r = std::max(r, std::hypot(c[0] - 320.0, c[1] - 240.0));
+    by_reach.emplace_back(r, i);
+  }
+  std::sort(by_reach.begin(), by_reach.end());
+  ASSERT_GE(by_reach.size(), 24u);
+
+  auto validate = [&](const char* name, const model::Json& thresholds) {
+    TaskSpec spec;
+    spec.kind = "camera_intrinsics";
+    spec.name = name;
+    spec.sensors = {"cam0"};
+    spec.dataset_ids = {dataset_};
+    spec.settings = session.task_settings({{"camera_model", "pinhole-radtan"}});
+    spec.thresholds = thresholds;
+    auto t = engine_->create_task(spec);
+    EXPECT_TRUE(t.ok()) << t.error().to_string();
+    const auto run = engine_->start_run(t.value().id).value()->wait().value();
+    EXPECT_EQ(run.status, model::RunStatus::Succeeded) << run.message;
+    return engine_->validate(run.id, model::ValidationMode::Acceptance).value();
+  };
+  // Radii from the image centre and from the solved principal point differ by at most their distance.
+  auto tol = [&](const model::Validation& v) {
+    const auto& pp = v.data["area_of_use"]["principal_point"];
+    return std::hypot(pp[0].get<double>() - 320.0, pp[1].get<double>() - 240.0) + 1.0;
+  };
+  auto radial = [](const model::Validation& v) {
+    for (const auto& c : v.checks) {
+      if (c.id == "radial_coverage") return c;
+    }
+    return model::CheckResult{};
+  };
+
+  // 1. Only the 12 most central frames: the data stops well inside the lit image.
+  for (std::size_t k = 0; k < 12; ++k) ASSERT_TRUE(session.accept(by_reach[k].second).ok());
+  auto r = session.radial_reach();
+  std::printf("central: supported %.0f px (+ cell %.0f) of area %.0f px (lit %.0f, corner %.0f): %s, ratio %.2f\n",
+              r.supported_px, r.cell_px, r.area_px, r.valid_image_px, r.corner_px, to_string(r.state), r.extrapolation_ratio);
+  EXPECT_EQ(r.state, RadialReach::State::Short);
+  EXPECT_FALSE(r.declared);
+  EXPECT_NEAR(r.area_px, r.corner_px, r.cell_px);  // rendered frames are lit to the corners
+  auto v = validate("central", model::Json::object());
+  EXPECT_EQ(radial(v).status, model::CheckStatus::Failed) << radial(v).reason;
+  EXPECT_NEAR(v.data["area_of_use"]["supported_radius_px"].get<double>(), r.supported_px, tol(v));
+  EXPECT_NEAR(v.data["area_of_use"]["radius_px"].get<double>(), r.area_px, tol(v));
+
+  // 2. A declared area just beyond the data: tolerated (passes, band extrapolated); the task declares it.
+  session.set_declared_area(r.supported_px + 0.5 * r.cell_px);
+  r = session.radial_reach();
+  EXPECT_EQ(r.state, RadialReach::State::Tolerated);
+  EXPECT_TRUE(r.declared);
+  EXPECT_NEAR(r.extrapolated_px, 0.5 * r.cell_px, 1e-9);
+  const auto thr = session.task_thresholds();
+  ASSERT_TRUE(thr.contains("radial_coverage"));
+  v = validate("central, declared", thr);
+  EXPECT_EQ(radial(v).status, model::CheckStatus::Passed) << radial(v).reason;
+  // ... and one inside the data: reached, nothing extrapolated.
+  session.set_declared_area(r.supported_px - 5);
+  EXPECT_EQ(session.radial_reach().state, RadialReach::State::Reached);
+  EXPECT_EQ(session.radial_reach().extrapolated_px, 0.0);
+
+  // 3. Every detected frame, no declared area: state and validator agree.
+  session.set_declared_area(0);
+  EXPECT_TRUE(session.task_thresholds().empty());
+  for (const auto& [reach, i] : by_reach) ASSERT_TRUE(session.accept(i).ok());
+  r = session.radial_reach();
+  std::printf("all: supported %.0f px (+ cell %.0f) of area %.0f px: %s\n", r.supported_px, r.cell_px, r.area_px,
+              to_string(r.state));
+  v = validate("all", model::Json::object());
+  EXPECT_NEAR(v.data["area_of_use"]["supported_radius_px"].get<double>(), r.supported_px, tol(v));
+  EXPECT_EQ(radial(v).status == model::CheckStatus::Passed, r.state != RadialReach::State::Short) << radial(v).reason;
+}
+
 // Real data (when MSCAL_DATASETS is set): EuRoC cam_april (AprilGrid 6x6, 752 x 480). Every 5th frame
 // is offered (a user scrubbing the replay), then calibrated with estimate_k3 as in the intrinsics
 // evidence (full recording, k3 estimated: fx 461.28, fy 460.02).
@@ -180,6 +268,16 @@ TEST_F(CaptureTest, EurocCamApril) {
     if (ch.status != model::CheckStatus::Passed && ch.check_class != model::CheckClass::Advisory) why += ch.id + ": " + ch.reason + "; ";
   }
   EXPECT_EQ(v2.value().outcome, model::Outcome::Passed) << why;
+  // The window's radial reach (estimate from the image centre, 376 x 240; radii from EuRoC's principal point differ by at most
+  // its distance from the centre) against the validator's figures, and its state against radial_coverage.
+  const auto r = session.radial_reach();
+  const auto& a = v2.value().data["area_of_use"];
+  std::printf("radial reach: window %.0f px of %.0f px (%s); validator %.0f px of %.0f px\n", r.supported_px, r.area_px,
+              to_string(r.state), a["supported_radius_px"].get<double>(), a["radius_px"].get<double>());
+  const double off = std::hypot(a["principal_point"][0].get<double>() - 376.0, a["principal_point"][1].get<double>() - 240.0) + 1.0;
+  EXPECT_NEAR(r.supported_px, a["supported_radius_px"].get<double>(), off);
+  EXPECT_NEAR(r.area_px, a["radius_px"].get<double>(), off);
+  EXPECT_NE(r.state, RadialReach::State::Short);  // radial_coverage passed
 }
 
 TEST_F(CaptureTest, MissingFrameIsAnError) {

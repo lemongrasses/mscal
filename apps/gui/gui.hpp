@@ -231,9 +231,10 @@ class CaptureWindow : public QDialog {
   std::string sensor_id_, created_task_;
   Json base_;
   std::size_t current_ = 0;
-  QLabel *image_, *frame_label_, *accepted_label_, *hint_;
+  QLabel *image_, *frame_label_, *accepted_label_, *hint_, *reach_label_;
   QSlider* slider_;
-  QProgressBar *bar_x_, *bar_y_, *bar_size_, *bar_skew_;
+  QProgressBar *bar_x_, *bar_y_, *bar_size_, *bar_skew_, *bar_reach_;
+  QSpinBox* area_;
   QCheckBox* auto_;
   QPushButton *play_, *calibrate_;
   QLineEdit* name_;

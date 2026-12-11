@@ -73,6 +73,8 @@ struct CaptureSession::Impl {
   int width = 0, height = 0;
   std::map<std::size_t, CaptureFrame> cache;
   std::vector<std::size_t> accepted;  // in acceptance order
+  cv::Mat lit_max;                    // per-pixel maximum of the frames seen (as the validator's lit_maximum)
+  double valid_px = -1;               // lit image radius of lit_max; < 0: to be computed
 
   double novelty(const BoardParams& p) const {
     double best = 1e9;
@@ -147,6 +149,13 @@ Result<CaptureFrame> CaptureSession::frame(std::size_t index) {
     cf.timestamp_ns = f.timestamp_ns;
     cf.path = f.path.string();
     cf.relative_path = fs::relative(f.path, impl_->root).generic_string();
+    // Lit image area (validator 1.2): maximum over every frame read, blurred as lit_maximum does.
+    const cv::Mat lit = algorithms::camera_intrinsics::lit_maximum({gray});
+    if (!lit.empty() && (impl_->lit_max.empty() || impl_->lit_max.size() == lit.size())) {
+      if (impl_->lit_max.empty()) impl_->lit_max = lit;
+      else cv::max(impl_->lit_max, lit, impl_->lit_max);
+      impl_->valid_px = -1;
+    }
     const auto d = impl_->detector->detect(gray);
     for (const auto& p : d.image_points) cf.corners.push_back({static_cast<float>(p[0]), static_cast<float>(p[1])});
     cf.detected = static_cast<int>(d.ids.size()) >= impl_->opt.min_corners;
@@ -201,6 +210,54 @@ CaptureCoverage CaptureSession::coverage() const {
   return c;
 }
 
+const char* to_string(RadialReach::State s) {
+  switch (s) {
+    case RadialReach::State::NoData: return "no_data";
+    case RadialReach::State::Reached: return "reached";
+    case RadialReach::State::Tolerated: return "tolerated";
+    case RadialReach::State::Short: return "short";
+  }
+  return "?";
+}
+
+void CaptureSession::set_declared_area(double radius_px) { impl_->opt.declared_area_px = std::max(0.0, radius_px); }
+
+RadialReach CaptureSession::radial_reach() const {
+  namespace ci = algorithms::camera_intrinsics;
+  RadialReach r;
+  const cv::Size size(impl_->width, impl_->height);
+  r.centre_x = impl_->width / 2.0, r.centre_y = impl_->height / 2.0;
+  r.corner_px = ci::corner_radius_px(r.centre_x, r.centre_y, size);
+  r.cell_px = ci::grid_cell_px(size);
+  if (impl_->valid_px < 0) impl_->valid_px = ci::valid_image_radius(impl_->lit_max, r.centre_x, r.centre_y, size);
+  r.valid_image_px = impl_->valid_px;
+  r.declared = impl_->opt.declared_area_px > 0;
+  r.area_px = r.declared ? std::min(impl_->opt.declared_area_px, r.corner_px) : r.valid_image_px;
+  // Supported radius as the validator computes it: one view per accepted frame, over the calibration views
+  // only (the run holds out every n-th frame in time order, as the task's default validation data does).
+  std::vector<std::size_t> sorted = impl_->accepted;
+  std::sort(sorted.begin(), sorted.end());
+  const model::ValidationDataSpec vd;
+  const auto every = static_cast<std::size_t>(std::max(2.0, std::round(1.0 / vd.holdout_fraction)));
+  std::vector<ci::View> views;
+  for (std::size_t k = 0; k < sorted.size(); ++k) {
+    if (vd.mode == "holdout" && k % every == every / 2) continue;  // held out: not used by the solver
+    const std::size_t i = sorted[k];
+    ci::View v;
+    v.frame_index = static_cast<int>(i);
+    for (const auto& c : impl_->cache.at(i).corners) v.image_points.emplace_back(c[0], c[1]);
+    views.push_back(std::move(v));
+  }
+  r.supported_px = ci::supported_radius_px(r.centre_x, r.centre_y, views);
+  if (r.supported_px <= 0) return r;  // NoData
+  r.extrapolated_px = std::max(0.0, r.area_px - r.supported_px);
+  r.extrapolation_ratio = r.area_px / r.supported_px;
+  r.state = r.supported_px >= r.area_px              ? RadialReach::State::Reached
+            : r.supported_px + r.cell_px >= r.area_px ? RadialReach::State::Tolerated
+                                                      : RadialReach::State::Short;
+  return r;
+}
+
 std::vector<std::size_t> CaptureSession::accepted() const { return impl_->accepted; }
 
 Json CaptureSession::task_settings(const Json& base) const {
@@ -214,6 +271,12 @@ Json CaptureSession::task_settings(const Json& base) const {
   s["max_views"] = std::max<int>(s.value("max_views", 50), static_cast<int>(sorted.size()));
   if (!impl_->stream.empty()) s["stream"] = impl_->stream;
   return s;
+}
+
+Json CaptureSession::task_thresholds(const Json& base) const {
+  Json t = base.is_object() ? base : Json::object();
+  if (impl_->opt.declared_area_px > 0) t["radial_coverage"] = impl_->opt.declared_area_px;
+  return t;
 }
 
 }  // namespace mscal::engine

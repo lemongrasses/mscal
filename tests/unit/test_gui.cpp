@@ -12,6 +12,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QProgressBar>
+#include <QSpinBox>
 #include <QFileDialog>
 #include <QDialog>
 #include <QPushButton>
@@ -384,16 +385,35 @@ TEST(Gui, CaptureWindowAcceptsAndCalibrates) {
   EXPECT_GT(cov.x, 0.3);
   EXPECT_TRUE(calibrate->isEnabled());
   auto bars = w.findChildren<QProgressBar*>();
-  ASSERT_EQ(bars.size(), 4);
+  ASSERT_EQ(bars.size(), 5);  // X, Y, Size, Skew, radial reach
   int filled = 0;
-  for (auto* b : bars) filled += b->value() > 0 ? 1 : 0;
+  for (auto* b : bars) filled += b->objectName() != "radial_reach" && b->value() > 0 ? 1 : 0;
   EXPECT_GE(filled, 3);
+  // Radial reach (KI-7): the bar and text follow the session; these frames stop short of the lit corners.
+  auto* reach = w.findChild<QProgressBar*>("radial_reach");
+  auto* reach_text = w.findChild<QLabel*>("radial_reach_text");
+  auto* area = w.findChild<QSpinBox*>("area_of_use");
+  ASSERT_TRUE(reach && reach_text && area);
+  const auto r = w.session().radial_reach();
+  ASSERT_EQ(r.state, engine::RadialReach::State::Short) << engine::to_string(r.state);
+  EXPECT_EQ(reach->text().toStdString(), QString("%1 of %2 px").arg(r.supported_px, 0, 'f', 0).arg(r.area_px, 0, 'f', 0).toStdString());
+  EXPECT_TRUE(reach_text->text().contains("radial_coverage will fail")) << reach_text->text().toStdString();
+  EXPECT_TRUE(reach_text->text().contains("Estimate before calibration")) << reach_text->text().toStdString();
+  // A declared area just beyond the data: passes, but the extrapolated band is named.
+  const int declared = static_cast<int>(r.supported_px + 0.5 * r.cell_px);
+  area->setValue(declared);
+  EXPECT_EQ(w.session().radial_reach().state, engine::RadialReach::State::Tolerated);
+  EXPECT_TRUE(reach_text->text().contains("radial_coverage will pass")) << reach_text->text().toStdString();
+  EXPECT_TRUE(reach_text->text().contains("extrapolated")) << reach_text->text().toStdString();
+  if (shots) w.grab().save(QString::fromStdString((fs::path(shots) / "capture_reach_declared.png").string()));
   const std::size_t accepted = cov.accepted;
   w.calibrate();
   ASSERT_FALSE(w.created_task().empty());
   const auto task = e->store().task(w.created_task()).value();
   EXPECT_EQ(task.kind, "camera_intrinsics");
   EXPECT_EQ(task.settings["frames"].size(), accepted);
+  // The declared area of use becomes the task's radial_coverage threshold.
+  EXPECT_EQ(task.acceptance.thresholds.value("radial_coverage", 0.0), static_cast<double>(declared));
   e.reset();
   if (!std::getenv("MSCAL_KEEP_TEST_DIR")) fs::remove_all(root);
 }

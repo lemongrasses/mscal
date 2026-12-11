@@ -47,9 +47,35 @@ struct CaptureCoverage {
   bool good_enough = false;  // every bar full, or >= 40 frames (ROS rule)
 };
 
+// Radial reach of the accepted frames (KI-7, validator 1.2 `radial_coverage`): how far from the principal
+// point the data reaches against the area of use the intrinsics will be validated for. An estimate before
+// calibration: radii are measured from the image centre (the validator uses the solved principal point) and
+// the lit image radius from the frames seen so far (the validator: up to 60 calibration images).
+struct RadialReach {
+  enum class State {
+    NoData,     // fewer than two accepted frames
+    Reached,    // the data reaches the area of use: no extrapolation
+    Tolerated,  // within one grid cell of it: radial_coverage passes, the band beyond the data is extrapolated
+    Short       // more than one cell short: radial_coverage would fail
+  };
+  State state = State::NoData;
+  double centre_x = 0, centre_y = 0;  // image centre (principal point estimate)
+  double supported_px = 0;            // reached by the corners of at least two accepted calibration frames
+                                      // (the frames the run will hold out for validation not counted)
+  double cell_px = 0;                 // one coverage-grid cell (the tolerated band)
+  double area_px = 0;                 // area of use: declared, else the lit image radius
+  bool declared = false;
+  double valid_image_px = 0;          // lit image radius of the frames seen
+  double corner_px = 0;               // image-corner radius
+  double extrapolated_px = 0;         // max(0, area - supported): band where the distortion is extrapolated
+  double extrapolation_ratio = 0;     // area / supported (Advisory check, <= 1.5); 0 without data
+};
+const char* to_string(RadialReach::State s);
+
 struct CaptureOptions {
   double min_novelty = 0.2;
   int min_corners = 12;
+  double declared_area_px = 0;  // area of use declared for the task (radial_coverage threshold); 0 = lit image
 };
 
 class CaptureSession {
@@ -77,10 +103,15 @@ class CaptureSession {
   void reject(std::size_t index);
 
   CaptureCoverage coverage() const;
+  RadialReach radial_reach() const;
+  // Area of use the task will declare (radial_coverage threshold, px); 0 = the lit image radius.
+  void set_declared_area(double radius_px);
   std::vector<std::size_t> accepted() const;
   // camera_intrinsics settings for a task over the accepted frames: target, frames (relative paths),
   // max_views >= the number of frames; other keys taken from `base`.
   model::Json task_settings(const model::Json& base = model::Json::object()) const;
+  // Acceptance thresholds for that task: radial_coverage = the declared area of use, if any.
+  model::Json task_thresholds(const model::Json& base = model::Json::object()) const;
 
  private:
   struct Impl;
