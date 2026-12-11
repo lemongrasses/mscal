@@ -172,7 +172,7 @@ the reference intrinsics (`ref_intr`) imported as before.
 | Case (evidence type) | Result |
 |---|---|
 | Synthetic scene, adopted intrinsics validated over the lit image (`test_lidar_camera_e2e`) | source validated, 0 corners excluded; known answer and outcome as before |
-| Same, narrowed by the task to 330 px | 40 corners and 2 of 9 posed boards left out; 0.094° / 0.73 cm from the known answer; `intrinsics_area_of_use` Passed; still a candidate |
+| Same, narrowed by the task to 330 px | 40 corners and 2 of 9 posed boards left out (each kept board still selects its LiDAR points over its whole detected extent); 0.265° / 0.39 cm from the known answer (full: 0.241° / 0.27 cm); `intrinsics_area_of_use` Passed; still a candidate |
 | Same, narrowed to 120 px | fewer than 3 boards: the run fails and names the area |
 | External intrinsics (KITTI-format file) | source none: Inconclusive (was Passed) |
 | Review session over the scene at 330 px | boards posed, boards lost and corners beyond equal the run's |

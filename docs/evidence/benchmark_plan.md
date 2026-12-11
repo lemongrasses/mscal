@@ -320,7 +320,9 @@ candidate results (KI-2, KI-3; never formally accuracy-accepted).
 - Algorithm `lidar_camera.target_planes` 1.4: corners farther than R_a from the principal point are left out before a
   board is posed; a board with fewer than the existing 12 corners left is not posed. Diagnostics
   `intrinsics_area_of_use` as camera–IMU with `"unit": "boards"` (views = boards). A run left with fewer than 3 posed
-  boards fails and says how many the area removed. No other change.
+  boards fails and says how many the area removed. No other change: a kept board's extent and centre (LiDAR point
+  selection, board outline) come from all its detected corners, as before (board geometry does not depend on the
+  intrinsics).
 - Validator `lidar_camera.plane_checks` 1.4: Required `intrinsics_area_of_use` and Advisory `area_views_retained`,
   rules as addendum 3. `accuracy_acceptance` stays `not_accepted` (candidate) whatever the outcome.
 - Review session (GUI "Review recording…"): poses boards within the same area; says which boards the area loses and

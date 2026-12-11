@@ -445,6 +445,14 @@ TEST_F(LidarCameraE2E, BoardsWithinTheIntrinsicsAreaOfUse) {
   std::cout << "area 330 px: rotation error " << angle_deg(R, scene_.R) << " deg, translation error " << cv::norm(t - scene_.t) * 100 << " cm\n";
   EXPECT_LT(angle_deg(R, scene_.R), 0.5);
   EXPECT_LT(cv::norm(t - scene_.t), 0.05);
+  // The LiDAR side is unchanged: each kept board selects its LiDAR points over its whole detected extent (only the
+  // camera pose uses fewer corners), so the per-board point counts agree with the full run within PnP differences.
+  std::map<int, int> full_points;
+  for (const auto& b : full.diagnostics["boards"]) full_points[b["board"].get<int>()] = b.value("lidar_points", 0);
+  for (const auto& b : narrow.diagnostics["boards"]) {
+    const int n = b.value("lidar_points", 0), f = full_points[b["board"].get<int>()];
+    EXPECT_NEAR(n, f, 0.1 * f + 5) << "board " << b["board"];
+  }
   auto v = engine_->validate(narrow.id, ValidationMode::Acceptance);
   ASSERT_TRUE(v.ok()) << v.error().to_string();
   bool area_passed = false;

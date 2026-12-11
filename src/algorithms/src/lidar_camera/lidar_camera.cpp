@@ -359,12 +359,16 @@ class PlaneAlgorithm final : public Algorithm {
       b.id = id;
       const cv::Vec3d n(R(0, 2), R(1, 2), R(2, 2));
       b.plane = oriented(n, -n.dot(v.tvec));
+      // Board extent and centre from every detected corner (board geometry, independent of the intrinsics' area of
+      // use, which only decides the corners the pose is solved from): the LiDAR point selection and the board outline
+      // use the whole detected board.
       cv::Vec3d mean(0, 0, 0);
       b.lo = {1e9, 1e9}, b.hi = {-1e9, -1e9};
-      for (const auto& o : v.object_points) {
-        mean += cv::Vec3d(o.x, o.y, o.z) / static_cast<double>(v.object_points.size());
-        b.lo = {std::min(b.lo[0], static_cast<double>(o.x)), std::min(b.lo[1], static_cast<double>(o.y))};
-        b.hi = {std::max(b.hi[0], static_cast<double>(o.x)), std::max(b.hi[1], static_cast<double>(o.y))};
+      for (std::size_t i : idx) {
+        const auto o = targets::object_point(target, det.ids[i]);
+        mean += cv::Vec3d(o[0], o[1], o[2]) / static_cast<double>(idx.size());
+        b.lo = {std::min(b.lo[0], static_cast<double>(o[0])), std::min(b.lo[1], static_cast<double>(o[1]))};
+        b.hi = {std::max(b.hi[0], static_cast<double>(o[0])), std::max(b.hi[1], static_cast<double>(o[1]))};
       }
       b.centre = R * mean + v.tvec;
       b.R = R;
