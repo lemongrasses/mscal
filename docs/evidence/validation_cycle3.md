@@ -141,3 +141,25 @@ predate the area), so none is formally validated any more; their accuracy is unc
 - External intrinsics can no longer give a formally validated camera–IMU result. A path for them would be to
   validate the external set itself with mscal on a calibration recording (not implemented; would need its own
   checks).
+
+## Updated camera–IMU baseline (benchmark_plan.md addendum 4, 2026-12-11)
+
+All 53 camera–IMU benchmark cases re-run at 55d7d30 (Release binary; `~/mscal_bench/cycle4_55d7d30`, outside the
+repository) with `bench.py --intrinsics active`: mscal's own intrinsics validated (TUM-VI: declared r ≤ 560 px at
+1024, ≤ 280 px at 512; EuRoC: the lit image, 459 px) and adopted, so camera–IMU binds them with their validated area;
+the reference intrinsics (`ref_intr`) imported as before.
+
+| Cycle 3 baseline → cycle 3 revalidation → now | Cases | |
+|---|---|---|
+| passed → inconclusive → **passed** | 18 | every `own_intr*` case of EuRoC cam0 and TUM-VI 1024 (imu1–4, both cameras); all within the accuracy criteria |
+| passed → inconclusive → inconclusive | 9 | every `ref_intr` case: published intrinsics have no validated area of use (owner rule), by design |
+| failed → failed → failed | 18 | TUM-VI 512 (detector, `docs/evidence/camera_imu.md`); all outside the accuracy criteria |
+| inconclusive → inconclusive → inconclusive | 8 | runs that stop (EuRoC cam1: incomplete local copy; TUM-VI 512 cam1: too few posed frames / accelerometer fit) |
+
+- The 27 cases moved by addendum 3 are resolved: 18 formally Passed again, 9 Inconclusive by design.
+- Accuracy is unchanged to the printed digits (e.g. EuRoC cam0 0.332° / 9.1 mm / −0.20 ms; TUM-VI imu1_1024 cam0
+  0.062° / 1.2 mm / +0.20 ms): **no corner of any recording lay beyond its validated area** (0 excluded, every view
+  kept), as in the dataset e2e.
+- Validation against accuracy: every Passed case is accurate, every accurate `own_intr` case Passed; every inaccurate
+  case Failed or stopped. 0 false acceptances, 0 false rejections among the `own_intr` cases.
+- Every intrinsics validation the harness needed passed (no `setup_failed`).
