@@ -15,6 +15,7 @@
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 
+#include "area_of_use.hpp"
 #include "camera_intrinsics/camera_intrinsics.hpp"
 #include "mscal/core/fs.hpp"
 #include "planes.hpp"
@@ -38,6 +39,7 @@ struct Settings {
   bool equal_boards = true;            // board_weighting = equal
   bool rotation_from_normals = false;  // rotation_from = board_normals
   int threads = 0;
+  double intrinsics_area_px = 0;  // declared area of use of the intrinsics [px]; 0 = none declared
 };
 
 Json mat_json(const cv::Matx33d& R) {
@@ -81,6 +83,7 @@ Result<Settings> parse(const Json& j) {
     }
     s.rotation_from_normals = rotation_from == "board_normals";
     s.threads = j.value("threads", 0);
+    s.intrinsics_area_px = j.value("intrinsics_area_px", 0.0);
   } catch (const std::exception& e) {
     return make_error("settings.invalid", e.what());
   }
@@ -89,6 +92,7 @@ Result<Settings> parse(const Json& j) {
     return make_error("settings.invalid", "initial_T_cam_lidar.rotation must be a rotation matrix");
   }
   if (!(s.voxel_m > 0 && s.voxel_m < 0.5)) return make_error("settings.invalid", "voxel_m must be in (0, 0.5)");
+  if (!(s.intrinsics_area_px >= 0)) return make_error("settings.invalid", "intrinsics_area_px must be >= 0");
   return s;
 }
 
@@ -307,14 +311,39 @@ class PlaneAlgorithm final : public Algorithm {
     for (std::size_t i = 0; i < det.ids.size(); ++i) by_board[targets::board_of(target, det.ids[i])].push_back(i);
     std::vector<Board> boards;
     std::size_t boards_rejected = 0;
-    for (const auto& [id, idx] : by_board) {
-      if (idx.size() < 12) continue;
+    // Area of use of the intrinsics (benchmark_plan.md addendum 5, as camera-IMU, addendum 3): corners farther
+    // than the area from the principal point are left out before the board is posed; a board with fewer than 12
+    // corners left is not posed. Boards are also posed with every corner, for the count only.
+    const area::AreaOfUse aou = area::area_of_use(*in, cam.cx, cam.cy, s.intrinsics_area_px);
+    const bool restrict = aou.source != "none";
+    std::size_t corners_detected = 0, corners_used = 0, corners_outside = 0, boards_excluded = 0, posed_without = 0, boards_considered = 0;
+    double max_used = 0;
+    auto make_view = [&](const std::vector<std::size_t>& idx, bool within) {
       ci::View v;
       for (std::size_t i : idx) {
+        const auto& ip = det.image_points[i];
+        if (within && restrict && std::hypot(ip[0] - aou.cx, ip[1] - aou.cy) > aou.radius_px) continue;
         v.ids.push_back(det.ids[i]);
-        v.image_points.emplace_back(static_cast<float>(det.image_points[i][0]), static_cast<float>(det.image_points[i][1]));
+        v.image_points.emplace_back(static_cast<float>(ip[0]), static_cast<float>(ip[1]));
         const auto o = targets::object_point(target, det.ids[i]);
         v.object_points.emplace_back(static_cast<float>(o[0]), static_cast<float>(o[1]), static_cast<float>(o[2]));
+      }
+      return v;
+    };
+    auto posed = [&](ci::View& v) { return v.ids.size() >= 12 && ci::solve_pose(cam, v) && ci::rms_error(cam, {v}, nullptr) <= s.max_view_rms_px; };
+    for (const auto& [id, idx] : by_board) {
+      if (idx.size() < 12) continue;
+      ++boards_considered;
+      corners_detected += idx.size();
+      if (restrict) {
+        ci::View all = make_view(idx, false);
+        if (posed(all)) ++posed_without;
+      }
+      ci::View v = make_view(idx, true);
+      corners_outside += idx.size() - v.ids.size();
+      if (v.ids.size() < 12) {
+        ++boards_excluded;
+        continue;
       }
       if (!ci::solve_pose(cam, v)) continue;
       const double rms = ci::rms_error(cam, {v}, nullptr);
@@ -322,6 +351,8 @@ class PlaneAlgorithm final : public Algorithm {
         ++boards_rejected;
         continue;
       }
+      corners_used += v.ids.size();
+      for (const auto& p : v.image_points) max_used = std::max(max_used, static_cast<double>(std::hypot(p.x - aou.cx, p.y - aou.cy)));
       cv::Matx33d R;
       cv::Rodrigues(v.rvec, R);
       Board b;
@@ -346,7 +377,25 @@ class PlaneAlgorithm final : public Algorithm {
     out.diagnostics["camera_frame"] = picked[best];
     out.diagnostics["boards_detected"] = by_board.size();
     out.diagnostics["boards_rejected_reprojection"] = boards_rejected;
-    if (boards.size() < 3) return fail(out, "only " + std::to_string(boards.size()) + " boards posed in the camera (need >= 3)");
+    if (!restrict) posed_without = boards.size();
+    out.diagnostics[area::kAreaKey] = {
+        {"source", aou.source},
+        {"radius_px", aou.radius_px},
+        {"principal_point", {aou.cx, aou.cy}},
+        {"declared_px", s.intrinsics_area_px},
+        {"validated_px", in->area_of_use.is_object() ? in->area_of_use.value("radius_px", 0.0) : 0.0},
+        {"corners_detected", corners_detected},
+        {"corners_used", corners_used},
+        {"corners_excluded", corners_outside},
+        {"max_corner_radius_used_px", max_used},
+        {"unit", "boards"},
+        {"views_detected", boards_considered},  // boards with >= 12 corners detected
+        {"views_excluded", boards_excluded},
+        {"views_posed", boards.size()},
+        {"views_posed_without_area", posed_without}};
+    if (boards.size() < 3) {
+      return fail(out, "only " + std::to_string(boards.size()) + " boards posed in the camera (need >= 3)" + area::area_note(out.diagnostics));
+    }
 
     // ---- LiDAR: merged scans -> voxels -> plane segments
     ctx.progress({"lidar", "reading " + std::to_string(scans.size()) + " LiDAR scans", -1});
@@ -753,7 +802,9 @@ class PlaneValidator final : public Validator {
                                          enabled(c)));
     }
     push("translation_std", d.value("translation_std_m", 1e9));
+    area::push_area_checks(info_, ctx.run, thr, enabled, out.checks);
     out.data = {{"evaluated", "recorded statistics of the run (same scene; not an independent recording)"}};
+    if (d.contains(area::kAreaKey)) out.data[area::kAreaKey] = d[area::kAreaKey];
     out.metrics = {{"residual_rms_mm", d.value("residual_rms_m", 0.0) * 1e3}};
     return out;
   }
@@ -802,6 +853,7 @@ AlgorithmInfo make_info() {
        "point_to_plane: rotation and translation together from all board points; board_normals: rotation from each "
        "board's LiDAR plane normal vs its camera normal (boards equally), then translation with the rotation fixed"},
       {"threads", "int", 0, {}, true, "Detection threads (0 = automatic)"},
+      area::area_setting_spec(),
   };
   info.validator_id = kValidatorId;
   info.checks = {
@@ -815,6 +867,7 @@ AlgorithmInfo make_info() {
       {"translation_std", "Translation standard deviation (from the residual; optimistic)", CheckClass::Advisory, 0.02, "<=", "m", true, true},
       {"board_outline", "Median in-plane offset of free-standing boards' LiDAR outline from their corner grid (blind to rotation/translation trade-offs at one board depth)", CheckClass::Advisory, 0.03, "<=", "m", true, true},
   };
+  for (auto& c : area::area_check_specs()) info.checks.push_back(std::move(c));
   return info;
 }
 

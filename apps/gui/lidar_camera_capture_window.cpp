@@ -203,6 +203,16 @@ void LidarCameraCaptureWindow::show_frame(std::size_t index) {
   set_bar(searched_, static_cast<double>(st.searched_seen), static_cast<double>(st.searched),
           QString("%1 of %2 looked at").arg(st.searched_seen).arg(st.searched));
   QString h;
+  if (st.intrinsics_known) {  // the corners the run will use (benchmark_plan.md addendum 5)
+    h += (st.area_source == "none"
+              ? QString("Intrinsics area of use: none validated%1").arg(st.intrinsics_external ? " (external intrinsics)" : "")
+              : QString("Intrinsics area of use: r ≤ %1 px (%2%3)")
+                    .arg(st.area_radius_px, 0, 'f', 0)
+                    .arg(qs(st.area_source))
+                    .arg(st.area_source == "declared" ? ", not validated" : ""))
+             .toHtmlEscaped() +
+         "<br>";
+  }
   for (const auto& line : st.hints) h += "• " + qs(line).toHtmlEscaped() + "<br>";
   hints_->setText(h);
   calibrate_->setEnabled(st.enough);

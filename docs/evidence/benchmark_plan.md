@@ -309,3 +309,25 @@ the Release (headless) binary. No algorithm, validator or threshold change; accu
 (0.5°, 20 mm, 2 ms). Reported per case: outcome before (cycle 3) and now, accuracy, corners and views the
 area excluded. Results go to `~/mscal_bench/cycle4_<commit>/` (outside the repository) and the summary to
 `docs/evidence/validation_cycle3.md`.
+
+## Addendum 5 (2026-12-11): LiDAR–camera within the validated area of use of its intrinsics, fixed before the regression
+
+Owner request (2026-12-11): apply the camera–IMU rule of addendum 3 to LiDAR–camera too, although its results stay
+candidate results (KI-2, KI-3; never formally accuracy-accepted).
+
+- Definitions (R_v, R_d, R_a, sources) as addendum 3; the shared implementation is `src/algorithms/src/area_of_use.*`.
+  `intrinsics_area_px` is a LiDAR–camera setting too.
+- Algorithm `lidar_camera.target_planes` 1.4: corners farther than R_a from the principal point are left out before a
+  board is posed; a board with fewer than the existing 12 corners left is not posed. Diagnostics
+  `intrinsics_area_of_use` as camera–IMU with `"unit": "boards"` (views = boards). A run left with fewer than 3 posed
+  boards fails and says how many the area removed. No other change.
+- Validator `lidar_camera.plane_checks` 1.4: Required `intrinsics_area_of_use` and Advisory `area_views_retained`,
+  rules as addendum 3. `accuracy_acceptance` stays `not_accepted` (candidate) whatever the outcome.
+- Review session (GUI "Review recording…"): poses boards within the same area; says which boards the area loses and
+  that external intrinsics give an Inconclusive validation.
+
+Consequences stated before the regression: LiDAR–camera runs with external intrinsics are Inconclusive; sealed 1.3
+runs re-validated with 1.4 are Inconclusive ("the run predates the area"); KITTI (intrinsics validated over the lit
+image, boards at 5–8 m spread over the image) is expected to lose few or no corners. Regression: the KITTI dataset
+e2e and the synthetic known answer (area narrowed so boards are lost: answer within the existing tolerance; too
+narrow: the run fails and names the area).

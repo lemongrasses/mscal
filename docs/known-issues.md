@@ -14,7 +14,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-3 vertical offset | **Partly** | KITTI points carry no laser index, but the HDL-64E's upper and lower laser blocks are separable by elevation: fit the board planes from each block alone and see whether the vertical offset follows one block (laser elevation calibration) or both (method). Cannot decide against a better reference | Next |
 | KI-2 one-depth boards | **Partly** | KITTI cannot provide near and far boards. A candidate check on the spread of board distances can be designed on synthetic scenes (known answer, near/far vs one depth) and confirmed to flag every KITTI scene; whether it is sufficient needs real near/far data | After KI-3 |
 | KI-7 limitation (one-cell band) | No new question | The band errors are measured (cycle 2); the owner kept the band and the capture window now shows it | Closed for now (owner decision) |
-| KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU; KITTI shows how many corners it removes | In progress (owner request 2026-12-11) |
+| KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
 ## KI-5 Intrinsics validation accepts calibrations from a single image — resolved 2026-10-29
@@ -53,11 +53,11 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   validated area; external intrinsics or a radius declared on the camera–IMU task alone give Inconclusive
   (owner, 2026-12-11: a declared ROI is not a validated ROI). Re-adopting the intrinsics within another area
   makes the camera–IMU result stale. Evidence: `docs/evidence/validation_cycle3.md`.
-- Still open (downstream): LiDAR–camera (`lidar_camera.target_planes`) is the other algorithm with a
-  camera_intrinsics input. Its binding carries the area of use and its results go stale when the intrinsics
-  are re-adopted within another area, but its board poses still use every detected corner, also beyond the
-  area. LiDAR results are candidate results only (never formally accepted, KI-2/KI-3), so no formal
-  validation rests on those corners; restricting them is a later step.
+- LiDAR–camera (resolved 2026-12-11, `benchmark_plan.md` addendum 5): `lidar_camera.target_planes` 1.4 poses each
+  board from its corners within the same area; validator 1.4 has the same Required `intrinsics_area_of_use`
+  (external intrinsics → Inconclusive), and results stay candidate results (KI-2/KI-3). Synthetic: narrowed to
+  330 px, 40 corners and 2 of 9 boards left out, answer 0.09° / 0.7 cm; KITTI (external K_00) records "no
+  validated area".
 - Owner decisions (2026-12-11): the one-cell band stays (the capture window shows it as extrapolated, KI-7
   indicator); `extrapolation_ratio` stays Advisory until evidence supports a principled Required threshold.
 

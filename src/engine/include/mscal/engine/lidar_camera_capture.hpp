@@ -29,7 +29,9 @@ class Engine;
 struct CameraBoard {
   int id = 0;
   std::vector<std::array<float, 2>> corners;  // image points [px]
-  bool posed = false;                         // >= 12 corners, PnP within max_view_rms_px
+  bool posed = false;                         // >= 12 corners within the area of use, PnP within max_view_rms_px
+  std::size_t corners_beyond = 0;             // corners beyond the intrinsics' area of use (left out, as the run)
+  bool lost_to_area = false;                  // >= 12 corners, but fewer than 12 within the area of use
   double rms_px = 0;
   std::array<double, 3> normal{};             // camera frame, when posed
   double distance_m = 0;                      // board centre, when posed
@@ -57,6 +59,13 @@ struct LidarCameraCaptureStatus {
   std::size_t best_any_boards = 0;   // most posed boards in any frame seen (searched or not)
   std::size_t best_any_frame = 0;
   bool intrinsics_known = false;
+  // Area of use of the intrinsics (benchmark_plan.md addendum 5), as the run binds it: "validated", "validated,
+  // narrowed by the task", "declared" (never validated) or "none"; boards in the best searched frame that the
+  // area leaves with fewer than 12 corners.
+  std::string area_source = "none";
+  double area_radius_px = 0;
+  bool intrinsics_external = false;
+  std::size_t boards_lost_to_area = 0;
   std::size_t scans = 0;
   bool enough = false;               // every searched frame seen, boards and diversity meet their checks
   std::vector<std::string> hints;

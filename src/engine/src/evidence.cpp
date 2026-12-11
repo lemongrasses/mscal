@@ -563,9 +563,8 @@ void motion_common(Ctx& c, const char* T_key, const char* shift_key, const char*
   }
 }
 
-void camera_imu(Ctx& c) {
-  motion_common(c, "T_cam_imu", "timeshift_cam_imu_s", "camera");
-  // Area of use of the intrinsics (benchmark_plan.md addendum 3): which corners the run used.
+// Area of use of the intrinsics (benchmark_plan.md addenda 3 and 5): which corners a camera-IMU or LiDAR-camera run used.
+void area_of_use(Ctx& c) {
   if (c.run.diagnostics.contains("intrinsics_area_of_use")) {
     const Json& a = c.run.diagnostics["intrinsics_area_of_use"];
     const std::string src = a.value("source", std::string("none"));
@@ -581,7 +580,7 @@ void camera_imu(Ctx& c) {
                                                             (src == "declared" ? ", not validated" : "") + "); " +
                                                             fmt(a.value("corners_excluded", 0), 0) + " corners beyond it left out, " +
                                                             fmt(a.value("views_posed", 0), 0) + " of " +
-                                                            fmt(a.value("views_posed_without_area", 0), 0) + " posed views kept"});
+                                                            fmt(a.value("views_posed_without_area", 0), 0) + " posed " + a.value("unit", std::string("views")) + " kept"});
       if (src == "declared") {
         c.hint(Level::Warning, "The area of use is declared by the task, not validated by mscal: this result cannot be formally "
                                "validated. Calibrate, validate and adopt the intrinsics with mscal.");
@@ -589,11 +588,16 @@ void camera_imu(Ctx& c) {
       if (excluded_views > 0 && a.value("views_posed_without_area", 0) > 0 &&
           a.value("views_posed", 0) < 0.8 * a.value("views_posed_without_area", 0)) {
         c.hint(Level::Info, "The intrinsics' area of use removed " + fmt(excluded_views, 0) +
-                                " posed views: keep the target nearer the image centre, or validate the intrinsics over a "
-                                "larger area (views nearer the image edges).");
+                                " posed " + a.value("unit", std::string("views")) + ": keep the target nearer the image centre, or "
+                                "validate the intrinsics over a larger area (views nearer the image edges).");
       }
     }
   }
+}
+
+void camera_imu(Ctx& c) {
+  motion_common(c, "T_cam_imu", "timeshift_cam_imu_s", "camera");
+  area_of_use(c);
   if (fs::exists(c.artifact("angular_velocity_alignment.png"))) {
     c.ev.images.emplace_back("angular_velocity_alignment.png", c.artifact("angular_velocity_alignment.png").string());
   }
@@ -628,6 +632,7 @@ void lidar_imu(Ctx& c) {
 // ---------------------------------------------------------------- LiDAR-camera
 
 void lidar_camera(Ctx& c) {
+  area_of_use(c);
   const Json& r = c.run.result;
   const Json& d = c.run.diagnostics;
   if (r.contains("T_cam_lidar")) {

@@ -51,6 +51,10 @@ in the un-mirrored image).
 
 ## Algorithm `lidar_camera.target_planes` 1.3.0 (kind `lidar_camera`)
 
+1.4.0 (2026-12-11, `benchmark_plan.md` addendum 5): boards are posed only from corners within the validated area
+of use of the intrinsics (Required `intrinsics_area_of_use` in validator 1.4); evidence in
+`docs/evidence/validation_cycle3.md`.
+
 Static scene; inputs: camera intrinsics (the Active result, or an external parameter set named by
 the task), one camera stream, one LiDAR stream.
 Result `T_cam_lidar` with p_cam = R p_lidar + t (direction of KITTI `calib_velo_to_cam`).

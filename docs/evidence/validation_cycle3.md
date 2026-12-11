@@ -163,3 +163,17 @@ the reference intrinsics (`ref_intr`) imported as before.
 - Validation against accuracy: every Passed case is accurate, every accurate `own_intr` case Passed; every inaccurate
   case Failed or stopped. 0 false acceptances, 0 false rejections among the `own_intr` cases.
 - Every intrinsics validation the harness needed passed (no `setup_failed`).
+
+## LiDAR–camera within the area of use (benchmark_plan.md addendum 5, 2026-12-11)
+
+`lidar_camera.target_planes` 1.4 / `lidar_camera.plane_checks` 1.4 apply the camera–IMU rule (shared code,
+`src/algorithms/src/area_of_use.*`). Results remain candidate results (`accuracy_acceptance: not_accepted`).
+
+| Case (evidence type) | Result |
+|---|---|
+| Synthetic scene, adopted intrinsics validated over the lit image (`test_lidar_camera_e2e`) | source validated, 0 corners excluded; known answer and outcome as before |
+| Same, narrowed by the task to 330 px | 40 corners and 2 of 9 posed boards left out; 0.094° / 0.73 cm from the known answer; `intrinsics_area_of_use` Passed; still a candidate |
+| Same, narrowed to 120 px | fewer than 3 boards: the run fails and names the area |
+| External intrinsics (KITTI-format file) | source none: Inconclusive (was Passed) |
+| Review session over the scene at 330 px | boards posed, boards lost and corners beyond equal the run's |
+| KITTI 0119, KITTI's K_00 as external intrinsics (dataset e2e, reference data) | "no validated area": corners out to 694 px used, `intrinsics_area_of_use` skipped; validation failed on its other checks as before |

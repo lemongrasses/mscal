@@ -388,8 +388,14 @@ def kitti_lidar_camera(binary):
         check(d["boards_with_points"] >= 8, f"boards with LiDAR points {d['boards_with_points']}")
         check(d["normal_diversity"] >= 0.2, f"normal diversity {d['normal_diversity']}")
         out = cli("validate", "latest", expect=None)  # exit 3 when acceptance fails; not guarded
+        # Addendum 5: KITTI's own intrinsics are external, with no validated area of use: never Passed.
+        a = d["intrinsics_area_of_use"]
+        check(a["source"] == "none" and a["unit"] == "boards", a)
+        check(": passed" not in out.splitlines()[0], out)
+        check(any("intrinsics_area_of_use" in l and l.split()[:1] == ["skipped"] for l in out.splitlines()), out)
         print(f"KITTI lidar_camera: {d['boards_with_points']} boards, rms {d['residual_rms_m']*1e3:.1f} mm, "
-              f"scale {d['distance_scale']:.4f}, validation: {out.splitlines()[0].split(': ')[-1]}")
+              f"scale {d['distance_scale']:.4f}, validation: {out.splitlines()[0].split(': ')[-1]}; external intrinsics, "
+              f"corners out to {a['max_corner_radius_used_px']:.0f} px used (no validated area)")
     finally:
         cli.cleanup()
 

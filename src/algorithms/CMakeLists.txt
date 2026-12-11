@@ -1,5 +1,6 @@
 add_library(mscal_algorithms
   src/algorithm.cpp
+  src/area_of_use.cpp
   src/camera_intrinsics/camera_intrinsics.cpp
   src/camera_intrinsics/camera_model.cpp
   src/imu_noise/allan.cpp

@@ -10,6 +10,7 @@
 
 #include <opencv2/core.hpp>
 
+#include "area_of_use.hpp"
 #include "camera_intrinsics/camera_intrinsics.hpp"
 #include "lever_arm.hpp"
 #include "mscal/algorithms/algorithm.hpp"
@@ -29,29 +30,15 @@ struct Settings {
   double intrinsics_area_px = 0;  // declared area of use of the intrinsics [px]; 0 = none declared
 };
 
-// Area of use of the bound intrinsics (benchmark_plan.md addendum 3): corners beyond `radius_px` from the
-// principal point are left out before the target pose is solved.
-struct AreaOfUse {
-  // "validated": from the intrinsics' acceptance validation; "validated, narrowed by the task": that,
-  // reduced by intrinsics_area_px; "declared": only intrinsics_area_px (never validated); "none".
-  std::string source = "none";
-  double radius_px = 0;  // 0 with source "none"
-  double cx = 0, cy = 0;
-};
+// Area of use of the bound intrinsics (benchmark_plan.md addendum 3), shared with lidar_camera (area_of_use.hpp).
+using area::AreaOfUse;
+using area::area_check_specs;
+using area::area_note;
+using area::area_setting_spec;
+using area::kAreaKey;
+using area::push_area_checks;
 // The area applied to a run from its intrinsics binding and settings.
 AreaOfUse area_of_use(const model::InputBinding& intrinsics, const camera_intrinsics::CameraModel& cam, const Settings& s);
-// Diagnostics key the algorithms write and the validators read.
-constexpr const char* kAreaKey = "intrinsics_area_of_use";
-// " (the intrinsics' area of use left out N of M posed views)" when it did, else empty: appended to messages
-// of runs that fail a minimum after the exclusion.
-std::string area_note(const Json& diagnostics);
-// The two area checks (Required intrinsics_area_of_use, Advisory area_views_retained) of a validator.
-void push_area_checks(const AlgorithmInfo& info, const model::Run& run, const Json& thresholds,
-                      const std::function<bool(const CheckSpec&)>& enabled, std::vector<model::CheckResult>& out);
-// Their specs, appended to each camera-IMU algorithm's check list.
-std::vector<CheckSpec> area_check_specs();
-// The intrinsics_area_px setting spec.
-SettingSpec area_setting_spec();
 
 // `algorithm` names the caller in messages.
 Result<Settings> parse_settings(const Json& j, const std::string& algorithm);

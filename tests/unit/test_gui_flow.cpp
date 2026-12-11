@@ -796,6 +796,8 @@ TEST(GuiFlow, LidarCameraRecordingReviewPicksTheFrameTheRunUses) {
     EXPECT_GT(lidar_px, 0u);  // the scan is drawn in under the default prior
     EXPECT_TRUE(caution.contains("KI-2")) << caution.toStdString();
     EXPECT_TRUE(hints.contains("show only in the run")) << hints.toStdString();
+    EXPECT_EQ(review.area_source, "validated");  // the adopted intrinsics' area of use, as the run binds it
+    EXPECT_TRUE(hints.contains("Intrinsics area of use: r ≤")) << hints.toStdString();
     wait_run(tasks);
     w.close();
   }

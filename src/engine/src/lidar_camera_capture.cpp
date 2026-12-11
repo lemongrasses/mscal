@@ -10,6 +10,7 @@
 #include <opencv2/core.hpp>
 #include <opencv2/imgcodecs.hpp>
 
+#include "area_of_use.hpp"                          // the run's area of use (private)
 #include "camera_intrinsics/camera_intrinsics.hpp"  // camera model, PnP, spread, target resolution (private)
 #include "lidar_camera/planes.hpp"                   // normal_diversity (private)
 #include "mscal/data/dataset_reader.hpp"
@@ -41,6 +42,9 @@ struct LidarCameraCaptureSession::Impl {
   double required_diversity = 0.1;
   std::size_t required_boards = 3;
   std::map<std::size_t, LidarCameraFrame> cache;
+  std::string area_source = "none";
+  double area_r = 0, area_cx = 0, area_cy = 0;
+  bool external = false;
 
   std::size_t nearest_scan(std::int64_t t) const {
     if (t == 0 || scans.empty() || scans.front().timestamp_ns == 0) return 0;
@@ -104,17 +108,29 @@ Result<std::unique_ptr<LidarCameraCaptureSession>> LidarCameraCaptureSession::op
     impl->searched.insert(k);
   }
   // Intrinsics as a run binds them: the external set the task names, else the camera's Active result.
-  model::Json intrinsics;
-  if (const auto it = input_sources.find("intrinsics"); it != input_sources.end()) {
+  model::Json intrinsics, area;
+  if (const auto it = input_sources.find("intrinsics"); it != input_sources.end() && !it->second.empty()) {
+    impl->external = true;
     if (auto p = engine.store().parameters(it->second); p.ok()) intrinsics = p.value().values;
   } else {
     const std::string key = model::slot_key("camera_intrinsics", {camera_sensor});
     for (const auto& sl : engine.active_slots(false)) {
-      if (sl.slot_key == key && sl.reasons.empty()) intrinsics = sl.run.result;
+      if (sl.slot_key == key && sl.reasons.empty()) {
+        intrinsics = sl.run.result;
+        if (sl.validation.data.contains("area_of_use")) area = sl.validation.data["area_of_use"];
+      }
     }
   }
   if (!intrinsics.is_null()) {
     if (auto c = ci::CameraModel::from_json(intrinsics); c.ok()) impl->cam = c.value();
+  }
+  // Area of use as the run applies it (validated area of the Active intrinsics, narrowed or declared by the
+  // task's intrinsics_area_px; external intrinsics have none validated).
+  if (impl->cam) {
+    model::InputBinding binding;
+    binding.area_of_use = area;
+    const auto a = algorithms::area::area_of_use(binding, impl->cam->cx, impl->cam->cy, s.value("intrinsics_area_px", 0.0));
+    impl->area_source = a.source, impl->area_r = a.radius_px, impl->area_cx = a.cx, impl->area_cy = a.cy;
   }
   // Thresholds of the existing checks: the task's acceptance settings, else the defaults.
   if (auto algo = engine.registry().algorithm(kAlgorithm)) {
@@ -154,9 +170,17 @@ Result<LidarCameraFrame> LidarCameraCaptureSession::frame(std::size_t index) {
     CameraBoard b;
     b.id = id;
     for (std::size_t i : idx) b.corners.push_back({static_cast<float>(det.image_points[i][0]), static_cast<float>(det.image_points[i][1])});
-    if (im.cam && idx.size() >= kMinCorners && gray.cols == im.cam->width && gray.rows == im.cam->height) {
+    const bool restrict = im.area_source != "none";
+    std::size_t within = 0;
+    for (std::size_t i : idx) {
+      if (!restrict || std::hypot(det.image_points[i][0] - im.area_cx, det.image_points[i][1] - im.area_cy) <= im.area_r) ++within;
+    }
+    b.corners_beyond = idx.size() - within;
+    b.lost_to_area = idx.size() >= kMinCorners && within < kMinCorners;
+    if (im.cam && within >= kMinCorners && gray.cols == im.cam->width && gray.rows == im.cam->height) {
       ci::View v;
       for (std::size_t i : idx) {
+        if (restrict && std::hypot(det.image_points[i][0] - im.area_cx, det.image_points[i][1] - im.area_cy) > im.area_r) continue;
         v.ids.push_back(det.ids[i]);
         v.image_points.emplace_back(static_cast<float>(det.image_points[i][0]), static_cast<float>(det.image_points[i][1]));
         const auto o = targets::object_point(im.target, det.ids[i]);
@@ -216,6 +240,9 @@ LidarCameraCaptureStatus LidarCameraCaptureSession::status() const {
   st.required_boards = im.required_boards;
   st.required_diversity = im.required_diversity;
   st.intrinsics_known = im.cam.has_value();
+  st.area_source = im.area_source;
+  st.area_radius_px = im.area_r;
+  st.intrinsics_external = im.external;
   // The run picks, among the frames it searches, the one with the most boards (any corners).
   bool have_best = false;
   for (const auto& [k, f] : im.cache) {
@@ -236,6 +263,7 @@ LidarCameraCaptureStatus LidarCameraCaptureSession::status() const {
       if (b.posed) normals.emplace_back(b.normal[0], b.normal[1], b.normal[2]);
     }
     st.boards = normals.size();
+    for (const auto& b : im.cache.at(st.best_frame).boards) st.boards_lost_to_area += b.lost_to_area ? 1 : 0;
     st.diversity = normals.empty() ? 0.0 : algorithms::lidar_camera::normal_diversity(normals);
   }
   st.enough = st.intrinsics_known && st.searched_seen == st.searched && st.boards >= st.required_boards &&
@@ -245,6 +273,19 @@ LidarCameraCaptureStatus LidarCameraCaptureSession::status() const {
   if (!st.intrinsics_known) {
     st.hints.push_back("No intrinsics for this camera (adopt a camera intrinsics result or bind an external one): "
                        "boards cannot be posed and the LiDAR cannot be drawn into the image.");
+  }
+  if (st.intrinsics_known && (st.area_source == "none" || st.area_source == "declared")) {
+    st.hints.push_back(st.intrinsics_external
+                           ? "The task binds external intrinsics: they have no validated area of use, so the validation will be "
+                             "Inconclusive (and LiDAR-camera results are candidates only). Calibrate, validate and adopt the "
+                             "intrinsics with mscal."
+                           : "The adopted intrinsics carry no validated area of use (validated before validator 1.2): validate them "
+                             "again, or the validation will be Inconclusive.");
+  }
+  if (st.boards_lost_to_area > 0) {
+    std::snprintf(b, sizeof(b), "%zu boards keep fewer than 12 corners inside the intrinsics' area of use (r <= %.0f px) and will "
+                  "not be posed: move them nearer the image centre.", st.boards_lost_to_area, st.area_radius_px);
+    st.hints.push_back(b);
   }
   if (st.searched_seen < st.searched) {
     std::snprintf(b, sizeof(b), "Look at the frames the run searches: %zu of %zu seen (marked in the frame counter).", st.searched_seen,

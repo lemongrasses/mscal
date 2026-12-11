@@ -15,6 +15,7 @@
 #include "lidar_camera_scene.hpp"
 #include "mscal/core/ids.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/lidar_camera_capture.hpp"
 #include "mscal/engine/workflow.hpp"
 #include "mscal/engine/evidence.hpp"
 
@@ -395,6 +396,15 @@ TEST_F(LidarCameraE2E, ExternalIntrinsicsInput) {
   // The export carries the input's source and frames.
   auto v = engine_->validate(run.id, ValidationMode::Acceptance);
   ASSERT_TRUE(v.ok()) << v.error().to_string();
+  // External intrinsics have no validated area of use (addendum 5, as camera-IMU): Inconclusive, never Passed.
+  EXPECT_EQ(run.diagnostics["intrinsics_area_of_use"]["source"], "none");
+  EXPECT_EQ(v.value().outcome, Outcome::Inconclusive);
+  for (const auto& c : v.value().checks) {
+    if (c.id == "intrinsics_area_of_use") {
+      EXPECT_EQ(c.status, model::CheckStatus::Skipped);
+      EXPECT_NE(c.reason.find("no validated area of use"), std::string::npos) << c.reason;
+    }
+  }
   ExportOptions opts;
   opts.out_dir = base_ / "export_external";
   auto ex = engine_->export_run(run.id, v.value().id, opts);
@@ -406,6 +416,64 @@ TEST_F(LidarCameraE2E, ExternalIntrinsicsInput) {
   EXPECT_EQ(input["parameter_set"]["source"]["format"], "kitti_cam_to_cam");
   EXPECT_EQ(input["parameter_set"]["source"]["type"], "reference_dataset");
   EXPECT_TRUE(input["parameter_set"]["frames"].contains("image"));
+}
+
+// Area of use of the Active intrinsics (benchmark_plan.md addendum 5): narrowed by the task, corners beyond it are
+// left out before the boards are posed; boards with fewer than 12 corners left are not posed; the result keeps the
+// known answer; too narrow an area leaves too few boards and the run says so.
+TEST_F(LidarCameraE2E, BoardsWithinTheIntrinsicsAreaOfUse) {
+  const auto full = run_lidar_camera(nullptr);
+  ASSERT_EQ(full.status, RunStatus::Succeeded) << full.message;
+  const auto& fa = full.diagnostics["intrinsics_area_of_use"];
+  EXPECT_EQ(fa["source"], "validated");
+  EXPECT_EQ(fa["corners_excluded"], 0);
+  EXPECT_EQ(fa["unit"], "boards");
+  ASSERT_TRUE(full.inputs[0].area_of_use.is_object());
+
+  const auto narrow = run_lidar_camera(nullptr, {{"intrinsics_area_px", 330.0}});
+  ASSERT_EQ(narrow.status, RunStatus::Succeeded) << narrow.message;
+  const auto& a = narrow.diagnostics["intrinsics_area_of_use"];
+  std::cout << "area 330 px: corners " << a["corners_used"] << " used, " << a["corners_excluded"] << " excluded; boards "
+            << a["views_posed"] << " of " << a["views_posed_without_area"] << " posed\n";
+  EXPECT_EQ(a["source"], "validated, narrowed by the task");
+  EXPECT_GT(a["corners_excluded"].get<int>(), 0);
+  EXPECT_GT(a["views_excluded"].get<int>(), 0);
+  EXPECT_LE(a["max_corner_radius_used_px"].get<double>(), 330.0);
+  const cv::Matx33d R = mat(narrow.result["T_cam_lidar"]["rotation"]);
+  const cv::Vec3d t(narrow.result["T_cam_lidar"]["translation"][0].get<double>(), narrow.result["T_cam_lidar"]["translation"][1].get<double>(),
+                    narrow.result["T_cam_lidar"]["translation"][2].get<double>());
+  std::cout << "area 330 px: rotation error " << angle_deg(R, scene_.R) << " deg, translation error " << cv::norm(t - scene_.t) * 100 << " cm\n";
+  EXPECT_LT(angle_deg(R, scene_.R), 0.5);
+  EXPECT_LT(cv::norm(t - scene_.t), 0.05);
+  auto v = engine_->validate(narrow.id, ValidationMode::Acceptance);
+  ASSERT_TRUE(v.ok()) << v.error().to_string();
+  bool area_passed = false;
+  for (const auto& c : v.value().checks) area_passed |= c.id == "intrinsics_area_of_use" && c.status == model::CheckStatus::Passed;
+  EXPECT_TRUE(area_passed);
+  EXPECT_EQ(v.value().data["accuracy_acceptance"]["status"], "not_accepted");  // still a candidate result only
+  // The review session (GUI "Review recording…") poses the boards as the run does within the area.
+  {
+    model::Json settings = {{"target", {{"type", "checkerboard_set"}, {"square_size_m", scene_.square}}}, {"intrinsics_area_px", 330.0}};
+    std::string cam_id;
+    for (const auto& sn : engine_->store().workspace().sensors) {
+      if (sn.name == "cam0") cam_id = sn.id;
+    }
+    auto rs = LidarCameraCaptureSession::open(*engine_, scene_dataset_, "image_00", "velodyne_points", settings, cam_id, {});
+    ASSERT_TRUE(rs.ok()) << rs.error().to_string();
+    for (std::size_t i = 0; i < rs.value()->frame_count(); ++i) ASSERT_TRUE(rs.value()->frame(i).ok());
+    const auto st = rs.value()->status();
+    EXPECT_EQ(st.area_source, "validated, narrowed by the task");
+    EXPECT_EQ(st.area_radius_px, 330.0);
+    EXPECT_EQ(st.boards, a["views_posed"].get<std::size_t>());
+    EXPECT_EQ(st.boards_lost_to_area, a["views_excluded"].get<std::size_t>());
+    std::size_t beyond = 0;
+    for (const auto& b : rs.value()->frame(st.best_frame).value().boards) beyond += b.corners.size() >= 12 ? b.corners_beyond : 0;
+    EXPECT_EQ(beyond, a["corners_excluded"].get<std::size_t>());
+  }
+
+  const auto tiny = run_lidar_camera(nullptr, {{"intrinsics_area_px", 120.0}});
+  EXPECT_NE(tiny.status, RunStatus::Succeeded);
+  EXPECT_NE(tiny.message.find("area of use"), std::string::npos) << tiny.message;
 }
 
 }  // namespace
