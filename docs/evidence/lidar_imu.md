@@ -117,3 +117,30 @@ translation difference from 23 cm to 2.1 cm.
   1.0.0 scan-to-scan ≈ 0.970 (LiDAR origin vs prism, before the prism correction), 1.1.0 local map
   **0.980** (prism-exact, median |difference| 40 mm). Still about 2 % short on real data (synthetic:
   0.994–1.002); `docs/known-issues.md` KI-4.
+
+## Hilti 2021 LAB_Survey_2 against the published ground truth (reference comparison, 2026-12-11, KI-4)
+
+`scripts/hilti/odometry_vs_groundtruth.py` compares the LiDAR odometry of the cycle-1 lidar_imu 1.2 runs
+(`~/mscal_bench/cycle1_lab`, whole recording, 135.5 s, 1357 scans) with `ground_truth/LAB_Survey_2_imu.txt`
+(the published trajectory of the alphasense IMU frame, 100 Hz). The odometry is moved to the IMU with the
+provider calibration; displacement norms and rotation angles over 1 s windows are compared (no world
+alignment needed).
+
+| Run (IMU) | Displacement ratio odometry / ground truth, median (IQR), n | Rotation ratio (> 5°) | Best time offset | trajectory_scale of the run |
+|---|---|---|---|---|
+| alphasense `imu` | 1.0091 (0.986–1.031), 752 | 1.0078 | +40 ms | 0.978 |
+| Ouster `os_imu` | 1.0089 (0.983–1.034), 755 | 1.0087 | +75 ms | 0.993 |
+| ADIS `imu_adis` | 1.0064 (0.979–1.037), 756 | 1.0071 | −5 ms | 0.992 |
+
+By window rotation the ratio is 1.010–1.016 below 40°/s and 0.979–0.986 above; by speed no trend
+(0.98–1.02). The odometry is the same in all three runs (path 41.45 m); only the IMU differs.
+
+Reading (reference comparison; the ground truth is the provider's, accuracy not stated here):
+- On this recording the LiDAR odometry is **not short**: it is 0.6–0.9 % long against the ground truth. The
+  ≈ 2 % shortfall seen on UZH run 2 against the Vicon prism (above) does not reproduce on the second
+  recording with the same LiDAR model, so a range-scale error of the Ouster is unlikely to be the cause there.
+- trajectory_scale ≈ 1 / 1.008 = 0.992 is what a 0.8 % long odometry gives with a correct accelerometer: the
+  ADIS and Ouster IMUs (0.992, 0.993) fit that; the alphasense IMU (0.978) needs a further ≈ 1.4 % from its
+  own accelerometer (its fitted gravity 9.50 m/s², static |a| at the start 9.73–9.77 m/s²).
+- The smaller ratio in fast rotations (0.98 above 40°/s) is seen here too, as on UZH: that part is in the
+  odometry during fast turns, not in the reference.

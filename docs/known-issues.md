@@ -2,6 +2,21 @@
 
 An issue stays here until its cause is found and fixed. "Could not reproduce" does not close one.
 
+## Review 2026-12-11: what the existing data can still investigate
+
+Data on the development PC: EuRoC, TUM-VI 512/1024 (with Kalibr references), five KITTI raw calibration drives
+(with KITTI's references, which differ between days), Hilti 2021 UZH run 2 (Vicon prism) and LAB_Survey_2 (published
+IMU ground truth). Not available: real rig recordings, near-and-far board scenes, the Koide set (download refused).
+
+| Issue | Investigable with existing data? | What | Status |
+|---|---|---|---|
+| KI-4 odometry scale | **Yes** | LAB_Survey_2 ground truth had never been used | Done 2026-12-11: odometry 0.6–0.9 % long on LAB, not short; the IMU-specific part of trajectory_scale is the accelerometer (entry below) |
+| KI-3 vertical offset | **Partly** | KITTI points carry no laser index, but the HDL-64E's upper and lower laser blocks are separable by elevation: fit the board planes from each block alone and see whether the vertical offset follows one block (laser elevation calibration) or both (method). Cannot decide against a better reference | Next |
+| KI-2 one-depth boards | **Partly** | KITTI cannot provide near and far boards. A candidate check on the spread of board distances can be designed on synthetic scenes (known answer, near/far vs one depth) and confirmed to flag every KITTI scene; whether it is sufficient needs real near/far data | After KI-3 |
+| KI-7 limitation (one-cell band) | No new question | The band errors are measured (cycle 2); the owner kept the band and the capture window now shows it | Closed for now (owner decision) |
+| KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU; KITTI shows how many corners it removes | In progress (owner request 2026-12-11) |
+| TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
+
 ## KI-5 Intrinsics validation accepts calibrations from a single image — resolved 2026-10-29
 
 - Seen: 2026-10-28, benchmark on b39b368 (`docs/evidence/benchmark.md`, reference-tool comparison).
@@ -120,6 +135,13 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
 - lidar_imu 1.2 (four forward de-skew iterations; fixes fast rotation on synthetic data) did not
   change it: 0.978 overall, 0.929 above 40 deg/s. So the fast-rotation part is probably not
   de-skew; remaining suspects: the Vicon prism track during fast turns, range scale.
+- 2026-12-11, LAB_Survey_2 against its published ground truth (`docs/evidence/lidar_imu.md`,
+  `scripts/hilti/odometry_vs_groundtruth.py`): the odometry is 0.6–0.9 % **long** (1 s displacement ratio 1.006–1.009,
+  rotation 1.007–1.009), not short; fast turns (> 40°/s) 0.98 as on UZH. The run's trajectory_scale differs by
+  IMU on the same odometry (alphasense 0.978, ADIS 0.992, Ouster 0.993): the motion-independent part on LAB is
+  ≈ 0.8 % odometry + an accelerometer scale of the alphasense IMU, not a LiDAR range scale. The ≈ 1.5 %
+  shortfall on UZH (Vicon prism) stays unexplained there; the fast-rotation shortfall is confirmed in the
+  odometry on two recordings.
 - Next: a recording with calibration motion; look at fast-rotation windows. Option, not
   taken: de-skew with the gyro once rotation and time shift are known — it would feed the IMU into
   the LiDAR trajectory it is calibrated against, so it needs a separate check that it does not bias
