@@ -194,6 +194,7 @@ def euroc_camera_imu(binary):
         out = cli("validate", "latest")
         check(": passed" in out.splitlines()[0], out)
         print(f"EuRoC camera-IMU rotation: {angle:.3f} deg from T_BS^-1, timeshift {shift_ms:.2f} ms")
+        area_report(run, "EuRoC camera-IMU rotation")
         # Full extrinsic (kind camera_imu): translation vs T_BS^-1, t_ref = -R_BS^T t_BS.
         cli("task", "create", "--kind", "camera_imu", "--sensor", "cam0", "--sensor", "imu0",
             "--dataset", "latest", "--target", os.path.join(base, "imu_april", "april_6x6.yaml"))
@@ -209,6 +210,7 @@ def euroc_camera_imu(binary):
         out = cli("validate", "latest")
         check(": passed" in out.splitlines()[0], out)
         print(f"EuRoC camera-IMU translation: {dt_mm:.1f} mm from T_BS^-1")
+        area_report(run, "EuRoC camera-IMU")
 
         def euroc_angle(R):
             tr = sum(Rbs[i][k] * R[k][i] for i in range(3) for k in range(3))
@@ -216,6 +218,16 @@ def euroc_camera_imu(binary):
         refined_camera_imu(cli, os.path.join(base, "imu_april", "april_6x6.yaml"), euroc_angle, t_ref, "EuRoC", 20.0)
     finally:
         cli.cleanup()
+
+
+def area_report(run, label):
+    """Camera-IMU within the intrinsics' validated area of use (benchmark_plan.md addendum 3): the area comes from
+    the adopted intrinsics' validation, no corner beyond it was used; prints the counts for the evidence."""
+    a = run["diagnostics"]["intrinsics_area_of_use"]
+    check(a["source"] == "validated", f"{label}: area of use source {a['source']}")
+    check(a["max_corner_radius_used_px"] <= a["radius_px"] + 1e-6, f"{label}: corner used beyond the area")
+    print(f"{label} area of use r <= {a['radius_px']:.0f} px: corners {a['corners_used']} used, {a['corners_excluded']} beyond; "
+          f"views {a['views_posed']} of {a['views_posed_without_area']} posed kept ({a['views_excluded']} with < 12 corners left)")
 
 
 def refined_camera_imu(cli, tgt, angle_from_ref, t_ref, label, guard_mm):
@@ -244,6 +256,7 @@ def refined_camera_imu(cli, tgt, angle_from_ref, t_ref, label, guard_mm):
     d = run["diagnostics"]["refined"]
     seg = d["segments"]
     out = cli("validate", "latest")
+    area_report(run, f"{label} refined")
     print(f"{label} refined (ceres): rotation {angle:.3f} deg, translation {dt_mm:.1f} mm, timeshift {shift_ms:.2f} ms; "
           f"reprojection {d['reprojection_rms_px']:.3f} px, halves {seg['rotation_diff_deg']:.3f} deg / "
           f"{seg['translation_diff_m'] * 1000:.1f} mm / {seg['timeshift_diff_ms']:.2f} ms; "
@@ -311,6 +324,7 @@ def tum1024_camera_imu(binary):
         check(": passed" in out.splitlines()[0], out)
         print(f"TUM-VI 1024 fx={k['fx']:.2f}; camera-IMU rotation {angle:.3f} deg from T_cam_imu, "
               f"timeshift {shift_ms:.2f} ms")
+        area_report(run, "TUM-VI 1024 camera-IMU rotation")
         # Full extrinsic (kind camera_imu): translation vs TUM's Kalibr T_cam_imu.
         t_ref = [float(re.search(r"\[(.*)\]", l).group(1).split(",")[3]) for l in lines]
         cli("task", "create", "--kind", "camera_imu", "--sensor", "cam0", "--sensor", "imu0",
@@ -325,6 +339,7 @@ def tum1024_camera_imu(binary):
         out = cli("validate", "latest")
         check(": passed" in out.splitlines()[0], out)
         print(f"TUM-VI 1024 camera-IMU translation: {dt_mm:.1f} mm from T_cam_imu")
+        area_report(run, "TUM-VI 1024 camera-IMU")
 
         def tum_angle(R):
             tr = sum(Rref[k][i] * R[k][i] for i in range(3) for k in range(3))

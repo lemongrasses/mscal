@@ -388,12 +388,33 @@ TEST_F(EngineTest, InputsAreBoundAndStaleIsDetected) {
   ASSERT_TRUE(engine_->validate(a1.id, ValidationMode::Acceptance).ok());
   EXPECT_TRUE(consumer_reasons().empty());
 
+  // The binding carries where the input was validated for use (run schema v2), with the validator.
+  ASSERT_TRUE(c1.inputs[0].area_of_use.is_object());
+  EXPECT_EQ(c1.inputs[0].area_of_use["radius_px"].get<double>(), v1.data["area_of_use"]["radius_px"].get<double>());
+  EXPECT_EQ(c1.inputs[0].area_of_use["validator"].get<std::string>().rfind("camera_intrinsics.reprojection 1.", 0), 0u);
+
   // Adopting a different upstream run does.
   const auto a2 = run_task(intr_task.id);
   ASSERT_TRUE(engine_->adopt(engine_->validate(a2.id, ValidationMode::Acceptance).value().id, "t").ok());
   const auto r = consumer_reasons();
   ASSERT_EQ(r.size(), 1u);
   EXPECT_NE(r[0].find("stale"), std::string::npos);
+
+  // Re-adopting the original run through another validation with the same area of use clears it ...
+  ASSERT_TRUE(engine_->adopt(engine_->validate(a1.id, ValidationMode::Acceptance).value().id, "t").ok());
+  EXPECT_TRUE(consumer_reasons().empty());
+  // ... but not when that validation is within a smaller (declared, then validated) area: the consumer used
+  // corners the upstream is no longer validated for.
+  ASSERT_TRUE(engine_->adopt(engine_->validate(a2.id, ValidationMode::Acceptance).value().id, "t").ok());
+  const double smaller = std::floor(v1.data["area_of_use"]["supported_radius_px"].get<double>() - 20.0);
+  ASSERT_TRUE(engine_->apply_acceptance(intr_task.id, {{"radial_coverage", smaller}}, {}).ok());
+  const auto narrowed = engine_->validate(a1.id, ValidationMode::Acceptance).value();
+  ASSERT_EQ(narrowed.outcome, model::Outcome::Passed);
+  EXPECT_EQ(narrowed.data["area_of_use"]["radius_px"].get<double>(), smaller);
+  ASSERT_TRUE(engine_->adopt(narrowed.id, "t").ok());
+  const auto n = consumer_reasons();
+  ASSERT_EQ(n.size(), 1u);
+  EXPECT_NE(n[0].find("area of use changed"), std::string::npos) << n[0];
 }
 
 TEST_F(EngineTest, SensorRolesMustMatchAlgorithmSlots) {

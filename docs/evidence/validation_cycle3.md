@@ -1,0 +1,107 @@
+# Validation-reliability cycle 3: camera–IMU within the validated area of use of its intrinsics; radial-reach indicator (2026-12-11)
+
+Owner decisions (2026-12-11), resolving the open questions of cycles 1–2:
+- the one-cell `radial_coverage` tolerance stays; the camera capture window shows the radial reach and makes
+  the extrapolation risk clear, without requiring targets to reach the exact image boundary;
+- `extrapolation_ratio` stays Advisory until evidence supports a principled Required threshold;
+- LiDAR adoption stays available for research as a candidate result (unchanged since cycle 2), KI-2/3/4 tracked;
+- camera–IMU must respect the validated area of use (ROI) of its intrinsics; observations outside it must not
+  silently receive formal validation; a user-declared ROI is not a validated ROI (in particular for external
+  intrinsics): without sufficient evidence the outcome stays Inconclusive; after the exclusion, the remaining
+  observations must be checked for sufficiency.
+
+Method, checks and the consequences were fixed in `benchmark_plan.md` addendum 3 (commit 395cbe1) before any
+regression run. **Evidence types:** synthetic known answer; reference-tool comparison (EuRoC, TUM-VI; the
+references are Kalibr estimates, not ground truth). Raw records outside the repository:
+`~/mscal_bench/cycle3_revalidation.{jsonl,log}`.
+
+## What changed (code)
+
+| Change | Calibration results |
+|---|---|
+| Capture window: radial reach toward the image edge (`engine::CaptureSession::radial_reach`): supported radius as the validator computes it (held-out frames not counted), one-cell tolerated band, area of use (lit image or declared); circles and bands on the frame (amber = extrapolated but tolerated, red = beyond the tolerance), bar and text predicting `radial_coverage`; "Area of use" field writes the task's `radial_coverage` threshold | unchanged (indicator only) |
+| Run schema v2: the input binding carries the `area_of_use` of the validation that made the input Active (v1 runs read with none); a re-adoption of the same upstream run within another area makes downstream results stale | unchanged |
+| camera_imu_rotation 1.1, camera_imu 1.2: corners beyond the area applied (validated, or validated narrowed by the new `intrinsics_area_px` setting, or declared only) are left out before the pose is solved; views with < 12 corners left are not posed; counts in `diagnostics.intrinsics_area_of_use`; a run that fails a minimum says how many views the area removed | identical where no corner lies beyond the area (all real recordings below) |
+| Validators camera_imu_rotation.checks 1.1, camera_imu.checks 1.3: Required `intrinsics_area_of_use` (Passed only for a validated area with no corner beyond it; Skipped → Inconclusive for a declared-only area, no area, or a run that predates it); Advisory `area_views_retained` (≥ 0.8) | — |
+| Surfaces: CLI `validate` line, result viewer summary and hints, export `inputs[].area_of_use` | — |
+
+## Results
+
+### Synthetic known answer (`test_camera_imu_area`)
+
+A camera moving in front of a static checkerboard (240 rendered frames, 20 Hz, 187 with the board), an IMU on
+the same rigid body (200 Hz, gyro and accelerometer from the same trajectory), known T_cam_imu:
+
+| Case | Area | Corners used / beyond | Views posed | Rotation | Translation | Outcome |
+|---|---|---|---|---|---|---|
+| Active intrinsics, validated r ≤ 250 px | validated | 9649 / 449 | 187 of 187 | 0.061° | 3.7 mm | **passed** |
+| same, task narrows to 40 px | validated, narrowed | — | too few | — | — | run **failed**: message names the area |
+| external intrinsics (datasheet) | none | 10098 / 0 (out to 339 px) | 187 | 0.061° | 3.5 mm | **inconclusive** (`intrinsics_area_of_use` skipped; cannot be adopted) |
+| external intrinsics + declared 250 px | declared | 9648 / 450 | 187 | 0.081° | 3.1 mm | **inconclusive** (declared, not validated) |
+
+### Real data (dataset e2e and observation runs, reference comparison)
+
+| Recording | Area of use (validated) | Corners beyond | Views kept | vs. reference | Validation |
+|---|---|---|---|---|---|
+| EuRoC imu_april, cam0 | r ≤ 459 px (lit image) | 0 of 183 208 | 1409 of 1409 | rotation 0.332°, translation 9.1 mm; refined 0.140° / 8.6 mm | passed |
+| TUM-VI 1024 calib-imu1 | r ≤ 560 px (declared, validated by validator 1.2) | 0 of 146 220 | 1038 of 1038 | rotation 0.055°, translation 1.4 mm; refined 0.063° / 1.7 mm | passed |
+| TUM-VI 512 calib-imu1 (observation) | r ≤ 280 px (declared, validated) | 0 of 3552 | 194 of 194 | rotation 3.24°, translation 76.5 mm | failed (`correlation_peak`, `residual_rms`, halves: as in the benchmark at 512, unrelated to the area) |
+
+**Finding:** in none of the real camera–IMU recordings does any corner lie beyond the intrinsics' validated area
+of use; the calibration motions keep the target near the image centre. The results are therefore identical to
+cycle 2 (same numbers to the printed precision). The exclusion itself is exercised on real data only through
+the narrowing below.
+
+### Sufficiency after the exclusion: TUM-VI 1024, area narrowed by the task (observation)
+
+The same validated intrinsics (r ≤ 560 px), camera_imu with `intrinsics_area_px` reducing the area:
+
+| Area applied | Corners beyond (of 146 220) | Views kept (of 1038) | Pose triples | Rotation | Translation | Validation |
+|---|---|---|---|---|---|---|
+| 560 px | 0 | 1038 | 943 | 0.055° | 1.4 mm | passed |
+| 450 px | 1 239 | 1038 | 960 | 0.059° | 2.5 mm | passed |
+| 350 px | 11 928 | 1038 | 981 | 0.058° | 3.7 mm | passed |
+| 250 px | 44 235 | 1030 | 989 | 0.045° | 2.8 mm | passed |
+| 150 px | 100 557 | 900 | 750 | 0.060° | 4.2 mm | passed |
+
+With up to 69 % of the corners and 13 % of the views removed, the existing checks still pass on the kept
+observations and the result stays within the dataset guards (0.5°, 5 mm). The translation difference grows
+from 1.4 mm to 2.5–4.2 mm (a tighter area shortens the lever of the target poses). When too few views remain the
+run fails and says so (synthetic, above): sufficiency is decided by the existing minima and checks, evaluated
+on the kept observations only.
+
+### Control: the benchmark's 53 sealed camera–IMU runs re-validated (runs untouched)
+
+| Before (validator of cycle 2) | Now | Runs |
+|---|---|---|
+| passed | inconclusive | 27 |
+| failed | failed | 18 |
+| inconclusive | inconclusive | 8 |
+
+As stated before the run: every one skips `intrinsics_area_of_use` (they import the reference intrinsics and
+predate the area), so none is formally validated any more; their accuracy is unchanged by construction.
+
+## Radial-reach indicator (capture window)
+
+- Synthetic (`CaptureTest.RadialReachAgreesWithTheValidator`): the window's supported radius and area agree with
+  validator 1.2 within the distance between the image centre and the solved principal point (the window has no
+  principal point before calibration and says it shows an estimate); its state predicts `radial_coverage` for
+  central-only frames (short → failed), a declared area just beyond the data (tolerated → passed) and all frames.
+- EuRoC cam_april (`CaptureTest.EurocCamApril`): window 417 of 446 px (tolerated: the outer ≈ 30 px band is
+  extrapolated), validator 410 of 462 px, `radial_coverage` passed.
+- GUI (`Gui.CaptureWindowAcceptsAndCalibrates`): bar, text ("will fail" / "will pass … extrapolated"), declared
+  area written to the task as the `radial_coverage` threshold. Screenshots in the guide (synthetic).
+
+## Verification
+
+- `scripts/dev.sh build && scripts/dev.sh test` (dev, GUI): 161 of 161, with `MSCAL_DATASETS` (dataset e2e
+  included, reference comparison); headless `-Werror` build and tests: 137 of 137.
+- ARM64: see the local CI summary of the milestone commit.
+
+## Open
+
+- No real recording exercises corners beyond a validated area; a rig recording with the target near the image
+  edges would (the owner's rig data, when available).
+- External intrinsics can no longer give a formally validated camera–IMU result. A path for them would be to
+  validate the external set itself with mscal on a calibration recording (not implemented; would need its own
+  checks).

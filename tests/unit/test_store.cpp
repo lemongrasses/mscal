@@ -201,6 +201,12 @@ TEST(Model, ReadsWithMissingFieldsUseDefaults) {
   EXPECT_EQ(r.status, model::RunStatus::Succeeded);
   EXPECT_TRUE(r.artifacts.empty());
   EXPECT_EQ(r.validation_data.mode, "holdout");
+  // Run schema v2 reads v1 (inputs without area_of_use).
+  EXPECT_STREQ(model::Run::kPreviousSchema, "mscal.run.v1");
+  const auto v1 = model::Json::parse(R"({"schema":"mscal.run.v1","id":"run_y","inputs":[{"name":"intrinsics","source":"active",
+                                          "run_id":"run_a","validation_id":"val_a"}]})").get<model::Run>();
+  ASSERT_EQ(v1.inputs.size(), 1u);
+  EXPECT_TRUE(v1.inputs[0].area_of_use.is_null());
 }
 
 TEST(Model, SlotKey) {

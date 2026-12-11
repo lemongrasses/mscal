@@ -506,6 +506,11 @@ Result<std::shared_ptr<RunHandle>> Engine::start_run(const std::string& task_id)
       b.validation_id = it->validation.id;
       b.values = it->run.result;
       b.values_sha256 = sha256_hex(b.values.dump());
+      // Where the input was validated for use (intrinsics validator >= 1.2), with that validator's identity.
+      if (it->validation.data.contains("area_of_use") && it->validation.data["area_of_use"].is_object()) {
+        b.area_of_use = it->validation.data["area_of_use"];
+        b.area_of_use["validator"] = it->validation.validator_id + " " + it->validation.validator_version;
+      }
       run.inputs.push_back(std::move(b));
     }
   }
@@ -666,7 +671,22 @@ std::vector<SlotIssue> Engine::run_issues(const model::Run& run, bool verify_dat
   for (const auto& in : run.inputs) {
     if (in.source != "active") continue;
     const auto it = active.find(in.slot_key);
-    if (it == active.end() || it->second.run_id != in.run_id) add(SlotIssue::StaleUpstream, short_reason_stale(in.slot_key));
+    if (it == active.end() || it->second.run_id != in.run_id) {
+      add(SlotIssue::StaleUpstream, short_reason_stale(in.slot_key));
+    } else if (it->second.validation_id != in.validation_id) {
+      // Same upstream run, adopted through another validation: stale when the area of use the run was
+      // bound with differs from the one now Active (e.g. re-validated within a smaller declared radius).
+      // Bindings without a copy (run schema v1) compare the area recorded by the validation they were bound with.
+      const auto area = [&](const std::string& validation_id) {
+        auto v = store_->validation(validation_id);
+        return v.ok() && v.value().data.contains("area_of_use") ? v.value().data["area_of_use"] : Json();
+      };
+      const Json bound = in.area_of_use.is_object() ? in.area_of_use : area(in.validation_id);
+      const auto radius = [](const Json& a) { return a.is_object() ? a.value("radius_px", -1.0) : -1.0; };
+      if (std::abs(radius(area(it->second.validation_id)) - radius(bound)) > 0.5) {
+        add(SlotIssue::StaleUpstream, "stale: upstream " + in.slot_key + " area of use changed");
+      }
+    }
   }
   if (verify_datasets) {
     for (const auto& d : run.datasets) {

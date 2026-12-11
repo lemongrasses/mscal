@@ -18,9 +18,9 @@ namespace {
 using model::CheckClass;
 
 constexpr const char* kFullAlgorithmId = "camera_imu.accel_lever_arm";
-constexpr const char* kFullAlgorithmVersion = "1.1.0";
+constexpr const char* kFullAlgorithmVersion = "1.2.0";
 constexpr const char* kFullValidatorId = "camera_imu.checks";
-constexpr const char* kFullValidatorVersion = "1.2.0";
+constexpr const char* kFullValidatorVersion = "1.3.0";
 constexpr double kGravity = 9.81;
 
 double max_std(const cv::Matx33d& cov) {
@@ -55,6 +55,7 @@ AlgorithmInfo make_full_info() {
       {"refine", "enum", "none", {"none", "ceres"}, true,
        "none: the linear solution; ceres: nonlinear batch refinement from it (target-corner reprojection and IMU "
        "pre-integration, Ceres), the halves refined as well"},
+      area_setting_spec(),
   };
   info.validator_id = kFullValidatorId;
   info.checks = {
@@ -74,6 +75,7 @@ AlgorithmInfo make_full_info() {
       // Only for refined runs (refine = ceres): the refined fit's own corner residual.
       {"refined_reprojection_rms", "Corner reprojection RMS of the refined fit (refine = ceres)", CheckClass::Required, 1.0, "<=", "px", true, true},
   };
+  for (auto& c : area_check_specs()) info.checks.push_back(std::move(c));
   return info;
 }
 
@@ -111,12 +113,14 @@ class FullAlgorithm final : public Algorithm {
     const double max_gap = s.max_gap_factor * obs.frame_dt;
     const auto rates = camera_rates(tc, Rct, max_gap);
     out.diagnostics["camera_rate_pairs"] = rates.size();
-    if (rates.size() < 50) return fail(out, "only " + std::to_string(rates.size()) + " consecutive posed frame pairs (need >= 50)");
+    if (rates.size() < 50) {
+      return fail(out, "only " + std::to_string(rates.size()) + " consecutive posed frame pairs (need >= 50)" + area_note(out.diagnostics));
+    }
     ctx.progress({"align", "estimating time shift and rotation", -1});
     const auto shift = estimate_shift(rates, gyro, s.max_shift_s);
     if (!shift.ok) return fail(out, "camera and gyro do not overlap in time");
     const auto rot = estimate_rotation(rates, gyro, shift.shift_s);
-    if (!rot.ok) return fail(out, "not enough overlapping camera/gyro samples for the rotation");
+    if (!rot.ok) return fail(out, "not enough overlapping camera/gyro samples for the rotation" + area_note(out.diagnostics));
     const double mid = 0.5 * (rates.front().t0 + rates.back().t1);
     std::vector<CameraRate> h1, h2;
     for (const auto& r : rates) (r.t1 <= mid ? h1 : h2).push_back(r);
@@ -128,7 +132,7 @@ class FullAlgorithm final : public Algorithm {
     LeverArmParams lp;
     lp.window_s = s.window_s;
     const auto lever = estimate_lever_arm(obs.poses, obs.imu, rot.R_cam_imu, rot.gyro_bias, shift.shift_s, lp);
-    if (!lever.ok) return fail(out, "accelerometer fit failed (too few IMU samples inside posed trajectory segments)");
+    if (!lever.ok) return fail(out, "accelerometer fit failed (too few IMU samples inside posed trajectory segments)" + area_note(out.diagnostics));
     LeverArmParams scaled = lp;
     scaled.estimate_scale = true;
     const auto with_scale = estimate_lever_arm(obs.poses, obs.imu, rot.R_cam_imu, rot.gyro_bias, shift.shift_s, scaled);
@@ -296,7 +300,9 @@ class FullValidator final : public Validator {
     if (refined) push("refined_reprojection_rms", d["refined"].value("reprojection_rms_px", 1e9));
     push("accel_residual_rms", a.value("residual_rms_m_s", 1e9));
     push("timeshift_margin", std::abs(ctx.run.result.value("timeshift_cam_imu_s", 0.0)) / d.value("max_shift_s", 0.1));
+    push_area_checks(info_, ctx.run, thr, enabled, out.checks);
     out.data = {{"evaluated", "recorded statistics of the run"}};
+    if (d.contains(kAreaKey)) out.data[kAreaKey] = d[kAreaKey];
     out.metrics = {{"timeshift_ms", ctx.run.result.value("timeshift_cam_imu_s", 0.0) * 1e3}};
     return out;
   }

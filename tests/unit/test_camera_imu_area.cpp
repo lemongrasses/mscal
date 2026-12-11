@@ -1,0 +1,275 @@
+// Camera-IMU within the validated area of use of its intrinsics (benchmark_plan.md addendum 3), end to end
+// through the engine on a synthetic recording with a known answer: a camera moving in front of a static
+// checkerboard (rendered frames, 20 Hz), and an IMU on the same rigid body (gyro and accelerometer from the
+// same trajectory, 200 Hz) with known T_cam_imu. Cases: Active intrinsics validated within r <= 250 px
+// (corners beyond it left out, known answer kept, formal outcome possible); a task that narrows the area
+// so far that too few views remain (the run fails and names the area); external intrinsics without and
+// with a declared area (never formally validated: Inconclusive).
+
+#include <gtest/gtest.h>
+
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+
+#include <opencv2/calib3d.hpp>
+#include <opencv2/imgcodecs.hpp>
+
+#include "mscal/core/ids.hpp"
+#include "mscal/engine/engine.hpp"
+#include "synthetic.hpp"
+
+namespace mscal::engine {
+namespace {
+
+namespace fs = std::filesystem;
+using model::Json;
+
+constexpr int kRows = 6, kCols = 9;
+constexpr double kSquare = 0.03;
+const cv::Matx33d kK(500, 0, 320, 0, 500, 240, 0, 0, 1);
+const cv::Vec3d kRciVec(0.3, -0.2, 1.5);           // T_cam_imu rotation (Rodrigues)
+const cv::Vec3d kTci(0.05, -0.03, 0.02);           // T_cam_imu translation [m]
+const cv::Vec3d kGravityW(0.0, 9.81, 0.0);         // world (board) frame
+
+cv::Matx33d rod(const cv::Vec3d& r) {
+  cv::Matx33d R;
+  cv::Rodrigues(r, R);
+  return R;
+}
+
+// Camera pose in the board frame: centre in front of the board, rotating about every axis.
+void camera_pose(double t, cv::Matx33d& R_wc, cv::Vec3d& p_wc) {
+  const double tau = 2 * M_PI;
+  const cv::Vec3d centre(4 * kSquare, 2.5 * kSquare, 0);
+  p_wc = centre + cv::Vec3d(0.06 * std::sin(tau * 0.21 * t), 0.05 * std::sin(tau * 0.17 * t + 1), -0.45 + 0.06 * std::sin(tau * 0.13 * t + 2));
+  R_wc = rod({0.18 * std::sin(tau * 0.5 * t), 0.18 * std::sin(tau * 0.37 * t + 1), 0.3 * std::sin(tau * 0.29 * t + 2)});
+}
+
+struct ImuTruth {
+  cv::Vec3d gyro, accel;
+};
+ImuTruth imu_at(double t) {
+  const cv::Matx33d R_ci = rod(kRciVec);
+  constexpr double h = 1e-3;
+  cv::Matx33d Ra, Rb, R;
+  cv::Vec3d pa, pb, p;
+  camera_pose(t - h, Ra, pa);
+  camera_pose(t + h, Rb, pb);
+  camera_pose(t, R, p);
+  cv::Vec3d w_c;
+  cv::Rodrigues(Ra.t() * Rb, w_c);
+  w_c *= 1.0 / (2 * h);
+  // IMU origin in the world: p_wc + R_wc t_ci; specific force in IMU axes.
+  const cv::Vec3d pi_a = pa + Ra * kTci, pi_b = pb + Rb * kTci, pi = p + R * kTci;
+  const cv::Vec3d acc_w = (pi_a + pi_b - 2.0 * pi) * (1.0 / (h * h));
+  return {R_ci.t() * w_c, (R * R_ci).t() * (acc_w - kGravityW)};
+}
+
+class CameraImuAreaTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    root_ = fs::temp_directory_path() / ("mscal_ci_area_" + new_id("t"));
+    engine_ = Engine::create_workspace(root_ / "ws", "camera-imu area", model::WorkspaceKind::Project).value();
+    cam_ = engine_->add_sensor("cam0", model::SensorRole::Camera).value().id;
+    imu_ = engine_->add_sensor("imu0", model::SensorRole::Imu).value().id;
+    // Rig recording: 12 s, camera 20 Hz, IMU 200 Hz from 0.5 s before to 0.5 s after.
+    const fs::path m = root_ / "rig" / "mav0";
+    fs::create_directories(m / "cam0" / "data");
+    fs::create_directories(m / "imu0");
+    const long long t0 = 2'000'000'000LL;
+    std::ofstream cams(m / "cam0" / "data.csv");
+    cams << "#timestamp [ns],filename\n";
+    for (int i = 0; i < 240; ++i) {
+      const double t = i * 0.05;
+      cv::Matx33d R_wc;
+      cv::Vec3d p_wc;
+      camera_pose(t, R_wc, p_wc);
+      cv::Vec3d rvec;
+      cv::Rodrigues(R_wc.t(), rvec);
+      const long long ns = t0 + static_cast<long long>(i) * 50'000'000LL;
+      cv::imwrite((m / "cam0" / "data" / (std::to_string(ns) + ".png")).string(),
+                  testing::render_checkerboard(kK, {rvec, -(R_wc.t() * p_wc)}, kRows, kCols, kSquare, {640, 480}));
+      cams << ns << "," << ns << ".png\n";
+    }
+    std::ofstream imu(m / "imu0" / "data.csv");
+    imu << "#timestamp [ns],wx,wy,wz,ax,ay,az\n";
+    for (int k = -100; k <= 2500; ++k) {
+      const double t = k * 0.005;
+      const auto s = imu_at(t);
+      imu << t0 + static_cast<long long>(k) * 5'000'000LL << "," << s.gyro[0] << "," << s.gyro[1] << "," << s.gyro[2] << ","
+          << s.accel[0] << "," << s.accel[1] << "," << s.accel[2] << "\n";
+    }
+    cams.close();
+    imu.close();
+    DatasetImport rig;
+    rig.path = root_ / "rig";
+    rig.reader = "euroc_asl";
+    rig.bindings = {{"cam0", cam_}, {"imu0", imu_}};
+    auto d = engine_->import_dataset(rig);
+    ASSERT_TRUE(d.ok()) << d.error().to_string();
+    rig_ = d.value().id;
+  }
+  void TearDown() override {
+    engine_.reset();
+    if (!std::getenv("MSCAL_KEEP_TEST_DIR")) fs::remove_all(root_);
+  }
+
+  // Intrinsics calibrated, validated within a declared r <= `area` px, and adopted.
+  void adopt_intrinsics(double area) {
+    const fs::path images = root_ / "intrinsics";
+    fs::create_directories(images);
+    auto poses = testing::random_poses(60, 8 * 0.03, 5 * 0.03, 21);
+    testing::push_to_edges(poses, 8 * 0.03, 5 * 0.03, kK, {640, 480});
+    for (std::size_t i = 0; i < poses.size(); ++i) {
+      char name[32];
+      std::snprintf(name, sizeof(name), "%04zu.png", i);
+      cv::imwrite((images / name).string(), testing::render_checkerboard(kK, poses[i], 6, 9, 0.03, {640, 480}));
+    }
+    DatasetImport di;
+    di.path = images;
+    di.reader = "image_folder";
+    di.bindings["images"] = cam_;
+    const auto d = engine_->import_dataset(di).value();
+    TaskSpec spec;
+    spec.kind = "camera_intrinsics";
+    spec.sensors = {cam_};
+    spec.dataset_ids = {d.id};
+    spec.settings = {{"target", {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}}}};
+    spec.thresholds = {{"radial_coverage", area}};
+    const auto task = engine_->create_task(spec).value();
+    const auto run = engine_->start_run(task.id).value()->wait().value();
+    ASSERT_EQ(run.status, model::RunStatus::Succeeded) << run.message;
+    const auto v = engine_->validate(run.id, model::ValidationMode::Acceptance).value();
+    ASSERT_EQ(v.outcome, model::Outcome::Passed);
+    ASSERT_EQ(v.data["area_of_use"]["radius_px"].get<double>(), area);
+    ASSERT_TRUE(engine_->adopt(v.id, "t").ok());
+  }
+
+  std::string external_intrinsics() {
+    std::ofstream(root_ / "camchain.yaml") << "cam0:\n  camera_model: pinhole\n  intrinsics: [500.0, 500.0, 320.0, 240.0]\n"
+                                              "  distortion_model: radtan\n  distortion_coeffs: [0.0, 0.0, 0.0, 0.0]\n"
+                                              "  resolution: [640, 480]\n";
+    ParameterImport pi;
+    pi.kind = "camera_intrinsics";
+    pi.sensors = {cam_};
+    pi.file = root_ / "camchain.yaml";
+    pi.source_type = "datasheet";
+    return engine_->import_parameters(pi).value().id;
+  }
+
+  model::Run run_camera_imu(const Json& extra, const std::string& external = "") {
+    TaskSpec spec;
+    spec.kind = "camera_imu";
+    spec.sensors = {cam_, imu_};
+    spec.dataset_ids = {rig_};
+    spec.settings = {{"target", {{"type", "checkerboard"}, {"rows", kRows}, {"cols", kCols}, {"square_size_m", kSquare}}}};
+    for (const auto& [k, v] : extra.items()) spec.settings[k] = v;
+    if (!external.empty()) spec.input_sources["intrinsics"] = external;
+    const auto task = engine_->create_task(spec);
+    EXPECT_TRUE(task.ok()) << task.error().to_string();
+    return engine_->start_run(task.value().id).value()->wait().value();
+  }
+
+  static const model::CheckResult& check(const model::Validation& v, const std::string& id) {
+    for (const auto& c : v.checks) {
+      if (c.id == id) return c;
+    }
+    static const model::CheckResult none;
+    return none;
+  }
+
+  static void expect_known_answer(const model::Run& run) {
+    const auto& T = run.result["T_cam_imu"];
+    cv::Matx33d R;
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 3; ++j) R(i, j) = T["rotation"][i][j].get<double>();
+    }
+    const cv::Vec3d t(T["translation"][0].get<double>(), T["translation"][1].get<double>(), T["translation"][2].get<double>());
+    const double angle = rotation_deg(rod(kRciVec), R), dt_mm = cv::norm(t - kTci) * 1e3;
+    const double shift_ms = run.result["timeshift_cam_imu_s"].get<double>() * 1e3;
+    std::printf("  known answer: rotation %.3f deg, translation %.1f mm, time shift %.2f ms\n", angle, dt_mm, shift_ms);
+    // Known-answer tolerances of the linear method on synthetic data (docs/evidence/camera_imu.md).
+    EXPECT_LT(angle, 0.5);
+    EXPECT_LT(dt_mm, 20.0);
+    EXPECT_LT(std::abs(shift_ms), 2.0);
+  }
+  static double rotation_deg(const cv::Matx33d& a, const cv::Matx33d& b) {
+    cv::Vec3d r;
+    cv::Rodrigues(a.t() * b, r);
+    return cv::norm(r) * 180.0 / M_PI;
+  }
+  static void print_area(const model::Run& run) {
+    const auto& a = run.diagnostics["intrinsics_area_of_use"];
+    std::printf("  area %s r <= %.0f px: corners %d detected, %d used (max r %.0f px), %d beyond; views %d detected, %d excluded, "
+                "%d posed (%d without the area)\n",
+                a["source"].get<std::string>().c_str(), a["radius_px"].get<double>(), a["corners_detected"].get<int>(),
+                a["corners_used"].get<int>(), a["max_corner_radius_used_px"].get<double>(), a["corners_excluded"].get<int>(),
+                a["views_detected"].get<int>(), a["views_excluded"].get<int>(), a["views_posed"].get<int>(),
+                a["views_posed_without_area"].get<int>());
+  }
+
+  fs::path root_;
+  std::unique_ptr<Engine> engine_;
+  std::string cam_, imu_, rig_;
+};
+
+TEST_F(CameraImuAreaTest, ValidatedAreaExcludesCornersBeyondItAndKeepsTheAnswer) {
+  adopt_intrinsics(250);
+  const auto run = run_camera_imu(Json::object());
+  ASSERT_EQ(run.status, model::RunStatus::Succeeded) << run.message;
+  ASSERT_EQ(run.inputs.size(), 1u);
+  EXPECT_EQ(run.inputs[0].area_of_use["radius_px"].get<double>(), 250.0);
+  print_area(run);
+  const auto& a = run.diagnostics["intrinsics_area_of_use"];
+  EXPECT_EQ(a["source"], "validated");
+  EXPECT_GT(a["corners_excluded"].get<int>(), 0);         // the recording reaches beyond 250 px
+  EXPECT_LE(a["max_corner_radius_used_px"].get<double>(), 250.0);
+  expect_known_answer(run);
+  const auto v = engine_->validate(run.id, model::ValidationMode::Acceptance).value();
+  std::string why;
+  for (const auto& c : v.checks) {
+    if (c.status != model::CheckStatus::Passed) why += c.id + " (" + model::to_string(c.status) + "): " + c.reason + "\n";
+  }
+  EXPECT_EQ(check(v, "intrinsics_area_of_use").status, model::CheckStatus::Passed) << check(v, "intrinsics_area_of_use").reason;
+  EXPECT_EQ(v.outcome, model::Outcome::Passed) << why;
+  EXPECT_EQ(v.data["intrinsics_area_of_use"]["radius_px"].get<double>(), 250.0);
+
+  // The task narrows the area to 40 px: too few views keep 12 corners; the run fails and names the area.
+  const auto narrow = run_camera_imu({{"intrinsics_area_px", 40.0}});
+  EXPECT_EQ(narrow.status, model::RunStatus::Failed);
+  EXPECT_NE(narrow.message.find("area of use"), std::string::npos) << narrow.message;
+  EXPECT_EQ(narrow.diagnostics["intrinsics_area_of_use"]["source"], "validated, narrowed by the task");
+}
+
+TEST_F(CameraImuAreaTest, ExternalIntrinsicsAreNeverFormallyValidatedEvenWithADeclaredArea) {
+  const std::string ext = external_intrinsics();
+  // Without an area: every corner used; the area check is skipped, the outcome Inconclusive.
+  const auto all = run_camera_imu(Json::object(), ext);
+  ASSERT_EQ(all.status, model::RunStatus::Succeeded) << all.message;
+  print_area(all);
+  EXPECT_EQ(all.diagnostics["intrinsics_area_of_use"]["source"], "none");
+  EXPECT_EQ(all.diagnostics["intrinsics_area_of_use"]["corners_excluded"].get<int>(), 0);
+  EXPECT_GT(all.diagnostics["intrinsics_area_of_use"]["max_corner_radius_used_px"].get<double>(), 250.0);
+  expect_known_answer(all);
+  auto v = engine_->validate(all.id, model::ValidationMode::Acceptance).value();
+  EXPECT_EQ(check(v, "intrinsics_area_of_use").status, model::CheckStatus::Skipped);
+  EXPECT_NE(check(v, "intrinsics_area_of_use").reason.find("no validated area of use"), std::string::npos);
+  EXPECT_EQ(v.outcome, model::Outcome::Inconclusive);
+  EXPECT_FALSE(engine_->preview_adopt(v.id).value().allowed);
+
+  // A declared area restricts the corners but is not a validated one: still Inconclusive.
+  const auto declared = run_camera_imu({{"intrinsics_area_px", 250.0}}, ext);
+  ASSERT_EQ(declared.status, model::RunStatus::Succeeded) << declared.message;
+  print_area(declared);
+  EXPECT_EQ(declared.diagnostics["intrinsics_area_of_use"]["source"], "declared");
+  EXPECT_LE(declared.diagnostics["intrinsics_area_of_use"]["max_corner_radius_used_px"].get<double>(), 250.0);
+  expect_known_answer(declared);
+  v = engine_->validate(declared.id, model::ValidationMode::Acceptance).value();
+  EXPECT_EQ(check(v, "intrinsics_area_of_use").status, model::CheckStatus::Skipped);
+  EXPECT_NE(check(v, "intrinsics_area_of_use").reason.find("declared by the task, not validated"), std::string::npos);
+  EXPECT_EQ(v.outcome, model::Outcome::Inconclusive);
+}
+
+}  // namespace
+}  // namespace mscal::engine

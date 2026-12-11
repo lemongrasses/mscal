@@ -84,14 +84,16 @@ class RotationAlgorithm final : public Algorithm {
     for (const auto& p : obs.poses) tc.push_back(p.t), Rct.push_back(p.R_ct);
     const auto rates = camera_rates(tc, Rct, s.max_gap_factor * obs.frame_dt);
     out.diagnostics["camera_rate_pairs"] = rates.size();
-    if (rates.size() < 50) return fail(out, "only " + std::to_string(rates.size()) + " consecutive posed frame pairs (need >= 50)");
+    if (rates.size() < 50) {
+      return fail(out, "only " + std::to_string(rates.size()) + " consecutive posed frame pairs (need >= 50)" + area_note(out.diagnostics));
+    }
 
     // Time shift and rotation, then the same on each half (consistency evidence).
     ctx.progress({"align", "estimating time shift and rotation", -1});
     const auto shift = estimate_shift(rates, gyro, s.max_shift_s);
     if (!shift.ok) return fail(out, "camera and gyro do not overlap in time");
     const auto rot = estimate_rotation(rates, gyro, shift.shift_s);
-    if (!rot.ok) return fail(out, "not enough overlapping camera/gyro samples for the rotation");
+    if (!rot.ok) return fail(out, "not enough overlapping camera/gyro samples for the rotation" + area_note(out.diagnostics));
     const double mid = 0.5 * (rates.front().t0 + rates.back().t1);
     std::vector<CameraRate> h1, h2;
     for (const auto& r : rates) (r.t1 <= mid ? h1 : h2).push_back(r);
@@ -195,7 +197,9 @@ class RotationValidator final : public Validator {
     push("segment_timeshift_diff", d["segments"].value("timeshift_diff_ms", 1e9));
     push("inlier_fraction", static_cast<double>(d.value("inliers", 0)) / std::max(1.0, d.value("pairs", 1.0)));
     push("timeshift_margin", std::abs(ctx.run.result.value("timeshift_cam_imu_s", 0.0)) / d.value("max_shift_s", 0.1));
+    push_area_checks(info_, ctx.run, thr, enabled, out.checks);
     out.data = {{"evaluated", "recorded statistics of the run"}};
+    if (d.contains(kAreaKey)) out.data[kAreaKey] = d[kAreaKey];
     out.metrics = {{"timeshift_ms", ctx.run.result.value("timeshift_cam_imu_s", 0.0) * 1e3}};
     return out;
   }
@@ -226,6 +230,7 @@ AlgorithmInfo make_info() {
       {"max_view_rms_px", "number", 3.0, {}, true, "Discard poses whose reprojection RMS exceeds this"},
       {"max_gap_factor", "number", 1.6, {}, true, "Skip frame pairs further apart than factor x frame interval"},
       {"threads", "int", 0, {}, true, "Detection threads (0 = automatic)"},
+      area_setting_spec(),
   };
   info.validator_id = kValidatorId;
   info.checks = {
@@ -237,6 +242,7 @@ AlgorithmInfo make_info() {
       {"inlier_fraction", "Frame pairs kept after outlier rejection", CheckClass::Optional, 0.8, ">=", "fraction", true, true},
       {"timeshift_margin", "|time shift| / search window", CheckClass::Advisory, 0.8, "<=", "ratio", true, true},
   };
+  for (auto& c : area_check_specs()) info.checks.push_back(std::move(c));
   return info;
 }
 

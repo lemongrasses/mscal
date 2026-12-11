@@ -5,9 +5,9 @@
 namespace mscal::algorithms::camera_imu {
 
 constexpr const char* kAlgorithmId = "camera_imu_rotation.gyro_alignment";
-constexpr const char* kAlgorithmVersion = "1.0.0";
+constexpr const char* kAlgorithmVersion = "1.1.0";
 constexpr const char* kValidatorId = "camera_imu_rotation.checks";
-constexpr const char* kValidatorVersion = "1.0.0";
+constexpr const char* kValidatorVersion = "1.1.0";
 
 AlgorithmInfo make_info();
 void register_builtin(Registry& reg);  // camera_imu_rotation and camera_imu

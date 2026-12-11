@@ -176,6 +176,10 @@ struct InputBinding {
   int external_revision = 0;
   Json values;
   std::string values_sha256;
+  // Run schema v2: where the input may be used, copied from the validation that made it Active, e.g.
+  // camera intrinsics' area_of_use (validator >= 1.2: radius_px, principal_point, source). Null when that
+  // validation records none (older validator) and for external inputs.
+  Json area_of_use;
 };
 
 struct ArtifactRef {
@@ -186,7 +190,8 @@ struct ArtifactRef {
 };
 
 struct Run {
-  static constexpr const char* kSchema = "mscal.run.v1";
+  static constexpr const char* kSchema = "mscal.run.v2";
+  static constexpr const char* kPreviousSchema = "mscal.run.v1";  // read as v2 (inputs without area_of_use)
   std::string schema = kSchema;
   std::string id;
   std::string task_id;
@@ -346,7 +351,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ExternalParameterSet, schema, id
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(DatasetRef, dataset_id, fingerprint)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(InputBinding, name, source, slot_key, run_id,
                                                 validation_id, external_id, external_revision,
-                                                values, values_sha256)
+                                                values, values_sha256, area_of_use)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(ArtifactRef, path, sha256, bytes, description)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Run, schema, id, task_id, task_revision, kind,
                                                 sensors, algorithm_id, algorithm_version,

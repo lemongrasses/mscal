@@ -108,6 +108,18 @@ void print_validation(Engine& eng, const model::Validation& v) {
                 a.value("radius_px", 0.0), a.value("source", std::string()).c_str(), a.value("supported_radius_px", 0.0),
                 a.value("valid_image_radius_px", 0.0));
   }
+  if (v.data.contains("intrinsics_area_of_use")) {  // camera-IMU: the corners used against the intrinsics' area of use
+    const Json& a = v.data["intrinsics_area_of_use"];
+    const std::string src = a.value("source", std::string("none"));
+    if (src == "none") {
+      std::printf("intrinsics area of use: none validated; %d corners used out to %.0f px\n", a.value("corners_used", 0),
+                  a.value("max_corner_radius_used_px", 0.0));
+    } else {
+      std::printf("intrinsics area of use: r <= %.0f px (%s%s); %d corners used, %d beyond it left out; %d of %d posed views kept\n",
+                  a.value("radius_px", 0.0), src.c_str(), src == "declared" ? ", not validated" : "", a.value("corners_used", 0),
+                  a.value("corners_excluded", 0), a.value("views_posed", 0), a.value("views_posed_without_area", 0));
+    }
+  }
   if (v.data.contains("quality")) {  // IMU noise: white noise and random walk assessed separately
     const Json& q = v.data["quality"];
     std::cout << "quality: white noise " << (q["white_noise"].value("reliable", false) ? "reliable" : "NOT reliable")

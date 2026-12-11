@@ -237,6 +237,7 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
       i["slot_key"] = in.slot_key;
       i["run_id"] = in.run_id;
       i["validation_id"] = in.validation_id;
+      if (in.area_of_use.is_object()) i["area_of_use"] = in.area_of_use;  // where the input was validated for use
     }
     inputs.push_back(std::move(i));
   }

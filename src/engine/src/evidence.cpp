@@ -565,6 +565,35 @@ void motion_common(Ctx& c, const char* T_key, const char* shift_key, const char*
 
 void camera_imu(Ctx& c) {
   motion_common(c, "T_cam_imu", "timeshift_cam_imu_s", "camera");
+  // Area of use of the intrinsics (benchmark_plan.md addendum 3): which corners the run used.
+  if (c.run.diagnostics.contains("intrinsics_area_of_use")) {
+    const Json& a = c.run.diagnostics["intrinsics_area_of_use"];
+    const std::string src = a.value("source", std::string("none"));
+    const int excluded_views = a.value("views_posed_without_area", 0) - a.value("views_posed", 0);
+    if (src == "none") {
+      c.ev.summary.push_back({"Intrinsics area of use", "none validated: " + fmt(a.value("corners_used", 0), 0) + " corners used out to " +
+                                                            fmt(num(a, "max_corner_radius_used_px"), 0) + " px"});
+      c.hint(Level::Warning, "The intrinsics carry no validated area of use (external, or validated before validator 1.2): the "
+                             "corners used are not within a validated area, so this result cannot be formally validated. "
+                             "Calibrate, validate and adopt the intrinsics with mscal.");
+    } else {
+      c.ev.summary.push_back({"Intrinsics area of use", "r <= " + fmt(num(a, "radius_px"), 0) + " px (" + src +
+                                                            (src == "declared" ? ", not validated" : "") + "); " +
+                                                            fmt(a.value("corners_excluded", 0), 0) + " corners beyond it left out, " +
+                                                            fmt(a.value("views_posed", 0), 0) + " of " +
+                                                            fmt(a.value("views_posed_without_area", 0), 0) + " posed views kept"});
+      if (src == "declared") {
+        c.hint(Level::Warning, "The area of use is declared by the task, not validated by mscal: this result cannot be formally "
+                               "validated. Calibrate, validate and adopt the intrinsics with mscal.");
+      }
+      if (excluded_views > 0 && a.value("views_posed_without_area", 0) > 0 &&
+          a.value("views_posed", 0) < 0.8 * a.value("views_posed_without_area", 0)) {
+        c.hint(Level::Info, "The intrinsics' area of use removed " + fmt(excluded_views, 0) +
+                                " posed views: keep the target nearer the image centre, or validate the intrinsics over a "
+                                "larger area (views nearer the image edges).");
+      }
+    }
+  }
   if (fs::exists(c.artifact("angular_velocity_alignment.png"))) {
     c.ev.images.emplace_back("angular_velocity_alignment.png", c.artifact("angular_velocity_alignment.png").string());
   }

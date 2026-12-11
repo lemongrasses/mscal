@@ -140,7 +140,8 @@ The bar turns green when the data reaches the edge, amber when only the tolerate
 and red when the check would fail. To remove a band, record views with the target nearer the image
 edges and corners. If only the centre of the image matters (for example a fisheye whose rim is never
 used), set **Area of use** to a radius in pixels instead. The task then declares it, the result is
-validated only within it. The figures are an estimate before calibration: they are measured from the image centre,
+validated only within it, and a camera–IMU calibration that uses these intrinsics leaves out the
+corners outside it. The figures are an estimate before calibration: they are measured from the image centre,
 while the validator uses the solved principal point.
 
 ## 6. Calibrate

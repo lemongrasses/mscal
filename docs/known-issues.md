@@ -32,10 +32,14 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
   whole image (they pass for a declared area of use).
 - Limitation: within the one-cell band beyond the data the extrapolation error against the reference can
   still reach ≈ 10 px (TUM-VI 1024 subset1, 8 % of the image).
-- Open (downstream): intrinsics validated only within a **declared** area of use still feed camera–IMU, whose
-  solver uses every detected corner, also beyond that radius, where the distortion is not validated. Not
-  enforced yet; a later step could add a notice to the camera–IMU run when its corners reach beyond the input's
-  area of use (no algorithm change).
+- Downstream (resolved 2026-12-11, `benchmark_plan.md` addendum 3): camera–IMU (camera_imu_rotation 1.1,
+  camera_imu 1.2) leaves out corners beyond the validated area of use of its Active intrinsics, copied into
+  the Run's input binding (run schema v2). A Required check `intrinsics_area_of_use` passes only for a
+  validated area; external intrinsics or a radius declared on the camera–IMU task alone give Inconclusive
+  (owner, 2026-12-11: a declared ROI is not a validated ROI). Re-adopting the intrinsics within another area
+  makes the camera–IMU result stale. Evidence: `docs/evidence/validation_cycle3.md`.
+- Owner decisions (2026-12-11): the one-cell band stays (the capture window shows it as extrapolated, KI-7
+  indicator); `extrapolation_ratio` stays Advisory until evidence supports a principled Required threshold.
 
 ## KI-6 IMU noise: random walk unstable across windows, unchecked — resolved (reporting) 2026-10-29
 
