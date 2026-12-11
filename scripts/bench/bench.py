@@ -277,20 +277,21 @@ def camera_imu_cases(D, holdout, res_extra=None):
                                   target=f"{t}/reference/april_6x6_80x80cm/april_6x6_80x80cm.yaml",
                                   cam_target=f"{t}/reference/april_6x6_80x80cm/april_6x6_80x80cm.yaml",
                                   ref=lambda c=cam: refs.kalibr_T_cam_imu(chain % ("1024", "1024"), c),
-                                  ref_intrinsics=("kalibr", chain % ("1024", "1024"))))
+                                  ref_intrinsics=("kalibr", chain % ("1024", "1024")), intr_area=560))
         return cases
     for cam in (["cam1"] if holdout else ["cam0"]):
         cases.append(dict(name=f"euroc/imu_april/{cam}", cam_seq=f"{e}/cam_april", imu_seq=f"{e}/imu_april", cam=cam, model="pinhole-radtan",
                           target=f"{e}/imu_april/april_6x6.yaml", cam_target=f"{e}/cam_april/april_6x6.yaml",
                           ref=lambda c=cam: refs.euroc_T_cam_imu(f"{e}/imu_april/mav0/{c}/sensor.yaml"),
-                          ref_intrinsics=("euroc", f"{D}/euroc/extracted/MH_04_difficult/mav0/{cam}/sensor.yaml") if cam == "cam0" else None))
+                          ref_intrinsics=("euroc", f"{D}/euroc/extracted/MH_04_difficult/mav0/{cam}/sensor.yaml") if cam == "cam0" else None,
+                          intr_area=None))
         for res in ("512", "1024"):
             cases.append(dict(name=f"tumvi/calib-imu1_{res}/{cam}", cam_seq=f"{t}/exported_euroc_{res}_16/dataset-calib-cam1_{res}_16",
                               imu_seq=f"{t}/exported_euroc_{res}_16/dataset-calib-imu1_{res}_16", cam=cam, model="pinhole-equi",
                               target=f"{t}/reference/april_6x6_80x80cm/april_6x6_80x80cm.yaml",
                               cam_target=f"{t}/reference/april_6x6_80x80cm/april_6x6_80x80cm.yaml",
                               ref=lambda r=res, c=cam: refs.kalibr_T_cam_imu(chain % (r, r), c),
-                              ref_intrinsics=("kalibr", chain % (res, res))))
+                              ref_intrinsics=("kalibr", chain % (res, res)), intr_area=560 if res == "1024" else 280))
     if holdout:  # downloaded TUM-VI sequences; mscal's intrinsics from calib-cam1_512 (same rig)
         for n in (2, 3, 4):
             for cam in ("cam0", "cam1"):
@@ -299,7 +300,7 @@ def camera_imu_cases(D, holdout, res_extra=None):
                                   target=f"{t}/reference/april_6x6_80x80cm/april_6x6_80x80cm.yaml",
                                   cam_target=f"{t}/reference/april_6x6_80x80cm/april_6x6_80x80cm.yaml",
                                   ref=lambda c=cam: refs.kalibr_T_cam_imu(chain % ("512", "512"), c),
-                                  ref_intrinsics=("kalibr", chain % ("512", "512"))))
+                                  ref_intrinsics=("kalibr", chain % ("512", "512")), intr_area=280))
     return cases
 
 
@@ -334,7 +335,21 @@ def batch_camera_imu(name, out, holdout=False, res_extra=None):
                     if irun["status"] != "succeeded":
                         raise RuntimeError(f"intrinsics run {irun['status']}: {irun.get('message')}")
                     row["intrinsics_run"] = {"rms_px": irun["result"].get("rms_reprojection_px"), "fx": irun["result"]["intrinsics"]["fx"]}
-                    par = ws.params_from_run(irun["id"], "camera_intrinsics", "cam", "mscal intrinsics")
+                    if ARGS.intrinsics == "active":
+                        # Addendum 4: as a user would, validate the intrinsics (within the case's declared radius for
+                        # the fisheye TUM-VI lenses, as the dataset e2e) and adopt them; camera-IMU binds the Active
+                        # result with its validated area of use. No fallback when the validation does not pass.
+                        if c.get("intr_area"):
+                            ws.cli("task", "acceptance", irun["task_id"], "--threshold", f"radial_coverage={c['intr_area']}")
+                        iv = ws.validate(irun["id"])
+                        row["intrinsics_validation"] = iv
+                        if iv["outcome"] != "passed":
+                            raise RuntimeError(f"intrinsics validation {iv['outcome']}: "
+                                               + ", ".join(b["id"] for b in iv.get("not_passed", []) if b["class"] != "advisory"))
+                        ws.cli("adopt", "latest", "--yes")
+                        par = None
+                    else:
+                        par = ws.params_from_run(irun["id"], "camera_intrinsics", "cam", "mscal intrinsics")
                 else:
                     fmt, path = c["ref_intrinsics"]
                     src = euroc_as_camchain(path, f"{ws.root}/_euroc_ref_camchain.yaml") if fmt == "euroc" else path
@@ -344,7 +359,7 @@ def batch_camera_imu(name, out, holdout=False, res_extra=None):
                     par = ws.cli("params", "list").split()[0]
                 ws.cli("dataset", "import", c["imu_seq"], "--bind", f"{c['cam']}=cam", "--bind", "imu0=imu")
                 ws.cli("task", "create", "--kind", "camera_imu", "--sensor", "cam", "--sensor", "imu", "--dataset", "latest",
-                       "--target", c["target"], "--input", f"intrinsics={par}", "--set", f"max_shift_s={shift}")
+                       "--target", c["target"], *(["--input", f"intrinsics={par}"] if par else []), "--set", f"max_shift_s={shift}")
             except RuntimeError as e:
                 emit(out, dict(row, status="setup_failed", message=str(e)))
                 continue
@@ -358,7 +373,8 @@ def batch_camera_imu(name, out, holdout=False, res_extra=None):
                 d = run["diagnostics"]
                 return {"error": dict(err, shift_s=shift_s), "T_cam_imu": T.tolist(),
                         "accurate": err["rot_deg"] <= a["rot_deg"] and err["trans_m"] <= a["trans_m"] and abs(shift_s) <= a["shift_s"],
-                        "diagnostics": {k: d.get(k) for k in ("excitation_rad_s", "segments", "pairs", "inliers", "frames_posed", "frames")},
+                        "diagnostics": {k: d.get(k) for k in ("excitation_rad_s", "segments", "pairs", "inliers", "frames_posed", "frames",
+                                                              "intrinsics_area_of_use")},
                         "summary": f"rot {err['rot_deg']:.3f} deg, trans {err['trans_m'] * 1e3:.1f} mm, shift {shift_s * 1e3:+.2f} ms"}
 
             emit(out, finish(row, ws, run, timing, evaluate))
@@ -508,6 +524,9 @@ if __name__ == "__main__":
     ap.add_argument("--data", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--only", default="")
+    ap.add_argument("--intrinsics", choices=("params", "active"), default="params",
+                    help="camera_imu own_* variants: mscal's intrinsics imported as a parameter set (cycles 1-3) or "
+                         "validated and adopted (addendum 4)")
     ARGS = ap.parse_args()
     REV = revision()
     os.makedirs(ARGS.out, exist_ok=True)

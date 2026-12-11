@@ -286,3 +286,26 @@ checks, `gravity_magnitude`, `trajectory_scale` (Required). No threshold changes
 4. Synthetic: known-answer runs with corners beyond a validated area (excluded, answer unchanged within
    the existing tolerance), with external intrinsics and a declared area (Inconclusive), and with too few
    views left (the run fails and names the exclusion).
+
+## Addendum 4 (2026-12-11): camera–IMU baseline with validated and adopted intrinsics, fixed before the run
+
+Owner request (2026-12-11): re-run the 27 camera–IMU cases that addendum 3 moved from Passed to Inconclusive,
+to establish an updated baseline.
+
+Why a re-run alone is not enough: cycles 1–3 bound mscal's own intrinsics to camera–IMU as an *imported
+parameter set* (`own_intr*` variants: the intrinsics run exported and imported back). Under addendum 3 an
+imported set has no validated area of use, so re-running unchanged would give Inconclusive by construction.
+
+Change (harness only, `scripts/bench/bench.py --intrinsics active`): for the `own_intr*` variants the
+intrinsics run is validated with the default acceptance settings and, for the TUM-VI fisheye lenses, the
+radius the dataset e2e declares (`radial_coverage` 560 px at 1024, 280 px at 512; EuRoC: the lit image),
+then adopted; camera–IMU binds the Active result. If the intrinsics validation does not pass, the case is
+recorded as `setup_failed` with the reason (no fallback to the imported set). `ref_intr` variants are
+unchanged (published intrinsics imported): Inconclusive by design, reported as such.
+
+Scope: all 53 camera–IMU cases of the batches `camera_imu`, `holdout_camera_imu`,
+`holdout2_camera_imu_1024` (the 27 plus the 26 that were already Failed or Inconclusive), at one commit, with
+the Release (headless) binary. No algorithm, validator or threshold change; accuracy criteria as in the plan
+(0.5°, 20 mm, 2 ms). Reported per case: outcome before (cycle 3) and now, accuracy, corners and views the
+area excluded. Results go to `~/mscal_bench/cycle4_<commit>/` (outside the repository) and the summary to
+`docs/evidence/validation_cycle3.md`.
