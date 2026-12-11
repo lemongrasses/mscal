@@ -14,9 +14,13 @@
 //   kitti_cam_to_cam   camera_intrinsics             KITTI raw calib_cam_to_cam.txt; selector "00".."03"
 //   kitti_velo_to_cam  lidar_camera                  KITTI raw calib_velo_to_cam.txt (p_cam = R p_velo + T)
 //   kitti_imu_to_velo  lidar_imu                     KITTI raw calib_imu_to_velo.txt (p_velo = R p_imu + T)
+//   dso_camera         camera_intrinsics             DSO camera.txt (RadTan / EquiDistant / Pinhole; relative form
+//                                                    converted as DSO does)
 //   auto               (by content and kind)         one of the above
 //
-// Units: metres, seconds, pixels (all the formats above use them; nothing is rescaled).
+// Units: metres, seconds, pixels (all the formats above use them; nothing is rescaled, except DSO's relative
+// form, which DSO itself defines in image sizes). Values that look like another unit (normalised intrinsics,
+// millimetres, milliseconds) or are not finite are refused by algorithms::check_result_values.
 
 #include <filesystem>
 #include <string>

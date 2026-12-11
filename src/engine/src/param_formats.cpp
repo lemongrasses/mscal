@@ -294,12 +294,97 @@ Result<ParsedParameters> mscal_json(const std::filesystem::path& file, const std
   return p;
 }
 
+
+// DSO camera.txt (github.com/JakobEngel/dso, src/util/Undistort.cpp): line 1 the input camera,
+// "[Model] fx fy cx cy p...", line 2 the input width and height; lines 3-4 the rectified output (not used).
+// Relative form (as DSO's readFromFile): cx < 1 and cy < 1 -> fx*W, fy*H, cx*W - 0.5, cy*H - 0.5.
+Result<ParsedParameters> dso_camera(const std::filesystem::path& file, const std::string& kind) {
+  if (kind != "camera_intrinsics") return make_error("params.kind", "dso_camera provides camera_intrinsics");
+  std::ifstream in(file);
+  if (!in) return make_error("params.io", "cannot read '" + file.string() + "'");
+  std::string l1, l2;
+  std::getline(in, l1);
+  std::getline(in, l2);
+  std::istringstream s1(l1);
+  std::string model;
+  std::vector<double> v;
+  std::string tok;
+  bool first = true;
+  while (s1 >> tok) {
+    try {
+      std::size_t used = 0;
+      const double x = std::stod(tok, &used);
+      if (used != tok.size()) return make_error("params.format", "DSO camera line 1: '" + tok + "' is not a number");
+      v.push_back(x);
+    } catch (const std::exception&) {
+      if (!first) return make_error("params.format", "DSO camera line 1: '" + tok + "' is not a number");
+      model = tok;
+    }
+    first = false;
+  }
+  if (model.empty()) {  // DSO's unprefixed forms
+    if (v.size() == 8) model = "RadTan";
+    else if (v.size() == 5) model = v[4] == 0.0 ? "Pinhole" : "FOV";
+  }
+  const std::size_t need = (model == "Pinhole" || model == "FOV") ? 5 : 8;
+  if (model == "FOV") return make_error("params.format", "DSO FOV (ATAN) camera model is not supported (radtan, equidistant, pinhole)");
+  if (model == "KannalaBrandt") {
+    return make_error("params.format", "DSO KannalaBrandt is not supported (its parameterisation is not documented); write it as EquiDistant if it is the same");
+  }
+  if (model != "RadTan" && model != "EquiDistant" && model != "Pinhole") {
+    return make_error("params.format", "DSO camera line 1: model '" + model + "' unknown (RadTan, EquiDistant, Pinhole)");
+  }
+  if (v.size() != need) return make_error("params.format", "DSO " + model + " needs " + std::to_string(need) + " numbers on line 1, found " + std::to_string(v.size()));
+  int w = 0, h = 0;
+  {
+    std::istringstream s2(l2);
+    if (!(s2 >> w >> h) || w <= 0 || h <= 0) return make_error("params.format", "DSO camera line 2: input width and height expected");
+  }
+  double fx = v[0], fy = v[1], cx = v[2], cy = v[3];
+  std::string units = "pixels (absolute)";
+  if (cx < 1 && cy < 1) {
+    fx *= w, fy *= h, cx = cx * w - 0.5, cy = cy * h - 0.5;
+    units = "relative to the image size in the file; converted as DSO does: fx*W, fy*H, cx*W - 0.5, cy*H - 0.5";
+  } else if (cx < 1 || cy < 1) {
+    return make_error("params.format", "DSO camera line 1: one of cx, cy is below 1 and the other not: neither relative nor absolute");
+  }
+  std::vector<double> dist(4, 0.0);
+  if (model != "Pinhole") dist.assign(v.begin() + 4, v.end());
+  ParsedParameters p;
+  p.values = camera_values(model == "EquiDistant" ? "pinhole-equi" : "pinhole-radtan", w, h, fx, fy, cx, cy, dist);
+  p.frames = {{"image", "DSO input (raw, distorted) image, " + std::to_string(w) + "x" + std::to_string(h) + " px (line 2)"},
+              {"intrinsics", "DSO " + model + " fx fy cx cy" +
+                                 (model == "RadTan" ? " k1 k2 r1 r2 (= OpenCV k1 k2 p1 p2)" : model == "EquiDistant" ? " k1 k2 k3 k4 (OpenCV fisheye)" : " (no distortion)") +
+                                 "; " + units},
+              {"not_applicable", "lines 3-4 (DSO's rectified output camera) are not part of this set"}};
+  return p;
+}
+
 // Format of a file from its content (and, for the two KITTI R/T files, the kind asked for).
 std::string detect_format(const std::filesystem::path& file, const std::string& kind) {
   std::ifstream in(file);
   std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
   auto has = [&](const char* s) { return text.find(s) != std::string::npos; };
   if (has("mscal.calibration_export")) return "mscal_json";
+  {  // DSO camera.txt: a model keyword and numbers, or 5 / 8 bare numbers, then "W H"
+    std::istringstream ls(text);
+    std::string l1, l2;
+    std::getline(ls, l1);
+    std::getline(ls, l2);
+    std::istringstream a(l1), b(l2);
+    std::string head;
+    a >> head;
+    const bool keyword = head == "RadTan" || head == "EquiDistant" || head == "KannalaBrandt" || head == "FOV" || head == "Pinhole";
+    int n = 0;
+    double x = 0;
+    if (!keyword) {
+      std::istringstream a2(l1);
+      while (a2 >> x) ++n;
+    }
+    int w = 0, h = 0;
+    std::string rest;
+    if ((keyword || ((n == 5 || n == 8) && l1.find(':') == std::string::npos)) && (b >> w >> h) && !(b >> rest)) return "dso_camera";
+  }
   if (has("S_00:") || has("K_00:")) return "kitti_cam_to_cam";
   if (has("\nR:") || text.rfind("R:", 0) == 0) {
     if (kind == "lidar_imu") return "kitti_imu_to_velo";
@@ -316,7 +401,8 @@ std::string detect_format(const std::filesystem::path& file, const std::string& 
 
 const std::vector<std::string>& parameter_formats() {
   static const std::vector<std::string> f = {"auto", "mscal_json", "kalibr_camchain", "kalibr_imu", "opencv_yaml",
-                                             "ros_camera_info", "kitti_cam_to_cam", "kitti_velo_to_cam", "kitti_imu_to_velo"};
+                                             "ros_camera_info", "kitti_cam_to_cam", "kitti_velo_to_cam", "kitti_imu_to_velo",
+                                             "dso_camera"};
   return f;
 }
 
@@ -336,6 +422,7 @@ Result<ParsedParameters> parse_parameter_file(const std::string& format_in, cons
   else if (format == "kitti_cam_to_cam") p = kitti_cam_to_cam(file, kind, selector);
   else if (format == "kitti_velo_to_cam") p = kitti_velo_to_cam(file, kind);
   else if (format == "kitti_imu_to_velo") p = kitti_imu_to_velo(file, kind);
+  else if (format == "dso_camera") p = dso_camera(file, kind);
   if (p.ok()) p.value().format = format;
   return p;
 }

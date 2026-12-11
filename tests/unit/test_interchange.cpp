@@ -299,6 +299,97 @@ TEST_F(Interchange, WrongFilesAreRefused) {
   EXPECT_NE(p.error().message.find("rational_polynomial"), std::string::npos) << p.error().message;
 }
 
+
+// Malformed and ambiguous external files: every one refused with a reason, none read as something else.
+TEST_F(Interchange, UnsafeOrAmbiguousExternalFilesAreRefused) {
+  const std::string cam = "cam0:\n  camera_model: pinhole\n  intrinsics: [500.0, 500.0, 320.0, 240.0]\n  distortion_model: radtan\n"
+                          "  distortion_coeffs: [0.0, 0.0, 0.0, 0.0]\n  resolution: [640, 480]\n";
+  auto chain = [&](const std::string& t, const std::string& shift) {
+    return cam + "  T_cam_imu:\n  - [1.0, 0.0, 0.0, " + t + "]\n  - [0.0, 1.0, 0.0, 0.0]\n  - [0.0, 0.0, 1.0, 0.0]\n  - [0.0, 0.0, 0.0, 1.0]\n"
+                 "  timeshift_cam_imu: " + shift + "\n";
+  };
+  struct Case {
+    std::string name, text, format, kind, expect;
+  };
+  const std::vector<Case> cases = {
+      {"nan_translation.yaml", chain(".nan", "0.0"), "kalibr_camchain", "camera_imu", "not a finite number"},
+      {"inf_shift.yaml", chain("0.05", ".inf"), "kalibr_camchain", "camera_imu", "not a finite number"},
+      {"millimetres.yaml", chain("50.0", "0.0"), "kalibr_camchain", "camera_imu", "metres"},
+      {"milliseconds.yaml", chain("0.05", "15.0"), "kalibr_camchain", "camera_imu", "seconds"},
+      {"three_rows.yaml", cam + "  T_cam_imu:\n  - [1, 0, 0, 0]\n  - [0, 1, 0, 0]\n  - [0, 0, 1, 0]\n", "kalibr_camchain", "camera_imu", "T_cam_imu"},
+      {"truncated.yaml", cam.substr(0, 60), "kalibr_camchain", "camera_intrinsics", ""},
+      {"nan_focal.yaml", "image_width: 640\nimage_height: 480\ncamera_matrix:\n  data: [.nan,0,320,0,500,240,0,0,1]\n"
+                         "distortion_coefficients:\n  data: [0,0,0,0,0]\n", "opencv_yaml", "camera_intrinsics", ""},
+      {"normalised.yaml", "image_width: 640\nimage_height: 480\ncamera_matrix:\n  data: [0.78,0,0.5,0,1.04,0.5,0,0,1]\n"
+                          "distortion_coefficients:\n  data: [0,0,0,0,0]\n", "opencv_yaml", "camera_intrinsics", "normalised"},
+      {"other_resolution.yaml", "image_width: 640\nimage_height: 480\ncamera_name: c\ncamera_matrix:\n  data: [1000,0,960,0,1000,600,0,0,1]\n"
+                                "distortion_model: plumb_bob\ndistortion_coefficients:\n  data: [0,0,0,0,0]\n", "ros_camera_info", "camera_intrinsics", "outside"},
+      {"short_k.txt", "S_00: 1392 512\nK_00: 984.2 0 690 0 980.8\nD_00: 0 0 0 0 0\n", "kitti_cam_to_cam", "camera_intrinsics", "K_00"},
+      {"nan_r.txt", "R: nan 0 0 0 1 0 0 0 1\nT: 0 0 0\n", "kitti_velo_to_cam", "lidar_camera", ""},
+      {"mirror_mm.txt", "R: 1 0 0 0 1 0 0 0 1\nT: 810 -320 800\n", "kitti_imu_to_velo", "lidar_imu", "metres"},
+      {"empty.txt", "", "auto", "camera_intrinsics", "cannot tell the format"},
+      {"cut.json", "{\"schema\": \"mscal.calibration_export.v3\", \"kind\": \"camera_intr", "mscal_json", "camera_intrinsics", "not an mscal"},
+      {"dso_mixed.txt", "RadTan 0.6 0.9 0.5 240 0 0 0 0\n640 480\ncrop\n640 480\n", "dso_camera", "camera_intrinsics", "neither relative"},
+      {"dso_fov.txt", "0.6 0.9 0.5 0.5 0.9\n640 480\ncrop\n640 480\n", "dso_camera", "camera_intrinsics", "FOV"},
+      {"dso_kb.txt", "KannalaBrandt 500 500 320 240 0 0 0 0\n640 480\ncrop\n640 480\n", "dso_camera", "camera_intrinsics", "KannalaBrandt"},
+      {"dso_short.txt", "RadTan 500 500 320 240 0 0\n640 480\n", "dso_camera", "camera_intrinsics", "needs 8"},
+  };
+  for (const auto& c : cases) {
+    write_text(root_ / c.name, c.text);
+    ParameterImport pi;
+    pi.file = root_ / c.name;
+    pi.format = c.format;
+    pi.kind = c.kind;
+    pi.sensors = c.kind == "camera_intrinsics" ? std::vector<std::string>{"cam0"}
+                 : c.kind == "camera_imu"      ? std::vector<std::string>{"cam0", "imu0"}
+                 : c.kind == "lidar_camera"    ? std::vector<std::string>{"cam0", "lidar0"}
+                                               : std::vector<std::string>{"lidar0", "imu0"};
+    pi.source_type = "manual";
+    const auto p = engine_->import_parameters(pi);
+    ASSERT_FALSE(p.ok()) << c.name << " was imported";
+    std::printf("  %-22s refused: %s\n", c.name.c_str(), p.error().message.c_str());
+    if (!c.expect.empty()) EXPECT_NE(p.error().message.find(c.expect), std::string::npos) << c.name << ": " << p.error().message;
+  }
+  EXPECT_TRUE(engine_->parameter_sets().empty());
+}
+
+// DSO camera.txt (the rig carries one, docs/timing.md): absolute and relative forms give the same camera.
+TEST_F(Interchange, DsoCameraFilesInAbsoluteAndRelativeForm) {
+  const double fx = 458.654, fy = 457.296, cx = 367.215, cy = 248.375, W = 752, H = 480;
+  char abs_line[256], rel_line[256];
+  std::snprintf(abs_line, sizeof(abs_line), "RadTan %.17g %.17g %.17g %.17g -0.28340811 0.07395907 0.00019359 1.76187114e-05\n", fx, fy, cx, cy);
+  std::snprintf(rel_line, sizeof(rel_line), "%.17g %.17g %.17g %.17g -0.28340811 0.07395907 0.00019359 1.76187114e-05\n", fx / W, fy / H,
+                (cx + 0.5) / W, (cy + 0.5) / H);
+  write_text(root_ / "dso_abs.txt", std::string(abs_line) + "752 480\ncrop\n640 480\n");
+  write_text(root_ / "dso_rel.txt", std::string(rel_line) + "752 480\ncrop\n640 480\n");  // unprefixed 8 numbers: RadTan
+  write_text(root_ / "dso_equi.txt", "EquiDistant 190.97 190.97 254.93 256.89 0.0034 0.0007 -0.0020 0.0002\n512 512\nnone\n512 512\n");
+  write_text(root_ / "dso_pin.txt", "Pinhole 500 500 320 240 0\n640 480\nnone\n640 480\n");
+  auto import = [&](const char* file) {
+    ParameterImport pi;
+    pi.file = root_ / file;
+    pi.format = "auto";
+    pi.kind = "camera_intrinsics";
+    pi.sensors = {"cam0"};
+    pi.source_type = "prior_system";
+    const auto p = engine_->import_parameters(pi);
+    EXPECT_TRUE(p.ok()) << file << ": " << (p.ok() ? "" : p.error().to_string());
+    if (p.ok()) EXPECT_EQ(p.value().source.format, "dso_camera") << file;
+    return p.ok() ? p.value().values : Json();
+  };
+  const Json a = import("dso_abs.txt"), r = import("dso_rel.txt");
+  ASSERT_TRUE(a.is_object() && r.is_object());
+  EXPECT_EQ(a["model"], "pinhole-radtan");
+  EXPECT_EQ(a["width"], 752);
+  for (const char* k : {"fx", "fy", "cx", "cy"}) EXPECT_NEAR(a["intrinsics"][k].get<double>(), r["intrinsics"][k].get<double>(), 1e-9) << k;
+  EXPECT_NEAR(r["intrinsics"]["cx"].get<double>(), cx, 1e-9);  // relative form: cx*W - 0.5 (DSO's convention)
+  EXPECT_EQ(a["distortion"]["coefficients"], r["distortion"]["coefficients"]);
+  const Json e = import("dso_equi.txt");
+  EXPECT_EQ(e["model"], "pinhole-equi");
+  EXPECT_EQ(e["distortion"]["coefficients"].size(), 4u);
+  const Json p = import("dso_pin.txt");
+  EXPECT_EQ(p["distortion"]["coefficients"], Json::array({0.0, 0.0, 0.0, 0.0}));
+}
+
 // Reference files written by other tools (not in the repository).
 TEST_F(Interchange, ReferenceFilesFromKalibrAndKitti) {
   const char* root = std::getenv("MSCAL_DATASETS");

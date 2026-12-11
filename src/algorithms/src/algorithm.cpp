@@ -35,20 +35,62 @@ Status check_rigid(const Json& T, const std::string& what) {
   return ok_status();
 }
 
+// Every number finite (YAML .nan / .inf parse as numbers; a NaN passes comparisons silently).
+Status check_finite(const Json& j, const std::string& path) {
+  if (j.is_number_float() && !std::isfinite(j.get<double>())) return make_error("params.values", path + " is not a finite number");
+  if (j.is_object()) {
+    for (const auto& [k, v] : j.items()) MSCAL_TRY(check_finite(v, path.empty() ? k : path + "." + k));
+  }
+  if (j.is_array()) {
+    for (std::size_t i = 0; i < j.size(); ++i) MSCAL_TRY(check_finite(j[i], path + "[" + std::to_string(i) + "]"));
+  }
+  return ok_status();
+}
+
+// A sensor-to-sensor translation on one rig beyond this is taken for a unit error (millimetres for metres).
+constexpr double kMaxRigTranslationM = 10.0;
+
+Status check_extrinsic(const Json& values, const char* key) {
+  if (!values.contains(key)) return make_error("params.values", std::string("missing ") + key);
+  MSCAL_TRY(check_rigid(values[key], key));
+  const auto& t = values[key]["translation"];
+  const double n = std::sqrt(t[0].get<double>() * t[0].get<double>() + t[1].get<double>() * t[1].get<double>() +
+                             t[2].get<double>() * t[2].get<double>());
+  if (n > kMaxRigTranslationM) {
+    return make_error("params.values", std::string(key) + ".translation is " + std::to_string(n) +
+                                           " long: mscal uses metres (a file in millimetres?); refused rather than guessed");
+  }
+  if (values.contains("timeshift_cam_imu_s") && std::abs(values["timeshift_cam_imu_s"].get<double>()) > 1.0) {
+    return make_error("params.values", "timeshift_cam_imu_s is " + std::to_string(values["timeshift_cam_imu_s"].get<double>()) +
+                                           " s: mscal uses seconds (a file in milliseconds?); refused rather than guessed");
+  }
+  return ok_status();
+}
+
 }  // namespace
 
 Status check_result_values(const std::string& kind, const Json& values) {
+  MSCAL_TRY(check_finite(values, ""));
   if (kind == "camera_intrinsics") {
     auto c = camera_intrinsics::CameraModel::from_json(values);
     if (!c.ok()) return c.error();
-    if (c.value().width <= 0 || c.value().height <= 0 || !(c.value().fx > 0) || !(c.value().fy > 0)) {
+    const auto& m = c.value();
+    if (m.width <= 0 || m.height <= 0 || m.width > 100000 || m.height > 100000 || !(m.fx > 0) || !(m.fy > 0)) {
       return make_error("params.values", "camera intrinsics need a positive image size and focal length");
+    }
+    if (m.fx < 10 || m.fy < 10) {
+      return make_error("params.values", "focal length " + std::to_string(m.fx) + " / " + std::to_string(m.fy) +
+                                             " px: normalised intrinsics (relative to the image size)? mscal needs pixels; refused rather than guessed");
+    }
+    if (!(m.cx > 0 && m.cx < m.width && m.cy > 0 && m.cy < m.height)) {
+      return make_error("params.values", "principal point (" + std::to_string(m.cx) + ", " + std::to_string(m.cy) + ") is outside the " +
+                                             std::to_string(m.width) + "x" + std::to_string(m.height) + " image (another resolution, or relative values?)");
     }
     return ok_status();
   }
-  if (kind == "camera_imu") return values.contains("T_cam_imu") ? check_rigid(values["T_cam_imu"], "T_cam_imu") : make_error("params.values", "missing T_cam_imu");
-  if (kind == "lidar_camera") return values.contains("T_cam_lidar") ? check_rigid(values["T_cam_lidar"], "T_cam_lidar") : make_error("params.values", "missing T_cam_lidar");
-  if (kind == "lidar_imu") return values.contains("T_lidar_imu") ? check_rigid(values["T_lidar_imu"], "T_lidar_imu") : make_error("params.values", "missing T_lidar_imu");
+  if (kind == "camera_imu") return check_extrinsic(values, "T_cam_imu");
+  if (kind == "lidar_camera") return check_extrinsic(values, "T_cam_lidar");
+  if (kind == "lidar_imu") return check_extrinsic(values, "T_lidar_imu");
   if (kind == "imu_noise") {
     if (!values.contains("kalibr")) return make_error("params.values", "missing the noise densities and random walks (kalibr)");
     for (const char* key : {"accelerometer_noise_density", "accelerometer_random_walk", "gyroscope_noise_density", "gyroscope_random_walk"}) {

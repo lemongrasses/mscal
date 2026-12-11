@@ -309,5 +309,43 @@ TEST_F(CameraImuAreaTest, ExternalIntrinsicsAreNeverFormallyValidatedEvenWithADe
   EXPECT_EQ(v.outcome, model::Outcome::Inconclusive);
 }
 
+// An mscal intrinsics export re-imported as an external parameter set carries validation.area_of_use in the file,
+// but an external set is never a validated input: the area source is "none" and the result stays Inconclusive.
+TEST_F(CameraImuAreaTest, AnMscalExportReimportedAsExternalIsNotAValidatedArea) {
+  adopt_intrinsics(250);
+  std::string slot;
+  for (const auto& st : engine_->active_slots()) {
+    if (st.run.kind == "camera_intrinsics") slot = st.slot_key;
+  }
+  ASSERT_FALSE(slot.empty());
+  ExportOptions eo;
+  eo.out_dir = root_ / "intrinsics_export";
+  eo.yaml = eo.html = false;
+  const auto ex = engine_->export_slot(slot, eo);
+  ASSERT_TRUE(ex.ok()) << ex.error().to_string();
+  std::ifstream f(root_ / "intrinsics_export" / "calibration.json");
+  const Json doc = Json::parse(f);
+  ASSERT_EQ(doc["validation"]["area_of_use"]["radius_px"].get<double>(), 250.0);  // the file says where it was validated
+  ParameterImport pi;
+  pi.kind = "camera_intrinsics";
+  pi.sensors = {cam_};
+  pi.file = root_ / "intrinsics_export" / "calibration.json";
+  pi.source_type = "prior_system";
+  const auto ext = engine_->import_parameters(pi);
+  ASSERT_TRUE(ext.ok()) << ext.error().to_string();
+  EXPECT_EQ(ext.value().source.format, "mscal_json");
+
+  const auto run = run_camera_imu(Json::object(), ext.value().id);
+  ASSERT_EQ(run.status, model::RunStatus::Succeeded) << run.message;
+  print_area(run);
+  EXPECT_EQ(run.diagnostics["intrinsics_area_of_use"]["source"], "none");
+  EXPECT_EQ(run.diagnostics["intrinsics_area_of_use"]["corners_excluded"].get<int>(), 0);
+  for (const auto& in : run.inputs) EXPECT_FALSE(in.area_of_use.is_object()) << in.name;
+  auto v = engine_->validate(run.id, model::ValidationMode::Acceptance).value();
+  EXPECT_EQ(check(v, "intrinsics_area_of_use").status, model::CheckStatus::Skipped);
+  EXPECT_EQ(v.outcome, model::Outcome::Inconclusive);
+}
+
+
 }  // namespace
 }  // namespace mscal::engine

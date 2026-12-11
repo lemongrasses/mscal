@@ -29,6 +29,7 @@ and the accuracy acceptance with the parameter set.
 | `kitti_cam_to_cam` | camera_intrinsics | yes (`--select 00`) | — | KITTI raw `calib_cam_to_cam.txt`, unrectified K / D |
 | `kitti_velo_to_cam` | lidar_camera | yes | `calib_velo_to_cam.txt` | KITTI raw R / T |
 | `kitti_imu_to_velo` | lidar_imu | yes | `calib_imu_to_velo.txt` | KITTI raw R / T |
+| `dso_camera` | camera_intrinsics | yes | — | DSO `camera.txt` (line 1 `RadTan` / `EquiDistant` / `Pinhole`, or DSO's unprefixed 8 / 5 numbers; line 2 the input size). Relative form (cx < 1 and cy < 1, as DSO decides) converted as DSO does: fx·W, fy·H, cx·W − 0.5, cy·H − 0.5. Lines 3–4 (DSO's rectified output) are not read. `FOV` and `KannalaBrandt` refused |
 | `auto` | | yes | | recognised from the content; the two KITTI R / T files by the kind asked for |
 
 The mscal-only files `camera_imu.yaml`, `lidar_camera.yaml` and `lidar_imu.yaml` are still written for
@@ -46,8 +47,31 @@ reading by people; they are not import formats (use the standard ones above).
 | intrinsics | fx, fy, cx, cy of the distorted (raw) image; radtan k1 k2 p1 p2 [k3]; equidistant k1..k4 (OpenCV fisheye = Kalibr equidistant) | px |
 | IMU noise | densities: rad/s/√Hz, m/s²/√Hz; random walks: rad/s²/√Hz, m/s³/√Hz | |
 
-None of the formats is rescaled on import or export. Rotations must be proper rotations: a reflection
-(determinant −1, a left-handed frame) is refused.
+None of the formats is rescaled on import or export (DSO's relative form is DSO's own definition, converted
+as DSO converts it). Rotations must be proper rotations: a reflection (determinant −1, a left-handed frame) is
+refused.
+
+Values are checked after parsing (`algorithms::check_result_values`), whatever the format; a file that looks like
+another unit is **refused rather than guessed**:
+
+| Refused | Taken for |
+|---|---|
+| any number not finite (YAML `.nan`, `.inf`) | a broken file |
+| focal length below 10 px | normalised intrinsics (relative to the image size) |
+| principal point outside the image | intrinsics of another resolution, or relative values |
+| sensor-to-sensor translation longer than 10 m | millimetres |
+| `timeshift_cam_imu` beyond ±1 s | milliseconds |
+| truncated, wrong-sized or unparsable entries | (named in the message) |
+
+An external parameter set is never a validated input, even an mscal `calibration.json` that carries
+`validation.area_of_use`: as an input of camera–IMU or LiDAR–camera its area source is `none` (or `declared`),
+and their validation stays Inconclusive (`tests/unit/test_camera_imu_area.cpp`,
+`AnMscalExportReimportedAsExternalIsNotAValidatedArea`). To use a calibration formally, calibrate and validate it
+in mscal.
+
+Not read today (open, depends on what the rig provides): `sensor_msgs/CameraInfo` and `/tf_static` from a rosbag2
+(the rig's recorder writes neither topic: `docs/timing.md`; its installed ROS camera_info file is read as
+`ros_camera_info`); Kalibr multi-camera chains beyond one camera per import (the rig has one camera).
 
 ## What does not travel
 
