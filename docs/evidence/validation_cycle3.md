@@ -96,9 +96,15 @@ predate the area), so none is formally validated any more; their accuracy is unc
 
 - `scripts/dev.sh build && scripts/dev.sh test` (dev, GUI): 161 of 161, with `MSCAL_DATASETS` (dataset e2e
   included, reference comparison); headless `-Werror` build and tests: 137 of 137.
-- ARM64: see the local CI summary of the milestone commit.
+- Local CI (`scripts/ci_local.sh`) on f6256b0: x86_64 headless 137/137, x86_64 dev 161/161, ARM64 Jetson-like
+  (cross-compiled against the device's libraries, tests emulated; not the real Jetson) headless 137/137, dev
+  161/161.
 
 ## Open
+
+- LiDAR–camera also binds the intrinsics: its binding carries the area and its results go stale on an area
+  change, but its board poses still use every corner (KI-7, open downstream). LiDAR results are candidate results
+  only, so no formal validation rests on them.
 
 - No real recording exercises corners beyond a validated area; a rig recording with the target near the image
   edges would (the owner's rig data, when available).

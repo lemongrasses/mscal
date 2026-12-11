@@ -38,6 +38,11 @@ An issue stays here until its cause is found and fixed. "Could not reproduce" do
   validated area; external intrinsics or a radius declared on the camera–IMU task alone give Inconclusive
   (owner, 2026-12-11: a declared ROI is not a validated ROI). Re-adopting the intrinsics within another area
   makes the camera–IMU result stale. Evidence: `docs/evidence/validation_cycle3.md`.
+- Still open (downstream): LiDAR–camera (`lidar_camera.target_planes`) is the other algorithm with a
+  camera_intrinsics input. Its binding carries the area of use and its results go stale when the intrinsics
+  are re-adopted within another area, but its board poses still use every detected corner, also beyond the
+  area. LiDAR results are candidate results only (never formally accepted, KI-2/KI-3), so no formal
+  validation rests on those corners; restricting them is a later step.
 - Owner decisions (2026-12-11): the one-cell band stays (the capture window shows it as extrapolated, KI-7
   indicator); `extrapolation_ratio` stays Advisory until evidence supports a principled Required threshold.
 
