@@ -126,21 +126,26 @@ translation difference from 23 cm to 2.1 cm.
 provider calibration; displacement norms and rotation angles over 1 s windows are compared (no world
 alignment needed).
 
-| Run (IMU) | Displacement ratio odometry / ground truth, median (IQR), n | Rotation ratio (> 5°) | Best time offset | trajectory_scale of the run |
-|---|---|---|---|---|
-| alphasense `imu` | 1.0091 (0.986–1.031), 752 | 1.0078 | +40 ms | 0.978 |
-| Ouster `os_imu` | 1.0089 (0.983–1.034), 755 | 1.0087 | +75 ms | 0.993 |
-| ADIS `imu_adis` | 1.0064 (0.979–1.037), 756 | 1.0071 | −5 ms | 0.992 |
+The odometry times of each run are relative to its own IMU stream's first sample (`--origin-ns` per run: imu0
+1629728522001137600, imu1 1629728522037356078, imu2 1629728521956291691); the odometry itself is the same in the
+three runs (path 41.45 m), so the comparison is one comparison, repeated:
 
-By window rotation the ratio is 1.010–1.016 below 40°/s and 0.979–0.986 above; by speed no trend
-(0.98–1.02). The odometry is the same in all three runs (path 41.45 m); only the IMU differs.
+| Run (IMU) | Displacement ratio odometry / ground truth, as stamped: median (IQR), n | After the best time offset | Rotation ratio (> 5°) | trajectory_scale of the run |
+|---|---|---|---|---|
+| alphasense `imu` | 1.0091 (0.986–1.031), 752 | 1.0070 at +40 ms | 1.0078 | 0.978 |
+| Ouster `os_imu` | 1.0090 (0.987–1.031), 752 | 1.0070 at +40 ms | 1.0080 | 0.993 |
+| ADIS `imu_adis` | 1.0091 (0.987–1.031), 752 | 1.0070 at +40 ms | 1.0078 | 0.992 |
+
+The best offset (+40 ms, speed correlation 0.966) is one offset between the LiDAR stamps and the ground-truth stamps.
+By window rotation the ratio is 1.010–1.016 below 40°/s and 0.98 above; by speed no trend (0.98–1.02).
 
 Reading (reference comparison; the ground truth is the provider's, accuracy not stated here):
-- On this recording the LiDAR odometry is **not short**: it is 0.6–0.9 % long against the ground truth. The
-  ≈ 2 % shortfall seen on UZH run 2 against the Vicon prism (above) does not reproduce on the second
-  recording with the same LiDAR model, so a range-scale error of the Ouster is unlikely to be the cause there.
-- trajectory_scale ≈ 1 / 1.008 = 0.992 is what a 0.8 % long odometry gives with a correct accelerometer: the
-  ADIS and Ouster IMUs (0.992, 0.993) fit that; the alphasense IMU (0.978) needs a further ≈ 1.4 % from its
-  own accelerometer (its fitted gravity 9.50 m/s², static |a| at the start 9.73–9.77 m/s²).
+- On this recording the LiDAR odometry is **not short**: it is ≈ 0.7–0.9 % long against the ground truth. UZH run 2
+  (same LiDAR model) gave 1.5–3 % short against the Vicon prism, so no single fixed range scale explains both
+  recordings; a range-scale component on either recording is not excluded by this.
+- trajectory_scale ≈ 1 / 1.008 = 0.992 is what a 0.8 % long odometry gives with a correct accelerometer: the ADIS and
+  Ouster IMUs (0.992, 0.993) fit that. The alphasense IMU (0.978) needs a further ≈ 1.4 %; an accelerometer scale
+  of that IMU is a hypothesis (its fitted gravity 9.50 m/s² supports it; its static |a| at the start, 9.73–9.77
+  m/s², differs from the ADIS's by only ≈ 0.3 %), not established.
 - The smaller ratio in fast rotations (0.98 above 40°/s) is seen here too, as on UZH: that part is in the
   odometry during fast turns, not in the reference.
