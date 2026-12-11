@@ -44,6 +44,8 @@ struct CameraImuCaptureStatus {
   // run poses); with source "none" every frame with the target.
   std::string area_source = "none";
   double area_radius_px = 0;
+  std::array<double, 2> area_centre_px{};  // principal point of the intrinsics the run will bind (else the image centre)
+  bool intrinsics_stale = false;  // the Active intrinsics are no longer valid (their reasons in the status)
   bool intrinsics_adopted = false;  // an Active camera_intrinsics result exists for the camera
   bool intrinsics_external = false;  // the task binds external intrinsics
   std::size_t frames_in_area = 0;

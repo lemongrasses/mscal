@@ -203,7 +203,8 @@ def main():
         cli("adopt", "latest", "--yes")
         intr = cli.latest_run()["result"]["intrinsics"]
         print(f"intrinsics: fx {intr['fx']:.2f} fy {intr['fy']:.2f} cx {intr['cx']:.2f} cy {intr['cy']:.2f} "
-              f"(rendered 500 500 320 240), validated within r <= {AREA_PX} px (declared)")
+              f"(rendered 500 500 320 240); area r <= {AREA_PX} px declared on the intrinsics task and checked by "
+              "its validation (radial_coverage passed), hence a validated area for camera-IMU")
 
         cli("dataset", "import", os.path.join(cli.root, "w_camera_imu"), "--reader", "euroc_asl", "--bind", "cam0=basler",
             "--bind", "imu0=openrtk330")

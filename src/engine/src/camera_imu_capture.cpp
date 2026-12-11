@@ -34,7 +34,7 @@ struct CameraImuCaptureSession::Impl {
   // Area of use of the intrinsics (addendum 3).
   std::string area_source = "none";
   double area_r = 0, area_cx = 0, area_cy = 0;
-  bool adopted = false, external = false;
+  bool adopted = false, external = false, stale = false;
   std::size_t in_area = 0, corners_in = 0, corners_out = 0;
 };
 
@@ -101,13 +101,21 @@ Result<std::unique_ptr<CameraImuCaptureSession>> CameraImuCaptureSession::open(E
   if (sources.empty() && task) sources = task->input_sources;
   double declared = options.intrinsics_area_px;
   if (declared <= 0 && task) declared = task->settings.value("intrinsics_area_px", 0.0);
-  impl->external = sources.count("intrinsics") > 0;
+  const auto ext = sources.find("intrinsics");
+  impl->external = ext != sources.end() && !ext->second.empty();  // as the engine binds: a set id, not empty
+  if (impl->external) {
+    // The run centres the area on the bound intrinsics' principal point: the external set's.
+    if (auto p = engine.store().parameters(ext->second); p.ok() && p.value().values.contains("intrinsics")) {
+      impl->area_cx = p.value().values["intrinsics"].value("cx", 0.0), impl->area_cy = p.value().values["intrinsics"].value("cy", 0.0);
+    }
+  }
   double validated = 0;
   if (!impl->external && !camera_sensor.empty()) {
     const std::string key = model::slot_key("camera_intrinsics", {camera_sensor});
     for (const auto& st : engine.active_slots(false)) {
       if (st.slot_key != key) continue;
       impl->adopted = true;
+      impl->stale = !st.reasons.empty();
       if (st.reasons.empty() && st.validation.data.contains("area_of_use")) {
         const auto& a = st.validation.data["area_of_use"];
         validated = a.value("radius_px", 0.0);
@@ -197,6 +205,8 @@ CameraImuCaptureStatus CameraImuCaptureSession::status() const {
   st.area_source = impl_->area_source;
   st.area_radius_px = impl_->area_r;
   st.intrinsics_adopted = impl_->adopted;
+  st.intrinsics_stale = impl_->stale;
+  st.area_centre_px = {impl_->area_cx, impl_->area_cy};
   st.intrinsics_external = impl_->external;
   st.frames_in_area = impl_->in_area;
   st.corners_in_area = impl_->corners_in;
@@ -218,6 +228,9 @@ CameraImuCaptureStatus CameraImuCaptureSession::status() const {
                        : !st.intrinsics_adopted
                            ? "No intrinsics adopted for this camera yet: calibrate, validate and adopt them first (the camera-IMU "
                              "run needs them; their validated area of use decides which corners it uses)."
+                       : st.intrinsics_stale
+                           ? "The adopted intrinsics are no longer valid (see the status): calibrate or validate them again; "
+                             "until then their area of use is not counted and the camera-IMU result will not be formal."
                            : "The adopted intrinsics carry no validated area of use (validated before validator 1.2): validate them "
                              "again, or the camera-IMU result will be Inconclusive.");
   }

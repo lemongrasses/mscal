@@ -59,10 +59,15 @@ reaching the edges, IMU at rest) and a camera–IMU stretch (camera and IMU on o
 | Review vs run | corners beyond, frames with the target and usable frames identical |
 | T_cam_imu vs the known answer | 0.111°, 2.6 mm |
 | Time shift (IMU stamps 15 ms ahead; Kalibr t_imu = t_cam + shift) | +14.81 ms (sign as the convention predicts) |
-| Validation | Passed (formal: the area is a validated one) |
+| Validation | Passed (formal: the 250 px were declared on the *intrinsics* task and checked there, `radial_coverage` passed, so they are a validated area; an area declared on the camera–IMU task or external intrinsics stays Inconclusive, `test_camera_imu_area`) |
 | Export | camchain-imucam states "intrinsics used within r <= 250 px"; `calibration.json` inputs carry the area; re-imported values equal the run's to 1e-9 |
 
 This is the first end-to-end exercise of the corner exclusion (no real recording reached beyond its area).
+
+The review window shows the area with the frames (`Gui.CameraImuReviewShowsTheIntrinsicsAreaOfUse`, offscreen
+screenshots looked at): with no intrinsics adopted it says so; with external intrinsics and a declared 120 px area it
+shows "declared, not validated", the Inconclusive hint and the frames lost, centred on the external set's principal
+point (as the run centres it).
 
 ### Real data (dataset e2e and observation runs, reference comparison)
 

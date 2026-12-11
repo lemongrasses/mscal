@@ -733,5 +733,103 @@ TEST(Gui, ExternalParameterInputSelection) {
   if (!std::getenv("MSCAL_KEEP_TEST_DIR")) fs::remove_all(root);
 }
 
+// Camera-IMU review window: the intrinsics' area of use shown with the frames (benchmark_plan.md addendum 3).
+// No intrinsics adopted -> said; external intrinsics with a declared area -> "declared, not validated" and the
+// Inconclusive hint; the declared area is centred on the external set's principal point, as the run does.
+TEST(Gui, CameraImuReviewShowsTheIntrinsicsAreaOfUse) {
+  int argc = 1;
+  char name[] = "test_gui";
+  char* argv[] = {name, nullptr};
+  QApplication app(argc, argv);
+  const fs::path root = fs::temp_directory_path() / ("mscal_gui_ci_review_" + new_id("t"));
+  const fs::path m = root / "rig" / "mav0";
+  fs::create_directories(m / "cam0" / "data");
+  fs::create_directories(m / "imu0");
+  const cv::Matx33d K(500, 0, 320, 0, 500, 240, 0, 0, 1);
+  const auto poses = testing::random_poses(30, 8 * 0.03, 5 * 0.03, 4);
+  {
+    std::ofstream cams(m / "cam0" / "data.csv");
+    cams << "#timestamp [ns],filename\n";
+    const long long t0 = 1'000'000'000;
+    for (int i = 0; i < 30; ++i) {
+      const long long t = t0 + i * 100'000'000LL;
+      cv::imwrite((m / "cam0" / "data" / (std::to_string(t) + ".png")).string(),
+                  testing::render_checkerboard(K, poses[static_cast<std::size_t>(i)], 6, 9, 0.03, {640, 480}));
+      cams << t << "," << t << ".png\n";
+    }
+    std::ofstream imu(m / "imu0" / "data.csv");
+    imu << "#timestamp [ns],wx,wy,wz,ax,ay,az\n";
+    for (int k = 0; k <= 600; ++k) {
+      const double t = k * 0.005;
+      imu << t0 + k * 5'000'000LL << "," << 0.6 * std::sin(3 * t) << "," << 0.6 * std::sin(2.3 * t + 1) << ","
+          << 0.6 * std::sin(1.7 * t + 2) << "," << 0.5 * std::sin(7 * t) << ",0,9.81\n";
+    }
+  }
+  std::ofstream(root / "camchain.yaml") << "cam0:\n  camera_model: pinhole\n  intrinsics: [500.0, 500.0, 300.0, 250.0]\n"
+                                           "  distortion_model: radtan\n  distortion_coeffs: [0.0, 0.0, 0.0, 0.0]\n"
+                                           "  resolution: [640, 480]\n";
+  {
+    auto e = Engine::create_workspace(root / "ws", "ci review", model::WorkspaceKind::Project).value();
+    const auto cam = e->add_sensor("cam0", model::SensorRole::Camera).value().id;
+    const auto imu = e->add_sensor("imu0", model::SensorRole::Imu).value().id;
+    engine::DatasetImport imp;
+    imp.path = root / "rig";
+    imp.reader = "euroc_asl";
+    imp.bindings = {{"cam0", cam}, {"imu0", imu}};
+    const auto d = e->import_dataset(imp).value().id;
+    engine::ParameterImport pi;
+    pi.kind = "camera_intrinsics";
+    pi.sensors = {cam};
+    pi.file = root / "camchain.yaml";
+    pi.source_type = "datasheet";
+    const auto ext = e->import_parameters(pi).value().id;
+    const Json target = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+    const char* shots = std::getenv("MSCAL_GUI_SHOT");
+    auto summary_of = [](QWidget& w) {
+      QString all;
+      for (auto* l : w.findChildren<QLabel*>()) all += l->text() + "\n";
+      return all;
+    };
+    {  // No intrinsics adopted for the camera.
+      auto s = engine::CameraImuCaptureSession::open(*e, d, "cam0", "imu0", target);
+      ASSERT_TRUE(s.ok()) << s.error().to_string();
+      CameraImuCaptureWindow w(*e, std::move(s).value(), {cam, imu}, {{"target", target}}, Json::object(), {});
+      w.show();
+      for (std::size_t i = 0; i < 30; ++i) w.show_frame(i);
+      const auto st = w.session().status();
+      EXPECT_EQ(st.area_source, "none");
+      EXPECT_FALSE(st.intrinsics_adopted);
+      EXPECT_EQ(st.frames_in_area, st.frames_detected);
+      EXPECT_TRUE(summary_of(w).contains("no intrinsics adopted yet")) << summary_of(w).toStdString();
+      EXPECT_TRUE(summary_of(w).contains("No intrinsics adopted for this camera yet"));
+      if (shots) w.grab().save(QString::fromStdString((fs::path(shots) / "camera_imu_review_none.png").string()));
+    }
+    {  // External intrinsics with a declared area: counted within it, never formal.
+      engine::CameraImuReviewOptions opt;
+      opt.input_sources = {{"intrinsics", ext}};
+      opt.intrinsics_area_px = 120;
+      auto s = engine::CameraImuCaptureSession::open(*e, d, "cam0", "imu0", target, nullptr, opt);
+      ASSERT_TRUE(s.ok()) << s.error().to_string();
+      CameraImuCaptureWindow w(*e, std::move(s).value(), {cam, imu}, {{"target", target}, {"intrinsics_area_px", 120}},
+                               Json::object(), opt.input_sources);
+      w.show();
+      for (std::size_t i = 0; i < 30; ++i) w.show_frame(i);
+      const auto st = w.session().status();
+      EXPECT_EQ(st.area_source, "declared");
+      EXPECT_TRUE(st.intrinsics_external);
+      EXPECT_EQ(st.area_centre_px[0], 300.0);  // the external set's principal point, as the run centres it
+      EXPECT_EQ(st.area_centre_px[1], 250.0);
+      EXPECT_GT(st.corners_beyond, 0u);
+      EXPECT_LT(st.frames_in_area, st.frames_detected);
+      const QString text = summary_of(w);
+      EXPECT_TRUE(text.contains("declared, not validated")) << text.toStdString();
+      EXPECT_TRUE(text.contains("Inconclusive")) << text.toStdString();
+      EXPECT_TRUE(text.contains("will not be used")) << text.toStdString();
+      if (shots) w.grab().save(QString::fromStdString((fs::path(shots) / "camera_imu_review_declared.png").string()));
+    }
+  }
+  fs::remove_all(root);
+}
+
 }  // namespace
 }  // namespace mscal::gui
