@@ -16,6 +16,7 @@
 #include <opencv2/imgcodecs.hpp>
 
 #include "mscal/core/ids.hpp"
+#include "mscal/engine/camera_imu_capture.hpp"
 #include "mscal/engine/engine.hpp"
 #include "synthetic.hpp"
 
@@ -209,6 +210,16 @@ class CameraImuAreaTest : public ::testing::Test {
                 a["views_posed_without_area"].get<int>());
   }
 
+  // The review session (GUI "Review recording…", `mscal review camera-imu`) over every frame of the rig recording.
+  CameraImuCaptureStatus review(const CameraImuReviewOptions& opt = {}) {
+    auto s = CameraImuCaptureSession::open(*engine_, rig_, "cam0", "imu0",
+                                           {{"type", "checkerboard"}, {"rows", kRows}, {"cols", kCols}, {"square_size_m", kSquare}},
+                                           nullptr, opt);
+    EXPECT_TRUE(s.ok()) << s.error().to_string();
+    for (std::size_t i = 0; i < s.value()->frame_count(); ++i) EXPECT_TRUE(s.value()->frame(i).ok());
+    return s.value()->status();
+  }
+
   fs::path root_;
   std::unique_ptr<Engine> engine_;
   std::string cam_, imu_, rig_;
@@ -235,6 +246,25 @@ TEST_F(CameraImuAreaTest, ValidatedAreaExcludesCornersBeyondItAndKeepsTheAnswer)
   EXPECT_EQ(v.outcome, model::Outcome::Passed) << why;
   EXPECT_EQ(v.data["intrinsics_area_of_use"]["radius_px"].get<double>(), 250.0);
 
+  // The review counts what the run uses: the same corners beyond the area, the frames it poses.
+  const auto st = review();
+  std::printf("  review: area %s r <= %.0f px; %zu of %zu frames usable; corners %zu inside, %zu beyond\n", st.area_source.c_str(),
+              st.area_radius_px, st.frames_in_area, st.frames_detected, st.corners_in_area, st.corners_beyond);
+  EXPECT_EQ(st.area_source, "validated");
+  EXPECT_EQ(st.area_radius_px, 250.0);
+  EXPECT_EQ(st.corners_beyond, a["corners_excluded"].get<std::size_t>());
+  EXPECT_EQ(st.frames_detected, a["views_detected"].get<std::size_t>());
+  EXPECT_EQ(st.frames_in_area, a["views_detected"].get<std::size_t>() - a["views_excluded"].get<std::size_t>());
+  EXPECT_TRUE(st.enough);
+  // Narrowed to 40 px, the review says the frames are lost and that the recording is not enough.
+  const auto narrow_review = review({{}, 40.0});
+  EXPECT_EQ(narrow_review.area_source, "validated, narrowed by the task");
+  EXPECT_LT(narrow_review.frames_in_area, 20u);
+  EXPECT_FALSE(narrow_review.enough);
+  bool lost_hint = false;
+  for (const auto& h : narrow_review.hints) lost_hint |= h.find("will not be used") != std::string::npos;
+  EXPECT_TRUE(lost_hint);
+
   // The task narrows the area to 40 px: too few views keep 12 corners; the run fails and names the area.
   const auto narrow = run_camera_imu({{"intrinsics_area_px", 40.0}});
   EXPECT_EQ(narrow.status, model::RunStatus::Failed);
@@ -257,6 +287,14 @@ TEST_F(CameraImuAreaTest, ExternalIntrinsicsAreNeverFormallyValidatedEvenWithADe
   EXPECT_NE(check(v, "intrinsics_area_of_use").reason.find("no validated area of use"), std::string::npos);
   EXPECT_EQ(v.outcome, model::Outcome::Inconclusive);
   EXPECT_FALSE(engine_->preview_adopt(v.id).value().allowed);
+
+  // The review says the result cannot be formally validated with external intrinsics.
+  const auto st = review({{{"intrinsics", ext}}, 0.0});
+  EXPECT_EQ(st.area_source, "none");
+  EXPECT_TRUE(st.intrinsics_external);
+  bool external_hint = false;
+  for (const auto& h : st.hints) external_hint |= h.find("external intrinsics") != std::string::npos;
+  EXPECT_TRUE(external_hint);
 
   // A declared area restricts the corners but is not a validated one: still Inconclusive.
   const auto declared = run_camera_imu({{"intrinsics_area_px", 250.0}}, ext);

@@ -353,6 +353,15 @@ int main(int argc, char** argv) {
     std::printf("rotation excitation (weakest direction first): %.3f %.3f %.3f rad/s; the check needs %.3f\n", st.excitation[0],
                 st.excitation[1], st.excitation[2], st.required_rad_s);
     std::printf("translation (|a| variation while in view): %.3f m/s^2 (information)\n", st.accel_dynamic_rms);
+    if (st.area_source == "none") {
+      std::printf("intrinsics area of use: none validated (%s); every frame with the target counted\n",
+                  st.intrinsics_external ? "external intrinsics" : st.intrinsics_adopted ? "validated before validator 1.2" : "no intrinsics adopted");
+    } else {
+      std::printf("intrinsics area of use: r <= %.0f px (%s%s); %zu of %zu frames with the target keep >= 12 corners inside it; "
+                  "%zu corners inside, %zu beyond\n", st.area_radius_px, st.area_source.c_str(),
+                  st.area_source == "declared" ? ", not validated" : "", st.frames_in_area, st.frames_detected, st.corners_in_area,
+                  st.corners_beyond);
+    }
     for (const auto& h : st.hints) std::cout << "hint: " << h << "\n";
     std::cout << (st.enough ? "enough: the recording meets these indicators (not a calibration result)\n"
                             : "enough: no (see the hints)\n");

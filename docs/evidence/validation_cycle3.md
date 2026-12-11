@@ -24,6 +24,7 @@ references are Kalibr estimates, not ground truth). Raw records outside the repo
 | camera_imu_rotation 1.1, camera_imu 1.2: corners beyond the area applied (validated, or validated narrowed by the new `intrinsics_area_px` setting, or declared only) are left out before the pose is solved; views with < 12 corners left are not posed; counts in `diagnostics.intrinsics_area_of_use`; a run that fails a minimum says how many views the area removed | identical where no corner lies beyond the area (all real recordings below) |
 | Validators camera_imu_rotation.checks 1.1, camera_imu.checks 1.3: Required `intrinsics_area_of_use` (Passed only for a validated area with no corner beyond it; Skipped → Inconclusive for a declared-only area, no area, or a run that predates it); Advisory `area_views_retained` (≥ 0.8) | — |
 | Surfaces: CLI `validate` line, result viewer summary and hints, export `inputs[].area_of_use` | — |
+| Camera–IMU review (GUI "Review recording…", `mscal review camera-imu`): counts frames as the run poses them (≥ 12 corners inside the area), says how many frames the area loses, and that external intrinsics or none adopted give no formal result; `enough` uses the usable frames | — |
 
 ## Results
 
@@ -38,6 +39,10 @@ the same rigid body (200 Hz, gyro and accelerometer from the same trajectory), k
 | same, task narrows to 40 px | validated, narrowed | — | too few | — | — | run **failed**: message names the area |
 | external intrinsics (datasheet) | none | 10098 / 0 (out to 339 px) | 187 | 0.061° | 3.5 mm | **inconclusive** (`intrinsics_area_of_use` skipped; cannot be adopted) |
 | external intrinsics + declared 250 px | declared | 9648 / 450 | 187 | 0.081° | 3.1 mm | **inconclusive** (declared, not validated) |
+
+The review session over the same recording counts what the run uses: 449 corners beyond 250 px, 187 of 187 frames
+usable (identical to the run's diagnostics); narrowed to 40 px it reports fewer than 20 usable frames, "not
+enough", and the lost frames (`test_camera_imu_area`).
 
 ### Real data (dataset e2e and observation runs, reference comparison)
 

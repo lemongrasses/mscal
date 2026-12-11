@@ -619,8 +619,11 @@ void TaskPage::open_capture() {
     Json base = basic_->values();
     const Json advanced = advanced_->values();  // items() only references it
     for (auto& [k, v] : advanced.items()) base[k] = v;
+    engine::CameraImuReviewOptions review;  // what the task will bind: its inputs and declared area
+    review.input_sources = selected_inputs();
+    review.intrinsics_area_px = base.value("intrinsics_area_px", 0.0);
     auto session = engine::CameraImuCaptureSession::open(*engine_, dataset, cam_stream, imu_stream, target_->value(),
-                                                         current_task ? &*current_task : nullptr);
+                                                         current_task ? &*current_task : nullptr, review);
     if (!session.ok()) return show_error(this, session.error());
     CameraImuCaptureWindow dlg(*engine_, std::move(session).value(), {sensor, imu}, base,
                                current_task ? current_task->acceptance.thresholds : Json::object(), selected_inputs(), this);

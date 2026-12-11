@@ -8,8 +8,14 @@
 // angular-rate second moment, the smallest against the rotational_excitation threshold (the task's
 // acceptance settings when a task is given, else the default). Per-axis rates say which way to rotate
 // more. A full indicator means "this aspect meets its check", not that the calibration passed.
+//
+// Area of use (benchmark_plan.md addendum 3): as the run, a frame counts only when at least 12 of its corners
+// lie within the validated area of use of the camera's Active intrinsics (narrowed by the task's
+// intrinsics_area_px); with external intrinsics or none adopted the area is "declared" or "none" and the
+// camera-IMU result cannot be formally validated, which the hints say.
 
 #include <array>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -33,6 +39,21 @@ struct CameraImuCaptureStatus {
   bool clocks_known = true;         // the IMU format carries absolute times
   bool enough = false;              // weakest direction meets the check, target in view in >= 20 frames
   std::vector<std::string> hints;
+  // Area of use of the intrinsics the run will bind ("validated", "validated, narrowed by the task",
+  // "declared", "none"); frames_in_area: frames with the target keeping >= 12 corners inside it (the frames the
+  // run poses); with source "none" every frame with the target.
+  std::string area_source = "none";
+  double area_radius_px = 0;
+  bool intrinsics_adopted = false;  // an Active camera_intrinsics result exists for the camera
+  bool intrinsics_external = false;  // the task binds external intrinsics
+  std::size_t frames_in_area = 0;
+  std::size_t corners_in_area = 0, corners_beyond = 0;
+};
+
+struct CameraImuReviewOptions {
+  // As the camera_imu task will have them; a given task's values are used when these are left empty / 0.
+  std::map<std::string, std::string> input_sources;  // input name -> external parameter set id
+  double intrinsics_area_px = 0;
 };
 
 class CameraImuCaptureSession {
@@ -40,7 +61,8 @@ class CameraImuCaptureSession {
   // `camera_stream` / `imu_stream` of one dataset; `target` as in the camera_imu task setting.
   static Result<std::unique_ptr<CameraImuCaptureSession>> open(Engine& engine, const std::string& dataset_id,
                                                                const std::string& camera_stream, const std::string& imu_stream,
-                                                               const model::Json& target, const model::Task* task = nullptr);
+                                                               const model::Json& target, const model::Task* task = nullptr,
+                                                               const CameraImuReviewOptions& options = {});
   ~CameraImuCaptureSession();
 
   CaptureSession& camera();

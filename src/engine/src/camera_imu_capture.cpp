@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
 #include <set>
 
 #include <opencv2/core.hpp>
@@ -30,6 +31,11 @@ struct CameraImuCaptureSession::Impl {
   double n = 0, acc_n = 0, acc_dyn2 = 0;
   std::set<std::size_t> used_samples;
   std::size_t detected = 0;
+  // Area of use of the intrinsics (addendum 3).
+  std::string area_source = "none";
+  double area_r = 0, area_cx = 0, area_cy = 0;
+  bool adopted = false, external = false;
+  std::size_t in_area = 0, corners_in = 0, corners_out = 0;
 };
 
 CameraImuCaptureSession::CameraImuCaptureSession(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
@@ -38,7 +44,8 @@ CameraImuCaptureSession::~CameraImuCaptureSession() = default;
 Result<std::unique_ptr<CameraImuCaptureSession>> CameraImuCaptureSession::open(Engine& engine, const std::string& dataset_id,
                                                                                const std::string& camera_stream,
                                                                                const std::string& imu_stream,
-                                                                               const model::Json& target, const model::Task* task) {
+                                                                               const model::Json& target, const model::Task* task,
+                                                                               const CameraImuReviewOptions& options) {
   auto impl = std::make_unique<Impl>();
   auto cam = CaptureSession::open(engine, dataset_id, camera_stream, target);
   if (!cam.ok()) return cam.error();
@@ -84,6 +91,42 @@ Result<std::unique_ptr<CameraImuCaptureSession>> CameraImuCaptureSession::open(E
       impl->required = task->acceptance.thresholds["rotational_excitation"].get<double>();
     }
   }
+  // Area of use, as the run will bind it: the Active intrinsics' validation of the camera bound to the stream,
+  // unless the task binds external intrinsics; narrowed or declared by intrinsics_area_px.
+  std::string camera_sensor;
+  for (const auto& b : d.value().streams) {
+    if (b.kind == "images" && b.stream == impl->camera->stream()) camera_sensor = b.sensor_id;
+  }
+  std::map<std::string, std::string> sources = options.input_sources;
+  if (sources.empty() && task) sources = task->input_sources;
+  double declared = options.intrinsics_area_px;
+  if (declared <= 0 && task) declared = task->settings.value("intrinsics_area_px", 0.0);
+  impl->external = sources.count("intrinsics") > 0;
+  double validated = 0;
+  if (!impl->external && !camera_sensor.empty()) {
+    const std::string key = model::slot_key("camera_intrinsics", {camera_sensor});
+    for (const auto& st : engine.active_slots(false)) {
+      if (st.slot_key != key) continue;
+      impl->adopted = true;
+      if (st.reasons.empty() && st.validation.data.contains("area_of_use")) {
+        const auto& a = st.validation.data["area_of_use"];
+        validated = a.value("radius_px", 0.0);
+        if (a.contains("principal_point") && a["principal_point"].is_array() && a["principal_point"].size() == 2) {
+          impl->area_cx = a["principal_point"][0].get<double>(), impl->area_cy = a["principal_point"][1].get<double>();
+        }
+      }
+      if (impl->area_cx == 0 && st.run.result.contains("intrinsics")) {
+        impl->area_cx = st.run.result["intrinsics"].value("cx", 0.0), impl->area_cy = st.run.result["intrinsics"].value("cy", 0.0);
+      }
+    }
+  }
+  if (validated > 0) {
+    impl->area_source = "validated", impl->area_r = validated;
+    if (declared > 0 && declared < validated) impl->area_source = "validated, narrowed by the task", impl->area_r = declared;
+  } else if (declared > 0) {
+    impl->area_source = "declared", impl->area_r = declared;
+    if (impl->area_cx == 0) impl->area_cx = impl->camera->width() / 2.0, impl->area_cy = impl->camera->height() / 2.0;  // estimate
+  }
   impl->seen.clear();
   return std::unique_ptr<CameraImuCaptureSession>(new CameraImuCaptureSession(std::move(impl)));
 }
@@ -94,26 +137,36 @@ std::size_t CameraImuCaptureSession::frame_count() const { return impl_->camera-
 Result<CaptureFrame> CameraImuCaptureSession::frame(std::size_t index) {
   auto f = impl_->camera->frame(index);
   if (!f.ok()) return f.error();
-  if (impl_->seen.insert(index).second && f.value().detected) {
-    ++impl_->detected;
-    const std::int64_t t = f.value().timestamp_ns, half = static_cast<std::int64_t>(impl_->frame_dt_ns / 2);
-    // Mean rate over the frame interval around the frame, when the IMU covers it.
-    if (t - half >= impl_->imu_t.front() && t + half <= impl_->imu_t.back()) {
-      const double tc = static_cast<double>(t - impl_->imu_t.front()) * 1e-9, h = static_cast<double>(half) * 1e-9;
-      const cv::Vec3d w = impl_->rate->mean(tc - h, tc + h);
-      impl_->M += w * w.t();
-      impl_->n += 1;
-    }
-    // Accelerometer samples within half a frame interval of the frame (each sample counted once).
-    auto lo = std::lower_bound(impl_->imu_t.begin(), impl_->imu_t.end(), t - half);
-    for (auto it = lo; it != impl_->imu_t.end() && *it <= t + half; ++it) {
-      const auto k = static_cast<std::size_t>(it - impl_->imu_t.begin());
-      if (!impl_->used_samples.insert(k).second) continue;
-      const auto& a = impl_->accel[k];
-      const double dyn = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) - impl_->gravity;
-      impl_->acc_dyn2 += dyn * dyn;
-      impl_->acc_n += 1;
-    }
+  if (!impl_->seen.insert(index).second || !f.value().detected) return f;  // each frame counted once
+  ++impl_->detected;
+  // As the run: a view is posed only with >= 12 corners inside the intrinsics' area of use.
+  if (impl_->area_source != "none") {
+    std::size_t in = 0;
+    for (const auto& c : f.value().corners) in += std::hypot(c[0] - impl_->area_cx, c[1] - impl_->area_cy) <= impl_->area_r ? 1 : 0;
+    impl_->corners_in += in;
+    impl_->corners_out += f.value().corners.size() - in;
+    if (in < 12) return f;
+  } else {
+    impl_->corners_in += f.value().corners.size();
+  }
+  ++impl_->in_area;
+  const std::int64_t t = f.value().timestamp_ns, half = static_cast<std::int64_t>(impl_->frame_dt_ns / 2);
+  // Mean rate over the frame interval around the frame, when the IMU covers it.
+  if (t - half >= impl_->imu_t.front() && t + half <= impl_->imu_t.back()) {
+    const double tc = static_cast<double>(t - impl_->imu_t.front()) * 1e-9, h = static_cast<double>(half) * 1e-9;
+    const cv::Vec3d w = impl_->rate->mean(tc - h, tc + h);
+    impl_->M += w * w.t();
+    impl_->n += 1;
+  }
+  // Accelerometer samples within half a frame interval of the frame (each sample counted once).
+  auto lo = std::lower_bound(impl_->imu_t.begin(), impl_->imu_t.end(), t - half);
+  for (auto it = lo; it != impl_->imu_t.end() && *it <= t + half; ++it) {
+    const auto k = static_cast<std::size_t>(it - impl_->imu_t.begin());
+    if (!impl_->used_samples.insert(k).second) continue;
+    const auto& a = impl_->accel[k];
+    const double dyn = std::sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) - impl_->gravity;
+    impl_->acc_dyn2 += dyn * dyn;
+    impl_->acc_n += 1;
   }
   return f;
 }
@@ -141,15 +194,39 @@ CameraImuCaptureStatus CameraImuCaptureSession::status() const {
     for (int i = 0; i < 3; ++i) st.excitation[static_cast<std::size_t>(2 - i)] = std::sqrt(std::max(0.0, ev.at<double>(i)));
   }
   if (impl_->acc_n > 0) st.accel_dynamic_rms = std::sqrt(impl_->acc_dyn2 / impl_->acc_n);
-  st.enough = st.excitation[0] >= st.required_rad_s && st.frames_detected >= 20 && st.overlap_s > 0;
+  st.area_source = impl_->area_source;
+  st.area_radius_px = impl_->area_r;
+  st.intrinsics_adopted = impl_->adopted;
+  st.intrinsics_external = impl_->external;
+  st.frames_in_area = impl_->in_area;
+  st.corners_in_area = impl_->corners_in;
+  st.corners_beyond = impl_->corners_out;
+  st.enough = st.excitation[0] >= st.required_rad_s && st.frames_in_area >= 20 && st.overlap_s > 0;
   // What to do, in the user's terms.
-  char b[200];
+  char b[320];
   if (st.frames_seen == 0) {
     st.hints.push_back("Play the recording: the target and the rotation are measured frame by frame.");
     return st;
   }
   if (!st.clocks_known) st.hints.push_back("The IMU file has no absolute times: camera and IMU cannot be matched in time.");
   else if (st.overlap_s <= 0) st.hints.push_back("Camera and IMU timestamps do not overlap: they are on different clocks or from different recordings.");
+  // Area of use of the intrinsics: frames the run will not pose, and whether the result can be formal.
+  if (st.area_source == "none" || st.area_source == "declared") {
+    st.hints.push_back(st.intrinsics_external
+                           ? "The task binds external intrinsics: they have no validated area of use, so the camera-IMU result will "
+                             "be Inconclusive (never formally validated). Calibrate, validate and adopt the intrinsics with mscal."
+                       : !st.intrinsics_adopted
+                           ? "No intrinsics adopted for this camera yet: calibrate, validate and adopt them first (the camera-IMU "
+                             "run needs them; their validated area of use decides which corners it uses)."
+                           : "The adopted intrinsics carry no validated area of use (validated before validator 1.2): validate them "
+                             "again, or the camera-IMU result will be Inconclusive.");
+  }
+  if (st.area_source != "none" && st.frames_detected > st.frames_in_area) {
+    std::snprintf(b, sizeof(b), "%zu of %zu frames with the target keep fewer than 12 corners inside the intrinsics' area of use "
+                  "(r <= %.0f px) and will not be used: keep the target nearer the image centre.",
+                  st.frames_detected - st.frames_in_area, st.frames_detected, st.area_radius_px);
+    st.hints.push_back(b);
+  }
   const double visible = static_cast<double>(st.frames_detected) / static_cast<double>(st.frames_seen);
   if (visible < 0.5) {
     std::snprintf(b, sizeof(b), "The target is in view in %.0f %% of the frames: keep it in view (and sharp) while moving.", visible * 100);

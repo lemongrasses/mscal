@@ -61,6 +61,7 @@ CameraImuCaptureWindow::CameraImuCaptureWindow(Engine& engine, std::unique_ptr<e
   right->addLayout(grid);
   summary_ = new QLabel;
   summary_->setWordWrap(true);
+  summary_->setTextFormat(Qt::RichText);
   right->addWidget(summary_);
   hints_ = new QLabel;
   hints_->setObjectName("camera_imu_hints");
@@ -155,9 +156,23 @@ void CameraImuCaptureWindow::show_frame(std::size_t index) {
   const double vis = st.frames_seen ? static_cast<double>(st.frames_detected) / static_cast<double>(st.frames_seen) : 0;
   visible_->setValue(static_cast<int>(vis * 1000));
   visible_->setFormat(QString("%1 of %2 frames").arg(st.frames_detected).arg(st.frames_seen));
-  summary_->setText(QString("Translation (accelerometer change) %1 m/s² · camera/IMU overlap %2 s")
+  QString area;
+  if (st.area_source == "none") {
+    area = st.intrinsics_external ? "external intrinsics: no validated area of use (result will be Inconclusive)"
+           : st.intrinsics_adopted ? "intrinsics without a validated area of use"
+                                   : "no intrinsics adopted yet";
+  } else {
+    area = QString("intrinsics area of use r ≤ %1 px (%2%3): %4 of %5 frames with the target usable")
+               .arg(st.area_radius_px, 0, 'f', 0)
+               .arg(qs(st.area_source))
+               .arg(st.area_source == "declared" ? ", not validated" : "")
+               .arg(st.frames_in_area)
+               .arg(st.frames_detected);
+  }
+  summary_->setText(QString("Translation (accelerometer change) %1 m/s² · camera/IMU overlap %2 s<br>%3")
                         .arg(st.accel_dynamic_rms, 0, 'f', 2)
-                        .arg(st.overlap_s, 0, 'f', 1));
+                        .arg(st.overlap_s, 0, 'f', 1)
+                        .arg(area.toHtmlEscaped()));
   QString h;
   for (const auto& line : st.hints) h += "• " + qs(line).toHtmlEscaped() + "<br>";
   hints_->setText(h);
