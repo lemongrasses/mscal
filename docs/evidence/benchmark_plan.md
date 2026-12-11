@@ -218,3 +218,71 @@ solver success identical by construction). Primary measure unchanged (central-90
 rejected now) listed. Secondary, reported beside it: the difference inside R_s and between R_s and R_valid,
 leaving out grid points where the reference itself is not invertible. Camera–IMU re-validated as a
 control. A new check that rejects good data is reported as such, not retuned.
+
+## Addendum 3 (2026-12-11): camera–IMU within the validated area of use of its intrinsics (KI-7 downstream), fixed before any regression run
+
+Owner decisions (2026-12-11): camera–IMU must respect the validated area of use (ROI) of its camera
+intrinsics; observations outside it must not silently receive formal validation. A user-declared ROI is
+not a validated ROI, in particular for externally imported intrinsics: without sufficient evidence the
+outcome stays Inconclusive, never Passed. After corners outside the area are excluded, the remaining
+observations must be checked for sufficiency for calibration and validation. The one-cell
+`radial_coverage` tolerance stays; `extrapolation_ratio` stays Advisory.
+
+### Definitions
+
+| Term | Definition |
+|---|---|
+| Validated area of use R_v | `area_of_use.radius_px` of the intrinsics' acceptance validation (validator ≥ 1.2) that made them Active, around its `principal_point`. It may come from a radius the intrinsics task declared: validator 1.2 then checked that the data reaches it (`radial_coverage`) and that the model is invertible over it, so it is validated, not only declared |
+| Declared area R_d | camera–IMU setting `intrinsics_area_px` (> 0): a radius the user declares for the intrinsics, around their principal point. Never validated by mscal |
+| Area applied R_a | min(R_v, R_d) when both exist, else whichever exists; none when neither exists |
+| Area source | `validated` (R_v exists and R_a = R_v), `validated, narrowed by the task` (R_v exists and R_d < R_v), `declared` (no R_v), `none` |
+
+R_v is copied into the Run's input binding when the Run starts (run record schema v2: `area_of_use` on
+the binding; v1 runs read with none), like the intrinsics values themselves.
+
+### Algorithms (camera_imu_rotation 1.1, camera_imu 1.2)
+
+- Corners farther than R_a from the principal point are left out before the target pose is solved; a
+  view with fewer than the existing 12 corners left is not posed. Recorded in the run diagnostics
+  `intrinsics_area_of_use`: R_a, source, corners and views detected, kept and excluded, poses with and
+  without the area (the second solved only for the count; never used).
+- No other change: every existing minimum (≥ 20 frames, ≥ 50 consecutive posed frame pairs, lever-arm
+  triples) and every validation statistic is computed from the kept observations only. A run that
+  fails a minimum after the exclusion says how many views the area excluded.
+
+### Validators (camera_imu_rotation.checks 1.1, camera_imu.checks 1.3)
+
+| Check | Class | Rule |
+|---|---|---|
+| `intrinsics_area_of_use` (new) | Required | Passed when the source is `validated` or `validated, narrowed by the task` and the run used no corner beyond R_a. Skipped (outcome Inconclusive) when the source is `declared` (external intrinsics, or Active intrinsics validated before 1.2, with a declared radius) or `none`, or the run predates the area (older algorithm version): the corners the run used are not within a validated area of use. Failed if a corner beyond R_a was used |
+| `area_views_retained` (new) | Advisory | views posed with the area / views posed without it ≥ 0.8: information on how much of the recording the area removed |
+
+Sufficiency after the exclusion is decided by the existing checks, all evaluated on the kept
+observations: `rotational_excitation` and `correlation_peak` (Mandatory), `residual_rms`, the two-halves
+checks, `gravity_magnitude`, `trajectory_scale` (Required). No threshold changes.
+
+### Consequences stated before the regression
+
+- Every camera–IMU run with external intrinsics (the benchmark's 53 camera–IMU runs import the reference
+  intrinsics; the GUI flow tests do too) becomes Inconclusive, with or without a declared radius. To be
+  formally validated, a camera–IMU result needs intrinsics validated by mscal.
+- Camera–IMU results adopted before this change keep their state; validating them again gives
+  Inconclusive (the run predates the area): run the task again.
+- EuRoC (area = the lit image, ≈ the whole image): few or no corners excluded; results expected within
+  the existing guards (0.5°, 20 mm).
+- TUM-VI 1024 (intrinsics validated within the declared r ≤ 560 px, ≈ 84°): corners beyond 560 px are
+  excluded. Whether the guards (0.5°, 5 mm) still hold is the result of this regression, reported either
+  way; guards are not changed.
+
+### Regression method
+
+1. Dataset e2e (`tests/e2e/test_cli_datasets.py`, reference comparison): EuRoC and TUM-VI 1024 camera–IMU
+   rotation and full extrinsic, linear and `refine = ceres`, as before; report corners and views kept, and
+   the differences to the references before (from the cycle-2 evidence) and after.
+2. TUM-VI 512 (calib-cam1 + calib-imu1, intrinsics declared r ≤ 280 px): same report, observation only (the
+   benchmark's 512 camera–IMU runs were already rejected by validation).
+3. Control: re-validate the benchmark's 53 sealed camera–IMU runs with the new validators (runs untouched):
+   expected Inconclusive by construction (above); any other outcome is reported.
+4. Synthetic: known-answer runs with corners beyond a validated area (excluded, answer unchanged within
+   the existing tolerance), with external intrinsics and a declared area (Inconclusive), and with too few
+   views left (the run fails and names the exclusion).
