@@ -28,6 +28,7 @@ include(Dependencies)
 
 add_subdirectory(src)
 add_subdirectory(apps)
+include(Packaging)
 
 if(MSCAL_BUILD_TESTS)
   enable_testing()

@@ -1,0 +1,75 @@
+# Deployment
+
+How mscal is installed on a computer that records and calibrates (the Jetson Orin NX of the rig, or an Ubuntu
+22.04 PC). Status 2026-12-11: the package is built and installed **in the Jetson-like ARM64 container**
+(emulated); it has **not** been installed on the Jetson itself.
+
+## The package
+
+`mscal_<version>_<arch>.deb` (CPack, `cmake/Packaging.cmake`):
+
+| Path | What |
+|---|---|
+| `/usr/bin/mscal` | the CLI |
+| `/usr/bin/mscal-gui` | the GUI (builds with `MSCAL_BUILD_GUI`, as the `release` preset) |
+| `/usr/share/mscal/convert/*.py` | the offline converters for rig recordings (python3; `rosbags` as in `docs/guide/rig-recording.md`) |
+| `/usr/share/doc/mscal/` | README, LICENSE, the user guide, deployment, devices, timing, interchange, known issues |
+
+mscal's own libraries and the fetched ones (apriltag, Ceres, CLI11, nlohmann_json) are linked statically;
+`Depends` lists the system libraries (OpenCV, yaml-cpp, Qt 5, the C++ runtime). On the Jetson the OpenCV package
+is NVIDIA's `libopencv` 4.8.0, which ships no shlibs file, so it is declared explicitly
+(`-DMSCAL_DEB_EXTRA_DEPENDS='libopencv (>= 4.8.0)'`); on Ubuntu `dpkg-shlibdeps` finds Ubuntu's OpenCV packages.
+
+Hardware: the package contains **no hardware adapter** (`MSCAL_WITH_PYLON` is off) and **no hardware policy**.
+Installed, `mscal devices` reports the gates closed; nothing enumerates or opens a device. Enabling a device
+stays the owner's three steps (`docs/devices.md`): a build with the adapter, the machine-level policy file, the
+per-command opt-in.
+
+## Building it
+
+| Target | Command | Where the result goes |
+|---|---|---|
+| ARM64 (Jetson), from this PC | `scripts/package_check.sh` (snapshot of HEAD; `--worktree` for the working tree) | `build/package-arm64/` (`.deb`, `summary.txt`, logs) |
+| This machine (amd64) | `cmake --preset release -DMSCAL_BUILD_TESTS=OFF && cmake --build build/release && cd build/release && cpack -G DEB` | `build/release/` |
+| On the Jetson itself | as amd64, on the Jetson (`dpkg-shlibdeps` then names the Jetson's packages; add the OpenCV dependency as above) | |
+
+amd64 as checked 2026-12-11: `cpack -G DEB` in the `headless` build tree gave `mscal_0.1.0_amd64.deb` with Ubuntu's
+OpenCV 4.5 packages in `Depends` (found by `dpkg-shlibdeps`) and only the files above; it was not installed. The
+`release` command line in the table was not run as such.
+
+`scripts/package_check.sh` cross-compiles the `release` preset (GUI on, tests off) against the Jetson-like
+image's libraries, packages it inside the Jetson-like ARM64 image (so the dependencies are the Jetson's), then
+installs it in a fresh Jetson-like container **without network** (every dependency must already be there, as
+on the Jetson) and smoke-tests it.
+
+## Smoke test (what `package_check.sh` runs after installing)
+
+`mscal --version`; `mscal devices` (gates closed, no policy file created); a simulated recording
+(`mscal record --mock`), `record check`, import, `dataset timing` (device clocks); a DSO `camera.txt` imported as
+external intrinsics; every library of `mscal` and `mscal-gui` resolved (`ldd`), `mscal` on NVIDIA's OpenCV
+4.8 (`libopencv_core.so.408`); a converter's `--help`; `apt-get remove` leaves nothing in `/usr/bin`.
+
+Result 2026-12-11 (working tree at `efb22f1` + the packaging change): build ok, `mscal_0.1.0_arm64.deb` (7.0 MB),
+install + smoke ok. `Depends: libopencv (>= 4.8.0), libc6 (>= 2.35), libgcc-s1 (>= 3.0), libqt5core5a (>= 5.14.1),
+libqt5gui5 (>= 5.11.0~rc1) | libqt5gui5-gles (>= 5.11.0~rc1), libqt5widgets5 (>= 5.14.1), libstdc++6 (>= 12),
+libyaml-cpp0.7 (>= 0.7.0)`.
+
+## Installing (the owner, on the device)
+
+```
+sudo apt install ./mscal_0.1.0_arm64.deb     # dependencies from the Jetson's own repositories
+mscal --version && mscal devices             # gates closed until the owner enables hardware
+sudo apt remove mscal                        # workspaces and recordings are the user's files: not removed
+```
+
+Workspaces, recordings and `~/.config/mscal/` are never part of the package and are left alone by removal.
+
+## Not covered yet (open)
+
+- The package has not been installed or run on the Jetson (no Tegra kernel, GPU, real display or storage in the
+  container); the emulated run says nothing about speed.
+- Writer throughput on the Jetson (`docs/evidence/recording_reliability.md`): the measurement is a disabled test
+  of the build tree, not in the package; run it from a build on the device before relying on 20 Hz recording of a
+  large or colour camera.
+- A package with the pylon adapter needs the pylon SDK at build time and the owner's decision to enable hardware.
+- Versioning: the package version is the project version (0.1.0); release numbering is not decided.
