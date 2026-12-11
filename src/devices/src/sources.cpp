@@ -222,7 +222,7 @@ class MockDevice final : public ThreadedDevice {
                                     {"latency_s", s.clock.latency_s}, {"latency_jitter_s", s.clock.latency_jitter_s}}},
                          {"drop_probability", s.drop_probability}});
     }
-    return {{"simulated", true}, {"seed", opt_.seed}, {"duration_s", opt_.duration_s}, {"streams", streams}};
+    return {{"simulated", true}, {"seed", opt_.seed}, {"duration_s", opt_.duration_s}, {"realtime", opt_.realtime}, {"streams", streams}};
   }
 
  protected:
@@ -255,6 +255,12 @@ class MockDevice final : public ThreadedDevice {
     std::stable_sort(events.begin(), events.end(), [](const MockEvent& a, const MockEvent& b) { return a.host < b.host; });
     for (const auto& e : events) {
       if (stopping_) return;
+      if (opt_.realtime) {  // emit at the host receive time, as a live device would
+        while (!stopping_ && steady_now_ns() < e.host) {
+          std::this_thread::sleep_for(std::chrono::nanoseconds(std::min<std::int64_t>(e.host - steady_now_ns(), 5'000'000)));
+        }
+        if (stopping_) return;
+      }
       const auto& s = opt_.streams[e.stream];
       Stamp st{e.host, e.device};
       if (s.desc.kind == "images") {

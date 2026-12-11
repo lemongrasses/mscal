@@ -5,10 +5,18 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <csignal>
 #include <fstream>
 #include <iterator>
 #include <sstream>
+#include <thread>
+
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
 
 #include <opencv2/core.hpp>
 #include <opencv2/imgcodecs.hpp>
@@ -18,6 +26,7 @@
 #include "mscal/data/dataset_reader.hpp"
 #include "mscal/devices/gates.hpp"
 #include "mscal/devices/recorder.hpp"
+#include "mscal/devices/recording_check.hpp"
 #include "mscal/devices/sources.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/imu_capture.hpp"
@@ -178,7 +187,10 @@ TEST_F(Devices, HostReceiveTimeKeepsEachDeviceClockBesideTheData) {
   EXPECT_EQ(sum.value().dropped(), 0u);
   EXPECT_EQ(sum.value().streams.at("imu0").written, 4000u);
   const Json m = Json::parse(slurp(base_ / "rec" / "capture.json"));
-  EXPECT_EQ(m["schema"], "mscal.capture/1");
+  EXPECT_EQ(m["schema"], "mscal.capture/2");
+  EXPECT_EQ(m["state"], "complete");
+  EXPECT_EQ(sum.value().state, "complete");
+  EXPECT_EQ(m["streams"][1]["write_errors"], 0);
   EXPECT_EQ(m["time_base"]["data_csv"], "host_receive");
   EXPECT_EQ(m["streams"][0]["device_clock"], "device:camera since power-on");
   EXPECT_EQ(m["streams"][1]["device_clock"], "device:imu since power-on");
@@ -257,6 +269,324 @@ TEST_F(Devices, RecordStopsAtItsDurationForARealTimeSource) {
   ASSERT_TRUE(sum.ok()) << sum.error().to_string();
   EXPECT_GT(sum.value().streams.at("imu0").written, 0u);
   EXPECT_LT(sum.value().streams.at("imu0").written, 200u);
+}
+
+// ---- recording reliability (docs/devices.md "Reliability"): simulated rig only, faults injected in a child process.
+
+engine::DatasetImport asl_import(const fs::path& dir) {
+  engine::DatasetImport di;
+  di.path = dir;
+  di.reader = "euroc_asl";
+  return di;
+}
+
+std::int64_t utc_now_ns() {
+  return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::system_clock::now().time_since_epoch()).count();
+}
+
+TEST_F(Devices, TheManifestExistsFromTheStartAndStatesTheEnd) {
+  auto dev = devices::make_mock_device(devices::mock_camera_imu_rig(2));
+  devices::RecordOptions o;
+  o.out_dir = base_ / "rec";
+  o.wait_when_full = true;
+  auto rec = devices::Recorder::create(*dev, o);
+  ASSERT_TRUE(rec.ok()) << rec.error().to_string();
+  const Json at_start = Json::parse(slurp(base_ / "rec" / "capture.json"));
+  EXPECT_EQ(at_start["schema"], "mscal.capture/2");
+  EXPECT_EQ(at_start["state"], "recording");
+  EXPECT_TRUE(devices::needs_recovery(base_ / "rec"));
+  ASSERT_TRUE(dev->open().ok());
+  ASSERT_TRUE(dev->start(*rec.value()).ok());
+  while (!dev->wait_finished(0.05)) {
+  }
+  dev->stop();
+  auto sum = rec.value()->finish();
+  ASSERT_TRUE(sum.ok()) << sum.error().to_string();
+  EXPECT_EQ(sum.value().state, "complete");
+  EXPECT_FALSE(devices::needs_recovery(base_ / "rec"));
+  auto c = devices::check_recording(base_ / "rec");
+  ASSERT_TRUE(c.ok());
+  EXPECT_TRUE(c.value().ok()) << (c.value().problems.empty() ? "" : c.value().problems.front());
+  EXPECT_EQ(c.value().streams.at("imu0").rows, 400u);
+  EXPECT_EQ(c.value().streams.at("cam0").rows, 40u);
+  // A finished recording is never rewritten.
+  auto r = devices::recover_recording(base_ / "rec");
+  ASSERT_FALSE(r.ok());
+  EXPECT_EQ(r.error().code, "record.recover");
+}
+
+TEST_F(Devices, RecoverKeepsOnlyCompleteRowsAndRecountsThem) {
+  auto dev = devices::make_mock_device(devices::mock_camera_imu_rig(2));
+  engine::RecordRequest req;
+  req.options.out_dir = base_ / "rec";
+  req.options.wait_when_full = true;
+  ASSERT_TRUE(engine::record(*dev, req).ok());
+  const fs::path mav0 = base_ / "rec" / "mav0";
+  // What a killed process leaves: the manifest of the last flush, a cut IMU row, an image row whose file never
+  // arrived, a cut image file, an image file whose row was never flushed.
+  Json m = Json::parse(slurp(base_ / "rec" / "capture.json"));
+  m["state"] = "recording";
+  std::ofstream(base_ / "rec" / "capture.json") << m.dump(2);
+  std::ofstream(mav0 / "imu0" / "data.csv", std::ios::app) << "99999999999999999999,0.1,0.2";
+  const auto cam = csv_rows(mav0 / "cam0" / "data.csv");
+  fs::remove(mav0 / "cam0" / "data" / cam[10][1]);
+  const fs::path cut = mav0 / "cam0" / "data" / cam[20][1];
+  fs::resize_file(cut, fs::file_size(cut) - 20);
+  fs::copy_file(mav0 / "cam0" / "data" / cam[30][1], mav0 / "cam0" / "data" / "99999999999999999999.png");
+
+  auto before = devices::check_recording(base_ / "rec");
+  ASSERT_TRUE(before.ok());
+  EXPECT_FALSE(before.value().ok());
+  EXPECT_EQ(before.value().streams.at("imu0").truncated_rows, 1u);
+  EXPECT_EQ(before.value().streams.at("cam0").missing_files, 2u);
+  EXPECT_EQ(before.value().streams.at("cam0").files_without_row, 1u);
+  auto eng = engine::Engine::create_workspace(base_ / "ws", "rec", model::WorkspaceKind::Project).value();
+  auto refused = eng->import_dataset(asl_import(base_ / "rec"));
+  ASSERT_FALSE(refused.ok());
+  EXPECT_EQ(refused.error().code, "dataset.interrupted");
+
+  auto after = devices::recover_recording(base_ / "rec");
+  ASSERT_TRUE(after.ok()) << after.error().to_string();
+  EXPECT_TRUE(after.value().ok()) << (after.value().problems.empty() ? "" : after.value().problems.front());
+  EXPECT_EQ(after.value().state, "interrupted");
+  EXPECT_EQ(after.value().streams.at("imu0").rows, 400u);
+  EXPECT_EQ(after.value().streams.at("cam0").rows, 38u);
+  const Json r = Json::parse(slurp(base_ / "rec" / "capture.json"));
+  EXPECT_EQ(r["recovered"]["streams"]["cam0"]["rows_dropped_file_missing_or_incomplete"], 2);
+  EXPECT_EQ(r["recovered"]["streams"]["cam0"]["files_without_row"], 1);
+  EXPECT_EQ(r["recovered"]["streams"]["imu0"]["rows_dropped_truncated"], 1);
+  EXPECT_TRUE(fs::exists(mav0 / "cam0" / "data" / "99999999999999999999.png"));  // reported, never deleted
+  EXPECT_EQ(csv_rows(mav0 / "cam0" / "device_stamps.csv").size(), 38u);
+  auto d = eng->import_dataset(asl_import(base_ / "rec"));
+  ASSERT_TRUE(d.ok()) << d.error().to_string();
+  EXPECT_EQ(d.value().metadata["capture_state"], "interrupted");
+  EXPECT_FALSE(devices::recover_recording(base_ / "rec").ok());  // once
+}
+
+TEST_F(Devices, AKilledRecordingLosesAtMostOneFlushIntervalAndIsRecovered) {
+  const fs::path dir = base_ / "rec";
+  const double flush_s = 0.25;
+  const pid_t pid = fork();
+  ASSERT_GE(pid, 0);
+  if (pid == 0) {  // the recording process: a live-like simulated rig, killed below
+    auto o = devices::mock_camera_imu_rig(30);
+    o.realtime = true;
+    auto dev = devices::make_mock_device(o);
+    engine::RecordRequest req;
+    req.options.out_dir = dir;
+    req.options.flush_interval_s = flush_s;
+    req.options.min_free_bytes = 0;
+    (void)engine::record(*dev, req);
+    _exit(0);
+  }
+  for (int i = 0; i < 200 && !fs::exists(dir / "capture.json"); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+  const std::int64_t killed_at = utc_now_ns();
+  ASSERT_EQ(kill(pid, SIGKILL), 0);
+  int status = 0;
+  ASSERT_EQ(waitpid(pid, &status, 0), pid);
+  ASSERT_TRUE(WIFSIGNALED(status));
+
+  EXPECT_EQ(devices::capture_state(dir), "recording");
+  auto rec = devices::recover_recording(dir);
+  ASSERT_TRUE(rec.ok()) << rec.error().to_string();
+  EXPECT_TRUE(rec.value().ok()) << (rec.value().problems.empty() ? "" : rec.value().problems.front());
+  const auto imu = csv_rows(dir / "mav0" / "imu0" / "data.csv");
+  ASSERT_FALSE(imu.empty());
+  const double lost_s = static_cast<double>(killed_at - std::stoll(imu.back()[0])) * 1e-9;
+  std::printf("killed after 1.5 s: IMU rows kept %zu, camera rows kept %zu, last IMU row %.3f s before the kill\n", imu.size(),
+              rec.value().streams.at("cam0").rows, lost_s);
+  EXPECT_GT(imu.size(), 150u);              // ~1.25 s of 200 Hz survived
+  EXPECT_LT(lost_s, flush_s + 0.5);         // at most one flush interval (+ scheduling slack) lost
+  EXPECT_GT(rec.value().streams.at("cam0").rows, 15u);
+  auto eng = engine::Engine::create_workspace(base_ / "ws", "rec", model::WorkspaceKind::Project).value();
+  auto d = eng->import_dataset(asl_import(dir));
+  ASSERT_TRUE(d.ok()) << d.error().to_string();
+  EXPECT_EQ(d.value().metadata["capture_state"], "interrupted");
+}
+
+TEST_F(Devices, AWriteErrorStopsTheRecordingAndItsCountsAreRepaired) {
+  const fs::path dir = base_ / "rec";
+  constexpr rlim_t kLimit = 64 * 1024;  // per file: the IMU rows of 10 s outgrow it
+  const pid_t pid = fork();
+  ASSERT_GE(pid, 0);
+  if (pid == 0) {
+    std::signal(SIGXFSZ, SIG_IGN);  // writes past the limit fail with EFBIG instead of killing the process
+    const rlimit lim{kLimit, kLimit};
+    if (setrlimit(RLIMIT_FSIZE, &lim) != 0) _exit(20);
+    auto dev = devices::make_mock_device(devices::mock_camera_imu_rig(10));
+    engine::RecordRequest req;
+    req.options.out_dir = dir;
+    req.options.wait_when_full = true;
+    req.options.min_free_bytes = 0;
+    auto sum = engine::record(*dev, req);
+    _exit(sum.ok() ? 10 : sum.error().code == "record.write" ? 0 : 11);
+  }
+  int status = 0;
+  ASSERT_EQ(waitpid(pid, &status, 0), pid);
+  ASSERT_TRUE(WIFEXITED(status));
+  ASSERT_EQ(WEXITSTATUS(status), 0) << "10: the recording did not fail; 11: another error; 20: setrlimit";
+  const Json m = Json::parse(slurp(dir / "capture.json"));
+  EXPECT_EQ(m["state"], "failed");
+  EXPECT_FALSE(m["error"].get<std::string>().empty());
+  std::size_t errors = 0, stopped = 0;
+  for (const auto& s : m["streams"]) {
+    errors += s["write_errors"].get<std::size_t>();
+    stopped += s["dropped_stopped"].get<std::size_t>();
+    EXPECT_EQ(s["received"].get<std::size_t>(), s["written"].get<std::size_t>() + s["write_errors"].get<std::size_t>() +
+                                                     s["dropped_queue"].get<std::size_t>() + s["dropped_time"].get<std::size_t>() +
+                                                     s["dropped_stopped"].get<std::size_t>())
+        << s["name"];
+  }
+  std::printf("write error: %s; write_errors %zu, dropped after the stop %zu\n", m["error"].get<std::string>().c_str(), errors, stopped);
+  EXPECT_GE(errors, 1u);
+  EXPECT_LE(fs::file_size(dir / "mav0" / "imu0" / "data.csv"), kLimit);
+  EXPECT_TRUE(devices::needs_recovery(dir));
+  auto rec = devices::recover_recording(dir);
+  ASSERT_TRUE(rec.ok()) << rec.error().to_string();
+  EXPECT_TRUE(rec.value().ok()) << (rec.value().problems.empty() ? "" : rec.value().problems.front());
+  EXPECT_EQ(rec.value().state, "failed");  // the state says why it ended; the counts now match the files
+  EXPECT_FALSE(devices::needs_recovery(dir));
+  const Json r = Json::parse(slurp(dir / "capture.json"));
+  for (const auto& s : r["streams"]) {
+    EXPECT_EQ(csv_rows(dir / "mav0" / s["name"].get<std::string>() / "data.csv").size(), s["written"].get<std::size_t>()) << s["name"];
+  }
+  auto eng = engine::Engine::create_workspace(base_ / "ws", "rec", model::WorkspaceKind::Project).value();
+  auto d = eng->import_dataset(asl_import(dir));
+  ASSERT_TRUE(d.ok()) << d.error().to_string();
+  EXPECT_EQ(d.value().metadata["capture_state"], "failed");
+}
+
+TEST_F(Devices, TheFreeSpaceGuardRefusesToStartAndStopsCleanly) {
+  auto dev = devices::make_mock_device(devices::mock_camera_imu_rig(30));
+  devices::RecordOptions low;
+  low.out_dir = base_ / "refused";
+  low.free_space = [](const fs::path&) -> std::uint64_t { return 100ull << 20; };
+  auto refused = devices::Recorder::create(*dev, low);
+  ASSERT_FALSE(refused.ok());
+  EXPECT_EQ(refused.error().code, "record.space");
+
+  // The disk "fills" as the recording grows (free space falls below the limit once 200 kB of IMU rows are on it):
+  // the recording stops on the guard, not on a write error, and what it wrote is consistent.
+  auto longer = devices::make_mock_device(devices::mock_camera_imu_rig(120));
+  engine::RecordRequest req;
+  req.options.out_dir = base_ / "rec";
+  req.options.wait_when_full = true;
+  req.options.flush_interval_s = 0.05;
+  req.options.free_space = [](const fs::path& out) -> std::uint64_t {
+    std::error_code ec;
+    const auto used = fs::file_size(out / "mav0" / "imu0" / "data.csv", ec);
+    return !ec && used > 200'000 ? (512ull << 20) : (8ull << 30);
+  };
+  auto sum = engine::record(*longer, req);
+  ASSERT_TRUE(sum.ok()) << sum.error().to_string();
+  EXPECT_EQ(sum.value().state, "stopped");
+  EXPECT_NE(sum.value().stop_reason.find("free space"), std::string::npos) << sum.value().stop_reason;
+  const auto& imu = sum.value().streams.at("imu0");
+  std::printf("free-space guard: stopped after %zu of 24000 IMU samples (%s)\n", imu.written, sum.value().stop_reason.c_str());
+  EXPECT_LT(imu.written, 24000u);
+  EXPECT_EQ(imu.write_errors, 0u);
+  const Json m = Json::parse(slurp(base_ / "rec" / "capture.json"));
+  EXPECT_EQ(m["state"], "stopped");
+  auto c = devices::check_recording(base_ / "rec");
+  ASSERT_TRUE(c.ok());
+  EXPECT_TRUE(c.value().ok()) << (c.value().problems.empty() ? "" : c.value().problems.front());
+  EXPECT_FALSE(devices::needs_recovery(base_ / "rec"));
+  auto eng = engine::Engine::create_workspace(base_ / "ws", "rec", model::WorkspaceKind::Project).value();
+  auto d = eng->import_dataset(asl_import(base_ / "rec"));
+  ASSERT_TRUE(d.ok()) << d.error().to_string();
+  EXPECT_EQ(d.value().metadata["capture_state"], "stopped");
+}
+
+TEST_F(Devices, AnImageThatCannotBeWrittenStopsTheRecordingInOrder) {
+  auto dev = devices::make_mock_device(devices::mock_camera_imu_rig(1));
+  devices::RecordOptions o;
+  o.out_dir = base_ / "rec";
+  o.wait_when_full = true;
+  o.min_free_bytes = 0;
+  o.encoder_threads = 3;
+  auto rec = devices::Recorder::create(*dev, o);
+  ASSERT_TRUE(rec.ok());
+  cv::Mat px(48, 64, CV_8UC1, cv::Scalar(100));
+  for (int i = 0; i < 30; ++i) {
+    devices::ImageSample im{"cam0", {1'000'000'000LL + i * 50'000'000LL, std::nullopt}, "mono8", 64, 48, {}};
+    im.data.assign(px.data, px.data + px.total());
+    if (i == 12) im.data.resize(10);  // a frame of the wrong size: its file cannot be written
+    rec.value()->image(std::move(im));
+  }
+  auto sum = rec.value()->finish();
+  ASSERT_FALSE(sum.ok());
+  EXPECT_EQ(sum.error().code, "record.write");
+  const Json m = Json::parse(slurp(base_ / "rec" / "capture.json"));
+  EXPECT_EQ(m["state"], "failed");
+  const auto& cam = m["streams"][0];
+  EXPECT_EQ(cam["name"], "cam0");
+  EXPECT_EQ(cam["written"], 12);  // the rows before the failed frame, in order; nothing after it
+  EXPECT_EQ(cam["write_errors"], 1);
+  EXPECT_EQ(cam["dropped_stopped"], 17);
+  const auto rows = csv_rows(base_ / "rec" / "mav0" / "cam0" / "data.csv");
+  ASSERT_EQ(rows.size(), 12u);
+  // Host receive base (anchored to UTC): the frames keep their 50 ms spacing and their order.
+  for (std::size_t i = 1; i < rows.size(); ++i) EXPECT_EQ(std::stoll(rows[i][0]) - std::stoll(rows[i - 1][0]), 50'000'000LL);
+}
+
+// A measurement, not a check (run with --gtest_also_run_disabled_tests): how many raw frames per second the
+// writer turns into PNG files. Noise images are the worst case for PNG; a real Bayer image compresses between
+// noise and a flat scene. Emulated ARM64 timings are not representative of a Jetson.
+TEST_F(Devices, DISABLED_WriterThroughputAtCameraResolutions) {
+  struct Case {
+    int w, h, png;
+    bool scene;  // false: uniform noise (worst case); true: a textured scene with sensor noise (sigma 3)
+    bool bgr = false;  // bgr8: what the pylon backend delivers for a Bayer camera (converted on the host)
+  };
+  for (const Case c : {Case{1920, 1200, 1, false}, Case{1920, 1200, 0, false}, Case{1920, 1200, 1, true}, Case{1920, 1200, 0, true},
+                       Case{2448, 2048, 1, false}, Case{2448, 2048, 0, false}, Case{2448, 2048, 1, true}, Case{2448, 2048, 0, true},
+                       Case{1920, 1200, 1, true, true}, Case{2448, 2048, 1, true, true}, Case{2448, 2048, 0, true, true}}) {
+    devices::MockOptions mo;
+    devices::MockStream cam;
+    cam.desc = {"cam0", "images", 20, "device:camera"};
+    mo.streams = {cam};
+    auto dev = devices::make_mock_device(mo);
+    devices::RecordOptions o;
+    o.out_dir = base_ / ("tp_" + std::to_string(c.w) + "_" + std::to_string(c.png));
+    o.wait_when_full = true;
+    o.queue_capacity = 4;
+    o.png_compression = c.png;
+    o.min_free_bytes = 0;
+    auto rec = devices::Recorder::create(*dev, o);
+    ASSERT_TRUE(rec.ok()) << rec.error().to_string();
+    cv::Mat noise(c.h, c.w, CV_8UC1);
+    cv::randu(noise, 0, 256);
+    if (c.scene) {
+      cv::Mat scene(c.h, c.w, CV_32FC1), n(c.h, c.w, CV_32FC1);
+      for (int y = 0; y < c.h; ++y) {
+        for (int x = 0; x < c.w; ++x) {
+          scene.at<float>(y, x) = 40.f + 0.05f * static_cast<float>(x) + ((((x / 80) + (y / 80)) % 2) ? 120.f : 0.f);
+        }
+      }
+      cv::GaussianBlur(scene, scene, cv::Size(5, 5), 1.5);
+      cv::randn(n, 0, 3);
+      cv::Mat(scene + n).convertTo(noise, CV_8UC1);
+    }
+    const int n = 40;
+    const auto t0 = std::chrono::steady_clock::now();
+    cv::Mat frame = noise;
+    if (c.bgr) cv::cvtColor(noise, frame, cv::COLOR_GRAY2BGR);
+    for (int i = 0; i < n; ++i) {
+      devices::ImageSample im{"cam0", {1'000'000'000LL + i * 50'000'000LL, std::nullopt}, c.bgr ? "bgr8" : "mono8", c.w, c.h, {}};
+      im.data.assign(frame.data, frame.data + frame.total() * frame.elemSize());
+      rec.value()->image(std::move(im));
+    }
+    auto sum = rec.value()->finish();
+    const double s = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
+    ASSERT_TRUE(sum.ok());
+    std::uintmax_t bytes = 0;
+    for (const auto& e : fs::directory_iterator(o.out_dir / "mav0" / "cam0" / "data")) bytes += e.file_size();
+    std::printf("%dx%d %s %s, PNG level %d: %.1f frames/s written (%zu of %d), %.1f MB/frame\n", c.w, c.h, c.bgr ? "bgr8" : "mono8",
+                c.scene ? "scene+noise" : "uniform noise", c.png, n / s,
+                sum.value().streams.at("cam0").written, n, static_cast<double>(bytes) / n / 1e6);
+    fs::remove_all(o.out_dir);
+  }
 }
 
 }  // namespace

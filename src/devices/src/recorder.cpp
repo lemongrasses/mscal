@@ -1,11 +1,15 @@
 #include "mscal/devices/recorder.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
 #include <deque>
 #include <fstream>
+#include <cstdint>
+#include <future>
+#include <functional>
 #include <mutex>
 #include <thread>
 #include <variant>
@@ -44,7 +48,7 @@ struct StreamState {
 
 std::size_t RecordSummary::dropped() const {
   std::size_t n = 0;
-  for (const auto& [name, c] : streams) n += c.dropped_queue + c.dropped_time;
+  for (const auto& [name, c] : streams) n += c.dropped_queue + c.dropped_time + c.dropped_stopped;
   return n;
 }
 
@@ -56,23 +60,53 @@ struct Recorder::Impl {
   std::string started_utc;
   fs::path mav0;
   std::map<std::string, StreamState> streams;
-  std::mutex mu;
+  mutable std::mutex mu;
   std::condition_variable cv, space;
   std::deque<Sample> queue;
+  std::size_t queued_bytes = 0;
   bool closing = false, finished = false;
-  std::string error;  // first write error
+  // Image files are encoded and written on `encoders` threads (PNG encoding of a multi-megapixel frame takes
+  // longer than a 20 Hz frame period on one core); their rows are committed in arrival order by the writer.
+  struct Pending {
+    StreamState* s = nullptr;
+    std::int64_t t = 0;
+    Stamp stamp;
+    std::string row;
+    std::future<std::string> done;  // empty: written; else the error
+  };
+  std::deque<Pending> pending;
+  std::vector<std::thread> encoders;
+  std::deque<std::function<void()>> jobs;
+  std::mutex jmu;
+  std::condition_variable jcv;
+  bool jstop = false;
+  std::atomic<bool> halted{false};  // stopped admitting samples (guard or error)
+  std::string error;        // first write error
+  std::string stop_reason;  // free-space guard
   std::thread writer;
+  std::chrono::steady_clock::time_point last_flush = std::chrono::steady_clock::now();
 
-  bool admit(const std::string& stream, const char* kind) {
+  bool admit(const std::string& stream, const char* kind, std::size_t bytes) {
     std::unique_lock<std::mutex> lock(mu);
     auto it = streams.find(stream);
     if (it == streams.end() || it->second.desc.kind != kind || closing) return false;
     ++it->second.counts.received;
-    if (opt.wait_when_full) space.wait(lock, [&] { return queue.size() < opt.queue_capacity || closing; });
-    if (queue.size() >= opt.queue_capacity || closing) {
+    if (halted) {
+      ++it->second.counts.dropped_stopped;
+      return false;
+    }
+    // Bounded by samples and by bytes (camera frames of several MB each must not exhaust the memory).
+    auto full = [&] { return queue.size() >= opt.queue_capacity || (!queue.empty() && queued_bytes + bytes > opt.max_queue_bytes); };
+    if (opt.wait_when_full) space.wait(lock, [&] { return !full() || closing || halted; });
+    if (halted) {
+      ++it->second.counts.dropped_stopped;
+      return false;
+    }
+    if (full() || closing) {
       ++it->second.counts.dropped_queue;
       return false;
     }
+    queued_bytes += bytes;  // reserved here, pushed next
     return true;
   }
   void push(Sample s) {
@@ -82,6 +116,11 @@ struct Recorder::Impl {
     }
     cv.notify_one();
   }
+  static std::size_t bytes_of(const Sample& s) {
+    if (const auto* im = std::get_if<ImageSample>(&s)) return im->data.size();
+    if (const auto* c = std::get_if<CloudSample>(&s)) return c->points.size() * 16 + c->time_s.size() * 4;
+    return 64;
+  }
 
   // The data.csv time of a sample, or nullopt when it has none in this time base.
   std::optional<std::int64_t> written_time(const Stamp& st) const {
@@ -89,55 +128,137 @@ struct Recorder::Impl {
     return st.host_ns - anchor_steady + anchor_utc;
   }
 
-  void fail(const std::string& what) {
-    std::lock_guard<std::mutex> lock(mu);
-    if (error.empty()) error = what;
+  // The first write error stops the recording: nothing after a hole is written. `sample`: the error lost the
+  // sample being written (counted); a failed flush or close loses buffered rows already counted, which
+  // `mscal record recover` recounts from the files.
+  void fail(StreamState& s, const std::string& what, bool sample = true) {
+    {
+      std::lock_guard<std::mutex> lock(mu);
+      if (sample) ++s.counts.write_errors;
+      if (error.empty()) error = what;
+    }
+    halted = true;
+    space.notify_all();
   }
 
-  // Common bookkeeping; returns the written time when the sample is to be written.
+  // Time order; returns the written time when the sample is to be written.
   std::optional<std::int64_t> accept(StreamState& s, const Stamp& st) {
+    if (halted) {
+      std::lock_guard<std::mutex> lock(mu);
+      ++s.counts.dropped_stopped;
+      return std::nullopt;
+    }
     const auto t = written_time(st);
     std::lock_guard<std::mutex> lock(mu);
     if (!t || (s.any && *t <= s.last)) {
       ++s.counts.dropped_time;
       return std::nullopt;
     }
-    s.last = *t, s.any = true;
-    ++s.counts.written;
+    s.last = *t, s.any = true;  // the order is decided here; a sample that then fails stops the recording
     return t;
   }
-  void stamp_line(StreamState& s, std::int64_t t, const Stamp& st) {
+  // The rows of a written sample; counted as written only when both rows are in the streams.
+  void rows(StreamState& s, std::int64_t t, const Stamp& st, const std::string& csv_row) {
+    s.csv << csv_row;
     s.stamps << t << ',' << (st.device_ns ? std::to_string(*st.device_ns) : std::string()) << ',' << st.host_ns << '\n';
+    if (!s.csv || !s.stamps) return fail(s, "cannot write the rows of stream " + s.desc.name + " (disk full or file error)");
+    std::lock_guard<std::mutex> lock(mu);
+    ++s.counts.written;
   }
 
+  // Encodes / writes one image file; "" when written, else the error.
+  static std::string encode(ImageSample& x, const fs::path& file, int png_compression) {
+    if (x.encoding == "png" || x.encoding == "jpeg") {
+      std::ofstream f(file, std::ios::binary);
+      f.write(reinterpret_cast<const char*>(x.data.data()), static_cast<std::streamsize>(x.data.size()));
+      f.close();
+      return f ? std::string() : "cannot write " + file.string() + " (disk full or file error)";
+    }
+    int type = -1;
+    if (x.encoding == "mono8") type = CV_8UC1;
+    else if (x.encoding == "mono16") type = CV_16UC1;
+    else if (x.encoding == "bgr8" || x.encoding == "rgb8") type = CV_8UC3;
+    const std::size_t bytes = static_cast<std::size_t>(x.width) * static_cast<std::size_t>(x.height) *
+                              (type == CV_16UC1 ? 2u : type == CV_8UC3 ? 3u : 1u);
+    if (type < 0 || x.width <= 0 || x.height <= 0 || x.data.size() != bytes) {
+      return "image of stream " + x.stream + ": unsupported encoding '" + x.encoding + "' or wrong size";
+    }
+    cv::Mat img(x.height, x.width, type, x.data.data());
+    cv::Mat out = img;
+    if (x.encoding == "rgb8") cv::cvtColor(img, out, cv::COLOR_RGB2BGR);
+    try {
+      if (cv::imwrite(file.string(), out, {cv::IMWRITE_PNG_COMPRESSION, png_compression})) return {};
+    } catch (const cv::Exception&) {
+    }
+    return "cannot write " + file.string() + " (disk full or file error)";
+  }
   void write(ImageSample& x) {
     auto& s = streams.at(x.stream);
     const auto t = accept(s, x.stamp);
     if (!t) return;
-    std::string ext = ".png";
-    const fs::path dir = mav0 / x.stream / "data";
-    if (x.encoding == "png" || x.encoding == "jpeg") {
-      if (x.encoding == "jpeg") ext = ".jpg";
-      std::ofstream f(dir / (std::to_string(*t) + ext), std::ios::binary);
-      f.write(reinterpret_cast<const char*>(x.data.data()), static_cast<std::streamsize>(x.data.size()));
-      if (!f) return fail("cannot write " + (dir / (std::to_string(*t) + ext)).string());
-    } else {
-      int type = -1;
-      if (x.encoding == "mono8") type = CV_8UC1;
-      else if (x.encoding == "mono16") type = CV_16UC1;
-      else if (x.encoding == "bgr8" || x.encoding == "rgb8") type = CV_8UC3;
-      const std::size_t bytes = static_cast<std::size_t>(x.width) * static_cast<std::size_t>(x.height) *
-                                (type == CV_16UC1 ? 2u : type == CV_8UC3 ? 3u : 1u);
-      if (type < 0 || x.width <= 0 || x.height <= 0 || x.data.size() != bytes) {
-        return fail("image of stream " + x.stream + ": unsupported encoding '" + x.encoding + "' or wrong size");
-      }
-      cv::Mat img(x.height, x.width, type, x.data.data());
-      cv::Mat out = img;
-      if (x.encoding == "rgb8") cv::cvtColor(img, out, cv::COLOR_RGB2BGR);
-      if (!cv::imwrite((dir / (std::to_string(*t) + ext)).string(), out)) return fail("cannot write an image of " + x.stream);
+    const std::string name = std::to_string(*t) + (x.encoding == "jpeg" ? ".jpg" : ".png");
+    Pending p{&s, *t, x.stamp, std::to_string(*t) + ',' + name + '\n', {}};
+    auto task = std::make_shared<std::packaged_task<std::string()>>(
+        [img = std::move(x), file = mav0 / s.desc.name / "data" / name, level = opt.png_compression]() mutable {
+          return encode(img, file, level);
+        });
+    p.done = task->get_future();
+    {
+      std::lock_guard<std::mutex> lock(jmu);
+      jobs.emplace_back([task] { (*task)(); });
     }
-    s.csv << *t << ',' << *t << ext << '\n';
-    stamp_line(s, *t, x.stamp);
+    jcv.notify_one();
+    pending.push_back(std::move(p));
+    while (pending.size() > 2 * encoders.size()) commit(true, 1);
+  }
+  bool has_error() const {
+    std::lock_guard<std::mutex> lock(mu);
+    return !error.empty();
+  }
+  // Commits encoded images in arrival order: all that are done (wait: up to `n`, waiting for each). After a write
+  // error nothing more is committed (the images already encoded count as dropped after the stop).
+  void commit(bool wait, std::size_t n = SIZE_MAX) {
+    while (!pending.empty() && n > 0) {
+      auto& p = pending.front();
+      if (!wait && p.done.wait_for(std::chrono::seconds(0)) != std::future_status::ready) break;
+      const std::string err = p.done.get();
+      if (has_error()) {
+        std::lock_guard<std::mutex> lock(mu);
+        ++p.s->counts.dropped_stopped;
+      } else if (!err.empty()) {
+        fail(*p.s, err);
+      } else {
+        rows(*p.s, p.t, p.stamp, p.row);
+      }
+      pending.pop_front();
+      --n;
+    }
+  }
+  void encoder_loop() {
+    for (;;) {
+      std::function<void()> job;
+      {
+        std::unique_lock<std::mutex> lock(jmu);
+        jcv.wait(lock, [&] { return jstop || !jobs.empty(); });
+        if (jobs.empty()) return;
+        job = std::move(jobs.front());
+        jobs.pop_front();
+      }
+      job();
+    }
+  }
+  void start_encoders(std::size_t n) {
+    for (std::size_t i = 0; i < n; ++i) encoders.emplace_back([this] { encoder_loop(); });
+  }
+  void stop_encoders() {
+    {
+      std::lock_guard<std::mutex> lock(jmu);
+      jstop = true;
+    }
+    jcv.notify_all();
+    for (auto& t : encoders) {
+      if (t.joinable()) t.join();
+    }
   }
   void write(ImuSample& x) {
     auto& s = streams.at(x.stream);
@@ -146,8 +267,7 @@ struct Recorder::Impl {
     char b[256];
     std::snprintf(b, sizeof(b), "%lld,%.17g,%.17g,%.17g,%.17g,%.17g,%.17g\n", static_cast<long long>(*t), x.gyro[0], x.gyro[1],
                   x.gyro[2], x.accel[0], x.accel[1], x.accel[2]);
-    s.csv << b;
-    stamp_line(s, *t, x.stamp);
+    rows(s, *t, x.stamp, b);
   }
   void write(CloudSample& x) {
     auto& s = streams.at(x.stream);
@@ -160,24 +280,133 @@ struct Recorder::Impl {
       f.write(reinterpret_cast<const char*>(x.points[i].data()), sizeof(float) * 4);
       if (timed) f.write(reinterpret_cast<const char*>(&x.time_s[i]), sizeof(float));
     }
-    if (!f) return fail("cannot write " + name);
-    s.csv << *t << ',' << name << '\n';
-    stamp_line(s, *t, x.stamp);
+    f.close();
+    if (!f) return fail(s, "cannot write " + name + " (disk full or file error)");
+    rows(s, *t, x.stamp, std::to_string(*t) + ',' + name + '\n');
+  }
+
+  Json stream_json() const {
+    Json out = Json::array();
+    for (const auto& [name, s] : streams) {
+      out.push_back({{"name", name},
+                     {"kind", s.desc.kind},
+                     {"nominal_rate_hz", s.desc.nominal_rate_hz},
+                     {"device_clock", known_clock(s.desc.device_clock) ? s.desc.device_clock : "unknown"},
+                     {"device_stamps", "mav0/" + name + "/device_stamps.csv"},
+                     {"received", s.counts.received},
+                     {"written", s.counts.written},
+                     {"dropped_queue", s.counts.dropped_queue},
+                     {"dropped_time", s.counts.dropped_time},
+                     {"dropped_stopped", s.counts.dropped_stopped},
+                     {"write_errors", s.counts.write_errors}});
+    }
+    return out;
+  }
+  Json manifest(const std::string& state, const std::string& finished_utc) const {
+    std::lock_guard<std::mutex> lock(mu);
+    Json time_base;
+    if (opt.time_base == TimeBase::HostReceive) {
+      time_base = {{"data_csv", "host_receive"},
+                   {"clock_domain", "host_receive_utc"},
+                   {"description", "host receive time (steady clock) + (UTC - steady clock) at the start; one base for every "
+                                   "stream. Includes each device's transport latency and its jitter; device timestamps are in "
+                                   "device_stamps.csv."},
+                   {"anchor_steady_ns", anchor_steady},
+                   {"anchor_utc_ns", anchor_utc}};
+    } else {
+      time_base = {{"data_csv", "device"},
+                   {"clock_domain", streams.begin()->second.desc.device_clock},
+                   {"description", "the devices' own timestamps; every stream declared this clock"}};
+    }
+    std::size_t dropped = 0;
+    for (const auto& [name, s] : streams) dropped += s.counts.dropped_queue + s.counts.dropped_time + s.counts.dropped_stopped;
+    return {{"schema", "mscal.capture/2"},
+            {"state", state},
+            {"stop_reason", !error.empty() ? error : stop_reason},
+            {"software", {{"name", opt.software}, {"version", kVersion}}},
+            {"started_utc", started_utc},
+            {"finished_utc", finished_utc},
+            {"device",
+             {{"adapter", identity.adapter},
+              {"vendor", identity.vendor},
+              {"model", identity.model},
+              {"serial", identity.serial},
+              {"firmware", identity.firmware},
+              {"transport", identity.transport}}},
+            {"settings_snapshot", settings},
+            {"time_base", time_base},
+            {"queue_capacity", opt.queue_capacity},
+            {"flush_interval_s", opt.flush_interval_s},
+            {"min_free_bytes", opt.min_free_bytes},
+            {"streams", stream_json()},
+            {"dropped_total", dropped},
+            {"error", error}};
+  }
+
+  // Below the free-space limit the recording stops cleanly (not on a write error later).
+  std::optional<std::uint64_t> free_bytes() const {
+    if (opt.free_space) return opt.free_space(opt.out_dir);
+    std::error_code ec;
+    const auto sp = fs::space(opt.out_dir, ec);
+    if (ec) return std::nullopt;
+    return sp.available;
+  }
+  void check_space() {
+    const auto avail = free_bytes();
+    if (avail && *avail < opt.min_free_bytes) {
+      {
+        std::lock_guard<std::mutex> lock(mu);
+        if (stop_reason.empty()) {
+          stop_reason = "free space " + std::to_string(*avail >> 20) + " MiB below the limit " +
+                        std::to_string(opt.min_free_bytes >> 20) + " MiB on the output file system";
+        }
+      }
+      halted = true;
+      space.notify_all();
+    }
+  }
+  // Flush the rows, check the free space, rewrite the manifest (state recording): the most a crash loses.
+  void flush() {
+    commit(false);
+    for (auto& [name, s] : streams) {
+      if (!s.csv || !s.stamps) continue;  // already failed
+      s.csv.flush();
+      s.stamps.flush();
+      if (!s.csv || !s.stamps) fail(s, "cannot write the rows of stream " + name + " (disk full or file error)", false);
+    }
+    check_space();
+    (void)write_file_atomic(opt.out_dir / "capture.json", manifest("recording", "").dump(2) + "\n");
+    last_flush = std::chrono::steady_clock::now();
   }
 
   void run() {
+    const auto interval = std::chrono::duration<double>(std::max(0.05, opt.flush_interval_s));
     for (;;) {
       Sample s;
+      bool have = false;
       {
         std::unique_lock<std::mutex> lock(mu);
-        cv.wait(lock, [&] { return !queue.empty() || closing; });
-        if (queue.empty()) return;
-        s = std::move(queue.front());
-        queue.pop_front();
+        // Images being encoded: wake soon to commit their rows; otherwise at the flush interval.
+        const auto wait = pending.empty() ? std::chrono::duration_cast<std::chrono::milliseconds>(interval) : std::chrono::milliseconds(5);
+        cv.wait_for(lock, wait, [&] { return !queue.empty() || closing; });
+        if (!queue.empty()) {
+          s = std::move(queue.front());
+          queue.pop_front();
+          queued_bytes -= std::min(queued_bytes, bytes_of(s));
+          have = true;
+        } else if (closing) {
+          break;
+        }
       }
-      space.notify_all();
-      std::visit([&](auto& x) { write(x); }, s);
+      if (have) {
+        space.notify_all();
+        std::visit([&](auto& x) { write(x); }, s);
+      }
+      commit(false);
+      if (std::chrono::steady_clock::now() - last_flush >= interval) flush();
     }
+    commit(true);
+    stop_encoders();
   }
 };
 
@@ -244,20 +473,35 @@ Result<std::unique_ptr<Recorder>> Recorder::create(const Device& device, RecordO
   impl->anchor_steady = steady_now_ns();
   impl->anchor_utc = utc_now_ns();
   impl->started_utc = utc_now_iso8601();
+  if (!(impl->opt.flush_interval_s > 0)) return make_error("record.input", "flush_interval_s must be > 0");
+  {  // Refuse to start below the free-space limit; the manifest exists from the start (state recording).
+    const auto avail = impl->free_bytes();
+    if (avail && *avail < impl->opt.min_free_bytes) {
+      return make_error("record.space", "only " + std::to_string(*avail >> 20) + " MiB free on the output file system (limit " +
+                                            std::to_string(impl->opt.min_free_bytes >> 20) + " MiB)");
+    }
+  }
+  MSCAL_TRY(write_file_atomic(impl->opt.out_dir / "capture.json", impl->manifest("recording", "").dump(2) + "\n"));
   Impl* p = impl.get();
+  std::size_t n_enc = impl->opt.encoder_threads;
+  if (n_enc == 0) n_enc = std::clamp<std::size_t>(std::thread::hardware_concurrency() / 2, 1, 4);
+  impl->start_encoders(n_enc);
   impl->writer = std::thread([p] { p->run(); });
   return std::unique_ptr<Recorder>(new Recorder(std::move(impl)));
 }
 
 void Recorder::image(ImageSample s) {
-  if (impl_->admit(s.stream, "images")) impl_->push(std::move(s));
+  if (impl_->admit(s.stream, "images", s.data.size())) impl_->push(std::move(s));
 }
 void Recorder::imu(ImuSample s) {
-  if (impl_->admit(s.stream, "imu")) impl_->push(std::move(s));
+  if (impl_->admit(s.stream, "imu", 64)) impl_->push(std::move(s));
 }
 void Recorder::cloud(CloudSample s) {
-  if (impl_->admit(s.stream, "lidar")) impl_->push(std::move(s));
+  const std::size_t bytes = s.points.size() * 16 + s.time_s.size() * 4;
+  if (impl_->admit(s.stream, "lidar", bytes)) impl_->push(std::move(s));
 }
+
+bool Recorder::stopped() const { return impl_->halted.load(); }
 
 Result<RecordSummary> Recorder::finish() {
   auto& im = *impl_;
@@ -270,55 +514,18 @@ Result<RecordSummary> Recorder::finish() {
   im.space.notify_all();
   if (im.writer.joinable()) im.writer.join();
   im.finished = true;
-  RecordSummary sum;
-  sum.out_dir = im.opt.out_dir;
-  Json streams = Json::array();
   for (auto& [name, s] : im.streams) {
+    const bool was_ok = s.csv && s.stamps;
     s.csv.close();
     s.stamps.close();
-    sum.streams[name] = s.counts;
-    streams.push_back({{"name", name},
-                       {"kind", s.desc.kind},
-                       {"nominal_rate_hz", s.desc.nominal_rate_hz},
-                       {"device_clock", known_clock(s.desc.device_clock) ? s.desc.device_clock : "unknown"},
-                       {"device_stamps", "mav0/" + name + "/device_stamps.csv"},
-                       {"received", s.counts.received},
-                       {"written", s.counts.written},
-                       {"dropped_queue", s.counts.dropped_queue},
-                       {"dropped_time", s.counts.dropped_time}});
+    if (was_ok && (!s.csv || !s.stamps)) im.fail(s, "cannot write the rows of stream " + name + " (disk full or file error)", false);
   }
-  Json time_base;
-  if (im.opt.time_base == TimeBase::HostReceive) {
-    time_base = {{"data_csv", "host_receive"},
-                 {"clock_domain", "host_receive_utc"},
-                 {"description", "host receive time (steady clock) + (UTC - steady clock) at the start; one base for every "
-                                 "stream. Includes each device's transport latency and its jitter; device timestamps are in "
-                                 "device_stamps.csv."},
-                 {"anchor_steady_ns", im.anchor_steady},
-                 {"anchor_utc_ns", im.anchor_utc}};
-  } else {
-    time_base = {{"data_csv", "device"},
-                 {"clock_domain", im.streams.begin()->second.desc.device_clock},
-                 {"description", "the devices' own timestamps; every stream declared this clock"}};
-  }
-  const Json manifest = {{"schema", "mscal.capture/1"},
-                         {"software", {{"name", im.opt.software}, {"version", kVersion}}},
-                         {"started_utc", im.started_utc},
-                         {"finished_utc", utc_now_iso8601()},
-                         {"device",
-                          {{"adapter", im.identity.adapter},
-                           {"vendor", im.identity.vendor},
-                           {"model", im.identity.model},
-                           {"serial", im.identity.serial},
-                           {"firmware", im.identity.firmware},
-                           {"transport", im.identity.transport}}},
-                         {"settings_snapshot", im.settings},
-                         {"time_base", time_base},
-                         {"queue_capacity", im.opt.queue_capacity},
-                         {"streams", streams},
-                         {"dropped_total", sum.dropped()},
-                         {"error", im.error}};
-  MSCAL_TRY(write_file_atomic(im.opt.out_dir / "capture.json", manifest.dump(2) + "\n"));
+  RecordSummary sum;
+  sum.out_dir = im.opt.out_dir;
+  for (const auto& [name, s] : im.streams) sum.streams[name] = s.counts;
+  sum.state = !im.error.empty() ? "failed" : !im.stop_reason.empty() ? "stopped" : "complete";
+  sum.stop_reason = !im.error.empty() ? im.error : im.stop_reason;
+  MSCAL_TRY(write_file_atomic(im.opt.out_dir / "capture.json", im.manifest(sum.state, utc_now_iso8601()).dump(2) + "\n"));
   if (!im.error.empty()) return make_error("record.write", im.error);
   return sum;
 }

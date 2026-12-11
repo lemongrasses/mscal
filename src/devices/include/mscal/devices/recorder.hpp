@@ -11,11 +11,20 @@
 //     it (stated in the manifest). Device timestamps go to <stream>/device_stamps.csv beside it.
 //   - Device: the devices' own timestamps; refused unless every stream declares the same known clock
 //     (e.g. a replayed dataset, or devices confirmed to be synchronised).
-// Samples are queued (bounded) and written on the recorder's thread; a full queue drops the sample and
+// Samples are queued (bounded by count and bytes) and written on the recorder's thread (image files encoded on
+// a few encoder threads, their rows committed in arrival order); a full queue drops the sample and
 // counts it per stream (unless wait_when_full). Dropping is reported in the manifest, never silent.
+//
+// Reliability (docs/devices.md, schema mscal.capture/2): capture.json is written at the start (state
+// "recording") and rewritten at every flush; every write is checked (a sample counts as written only when its
+// file and rows were written; the first error stops the recording: state "failed"); the CSV files are flushed
+// every flush_interval_s; below min_free_bytes on the output file system the recording stops cleanly (state
+// "stopped"). An interrupted folder (state still "recording") is checked and recovered with
+// check_recording / recover_recording (recording_check.hpp).
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -30,19 +39,30 @@ struct RecordOptions {
   fs::path out_dir;             // the dataset root (mav0/ and capture.json go here); must not exist or be empty
   TimeBase time_base = TimeBase::HostReceive;
   std::size_t queue_capacity = 256;  // samples
+  std::size_t max_queue_bytes = std::size_t{512} << 20;  // and bytes of queued image / scan data (one sample always fits)
+  std::size_t encoder_threads = 0;  // image files encoded in parallel; 0: half the cores, 1 to 4
   // A full queue makes the device wait instead of dropping: only for sources that are not real time
   // (replay as fast as possible, simulation). A live device never waits; it drops and counts.
   bool wait_when_full = false;
   std::string software = "mscal";
+  double flush_interval_s = 1.0;            // CSV flush and manifest rewrite: the most a crash loses
+  std::uint64_t min_free_bytes = 1ull << 30;  // stop cleanly below this much free space on the output file system
+  int png_compression = 1;  // 0-9 for raw pixels written as PNG: 1 is fast (the writer must keep up with a live camera)
+  // Free bytes on the output file system; empty: the file system is asked (std::filesystem::space). Tests replace it.
+  std::function<std::uint64_t(const fs::path&)> free_space;
 };
 
 struct StreamCounts {
   std::size_t received = 0, written = 0, dropped_queue = 0, dropped_time = 0;  // dropped_time: not after the previous
+  std::size_t write_errors = 0;    // file or rows could not be written
+  std::size_t dropped_stopped = 0;  // arrived after the recording stopped (guard or error)
 };
 
 struct RecordSummary {
   fs::path out_dir;
   std::map<std::string, StreamCounts> streams;
+  std::string state;        // complete | stopped | failed
+  std::string stop_reason;  // why it stopped early (stopped), or the first write error (failed)
   std::size_t dropped() const;
 };
 
@@ -56,7 +76,10 @@ class Recorder final : public StreamSink {
   void imu(ImuSample s) override;
   void cloud(CloudSample s) override;
 
-  // Writes what is queued, then capture.json. Call after the device stopped.
+  // True once the recording stopped admitting samples (free-space guard or a write error): stop the device.
+  bool stopped() const;
+  // Writes what is queued, then capture.json. Call after the device stopped. A recording that stopped on the
+  // free-space guard returns its summary (state "stopped"); one that failed to write returns the error.
   Result<RecordSummary> finish();
 
  private:

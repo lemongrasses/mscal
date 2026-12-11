@@ -13,6 +13,7 @@ Result<devices::RecordSummary> record(devices::Device& device, const RecordReque
   for (;;) {
     if (device.wait_finished(0.05)) break;
     if (cancel && cancel->load()) break;
+    if (rec.value()->stopped()) break;  // free-space guard or a write error: stop the device too
     if (request.max_duration_s > 0 &&
         std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() >= request.max_duration_s) {
       break;

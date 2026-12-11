@@ -16,6 +16,7 @@
 #include "mscal/core/version.hpp"
 #include "mscal/devices/gates.hpp"
 #include "mscal/devices/sources.hpp"
+#include "mscal/devices/recording_check.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/recording.hpp"
 #include "mscal/engine/workflow.hpp"
@@ -241,6 +242,10 @@ int main(int argc, char** argv) {
     auto d = eng->import_dataset(spec);
     if (!d.ok()) { rc = fail(d.error()); return; }
     std::cout << d.value().id << "  " << d.value().reader << "  files=" << d.value().fingerprint.file_count << "\n";
+    if (const auto cs = d.value().metadata.value("capture_state", std::string()); !cs.empty() && cs != "complete") {
+      std::cout << "  note: the recording " << (cs == "interrupted" ? "was interrupted and recovered" : "ended early (state " + cs + ")")
+                << "; see capture.json stop_reason\n";
+    }
     for (const auto& s : d.value().metadata["streams"]) {
       std::cout << "  stream " << s["name"].get<std::string>() << " (" << s["kind"].get<std::string>() << ", "
                 << s["count"] << " items)\n";
@@ -841,20 +846,66 @@ int main(int argc, char** argv) {
   record->add_option("--replay", rec_replay, "Dataset to replay");
   record->add_option("--reader", rec_reader, "Reader of the replayed dataset")->capture_default_str();
   record->add_flag("--mock", rec_mock, "Simulated camera + IMU rig (each on its own clock)");
-  record->add_option("--out", rec_out, "New dataset folder (must not exist or be empty)")->required();
+  record->add_option("--out", rec_out, "New dataset folder (must not exist or be empty)");
+  record->require_subcommand(0, 1);
+  std::string rec_dir;
+  auto* rec_check = record->add_subcommand("check", "Check a recording folder (manifest, rows, files); changes nothing");
+  rec_check->add_option("dir", rec_dir, "Recording folder")->required();
+  auto* rec_recover = record->add_subcommand(
+      "recover", "Recover a recording that did not finish (state recording or failed): keep complete rows, recount. Before import.");
+  rec_recover->add_option("dir", rec_dir, "Recording folder")->required();
+  auto print_check = [&](const mscal::devices::RecordingCheck& c) {
+    std::cout << c.dir.string() << "  " << c.schema << "  state " << c.state << "\n";
+    for (const auto& [name, sc] : c.streams) {
+      std::printf("  %-8s %-6s rows %zu (manifest %lld), device stamps %zu, files without row %zu\n", name.c_str(), sc.kind.c_str(), sc.rows,
+                  sc.manifest_written, sc.stamp_rows, sc.files_without_row);
+    }
+    for (const auto& p : c.problems) std::cout << "  problem: " << p << "\n";
+    std::cout << (c.ok() ? "consistent\n" : "not consistent\n");
+  };
+  rec_check->callback([&] {
+    auto c = mscal::devices::check_recording(rec_dir);
+    if (!c.ok()) {
+      rc = fail(c.error());
+      return;
+    }
+    print_check(c.value());
+    if (!c.value().ok()) rc = 3;
+  });
+  rec_recover->callback([&] {
+    auto c = mscal::devices::recover_recording(rec_dir);
+    if (!c.ok()) {
+      rc = fail(c.error());
+      return;
+    }
+    print_check(c.value());
+    std::cout << "recovered: see capture.json \"recovered\"; import: mscal dataset import " << rec_dir << " --reader euroc_asl\n";
+    if (!c.value().ok()) rc = 3;
+  });
   record->add_option("--duration", rec_duration, "Stop after this many seconds (mock: simulated length, default 5)");
   record->add_option("--speed", rec_speed, "Replay pace: 1 = real time, 0 = as fast as possible")->capture_default_str();
+  double rec_min_free_mb = 1024;
+  bool rec_realtime = false;
+  record->add_flag("--realtime", rec_realtime, "Mock: emit samples at their receive times like a live device (drops when the writer falls behind)");
+  record->add_option("--min-free-mb", rec_min_free_mb, "Stop cleanly below this much free space [MiB]")->capture_default_str();
   record->add_option("--time-base", rec_time, "host: receive time (default); device: the devices' own (one known clock only)")
       ->check(CLI::IsMember({"host", "device"}))
       ->capture_default_str();
   record->callback([&] {
+    if (rec_check->parsed() || rec_recover->parsed()) return;
+    if (rec_out.empty()) {
+      rc = fail("--out is required");
+      return;
+    }
     if (rec_mock == !rec_replay.empty()) {
       rc = fail("give either --replay DATASET or --mock");
       return;
     }
     std::unique_ptr<mscal::devices::Device> device;
     if (rec_mock) {
-      device = mscal::devices::make_mock_device(mscal::devices::mock_camera_imu_rig(rec_duration > 0 ? rec_duration : 5));
+      auto mo = mscal::devices::mock_camera_imu_rig(rec_duration > 0 ? rec_duration : 5);
+      mo.realtime = rec_realtime;
+      device = mscal::devices::make_mock_device(mo);
     } else {
       mscal::devices::ReplayOptions ro;
       ro.speed = rec_speed;
@@ -869,7 +920,8 @@ int main(int argc, char** argv) {
     req.options.out_dir = rec_out;
     req.options.time_base = rec_time == "device" ? mscal::devices::TimeBase::Device : mscal::devices::TimeBase::HostReceive;
     req.max_duration_s = rec_mock ? 0 : rec_duration;
-    req.options.wait_when_full = rec_mock || rec_speed <= 0;  // not real time: wait rather than drop
+    req.options.wait_when_full = rec_mock ? !rec_realtime : rec_speed <= 0;  // not real time: wait rather than drop
+    req.options.min_free_bytes = static_cast<std::uint64_t>(std::max(0.0, rec_min_free_mb) * 1024 * 1024);
     static std::atomic<bool> cancel{false};
     std::signal(SIGINT, [](int) { cancel = true; });
     auto sum = mscal::engine::record(*device, req, &cancel);
@@ -878,11 +930,13 @@ int main(int argc, char** argv) {
       rc = fail(sum.error());
       return;
     }
-    std::cout << "recorded " << rec_out << " (time base: " << (rec_time == "device" ? "device" : "host receive") << ")\n";
+    std::cout << "recorded " << rec_out << " (time base: " << (rec_time == "device" ? "device" : "host receive") << "), state "
+              << sum.value().state << (sum.value().stop_reason.empty() ? "" : ": " + sum.value().stop_reason) << "\n";
     for (const auto& [name, c] : sum.value().streams) {
-      std::printf("  %-8s received %zu, written %zu, dropped %zu (queue) %zu (time not increasing)\n", name.c_str(), c.received,
-                  c.written, c.dropped_queue, c.dropped_time);
+      std::printf("  %-8s received %zu, written %zu, dropped %zu (queue) %zu (time not increasing) %zu (after the stop)\n", name.c_str(),
+                  c.received, c.written, c.dropped_queue, c.dropped_time, c.dropped_stopped);
     }
+    if (sum.value().state != "complete") rc = 3;
     std::cout << "import: mscal dataset import " << rec_out << " --reader euroc_asl\n";
   });
 

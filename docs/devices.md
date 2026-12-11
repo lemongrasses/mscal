@@ -81,7 +81,46 @@ unless every stream declares the same known clock.
 waits: a full queue drops the sample and counts it. Sources that are not real time (replay as fast as
 possible, simulation) wait instead. Counts per stream are in the manifest and in `mscal record`'s output.
 
-### `capture.json` (schema `mscal.capture/1`)
+### Reliability (2026-12-11, `mscal.capture/2`)
+
+A recording must survive what a field recording meets: a full disk, a failing write, a killed process or a power
+loss. Design (fixed before the code; tests with the simulated rig and replay only):
+
+- **Manifest from the start.** `capture.json` is written when the recording starts with `state: recording` and
+  rewritten (atomically) at every flush with the current counts, then at the end with `state` `complete`,
+  `stopped` (ended early by a guard, `stop_reason` says why) or `failed` (a write error, `error` says which). A
+  folder whose manifest still says `recording` was interrupted.
+- **Writes checked.** After every row the stream's `data.csv` and `device_stamps.csv` states are checked; a sample
+  counts as `written` only when its file and its rows were written, else as `write_errors` (per stream). The first
+  error stops admitting samples (`state: failed`): a recording with a hole is not continued silently.
+- **Bounded loss.** The writer flushes the CSV files and rewrites the manifest every `flush_interval_s` (1 s): a
+  crash loses at most that much of the rows (image files may exist without their row; `recover` reports them).
+- **Free space.** Before starting and at every flush the free space of the output file system is compared with
+  `min_free_bytes` (default 1 GiB); below it the recording stops cleanly (`state: stopped`, `stop_reason`), so the
+  disk never fills mid-file.
+- **Check and recover.** `mscal record check <dir>` reads the manifest and every stream: rows parse, times increase,
+  each image/scan row has a complete file (PNG to its IEND chunk, JPEG to its EOI marker, scans a whole number of
+  points), `device_stamps.csv` has a row per row, counts agree with the manifest. It changes nothing.
+  `mscal record recover <dir>` is for a folder left in `state: recording` (the process died) or `failed` (a write
+  error: rows counted while buffered may not have reached the disk): it keeps the rows complete in both CSV files,
+  in time order and with a complete file, rewrites both files, recounts, and records what it dropped (`recovered`);
+  `recording` becomes `interrupted`, `failed` stays. Files without a row are reported, never deleted. It refuses
+  anything else (complete, stopped, already recovered, version 1). Run it before import: an imported dataset is
+  fingerprinted, and a later change shows as a fingerprint mismatch.
+- **Import** refuses a folder that needs recovery (`recording`, or `failed` not recovered) and notes `stopped`,
+  `failed` and `interrupted` (the dataset record keeps the state as `capture_state`).
+- **Simulated pace.** The simulated rig can run in real time (`mscal record --mock --realtime`), so it behaves
+  like a live device: it never waits for the writer and drops (counted) when the queue is full.
+- **Keeping up with a camera.** PNG encoding of a multi-megapixel frame takes longer than a 20 Hz frame period on
+  one core (measured, `docs/evidence/recording_reliability.md`), so image files are encoded on `encoder_threads`
+  threads (default half the cores, 1–4) while the writer commits their rows in arrival order; a frame that cannot
+  be written stops the recording after the rows before it. The queue is bounded by samples (`queue_capacity`) and by
+  bytes (`max_queue_bytes`, 512 MiB), so multi-megabyte frames cannot exhaust the memory of the recording computer.
+  Raw pixels are written as PNG level 1 (`png_compression`; 0 trades disk for speed).
+
+Version 1 manifests (no `state`) are still read; they count as complete.
+
+### `capture.json` (schema `mscal.capture/2`; `/1` still read)
 
 | Field | Meaning |
 |---|---|
@@ -92,6 +131,10 @@ possible, simulation) wait instead. Counts per stream are in the manifest and in
 | `time_base` | `data_csv` (`host_receive` or `device`), `clock_domain`, description, anchors (steady and UTC ns) |
 | `streams[]` | name, kind, nominal rate, `device_clock`, `device_stamps` file, received / written / dropped_queue / dropped_time |
 | `dropped_total`, `queue_capacity`, `error` | |
+| `state`, `stop_reason` (v2) | `recording` / `complete` / `stopped` / `failed` / `interrupted`; why it stopped early |
+| `streams[].write_errors` (v2) | samples whose file or rows could not be written |
+| `flush_interval_s`, `min_free_bytes` (v2) | the bounds the recording ran with |
+| `recovered` (v2, after `record recover`) | rows dropped (truncated, file missing), files without a row, when |
 
 The ASL reader reports the recording's time base from `capture.json` (dataset record `time_base`), and
 fingerprints the manifest with the data.

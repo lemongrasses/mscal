@@ -1,4 +1,6 @@
 #include "mscal/engine/engine.hpp"
+
+#include "mscal/devices/recording_check.hpp"
 #include "mscal/engine/workflow.hpp"
 
 #include <algorithm>
@@ -140,6 +142,13 @@ Result<model::Dataset> Engine::import_dataset(const DatasetImport& spec) {
   auto reader = data::open_reader(spec.reader, spec.path);
   if (!reader.ok()) return reader.error();
   const auto& r = *reader.value();
+  // A recording made by mscal states whether it finished; an interrupted one is recovered first (its last
+  // rows may be cut, and recovering changes the files the fingerprint covers).
+  const std::string capture = devices::capture_state(r.root());
+  if (devices::needs_recovery(r.root())) {
+    return make_error("dataset.interrupted", r.root().string() + " is a recording that did not finish (capture.json state \"" + capture +
+                                                 "\"): run `mscal record recover " + r.root().string() + "` first");
+  }
   model::Dataset d;
   d.id = new_id("dat");
   d.name = spec.name.empty() ? r.root().filename().string() : spec.name;
@@ -152,6 +161,7 @@ Result<model::Dataset> Engine::import_dataset(const DatasetImport& spec) {
     streams.push_back({{"name", si.name}, {"kind", si.kind}, {"count", si.count}, {"details", si.details}});
   }
   d.metadata["streams"] = streams;
+  if (!capture.empty()) d.metadata["capture_state"] = capture;  // complete | stopped | failed | interrupted
   const auto all = r.streams();
   for (const auto& [stream, sensor_key] : spec.bindings) {
     auto sensor = find_sensor(sensor_key);

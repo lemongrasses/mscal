@@ -45,13 +45,16 @@ struct MockStream {
 struct MockOptions {
   std::vector<MockStream> streams;
   double duration_s = 5;
+  // false: samples as fast as the sink takes them (host times simulated); true: each sample is emitted at its
+  // host receive time, like a live device (the sink must keep up or drop).
+  bool realtime = false;
   std::uint32_t seed = 1;
   DeviceIdentity identity{"mock", "mscal", "simulated rig", "0000", "0", "simulated"};
 };
 
 // A simulated rig: the camera sees a moving pattern, the IMU rotates about every axis with gravity, the
-// LiDAR sees a box room. Samples are generated as fast as the sink takes them, with host receive times
-// = steady clock at start + true time + latency.
+// LiDAR sees a box room. Host receive times = steady clock at start + true time + latency; samples are
+// generated as fast as the sink takes them, or at those times with `realtime`.
 std::unique_ptr<Device> make_mock_device(MockOptions options);
 // Camera 20 Hz + IMU 200 Hz with their own clocks (different offsets, 30 ppm drift between them).
 MockOptions mock_camera_imu_rig(double duration_s = 5);
