@@ -49,8 +49,8 @@ on the Jetson) and smoke-tests it.
 external intrinsics; every library of `mscal` and `mscal-gui` resolved (`ldd`), `mscal` on NVIDIA's OpenCV
 4.8 (`libopencv_core.so.408`); a converter's `--help`; `apt-get remove` leaves nothing in `/usr/bin`.
 
-Result 2026-12-11 (working tree at `efb22f1` + the packaging change): build ok, `mscal_0.1.0_arm64.deb` (7.0 MB),
-install + smoke ok. `Depends: libopencv (>= 4.8.0), libc6 (>= 2.35), libgcc-s1 (>= 3.0), libqt5core5a (>= 5.14.1),
+Result 2026-12-11 (`scripts/package_check.sh` on the committed HEAD `7939cca`): build ok, `mscal_0.1.0_arm64.deb`
+(7.0 MB), install + smoke ok (emulated ARM64). `Depends: libopencv (>= 4.8.0), libc6 (>= 2.35), libgcc-s1 (>= 3.0), libqt5core5a (>= 5.14.1),
 libqt5gui5 (>= 5.11.0~rc1) | libqt5gui5-gles (>= 5.11.0~rc1), libqt5widgets5 (>= 5.14.1), libstdc++6 (>= 12),
 libyaml-cpp0.7 (>= 0.7.0)`.
 
