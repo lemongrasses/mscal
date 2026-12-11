@@ -4,7 +4,9 @@ How to get from a recording of the rig's ROS 2 drivers (`ros2 bag record -s sqli
 `/openrtk330/imu/data_raw`, `/openrtk330/gnss/fix`) to calibrations in mscal, without operating any
 hardware. Everything here works on a copy of the recording on the development PC.
 
-**Status (2026-11-04):** the flow is tested on synthetic bags only (`tests/e2e/test_convert_rosbag2.py`). The
+**Status (2026-12-11):** the flow is tested on synthetic bags only (`tests/e2e/test_convert_rosbag2.py`;
+`tests/e2e/test_rig_system.py` runs it end to end with a known answer: intrinsics and camera–IMU windows of one
+bag, an IMU clock 15 ms ahead, corners beyond the intrinsics' validated area of use, export and import back). The
 existing 34 GB recording is a candidate for the first real-data run; it is not yet known whether it contains
 the target and enough rotation.
 

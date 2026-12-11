@@ -22,7 +22,7 @@ v2 called it `formal_checks_only`) or `diagnostic`; `accuracy_acceptance`
 or the valid image radius; the YAML exports carry it as a trailing comment). An import keeps the caution
 and the accuracy acceptance with the parameter set.
 | `kalibr_camchain` | camera_intrinsics | yes (`--select cam0`) | `camchain.yaml` | pinhole + radtan (4 coefficients) or equidistant |
-| `kalibr_camchain` | camera_imu | yes | `camchain-imucam.yaml` | `T_cam_imu`, `timeshift_cam_imu`, with the intrinsics the run used |
+| `kalibr_camchain` | camera_imu | yes | `camchain-imucam.yaml` | `T_cam_imu`, `timeshift_cam_imu`, with the intrinsics the run used; a trailing comment says within which radius they were used (camera_imu ≥ 1.2) |
 | `kalibr_imu` | imu_noise | yes (top level or `imu0`) | `imu.yaml` | noise densities, random walks, `update_rate` |
 | `opencv_yaml` | camera_intrinsics | yes | `opencv_camera.yaml` | `cv::FileStorage` K / D (or `camera_matrix` / `distortion_coefficients`) |
 | `ros_camera_info` | camera_intrinsics | yes | `camera_info.yaml` | ROS `camera_calibration` (ost.yaml): `plumb_bob` or `equidistant` |

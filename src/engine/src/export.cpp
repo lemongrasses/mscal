@@ -340,13 +340,24 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     // Kalibr camchain-imucam: the extrinsic and time shift with the camera intrinsics the run used (when
     // Kalibr can represent them: 4 distortion coefficients).
     Json intrinsics = nullptr;
+    std::string area;  // where the intrinsics were used (camera_imu >= 1.2), as a trailing comment
     for (const auto& in : run.inputs) {
       if (in.name == "intrinsics" && in.values.contains("intrinsics") &&
           in.values["distortion"]["coefficients"].size() == 4) {
         intrinsics = in.values;
       }
     }
-    MSCAL_TRY(write_file_atomic(res.dir / "camchain-imucam.yaml", camchain_yaml(intrinsics, run.result)));
+    if (run.diagnostics.contains("intrinsics_area_of_use")) {
+      const Json& a = run.diagnostics["intrinsics_area_of_use"];
+      const std::string src = a.value("source", std::string("none"));
+      char b[260];
+      if (src == "none") std::snprintf(b, sizeof(b), "# intrinsics: no validated area of use; corners out to %.0f px used\n",
+                                       a.value("max_corner_radius_used_px", 0.0));
+      else std::snprintf(b, sizeof(b), "# intrinsics used within r <= %.0f px of the principal point (%s); corners beyond were not used\n",
+                         a.value("radius_px", 0.0), src.c_str());
+      area = b;
+    }
+    MSCAL_TRY(write_file_atomic(res.dir / "camchain-imucam.yaml", camchain_yaml(intrinsics, run.result) + area));
     res.files.push_back(res.dir / "camchain-imucam.yaml");
   }
   if (opts.yaml && run.kind == "lidar_camera" && run.result.contains("T_cam_lidar")) {

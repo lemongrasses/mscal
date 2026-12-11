@@ -44,6 +44,26 @@ The review session over the same recording counts what the run uses: 449 corners
 usable (identical to the run's diagnostics); narrowed to 40 px it reports fewer than 20 usable frames, "not
 enough", and the lost frames (`test_camera_imu_area`).
 
+### System test of the offline rig flow (synthetic evidence)
+
+`tests/e2e/test_rig_system.py`: one synthetic rosbag2 with the rig's topics, an intrinsics stretch (30 board poses
+reaching the edges, IMU at rest) and a camera–IMU stretch (camera and IMU on one rigid body, known T_cam_imu as in
+`test_camera_imu_area`, IMU header stamps 15 ms ahead of the camera's). Through the real tools: convert both windows
+→ import → `dataset timing` (no converter finding) → intrinsics validated within a declared r ≤ 250 px → adopt →
+`review camera-imu` → camera_imu → validate → adopt → export → `params import` of the exported camchain-imucam.
+
+| Quantity | Result |
+|---|---|
+| Intrinsics (rendered 500 / 500 / 320 / 240) | fx 500.22, fy 500.33, cx 320.03, cy 240.56; Passed within 250 px |
+| Corners beyond 250 px excluded / used | 408 / 9690; 187 views posed; none used beyond the area |
+| Review vs run | corners beyond, frames with the target and usable frames identical |
+| T_cam_imu vs the known answer | 0.111°, 2.6 mm |
+| Time shift (IMU stamps 15 ms ahead; Kalibr t_imu = t_cam + shift) | +14.81 ms (sign as the convention predicts) |
+| Validation | Passed (formal: the area is a validated one) |
+| Export | camchain-imucam states "intrinsics used within r <= 250 px"; `calibration.json` inputs carry the area; re-imported values equal the run's to 1e-9 |
+
+This is the first end-to-end exercise of the corner exclusion (no real recording reached beyond its area).
+
 ### Real data (dataset e2e and observation runs, reference comparison)
 
 | Recording | Area of use (validated) | Corners beyond | Views kept | vs. reference | Validation |
