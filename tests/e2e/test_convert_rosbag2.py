@@ -282,7 +282,7 @@ def main():
         # how wide the camera-IMU time-shift search must be (nothing assumed synchronised).
         cli("dataset", "import", out_c, "--reader", "euroc_asl", "--bind", "cam0=basler", "--bind", "imu0=openrtk330")
         out = cli("dataset", "timing", "latest")
-        check("converted by rosbag2_camera_imu 1.1" in out and "finding: converter: cam0 vs imu0" in out, out)
+        check("converted by rosbag2_camera_imu 1.2" in out and "finding: converter: cam0 vs imu0" in out, out)
         check("set the camera-IMU task's max_shift_s to at least 0.13 s" in out, out)
         rep = json.loads(cli("dataset", "timing", "latest", "--json"))
         check(rep["converter"]["streams"]["imu0"]["drift_ppm"] > 19, rep["converter"])
