@@ -46,8 +46,11 @@ planned now (owner: native SDKs for live sensors).
   and trigger settings when the camera opens, is removed first, so no setting is written.
 - `settings_snapshot()`: reads exposure, gain, trigger, frame rate, pixel format, chunk / PTP nodes as
   text; never writes.
-- `start()`: grabs with the camera as configured; Mono8 as is, other mono formats as 16-bit, Bayer /
-  colour converted to BGR on the host (the camera's pixel format is not changed). Device stamps are the
+- `start()`: grabs with the camera as configured. Mono and Bayer frames are recorded as the sensor delivers them
+  (8-bit, or 10 / 12 / 16-bit values in 16-bit pixels; packed formats unpacked, values unchanged; nothing is
+  demosaiced); the pattern and depth come from each frame's own pixel type. Only formats that are neither (RGB,
+  YUV) are converted to BGR. The camera's pixel format is never changed. Not confirmed without the camera: whether
+  the pixel type accounts for an image flip (`ReverseX/Y`), and packed formats with row padding (refused). Device stamps are the
   camera's counter as pylon reports it, recorded with the clock "unit and epoch unconfirmed".
 
 Gate checks come before every SDK call; `pylon::sdk_calls()` counts calls into the SDK. Test
@@ -71,6 +74,24 @@ The output folder is the ASL layout mscal reads (`mav0/<stream>/data.csv`, image
 `data/`; IMU streams are named `imu*`) plus `capture.json`. Images that arrive as files (PNG, JPEG) are
 written as they are, so a recording of a replay is byte-identical; raw pixels are written as PNG; scans
 as `.xyzit` (with per-point times) or `.bin`.
+
+### Pixel formats: recorded raw, converted when read (2026-12-15, `mscal.capture/3`)
+
+A camera stream keeps the pixels the sensor delivered. A Bayer mosaic or a 10 / 12-bit image is stored unchanged
+in a one-channel PNG; demosaicing and scaling to 8 bit happen when an image is read, for preview and detection.
+
+- **Names** (ROS spelling): `mono8/10/12/16`, `bayer_{rggb,bggr,gbrg,grbg}{8,10,12,16}`, `bgr8`, `rgb8`. 10 and
+  12-bit values sit in the low bits of 16-bit pixels. The camera SDK's own name is kept as `source_pixel_format`.
+- **Where it is stated:** `capture.json` (`streams[].pixel_format`) and `mav0/<stream>/sensor.yaml`
+  (`pixel_format`), written before the first image; also by the rosbag2 converter; kept in the dataset record.
+- **Why it cannot be lost silently:** a mosaic looks like a gray image, and corners detected on it would be
+  plausible and wrong. So the Recorder stops on a frame that is not in its stream's stated format; a dataset is
+  refused when the format is unknown, does not fit the files, or `sensor.yaml` and `capture.json` disagree; a
+  manifest of a later version than this build reads is refused; and every image read in mscal goes through
+  `data::read_gray` / `read_bgr` (GUI: `load_dataset_image`), which the test `image_reads` enforces.
+- **Ordinary images** (no stated format, or a plain one) are read exactly as before.
+- Conversion is OpenCV's bilinear demosaic. Evidence: `docs/evidence/recording_reliability.md`.
+- Rehearsal: `mscal record --mock --mock-pixel-format bayer_bggr8 --out <dir>`.
 
 **Time base** (see `docs/timing.md`): by default `data.csv` holds the host receive time of every stream
 (one base), and each device's own timestamps go to `<stream>/device_stamps.csv`
@@ -138,7 +159,7 @@ against the time base from `device_stamps.csv` (drift, device stamp at the first
 camera–IMU estimates what is left between the streams: the difference of their mean receive latencies. Known-answer
 system test: `tests/e2e/test_device_system.py` (evidence: `docs/evidence/device_system.md`).
 
-### `capture.json` (schema `mscal.capture/2`; `/1` still read)
+### `capture.json` (schema `mscal.capture/3`; `/1` and `/2` still read)
 
 | Field | Meaning |
 |---|---|
@@ -152,6 +173,7 @@ system test: `tests/e2e/test_device_system.py` (evidence: `docs/evidence/device_
 | `state`, `stop_reason` (v2) | `recording` / `complete` / `stopped` / `failed` / `interrupted`; why it stopped early |
 | `streams[].write_errors` (v2) | samples whose file or rows could not be written |
 | `flush_interval_s`, `min_free_bytes` (v2) | the bounds the recording ran with |
+| `streams[].pixel_format`, `source_pixel_format` (v3) | what an image stream's stored pixels are; the device's own name for it |
 | `recovered` (v2, after `record recover`) | rows dropped (truncated, file missing), files without a row, when |
 
 The ASL reader reports the recording's time base from `capture.json` (dataset record `time_base`), and

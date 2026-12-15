@@ -50,6 +50,9 @@ using model::Json;
 QString qs(const std::string& s);
 std::string ss(const QString& s);
 void show_error(QWidget* parent, const Error& e);
+// An image of a dataset for display, converted from its stream's pixel format (a raw Bayer recording in colour);
+// null when it cannot be read. Dataset images are never opened with QImage(path) directly.
+QImage load_dataset_image(const std::string& path);
 // Colour of a state as shown everywhere (labels come from the engine; `caution`: adopted with a caution).
 QString phase_color(engine::StepPhase phase, bool caution = false);
 

@@ -44,6 +44,8 @@ python3 -I scripts/convert/rosbag2_camera_imu.py --pkgs <rosbags dir> --bag <bag
 - For **camera intrinsics**: a window where the target is moved over the whole image, **including the edges
   and corners** (validator 1.2 requires corners near the edge of the image: `radial_coverage`). Add `--every 5`
   to keep fewer frames.
+- Bayer images (`bayer_bggr8`) are kept as recorded, one channel; `sensor.yaml` states the pattern and mscal
+  converts when it reads them. `--debayer` writes colour images instead.
 - The converter refuses stamps that go backwards (a stepped clock) unless `--allow-nonmonotonic`, and writes a
   stamp report into `sequence.json`.
 
@@ -84,6 +86,7 @@ more). A full indicator is not a calibration result.
 - **Camera–IMU**: `mscal task create --kind camera_imu --sensor <camera> --sensor <imu> --dataset <camera-IMU window> --target <target> [--set max_shift_s=<s>]`, run, validate.
 - **Known limits of this rig's recordings** (snapshot): the default camera launch uses **automatic exposure**;
   camera–IMU needs fixed exposure (the exposure middle moves otherwise, see `docs/timing.md`). The image is
-  flipped in the camera (`reverse_x/y`): check the Bayer colours of a converted frame once.
+  flipped in the camera (`reverse_x/y`): check the colours of a frame once in a review window (a wrong pattern
+  swaps red and blue, or gives a checked texture when green is misplaced).
 
 Evidence from this flow on the rig's recording is **real-data evidence (recorded data; no hardware operated)**.

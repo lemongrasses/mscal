@@ -1,7 +1,7 @@
 """rosbag2 -> ASL conversion (scripts/convert/rosbag2_camera_imu.py) on a synthetic bag, then the CLI flow on
 the converted dataset (synthetic evidence). The bag mimics the rig's recording: /basler/image_raw (mono8
 rendered checkerboard, header stamps 3 ms before the receive time), a Bayer frame, /openrtk330/imu/data_raw
-(static, 200 Hz). Checks: header stamps used, images bit-exact, Bayer demosaiced, IMU units, g-units refusal,
+(static, 200 Hz). Checks: header stamps used, images bit-exact, Bayer kept raw with its pattern stated (--debayer: exact colours), IMU units, g-units refusal,
 camera intrinsics solved on the converted data; the long-recording flow (survey, window conversion, timing,
 review camera-imu); stamp report (1.1): stamp-minus-receive offsets and drift,
 an IMU on a separate clock (+80 ms, 20 ppm) warned about, a clock stepped backwards refused unless allowed.
@@ -186,7 +186,8 @@ def mosaic(bgr, pattern):
 
 
 def bayer_patterns(cli):
-    """Known colours through every Bayer pattern: each half of the image must come back in its own colour."""
+    """Known colours through every Bayer pattern: kept raw by default, and with --debayer each half of the image comes back
+    in its own colour."""
     ts = get_typestore(Stores.ROS2_HUMBLE)
     Image = ts.types["sensor_msgs/msg/Image"]
     Header, Time = ts.types["std_msgs/msg/Header"], ts.types["builtin_interfaces/msg/Time"]
@@ -202,7 +203,13 @@ def bayer_patterns(cli):
     cmd = [sys.executable, "-I", CONVERT, "--bag", bag, "--out", out] + (["--pkgs", pkgs] if pkgs else [])
     for i, p in enumerate(COLOUR_SITES):
         cmd += ["--image", f"/{p}=cam{i}"]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    raw = os.path.join(cli.root, "raw_bayer")
+    r = subprocess.run([raw if a == out else a for a in cmd], capture_output=True, text=True)
+    check(r.returncode == 0, r.stderr)
+    for i, p in enumerate(COLOUR_SITES):
+        img = cv2.imread(os.path.join(raw, "mav0", f"cam{i}", "data", f"{T0}.png"), cv2.IMREAD_UNCHANGED)
+        check(np.array_equal(img, mosaic(bgr, p)), f"{p}: the raw mosaic changed")
+    r = subprocess.run(cmd + ["--debayer"], capture_output=True, text=True)
     check(r.returncode == 0, r.stderr)
     for i, p in enumerate(COLOUR_SITES):
         img = cv2.imread(os.path.join(out, "mav0", f"cam{i}", "data", f"{T0}.png"), cv2.IMREAD_UNCHANGED)
@@ -229,14 +236,18 @@ def main():
         check(cam["first_ns"] == T0 and cam["time"] == "header.stamp", cam)
         check(imu["first_ns"] == T0 and abs(imu["rate_hz"] - 200.0) < 0.5, imu)
         check(abs(imu["accel_median_norm_start_m_s2"] - 9.81) < 0.05, imu)
-        # mono8 images are bit-exact; the Bayer frame is demosaiced to colour.
+        # mono8 images and the raw Bayer frame are bit-exact, one channel; sensor.yaml states what they are.
         first = cv2.imread(os.path.join(out, "mav0", "cam0", "data", f"{T0}.png"), cv2.IMREAD_UNCHANGED)
         check(np.array_equal(first, cv2.imread(frames[0], cv2.IMREAD_GRAYSCALE)), "mono8 image changed")
         bayer = cv2.imread(os.path.join(out, "mav0", "cam1", "data", f"{T0}.png"), cv2.IMREAD_UNCHANGED)
-        check(bayer.ndim == 3 and bayer.shape[2] == 3, "Bayer not demosaiced")
+        check(np.array_equal(bayer, first), "the raw Bayer frame changed")
+        for c, fmt in (("cam0", "mono8"), ("cam1", "bayer_rggb8")):
+            with open(os.path.join(out, "mav0", c, "sensor.yaml")) as f:
+                check(f"pixel_format: {fmt}\n" in f.read(), c)
+            check(seq["streams"][c]["pixel_format"] == fmt, seq["streams"][c])
         check(seq["streams"]["cam1"]["encodings"] == ["bayer_rggb8"], seq["streams"]["cam1"])
         # Stamp report: header 3 ms / 1 ms before the receive time, one clock, no warnings.
-        check(seq["converter"] == "rosbag2_camera_imu 1.2" and seq["warnings"] == [], seq["warnings"])
+        check(seq["converter"] == "rosbag2_camera_imu 1.3" and seq["warnings"] == [], seq["warnings"])
         check(cam["stamps"]["stamp_minus_receive_ms"]["median"] == -3.0 and cam["stamps"]["backwards"] == 0, cam["stamps"])
         check(imu["stamps"]["stamp_minus_receive_ms"]["median"] == -1.0 and abs(imu["stamps"]["drift_ppm"]) < 0.5, imu["stamps"])
         check(imu["stamps"]["gaps_over_3_periods"] == 0, imu["stamps"])
@@ -282,7 +293,7 @@ def main():
         # how wide the camera-IMU time-shift search must be (nothing assumed synchronised).
         cli("dataset", "import", out_c, "--reader", "euroc_asl", "--bind", "cam0=basler", "--bind", "imu0=openrtk330")
         out = cli("dataset", "timing", "latest")
-        check("converted by rosbag2_camera_imu 1.2" in out and "finding: converter: cam0 vs imu0" in out, out)
+        check("converted by rosbag2_camera_imu 1.3" in out and "finding: converter: cam0 vs imu0" in out, out)
         check("set the camera-IMU task's max_shift_s to at least 0.13 s" in out, out)
         rep = json.loads(cli("dataset", "timing", "latest", "--json"))
         check(rep["converter"]["streams"]["imu0"]["drift_ppm"] > 19, rep["converter"])

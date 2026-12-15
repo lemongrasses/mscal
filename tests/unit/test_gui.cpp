@@ -634,6 +634,27 @@ TEST(Gui, ScreenshotWorkspaceTabs) {
   w.close();
 }
 
+// A raw Bayer recording is shown in colour, an ordinary image as it is, and a file that does not match its stream's
+// stated format not at all.
+TEST(Gui, DatasetImagesAreShownByTheirPixelFormat) {
+  const fs::path dir = fs::temp_directory_path() / ("mscal_gui_fmt_" + new_id("t"));
+  fs::create_directories(dir / "cam0" / "data");
+  cv::Mat raw(16, 20, CV_16UC1);  // rggb, 12 bit, colour R 220 G 60 B 20
+  for (int y = 0; y < raw.rows; ++y) {
+    for (int x = 0; x < raw.cols; ++x) raw.at<std::uint16_t>(y, x) = static_cast<std::uint16_t>((y % 2 + x % 2 == 0 ? 220 : y % 2 + x % 2 == 1 ? 60 : 20) << 4);
+  }
+  const fs::path f = dir / "cam0" / "data" / "1.png";
+  cv::imwrite(f.string(), raw);
+  std::ofstream(dir / "cam0" / "sensor.yaml") << "pixel_format: bayer_rggb12\n";
+  EXPECT_EQ(gui::load_dataset_image(f.string()).pixelColor(8, 8), QColor(220, 60, 20));
+  std::ofstream(dir / "cam0" / "sensor.yaml") << "pixel_format: bayer_rggb8\n";
+  EXPECT_TRUE(gui::load_dataset_image(f.string()).isNull());
+  std::ofstream(dir / "cam0" / "sensor.yaml") << "sensor_type: camera\n";
+  cv::imwrite(f.string(), cv::Mat(16, 20, CV_8UC3, cv::Scalar(10, 20, 30)));
+  EXPECT_EQ(gui::load_dataset_image(f.string()).pixelColor(8, 8), QColor(30, 20, 10));
+  fs::remove_all(dir);
+}
+
 TEST(Gui, TargetEditorRoundTrips) {
   int argc = 1;
   char name[] = "test_gui";

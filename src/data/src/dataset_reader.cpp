@@ -15,6 +15,7 @@
 #include "mscal/core/hash.hpp"
 #include "mscal/core/time.hpp"
 #include "imu_readers.hpp"
+#include "mscal/data/pixel_format.hpp"
 
 namespace mscal::data {
 namespace {
@@ -171,6 +172,24 @@ class EurocAslReader final : public DatasetReader {
         info.details = frames.value().empty() ? nlohmann::json::object()
                                               : image_details(frames.value().front().path);
         if (missing > 0) info.details["missing_images"] = missing;
+        if (const std::string recorded = recorded_pixel_format(info.name);
+            !recorded.empty() && recorded != "unknown" && recorded != sensor.value("pixel_format", std::string())) {
+          return make_error("data.pixel_format", "stream '" + info.name + "' was recorded as " + recorded +
+                                                     " (capture.json), but its sensor.yaml does not state that: the images would be misread");
+        }
+        // What the pixels mean is checked here, once: a mosaic read as gray would give plausible wrong corners.
+        if (sensor.contains("pixel_format")) {
+          const std::string name = sensor["pixel_format"].get<std::string>();
+          const auto f = parse_pixel_format(name);
+          if (!f) return make_error("data.pixel_format", "stream '" + info.name + "' states the unknown pixel format '" + name + "'");
+          if (info.details.contains("channels") &&
+              (info.details["channels"].get<int>() != f->channels || info.details["bit_depth"].get<int>() != 8 * f->bytes_per_value())) {
+            return make_error("data.pixel_format", "stream '" + info.name + "' states pixel format '" + name + "', but its images have " +
+                                                       std::to_string(info.details["channels"].get<int>()) + " channel(s) of " +
+                                                       std::to_string(info.details["bit_depth"].get<int>()) + " bit");
+          }
+          info.details["pixel_format"] = name;
+        }
         if (frames.value().size() > 1) {
           info.details["duration_s"] =
               static_cast<double>(frames.value().back().timestamp_ns - frames.value().front().timestamp_ns) * 1e-9;
@@ -186,6 +205,19 @@ class EurocAslReader final : public DatasetReader {
     }
     if (streams_.empty()) return make_error("data.format", "no streams with data.csv in '" + mav0_.string() + "'");
     return ok_status();
+  }
+
+  // The pixel format capture.json states for a stream; "" without a manifest or before mscal.capture/3.
+  std::string recorded_pixel_format(const std::string& stream) const {
+    std::ifstream f(root_ / "capture.json");
+    if (!f) return {};
+    try {
+      for (const auto& s : nlohmann::json::parse(f).value("streams", nlohmann::json::array())) {
+        if (s.value("name", std::string()) == stream) return s.value("pixel_format", std::string());
+      }
+    } catch (const std::exception&) {
+    }
+    return {};
   }
 
   static Result<std::vector<ImageFrame>> read_image_csv(const fs::path& dir, std::size_t* missing_out = nullptr) {
@@ -237,7 +269,7 @@ class EurocAslReader final : public DatasetReader {
     if (!fs::exists(p)) return j;
     try {
       const YAML::Node n = YAML::LoadFile(p.string());
-      for (const char* key : {"sensor_type", "comment", "rate_hz", "camera_model", "distortion_model"}) {
+      for (const char* key : {"sensor_type", "comment", "rate_hz", "camera_model", "distortion_model", "pixel_format", "source_pixel_format"}) {
         if (n[key] && n[key].IsScalar()) j[key] = n[key].as<std::string>();
       }
       for (const char* key : {"resolution", "intrinsics", "distortion_coefficients"}) {

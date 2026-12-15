@@ -38,6 +38,11 @@ struct StreamDesc {
   // Clock of the device timestamps: e.g. "dataset:<name>" (replay), "device:<serial> since power-on",
   // "ptp", "gnss"; "" or "unknown" when the device reports none or it is not known.
   std::string device_clock;
+  // Images: what the stream's pixels are, as recorded (data/pixel_format.hpp: "mono8", "bayer_bggr8", "mono12", ...).
+  // Required for anything but plain mono8 / mono16 / bgr8 / rgb8 frames; "" when not known (e.g. a replayed dataset
+  // that does not state it). Every frame must then have this format.
+  std::string pixel_format{};
+  std::string source_pixel_format{};  // the device's own name for it ("BayerBG12Packed"), when it has one
 };
 
 struct Stamp {
@@ -48,8 +53,9 @@ struct Stamp {
 struct ImageSample {
   std::string stream;
   Stamp stamp;
-  // Raw pixels ("mono8", "mono16", "bgr8", "rgb8": width x height, row-major, no padding) or an encoded
-  // file ("png", "jpeg": `data` holds the file bytes, written as they are).
+  // Raw pixels (a pixel format name of data/pixel_format.hpp: width x height, row-major, no padding, 10 to 16-bit
+  // values in 2 bytes, native byte order) or an encoded file ("png", "jpeg": `data` holds the file bytes, written
+  // as they are). A Bayer mosaic or 10 / 12-bit frame is stored as the sensor gave it; converting is for readers.
   std::string encoding;
   int width = 0, height = 0;
   std::vector<std::uint8_t> data;

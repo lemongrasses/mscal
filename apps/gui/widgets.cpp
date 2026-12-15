@@ -21,11 +21,21 @@
 #include <set>
 
 #include "gui.hpp"
+#include "mscal/data/pixel_format.hpp"
 
 namespace mscal::gui {
 
 QString qs(const std::string& s) { return QString::fromStdString(s); }
 std::string ss(const QString& s) { return s.toStdString(); }
+
+QImage load_dataset_image(const std::string& path) {
+  const std::string stated = data::stated_pixel_format(path);
+  const auto format = data::parse_pixel_format(stated);
+  if (stated.empty() || (format && format->plain())) return QImage(qs(path));
+  const cv::Mat bgr = data::read_bgr(path);  // empty for an unknown format or a file that does not match it
+  if (bgr.empty()) return {};
+  return QImage(bgr.data, bgr.cols, bgr.rows, static_cast<int>(bgr.step), QImage::Format_RGB888).rgbSwapped();  // copies
+}
 
 void show_error(QWidget* parent, const Error& e) {
   QMessageBox::warning(parent, "mscal", qs(e.message) + "\n\n[" + qs(e.code) + "]");

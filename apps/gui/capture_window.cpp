@@ -174,7 +174,7 @@ void CaptureWindow::show_frame(std::size_t index) {
     return;
   }
   const auto& fr = f.value();
-  QImage img(qs(fr.path));
+  QImage img = load_dataset_image(fr.path);
   if (img.isNull()) {
     image_->setText("cannot read " + qs(fr.path));
     return;

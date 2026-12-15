@@ -15,6 +15,7 @@
 
 #include "mscal/core/fs.hpp"
 #include "mscal/core/version.hpp"
+#include "mscal/data/pixel_format.hpp"
 #include "mscal/devices/gates.hpp"
 #include "mscal/devices/sources.hpp"
 #include "mscal/devices/recording_check.hpp"
@@ -782,7 +783,7 @@ int main(int argc, char** argv) {
     if (!det.ok()) { rc = fail(det.error()); return; }
     std::size_t found = 0, points = 0;
     for (const auto& path : dt_images) {
-      const cv::Mat gray = cv::imread(path, cv::IMREAD_GRAYSCALE);
+      const cv::Mat gray = mscal::data::read_gray(path);
       if (gray.empty()) { std::cout << path << ": unreadable\n"; continue; }
       const auto d = det.value()->detect(gray);
       std::set<int> boards;
@@ -899,6 +900,9 @@ int main(int argc, char** argv) {
   double rec_min_free_mb = 1024;
   bool rec_realtime = false;
   record->add_flag("--realtime", rec_realtime, "Mock: emit samples at their receive times like a live device (drops when the writer falls behind)");
+  std::string rec_mock_format = "mono8";
+  record->add_option("--mock-pixel-format", rec_mock_format, "Mock: the camera's pixel format (mono8, mono12, bayer_bggr8, bayer_rggb12, bgr8, ...)")
+      ->capture_default_str();
   record->add_option("--min-free-mb", rec_min_free_mb, "Stop cleanly below this much free space [MiB]")->capture_default_str();
   record->add_option("--time-base", rec_time, "host: receive time (default); device: the devices' own (one known clock only)")
       ->check(CLI::IsMember({"host", "device"}))
@@ -919,7 +923,11 @@ int main(int argc, char** argv) {
     }
     std::unique_ptr<mscal::devices::Device> device;
     if (rec_mock) {
-      auto mo = mscal::devices::mock_camera_imu_rig(rec_duration > 0 ? rec_duration : 5);
+      if (!mscal::data::parse_pixel_format(rec_mock_format)) {
+        rc = fail("unknown pixel format '" + rec_mock_format + "' (mono8, mono10, mono12, mono16, bayer_{rggb,bggr,gbrg,grbg}{8,10,12,16}, bgr8, rgb8)");
+        return;
+      }
+      auto mo = mscal::devices::mock_camera_imu_rig(rec_duration > 0 ? rec_duration : 5, rec_mock_format);
       mo.realtime = rec_realtime;
       device = mscal::devices::make_mock_device(mo);
     } else {

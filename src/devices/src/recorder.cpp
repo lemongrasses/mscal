@@ -25,6 +25,7 @@
 #include "mscal/core/fs.hpp"
 #include "mscal/core/time.hpp"
 #include "mscal/core/version.hpp"
+#include "mscal/data/pixel_format.hpp"
 
 namespace mscal::devices {
 namespace {
@@ -177,19 +178,28 @@ struct Recorder::Impl {
   }
 
   // Encodes / writes one image file; "" when written, else the error.
-  static std::string encode(ImageSample& x, const fs::path& file, int png_compression) {
+  static std::string encode(ImageSample& x, const fs::path& file, int png_compression, const std::string& stated) {
+    const auto want = data::parse_pixel_format(stated);
     if (x.encoding == "png" || x.encoding == "jpeg") {
+      // A PNG states its bit depth and colour type in its header (bytes 24, 25; type 0 = gray): enough to see that a
+      // file cannot be a frame of the stated mosaic or mono format.
+      if (want && want->channels == 1 && x.encoding == "png" &&
+          (x.data.size() < 26 || x.data[25] != 0 || x.data[24] != 8 * want->bytes_per_value())) {
+        return "image of stream " + x.stream + ": a PNG that is not " + stated + " (the stream's pixel format)";
+      }
       std::ofstream f(file, std::ios::binary);
       f.write(reinterpret_cast<const char*>(x.data.data()), static_cast<std::streamsize>(x.data.size()));
       f.close();
       return f ? std::string() : "cannot write " + file.string() + " (disk full or file error)";
     }
-    int type = -1;
-    if (x.encoding == "mono8") type = CV_8UC1;
-    else if (x.encoding == "mono16") type = CV_16UC1;
-    else if (x.encoding == "bgr8" || x.encoding == "rgb8") type = CV_8UC3;
-    const std::size_t bytes = static_cast<std::size_t>(x.width) * static_cast<std::size_t>(x.height) *
-                              (type == CV_16UC1 ? 2u : type == CV_8UC3 ? 3u : 1u);
+    const auto f = data::parse_pixel_format(x.encoding);
+    if (f && (stated.empty() ? !f->plain() : x.encoding != stated)) {
+      return "image of stream " + x.stream + ": a " + x.encoding + " frame, but the stream's pixel format is " +
+             (stated.empty() ? std::string("not stated") : stated);
+    }
+    const int type = !f ? -1 : CV_MAKETYPE(f->bits > 8 ? CV_16U : CV_8U, f->channels);
+    const std::size_t bytes = !f ? 0 : static_cast<std::size_t>(x.width) * static_cast<std::size_t>(x.height) *
+                                           static_cast<std::size_t>(f->channels * f->bytes_per_value());
     if (type < 0 || x.width <= 0 || x.height <= 0 || x.data.size() != bytes) {
       return "image of stream " + x.stream + ": unsupported encoding '" + x.encoding + "' or wrong size";
     }
@@ -211,8 +221,8 @@ struct Recorder::Impl {
     const std::string name = std::to_string(*t) + (x.encoding == "jpeg" ? ".jpg" : ".png");
     Pending p{&s, *t, x.stamp, std::to_string(*t) + ',' + name + '\n', {}};
     auto task = std::make_shared<std::packaged_task<std::string()>>(
-        [img = std::move(x), file = mav0 / s.desc.name / "data" / name, level = opt.png_compression]() mutable {
-          return encode(img, file, level);
+        [img = std::move(x), file = mav0 / s.desc.name / "data" / name, level = opt.png_compression,
+         stated = s.desc.pixel_format]() mutable { return encode(img, file, level, stated);
         });
     p.done = task->get_future();
     {
@@ -311,6 +321,10 @@ struct Recorder::Impl {
                      {"dropped_time", s.counts.dropped_time},
                      {"dropped_stopped", s.counts.dropped_stopped},
                      {"write_errors", s.counts.write_errors}});
+      if (s.desc.kind == "images") {
+        out.back()["pixel_format"] = s.desc.pixel_format.empty() ? "unknown" : s.desc.pixel_format;
+        if (!s.desc.source_pixel_format.empty()) out.back()["source_pixel_format"] = s.desc.source_pixel_format;
+      }
     }
     return out;
   }
@@ -332,7 +346,7 @@ struct Recorder::Impl {
     }
     std::size_t dropped = 0;
     for (const auto& [name, s] : streams) dropped += s.counts.dropped_queue + s.counts.dropped_time + s.counts.dropped_stopped;
-    return {{"schema", "mscal.capture/2"},
+    return {{"schema", "mscal.capture/3"},
             {"state", state},
             {"stop_reason", !error.empty() ? error : stop_reason},
             {"software", {{"name", opt.software}, {"version", kVersion}}},
@@ -478,6 +492,9 @@ Result<std::unique_ptr<Recorder>> Recorder::create(const Device& device, RecordO
       return make_error("record.input", "stream '" + s.name + "': IMU streams, and only they, are named imu*");
     }
     if (impl->streams.count(s.name)) return make_error("record.input", "duplicate stream '" + s.name + "'");
+    if (s.kind == "images" && !s.pixel_format.empty() && !data::parse_pixel_format(s.pixel_format)) {
+      return make_error("record.input", "stream '" + s.name + "': unknown pixel format '" + s.pixel_format + "'");
+    }
     fs::create_directories(impl->mav0 / s.name / (s.kind == "imu" ? "" : "data"), ec);
     if (ec) return make_error("record.output", "cannot create " + (impl->mav0 / s.name).string() + ": " + ec.message());
     auto& st = impl->streams[s.name];
@@ -485,6 +502,11 @@ Result<std::unique_ptr<Recorder>> Recorder::create(const Device& device, RecordO
     st.csv.open(impl->mav0 / s.name / "data.csv");
     st.stamps.open(impl->mav0 / s.name / "device_stamps.csv");
     if (!st.csv || !st.stamps) return make_error("record.output", "cannot write in " + (impl->mav0 / s.name).string());
+    if (s.kind == "images" && !s.pixel_format.empty()) {  // before any image: readers convert by it
+      MSCAL_TRY(write_file_atomic(impl->mav0 / s.name / "sensor.yaml",
+                                  "sensor_type: camera\npixel_format: " + s.pixel_format + "\n" +
+                                      (s.source_pixel_format.empty() ? std::string() : "source_pixel_format: " + s.source_pixel_format + "\n")));
+    }
     st.csv << (s.kind == "imu" ? "#timestamp [ns],w_RS_S_x [rad s^-1],w_RS_S_y [rad s^-1],w_RS_S_z [rad s^-1],"
                                  "a_RS_S_x [m s^-2],a_RS_S_y [m s^-2],a_RS_S_z [m s^-2]\n"
                                : "#timestamp [ns],filename\n");

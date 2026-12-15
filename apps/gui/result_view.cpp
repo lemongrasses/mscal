@@ -269,7 +269,7 @@ ViewOverlayWidget::ViewOverlayWidget(QWidget* parent) : QWidget(parent) { setMin
 
 void ViewOverlayWidget::set_view(const engine::ViewOverlay* view) {
   view_ = view;
-  image_ = view ? QImage(QString::fromStdString(view->image_path)) : QImage();
+  image_ = view ? load_dataset_image(view->image_path) : QImage();
   update();
 }
 

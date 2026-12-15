@@ -14,6 +14,7 @@
 
 #include "mscal/core/fs.hpp"
 #include "mscal/core/time.hpp"
+#include "mscal/data/pixel_format.hpp"
 
 namespace mscal::devices {
 namespace {
@@ -27,6 +28,11 @@ Result<Json> read_manifest(const fs::path& dir) {
     Json m = Json::parse(f);
     if (m.value("schema", std::string()).rfind("mscal.capture/", 0) != 0) {
       return make_error("record.check", (dir / "capture.json").string() + " is not an mscal capture manifest");
+    }
+    const std::string version = m.value("schema", std::string()).substr(14);
+    if (version != "1" && version != "2" && version != "3") {  // a later version may say something this one would misread
+      return make_error("record.check", (dir / "capture.json").string() + " has schema mscal.capture/" + version +
+                                            ": made by a newer mscal, this one reads up to mscal.capture/3");
     }
     return m;
   } catch (const std::exception& e) {
@@ -242,6 +248,13 @@ Result<RecordingCheck> run(const fs::path& dir, bool recover) {
   if (out.state == "recording") out.problems.push_back("the recording was interrupted (state recording): run mscal record recover");
   if (out.state == "failed" && !man.contains("recovered")) {
     out.problems.push_back("the recording stopped on a write error (" + man.value("error", std::string()) + "): run mscal record recover");
+  }
+  for (const auto& js : man["streams"]) {  // readers convert by sensor.yaml: it must say what the manifest says
+    const std::string fmt = js.value("pixel_format", std::string("unknown")), name = js.value("name", std::string());
+    const std::string stated = data::stated_pixel_format(dir / "mav0" / name / "data" / "x.png");
+    if (fmt != "unknown" && stated != fmt) {
+      out.problems.push_back(name + ": recorded as " + fmt + ", but sensor.yaml states " + (stated.empty() ? "no pixel format" : stated));
+    }
   }
   for (const auto& [name, c] : out.streams) {
     if (c.truncated_rows) out.problems.push_back(name + ": " + std::to_string(c.truncated_rows) + " incomplete row(s)");

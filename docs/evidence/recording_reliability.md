@@ -37,8 +37,8 @@ GigE models.
 Reading:
 - Mono8: the recorder before this work kept up with 20 Hz on this desktop (22.6 fps at 5 MP, a thin margin);
   the encoder pool gives ≈ 4× (85.6 fps).
-- **bgr8** (what the pylon backend delivers for a Bayer/colour camera, converted on the host, `pylon_device.cpp`;
-  the ROS 2 recordings carry `bayer_bggr8`): one thread could not keep 20 Hz at either size (16.4 / 8.0 fps); with
+- **bgr8** (what the pylon backend delivered for a Bayer/colour camera until 2026-12-15, converted on the host; now
+  raw, below; the ROS 2 recordings carry `bayer_bggr8`): one thread could not keep 20 Hz at either size (16.4 / 8.0 fps); with
   4 encoder threads 61.7 / 29.6 fps here, i.e. ≈ 1.5× margin at 5 MP on this desktop. Disk: ≈ 150 MB/s at 5 MP,
   20 Hz.
 - (Correction of the first version of this note: its "before" column was measured with the explicit level 1 the
@@ -47,13 +47,39 @@ Reading:
 - A Jetson core is several times slower than this one: the margin there is **not known** until this measurement
   runs on the device (it needs no camera: the test feeds synthetic frames).
 
-Open points (not changed here):
-- **Recommendation for a Bayer camera above ≈ 2 MP:** record the raw Bayer frame (one byte per pixel, written as
-  mono8, with the pattern in the stream's metadata) and demosaic when reading, instead of converting to BGR on the
-  grab thread: a third of the bytes, the mono8 speeds above. That changes the pylon backend's pixel path and the
-  readers, so it waits for the camera model and pixel format (`docs/timing.md` item 1).
+Open points:
 - `encoder_threads` is capped at 4 by default; a Jetson with 6–12 cores may set more.
 - The Jetson's storage write speed at 50–150 MB/s sustained.
+
+## Raw Bayer instead of BGR (2026-12-15, owner decision; simulated and replayed data)
+
+Same measurement, a colour scene (channel responses 0.45 / 0.8 / 1.0 of the scene above) recorded as the raw mosaic
+(now) and converted to BGR at capture (before); default PNG path:
+
+| Frame | raw `bayer_bggr8`, 1 thread | raw, 4 threads | MB / frame | BGR, 1 thread | BGR, 4 threads | MB / frame |
+|---|---|---|---|---|---|---|
+| 1920×1200 | 45.6 fps | 161.7 fps | 2.1 | 14.4 fps | 53.7 fps | 3.6 |
+| 2448×2048 | 20.0 fps | 75.9 fps | 4.6 | 6.9 fps | 26.3 fps | 7.2 |
+
+About 3× the frame rate of BGR. On disk it is 1.6–1.7× smaller, not 3×: PNG compresses a mosaic poorly, because
+neighbouring pixels belong to different colours (bytes before compression are a third). At 5 MP and 20 Hz that is
+≈ 92 MB/s instead of ≈ 144 MB/s. Converting on the grab thread, which BGR also needed, is not in these figures.
+
+**Known answer** (`tests/e2e/test_raw_bayer.py`; rendered checkerboard, true fx = fy = 500, c = (320, 240), unbalanced
+channel responses, noise 0.6 % of full scale; replay → record → check → import → calibrate): stored files
+byte-identical to the source;
+
+| Recorded as | fx | fy | cx | cy | RMS |
+|---|---|---|---|---|---|
+| mono8 (luma of a three-sensor camera) | 500.18 | 500.28 | 320.07 | 240.58 | 0.162 px |
+| `bayer_bggr8`, converted when read | 501.05 | 501.17 | 320.03 | 240.34 | 0.184 px |
+| the same mosaic converted to BGR at capture | 501.04 | 501.16 | 320.03 | 240.36 | 0.184 px |
+| `bayer_rggb12`, converted when read | 500.22 | 500.30 | 319.85 | 240.08 | 0.183 px |
+
+Over 12 noise seeds (8-bit BGGR): converting when read and at capture differ by at most 0.03 px in any parameter, so
+deferring the conversion costs nothing. Both differ from mono by 0.82 ± 0.04 px in fx and fy (0.16 %), a systematic
+cost of demosaicing these renders, whose edges are one pixel wide (no lens blur); not measured on a real colour
+camera. Keeping the raw data means a better conversion can be applied later without recording again.
 
 ## Durability (design; the power-loss part is untested)
 

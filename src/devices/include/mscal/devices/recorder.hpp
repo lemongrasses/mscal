@@ -2,7 +2,7 @@
 
 // Recorder: the StreamSink that turns samples into an ordinary dataset (ADR-0007 §1): the ASL layout
 // mscal already reads (mav0/<stream>/data.csv, images and scans under data/) plus capture.json, the
-// manifest (schema mscal.capture/1): device identity, streams, the settings snapshot, the time base,
+// manifest (schema mscal.capture/3): device identity, streams, the settings snapshot, the time base,
 // sample and drop counts, software version.
 //
 // Time base of data.csv (one for all streams):
@@ -11,11 +11,14 @@
 //     it (stated in the manifest). Device timestamps go to <stream>/device_stamps.csv beside it.
 //   - Device: the devices' own timestamps; refused unless every stream declares the same known clock
 //     (e.g. a replayed dataset, or devices confirmed to be synchronised).
+// Pixel format: frames are stored as they come (a Bayer mosaic as a one-channel PNG); the stream's pixel format is
+// stated in capture.json and in mav0/<stream>/sensor.yaml, which readers convert by (data/pixel_format.hpp). A frame
+// that is not in its stream's stated format stops the recording (state "failed"): it would be misread later.
 // Samples are queued (bounded by count and bytes) and written on the recorder's thread (image files encoded on
 // a few encoder threads, their rows committed in arrival order); a full queue drops the sample and
 // counts it per stream (unless wait_when_full). Dropping is reported in the manifest, never silent.
 //
-// Reliability (docs/devices.md, schema mscal.capture/2): capture.json is written at the start (state
+// Reliability (docs/devices.md, since schema mscal.capture/2): capture.json is written at the start (state
 // "recording") and rewritten at every flush; every write is checked (a sample counts as written only when its
 // file and rows were written; the first error stops the recording: state "failed"); the CSV files are flushed
 // every flush_interval_s; below min_free_bytes on the output file system the recording stops cleanly (state

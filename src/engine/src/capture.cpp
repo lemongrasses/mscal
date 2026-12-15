@@ -8,6 +8,7 @@
 
 #include "camera_intrinsics/camera_intrinsics.hpp"
 #include "mscal/data/dataset_reader.hpp"
+#include "mscal/data/pixel_format.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/targets/target.hpp"
 
@@ -124,7 +125,7 @@ Result<std::unique_ptr<CaptureSession>> CaptureSession::open(Engine& engine, con
   auto det = targets::make_detector(impl->target);
   if (!det.ok()) return det.error();
   impl->detector = std::move(det).value();
-  const cv::Mat first = cv::imread(impl->frames.front().path.string(), cv::IMREAD_GRAYSCALE);
+  const cv::Mat first = data::read_gray(impl->frames.front().path);
   if (first.empty()) return make_error("capture.input", "cannot read " + impl->frames.front().path.string());
   impl->width = first.cols, impl->height = first.rows;
   return std::unique_ptr<CaptureSession>(new CaptureSession(std::move(impl)));
@@ -142,7 +143,7 @@ Result<CaptureFrame> CaptureSession::frame(std::size_t index) {
   auto it = impl_->cache.find(index);
   if (it == impl_->cache.end()) {
     const auto& f = impl_->frames[index];
-    const cv::Mat gray = cv::imread(f.path.string(), cv::IMREAD_GRAYSCALE);
+    const cv::Mat gray = data::read_gray(f.path);
     if (gray.empty()) return make_error("capture.io", "cannot read " + f.path.string());
     CaptureFrame cf;
     cf.index = index;

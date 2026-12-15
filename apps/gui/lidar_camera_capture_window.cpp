@@ -152,7 +152,7 @@ void LidarCameraCaptureWindow::show_frame(std::size_t index) {
   if (f.ok()) {
     const auto& fr = f.value();
     frame_label_->setText(QString("%1 / %2%3").arg(index + 1).arg(session_->frame_count()).arg(fr.searched ? " · searched by the run" : ""));
-    QImage canvas = QImage(qs(fr.path)).convertToFormat(QImage::Format_RGB32);
+    QImage canvas = load_dataset_image(fr.path).convertToFormat(QImage::Format_RGB32);
     if (!canvas.isNull()) {
       QPainter p(&canvas);
       p.setRenderHint(QPainter::Antialiasing);

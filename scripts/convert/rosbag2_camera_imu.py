@@ -5,14 +5,14 @@ Development tool, not part of mscal; needs the `rosbags` package (pip) and pytho
     <out>/sequence.json            provenance: bag, metadata sha256, topics, encodings, frame_ids, counts,
                                    time source, IMU unit check, converter
     <out>/mav0/<cam>/data.csv      #timestamp [ns],filename        (timestamp = header.stamp)
-    <out>/mav0/<cam>/data/<ns>.png images (mono -> 8/16-bit gray, colour and Bayer -> BGR)
-    <out>/mav0/<cam>/sensor.yaml   sensor_type: camera, rate_hz, resolution, comment (frame_id, encoding)
+    <out>/mav0/<cam>/data/<ns>.png images (mono and raw Bayer: one channel, unchanged; colour: BGR)
+    <out>/mav0/<cam>/sensor.yaml   sensor_type: camera, rate_hz, resolution, pixel_format, comment (frame_id, encoding)
     <out>/mav0/<imu>/data.csv      #timestamp [ns],w_RS_S_x [rad s^-1],...,a_RS_S_z [m s^-2]
     <out>/mav0/<imu>/sensor.yaml   sensor_type: imu, rate_hz, comment (frame_id)
 
 Message header stamps are used, not the bag's receive times (a stream whose stamps are all zero is refused
 unless --receive-time is given; the choice is recorded). sensor_msgs/Image encodings mono8, mono16, rgb8,
-bgr8, rgba8, bgra8 and bayer_{rggb,bggr,gbrg,grbg}8 are converted; others are refused by name.
+bgr8, rgba8, bgra8 and bayer_{rggb,bggr,gbrg,grbg}{8,16} are read; others are refused by name.
 sensor_msgs/CompressedImage (jpeg/png) is decoded and written as PNG. IMU messages are taken as ROS
 defines them (rad/s, m/s^2); the static start of each IMU stream is checked: a median |a| near 1 means g
 units (refused unless --accel-scale is given), far from 9.81 is reported.
@@ -28,6 +28,9 @@ indication of separate clocks, not a time calibration (docs/timing.md).
 
 1.2: Bayer images had red and blue swapped (wrong OpenCV pattern names) in 1.1 and older; convert again if the
 colour matters (gray values change too: the two channels have different weights).
+1.3: Bayer images are kept as recorded (the raw mosaic in a one-channel PNG) and sensor.yaml states the
+pixel_format; mscal converts when it reads them. --debayer writes BGR images as before. A topic whose
+encoding changes within the window is refused.
 
 usage: python3 -I scripts/convert/rosbag2_camera_imu.py --pkgs <dir with rosbags> --bag <bag dir> --out <dir>
          --image /basler/image_raw=cam0 --imu /openrtk330/imu/data_raw=imu0
@@ -40,7 +43,7 @@ import os
 import sys
 import time
 
-CONVERTER = "rosbag2_camera_imu 1.2"
+CONVERTER = "rosbag2_camera_imu 1.3"
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--pkgs", help="directory with the rosbags package (prepended to sys.path)")
@@ -53,6 +56,7 @@ ap.add_argument("--imu", action="append", default=[], help="topic=stream (sensor
 ap.add_argument("--start", type=float, default=0.0, help="seconds after the first message")
 ap.add_argument("--duration", type=float, default=0.0, help="seconds (0 = to the end)")
 ap.add_argument("--every", type=int, default=1, help="keep every n-th image")
+ap.add_argument("--debayer", action="store_true", help="write Bayer images demosaiced to BGR instead of the raw mosaic")
 ap.add_argument("--accel-scale", type=float, default=0.0, help="multiply accelerations (e.g. 9.80665 for g units)")
 ap.add_argument("--receive-time", action="store_true", help="use the bag receive time when header stamps are zero")
 args = ap.parse_args()
@@ -85,6 +89,7 @@ def mapping(items, what):
 # same letters and so swapped red and blue.
 BAYER = {"bayer_rggb8": cv2.COLOR_BayerBG2BGR, "bayer_bggr8": cv2.COLOR_BayerRG2BGR,
          "bayer_gbrg8": cv2.COLOR_BayerGR2BGR, "bayer_grbg8": cv2.COLOR_BayerGB2BGR}
+BAYER.update({k[:-1] + "16": v for k, v in list(BAYER.items())})
 
 
 def decode_image(msg, typename):
@@ -98,9 +103,9 @@ def decode_image(msg, typename):
     buf = np.frombuffer(bytes(msg.data), np.uint8)
     if enc == "mono8":
         return buf.reshape(h, step)[:, :w].copy(), enc
-    if enc == "mono16":
-        a = buf.reshape(h, step).view(">u2" if msg.is_bigendian else "<u2")[:, :w]
-        return a.astype(np.uint16), enc
+    if enc == "mono16" or (enc in BAYER and enc.endswith("16")):
+        a = buf.reshape(h, step).view(">u2" if msg.is_bigendian else "<u2")[:, :w].astype(np.uint16)
+        return (cv2.cvtColor(a, BAYER[enc]) if args.debayer and enc in BAYER else a), enc
     if enc in ("rgb8", "bgr8"):
         a = buf.reshape(h, step)[:, : w * 3].reshape(h, w, 3)
         return (cv2.cvtColor(a, cv2.COLOR_RGB2BGR) if enc == "rgb8" else a.copy()), enc
@@ -108,8 +113,9 @@ def decode_image(msg, typename):
         a = buf.reshape(h, step)[:, : w * 4].reshape(h, w, 4)
         return cv2.cvtColor(a, cv2.COLOR_RGBA2BGR if enc == "rgba8" else cv2.COLOR_BGRA2BGR), enc
     if enc in BAYER:
-        return cv2.cvtColor(buf.reshape(h, step)[:, :w].copy(), BAYER[enc]), enc
-    die(f"image encoding '{enc}' is not supported (mono8, mono16, rgb8, bgr8, rgba8, bgra8, bayer_*8)")
+        a = buf.reshape(h, step)[:, :w].copy()
+        return (cv2.cvtColor(a, BAYER[enc]) if args.debayer else a), enc
+    die(f"image encoding '{enc}' is not supported (mono8, mono16, rgb8, bgr8, rgba8, bgra8, bayer_*8, bayer_*16)")
 
 
 def stamp_ns(msg):
@@ -181,6 +187,8 @@ with Reader(args.bag) as reader:
                 continue
             img, enc = decode_image(msg, conn.msgtype)
             s["encodings"].add(enc)
+            if len(s["encodings"]) > 1:
+                die(f"{conn.topic}: the image encoding changes within the window ({', '.join(sorted(s['encodings']))})")
             s["size"] = (img.shape[1], img.shape[0])
             name = f"{t}.png"
             cv2.imwrite(os.path.join(mav0, s["stream"], "data", name), img)
@@ -238,8 +246,16 @@ for topic, s in streams.items():
                 f.write(f"{t},{name}\n")
         info["encodings"] = sorted(s["encodings"])
         info["resolution"] = list(s["size"])
+        enc = info["encodings"][0]
+        raw = enc in BAYER and not args.debayer
+        # What the stored pixels are; compressed images say so themselves.
+        fmt = "" if enc.startswith("compressed") else enc if raw or enc in ("mono8", "mono16") else "bgr8"
+        if enc in BAYER and enc.endswith("16") and not raw:
+            fmt = ""  # 16-bit colour PNG
+        info["pixel_format"] = fmt
         with open(os.path.join(d, "sensor.yaml"), "w") as f:
             f.write(f"sensor_type: camera\nrate_hz: {info['rate_hz']}\nresolution: [{s['size'][0]}, {s['size'][1]}]\n"
+                    + (f"pixel_format: {fmt}\n" if fmt else "") +
                     f"comment: '{topic} frame_id {s['frame_id']}, encoding {','.join(info['encodings'])}'\n")
     else:
         acc = np.array([r[4:7] for r in s["rows"]], float)

@@ -24,6 +24,7 @@
 
 #include "mscal/core/ids.hpp"
 #include "mscal/data/dataset_reader.hpp"
+#include "mscal/data/pixel_format.hpp"
 #include "mscal/devices/gates.hpp"
 #include "mscal/devices/recorder.hpp"
 #include "mscal/devices/recording_check.hpp"
@@ -187,7 +188,7 @@ TEST_F(Devices, HostReceiveTimeKeepsEachDeviceClockBesideTheData) {
   EXPECT_EQ(sum.value().dropped(), 0u);
   EXPECT_EQ(sum.value().streams.at("imu0").written, 4000u);
   const Json m = Json::parse(slurp(base_ / "rec" / "capture.json"));
-  EXPECT_EQ(m["schema"], "mscal.capture/2");
+  EXPECT_EQ(m["schema"], "mscal.capture/3");
   EXPECT_EQ(m["state"], "complete");
   EXPECT_EQ(sum.value().state, "complete");
   EXPECT_EQ(m["streams"][1]["write_errors"], 0);
@@ -292,7 +293,7 @@ TEST_F(Devices, TheManifestExistsFromTheStartAndStatesTheEnd) {
   auto rec = devices::Recorder::create(*dev, o);
   ASSERT_TRUE(rec.ok()) << rec.error().to_string();
   const Json at_start = Json::parse(slurp(base_ / "rec" / "capture.json"));
-  EXPECT_EQ(at_start["schema"], "mscal.capture/2");
+  EXPECT_EQ(at_start["schema"], "mscal.capture/3");
   EXPECT_EQ(at_start["state"], "recording");
   EXPECT_EQ(at_start["writer"]["pid"].get<long long>(), static_cast<long long>(::getpid()));
   // Being recorded: not interrupted, never recovered.
@@ -571,6 +572,145 @@ TEST_F(Devices, AnUnreadableManifestIsNotImported) {
   EXPECT_FALSE(devices::check_recording(base_ / "rec").ok());
 }
 
+// ---- pixel formats: frames are kept as the sensor gave them and converted when read
+
+devices::RecordOptions quick_options(const fs::path& out) {
+  devices::RecordOptions o;
+  o.out_dir = out;
+  o.wait_when_full = true;
+  o.min_free_bytes = 0;
+  return o;
+}
+
+TEST_F(Devices, RawFramesAreKeptUnchangedAndStateTheirFormat) {
+  for (const char* format : {"bayer_bggr8", "bayer_rggb12", "mono12", "mono8", "bgr8"}) {
+    const fs::path out = base_ / ("rec_" + std::string(format));
+    auto mo = devices::mock_camera_imu_rig(1, format);
+    mo.streams[0].desc.source_pixel_format = "TestFormat";
+    auto dev = devices::make_mock_device(mo);
+    engine::RecordRequest req;
+    req.options = quick_options(out);
+    auto sum = engine::record(*dev, req);
+    ASSERT_TRUE(sum.ok()) << sum.error().to_string();
+    ASSERT_EQ(sum.value().state, "complete") << format;
+    const auto m = Json::parse(slurp(out / "capture.json"));
+    EXPECT_EQ(m["streams"][0]["pixel_format"], format);
+    EXPECT_EQ(m["streams"][0]["source_pixel_format"], "TestFormat");
+    EXPECT_FALSE(m["streams"][1].contains("pixel_format")) << "an IMU has none";
+    EXPECT_TRUE(devices::check_recording(out).value().ok());
+    // The file holds the mosaic itself: in a bright square a pixel has its own filter's value, not an interpolated one.
+    auto r = data::open_reader("euroc_asl", out);
+    ASSERT_TRUE(r.ok()) << r.error().to_string();
+    const auto first = r.value()->image_frames("cam0").value().front().path;
+    const auto f = data::parse_pixel_format(format).value();
+    const cv::Mat stored = cv::imread(first.string(), cv::IMREAD_UNCHANGED);
+    ASSERT_EQ(stored.channels(), f.channels) << format;
+    ASSERT_EQ(stored.depth(), f.bits > 8 ? CV_16U : CV_8U) << format;
+    if (!f.bayer.empty()) {  // square x 16..31, y 0..15 is bright at t = 0
+      for (int k = 0; k < 4; ++k) {
+        const char c = f.bayer[static_cast<std::size_t>(k)];
+        const int want = (c == 'b' ? 60 : c == 'g' ? 140 : 220) << (f.bits - 8);
+        const int got = f.bits > 8 ? stored.at<std::uint16_t>(4 + k / 2, 20 + k % 2) : stored.at<std::uint8_t>(4 + k / 2, 20 + k % 2);
+        EXPECT_EQ(got, want) << format << " site " << k;
+      }
+    }
+    if (f.channels == 3 || !f.bayer.empty()) EXPECT_EQ(data::read_bgr(first).at<cv::Vec3b>(8, 24), cv::Vec3b(60, 140, 220)) << format;
+    if (f.bayer.empty() && f.channels == 1) EXPECT_EQ(data::read_gray(first).at<std::uint8_t>(8, 24), 220) << format;
+  }
+}
+
+TEST_F(Devices, AReplayedRawRecordingStaysOne) {
+  auto dev = devices::make_mock_device(devices::mock_camera_imu_rig(1, "bayer_grbg8"));
+  engine::RecordRequest req;
+  req.options = quick_options(base_ / "a");
+  ASSERT_TRUE(engine::record(*dev, req).ok());
+  auto replay = devices::make_replay_device(base_ / "a", "euroc_asl");
+  ASSERT_TRUE(replay.ok()) << replay.error().to_string();
+  EXPECT_EQ(replay.value()->streams().at(0).pixel_format, "bayer_grbg8");
+  req.options = quick_options(base_ / "b");
+  ASSERT_TRUE(engine::record(*replay.value(), req).ok());
+  EXPECT_EQ(Json::parse(slurp(base_ / "b" / "capture.json"))["streams"][0]["pixel_format"], "bayer_grbg8");
+  const auto fa = data::open_reader("euroc_asl", base_ / "a").value()->image_frames("cam0").value();
+  const auto fb = data::open_reader("euroc_asl", base_ / "b").value()->image_frames("cam0").value();
+  ASSERT_EQ(fa.size(), fb.size());
+  for (std::size_t i = 0; i < fa.size(); ++i) EXPECT_EQ(slurp(fa[i].path), slurp(fb[i].path));
+  // Imported, the dataset record says what the pixels are.
+  auto eng = engine::Engine::create_workspace(base_ / "ws", "rec", model::WorkspaceKind::Project).value();
+  auto d = eng->import_dataset(asl_import(base_ / "b"));
+  ASSERT_TRUE(d.ok()) << d.error().to_string();
+  EXPECT_NE(d.value().metadata.dump().find("bayer_grbg8"), std::string::npos);
+}
+
+TEST_F(Devices, AFrameThatIsNotInItsStreamsFormatStopsTheRecording) {
+  struct Case {
+    std::string stated, sent;
+    bool ok;
+  };
+  const std::vector<Case> cases = {{"bayer_bggr8", "bayer_bggr8", true}, {"bayer_bggr8", "bayer_rggb8", false}, {"bayer_bggr8", "mono8", false},
+                                   {"bayer_bggr8", "bgr8", false},       {"", "bayer_bggr8", false},            {"", "mono12", false},
+                                   {"", "mono8", true},                  {"mono8", "mono8", true},              {"", "nv12", false}};
+  int k = 0;
+  for (const auto& c : cases) {
+    devices::MockOptions mo;
+    devices::MockStream cam;
+    cam.desc = {"cam0", "images", 20, "", c.stated};
+    mo.streams = {cam};
+    auto dev = devices::make_mock_device(mo);
+    const fs::path out = base_ / ("fmt" + std::to_string(k++));
+    auto rec = devices::Recorder::create(*dev, quick_options(out));
+    ASSERT_TRUE(rec.ok()) << rec.error().to_string();
+    const auto f = data::parse_pixel_format(c.sent);
+    devices::ImageSample im{"cam0", {1'000'000'000, std::nullopt}, c.sent, 32, 16, {}};
+    im.data.assign(static_cast<std::size_t>(32 * 16) * static_cast<std::size_t>(f ? f->channels * f->bytes_per_value() : 1), 100);
+    rec.value()->image(std::move(im));
+    auto sum = rec.value()->finish();
+    EXPECT_EQ(sum.ok(), c.ok) << c.stated << " <- " << c.sent;
+    EXPECT_EQ(Json::parse(slurp(out / "capture.json"))["state"], c.ok ? "complete" : "failed") << c.stated << " <- " << c.sent;
+  }
+  // An encoded file that cannot be a mosaic (a colour PNG) is refused by its header.
+  devices::MockOptions mo;
+  devices::MockStream cam;
+  cam.desc = {"cam0", "images", 20, "", "bayer_bggr8"};
+  mo.streams = {cam};
+  auto dev = devices::make_mock_device(mo);
+  auto rec = devices::Recorder::create(*dev, quick_options(base_ / "png"));
+  ASSERT_TRUE(rec.ok());
+  std::vector<std::uint8_t> png;
+  cv::imencode(".png", cv::Mat(16, 32, CV_8UC3, cv::Scalar(1, 2, 3)), png);
+  rec.value()->image({"cam0", {1'000'000'000, std::nullopt}, "png", 0, 0, png});
+  EXPECT_FALSE(rec.value()->finish().ok());
+}
+
+TEST_F(Devices, AMosaicWhoseFormatStatementIsLostIsNotReadAsGray) {
+  auto dev = devices::make_mock_device(devices::mock_camera_imu_rig(1, "bayer_bggr8"));
+  engine::RecordRequest req;
+  req.options = quick_options(base_ / "r");
+  ASSERT_TRUE(engine::record(*dev, req).ok());
+  const fs::path yaml = base_ / "r" / "mav0" / "cam0" / "sensor.yaml";
+  const std::string text = slurp(yaml);
+  for (const std::string& changed : {std::string(), std::string("sensor_type: camera\npixel_format: mono8\n"), std::string("{broken")}) {
+    if (changed.empty()) fs::remove(yaml);
+    else std::ofstream(yaml) << changed;
+    auto r = data::open_reader("euroc_asl", base_ / "r");
+    ASSERT_FALSE(r.ok()) << changed;
+    EXPECT_EQ(r.error().code, "data.pixel_format");
+    EXPECT_FALSE(devices::check_recording(base_ / "r").value().ok());
+  }
+  std::ofstream(yaml) << text;
+  EXPECT_TRUE(data::open_reader("euroc_asl", base_ / "r").ok());
+  // Manifests: version 2 (no pixel format) is still read; a later version than this build knows is not.
+  const fs::path manifest = base_ / "r" / "capture.json";
+  auto m = Json::parse(slurp(manifest));
+  m["schema"] = "mscal.capture/2";
+  for (auto& s : m["streams"]) s.erase("pixel_format");
+  std::ofstream(manifest) << m.dump();
+  EXPECT_EQ(devices::capture_state(base_ / "r"), "complete");
+  EXPECT_TRUE(data::open_reader("euroc_asl", base_ / "r").ok());
+  m["schema"] = "mscal.capture/4";
+  std::ofstream(manifest) << m.dump();
+  EXPECT_EQ(devices::capture_state(base_ / "r"), "unreadable");
+}
+
 // A measurement, not a check (run with --gtest_also_run_disabled_tests): how many raw frames per second the
 // writer turns into PNG files. Noise images are the worst case for PNG; a real Bayer image compresses between
 // noise and a flat scene. Emulated ARM64 timings are not representative of a Jetson.
@@ -578,25 +718,25 @@ TEST_F(Devices, DISABLED_WriterThroughputAtCameraResolutions) {
   struct Case {
     int w, h, png;  // png: -1 OpenCV's default path (the recorder's default), else an explicit zlib level
     bool scene;     // false: uniform noise (worst case); true: a textured scene with sensor noise (sigma 3)
-    bool bgr;       // bgr8: what the pylon backend delivers for a Bayer camera (converted on the host)
+    std::string format;  // bayer_bggr8: what a colour camera is recorded as; bgr8: the same camera converted at capture
     std::size_t threads;
   };
   std::vector<Case> cases;
   for (const auto& [w, h] : {std::pair{1920, 1200}, std::pair{2448, 2048}}) {
-    for (const bool bgr : {false, true}) {
-      for (const std::size_t threads : {std::size_t{1}, std::size_t{4}}) cases.push_back({w, h, -1, true, bgr, threads});
-      cases.push_back({w, h, 1, true, bgr, 4});
+    for (const std::string format : {"mono8", "bayer_bggr8", "bgr8"}) {
+      for (const std::size_t threads : {std::size_t{1}, std::size_t{4}}) cases.push_back({w, h, -1, true, format, threads});
+      cases.push_back({w, h, 1, true, format, 4});
     }
-    cases.push_back({w, h, -1, false, false, 4});
+    cases.push_back({w, h, -1, false, "mono8", 4});
   }
   for (const Case& c : cases) {
     devices::MockOptions mo;
     devices::MockStream cam;
-    cam.desc = {"cam0", "images", 20, "device:camera"};
+    cam.desc = {"cam0", "images", 20, "device:camera", c.format};
     mo.streams = {cam};
     auto dev = devices::make_mock_device(mo);
     devices::RecordOptions o;
-    o.out_dir = base_ / ("tp_" + std::to_string(c.w) + "_" + std::to_string(c.png) + "_" + std::to_string(c.threads) + (c.bgr ? "_bgr" : ""));
+    o.out_dir = base_ / ("tp_" + std::to_string(c.w) + "_" + std::to_string(c.png) + "_" + std::to_string(c.threads) + "_" + c.format);
     o.wait_when_full = true;
     o.queue_capacity = 4;
     o.png_compression = c.png;
@@ -620,9 +760,23 @@ TEST_F(Devices, DISABLED_WriterThroughputAtCameraResolutions) {
     const int n = 40;
     const auto t0 = std::chrono::steady_clock::now();
     cv::Mat frame = noise;
-    if (c.bgr) cv::cvtColor(noise, frame, cv::COLOR_GRAY2BGR);
+    if (c.format != "mono8") {  // an orange-tinted scene: the mosaic's neighbours differ, which costs compression
+      const double gain[3] = {0.45, 0.8, 1.0};
+      std::vector<cv::Mat> bgr(3);
+      for (int k = 0; k < 3; ++k) noise.convertTo(bgr[static_cast<std::size_t>(k)], CV_8U, gain[k]);
+      if (c.format == "bgr8") {
+        cv::merge(bgr, frame);
+      } else {
+        frame = cv::Mat(c.h, c.w, CV_8UC1);
+        for (int y = 0; y < c.h; ++y) {
+          for (int x = 0; x < c.w; ++x) {
+            frame.at<std::uint8_t>(y, x) = bgr[(y % 2) + (x % 2) == 0 ? 0 : (y % 2) + (x % 2) == 1 ? 1 : 2].at<std::uint8_t>(y, x);
+          }
+        }
+      }
+    }
     for (int i = 0; i < n; ++i) {
-      devices::ImageSample im{"cam0", {1'000'000'000LL + i * 50'000'000LL, std::nullopt}, c.bgr ? "bgr8" : "mono8", c.w, c.h, {}};
+      devices::ImageSample im{"cam0", {1'000'000'000LL + i * 50'000'000LL, std::nullopt}, c.format, c.w, c.h, {}};
       im.data.assign(frame.data, frame.data + frame.total() * frame.elemSize());
       rec.value()->image(std::move(im));
     }
@@ -632,7 +786,7 @@ TEST_F(Devices, DISABLED_WriterThroughputAtCameraResolutions) {
     std::uintmax_t bytes = 0;
     for (const auto& e : fs::directory_iterator(o.out_dir / "mav0" / "cam0" / "data")) bytes += e.file_size();
     std::printf("%dx%d %s %s, PNG %s, %zu encoder thread(s): %.1f frames/s written (%zu of %d), %.1f MB/frame\n", c.w, c.h,
-                c.bgr ? "bgr8" : "mono8", c.scene ? "scene+noise" : "uniform noise", c.png < 0 ? "default" : ("level " + std::to_string(c.png)).c_str(),
+                c.format.c_str(), c.scene ? "scene+noise" : "uniform noise", c.png < 0 ? "default" : ("level " + std::to_string(c.png)).c_str(),
                 c.threads, n / s,
                 sum.value().streams.at("cam0").written, n, static_cast<double>(bytes) / n / 1e6);
     fs::remove_all(o.out_dir);

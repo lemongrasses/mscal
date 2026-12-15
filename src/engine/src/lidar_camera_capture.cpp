@@ -14,6 +14,7 @@
 #include "camera_intrinsics/camera_intrinsics.hpp"  // camera model, PnP, spread, target resolution (private)
 #include "lidar_camera/planes.hpp"                   // normal_diversity (private)
 #include "mscal/data/dataset_reader.hpp"
+#include "mscal/data/pixel_format.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/targets/target.hpp"
 
@@ -155,7 +156,7 @@ Result<LidarCameraFrame> LidarCameraCaptureSession::frame(std::size_t index) {
   if (index >= im.frames.size()) return make_error("capture.range", "frame index out of range");
   if (const auto it = im.cache.find(index); it != im.cache.end()) return it->second;
   const auto& f = im.frames[index];
-  const cv::Mat gray = cv::imread(f.path.string(), cv::IMREAD_GRAYSCALE);
+  const cv::Mat gray = data::read_gray(f.path);
   if (gray.empty()) return make_error("capture.io", "cannot read " + f.path.string());
   LidarCameraFrame out;
   out.index = index;

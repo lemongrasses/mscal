@@ -15,6 +15,7 @@
 #include <opencv2/imgcodecs.hpp>
 
 #include "mscal/data/dataset_reader.hpp"
+#include "mscal/data/pixel_format.hpp"
 
 namespace mscal::devices {
 namespace {
@@ -90,6 +91,8 @@ class ReplayDevice final : public ThreadedDevice {
         if (!f.ok()) return f.error();
         for (std::size_t i = 0; i < f.value().size(); ++i) events_.push_back({f.value()[i].timestamp_ns, 0, k, i});
         images_[k] = f.value();
+        d.pixel_format = si.details.value("pixel_format", std::string());
+        if (si.details.contains("sensor_yaml")) d.source_pixel_format = si.details["sensor_yaml"].value("source_pixel_format", std::string());
       } else if (si.kind == "imu") {
         auto c = reader_->read_imu(si.name, {-1, 0, 1, 2, 3, 4, 5});
         if (!c.ok()) return c.error();
@@ -310,12 +313,25 @@ class MockDevice final : public ThreadedDevice {
       const auto& s = opt_.streams[e.stream];
       Stamp st{e.host, e.device};
       if (s.desc.kind == "images") {
-        ImageSample im{s.desc.name, st, "mono8", s.width, s.height, {}};
-        im.data.resize(static_cast<std::size_t>(s.width) * static_cast<std::size_t>(s.height));
-        const int shift = static_cast<int>(e.t * 40);  // stripes moving 40 px/s
+        // Squares moving 40 px/s; in colour formats the bright ones are orange (B 60, G 140, R 220).
+        const auto f = data::parse_pixel_format(s.desc.pixel_format.empty() ? "mono8" : s.desc.pixel_format).value();
+        ImageSample im{s.desc.name, st, f.name, s.width, s.height, {}};
+        const int bytes = f.bytes_per_value();
+        im.data.resize(static_cast<std::size_t>(s.width) * static_cast<std::size_t>(s.height) * static_cast<std::size_t>(f.channels * bytes));
+        const int shift = static_cast<int>(e.t * 40);
+        std::size_t k = 0;
         for (int y = 0; y < s.height; ++y) {
           for (int x = 0; x < s.width; ++x) {
-            im.data[static_cast<std::size_t>(y * s.width + x)] = static_cast<std::uint8_t>((((x + shift) / 16 + y / 16) % 2) ? 220 : 30);
+            const bool bright = ((x + shift) / 16 + y / 16) % 2;
+            for (int c = 0; c < f.channels; ++c) {
+              const char colour = f.channels == 3 ? (f.name == "rgb8" ? "rgb" : "bgr")[c]
+                                  : f.bayer.empty() ? 'm'
+                                                    : f.bayer[static_cast<std::size_t>((y % 2) * 2 + x % 2)];
+              int v = !bright ? 30 : colour == 'b' ? 60 : colour == 'g' ? 140 : 220;
+              v <<= f.bits - 8;
+              im.data[k++] = static_cast<std::uint8_t>(v & 0xff);  // little endian, as every supported platform
+              if (bytes == 2) im.data[k++] = static_cast<std::uint8_t>(v >> 8);
+            }
           }
         }
         sink.image(std::move(im));
@@ -357,11 +373,11 @@ Result<std::unique_ptr<Device>> make_replay_device(const fs::path& path, const s
 
 std::unique_ptr<Device> make_mock_device(MockOptions options) { return std::make_unique<MockDevice>(std::move(options)); }
 
-MockOptions mock_camera_imu_rig(double duration_s) {
+MockOptions mock_camera_imu_rig(double duration_s, const std::string& pixel_format) {
   MockOptions o;
   o.duration_s = duration_s;
   MockStream cam;
-  cam.desc = {"cam0", "images", 20, "device:camera since power-on"};
+  cam.desc = {"cam0", "images", 20, "device:camera since power-on", pixel_format};
   cam.clock = {1234.5, 0, 20e-6, 0.008, 0.001};
   MockStream imu;
   imu.desc = {"imu0", "imu", 200, "device:imu since power-on"};

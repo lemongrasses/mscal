@@ -16,6 +16,7 @@
 
 #include "mscal/core/fs.hpp"
 #include "mscal/data/dataset_reader.hpp"
+#include "mscal/data/pixel_format.hpp"
 
 namespace mscal::algorithms::camera_intrinsics {
 namespace {
@@ -120,7 +121,7 @@ void draw_residuals(const fs::path& p, const CameraModel& cam, const std::vector
 }
 
 void draw_sample(const fs::path& p, const fs::path& image, const CameraModel& cam, const View& v) {
-  cv::Mat gray = cv::imread(image.string(), cv::IMREAD_GRAYSCALE);
+  cv::Mat gray = data::read_gray(image);
   if (gray.empty()) return;
   cv::Mat img;
   cv::cvtColor(gray, img, cv::COLOR_GRAY2BGR);
@@ -622,7 +623,7 @@ class ReprojectionValidator final : public Validator {
       if (!v.image.empty() && seen.insert(v.frame_index).second) paths.push_back(v.image);
     }
     for (std::size_t i : spread(paths.size(), 60)) {
-      cv::Mat g = cv::imread((ctx.source_datasets.front().path / paths[i]).string(), cv::IMREAD_GRAYSCALE);
+      cv::Mat g = data::read_gray(ctx.source_datasets.front().path / paths[i]);
       if (!g.empty()) out.push_back(std::move(g));
     }
     return out;
@@ -654,7 +655,7 @@ class ReprojectionValidator final : public Validator {
     if (!det.ok()) return out;
     for (std::size_t i : spread(frames.value().size(), 100)) {
       if (ctx.cancel.requested()) break;
-      cv::Mat gray = cv::imread(frames.value()[i].path.string(), cv::IMREAD_GRAYSCALE);
+      cv::Mat gray = data::read_gray(frames.value()[i].path);
       if (gray.empty() || gray.cols != cam.width || gray.rows != cam.height) continue;
       const auto d = det.value()->detect(gray);
       if (d.ids.size() < 12) continue;
@@ -714,7 +715,7 @@ Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target
       std::size_t tags = 0;
       for (std::size_t i : sample) {
         if (cancel.requested()) return make_error("run.cancelled", "cancelled");
-        cv::Mat gray = cv::imread(frames[i].path.string(), cv::IMREAD_GRAYSCALE);
+        cv::Mat gray = data::read_gray(frames[i].path);
         if (!gray.empty()) tags += d.value()->detect(gray).ids.size() / 4;
       }
       counts["border" + std::to_string(bits) + "_separate" + std::to_string(sep)] = tags;
@@ -758,7 +759,7 @@ Result<DetectionBatch> detect_frames(const std::vector<data::ImageFrame>& frames
     for (;;) {
       const std::size_t k = next.fetch_add(1);
       if (k >= picked.size() || cancel.requested()) break;
-      cv::Mat gray = cv::imread(frames[picked[k]].path.string(), cv::IMREAD_GRAYSCALE);
+      cv::Mat gray = data::read_gray(frames[picked[k]].path);
       if (!gray.empty()) {
         {
           std::lock_guard<std::mutex> g(mu);

@@ -125,7 +125,7 @@ void CameraImuCaptureWindow::show_frame(std::size_t index) {
   }
   frame_label_->setText(QString("%1 / %2").arg(index + 1).arg(session_->frame_count()));
   if (f.ok()) {
-    QImage canvas = QImage(qs(f.value().path)).convertToFormat(QImage::Format_RGB32);
+    QImage canvas = load_dataset_image(f.value().path).convertToFormat(QImage::Format_RGB32);
     if (!canvas.isNull()) {
       QPainter p(&canvas);
       p.setRenderHint(QPainter::Antialiasing);

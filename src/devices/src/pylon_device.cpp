@@ -7,6 +7,8 @@
 
 #include <pylon/PylonIncludes.h>
 
+#include "mscal/data/pixel_format.hpp"
+
 namespace mscal::devices::pylon {
 namespace {
 
@@ -39,7 +41,8 @@ class PylonDevice final : public Device {
 
   DeviceIdentity identity() const override { return identity_; }
   std::vector<StreamDesc> streams() const override {
-    return {{"cam0", "images", rate_hz_, "device:basler " + identity_.serial + " timestamp counter (unit and epoch unconfirmed)"}};
+    return {{"cam0", "images", rate_hz_, "device:basler " + identity_.serial + " timestamp counter (unit and epoch unconfirmed)",
+             recorded_format_, source_format_}};
   }
 
   Status open() override {
@@ -68,6 +71,9 @@ class PylonDevice final : public Device {
                    chosen->GetDeviceClass().c_str()};
       const std::string rate = read_node(camera_->GetNodeMap(), "ResultingFrameRate");
       rate_hz_ = rate.empty() ? 0 : std::atof(rate.c_str());
+      source_format_ = read_node(camera_->GetNodeMap(), "PixelFormat");
+      const auto f = data::sensor_format(source_format_);
+      recorded_format_ = f ? f->recorded.name : "bgr8";
     } catch (const GenICam::GenericException& e) {
       return make_error("device.pylon", e.GetDescription());
     }
@@ -119,10 +125,30 @@ class PylonDevice final : public Device {
   }
 
  private:
+  // Copies a mono / Bayer frame without its row padding, unpacking 10 / 12-bit packed values. False when the buffer
+  // does not hold the image.
+  static bool copy_raw(const Pylon::CGrabResultPtr& r, const data::SensorFormat& f, ImageSample& s) {
+    const auto* p = static_cast<const std::uint8_t*>(r->GetBuffer());
+    const auto w = static_cast<std::size_t>(s.width), h = static_cast<std::size_t>(s.height);
+    const std::size_t size = r->GetImageSize(), pad = r->GetPaddingX();
+    if (f.packing == data::SensorFormat::Packing::None) {
+      const std::size_t row = w * static_cast<std::size_t>(f.recorded.bytes_per_value());
+      if (size < h * (row + pad) - pad) return false;
+      s.data.resize(row * h);
+      for (std::size_t y = 0; y < h; ++y) std::memcpy(s.data.data() + y * row, p + y * (row + pad), row);
+      return true;
+    }
+    if (pad != 0) return false;  // packed rows with padding: layout not confirmed, so refused (counted as failed)
+    auto v = data::unpack_values(p, size, w * h, f);
+    if (!v.ok()) return false;
+    s.data.resize(w * h * 2);
+    std::memcpy(s.data.data(), v.value().data(), s.data.size());
+    return true;
+  }
+
   void grab(StreamSink& sink) {
-    Pylon::CImageFormatConverter to_bgr, to_mono16;
+    Pylon::CImageFormatConverter to_bgr;  // colour formats that are not a mosaic (RGB, YUV) only
     to_bgr.OutputPixelFormat = Pylon::PixelType_BGR8packed;
-    to_mono16.OutputPixelFormat = Pylon::PixelType_Mono16;
     Pylon::CPylonImage converted;
     while (!stopping_) {
       Pylon::CGrabResultPtr r;
@@ -139,25 +165,21 @@ class PylonDevice final : public Device {
         s.stamp.device_ns = static_cast<std::int64_t>(r->GetTimeStamp());
         s.width = static_cast<int>(r->GetWidth());
         s.height = static_cast<int>(r->GetHeight());
-        const auto type = r->GetPixelType();
-        const std::uint8_t* data = nullptr;
-        std::size_t bytes = 0;
-        if (type == Pylon::PixelType_Mono8 && r->GetPaddingX() == 0) {
-          s.encoding = "mono8";
-          data = static_cast<const std::uint8_t*>(r->GetBuffer());
-          bytes = static_cast<std::size_t>(s.width) * static_cast<std::size_t>(s.height);
-        } else if (Pylon::IsMonoImage(type)) {  // Mono10/12/16 and padded Mono8: 16-bit host-side copy
-          to_mono16.Convert(converted, r);
-          s.encoding = "mono16";
-          data = static_cast<const std::uint8_t*>(converted.GetBuffer());
-          bytes = static_cast<std::size_t>(s.width) * static_cast<std::size_t>(s.height) * 2;
-        } else {  // Bayer / colour: BGR on the host (the camera's pixel format is not changed)
+        // The frame's own pixel type, not the setting read at open(): mono and Bayer frames are passed on as the
+        // sensor gave them (10 / 12-bit packed ones unpacked, values unchanged); nothing is demosaiced here.
+        const std::string name = Pylon::CPixelTypeMapper::GetNameByPixelType(r->GetPixelType());
+        if (const auto f = data::sensor_format(name)) {
+          s.encoding = f->recorded.name;
+          if (!copy_raw(r, *f, s)) {
+            ++failed_;
+            continue;
+          }
+        } else {
           to_bgr.Convert(converted, r);
           s.encoding = "bgr8";
-          data = static_cast<const std::uint8_t*>(converted.GetBuffer());
-          bytes = static_cast<std::size_t>(s.width) * static_cast<std::size_t>(s.height) * 3;
+          const auto* p = static_cast<const std::uint8_t*>(converted.GetBuffer());
+          s.data.assign(p, p + static_cast<std::size_t>(s.width) * static_cast<std::size_t>(s.height) * 3);
         }
-        s.data.assign(data, data + bytes);
         sink.image(std::move(s));
       } catch (const GenICam::GenericException&) {
         ++failed_;
@@ -169,6 +191,7 @@ class PylonDevice final : public Device {
   HardwarePolicy policy_;
   DeviceIdentity identity_{"pylon", "Basler", "", "", "", ""};
   double rate_hz_ = 0;
+  std::string source_format_, recorded_format_ = "bgr8";
   bool initialized_ = false;
   std::unique_ptr<Pylon::CInstantCamera> camera_;  // created in open(), after the gate and PylonInitialize
   std::thread grabber_;

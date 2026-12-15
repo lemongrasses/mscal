@@ -18,6 +18,7 @@
 #include "area_of_use.hpp"
 #include "camera_intrinsics/camera_intrinsics.hpp"
 #include "mscal/core/fs.hpp"
+#include "mscal/data/pixel_format.hpp"
 #include "planes.hpp"
 
 namespace mscal::algorithms::lidar_camera {
@@ -699,7 +700,7 @@ class PlaneAlgorithm final : public Algorithm {
     const fs::path adir = ctx.run_dir / "artifacts";
     std::error_code ec;
     fs::create_directories(adir, ec);
-    const cv::Mat gray = cv::imread(frame.path.string(), cv::IMREAD_GRAYSCALE);
+    const cv::Mat gray = data::read_gray(frame.path);
     if (!gray.empty()) {
       draw_overlay(adir / "lidar_on_camera.png", gray, cam, lidar, groups, pose, r_max);
       out.artifacts.push_back({"artifacts/lidar_on_camera.png", "", 0, "LiDAR points projected with the result (red: board points)"});
