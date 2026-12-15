@@ -173,6 +173,44 @@ def convert(bag, out, extra=()):
     return subprocess.run(cmd, capture_output=True, text=True)
 
 
+COLOUR_SITES = {"rggb": "RGGB", "bggr": "BGGR", "gbrg": "GBRG", "grbg": "GRBG"}  # row 0: first two, row 1: last two
+
+
+def mosaic(bgr, pattern):
+    """What a sensor with this colour filter reads of the image `bgr` (8 bit)."""
+    out = np.zeros(bgr.shape[:2], np.uint8)
+    for k, c in enumerate(COLOUR_SITES[pattern]):
+        y, x = k // 2, k % 2
+        out[y::2, x::2] = bgr[y::2, x::2, "BGR".index(c)]
+    return out
+
+
+def bayer_patterns(cli):
+    """Known colours through every Bayer pattern: each half of the image must come back in its own colour."""
+    ts = get_typestore(Stores.ROS2_HUMBLE)
+    Image = ts.types["sensor_msgs/msg/Image"]
+    Header, Time = ts.types["std_msgs/msg/Header"], ts.types["builtin_interfaces/msg/Time"]
+    bgr = np.zeros((32, 64, 3), np.uint8)
+    bgr[:, :32], bgr[:, 32:] = (20, 60, 220), (200, 90, 10)  # reddish | bluish
+    bag, out = os.path.join(cli.root, "bag_bayer"), os.path.join(cli.root, "converted_bayer")
+    with Writer(bag, version=8) as w:
+        for p in COLOUR_SITES:
+            c = w.add_connection("/" + p, Image.__msgtype__, typestore=ts)
+            m = Image(header=Header(stamp=Time(sec=T0 // 10**9, nanosec=0), frame_id="cam"), height=32, width=64,
+                      encoding=f"bayer_{p}8", is_bigendian=0, step=64, data=mosaic(bgr, p).reshape(-1))
+            w.write(c, T0, ts.serialize_cdr(m, Image.__msgtype__))
+    cmd = [sys.executable, "-I", CONVERT, "--bag", bag, "--out", out] + (["--pkgs", pkgs] if pkgs else [])
+    for i, p in enumerate(COLOUR_SITES):
+        cmd += ["--image", f"/{p}=cam{i}"]
+    r = subprocess.run(cmd, capture_output=True, text=True)
+    check(r.returncode == 0, r.stderr)
+    for i, p in enumerate(COLOUR_SITES):
+        img = cv2.imread(os.path.join(out, "mav0", f"cam{i}", "data", f"{T0}.png"), cv2.IMREAD_UNCHANGED)
+        for x in (16, 48):
+            check(np.array_equal(img[16, x], bgr[16, x]), f"{p}: BGR {img[16, x]} at x={x}, expected {bgr[16, x]}")
+    print("Bayer patterns: colours exact for rggb, bggr, gbrg, grbg: OK")
+
+
 def main():
     cli = Cli(sys.argv[1], "rosbag2")
     try:
@@ -198,10 +236,12 @@ def main():
         check(bayer.ndim == 3 and bayer.shape[2] == 3, "Bayer not demosaiced")
         check(seq["streams"]["cam1"]["encodings"] == ["bayer_rggb8"], seq["streams"]["cam1"])
         # Stamp report: header 3 ms / 1 ms before the receive time, one clock, no warnings.
-        check(seq["converter"] == "rosbag2_camera_imu 1.1" and seq["warnings"] == [], seq["warnings"])
+        check(seq["converter"] == "rosbag2_camera_imu 1.2" and seq["warnings"] == [], seq["warnings"])
         check(cam["stamps"]["stamp_minus_receive_ms"]["median"] == -3.0 and cam["stamps"]["backwards"] == 0, cam["stamps"])
         check(imu["stamps"]["stamp_minus_receive_ms"]["median"] == -1.0 and abs(imu["stamps"]["drift_ppm"]) < 0.5, imu["stamps"])
         check(imu["stamps"]["gaps_over_3_periods"] == 0, imu["stamps"])
+
+        bayer_patterns(cli)
 
         # The converted recording is an ordinary dataset: import, intrinsics task, run.
         cli("init", cli.ws, "--name", "rosbag2")

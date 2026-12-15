@@ -26,6 +26,9 @@ max_shift_s, default 100 ms), and a relative drift that moves the offset by more
 halves (the segment_timeshift_diff check). The offsets include each stream's transport latency: a rough
 indication of separate clocks, not a time calibration (docs/timing.md).
 
+1.2: Bayer images had red and blue swapped (wrong OpenCV pattern names) in 1.1 and older; convert again if the
+colour matters (gray values change too: the two channels have different weights).
+
 usage: python3 -I scripts/convert/rosbag2_camera_imu.py --pkgs <dir with rosbags> --bag <bag dir> --out <dir>
          --image /basler/image_raw=cam0 --imu /openrtk330/imu/data_raw=imu0
          [--start 10] [--duration 60] [--every 1] [--accel-scale 1] [--receive-time] [--allow-nonmonotonic]
@@ -37,7 +40,7 @@ import os
 import sys
 import time
 
-CONVERTER = "rosbag2_camera_imu 1.1"
+CONVERTER = "rosbag2_camera_imu 1.2"
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--pkgs", help="directory with the rosbags package (prepended to sys.path)")
@@ -77,8 +80,11 @@ def mapping(items, what):
     return out
 
 
-BAYER = {"bayer_rggb8": cv2.COLOR_BayerRG2BGR, "bayer_bggr8": cv2.COLOR_BayerBG2BGR,
-         "bayer_gbrg8": cv2.COLOR_BayerGB2BGR, "bayer_grbg8": cv2.COLOR_BayerGR2BGR}
+# ROS (and GenICam) name a pattern by its first row's first two pixels and the next row's; OpenCV's BayerXX by the
+# second row's second and third pixel: rggb is OpenCV's BayerBG (as in cv_bridge). Converter 1.1 and older used the
+# same letters and so swapped red and blue.
+BAYER = {"bayer_rggb8": cv2.COLOR_BayerBG2BGR, "bayer_bggr8": cv2.COLOR_BayerRG2BGR,
+         "bayer_gbrg8": cv2.COLOR_BayerGR2BGR, "bayer_grbg8": cv2.COLOR_BayerGB2BGR}
 
 
 def decode_image(msg, typename):
