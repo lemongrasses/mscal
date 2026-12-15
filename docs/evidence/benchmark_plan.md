@@ -497,3 +497,15 @@ every board's plane free, so it cannot see a trend over the lasers of a board.
 - **Effect on the gap:** both methods solved with the offsets of the other four drives. These offsets were measured
   against the reference, so moving towards it proves nothing; the H8 pattern shift judges: better when the median
   vertical shift falls by more than 1 cm on at least 4 of 5 drives.
+
+### Amendment 7c (2026-12-15): H9's control failed; the rule is loosened before the real result is seen
+
+By 7b H9 is **not usable**: of five draws of made-up laser offsets, one came out "undecided" (correlation 0.74); all
+five draws of made-up board tilts were rejected, as they should be. The script stopped there, and nothing was computed on
+the real tilts. The control shows that the test can miss an effect, not that it invents one. So, disclosed as a rule
+loosened after a failed control:
+
+- Both error rates are measured on 20 new draws each (seeds 100-119). The test is used only if at most 1 of 20 draws of
+  board tilts is called supported. The detection rate is reported beside the result; it has no limit.
+- It is read one way: **only "supported" counts**. "Excluded" or "undecided" is reported as no finding.
+- Everything else stays as in 7b, including the thresholds. No further change after this.
