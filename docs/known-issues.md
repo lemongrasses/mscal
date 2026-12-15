@@ -10,7 +10,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 
 | Issue | Investigable with existing data? | What | Status |
 |---|---|---|---|
-| KI-4 odometry scale | **Yes** | LAB_Survey_2 ground truth had never been used | Done 2026-12-11: odometry ≈ 0.8 % long on LAB, not short; the IMU-specific part of trajectory_scale possibly the alphasense accelerometer (hypothesis; entry below) |
+| KI-4 odometry scale | **Yes** | LAB_Survey_2 ground truth had never been used | Corrected 2026-12-15: 1.8 % short on UZH, no scale error established on LAB (entry below; the 2026-12-11 numbers are withdrawn) |
 | KI-3 vertical offset | **Partly** | KITTI points carry no laser index, but the HDL-64E's upper and lower laser blocks are separable by elevation: fit the board planes from each block alone and see whether the vertical offset follows one block (laser elevation calibration) or both (method). Cannot decide against a better reference | Next |
 | KI-2 one-depth boards | **Partly** | KITTI cannot provide near and far boards. A candidate check on the spread of board distances can be designed on synthetic scenes (known answer, near/far vs one depth) and confirmed to flag every KITTI scene; whether it is sufficient needs real near/far data | After KI-3 |
 | KI-7 limitation (one-cell band) | No new question | The band errors are measured (cycle 2); the owner kept the band and the capture window now shows it | Closed for now (owner decision) |
@@ -117,35 +117,29 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   board-outline re-run (2026-10-22, one drive at a time, ~250 MB) cannot decide it either: the
   candidates differ mainly by a rotation/translation trade at the board depth (see KI-2).
 
-## KI-4 LiDAR odometry about 2 % short on real data (lidar_imu 1.1)
+## KI-4 LiDAR odometry 1.8 % short on one real recording, cause not known (lidar_imu 1.2)
 
-- 2026-10-29, second recording (Hilti LAB_Survey_2): trajectory scale from the accelerometer fit 0.98–0.99
-  (UZH 0.93–0.98); the extrinsic agrees with the provider calibration within 0.18–0.44° / 6–25 mm on all three
-  IMUs; not compared with the OptiTrack trajectory yet.
-- Seen: 2026-10-23, Hilti 2021 UZH run 2, Ouster OS0-64, against Vicon (prism): displacement over
-  1 s windows, median ratio 0.970 with scan-to-scan registration (1.0), 0.980 with a local map of
-  10 scans (1.1). Synthetic scene: 0.994–1.002.
-- Effect: the lever-arm fit sees a shortened trajectory (trajectory_scale, Required: 0.91 with 1.1).
-- The local map removed part of it (the ring-pattern pull).
-- Breakdown (2026-10-23, `scripts/hilti/odometry_vs_vicon.py`): by rotation over the 1 s window
-  0.983 / 0.986 / 0.985 below 40 deg/s, **0.943 above 40 deg/s** (65 windows); by speed no trend
-  (0.97–1.03). Best Vicon/LiDAR stamp alignment −50 ms, ratio 0.981 after it (time offset is not
-  the cause). So: ~1.5 % independent of motion (range scale or the reference — unresolved) plus a
-  larger shortfall in fast rotations (de-skew or registration during fast turns).
-- lidar_imu 1.2 (four forward de-skew iterations; fixes fast rotation on synthetic data) did not
-  change it: 0.978 overall, 0.929 above 40 deg/s. So the fast-rotation part is probably not
-  de-skew; remaining suspects: the Vicon prism track during fast turns, range scale.
-- 2026-12-11, LAB_Survey_2 against its published ground truth (`docs/evidence/lidar_imu.md`,
-  `scripts/hilti/odometry_vs_groundtruth.py`): the odometry is ≈ 0.7–0.9 % **long** (1 s displacement ratio 1.007
-  after the +40 ms stamp offset, 1.009 as stamped; rotation 1.008), not short; fast turns (> 40°/s) 0.98 as on UZH.
-  trajectory_scale differs by IMU on the same odometry (alphasense 0.978, ADIS 0.992, Ouster 0.993): ADIS and Ouster
-  match the 0.8 % odometry alone; the alphasense's further ≈ 1.4 % is possibly its accelerometer scale (hypothesis:
-  fitted gravity 9.50 m/s², static |a| only ≈ 0.3 % below the ADIS). No single fixed range scale explains LAB (long)
-  and UZH (short); the fast-rotation shortfall is in the odometry on both recordings.
-- Next: a recording with calibration motion; look at fast-rotation windows. Option, not
-  taken: de-skew with the gyro once rotation and time shift are known — it would feed the IMU into
-  the LiDAR trajectory it is calibrated against, so it needs a separate check that it does not bias
-  the result.
+Corrected baseline of 2026-12-15 (`docs/evidence/lidar_imu.md`, last section; method in `benchmark_plan.md` addendum 6;
+`scripts/hilti/odometry_scale.py`). Synthetic scene: 0.994–1.002.
+
+| Recording (Hilti 2021, Ouster OS0-64) | Odometry / reference (95 %) | Reading |
+|---|---|---|
+| UZH run 2, Vicon | 0.982 (0.977–0.988) | scale error established |
+| LAB_Survey_2, published ground truth | 0.997 (0.991–1.010) | no scale claimed: includes 1, varies with the window length |
+
+- Effect: the lever-arm fit sees a shortened trajectory; `trajectory_scale` (Required) is 0.93–0.98 on UZH, 0.98–0.99 on
+  LAB. The extrinsic agrees with the provider on LAB within 0.18–0.44° / 6–25 mm.
+- Recording-specific, so a fixed range correction is not justified. Nothing in the algorithm was changed.
+- **Withdrawn** (earlier entries, 2026-10-23 to 2026-12-11):
+  - "0.8 % long on LAB": the ground-truth file holds two copies of the trajectory 35 ms apart, and they were mixed.
+  - "Large shortfall in fast rotations" (0.93–0.94 above 40°/s on UZH): mostly the wrong reference point. Vicon tracks
+    `optitrack_marker`, not the prism. What remains (−0.9 % UZH, −1.2 % LAB) does not meet the criterion set beforehand.
+  - The alphasense accelerometer-scale hypothesis rested on the LAB number; it is open, with no support left from it.
+- History: scan-to-scan registration (1.0) was shorter than the local map of 10 scans (1.1); the four forward de-skew
+  iterations (1.2) changed little on UZH. Those ratios used the prism and the norm ratio; compare them only with each other.
+- Next: accelerometer against the Vicon trajectory on UZH (separates the odometry from the Vicon scale without the
+  LiDAR); a recording with calibration motion. Option, not taken: de-skew with the gyro. It would feed the IMU into the
+  trajectory it is calibrated against, so it needs its own check for bias.
 
 # Resolved
 

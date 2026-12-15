@@ -111,16 +111,19 @@ translation difference from 23 cm to 2.1 cm.
   (0.91) and the rate residual (0.062 rad/s) fail. The validation does not pass a result this
   recording cannot support.
 - Runtime 277 s / 67 MB (1.0.0), 206 s / 96 MB (1.1.0) for 600 Ouster scans × 3 passes.
-- **Odometry vs Vicon** (`/vicon/phasma`, ground truth of the prism, `scripts/hilti/odometry_vs_vicon.py`;
+- *Superseded 2026-12-15 (last section): wrong tracked point.* **Odometry vs Vicon** (`/vicon/phasma`, taken as the prism;
   the odometry is turned into a prism trajectory with /tf_static imu → prism and the yaml's LiDAR
   pose): displacement over 1 s windows, median ratio odometry / Vicon (508 windows > 0.2 m):
   1.0.0 scan-to-scan ≈ 0.970 (LiDAR origin vs prism, before the prism correction), 1.1.0 local map
   **0.980** (prism-exact, median |difference| 40 mm). Still about 2 % short on real data (synthetic:
   0.994–1.002); `docs/known-issues.md` KI-4.
 
-## Hilti 2021 LAB_Survey_2 against the published ground truth (reference comparison, 2026-12-11, KI-4)
+## Hilti 2021 LAB_Survey_2 against the published ground truth (2026-12-11, KI-4) — superseded
 
-`scripts/hilti/odometry_vs_groundtruth.py` compares the LiDAR odometry of the cycle-1 lidar_imu 1.2 runs
+**The numbers and the reading of this section are superseded by the next one.** The ground-truth file interleaves two
+copies of one trajectory, stamped about 35 ms apart; this comparison mixed them. Kept as the record of what was reported.
+
+`odometry_vs_groundtruth.py` (removed 2026-12-15) compared the LiDAR odometry of the cycle-1 lidar_imu 1.2 runs
 (`~/mscal_bench/cycle1_lab`, whole recording, 135.5 s, 1357 scans) with `ground_truth/LAB_Survey_2_imu.txt`
 (the published trajectory of the alphasense IMU frame, 100 Hz). The odometry is moved to the IMU with the
 provider calibration; displacement norms and rotation angles over 1 s windows are compared (no world
@@ -149,3 +152,35 @@ Reading (reference comparison; the ground truth is the provider's, accuracy not 
   m/s², differs from the ADIS's by only ≈ 0.3 %), not established.
 - The smaller ratio in fast rotations (0.98 above 40°/s) is seen here too, as on UZH: that part is in the
   odometry during fast turns, not in the reference.
+
+## LiDAR odometry scale: corrected baseline (reference comparison, 2026-12-15, KI-4)
+
+Method, checks and reading were fixed before the numbers (`benchmark_plan.md`, addendum 6 and amendment 6a). No algorithm
+change. `scripts/hilti/odometry_scale.py` replaces `odometry_vs_vicon.py` and `odometry_vs_groundtruth.py`. lidar_imu 1.2
+at `6ce4991`, whole recordings; the trajectories are bit-identical to the sealed 1.2.0 runs.
+
+Self-test (known scale 0.98 and 1.00, 35 ms offset, noise, drift, on both references): scale within 0.0002, offset within
+1.1 ms. Scale = odometry length / reference length, 10 s windows:
+
+| Recording, reference point | Scale (95 % interval) | 5 s / 20 s windows | Time offset | Residual RMS | Above / below 40°/s |
+|---|---|---|---|---|---|
+| LAB_Survey_2, IMU, repeated series | 0.9970 (0.9905–1.0096), 12 windows | 1.0025 / 0.9992 | −36.7 ms | 16.9 mm | 0.9909 / 1.0030 |
+| LAB_Survey_2, IMU, single series | 0.9970 (0.9906–1.0097) | 1.0026 / 0.9993 | −3.4 ms | 17.0 mm | 0.9908 / 1.0033 |
+| UZH run 2, prism | 0.9783 (0.9717–0.9836), 7 windows | 0.9746 / 0.9752 | −50.9 ms | 52.0 mm | 0.9264 / 0.9780 |
+| **UZH run 2, `optitrack_marker`** | **0.9818 (0.9766–0.9882)** | 0.9803 / 0.9787 | −23.2 ms | 26.8 mm | 0.9726 / 0.9818 |
+| UZH run 2, fitted point | 0.9834 (0.9817–0.9856) | 0.9827 / 0.9795 | −17.5 ms | 20.6 mm | 0.9768 / 0.9832 |
+
+**Tracked point.** The fitted point is 42 mm from `optitrack_marker` and 325 mm from the prism, and the marker's residual
+is 48 % lower, so by rule 6a Vicon tracks the marker. The earlier comparison used the prism.
+
+Reading, by the rules fixed beforehand:
+- **UZH run 2: scale error established**, about 1.8 % short, stable over the window lengths.
+- **LAB_Survey_2: no scale claimed.** The interval includes 1, and the 5 and 10 s scales differ by 0.55 % (limit 0.5 %).
+  The earlier "0.7–0.9 % long" is withdrawn.
+- **Recording-specific.** The same LiDAR model gives no common scale, so no fixed range correction is justified.
+- **Fast rotation: not established as a separate effect** (−0.9 % on UZH, −1.2 % on LAB; the rule asks for more than 1 % on
+  both). Most of the shortfall reported for UZH in fast turns (0.93–0.94) came from the wrong point.
+
+Not established: whether the 1.8 % lies in the odometry or in the scale of the Vicon data. A test that needs neither
+assumption is the IMU's accelerometer against the Vicon trajectory alone; not done. Two recordings with one LiDAR model,
+12 and 7 windows: a baseline, not a general result.

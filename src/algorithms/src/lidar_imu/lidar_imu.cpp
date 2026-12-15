@@ -101,8 +101,8 @@ AlgorithmInfo make_info() {
       "from IMU pre-integration between LiDAR poses (unweighted linear least squares).";
   info.sensors = {{model::SensorRole::Lidar, "lidar"}, {model::SensorRole::Imu, "imu"}};
   info.caution =
-      "Accuracy not formally accepted: known answer only on synthetic data; on real data (Hilti 2021) the LiDAR "
-      "odometry is about 2 % short and the validation failed (known issue KI-4).";
+      "Accuracy not formally accepted: known answer only on synthetic data; on real data (Hilti 2021) the "
+      "validation failed, and on one of two recordings the LiDAR odometry is 1.8 % short (known issue KI-4).";
   info.recording =
       "The rig rotated about every axis and moved along every axis in a structured environment (walls, corners) for "
       "30 s or more; LiDAR and IMU recorded together.";
