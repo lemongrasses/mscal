@@ -119,11 +119,14 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Mean dt y −15.7 cm over five drives against KITTI's reference; board_normals −1.1 cm. Not seen on synthetic data.
 - 2026-12-15 (`docs/evidence/lidar_camera.md`, `scripts/kitti/ki3_analysis.py`; criteria fixed beforehand):
   - **point_to_plane is the one that is off**, at the boards' depth: the checkerboard pattern, which uses no plane
-    distance, fits the reference better on 5 of 5 drives.
-  - **Excluded as the source:** solver bias, constant elevation error, camera side, black/white squares (real, 1–26 mm,
-    but no effect on the offset), millimetre errors amplified by the geometry.
-  - **Real but not shown to be the source:** range offsets per laser (18 mm standard deviation, the same on all drives).
-    Correcting them does not close the gap.
+    distance, fits the reference better on 5 of 5 drives. This test was added after the first results were seen, and its margins are
+    thin (1.3–1.6 cm against a limit of 1 cm).
+  - **Excluded as the source:** solver bias, constant elevation error, black/white squares (real, 1–26 mm,
+    but they move the offset by less than 1 cm), millimetre errors amplified by the geometry.
+  - **Seen, cause open:** range offsets per laser (18 mm standard deviation) repeat on all drives, but the boards stand in
+    the same places, so a laser's error cannot be told from a board place's. Correcting them does not close the gap.
+  - **Camera side:** not the source of the board tilts (the same in all four cameras), but the offset still differs by up to
+    12 cm between cameras on one drive, unexplained.
   - **Not answered:** one laser block; laser offsets tilting boards that few lasers hit (undecided).
   - **Source not found.** No algorithm change is justified; the default method stays.
 - Next: scenes with boards in different places (KITTI's are nearly identical on all drives) and more than 15 lasers on each.

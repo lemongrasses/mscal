@@ -273,18 +273,19 @@ Plan, criteria and amendments: `benchmark_plan.md` addendum 7, 7a–7c. Script: 
 algorithm change. The offline port of the 1.4 solver reproduces `mscal run` on all ten cases (5 drives × 2 methods) within
 0.03° and 0.12 cm. "Gap" = mean dt y of board_normals minus point_to_plane, 14.6 cm.
 
-**Result: point_to_plane, not KITTI's reference, is the one that is off at the boards. The source was not found.**
+**Result: point_to_plane, not KITTI's reference, is the one that is off at the boards. The source was not found.** The
+first part rests on H8 alone, a test added after H1–H7 were seen, with margins of 1.3–1.6 cm against a limit of 1 cm.
 
 | # | Hypothesis | Measured | Reading by the plan |
 |---|---|---|---|
 | H1 | Millimetre errors amplified by weak geometry | 15 cm of dt y needs 31–37 mm of misfit on every board; weakest direction: pitch with height on all drives; the two methods differ along it (cosine ≥ 0.9) on 3 of 5 | **excluded**: centimetres are needed, not millimetres |
 | H2 | Solver bias | ideal points, 2 cm noise: point_to_plane ≤ 0.24 cm; board_normals +0.8…+3.1 cm, always positive | point_to_plane **excluded**; board_normals has a small bias, undecided |
-| H3 | Range offset per laser | 17.7 mm standard deviation, correlated over all 10 drive pairs (0.53–0.88) | **real** |
+| H3 | Range offset per laser | 17.7 mm standard deviation, correlated over all 10 drive pairs (0.53–0.88) | criterion met, but **not separable from the board's place**: each board is hit by the same lasers every day, so a board's own error would correlate too. Third version of the estimator, the first to pass its known-answer check |
 | H3x | Removing those offsets closes the gap | point_to_plane moves −0.6 cm; board_normals −1.1 → −14.3 cm | **excluded** for this estimate, which cannot see a trend over the lasers of one board; H8 gets worse for board_normals with it on 4 of 5 drives |
 | H4 | One laser block | the 3–4 boards hit by both blocks fix no pose; per block with all boards, the lower block alone often has no solution | **not answered** |
 | H5 | Constant elevation error, ±0.205° | moves dt y by 0.1 cm | **excluded** (so its origin in published code was not looked up) |
 | H6 | Black and white squares | bright returns measure 1–26 mm longer on 52 of 53 boards; using one class only moves point_to_plane by +0.7 / −0.9 cm | **real, but not the source** |
-| H7 | Camera side | tilt between camera and LiDAR normals per board is the same in all four cameras (correlation 0.96–1.00) | **excluded** |
+| H7 | Camera side | tilt between camera and LiDAR normals per board is the same in all four cameras (correlation 0.96–1.00); dt y of point_to_plane still differs by up to 12 cm between cameras on one drive (0225: −19.8 / −17.9 / −7.9 / −18.2) | **excluded as the source of the tilts**; the difference between cameras is unexplained |
 | H8 | The reference is off (added after H1–H7) | checkerboard pattern, no plane distances: median vertical misplacement 0.7–1.3 cm with the reference, 2.1–2.6 cm with point_to_plane | reference better by > 1 cm on **5 of 5** drives |
 | H9 | Laser offsets tilt boards that few lasers hit (post-hoc) | predicted from other drives *and* other board places: correlation 0.79, RMS tilt 3.7 → 2.7°, criteria met on 2 of 5 drives | **undecided = no finding** |
 
@@ -325,6 +326,7 @@ layouts (seeds 2026 / 7):
 - **The check proposed until now, the spread of board distances, carries almost no information about the translation**
   when boards also differ in tilt and direction. For the error at 20 m the distance ratio helps weakly (rank correlation 0.10–0.35).
 - The gain, which uses normals, places and distances together, ranks layouts well but does not give a pass/fail line at
-  10 %. It could inform the user as an Advisory figure; that is a proposal for the owner, not implemented.
+  10 %. It could inform the user as an Advisory figure; that is a proposal for the owner, not implemented. It is
+  a linearised parameter sensitivity, so anything beyond Advisory would touch rule 4.12.13.
 - The error model (5 mm offset, 0.3° tilt, 1 % scale, 2 cm noise, independent per board) is an assumption. KITTI's boards
   show tilts of several degrees (H7), far beyond it, so these figures say nothing about accuracy on KITTI.
