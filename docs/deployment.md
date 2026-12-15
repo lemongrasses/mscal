@@ -12,8 +12,9 @@ How mscal is installed on a computer that records and calibrates (the Jetson Ori
 |---|---|
 | `/usr/bin/mscal` | the CLI |
 | `/usr/bin/mscal-gui` | the GUI (builds with `MSCAL_BUILD_GUI`, as the `release` preset) |
+| `/usr/bin/mscal-bench-recording` | recording throughput of the computer with generated frames; no camera, no hardware code (`docs/release-candidate.md`) |
 | `/usr/share/mscal/convert/*.py` | the offline converters for rig recordings (python3; `rosbags` as in `docs/guide/rig-recording.md`) |
-| `/usr/share/doc/mscal/` | README, LICENSE, the user guide, deployment, devices, timing, interchange, known issues |
+| `/usr/share/doc/mscal/` | README, LICENSE, the user guide, deployment, release-candidate checklist, devices, timing, interchange, known issues |
 
 mscal's own libraries and the fetched ones (apriltag, Ceres, CLI11, nlohmann_json) are linked statically;
 `Depends` lists the system libraries (OpenCV, yaml-cpp, Qt 5, the C++ runtime). On the Jetson the OpenCV package
@@ -64,12 +65,13 @@ sudo apt remove mscal                        # workspaces and recordings are the
 
 Workspaces, recordings and `~/.config/mscal/` are never part of the package and are left alone by removal.
 
+The order of checks from the development PC to the first session with sensors is in `docs/release-candidate.md`.
+
 ## Not covered yet (open)
 
 - The package has not been installed or run on the Jetson (no Tegra kernel, GPU, real display or storage in the
   container); the emulated run says nothing about speed.
-- Writer throughput on the Jetson (`docs/evidence/recording_reliability.md`): the measurement is a disabled test
-  of the build tree, not in the package; run it from a build on the device before relying on 20 Hz recording of a
-  large or colour camera.
+- Writer throughput on the Jetson: not measured. `mscal-bench-recording` is in the package for it; run it on the device
+  before relying on 20 Hz recording of a large or colour camera (`docs/release-candidate.md`, B4).
 - A package with the pylon adapter needs the pylon SDK at build time and the owner's decision to enable hardware.
 - Versioning: the package version is the project version (0.1.0); release numbering is not decided.

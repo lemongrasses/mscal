@@ -96,11 +96,16 @@ if [ "$step" = smoke ]; then
       mscal dataset timing latest
       printf "RadTan 458.654 457.296 367.215 248.375 -0.28340811 0.07395907 0.00019359 1.76187114e-05\n752 480\ncrop\n640 480\n" > /tmp/camera.txt
       mscal params import /tmp/camera.txt --kind camera_intrinsics --sensor cam --source-type prior_system --description smoke
-      ! ldd /usr/bin/mscal /usr/bin/mscal-gui | grep "not found"
+      ! ldd /usr/bin/mscal /usr/bin/mscal-gui /usr/bin/mscal-bench-recording | grep "not found"
       ldd /usr/bin/mscal | grep -E "libopencv_core\.so\.408 => (/usr)?/lib/"
       python3 /usr/share/mscal/convert/rosbag2_camera_imu.py --help | head -3
+      python3 /usr/share/mscal/convert/rosbag_params.py --help | head -3
+      # Function only: this machine is emulated, so the figures mean nothing (docs/release-candidate.md, B4).
+      mscal-bench-recording --out /tmp/bench --json /tmp/bench.json --sizes 320x240 --frames 3 --disk-mib 8 --minutes 0.05 \
+        --min-free-mb 1 --note "emulated, function only" || test $? = 3
+      test -s /tmp/bench.json && test ! -e /tmp/bench && test ! -e $HOME/.config/mscal
       apt-get remove -y mscal
-      test ! -e /usr/bin/mscal
+      test ! -e /usr/bin/mscal && test ! -e /usr/bin/mscal-bench-recording
       echo "smoke: OK"' "$deb" > "$OUT/smoke.log" 2>&1 && smoke_rc=0
 fi
 {

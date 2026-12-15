@@ -4,7 +4,7 @@
 # (MSCAL_WITH_PYLON, default OFF); the package never contains the hardware policy (docs/devices.md).
 include(GNUInstallDirs)
 
-install(TARGETS mscal_cli RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime)
+install(TARGETS mscal_cli mscal_bench_recording RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime)
 if(TARGET mscal_gui)
   install(TARGETS mscal_gui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime)
 endif()
@@ -15,6 +15,7 @@ install(PROGRAMS scripts/convert/rosbag2_camera_imu.py scripts/convert/rosbag2_s
 install(FILES README.md LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR} COMPONENT runtime)
 install(DIRECTORY docs/guide DESTINATION ${CMAKE_INSTALL_DOCDIR} COMPONENT runtime)
 install(FILES docs/deployment.md docs/devices.md docs/timing.md docs/interchange.md docs/known-issues.md
+              docs/release-candidate.md
         DESTINATION ${CMAKE_INSTALL_DOCDIR} COMPONENT runtime)
 
 set(CPACK_PACKAGE_NAME mscal)

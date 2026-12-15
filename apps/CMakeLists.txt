@@ -1,4 +1,5 @@
 add_subdirectory(cli)
+add_subdirectory(bench)
 if(MSCAL_BUILD_GUI)
   add_subdirectory(gui)
 endif()

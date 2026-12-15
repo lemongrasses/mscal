@@ -15,7 +15,10 @@ used; no Jetson timing is claimed.
 | Cut rows / files (deterministic) | a cut IMU row, a row whose image is missing, a cut PNG, an image without a row | `check` reports each; `recover` drops the 3 rows, keeps the orphan file (reported), recounts |
 | Disk filling | free-space probe falls below `min_free_bytes` once 200 kB of IMU rows are written | stops cleanly (`stopped`, `stop_reason`), no write error, consistent, imports as `stopped`; below the limit at start: refused (`record.space`) |
 
-## Writer throughput (measurement, `Devices.DISABLED_WriterThroughputAtCameraResolutions`)
+## Writer throughput (measurement)
+
+Measured with a disabled unit test that has since become the standalone `mscal-bench-recording` (2026-12-15: in the
+package, with a disk test and a sustained run; `docs/release-candidate.md`, B4).
 
 40 frames pushed as fast as the recorder takes them, PNG to the local SSD. "Scene" = a blurred checkerboard with a
 gradient plus Gaussian noise σ 3 (a stand-in for a real image); "noise" = uniform noise (worst case for PNG).
@@ -44,12 +47,24 @@ Reading:
 - (Correction of the first version of this note: its "before" column was measured with the explicit level 1 the
   first rewrite had introduced, not with the recorder before; the conclusion "one thread cannot keep a 20 Hz mono
   camera above ≈ 2 MP" was wrong.)
-- A Jetson core is several times slower than this one: the margin there is **not known** until this measurement
-  runs on the device (it needs no camera: the test feeds synthetic frames).
+- A Jetson core is several times slower than this one: the margin there is **not known** until `mscal-bench-recording`
+  runs on the device (it needs no camera).
 
 Open points:
 - `encoder_threads` is capped at 4 by default; a Jetson with 6–12 cores may set more.
 - The Jetson's storage write speed at 50–150 MB/s sustained.
+
+### The standalone benchmark on the development PC (2026-12-15, desktop in use)
+
+`mscal-bench-recording --minutes 2` (60 frames per peak case, default PNG path; `behind` was added after this run):
+
+| Frame | mono8, 1 / 4 threads | raw `bayer_bggr8`, 1 / 4 | bgr8, 1 / 4 |
+|---|---|---|---|
+| 1920×1200 | 48 / 177 fps | 44 / 169 fps | 14 / 55 fps |
+| 2448×2048 | 21 / 83 fps | 21 / 80 fps | 6.5 / 25 fps |
+
+Disk 922 MB/s (2 GiB, `fdatasync` included). Sustained 2448×2048 `bayer_bggr8` at 20 fps for 2 min: 2400 of 2400
+frames on the disk, none dropped, 91 MB/s. These are the figures to hold the Jetson's against, nothing more.
 
 ## Raw Bayer instead of BGR (2026-12-15, owner decision; simulated and replayed data)
 
