@@ -447,3 +447,27 @@ On **synthetic** scenes only (known pose, generated board layouts, no KITTI geom
 A change of the algorithm needs a supported cause, an improvement on synthetic data with that cause injected, and no loss
 without it. A new check starts as a proposal with its evidence; what it decides (Advisory or Required) changes
 outcomes, so that is the owner's decision.
+
+### Amendment 7a (2026-12-15, after H1-H7 were seen; H8 not yet run): is the reference itself off?
+
+What H1-H7 gave (`docs/evidence/lidar_camera.md`): removing per-laser range offsets, estimated from LiDAR data of the
+other four drives, leaves point_to_plane where it was (mean dt y -15.7 to -16.3 cm) and moves board_normals onto it
+(-1.1 to -14.3 cm). Two methods that now agree differ from KITTI's reference by about 15 cm. The plan took the
+reference as the measure of the gap; that assumption now needs a test of its own. The tests so far all use
+distances to planes, as the toolbox does, so they cannot provide it.
+
+**H8, the checkerboard pattern as seen by both sensors.** Black and white squares return different intensities. For the
+LiDAR points on a board, the intensity is correlated with the image brightness at their projection, as a function of a
+shift within the board plane (+-8 cm, squares are 9.95 cm). The best shift is how far an extrinsic misplaces the
+pattern, vertically and horizontally. It uses no plane distance and no board normal.
+
+- Extrinsics compared: KITTI's reference; point_to_plane; point_to_plane and board_normals after the per-laser
+  correction (offsets of the other four drives).
+- Checked first on a known answer: intensities made from the image along the real rays for a known pose, 20 % noise; an
+  imposed vertical shift of 0 and 4 cm must be found within 1 cm (median over boards). Otherwise not used.
+- A board counts when its best correlation is at least 0.3 and the maximum is not at the edge of the range.
+- **Reading:** an extrinsic is supported against another on a drive when its median absolute vertical shift over the
+  boards is smaller by more than 1 cm. The reference is called off when it loses to point_to_plane on at least 4 of 5
+  drives, and point_to_plane is called off in the opposite case. Anything else: undecided.
+- Limits: boards are 5-8 m away, so it tests the extrinsic at that depth only (KI-2 remains); the lasers' elevation
+  angles enter directly (0.2 deg is 2.5 cm at 7 m) and are the same for all extrinsics compared.
