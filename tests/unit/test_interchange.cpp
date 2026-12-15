@@ -332,6 +332,8 @@ TEST_F(Interchange, UnsafeOrAmbiguousExternalFilesAreRefused) {
       {"dso_mixed.txt", "RadTan 0.6 0.9 0.5 240 0 0 0 0\n640 480\ncrop\n640 480\n", "dso_camera", "camera_intrinsics", "neither relative"},
       {"dso_fov.txt", "0.6 0.9 0.5 0.5 0.9\n640 480\ncrop\n640 480\n", "dso_camera", "camera_intrinsics", "FOV"},
       {"dso_kb.txt", "KannalaBrandt 500 500 320 240 0 0 0 0\n640 480\ncrop\n640 480\n", "dso_camera", "camera_intrinsics", "KannalaBrandt"},
+      {"binned.yaml", "image_width: 640\nimage_height: 480\ncamera_name: c\nbinning_x: 2\nbinning_y: 2\ncamera_matrix:\n  data: [500,0,320,0,500,240,0,0,1]\n"
+                      "distortion_model: plumb_bob\ndistortion_coefficients:\n  data: [0,0,0,0,0]\n", "ros_camera_info", "camera_intrinsics", "binning"},
       {"dso_short.txt", "RadTan 500 500 320 240 0 0\n640 480\n", "dso_camera", "camera_intrinsics", "needs 8"},
   };
   for (const auto& c : cases) {
@@ -351,6 +353,41 @@ TEST_F(Interchange, UnsafeOrAmbiguousExternalFilesAreRefused) {
     if (!c.expect.empty()) EXPECT_NE(p.error().message.find(c.expect), std::string::npos) << c.name << ": " << p.error().message;
   }
   EXPECT_TRUE(engine_->parameter_sets().empty());
+}
+
+// Static transforms of a bag (scripts/convert/rosbag_params.py): composed through the tree, in the right direction,
+// with no time offset claimed. Without a frame for each sensor nothing is guessed.
+TEST_F(Interchange, RosStaticTransformsNeedExplicitFrames) {
+  // base -> cam: 90 deg about z, then (1, 0, 0); base -> imu: no rotation, (0, 0, 2). p_parent = R p_child + t.
+  write_text(root_ / "tf.yaml", "schema: mscal.tf_static/1\ntransforms:\n"
+      "  - {parent: base, child: cam, translation: [1, 0, 0], rotation_xyzw: [0, 0, 0.70710678118654757, 0.70710678118654757]}\n"
+      "  - {parent: base, child: imu, translation: [0, 0, 2], rotation_xyzw: [0, 0, 0, 1]}\n"
+      "  - {parent: elsewhere, child: marker, translation: [0, 0, 0], rotation_xyzw: [0, 0, 0, 1]}\n");
+  auto import = [&](const std::string& select, const std::string& kind = "camera_imu") {
+    ParameterImport pi;
+    pi.file = root_ / "tf.yaml";
+    pi.format = "auto";
+    pi.kind = kind;
+    pi.selector = select;
+    pi.sensors = {"cam0", "imu0"};
+    pi.source_type = "prior_system";
+    return engine_->import_parameters(pi);
+  };
+  const auto p = import("camera=cam,imu=imu");
+  ASSERT_TRUE(p.ok()) << p.error().to_string();
+  EXPECT_EQ(p.value().source.format, "ros_tf_static");
+  // The IMU's origin (0, 0, 2) in base is (-1, 0, 2) from the camera, turned by -90 deg about z: (0, 1, 2).
+  EXPECT_LT(cv::norm(apply(p.value().values["T_cam_imu"], {0, 0, 0}) - cv::Vec3d(0, 1, 2)), 1e-12);
+  EXPECT_LT(cv::norm(apply(p.value().values["T_cam_imu"], {1, 0, 0}) - cv::Vec3d(0, 0, 2)), 1e-12);
+  EXPECT_FALSE(p.value().values.contains("timeshift_cam_imu_s"));
+  for (const auto& [select, expect] : std::vector<std::pair<std::string, std::string>>{
+           {"", "select the two sensors"}, {"camera=cam", "select the two sensors"}, {"camera=cam,imu=imu,imu=base", "select the two sensors"},
+           {"camera=cam,imu=imu_link", "no frame"}, {"camera=cam,imu=marker", "not connected"}, {"camera=cam,imu=cam", "both sensors"}}) {
+    const auto bad = import(select);
+    ASSERT_FALSE(bad.ok()) << select;
+    EXPECT_NE(bad.error().message.find(expect), std::string::npos) << select << ": " << bad.error().message;
+  }
+  EXPECT_FALSE(import("camera=cam,imu=imu", "camera_imu_rotation").ok());
 }
 
 // DSO camera.txt (the rig carries one, docs/timing.md): absolute and relative forms give the same camera.

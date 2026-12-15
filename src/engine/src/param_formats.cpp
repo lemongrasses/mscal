@@ -2,6 +2,8 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include <array>
+#include <cmath>
 #include <fstream>
 #include <map>
 #include <sstream>
@@ -233,15 +235,131 @@ Result<ParsedParameters> ros_camera_info(const std::filesystem::path& file, cons
   const auto& n = y.value();
   try {
     if (!n["camera_matrix"] || !n["distortion_coefficients"]) return make_error("params.format", "camera_matrix / distortion_coefficients expected");
+    for (const char* key : {"binning_x", "binning_y"}) {  // a CameraInfo message written out as YAML may carry these
+      if (n[key] && n[key].as<int>() > 1) return make_error("params.format", std::string(key) + " > 1: the matrix describes the unbinned image; refused rather than guessed");
+    }
     auto p = camera_from_kd(matrix_data(n["camera_matrix"]), matrix_data(n["distortion_coefficients"]), n["image_width"].as<int>(),
                             n["image_height"].as<int>(), n["distortion_model"] ? n["distortion_model"].as<std::string>() : "plumb_bob",
                             "ROS camera_info camera_matrix (K) and D");
+    if (p.ok() && n["frame_id"]) p.value().frames["frame_id"] = n["frame_id"].as<std::string>();  // of the images (tf)
     if (p.ok() && n["camera_name"]) p.value().selector = n["camera_name"].as<std::string>();
     if (p.ok()) p.value().frames["not_applicable"] = "rectification_matrix / projection_matrix (rectified images) are not part of this set";
     return p;
   } catch (const std::exception& e) {
     return make_error("params.format", std::string("invalid camera_info file: ") + e.what());
   }
+}
+
+// Static transforms of a rig as ROS states them (scripts/convert/rosbag_params.py, schema mscal.tf_static/1: each
+// p_parent = R(xyzw) p_child + t). The selector names the two sensors' frames, "camera=<frame>,imu=<frame>": which
+// frame is the sensor's own is not guessed (a camera body frame instead of the optical one is 90 deg off).
+Result<ParsedParameters> ros_tf_static(const std::filesystem::path& file, const std::string& kind, const std::string& sel) {
+  using M3 = std::array<std::array<double, 3>, 3>;
+  struct Pose {
+    M3 R{{{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}};
+    std::array<double, 3> t{};
+  };
+  const auto mul = [](const Pose& a, const Pose& b) {  // p = a (b x)
+    Pose o;
+    for (std::size_t i = 0; i < 3; ++i) {
+      o.t[i] = a.t[i];
+      for (std::size_t j = 0; j < 3; ++j) {
+        o.R[i][j] = 0;
+        o.t[i] += a.R[i][j] * b.t[j];
+        for (std::size_t k = 0; k < 3; ++k) o.R[i][j] += a.R[i][k] * b.R[k][j];
+      }
+    }
+    return o;
+  };
+  const auto inverse = [](const Pose& a) {
+    Pose o;
+    for (std::size_t i = 0; i < 3; ++i) {
+      o.t[i] = 0;
+      for (std::size_t j = 0; j < 3; ++j) {
+        o.R[i][j] = a.R[j][i];
+        o.t[i] -= a.R[j][i] * a.t[j];
+      }
+    }
+    return o;
+  };
+  struct Want {
+    std::string to, from, key;
+  };
+  Want want;  // the result is p_to = T p_from
+  if (kind == "camera_imu") want = {"camera", "imu", "T_cam_imu"};
+  else if (kind == "lidar_camera") want = {"camera", "lidar", "T_cam_lidar"};
+  else if (kind == "lidar_imu") want = {"lidar", "imu", "T_lidar_imu"};
+  else return make_error("params.kind", "ros_tf_static provides camera_imu, lidar_camera or lidar_imu");
+  const std::string usage = "select the two sensors' frames: \"" + want.to + "=<frame>," + want.from + "=<frame>\"";
+  std::map<std::string, std::string> frame;
+  std::stringstream parts(sel);
+  for (std::string part; std::getline(parts, part, ',');) {
+    const auto eq = part.find('=');
+    const std::string role = part.substr(0, eq);
+    if (eq == std::string::npos || eq + 1 == part.size() || (role != want.to && role != want.from) || frame.count(role)) return make_error("params.format", usage);
+    frame[role] = part.substr(eq + 1);
+  }
+  auto y = load_yaml(file);
+  if (!y.ok()) return y.error();
+  std::map<std::string, std::pair<std::string, Pose>> parent;  // child -> (parent, pose)
+  std::string names;
+  try {
+    if (!y.value()["schema"] || y.value()["schema"].as<std::string>() != "mscal.tf_static/1" || !y.value()["transforms"]) {
+      return make_error("params.format", "not a tf_static file (schema mscal.tf_static/1, from scripts/convert/rosbag_params.py)");
+    }
+    for (const auto& n : y.value()["transforms"]) {
+      const auto p = n["parent"].as<std::string>(), c = n["child"].as<std::string>();
+      const auto t = n["translation"].as<std::vector<double>>(), q = n["rotation_xyzw"].as<std::vector<double>>();
+      if (t.size() != 3 || q.size() != 4) return make_error("params.format", p + " -> " + c + ": translation (3) and rotation_xyzw (4) expected");
+      const double norm = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+      if (!(std::abs(norm - 1) < 1e-3)) return make_error("params.values", p + " -> " + c + ": the quaternion is not unit length");
+      const double a = q[0] / norm, b = q[1] / norm, d = q[2] / norm, w = q[3] / norm;
+      Pose pose;
+      pose.R = {{{1 - 2 * (b * b + d * d), 2 * (a * b - d * w), 2 * (a * d + b * w)},
+                 {2 * (a * b + d * w), 1 - 2 * (a * a + d * d), 2 * (b * d - a * w)},
+                 {2 * (a * d - b * w), 2 * (b * d + a * w), 1 - 2 * (a * a + b * b)}}};
+      pose.t = {t[0], t[1], t[2]};
+      if (!parent.emplace(c, std::pair{p, pose}).second) return make_error("params.format", "frame '" + c + "' is stated twice");
+      names += (names.empty() ? "" : ", ") + c;
+    }
+  } catch (const std::exception& e) {
+    return make_error("params.format", std::string("invalid tf_static file: ") + e.what());
+  }
+  if (frame.size() != 2) return make_error("params.format", usage + " (frames: " + names + ")");
+  // Poses of both frames in their common root, and the frames passed on the way.
+  std::map<std::string, std::pair<std::string, std::string>> root_and_chain;
+  std::map<std::string, Pose> in_root;
+  for (const auto& [role, name] : frame) {
+    Pose p;
+    std::string at = name, chain = name;
+    bool known = parent.count(name) > 0;
+    for (const auto& [c, e] : parent) known = known || e.first == name;
+    if (!known) return make_error("params.format", "no frame '" + name + "' in the file (frames: " + names + ")");
+    for (std::size_t steps = 0; parent.count(at); ++steps) {
+      if (steps > parent.size()) return make_error("params.format", "the transforms form a loop through '" + name + "'");
+      p = mul(parent[at].second, p);
+      at = parent[at].first;
+      chain += " -> " + at;
+    }
+    root_and_chain[role] = {at, chain};
+    in_root[role] = p;
+  }
+  if (frame[want.to] == frame[want.from]) return make_error("params.format", "both sensors are in frame '" + frame[want.to] + "'");
+  if (root_and_chain[want.to].first != root_and_chain[want.from].first) {
+    return make_error("params.format", "frames '" + frame[want.to] + "' and '" + frame[want.from] + "' are not connected by static transforms");
+  }
+  const Pose T = mul(inverse(in_root[want.to]), in_root[want.from]);
+  ParsedParameters p;
+  p.selector = want.to + "=" + frame[want.to] + "," + want.from + "=" + frame[want.from];
+  p.values = {{want.key, {{"rotation", T.R}, {"translation", T.t}}},
+              {"conventions", {{want.key, "p_" + want.to + " = R * p_" + want.from + " + t"}}}};
+  p.frames = {{want.key, "p_" + frame[want.to] + " = R p_" + frame[want.from] + " + t, composed from ROS static transforms"},
+              {"chain", root_and_chain[want.to].second + "; " + root_and_chain[want.from].second},
+              {"time", "a static transform states no time offset: unknown, not zero"}};
+  if (want.to == "camera") {
+    p.frames["camera_frame"] = "must be the camera's optical frame (z forward, x right), the frame_id of its images; not checked";
+  }
+  return p;
 }
 
 Result<ParsedParameters> kalibr_imu(const std::filesystem::path& file, const std::string& kind, std::string sel) {
@@ -385,6 +503,7 @@ std::string detect_format(const std::filesystem::path& file, const std::string& 
     std::string rest;
     if ((keyword || ((n == 5 || n == 8) && l1.find(':') == std::string::npos)) && (b >> w >> h) && !(b >> rest)) return "dso_camera";
   }
+  if (has("mscal.tf_static/")) return "ros_tf_static";
   if (has("S_00:") || has("K_00:")) return "kitti_cam_to_cam";
   if (has("\nR:") || text.rfind("R:", 0) == 0) {
     if (kind == "lidar_imu") return "kitti_imu_to_velo";
@@ -402,7 +521,7 @@ std::string detect_format(const std::filesystem::path& file, const std::string& 
 const std::vector<std::string>& parameter_formats() {
   static const std::vector<std::string> f = {"auto", "mscal_json", "kalibr_camchain", "kalibr_imu", "opencv_yaml",
                                              "ros_camera_info", "kitti_cam_to_cam", "kitti_velo_to_cam", "kitti_imu_to_velo",
-                                             "dso_camera"};
+                                             "dso_camera", "ros_tf_static"};
   return f;
 }
 
@@ -423,6 +542,7 @@ Result<ParsedParameters> parse_parameter_file(const std::string& format_in, cons
   else if (format == "kitti_velo_to_cam") p = kitti_velo_to_cam(file, kind);
   else if (format == "kitti_imu_to_velo") p = kitti_imu_to_velo(file, kind);
   else if (format == "dso_camera") p = dso_camera(file, kind);
+  else if (format == "ros_tf_static") p = ros_tf_static(file, kind, selector);
   if (p.ok()) p.value().format = format;
   return p;
 }

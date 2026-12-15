@@ -275,7 +275,7 @@ ParamsDialog::ParamsDialog(Engine& engine, QWidget* parent) : QDialog(parent), e
   sensors_host_->layout()->setContentsMargins(0, 0, 0, 0);
   form->addRow("Sensors", sensors_host_);
   selector_ = new QLineEdit;
-  selector_->setPlaceholderText("part of the file: 00 (KITTI camera), cam0 (Kalibr); empty = default");
+  selector_->setPlaceholderText("part of the file: 00 (KITTI camera), cam0 (Kalibr), camera=<frame>,imu=<frame> (ROS tf); empty = default");
   form->addRow("Select", selector_);
   source_type_ = new QComboBox;
   source_type_->addItems({"vendor_certificate", "datasheet", "document", "prior_system", "reference_dataset", "manual"});

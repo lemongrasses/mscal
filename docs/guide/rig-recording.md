@@ -89,4 +89,7 @@ more). A full indicator is not a calibration result.
   flipped in the camera (`reverse_x/y`): check the colours of a frame once in a review window (a wrong pattern
   swaps red and blue, or gives a checked texture when green is misplaced).
 
+To compare with what the rig was configured with: CameraInfo and `/tf_static` of a bag, if it has them, can be kept
+as external parameters (`docs/interchange.md`, "From a bag").
+
 Evidence from this flow on the rig's recording is **real-data evidence (recorded data; no hardware operated)**.

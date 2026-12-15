@@ -16,6 +16,9 @@
 //   kitti_imu_to_velo  lidar_imu                     KITTI raw calib_imu_to_velo.txt (p_velo = R p_imu + T)
 //   dso_camera         camera_intrinsics             DSO camera.txt (RadTan / EquiDistant / Pinhole; relative form
 //                                                    converted as DSO does)
+//   ros_tf_static      camera_imu, lidar_camera,     static transforms of a bag (mscal.tf_static/1, written by
+//                      lidar_imu                     scripts/convert/rosbag_params.py); selector
+//                                                    "camera=<frame>,imu=<frame>"; no time offset
 //   auto               (by content and kind)         one of the above
 //
 // Units: metres, seconds, pixels (all the formats above use them; nothing is rescaled, except DSO's relative

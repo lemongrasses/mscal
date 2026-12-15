@@ -10,6 +10,7 @@ if(TARGET mscal_gui)
 endif()
 # Offline converters for rig recordings (python3; rosbags as documented in docs/guide/rig-recording.md).
 install(PROGRAMS scripts/convert/rosbag2_camera_imu.py scripts/convert/rosbag2_survey.py scripts/convert/rosbag1_lidar_imu.py
+                 scripts/convert/rosbag_params.py
         DESTINATION ${CMAKE_INSTALL_DATADIR}/mscal/convert COMPONENT runtime)
 install(FILES README.md LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR} COMPONENT runtime)
 install(DIRECTORY docs/guide DESTINATION ${CMAKE_INSTALL_DOCDIR} COMPONENT runtime)

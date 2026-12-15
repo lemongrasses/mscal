@@ -30,6 +30,7 @@ and the accuracy acceptance with the parameter set.
 | `kitti_velo_to_cam` | lidar_camera | yes | `calib_velo_to_cam.txt` | KITTI raw R / T |
 | `kitti_imu_to_velo` | lidar_imu | yes | `calib_imu_to_velo.txt` | KITTI raw R / T |
 | `dso_camera` | camera_intrinsics | yes | — | DSO `camera.txt` (line 1 `RadTan` / `EquiDistant` / `Pinhole`, or DSO's unprefixed 8 / 5 numbers; line 2 the input size). Relative form (cx < 1 and cy < 1, as DSO decides) converted as DSO does: fx·W, fy·H, cx·W − 0.5, cy·H − 0.5. Lines 3–4 (DSO's rectified output) are not read. `FOV` and `KannalaBrandt` refused |
+| `ros_tf_static` | camera_imu, lidar_camera, lidar_imu | yes (`--select camera=<frame>,imu=<frame>`) | — | static transforms taken from a bag (below); the frames must be named; no time offset |
 | `auto` | | yes | | recognised from the content; the two KITTI R / T files by the kind asked for |
 
 The mscal-only files `camera_imu.yaml`, `lidar_camera.yaml` and `lidar_imu.yaml` are still written for
@@ -69,9 +70,36 @@ and their validation stays Inconclusive (`tests/unit/test_camera_imu_area.cpp`,
 `AnMscalExportReimportedAsExternalIsNotAValidatedArea`). To use a calibration formally, calibrate and validate it
 in mscal.
 
-Not read today (open, depends on what the rig provides): `sensor_msgs/CameraInfo` and `/tf_static` from a rosbag2
-(the rig's recorder writes neither topic: `docs/timing.md`; its installed ROS camera_info file is read as
-`ros_camera_info`); Kalibr multi-camera chains beyond one camera per import (the rig has one camera).
+Not read today: Kalibr multi-camera chains beyond one camera per import (the rig has one camera).
+
+## From a bag: CameraInfo and /tf_static (optional, offline)
+
+For comparison with what a rig was configured with. ROS is not needed (`rosbags`); ROS 1 `.bag` and rosbag2 are read:
+
+```
+python3 -I scripts/convert/rosbag_params.py --pkgs <rosbags dir> --bag <bag> --out <dir> \
+    --camera-info /basler/camera_info=cam0 --tf-static
+mscal params import <dir>/cam0_camera_info.yaml --kind camera_intrinsics --sensor <camera> --source-type prior_system
+mscal params import <dir>/tf_static.yaml --kind camera_imu --sensor <camera> --sensor <imu> \
+    --select camera=<optical frame>,imu=<imu frame> --source-type prior_system
+```
+
+- What a bag states is how the rig was **configured**, not a calibration mscal checked: an external parameter set,
+  with the rule above (Inconclusive when used as an input; not adoptable).
+- Frames are named by the user. The camera's is its **optical** frame (z forward, x right), normally CameraInfo's
+  `header.frame_id`, which the file and the parameter set keep. A camera body frame is 90° off, and nothing in the
+  data can tell; the parameter set says it was not checked.
+- A static transform states no time offset. It is recorded as unknown, not as 0.
+- Refused, not guessed: an uncalibrated CameraInfo (K = 0), binning, a region of interest, CameraInfo that changes
+  within the bag, other distortion models, skew; quaternions that are not unit length, a frame with two parents, an
+  edge stated twice with different values, loops, frames that are not connected.
+- The rig's recorder writes neither topic today (`docs/timing.md`).
+
+Tests: `tests/e2e/test_rosbag_params.py` (synthetic bags), `Interchange.RosStaticTransformsNeedExplicitFrames`. Real
+data (reference comparison, 2026-12-15), the Hilti 2021 UZH run 2 bag (ROS 1, 15 static transforms) against the
+provider's `calibration.yaml`: the five cameras, three IMUs and two LiDARs agree (below 0.0001° and 1 µm); `prism` and
+`pole_tip` have other parents there and agree once the chain is composed; `optitrack_marker` does **not** agree (83°,
+320 mm), an inconsistency of the published files.
 
 ## What does not travel
 
