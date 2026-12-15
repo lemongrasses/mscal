@@ -266,3 +266,65 @@ cannot be decided from these scenes, and none of the checks (outline included) c
 Consequence for capture: boards at clearly different distances (e.g. ~2 m and ≥ 10 m) are
 needed for an extrinsic that holds at other ranges. The run now records
 `board_distance_range_m`.
+
+## KI-3: source of the vertical offset on KITTI (reference comparison, 2026-12-15)
+
+Plan, criteria and amendments: `benchmark_plan.md` addendum 7, 7a–7c. Script: `scripts/kitti/ki3_analysis.py`. No
+algorithm change. The offline port of the 1.4 solver reproduces `mscal run` on all ten cases (5 drives × 2 methods) within
+0.03° and 0.12 cm. "Gap" = mean dt y of board_normals minus point_to_plane, 14.6 cm.
+
+**Result: point_to_plane, not KITTI's reference, is the one that is off at the boards. The source was not found.**
+
+| # | Hypothesis | Measured | Reading by the plan |
+|---|---|---|---|
+| H1 | Millimetre errors amplified by weak geometry | 15 cm of dt y needs 31–37 mm of misfit on every board; weakest direction: pitch with height on all drives; the two methods differ along it (cosine ≥ 0.9) on 3 of 5 | **excluded**: centimetres are needed, not millimetres |
+| H2 | Solver bias | ideal points, 2 cm noise: point_to_plane ≤ 0.24 cm; board_normals +0.8…+3.1 cm, always positive | point_to_plane **excluded**; board_normals has a small bias, undecided |
+| H3 | Range offset per laser | 17.7 mm standard deviation, correlated over all 10 drive pairs (0.53–0.88) | **real** |
+| H3x | Removing those offsets closes the gap | point_to_plane moves −0.6 cm; board_normals −1.1 → −14.3 cm | **excluded** for this estimate, which cannot see a trend over the lasers of one board; H8 gets worse for board_normals with it on 4 of 5 drives |
+| H4 | One laser block | the 3–4 boards hit by both blocks fix no pose; per block with all boards, the lower block alone often has no solution | **not answered** |
+| H5 | Constant elevation error, ±0.205° | moves dt y by 0.1 cm | **excluded** (so its origin in published code was not looked up) |
+| H6 | Black and white squares | bright returns measure 1–26 mm longer on 52 of 53 boards; using one class only moves point_to_plane by +0.7 / −0.9 cm | **real, but not the source** |
+| H7 | Camera side | tilt between camera and LiDAR normals per board is the same in all four cameras (correlation 0.96–1.00) | **excluded** |
+| H8 | The reference is off (added after H1–H7) | checkerboard pattern, no plane distances: median vertical misplacement 0.7–1.3 cm with the reference, 2.1–2.6 cm with point_to_plane | reference better by > 1 cm on **5 of 5** drives |
+| H9 | Laser offsets tilt boards that few lasers hit (post-hoc) | predicted from other drives *and* other board places: correlation 0.79, RMS tilt 3.7 → 2.7°, criteria met on 2 of 5 drives | **undecided = no finding** |
+
+Notes:
+- H8's known answer (0 and 4 cm imposed) was found within 0.02 cm on every drive. It tests the board depth (5–8 m) only.
+  It does not rank board_normals against point_to_plane clearly (better by > 1 cm on 2 drives, worse on 1), so the
+  default method stays.
+- H9's first control failed (one of five made-up cases missed). The rule was then loosened, before the real result was
+  computed, to "only *supported* counts" (7c). On 20 new draws each it detects 14 of 20 made-up laser offsets and raises
+  0 of 20 false alarms. Its correction does not improve the H8 measure for point_to_plane on any drive by 1 cm.
+- Independent made-up laser offsets of 15 mm scatter dt y by 2.2–2.7 cm for point_to_plane and 6–9 cm for
+  board_normals (post-hoc). So they can explain why board_normals varies from drive to drive, not a 16 cm
+  offset of one sign in point_to_plane.
+- The boards stand in nearly the same places on all five drives, so five drives are much less than five independent
+  scenes. What is tied to a place cannot be separated from what is tied to a laser here.
+- KITTI's laser index is recoverable: each text file lists the 64 lasers one after the other, each starting where the
+  azimuth passes from − to +. The last one or two scans of a drive are incomplete and have no reliable index.
+
+What would decide it: boards in different places and tilts per scene, hit by more than 15 lasers each, or a LiDAR whose
+per-laser calibration is available.
+
+## KI-2: can the board layout tell when to trust the translation? (synthetic known answer, 2026-12-15)
+
+`scripts/kitti/ki2_layouts.py`, as fixed in addendum 7: 200 synthetic layouts, threshold chosen on one half and judged on the
+other; usable when at most 10 % are wrong on each side. Without injected errors the pose is recovered exactly. The
+gain for the whole translation was added to the planned metrics. Injected errors at their planned size, two sets of
+layouts (seeds 2026 / 7):
+
+| Metric | Rank correlation with the translation error | Good layouts flagged | Bad layouts let through |
+|---|---|---|---|
+| Farthest / nearest board | +0.14 / −0.03 | 47 / 57 % | 58 / 57 % |
+| Spread of distances / mean | 0.00 / −0.13 | 56 / 57 % | 58 / 57 % |
+| Gain of dt y | +0.59 / +0.59 | 33 / 25 % | 29 / 26 % |
+| Gain of the translation (added) | +0.85 / +0.82 | 20 / 21 % | 18 / 0 % |
+
+**No metric is usable**, at half and at twice the errors either. By the plan KITTI was therefore not judged with any.
+
+- **The check proposed until now, the spread of board distances, carries almost no information about the translation**
+  when boards also differ in tilt and direction. For the error at 20 m the distance ratio helps weakly (rank correlation 0.10–0.35).
+- The gain, which uses normals, places and distances together, ranks layouts well but does not give a pass/fail line at
+  10 %. It could inform the user as an Advisory figure; that is a proposal for the owner, not implemented.
+- The error model (5 mm offset, 0.3° tilt, 1 % scale, 2 cm noise, independent per board) is an assumption. KITTI's boards
+  show tilts of several degrees (H7), far beyond it, so these figures say nothing about accuracy on KITTI.

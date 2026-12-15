@@ -11,8 +11,8 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | Issue | Investigable with existing data? | What | Status |
 |---|---|---|---|
 | KI-4 odometry scale | **Yes** | LAB_Survey_2 ground truth had never been used | Corrected 2026-12-15: 1.8 % short on UZH, no scale error established on LAB (entry below; the 2026-12-11 numbers are withdrawn) |
-| KI-3 vertical offset | **Partly** | KITTI points carry no laser index, but the HDL-64E's upper and lower laser blocks are separable by elevation: fit the board planes from each block alone and see whether the vertical offset follows one block (laser elevation calibration) or both (method). Cannot decide against a better reference | Next |
-| KI-2 one-depth boards | **Partly** | KITTI cannot provide near and far boards. A candidate check on the spread of board distances can be designed on synthetic scenes (known answer, near/far vs one depth) and confirmed to flag every KITTI scene; whether it is sufficient needs real near/far data | After KI-3 |
+| KI-3 vertical offset | **Partly** | Nine hypotheses tested on the five drives; the laser index is recoverable from the file order after all | Done 2026-12-15: point_to_plane is off, not the reference; source not found (entry below) |
+| KI-2 one-depth boards | **Partly** | Layout metrics on synthetic scenes with a known answer | Done 2026-12-15: none is usable as a check, the spread of board distances least of all (entry below) |
 | KI-7 limitation (one-cell band) | No new question | The band errors are measured (cycle 2); the owner kept the band and the capture window now shows it | Closed for now (owner decision) |
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
@@ -103,19 +103,30 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   17–60 cm at 20 m). No check on these scenes can see the trade.
 - The board-outline check is in as **Advisory** (1.3.0, owner decision); on KITTI it does not
   separate the candidates (reference itself +2–5 cm). Not a fix.
-- Treat a Passed LiDAR–camera validation on scenes with boards at one depth as unverified. Next
-  candidates: a check (or Required condition) on the spread of board distances, and real data
-  with near and far boards.
+- 2026-12-15, synthetic layouts (`docs/evidence/lidar_camera.md`, last section): the check proposed here earlier, on the
+  spread of board distances, is **withdrawn**: it does not separate layouts with small and large translation errors
+  (about half wrong on each side). Neither do the other metrics at the 10 % set beforehand. The best, the gain from
+  board misfit to translation (rank correlation 0.82–0.85), is a candidate for an Advisory figure (owner decision).
+- Treat every Passed LiDAR–camera validation as unverified in translation; results stay candidates. Next: an
+  independent measurement, for example the checkerboard pattern test of KI-3 (H8), which sees what the plane
+  distances do not, as a held-out check on synthetic data first.
 
 ## KI-3 Systematic vertical offset of point_to_plane on KITTI
 
 - 2026-10-28 benchmark: negative on all 20 drive–camera pairs (hold-out cameras included), 12–22 cm on
   12 of them; smallest (1–6 cm) on drive 0119, the development drive.
 
-- Mean dt y −15.7 cm over five drives against KITTI's reference; board_normals −1.1 cm. Not seen on
-  synthetic data. Which one is right is undecided (the reference is a toolbox output). The
-  board-outline re-run (2026-10-22, one drive at a time, ~250 MB) cannot decide it either: the
-  candidates differ mainly by a rotation/translation trade at the board depth (see KI-2).
+- Mean dt y −15.7 cm over five drives against KITTI's reference; board_normals −1.1 cm. Not seen on synthetic data.
+- 2026-12-15 (`docs/evidence/lidar_camera.md`, `scripts/kitti/ki3_analysis.py`; criteria fixed beforehand):
+  - **point_to_plane is the one that is off**, at the boards' depth: the checkerboard pattern, which uses no plane
+    distance, fits the reference better on 5 of 5 drives.
+  - **Excluded as the source:** solver bias, constant elevation error, camera side, black/white squares (real, 1–26 mm,
+    but no effect on the offset), millimetre errors amplified by the geometry.
+  - **Real but not shown to be the source:** range offsets per laser (18 mm standard deviation, the same on all drives).
+    Correcting them does not close the gap.
+  - **Not answered:** one laser block; laser offsets tilting boards that few lasers hit (undecided).
+  - **Source not found.** No algorithm change is justified; the default method stays.
+- Next: scenes with boards in different places (KITTI's are nearly identical on all drives) and more than 15 lasers on each.
 
 ## KI-4 LiDAR odometry 1.8 % short on one real recording, cause not known (lidar_imu 1.2)
 
