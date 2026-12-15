@@ -384,3 +384,16 @@ result is reported.
   0.5 %, is reported as unstable, and no scale is claimed for it.
 
 Two recordings from one provider and one LiDAR model are a baseline, not a general result.
+
+### Amendment 6a (2026-12-15, before any scale of the real odometry was computed): which point Vicon tracks
+
+The provider states two candidates for the point behind `/vicon/phasma`, and they differ. The bag's `/tf_static` has
+the prism 0.27 m and `optitrack_marker` 0.59 m above the IMU; `calibration.yaml` puts the marker at the prism (its
+marker entry differs from the bag's by 83 deg and 320 mm). The wrong point adds a lever-arm error that grows with
+rotation, the very symptom reported for UZH in fast turns. Therefore, for UZH only:
+
+- The scale is computed for both points, and for a point fitted by least squares (three coordinates in the LiDAR
+  frame, minimising the same summed residual, offset re-estimated).
+- The point with the lower residual is used, if it is lower by more than 20 % and the fitted point lies within 5 cm of
+  it. Otherwise the tracked point counts as unknown, and the UZH scale is reported as a range without a claim.
+- Both are reported, whichever is used. LAB is not affected: its reference is the trajectory of the IMU itself.
