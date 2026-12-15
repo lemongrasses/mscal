@@ -471,3 +471,29 @@ pattern, vertically and horizontally. It uses no plane distance and no board nor
   drives, and point_to_plane is called off in the opposite case. Anything else: undecided.
 - Limits: boards are 5-8 m away, so it tests the extrinsic at that depth only (KI-2 remains); the lasers' elevation
   angles enter directly (0.2 deg is 2.5 cm at 7 m) and are the same for all extrinsics compared.
+
+### Amendment 7b (2026-12-15, after H1-H8 and an exploration of the residuals were seen; not yet run)
+
+Post-hoc: the idea comes from the same five drives. One run, then KI-3 is written up whatever it gives.
+
+**H4 cannot be run as planned.** Only 3-4 boards are hit by both laser blocks, and they do not fix a pose (no solution).
+Instead both methods use all boards with the points of one block at a time. The blocks then see different boards, so
+the result is descriptive and the question counts as not answered.
+
+**H9, laser offsets tilt the boards that few lasers hit.** Seen in H7: the LiDAR normal of many boards hit by 5-13 lasers
+is 2-8 deg off about the horizontal axis, equally in all four cameras and not with one sign. The estimator of H3 leaves
+every board's plane free, so it cannot see a trend over the lasers of a board.
+
+- Offsets: along-ray residual of each laser on each board against the *camera's* board plane under KITTI's reference,
+  with one free constant per board (no free tilt) and the same 15 mm prior.
+- For each board, offsets from **the other four drives and without the board's own place**: the boards stand in nearly
+  the same places every day, so a board's own error would otherwise pass as a laser's. Same place: centres within 1 m.
+- Compared: the board's tilt before, and the tilt the offsets predict (before minus after correcting the points). Boards
+  hit by at most 15 lasers.
+- Controls first, on ideal points: (a) made-up laser offsets of 15 mm must be found supported; (b) made-up tilts of the
+  board places (3 deg, the same on every drive) without laser offsets must not be. Otherwise the test is not used.
+- **Supported** when correlation is above 0.7 and the RMS tilt falls by at least 30 %, over all drives together and on at
+  least 4 of 5 drives. **Excluded** when the pooled correlation is below 0.3 or the RMS does not fall. Otherwise undecided.
+- **Effect on the gap:** both methods solved with the offsets of the other four drives. These offsets were measured
+  against the reference, so moving towards it proves nothing; the H8 pattern shift judges: better when the median
+  vertical shift falls by more than 1 cm on at least 4 of 5 drives.
