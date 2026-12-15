@@ -397,3 +397,53 @@ rotation, the very symptom reported for UZH in fast turns. Therefore, for UZH on
 - The point with the lower residual is used, if it is lower by more than 20 % and the fitted point lies within 5 cm of
   it. Otherwise the tracked point counts as unknown, and the UZH scale is reported as a range without a claim.
 - Both are reported, whichever is used. LAB is not affected: its reference is the trajectory of the IMU itself.
+
+## Addendum 7 (2026-12-15): root causes of KI-3 and KI-2 (LiDAR-camera on KITTI), fixed before any run
+
+Owner request (2026-12-15): investigate the root causes of KI-2 and KI-3 on the existing data, evidence-based, without
+tuning for KITTI or Hilti. This addendum changes no algorithm, validator or threshold. KITTI's `calib_velo_to_cam` is
+a toolbox output: agreement with it is never, on its own, evidence that a hypothesis or a change is right.
+
+**The gap to explain** (algorithm 1.2, image_00, five drives): point_to_plane 15.7 cm above the reference (mean dt y),
+board_normals 1.1 cm; 1.7 and 1.2 deg of rotation.
+
+**Step 0, baseline.** Both methods on the five drives with lidar_camera 1.4 at this commit (K_00/D_00 external, mount
+prior), and an offline port of the solver (`scripts/kitti/ki3_analysis.py`) that must reproduce `mscal run` within
+0.1 deg and 1 cm on each drive. Without that the analysis below is not used.
+
+| # | Hypothesis | Test | Supported when | Excluded when |
+|---|---|---|---|---|
+| H1 | **Weak geometry amplifies small board-level errors**: the boards hardly constrain one combination of pitch, height and distance scale | Weakest direction of the point-to-plane problem on each drive's boards; the misfit per board [mm] that moves dt y by 15 cm; the direction of the difference between the two methods | at most 10 mm of misfit moves dt y by 15 cm, and the two methods differ along that direction (cosine of at least 0.9) on at least 4 of 5 drives | more than 30 mm are needed |
+| H2 | **The method itself is biased** on this geometry (gating, weighting, free scale) | Points simulated exactly on the boards along the real rays, 2 cm range noise, known pose; 20 seeds per drive | mean dt y error above 3 cm with one sign on at least 4 drives | mean error below 1 cm |
+| H3 | **Systematic ranges per laser** of the HDL-64E | LiDAR only: residual of each laser (ring) against the planes of the boards it hits, planes fitted without the camera | the per-laser offsets of two drives correlate (r above 0.5) on at least 8 of 10 drive pairs | r below 0.2 on most pairs |
+| H3x | The same, as an intervention | Offsets estimated on four drives, applied to the fifth, both methods solved again | the mean dt y of point_to_plane moves by more than half of the gap between the methods | it moves by less than 10 % of it |
+| H4 | **One laser block** (the HDL-64E has two, split by elevation) is off | Both methods with the points of one block only, boards hit by both blocks only | the offset follows one block (difference between blocks above 10 cm, same sign on 4 drives) | the blocks agree within 5 cm |
+| H5 | **A constant elevation error** (0.205 deg is corrected by published odometry code; to be confirmed at the source) | Points rotated by that elevation, solved again | dt y moves by more than half of the gap | by less than 10 % of it |
+| H6 | **Black and white squares** give different ranges | LiDAR only: residual of bright and dark returns on each board | a difference above 5 mm with one sign on most boards; then solved with one class only, read as H3x | below 2 mm |
+| H7 | **The camera side** (board poses, intrinsics) | The same boards seen by the four cameras: tilt of each board between camera and LiDAR normal, about the horizontal axis | the tilt pattern differs between cameras and the offset follows the camera | the pattern is the same in all four |
+
+Several can hold: H1 says why a small error becomes 15 cm, H3-H7 say where the small error comes from. **If no source
+test is supported, the cause is reported as not found**, whatever H1 says.
+
+### KI-2: what a scene must offer for the translation to be validated
+
+On **synthetic** scenes only (known pose, generated board layouts, no KITTI geometry or numbers):
+
+- Layouts: 4-12 boards, tilts up to 45 deg, nearest board at 2-6 m, farthest at 1-5 times that distance; 200 layouts.
+- Errors injected: range noise 2 cm, and per board a systematic plane offset of 5 mm and a tilt of 0.3 deg (standard
+  deviations), and a distance-scale error of 1 %. These stand for target flatness, range bias and corner bias; they
+  are assumptions, stated as such, and the result is reported for half and twice their size as well.
+- Outcome per layout: error of the extrinsic at the boards, at 10 m and at 20 m, and of the translation.
+- Candidate metrics from geometry alone: farthest / nearest board distance; spread of the distances over their mean;
+  shift of dt y per mm of board misfit (the gain of H1). The last is geometry, not an estimated uncertainty: it uses no
+  residuals (rule 4.12.13 stands).
+- A metric is usable when one threshold separates layouts whose translation error (95 % quantile over 20 error draws)
+  is below 5 cm from the others with at most 10 % wrong on each side, on layouts not used to choose it (half / half).
+- Only then KITTI, once: which of the sealed runs that passed with more than 5 cm of error it would flag, and which
+  accurate ones. The threshold is not moved afterwards.
+
+### Afterwards
+
+A change of the algorithm needs a supported cause, an improvement on synthetic data with that cause injected, and no loss
+without it. A new check starts as a proposal with its evidence; what it decides (Advisory or Required) changes
+outcomes, so that is the owner's decision.
