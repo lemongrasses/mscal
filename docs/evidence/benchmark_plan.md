@@ -333,3 +333,54 @@ runs re-validated with 1.4 are Inconclusive ("the run predates the area"); KITTI
 image, boards at 5–8 m spread over the image) is expected to lose few or no corners. Regression: the KITTI dataset
 e2e and the synthetic known answer (area narrowed so boards are lost: answer within the existing tolerance; too
 narrow: the run fails and names the area).
+
+## Addendum 6 (2026-12-15): corrected baseline for the LiDAR odometry scale (KI-4), fixed before the numbers
+
+Owner request (2026-12-15): establish a corrected baseline for KI-4 before modifying the algorithms. No algorithm,
+validator or threshold change in this addendum.
+
+### Why the earlier numbers are not a baseline
+
+1. **LAB ground truth misread (2026-12-11).** `LAB_Survey_2_imu.txt` has 134 156 rows whose stamps are rounded to
+   10 ms and run backwards 12 596 times. It interleaves two copies of one trajectory: 33 280 poses that occur 3-4
+   times each with the same stamp ("repeated" series), and 25 782 that occur once ("single" series). The single
+   series is the repeated one stamped about 35 ms later (median residual 0.4 mm after the shift).
+   `odometry_vs_groundtruth.py` sorted by stamp and kept the first row of each, which alternates between the two.
+   Found without using the LiDAR odometry.
+2. **Biased metric.** The median ratio of displacement *norms* counts noise as length: with an error of standard
+   deviation e per axis across a displacement d the ratio grows by about (e/d)^2.
+3. **Typed time origins.** The origin of the odometry times was typed per run (wrong once on LAB). The trajectory
+   has one row per scan, so the scan's own stamp is used instead; the printed times only check the match (1 ms).
+
+### Method (`scripts/hilti/odometry_scale.py`, replaces both earlier scripts)
+
+| Item | Definition |
+|---|---|
+| Odometry | lidar_imu 1.2 at the commit of this addendum, whole recordings: UZH run 2 and LAB_Survey_2. Compared with the sealed 1.2.0 runs (expected identical) |
+| Reference | UZH: `/vicon/phasma` (prism). LAB: the repeated series, mean pose per 10 ms stamp (position of the alphasense IMU) |
+| Same point | the odometry is moved to the reference point with the provider calibration |
+| Time offset | one per recording: minimises the summed residual of the windows' similarity fits, -200 to +200 ms in 5 ms steps, then a parabola |
+| **Scale s (primary)** | windows of 10 s without overlap; per window a rotation, a translation and the projection of the odometry on the reference (similarity fit with the reference as regressor); s = sum of numerators / sum of denominators. Odometry noise does not bias it |
+| Interval | 95 % bootstrap over the windows (10 000 resamples, fixed seed) |
+| By motion | 1 s displacements projected on the reference's, rotated by their window's fit; pooled for rotation 0-10, 10-20, 20-40 and above 40 deg in the second |
+| Sensitivity | windows of 5 s and 20 s; LAB with the single series; the earlier norm ratio beside it |
+
+Windows with less than 0.5 m of reference path are left out.
+
+### The estimator is checked first
+
+`--selftest`: each reference trajectory, with a known scale (0.98 and 1.00), a 35 ms offset, 10 mm noise per axis and
+a slow heading drift injected, must return the scale within 0.001 and the offset within 3 ms. Otherwise no
+result is reported.
+
+### How the result is read (fixed now)
+
+- **Scale error established** on a recording: the interval excludes 1 and |s - 1| > 0.5 %.
+- **One common scale** (range scale, or the method): both established with the same sign and overlapping intervals.
+- **Recording-specific**: established on one only, or with opposite signs. No fixed range correction is justified.
+- **Fast rotation**: a separate effect if the bin above 40 deg/s differs from the bins below by more than 1 %, with the
+  same sign on both recordings.
+- A recording whose windows leave a residual above 3 cm RMS, or whose 5, 10 and 20 s scales differ by more than
+  0.5 %, is reported as unstable, and no scale is claimed for it.
+
+Two recordings from one provider and one LiDAR model are a baseline, not a general result.
