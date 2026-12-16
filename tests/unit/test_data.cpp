@@ -132,5 +132,43 @@ TEST(KittiRaw, TimestampCountMismatchIsAnError) {
   EXPECT_FALSE(open_reader("kitti_raw", dir.path()).ok());
 }
 
+// A number in the data that does not fit the type it is read into is an input problem, not a crash:
+// std::stoll and std::stoull threw std::out_of_range and aborted mscal on both of these (KI-10).
+TEST(ImageFolder, FileNamesTooLargeForATimestampAreNotTimestamps) {
+  TempDir dir;
+  const cv::Mat img(16, 24, CV_8UC1, cv::Scalar(128));
+  for (const char* stem : {"00000000000000000001", "12345678901234567890", "99999999999999999999"}) {
+    ASSERT_TRUE(cv::imwrite((dir.path() / (std::string(stem) + ".png")).string(), img));
+  }
+  auto r = open_reader("image_folder", dir.path());
+  ASSERT_TRUE(r.ok()) << r.error().to_string();
+  auto frames = r.value()->image_frames("images");
+  ASSERT_TRUE(frames.ok()) << frames.error().to_string();
+  ASSERT_EQ(frames.value().size(), 3u);
+  for (const auto& f : frames.value()) {
+    EXPECT_EQ(f.timestamp_ns, 0) << f.path.string() << ": a 20-digit name is not a nanosecond stamp, so the "
+                                    "folder has no timestamps at all (dataset timing says so)";
+  }
+}
+
+TEST(TumViNpy, AShapeTooLargeToHoldIsRefused) {
+  TempDir dir;
+  const fs::path file = dir.path() / "imu.npy";
+  std::string header = "{'descr': '<f8', 'fortran_order': False, 'shape': (99999999999999999999999, 7), }";
+  header.append(64 - ((10 + header.size() + 1) % 64), ' ');
+  header += "\n";
+  std::ofstream out(file, std::ios::binary);
+  const std::string magic = std::string("\x93NUMPY", 6) + std::string("\x01\x00", 2);
+  const auto len = static_cast<std::uint16_t>(header.size());
+  out.write(magic.data(), static_cast<std::streamsize>(magic.size()));
+  out.put(static_cast<char>(len & 0xff));
+  out.put(static_cast<char>(len >> 8));
+  out << header << std::string(64, '\0');
+  out.close();
+  auto r = open_reader("tum_vi_npy", file);
+  ASSERT_FALSE(r.ok()) << "a shape of 1e23 rows must be refused, not read";
+  EXPECT_EQ(r.error().code, "data.format");
+}
+
 }  // namespace
 }  // namespace mscal::data

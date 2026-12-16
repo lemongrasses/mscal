@@ -1,12 +1,14 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <limits>
 #include <set>
 #include <thread>
 
 #include "mscal/core/fs.hpp"
 #include "mscal/core/hash.hpp"
 #include "mscal/core/ids.hpp"
+#include "mscal/core/parse.hpp"
 #include "mscal/core/result.hpp"
 #include "mscal/core/time.hpp"
 
@@ -113,6 +115,30 @@ TEST(Time, Iso8601Shape) {
   ASSERT_EQ(t.size(), 24u);
   EXPECT_EQ(t[10], 'T');
   EXPECT_EQ(t.back(), 'Z');
+}
+
+// Numbers read out of data: the whole string, or nothing. std::stoll's out_of_range aborted mscal
+// on a 20-digit image file name and on an npy header claiming 1e23 rows (KI-10).
+TEST(Parse, WholeStringOrNothing) {
+  EXPECT_EQ(parse_int64("0"), 0);
+  EXPECT_EQ(parse_int64("9223372036854775807"), 9223372036854775807LL);
+  EXPECT_EQ(parse_int64("-9223372036854775808"), std::numeric_limits<std::int64_t>::min());
+  EXPECT_EQ(parse_int64("1600000000000000123"), 1600000000000000123LL);
+  EXPECT_FALSE(parse_int64("9223372036854775808").has_value());   // one past the top
+  EXPECT_FALSE(parse_int64("99999999999999999999").has_value());  // 20 digits: the crash
+  EXPECT_FALSE(parse_int64("").has_value());
+  EXPECT_FALSE(parse_int64(" 1").has_value());
+  EXPECT_FALSE(parse_int64("1 ").has_value());
+  EXPECT_FALSE(parse_int64("1.0").has_value());
+  EXPECT_FALSE(parse_int64("1e9").has_value());
+  EXPECT_FALSE(parse_int64("0x10").has_value());
+  EXPECT_FALSE(parse_int64("+1").has_value());
+  EXPECT_FALSE(parse_int64("nan").has_value());
+
+  EXPECT_EQ(parse_uint64("18446744073709551615"), 18446744073709551615ULL);
+  EXPECT_FALSE(parse_uint64("18446744073709551616").has_value());
+  EXPECT_FALSE(parse_uint64("-1").has_value());
+  EXPECT_FALSE(parse_uint64("99999999999999999999999").has_value());
 }
 
 }  // namespace

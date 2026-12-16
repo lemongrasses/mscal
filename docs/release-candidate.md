@@ -29,6 +29,7 @@ programs work, never how fast they are.
 | A6 | Checksum kept with the package | `sha256sum build/package-arm64/*.deb` | recorded here |
 | A7 | A changed sealed record is refused | `ctest -R 'e2e_tampered_records\|test_store'` | passed; acceptance validation, adoption and a formal export each refuse a record that no longer matches its content hash (KI-8) |
 | A8 | An unreadable record is named, not dropped | `ctest -R 'e2e_tampered_records\|test_store'` | passed; `history`, `status`, `workflow` and the GUI's history page each name a record they could not read, and say when it was written by a newer mscal (KI-9) |
+| A9 | Malformed input is refused, never fatal | `ctest -R 'number_parsing\|test_core\|test_data'` | passed; no throwing number conversion in `src/` or `apps/`, and the three inputs that aborted mscal are each refused with a message (KI-10) |
 
 ## B. On the device, no sensor involved (owner)
 
@@ -110,3 +111,9 @@ Nothing in that path can be checked further without a camera; what remains for t
 - Speed, heat and disk of the Jetson: B4 is the first measurement.
 - Behaviour on power loss: designed for, never tested (`docs/evidence/recording_reliability.md`).
 - Signing, or a package repository: the `.deb` is copied by hand, with its checksum.
+- A malformed *row* in an IMU CSV (too few columns, or a value that is not a number) is skipped by the
+  reader without being counted, so a file half of whose rows are unusable reads as a shorter recording.
+  Backward and duplicate stamps are refused loudly (`imu_noise` and `camera_imu` both stop on
+  `non_increasing`), and a dropped row leaves a 2x interval, which is below the 3x gap threshold, so
+  nothing names it. Counting dropped rows and reporting them in the timing report is the fix; not done.
+- A content hash catches a record that was changed, not one that was deliberately re-sealed (KI-8).

@@ -8,6 +8,8 @@
 #include <opencv2/calib3d.hpp>
 #include <opencv2/imgproc.hpp>
 
+#include "mscal/core/parse.hpp"
+
 #include "camera_intrinsics.hpp"
 
 namespace mscal::algorithms::camera_intrinsics {
@@ -500,7 +502,9 @@ SolveResult solve_equi(cv::Size size, std::vector<View>& views) {
       if (err.empty()) return {};
       std::smatch m;
       if (!std::regex_search(err, m, bad_view)) return err;  // e.g. a failed extrinsic initialisation
-      const auto k = static_cast<std::size_t>(std::stoi(m[1].str()));
+      const auto parsed = parse_int64(m[1].str());  // OpenCV's text, so not assumed to fit
+      if (!parsed || *parsed < 0) return err;
+      const auto k = static_cast<std::size_t>(*parsed);
       if (k >= idx.size()) return err;
       dropped.push_back(idx[k]);
       idx.erase(idx.begin() + static_cast<std::ptrdiff_t>(k));

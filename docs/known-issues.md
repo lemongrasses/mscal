@@ -17,6 +17,37 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-10 A number too large in the input aborted mscal with a core dump — resolved 2026-12-16
+
+- Seen: 2026-12-16, same review as KI-8 and KI-9 (synthetic test, no external data). `std::stoll` and its
+  siblings throw `std::out_of_range` on a number too large for the type; three callers did not catch it, so
+  the process called `std::terminate`. Each was reproduced on the command line before it was fixed:
+  - `mscal dataset import <folder> --reader image_folder` on a folder holding `99999999999999999999.png`:
+    `terminate called after throwing an instance of 'std::out_of_range' ... what(): stoll`, SIGABRT, core
+    dumped, exit 134 (`dataset_reader.cpp`, the all-digit file name read as a nanosecond timestamp).
+  - `mscal dataset import imu.npy --reader tum_vi_npy` on an npy header saying
+    `'shape': (99999999999999999999999, 7)`: the same abort in `stoull` (`imu_readers.cpp`).
+  - `mscal history` in a workspace holding a `run.json` with `"schema": "mscal.run.v99999999999999999999"`:
+    the same abort in `stol`, in the schema comparison added that same day for KI-9
+    (`workspace_store.cpp`) — a new line of code with the same defect, which is why this is a class, not
+    three mistakes.
+- Fix: `core/parse.hpp` — `parse_int64`, `parse_uint64`, `parse_double`, each taking the **whole** string and
+  returning nothing when it does not fit, is not a number, or (for the double) is not finite. Every
+  conversion in `src/` and `apps/` now goes through them, including the ones that were already wrapped in
+  `try` (the recording check, the timing report, the EuRoC image CSV, the DSO parameter reader, `--set` on
+  the CLI, the bench's sysfs reads), so there is one rule instead of a habit. After the fix each case says
+  something and exits properly: the file names are read as "no timestamps" and `mscal dataset timing` says
+  `images: no timestamps (time-based calibrations cannot use this stream)`; the npy is refused with
+  `error: npy shape is not a size this build can hold [data.format]`, exit 1; the record is reported as
+  unreadable, naming the schema it holds, exit 0 (KI-9).
+- Guard: `tests/number_parsing.py` (ctest `number_parsing`) fails the suite on any new `std::stoi/stol/stoll/
+  stoul/stoull/stod/stof/stold` in `src/` or `apps/`, in the style of `tests/image_reads.py`.
+- Tests: `Parse.WholeStringOrNothing`, `ImageFolder.FileNamesTooLargeForATimestampAreNotTimestamps`,
+  `TumViNpy.AShapeTooLargeToHoldIsRefused`, and the schema case in
+  `StoreTest.UnreadableRecordsAreAccountedForNotDropped`.
+- Not changed: a malformed *row* in an IMU CSV is still skipped without being counted (the reader's
+  `parse_rows`), which is listed under "Not decided or not known yet" in `docs/release-candidate.md`.
+
 ## KI-9 A record that could not be read was dropped from every list without a word — resolved 2026-12-16
 
 - Seen: 2026-12-16, same review as KI-8 (synthetic test, no external data). `load_all` and `runs()` kept

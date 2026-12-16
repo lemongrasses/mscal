@@ -14,6 +14,7 @@
 #include <unistd.h>
 
 #include "mscal/core/fs.hpp"
+#include "mscal/core/parse.hpp"
 #include "mscal/core/version.hpp"
 #include "mscal/data/pixel_format.hpp"
 #include "mscal/devices/gates.hpp"
@@ -951,13 +952,9 @@ int main(int argc, char** argv) {
         if (ok) {
           std::stringstream ss(c.substr(eq + 1));
           for (std::string x; std::getline(ss, x, ',');) {
-            try {
-              std::size_t used = 0;
-              v.push_back(std::stod(x, &used));
-              ok = ok && used == x.size() && std::isfinite(v.back());
-            } catch (const std::exception&) {
-              ok = false;
-            }
+            const auto d = mscal::parse_double(x);  // the whole token, finite
+            if (d) v.push_back(*d);
+            ok = ok && d.has_value();
           }
         }
         if (!ok || v.size() < 3 || v.size() > 5) {

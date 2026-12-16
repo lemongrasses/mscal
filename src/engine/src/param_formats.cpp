@@ -9,6 +9,8 @@
 #include <sstream>
 #include <vector>
 
+#include "mscal/core/parse.hpp"
+
 namespace mscal::engine::detail {
 namespace {
 
@@ -429,14 +431,12 @@ Result<ParsedParameters> dso_camera(const std::filesystem::path& file, const std
   std::string tok;
   bool first = true;
   while (s1 >> tok) {
-    try {
-      std::size_t used = 0;
-      const double x = std::stod(tok, &used);
-      if (used != tok.size()) return make_error("params.format", "DSO camera line 1: '" + tok + "' is not a number");
-      v.push_back(x);
-    } catch (const std::exception&) {
-      if (!first) return make_error("params.format", "DSO camera line 1: '" + tok + "' is not a number");
-      model = tok;
+    if (const auto x = parse_double(tok)) {
+      v.push_back(*x);
+    } else if (!first) {
+      return make_error("params.format", "DSO camera line 1: '" + tok + "' is not a number");
+    } else {
+      model = tok;  // DSO's first token may name the model instead
     }
     first = false;
   }

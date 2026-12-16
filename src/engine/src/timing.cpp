@@ -8,6 +8,7 @@
 
 #include "mscal/algorithms/algorithm.hpp"
 #include "mscal/core/fs.hpp"
+#include "mscal/core/parse.hpp"
 #include "mscal/data/dataset_reader.hpp"
 #include "mscal/engine/engine.hpp"
 
@@ -128,12 +129,11 @@ Result<TimingReport> dataset_timing(Engine& engine, const std::string& dataset_i
         if (line.empty() || line[0] == '#') continue;
         const auto c1 = line.find(','), c2 = c1 == std::string::npos ? c1 : line.find(',', c1 + 1);
         if (c2 == std::string::npos || c2 == c1 + 1) continue;  // no device stamp reported
-        try {
-          const std::int64_t w = std::stoll(line.substr(0, c1)), dv = std::stoll(line.substr(c1 + 1, c2 - c1 - 1));
-          if (x.empty()) x0 = w, y0 = dv;
-          x.push_back(static_cast<double>(w - x0) * 1e-9);
-          y.push_back(static_cast<double>(dv - y0) * 1e-9);
-        } catch (const std::exception&) {
+        const auto w = parse_int64(line.substr(0, c1)), dv = parse_int64(line.substr(c1 + 1, c2 - c1 - 1));
+        if (w && dv) {
+          if (x.empty()) x0 = *w, y0 = *dv;
+          x.push_back(static_cast<double>(*w - x0) * 1e-9);
+          y.push_back(static_cast<double>(*dv - y0) * 1e-9);
         }
       }
       if (x.size() < 10) continue;

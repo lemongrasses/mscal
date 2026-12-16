@@ -30,6 +30,7 @@
 #include <opencv2/imgproc.hpp>
 
 #include "mscal/core/fs.hpp"
+#include "mscal/core/parse.hpp"
 #include "mscal/core/version.hpp"
 #include "mscal/data/pixel_format.hpp"
 #include "mscal/devices/recorder.hpp"
@@ -73,17 +74,16 @@ std::pair<double, double> thermal() {
   std::error_code ec;
   for (const auto& e : fs::directory_iterator("/sys/class/thermal", ec)) {
     if (e.path().filename().string().rfind("thermal_zone", 0) != 0) continue;
-    try {
-      const double t = std::stod(first_line(e.path() / "temp")) / 1000;
+    if (const auto raw = parse_double(first_line(e.path() / "temp"))) {  // a zone may report nothing
+      const double t = *raw / 1000;
       if (t > 0 && t < 150) hot = std::max(hot, t);
-    } catch (const std::exception&) {  // a zone that cannot be read right now
     }
   }
   for (const auto& e : fs::directory_iterator("/sys/devices/system/cpu", ec)) {
-    try {
-      const double mhz = std::stod(first_line(e.path() / "cpufreq" / "scaling_cur_freq")) / 1000;
+    // Not a CPU, or no cpufreq (container, emulation): nothing to read.
+    if (const auto raw = parse_double(first_line(e.path() / "cpufreq" / "scaling_cur_freq"))) {
+      const double mhz = *raw / 1000;
       slow = slow < 0 ? mhz : std::min(slow, mhz);
-    } catch (const std::exception&) {  // not a CPU, or no cpufreq (container, emulation)
     }
   }
   return {hot, slow};

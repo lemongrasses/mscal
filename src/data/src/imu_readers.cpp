@@ -1,5 +1,7 @@
 #include "imu_readers.hpp"
 
+#include "mscal/core/parse.hpp"
+
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -137,8 +139,10 @@ class TumViNpyReader final : public DatasetReader {
     if (!std::regex_search(header, m, std::regex(R"('shape':\s*\((\d+),\s*(\d+)\))"))) {
       return make_error("data.format", "npy shape must be 2-D");
     }
-    rows_ = std::stoull(m[1].str());
-    cols_ = std::stoull(m[2].str());
+    const auto rows = parse_uint64(m[1].str()), cols = parse_uint64(m[2].str());
+    if (!rows || !cols) return make_error("data.format", "npy shape is not a size this build can hold");
+    rows_ = *rows;
+    cols_ = *cols;
     if (cols_ < 7) return make_error("data.format", "npy needs >= 7 columns (t, gyro xyz, accel xyz)");
     if (offset_ + rows_ * cols_ * sizeof(double) > size_) return make_error("data.format", "npy file is truncated");
     return ok_status();

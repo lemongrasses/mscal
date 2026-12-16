@@ -13,6 +13,7 @@
 #include <opencv2/imgcodecs.hpp>
 
 #include "mscal/core/hash.hpp"
+#include "mscal/core/parse.hpp"
 #include "mscal/core/time.hpp"
 #include "imu_readers.hpp"
 #include "mscal/data/pixel_format.hpp"
@@ -231,11 +232,9 @@ class EurocAslReader final : public DatasetReader {
       const auto comma = line.find(',');
       if (comma == std::string::npos) continue;
       ImageFrame f;
-      try {
-        f.timestamp_ns = std::stoll(line.substr(0, comma));
-      } catch (...) {
-        continue;
-      }
+      const auto t = parse_int64(trim(line.substr(0, comma)));
+      if (!t) continue;  // not a stamp this build can hold: the row is not usable
+      f.timestamp_ns = *t;
       f.path = dir / "data" / trim(line.substr(comma + 1));
       if (!fs::exists(f.path)) {
         ++missing;
@@ -311,10 +310,14 @@ class ImageFolderReader final : public DatasetReader {
     std::stable_sort(r->frames_.begin(), r->frames_.end(), [](const ImageFrame& a, const ImageFrame& b) {
       return natural_less(a.path.stem().string(), b.path.stem().string());
     });
-    r->numeric_ = std::all_of(r->frames_.begin(), r->frames_.end(),
-                              [](const ImageFrame& f) { return all_digits(f.path.stem().string()); });
+    // File names count as timestamps only if every one of them is a number that fits: a 20-digit name
+    // is not a nanosecond stamp, and std::stoll on it used to abort mscal (KI-10).
+    r->numeric_ = std::all_of(r->frames_.begin(), r->frames_.end(), [](const ImageFrame& f) {
+      const auto stem = f.path.stem().string();
+      return all_digits(stem) && parse_int64(stem).has_value();
+    });
     if (r->numeric_) {
-      for (auto& f : r->frames_) f.timestamp_ns = std::stoll(f.path.stem().string());
+      for (auto& f : r->frames_) f.timestamp_ns = parse_int64(f.path.stem().string()).value();
     }
     StreamInfo info{"images", "images", r->frames_.size(), image_details(r->frames_.front().path)};
     r->streams_.push_back(info);
@@ -391,7 +394,7 @@ std::int64_t parse_kitti_time(const std::string& s, bool* ok) {
   std::string digits(frac_buf);
   digits.erase(std::remove_if(digits.begin(), digits.end(), [](unsigned char c) { return !std::isdigit(c); }), digits.end());
   digits = (digits + "000000000").substr(0, 9);
-  frac = std::stol(digits);
+  frac = static_cast<long>(parse_int64(digits).value_or(0));  // nine digits, so it always fits
   tm.tm_year -= 1900;
   tm.tm_mon -= 1;
   return static_cast<std::int64_t>(timegm(&tm)) * 1000000000LL + frac;

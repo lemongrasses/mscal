@@ -8,6 +8,7 @@
 #include <sstream>
 
 #include "mscal/core/hash.hpp"
+#include "mscal/core/parse.hpp"
 #include "mscal/core/ids.hpp"
 #include "mscal/core/time.hpp"
 
@@ -33,9 +34,9 @@ Result<Json> load_json(const fs::path& p) {
 std::pair<std::string, long> split_schema(const std::string& schema) {
   const auto dot = schema.rfind(".v");
   if (dot == std::string::npos) return {schema, -1};
-  const std::string digits = schema.substr(dot + 2);
-  if (digits.empty() || digits.find_first_not_of("0123456789") != std::string::npos) return {schema, -1};
-  return {schema.substr(0, dot), std::stol(digits)};
+  const auto version = parse_int64(schema.substr(dot + 2));  // nothing if it is not a number that fits
+  if (!version || *version < 0) return {schema, -1};
+  return {schema.substr(0, dot), *version};
 }
 
 std::string schema_mismatch(const fs::path& p, const std::string& schema, const std::string& expected,

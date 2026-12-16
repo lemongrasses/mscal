@@ -348,6 +348,14 @@ TEST_F(StoreTest, UnreadableRecordsAreAccountedForNotDropped) {
   EXPECT_NE(why[0].find("newer mscal"), std::string::npos) << why[0];
   EXPECT_NE(why[0].find("mscal.validation.v99"), std::string::npos) << why[0];
 
+  // A schema version too large for the type it is parsed into is read as a mismatch, not a crash
+  // (std::stol aborted mscal here, KI-10).
+  write_text(broken, model::Json({{"schema", "mscal.validation.v99999999999999999999"}, {"id", "v"}}).dump());
+  EXPECT_EQ(s->validations().size(), 1u);
+  ASSERT_EQ(s->unreadable_records().size(), 1u);
+  EXPECT_NE(s->unreadable_records()[0].find("v99999999999999999999"), std::string::npos)
+      << s->unreadable_records()[0];
+
   // A record with no schema field at all is not read as if it matched a type that has no previous
   // version (model::Validation is one): it is reported like any other record that cannot be read.
   write_text(broken, model::Json({{"id", "val_no_schema"}}).dump());

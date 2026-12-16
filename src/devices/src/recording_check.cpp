@@ -13,6 +13,7 @@
 #include <nlohmann/json.hpp>
 
 #include "mscal/core/fs.hpp"
+#include "mscal/core/parse.hpp"
 #include "mscal/core/time.hpp"
 #include "mscal/data/pixel_format.hpp"
 
@@ -106,19 +107,11 @@ StreamScan scan_stream(const fs::path& sdir, const std::string& kind, StreamChec
     Row r;
     bool ok = complete && cols.size() == want;
     if (ok) {
-      try {
-        std::size_t used = 0;
-        r.t = std::stoll(cols[0], &used);
-        ok = used == cols[0].size();
-        if (kind == "imu") {
-          for (std::size_t i = 1; i < 7 && ok; ++i) {
-            used = 0;
-            (void)std::stod(cols[i], &used);
-            ok = used == cols[i].size();
-          }
-        }
-      } catch (const std::exception&) {
-        ok = false;
+      const auto t = parse_int64(cols[0]);
+      ok = t.has_value();
+      if (ok) r.t = *t;
+      if (kind == "imu") {
+        for (std::size_t i = 1; i < 7 && ok; ++i) ok = parse_double(cols[i]).has_value();
       }
     }
     if (!ok) {
@@ -161,10 +154,9 @@ StreamScan scan_stream(const fs::path& sdir, const std::string& kind, StreamChec
       if (out.stamp_header.empty()) out.stamp_header = line;
       continue;
     }
-    try {
-      out.stamps[std::stoll(line.substr(0, line.find(',')))] = line;
+    if (const auto t = parse_int64(line.substr(0, line.find(',')))) {
+      out.stamps[*t] = line;
       ++c.stamp_rows;
-    } catch (const std::exception&) {
     }
   }
   return out;
