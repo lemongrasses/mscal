@@ -321,5 +321,45 @@ TEST_F(StoreTest, SealVerificationCatchesAChangedValueAndNotAReformattedFile) {
   EXPECT_EQ(WorkspaceStore::verify_seal(file).state, Seal::Unreadable);
 }
 
+// A record the build cannot read is left out of the list it belongs to, so the store keeps an
+// account of what it could not read and why -- and says which side is newer when a schema does not
+// match, because that is the difference between "update mscal" and "this file is damaged".
+TEST_F(StoreTest, UnreadableRecordsAreAccountedForNotDropped) {
+  auto s = make();
+  model::Validation good;
+  good.run_id = "run_a";
+  good.outcome = Outcome::Passed;
+  ASSERT_TRUE(s->add_validation(good).ok());
+  EXPECT_EQ(s->validations().size(), 1u);
+  EXPECT_TRUE(s->unreadable_records().empty());
+
+  const fs::path broken = root_ / "validations" / "val_broken.json";
+  write_text(broken, "{ not json");
+  EXPECT_EQ(s->validations().size(), 1u) << "an unreadable record cannot be listed";
+  ASSERT_EQ(s->unreadable_records().size(), 1u);
+  EXPECT_NE(s->unreadable_records()[0].find("val_broken.json"), std::string::npos) << s->unreadable_records()[0];
+
+  // Written by a newer mscal.
+  const model::Json newer = {{"schema", "mscal.validation.v99"}, {"id", "val_future"}};
+  write_text(broken, newer.dump());
+  EXPECT_EQ(s->validations().size(), 1u);  // a list call is what refreshes the account
+  const auto why = s->unreadable_records();
+  ASSERT_EQ(why.size(), 1u);
+  EXPECT_NE(why[0].find("newer mscal"), std::string::npos) << why[0];
+  EXPECT_NE(why[0].find("mscal.validation.v99"), std::string::npos) << why[0];
+
+  // A record with no schema field at all is not read as if it matched a type that has no previous
+  // version (model::Validation is one): it is reported like any other record that cannot be read.
+  write_text(broken, model::Json({{"id", "val_no_schema"}}).dump());
+  EXPECT_EQ(s->validations().size(), 1u);
+  ASSERT_EQ(s->unreadable_records().size(), 1u);
+  EXPECT_NE(s->unreadable_records()[0].find("(none)"), std::string::npos) << s->unreadable_records()[0];
+
+  // Repaired: the account does not keep an old problem alive.
+  fs::remove(broken);
+  EXPECT_EQ(s->validations().size(), 1u);
+  EXPECT_TRUE(s->unreadable_records().empty()) << "a record that is gone must not leave a problem behind";
+}
+
 }  // namespace
 }  // namespace mscal

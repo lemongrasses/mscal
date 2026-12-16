@@ -17,6 +17,30 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-9 A record that could not be read was dropped from every list without a word — resolved 2026-12-16
+
+- Seen: 2026-12-16, same review as KI-8 (synthetic test, no external data). `load_all` and `runs()` kept
+  only the records that loaded (`if (r.ok())`). A truncated `run.json` therefore vanished from
+  `mscal history` with exit 0, and `mscal workflow` quietly read "0/1 calibrations adopted" — the same
+  text a workspace with no run at all would print. A record written by a *newer* mscal was indistinguishable
+  from a damaged one: both were simply absent.
+- Fix: the store keeps an account of the record files it could not read, one sentence each, refreshed by
+  the list call for that directory (a repaired or deleted record leaves no problem behind), and offers it as
+  `unreadable_records()`. `mscal history` and `mscal status` print a note naming the file; `plan_workflow`
+  puts the same sentence at the top of its notes, so the GUI's workflow page says it too. Exit codes are
+  unchanged: being unable to read a record is not by itself a failed command.
+  The `store.schema` message now says which side is newer — "it was written by a newer mscal; this build
+  reads 'mscal.run.v2' and 'mscal.run.v1'. Update mscal, or read this workspace with the version that wrote
+  it" — instead of only naming the two schema strings.
+- Not changed: the torn last line of `events.jsonl` is still quarantined on open and reported through
+  `OpenReport::quarantined_event_line`; that is designed behaviour with its own test.
+- Control: 5099 real records in the 650 workspaces on the development PC (755 runs, 1949 validations, 755
+  tasks, 728 datasets, 262 parameter sets, 650 workspace documents) were read read-only against the schema
+  versions this build accepts: none would be reported unreadable. 647 of the 755 runs are `mscal.run.v1`
+  and 6 of the tasks are `mscal.task.v1`, so the previous-schema path is exercised by real data.
+- Tests: `StoreTest.UnreadableRecordsAreAccountedForNotDropped` and the last part of `e2e_tampered_records`
+  (a truncated `run.json`, then the same file as `mscal.run.v99`).
+
 ## KI-8 A sealed record changed after sealing was still reported as valid — resolved 2026-12-16
 
 - Seen: 2026-12-16, system-level quality review of the release candidate (synthetic test, no external data).

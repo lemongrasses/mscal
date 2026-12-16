@@ -139,6 +139,30 @@ def main():
         state, _ = adopted(cli)
         check(state == "Adopted", f"state after restoring the validation {state!r}")
 
+        # 4. A record this build cannot read at all must not simply be absent from the lists.
+        with open(run_json) as f:
+            good = f.read()
+        with open(run_json, "w") as f:
+            f.write(good[: len(good) // 2])  # truncated, as an interrupted copy would leave it
+        p = cli.raw("history")  # a read command still works
+        check(run["id"] not in p.stdout, "a record that cannot be read cannot be listed")
+        check("could not be read" in p.stderr and "run.json" in p.stderr, p.stderr)
+        p = cli.raw("workflow")
+        check("could not be read" in p.stdout, p.stdout)
+        state, status = adopted(cli)
+        check("unreadable" in status, status)
+
+        # The same file written by a newer mscal: the note must say so, not call it corrupt.
+        with open(run_json, "w") as f:
+            f.write(good.replace('"schema": "mscal.run.v2"', '"schema": "mscal.run.v99"', 1))
+        p = cli.raw("history")
+        check("newer mscal" in p.stderr, p.stderr)
+        check("mscal.run.v99" in p.stderr, p.stderr)
+
+        restore(run_json, good)
+        state, _ = adopted(cli)
+        check(state == "Adopted", f"state after restoring the run {state!r}")
+
         print("e2e_tampered_records: OK")
         return 0
     finally:

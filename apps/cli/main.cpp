@@ -66,6 +66,15 @@ std::unique_ptr<Engine> open_or_die(const std::string& dir, int* rc) {
   return std::move(e).value();
 }
 
+// Record files this workspace holds but could not read. The lists they belong to are printed
+// without them, so say so: a record that cannot be read must not simply be absent (KI-9).
+void report_unreadable(Engine& eng) {
+  for (const auto& why : eng.store().unreadable_records()) {
+    std::cerr << "note: a record in this workspace could not be read, so it is missing from the list above: "
+              << why << "\n";
+  }
+}
+
 // Resolves "latest", a full id, or a unique prefix / suffix against candidate ids.
 template <class T>
 mscal::Result<std::string> resolve_id(const std::vector<T>& items, const std::string& token, const char* what) {
@@ -636,6 +645,7 @@ int main(int argc, char** argv) {
       for (const auto& n : s.notices) std::cout << "  note: " << n << "\n";
       if (!label.caution.empty()) std::cout << "  caution: " << label.caution << "\n";
     }
+    report_unreadable(*eng);
   });
 
   // ---- workflow
@@ -719,6 +729,7 @@ int main(int argc, char** argv) {
         if (e.run_id == r.id) std::cout << "    adopted #" << e.seq << " " << e.at << " by " << e.actor << "\n";
       }
     }
+    report_unreadable(*eng);
   });
 
   // ---- export

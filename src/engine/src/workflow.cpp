@@ -775,6 +775,13 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
     plan.sensors.push_back(o);
   }
   if (ws.sensors.empty()) plan.notes.insert(plan.notes.begin(), "Add the rig's sensors first (Sensors & datasets).");
+  // Records the workspace holds but this build could not read are missing from everything above, so
+  // the plan says so rather than letting a step look simply absent (KI-9). The lists this plan was
+  // built from were all read above, so the store's account of them is current.
+  for (const auto& why : engine.store().unreadable_records()) {
+    plan.notes.insert(plan.notes.begin(), "A record in this workspace could not be read, so it is missing from the "
+                                          "steps above: " + why);
+  }
   return plan;
 }
 

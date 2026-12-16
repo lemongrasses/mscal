@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <map>
 #include <sstream>
 
 #include "mscal/core/hash.hpp"
@@ -27,16 +28,45 @@ Result<Json> load_json(const fs::path& p) {
   }
 }
 
+// A record's schema is "<family>.v<n>". Saying which side is newer is the difference between a
+// person updating mscal and a person hunting a corrupt file.
+std::pair<std::string, long> split_schema(const std::string& schema) {
+  const auto dot = schema.rfind(".v");
+  if (dot == std::string::npos) return {schema, -1};
+  const std::string digits = schema.substr(dot + 2);
+  if (digits.empty() || digits.find_first_not_of("0123456789") != std::string::npos) return {schema, -1};
+  return {schema.substr(0, dot), std::stol(digits)};
+}
+
+std::string schema_mismatch(const fs::path& p, const std::string& schema, const std::string& expected,
+                            const std::string& previous) {
+  const std::string what = "'" + p.string() + "' has schema '" + (schema.empty() ? "(none)" : schema) + "'";
+  const std::string reads = previous.empty() ? "'" + expected + "'" : "'" + expected + "' and '" + previous + "'";
+  const auto [family, version] = split_schema(schema);
+  const auto [want_family, want_version] = split_schema(expected);
+  if (family == want_family && version > want_version) {
+    return what + ": it was written by a newer mscal; this build reads " + reads +
+           ". Update mscal, or read this workspace with the version that wrote it";
+  }
+  if (family == want_family && version >= 0) {
+    return what + ": it was written by an mscal too old for this build, which reads " + reads;
+  }
+  return what + ", expected " + reads;
+}
+
 template <class T>
 Result<T> load_record(const fs::path& p) {
   auto j = load_json(p);
   if (!j.ok()) return j.error();
   const std::string schema = j.value().value("schema", "");
-  bool previous = false;  // a previous schema version this build still reads
-  if constexpr (requires { T::kPreviousSchema; }) previous = schema == T::kPreviousSchema;
-  if (schema != T::kSchema && !previous) {
-    return make_error("store.schema",
-                      "'" + p.string() + "' has schema '" + schema + "', expected '" + T::kSchema + "'");
+  std::string previous_schema;  // a previous schema version this build still reads, if there is one
+  bool has_previous = false;
+  if constexpr (requires { T::kPreviousSchema; }) {
+    previous_schema = T::kPreviousSchema;
+    has_previous = true;
+  }
+  if (schema != T::kSchema && !(has_previous && schema == previous_schema)) {
+    return make_error("store.schema", schema_mismatch(p, schema, T::kSchema, previous_schema));
   }
   try {
     T record = j.value().template get<T>();
@@ -58,13 +88,28 @@ std::vector<fs::path> sorted_entries(const fs::path& dir) {
   return out;
 }
 
+// Records that could not be read are not quietly left out of the list: each is noted, by file, so
+// the surface that listed the rest can say how many it could not read and why (KI-9).
+using LoadProblems = std::map<std::string, std::string>;
+
+// A list call is the account's only source, so it replaces what it knew about that directory:
+// a record that was repaired, or removed, must not leave a problem behind.
+void forget_problems_under(LoadProblems* problems, const fs::path& dir) {
+  if (!problems) return;
+  for (auto it = problems->begin(); it != problems->end();) {
+    it = fs::path(it->first).parent_path() == dir ? problems->erase(it) : std::next(it);
+  }
+}
+
 template <class T>
-std::vector<T> load_all(const fs::path& dir) {
+std::vector<T> load_all(const fs::path& dir, LoadProblems* problems) {
   std::vector<T> out;
+  forget_problems_under(problems, dir);
   for (const auto& p : sorted_entries(dir)) {
     if (p.extension() != ".json" || p.filename().string().front() == '.') continue;
     auto r = load_record<T>(p);
     if (r.ok()) out.push_back(std::move(r).value());
+    else if (problems) (*problems)[p.string()] = r.error().message;
   }
   return out;
 }
@@ -275,7 +320,7 @@ Result<model::Dataset> WorkspaceStore::dataset(const std::string& id) const {
 
 std::vector<model::Dataset> WorkspaceStore::datasets() const {
   std::lock_guard<std::mutex> g(mu_);
-  return load_all<model::Dataset>(root_ / "datasets");
+  return load_all<model::Dataset>(root_ / "datasets", &load_problems_);
 }
 
 fs::path WorkspaceStore::resolve_dataset_path(const model::Dataset& d) const {
@@ -298,7 +343,7 @@ Result<model::ExternalParameterSet> WorkspaceStore::parameters(const std::string
 
 std::vector<model::ExternalParameterSet> WorkspaceStore::parameter_sets() const {
   std::lock_guard<std::mutex> g(mu_);
-  return load_all<model::ExternalParameterSet>(root_ / "params");
+  return load_all<model::ExternalParameterSet>(root_ / "params", &load_problems_);
 }
 
 Status WorkspaceStore::save_task(const model::Task& t) {
@@ -313,7 +358,7 @@ Result<model::Task> WorkspaceStore::task(const std::string& id) const {
 
 std::vector<model::Task> WorkspaceStore::tasks() const {
   std::lock_guard<std::mutex> g(mu_);
-  return load_all<model::Task>(root_ / "tasks");
+  return load_all<model::Task>(root_ / "tasks", &load_problems_);
 }
 
 fs::path WorkspaceStore::run_dir(const std::string& run_id) const {
@@ -403,9 +448,20 @@ std::vector<model::Run> WorkspaceStore::runs() const {
   std::vector<model::Run> out;
   for (const auto& p : sorted_entries(root_ / "runs")) {
     if (!fs::is_directory(p)) continue;
-    auto r = load_record<model::Run>(p / "run.json");
+    const fs::path file = p / "run.json";
+    forget_problems_under(&load_problems_, p);
+    auto r = load_record<model::Run>(file);
     if (r.ok()) out.push_back(std::move(r).value());
+    else load_problems_[file.string()] = r.error().message;
   }
+  return out;
+}
+
+std::vector<std::string> WorkspaceStore::unreadable_records() const {
+  std::lock_guard<std::mutex> g(mu_);
+  std::vector<std::string> out;
+  out.reserve(load_problems_.size());
+  for (const auto& [file, why] : load_problems_) out.push_back(why);
   return out;
 }
 
@@ -426,7 +482,7 @@ Result<model::Validation> WorkspaceStore::validation(const std::string& id) cons
 
 std::vector<model::Validation> WorkspaceStore::validations() const {
   std::lock_guard<std::mutex> g(mu_);
-  return load_all<model::Validation>(root_ / "validations");
+  return load_all<model::Validation>(root_ / "validations", &load_problems_);
 }
 
 Result<model::AdoptionEvent> WorkspaceStore::append_event(model::AdoptionEvent e) {

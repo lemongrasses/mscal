@@ -17,6 +17,7 @@
 // Thread-safe: all public methods serialize on an internal mutex.
 
 #include <filesystem>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -114,6 +115,12 @@ class WorkspaceStore {
   // (An artifact's hash lives in run.json, which verify_run covers, so the two together are complete.)
   std::vector<std::string> modified_artifacts(const model::Run& run) const;
 
+  // Record files that could not be read at all (bad JSON, a schema this build does not read, a
+  // record whose fields do not fit), one sentence each, newest problem per file. A list call keeps
+  // this up to date for the directory it read, so a surface that lists records can say how many it
+  // could not read instead of dropping them without a word.
+  std::vector<std::string> unreadable_records() const;
+
  private:
   WorkspaceStore(fs::path root, FileLock lock) : root_(std::move(root)), lock_(std::move(lock)) {}
   Status recover();
@@ -124,6 +131,7 @@ class WorkspaceStore {
   FileLock lock_;
   mutable std::mutex mu_;
   OpenReport open_report_;
+  mutable std::map<std::string, std::string> load_problems_;  // record file -> why it cannot be read
   std::vector<model::AdoptionEvent> events_;
 };
 
