@@ -58,6 +58,8 @@ adapter cannot open the camera while its driver runs.
 | Listener with ROS 2 Humble and a fake driver (1920x1200 Bayer 20 Hz, IMU 100 Hz) | synthetic, real middleware | received and read correctly |
 | Listener on the rig's Jetson with the running drivers, 10 s each topic | real hardware, listening only | camera 20.0 Hz, IMU 100.0 Hz, drivers kept running |
 | Half-size against full search, 37 + 40 + 40 rig pictures | recorded data | board found in 33 / 23 / 39 against 30 / 18 / 36; 3 to 4 times faster on the PC |
+| `mscal collect camera --replay` on the rig's Jetson, 12 s of a rig recording at 20 Hz beside the running drivers | real computer, recorded data | about 5 searches per second, 1.4 cores, no dropped sample reported |
 | The page's complete flows (`test_gui_simple`) | synthetic, real widgets | passed |
 
-Checks with the rig's sensors are listed in `docs/release-candidate.md` once done.
+**Not done yet:** a recording from the live sensors through mscal (it needs the owner's policy file and somebody to move
+the board), and any camera-IMU result from the rig.

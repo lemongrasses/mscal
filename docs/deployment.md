@@ -1,8 +1,8 @@
 # Deployment
 
 How mscal is installed on a computer that records and calibrates (the Jetson Orin NX of the rig, or an Ubuntu
-22.04 PC). Status 2026-12-11: the package is built and installed **in the Jetson-like ARM64 container**
-(emulated); it has **not** been installed on the Jetson itself.
+22.04 PC). Status 2026-12-16: installed on the rig's Jetson (the package built from `0417c30`, after one from `98e4443`
+the same day); only the package `mscal` was added, the GUI opens on its display, the hardware gate is closed.
 
 ## The package
 
@@ -74,8 +74,8 @@ The order of checks from the development PC to the first session with sensors is
 
 ## Not covered yet (open)
 
-- The package has not been installed or run on the Jetson (no Tegra kernel, GPU, real display or storage in the
-  container); the emulated run says nothing about speed.
+- No recording from the live sensors through mscal on the Jetson yet (`docs/adr/0008-simple-collect-page.md`). The
+  emulated run says nothing about speed.
 - Writer throughput on the Jetson: not measured. `mscal-bench-recording` is in the package for it; run it on the device
   before relying on 20 Hz recording of a large or colour camera (`docs/release-candidate.md`, B4).
 - A package with the pylon adapter needs the pylon SDK at build time and the owner's decision to enable hardware.
