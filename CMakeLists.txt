@@ -21,6 +21,7 @@ option(MSCAL_WITH_CERES "Ceres Solver for the optional camera-IMU nonlinear refi
 # Hardware adapters (ADR-0007): off by default, in CI and in the ARM64 container. Operating a device also
 # needs the owner's machine-level hardware policy (docs/devices.md).
 option(MSCAL_WITH_PYLON "Basler cameras through the native pylon SDK (gate 1 of 3)" OFF)
+option(MSCAL_WITH_ROS2 "Listen to the topics of running ROS 2 camera and IMU drivers (gate 1 of 3)" OFF)
 
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 include(Warnings)
