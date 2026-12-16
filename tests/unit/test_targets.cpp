@@ -92,6 +92,22 @@ TEST(Targets, AprilGridDetectionIsRotationConsistent) {
   }
 }
 
+// A live frame is probed with several detectors one after another: none may change the image for the next.
+TEST(Targets, DetectingLeavesTheImageAsItWas) {
+  cv::Mat img(240, 320, CV_8UC1);
+  cv::randu(img, 0, 255);
+  const cv::Mat before = img.clone();
+  for (int separate : {0, 1, 2}) {
+    AprilGrid g;
+    g.tag_rows = g.tag_cols = 6, g.tag_size_m = 0.088, g.tag_spacing = 0.3;
+    g.separate_corners = separate;
+    auto d = make_detector(TargetConfig{g});
+    ASSERT_TRUE(d.ok());
+    (void)d.value()->detect(img);
+    EXPECT_EQ(cv::norm(img, before, cv::NORM_INF), 0) << "separate_corners " << separate;
+  }
+}
+
 TEST(Targets, CheckerboardDetectionOnRenderedImage) {
   const cv::Matx33d K(500, 0, 320, 0, 500, 240, 0, 0, 1);
   const Checkerboard board{6, 9, 0.03};

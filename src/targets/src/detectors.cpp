@@ -112,7 +112,9 @@ class AprilGridDetector final : public Detector {
     if (factor > 1) cv::resize(gray, src, cv::Size(), factor, factor, cv::INTER_LINEAR);
     if (grid_.separate_corners > 0) {  // dilating white shrinks black regions
       const int k = 2 * grid_.separate_corners + 1;
-      cv::dilate(src, src, cv::getStructuringElement(cv::MORPH_RECT, cv::Size(k, k)));
+      cv::Mat thinned;  // not in place: `src` can be the caller's image
+      cv::dilate(src, thinned, cv::getStructuringElement(cv::MORPH_RECT, cv::Size(k, k)));
+      src = thinned;
     }
     image_u8_t* im = image_u8_create(static_cast<unsigned>(src.cols), static_cast<unsigned>(src.rows));
     for (int y = 0; y < src.rows; ++y) {
