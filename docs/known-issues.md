@@ -143,6 +143,12 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
     test needs an addendum first. Literature, not evidence of ours.
   - **Source not found.** No algorithm change is justified; the default method stays.
 - Next: scenes with boards in different places (KITTI's are nearly identical on all drives) and more than 15 lasers on each.
+- 2026-12-16, shortlist before any large download (owner): **no public dataset found that provides target scenes with a
+  reference extrinsic obtained independently of plane fitting.** The two large target-based toolboxes ship no data, the
+  main survey list has no dataset section, and the one paper whose reference would do (CAD, 0.11-1.7 mm, 128 channels,
+  checker plate: arXiv 2611.23972) has not released its data. Only lead: the Hilti 2023 calibration sequences, contents
+  unverified and only 32 beams. Candidates, what each was judged on, and the next steps: `docs/datasets.md`.
+  **Nothing was downloaded.**
 
 ## KI-4 LiDAR odometry 1.8 % short on one real recording, cause not known (lidar_imu 1.2)
 
