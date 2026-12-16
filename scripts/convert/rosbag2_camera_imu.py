@@ -31,6 +31,10 @@ colour matters (gray values change too: the two channels have different weights)
 1.3: Bayer images are kept as recorded (the raw mosaic in a one-channel PNG) and sensor.yaml states the
 pixel_format; mscal converts when it reads them. --debayer writes BGR images as before. A topic whose
 encoding changes within the window is refused.
+1.4: ROS names only the container of a 16-bit stream (mono16, bayer_*16), not how many bits the sensor
+filled, and mscal scales a stored value to 8 bit by the stated depth. A 12-bit stream called mono16 would
+therefore be read 16x too dark. The largest value of each 16-bit stream is measured and recorded; when it
+fits in 10 or 12 bits the stream is refused unless --bits says what it is.
 
 usage: python3 -I scripts/convert/rosbag2_camera_imu.py --pkgs <dir with rosbags> --bag <bag dir> --out <dir>
          --image /basler/image_raw=cam0 --imu /openrtk330/imu/data_raw=imu0
@@ -43,7 +47,7 @@ import os
 import sys
 import time
 
-CONVERTER = "rosbag2_camera_imu 1.3"
+CONVERTER = "rosbag2_camera_imu 1.4"
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--pkgs", help="directory with the rosbags package (prepended to sys.path)")
@@ -57,6 +61,8 @@ ap.add_argument("--start", type=float, default=0.0, help="seconds after the firs
 ap.add_argument("--duration", type=float, default=0.0, help="seconds (0 = to the end)")
 ap.add_argument("--every", type=int, default=1, help="keep every n-th image")
 ap.add_argument("--debayer", action="store_true", help="write Bayer images demosaiced to BGR instead of the raw mosaic")
+ap.add_argument("--bits", action="append", default=[],
+                help="topic=10|12|16: significant bits of a 16-bit image stream (ROS states only the container)")
 ap.add_argument("--accel-scale", type=float, default=0.0, help="multiply accelerations (e.g. 9.80665 for g units)")
 ap.add_argument("--receive-time", action="store_true", help="use the bag receive time when header stamps are zero")
 args = ap.parse_args()
@@ -127,6 +133,13 @@ def rate(ts):
 
 
 images, imus = mapping(args.image, "image"), mapping(args.imu, "imu")
+bits_of = {}
+for t, b in mapping(args.bits, "bits").items():
+    if b not in ("10", "12", "16"):
+        die(f"--bits {t}={b}: the significant bits of a 16-bit stream must be 10, 12 or 16")
+    bits_of[t] = int(b)
+if set(bits_of) - set(images):
+    die(f"--bits names topics that are not --image topics: {sorted(set(bits_of) - set(images))}")
 if not images and not imus:
     die("nothing to convert: give --image and/or --imu")
 meta = os.path.join(args.bag, "metadata.yaml")
@@ -149,7 +162,8 @@ with Reader(args.bag) as reader:
             die(f"{topic} is {by_topic[topic].msgtype}, not an image")
         os.makedirs(os.path.join(mav0, stream, "data"), exist_ok=True)
         streams[topic] = {"stream": stream, "kind": "camera", "rows": [], "seen": 0, "encodings": set(), "frame_id": "",
-                          "zero_stamps": 0, "size": None, "pairs": [], "prev": None, "back": 0, "repeat": 0, "max_back": 0}
+                          "zero_stamps": 0, "size": None, "pairs": [], "prev": None, "back": 0, "repeat": 0, "max_back": 0,
+                          "max_value": 0}
     for topic, stream in imus.items():
         if not by_topic[topic].msgtype.endswith("sensor_msgs/msg/Imu"):
             die(f"{topic} is {by_topic[topic].msgtype}, not sensor_msgs/msg/Imu")
@@ -190,6 +204,8 @@ with Reader(args.bag) as reader:
             if len(s["encodings"]) > 1:
                 die(f"{conn.topic}: the image encoding changes within the window ({', '.join(sorted(s['encodings']))})")
             s["size"] = (img.shape[1], img.shape[0])
+            if img.dtype == np.uint16:  # how many bits the sensor actually filled (ROS states only the container)
+                s["max_value"] = max(s["max_value"], int(img.max()))
             name = f"{t}.png"
             cv2.imwrite(os.path.join(mav0, s["stream"], "data", name), img)
             s["rows"].append((t, name))
@@ -252,6 +268,28 @@ for topic, s in streams.items():
         fmt = "" if enc.startswith("compressed") else enc if raw or enc in ("mono8", "mono16") else "bgr8"
         if enc in BAYER and enc.endswith("16") and not raw:
             fmt = ""  # 16-bit colour PNG
+        # ROS names the container of a 16-bit stream, not the bits the sensor filled, and mscal scales a stored
+        # value to 8 bit by the stated depth: a 12-bit stream called mono16 would be read 16x too dark. Say what
+        # was measured, and refuse to guess when the values fit in fewer bits.
+        if fmt.endswith("16"):
+            top = s["max_value"]
+            info["max_stored_value"] = top
+            declared = bits_of.get(topic)
+            if declared:
+                fmt = fmt[:-2] + str(declared)
+                info["bits_source"] = f"--bits {topic}={declared}"
+                if top > (1 << declared) - 1:
+                    die(f"{topic}: --bits {declared} was given, but a stored value reaches {top} "
+                        f"(more than {(1 << declared) - 1}): the stream is not {declared}-bit")
+            elif top <= 4095:
+                limit = 1023 if top <= 1023 else 4095
+                guess = 10 if limit == 1023 else 12
+                die(f"{topic}: encoding {enc} is a 16-bit container, but no stored value exceeds {limit}, so the "
+                    f"sensor probably filled {guess} bits, not 16. mscal scales a stored value to 8 bit by the "
+                    f"stated depth, so guessing wrong makes every image {1 << (16 - guess)}x too dark or too bright. "
+                    f"Re-run with --bits {topic}={guess} (or ={16} if the stream really is 16-bit but dark).")
+            else:
+                info["bits_source"] = "no stored value fits in 12 bits"
         info["pixel_format"] = fmt
         with open(os.path.join(d, "sensor.yaml"), "w") as f:
             f.write(f"sensor_type: camera\nrate_hz: {info['rate_hz']}\nresolution: [{s['size'][0]}, {s['size'][1]}]\n"

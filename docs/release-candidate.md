@@ -71,9 +71,10 @@ default), more encoder threads, a lower rate or region in the camera, another di
 
 | # | Check | Pass |
 |---|---|---|
-| D1 | The camera's settings read and kept; nothing written to it | snapshot in `capture.json` |
-| D2 | 60 s recording, then `mscal record check` | complete, nothing dropped |
+| D1 | The camera's settings read and kept; nothing written to it | snapshot in `capture.json`, including `PixelFormat`, `ReverseX/Y`, `OffsetX/Y` and binning / decimation (they change which colour a pixel carries while `PixelFormat` is unchanged), and `failed_grabs` |
+| D2 | 60 s recording, then `mscal record check` | complete, nothing dropped; `failed_grabs` in `capture.json` is 0 (a frame the adapter cannot copy is counted there and nowhere else: see below) |
 | D3 | Colours of one frame in a review window (pattern, `ReverseX/Y`); MB per frame against B4 | red is red; margins still hold |
+| D4a | For a 10 / 12-bit format: the camera's bit depth against the recorded `pixel_format`, and the largest stored value | the depth is the camera's, not a guess (a wrong depth makes every image 4x or 16x too dark) |
 | D4 | `mscal dataset timing` | device clocks and jitter reviewed; no synchronisation assumed |
 | D5 | The settings equal the snapshot afterwards; the rig's own software runs as before | unchanged |
 
@@ -82,6 +83,25 @@ default), more encoder threads, a lower rate or region in the camera, another di
 `sudo apt remove mscal` removes the package; recordings and workspaces stay. mscal changes no system setting, so nothing
 else has to be undone. Workspaces written by a newer version may not open in an older one: keep a copy of a workspace
 before an upgrade.
+
+## What the offline review of the raw Bayer and 10 / 12-bit path left to the device (2026-12-16)
+
+Reviewed end to end offline: pixel-format names, the ROS-to-OpenCV pattern mapping, 10 / 12-bit unpacking
+(PFNC `p` and GigE Vision `Packed`), the recorder's checks, metadata through `capture.json` and `sensor.yaml`,
+conversion on read, and the corners a calibration then finds. Evidence: `tests/unit/test_pixel_format.cpp`
+(every pattern x 8 / 10 / 12 / 16 bit against a mosaic built from the pattern letters, and packed byte layouts
+written out by hand), `tests/e2e/test_raw_bayer.py` (whole chain, intrinsics against a known answer),
+`tests/e2e/test_convert_rosbag2.py` (the four patterns, and 16-bit containers), `tests/image_reads.py`.
+Nothing in that path can be checked further without a camera; what remains for the device:
+
+- **Effective pattern.** `ReverseX/Y`, odd `OffsetX/Y` and binning change which colour a pixel carries while
+  `PixelFormat` still names the same pattern. mscal records those settings (D1) but cannot know the rule the
+  camera applies: D3 decides it on a real frame.
+- **Bit depth.** The adapter records what `PixelFormat` names (`Mono12p` -> `mono12`). D4a confirms it against
+  the camera's own setting.
+- **A frame the adapter cannot copy** (a packed row with padding, a buffer shorter than the image) is skipped
+  and only counted in `failed_grabs`; a frame whose format differs from the stream's is loud (the recording
+  fails, `tests/unit/test_devices.cpp`). Read `failed_grabs` at D2 rather than relying on a message.
 
 ## Not decided or not known yet
 

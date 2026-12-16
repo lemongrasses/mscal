@@ -187,6 +187,8 @@ class LidarCameraE2E : public ::testing::Test {
     EXPECT_TRUE(model::is_information(*sens));
     EXPECT_EQ(model::status_text(*sens), "information");
     EXPECT_NE(sens->reason.find("not a measurement of this result's error"), std::string::npos) << sens->reason;
+    // The whole sentence, so a reason buffer too small for it fails here rather than in a report.
+    EXPECT_NE(sens->reason.find("a small one does not make it accurate"), std::string::npos) << sens->reason;
     std::cout << "translation sensitivity: " << sens->value.get<double>() << " " << sens->unit << " ["
               << model::status_text(*sens) << "] " << sens->reason << "\n";
     EXPECT_NE(html.find(">information<"), std::string::npos) << "the HTML report does not show it as information";

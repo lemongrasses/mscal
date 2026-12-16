@@ -346,6 +346,7 @@ TEST(TranslationSensitivityRow, ReportsAFigureAndDecidesNothing) {
     EXPECT_TRUE(row->comparator.empty());
     EXPECT_NE(row->reason.find("5.8 cm of translation"), std::string::npos) << row->reason;
     EXPECT_NE(row->reason.find("not a measurement of this result's error"), std::string::npos) << row->reason;
+    EXPECT_NE(row->reason.find("a small one does not make it accurate"), std::string::npos) << row->reason;
     EXPECT_EQ(model::compute_outcome(out.checks), outcome_without_row(out));
   }
   {  // An estimator KI-2 did not measure: the reason says so instead of a figure.

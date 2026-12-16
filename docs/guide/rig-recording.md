@@ -46,6 +46,11 @@ python3 -I scripts/convert/rosbag2_camera_imu.py --pkgs <rosbags dir> --bag <bag
   to keep fewer frames.
 - Bayer images (`bayer_bggr8`) are kept as recorded, one channel; `sensor.yaml` states the pattern and mscal
   converts when it reads them. `--debayer` writes colour images instead.
+- A **16-bit stream** (`mono16`, `bayer_*16`) states only its container: ROS does not say how many bits the sensor
+  filled. mscal scales a stored value to 8 bit by the stated depth, so a 12-bit stream called `mono16` would be read
+  16x too dark. The converter measures the largest value of each 16-bit stream and refuses one whose values fit in
+  10 or 12 bits until `--bits /topic=10|12|16` says what it is; the depth and the measured maximum go into
+  `sequence.json`. Check the camera's own setting rather than guessing.
 - The converter refuses stamps that go backwards (a stepped clock) unless `--allow-nonmonotonic`, and writes a
   stamp report into `sequence.json`.
 

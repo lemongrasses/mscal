@@ -112,7 +112,12 @@ class PylonDevice final : public Device {
     if (!camera_ || !camera_->IsOpen()) return {{"read_only", true}, {"note", "camera not opened"}};
     Json s = {{"read_only", true}};
     auto& map = camera_->GetNodeMap();
+    // ReverseX/Y, the region's offsets and binning / decimation all change which colour a pixel of a Bayer
+    // frame carries, while PixelFormat still reports the same pattern. Without them in the snapshot a wrong
+    // colour in a recording cannot be explained afterwards (release candidate D1/D3). Read only.
     for (const char* name : {"DeviceModelName", "DeviceSerialNumber", "DeviceFirmwareVersion", "PixelFormat", "Width", "Height",
+                             "OffsetX", "OffsetY", "ReverseX", "ReverseY", "BinningHorizontal", "BinningVertical",
+                             "BinningHorizontalMode", "BinningVerticalMode", "DecimationHorizontal", "DecimationVertical",
                              "ExposureAuto", "ExposureTime", "ExposureTimeAbs", "GainAuto", "Gain", "GainRaw", "TriggerSelector",
                              "TriggerMode", "TriggerSource", "TriggerActivation", "AcquisitionFrameRateEnable", "AcquisitionFrameRate",
                              "AcquisitionFrameRateAbs", "ResultingFrameRate", "ChunkModeActive", "GevTimestampTickFrequency", "PtpEnable",

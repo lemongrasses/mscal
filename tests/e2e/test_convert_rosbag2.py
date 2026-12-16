@@ -218,6 +218,54 @@ def bayer_patterns(cli):
     print("Bayer patterns: colours exact for rggb, bggr, gbrg, grbg: OK")
 
 
+def sixteen_bit_container(cli):
+    """ROS names only the container of mono16 / bayer_*16, not the bits the sensor filled. mscal scales a stored
+    value to 8 bit by the stated depth, so a 12-bit stream called mono16 would be read 16x too dark. The converter
+    must measure the largest value, refuse to guess, and record the depth --bits states."""
+    ts = get_typestore(Stores.ROS2_HUMBLE)
+    Image = ts.types["sensor_msgs/msg/Image"]
+    Header, Time = ts.types["std_msgs/msg/Header"], ts.types["builtin_interfaces/msg/Time"]
+    cases = {"twelve": (4095, "mono16"), "ten": (1023, "bayer_rggb16"), "full": (65535, "mono16")}
+    bag = os.path.join(cli.root, "bag_16bit")
+    with Writer(bag, version=8) as w:
+        for name, (top, enc) in cases.items():
+            img = np.full((16, 16), top, np.uint16)
+            img[0, 0] = 0
+            c = w.add_connection("/" + name, Image.__msgtype__, typestore=ts)
+            m = Image(header=Header(stamp=Time(sec=T0 // 10**9, nanosec=0), frame_id="cam"), height=16, width=16,
+                      encoding=enc, is_bigendian=0, step=32, data=img.view(np.uint8).reshape(-1))
+            w.write(c, T0, ts.serialize_cdr(m, Image.__msgtype__))
+    base = [sys.executable, "-I", CONVERT, "--bag", bag] + (["--pkgs", pkgs] if pkgs else [])
+
+    def run(topic, out, extra=()):
+        return subprocess.run(base + ["--out", out, "--image", f"/{topic}=cam0", *extra], capture_output=True, text=True)
+
+    # A stream whose values fit in 12 or 10 bits is refused, and the message says what to pass.
+    for topic, guess in (("twelve", 12), ("ten", 10)):
+        r = run(topic, os.path.join(cli.root, "out_" + topic))
+        check(r.returncode != 0, f"{topic}: a 16-bit container with {guess}-bit values was accepted without --bits")
+        check(f"--bits /{topic}={guess}" in r.stdout + r.stderr, r.stdout + r.stderr)
+    # With --bits the depth is recorded, and mscal's reader then scales by it.
+    out = os.path.join(cli.root, "out_bits")
+    r = run("twelve", out, ("--bits", "/twelve=12"))
+    check(r.returncode == 0, r.stderr)
+    yaml = open(os.path.join(out, "mav0", "cam0", "sensor.yaml")).read()
+    check("pixel_format: mono12" in yaml, yaml)
+    seq = json.load(open(os.path.join(out, "sequence.json")))["streams"]["cam0"]
+    check(seq["max_stored_value"] == 4095, seq)
+    check(seq["pixel_format"] == "mono12", seq)
+    # A depth that the data contradicts is refused.
+    r = run("full", os.path.join(cli.root, "out_wrong"), ("--bits", "/full=12"))
+    check(r.returncode != 0, "a 16-bit stream was accepted as 12-bit")
+    check("is not 12-bit" in r.stdout + r.stderr, r.stdout + r.stderr)
+    # A genuinely full-range stream needs no option.
+    out = os.path.join(cli.root, "out_full")
+    r = run("full", out)
+    check(r.returncode == 0, r.stderr)
+    check("pixel_format: mono16" in open(os.path.join(out, "mav0", "cam0", "sensor.yaml")).read(), "full range")
+    print("16-bit containers: 10/12-bit streams refused without --bits, depth recorded with it: OK")
+
+
 def main():
     cli = Cli(sys.argv[1], "rosbag2")
     try:
@@ -247,12 +295,13 @@ def main():
             check(seq["streams"][c]["pixel_format"] == fmt, seq["streams"][c])
         check(seq["streams"]["cam1"]["encodings"] == ["bayer_rggb8"], seq["streams"]["cam1"])
         # Stamp report: header 3 ms / 1 ms before the receive time, one clock, no warnings.
-        check(seq["converter"] == "rosbag2_camera_imu 1.3" and seq["warnings"] == [], seq["warnings"])
+        check(seq["converter"] == "rosbag2_camera_imu 1.4" and seq["warnings"] == [], seq["warnings"])
         check(cam["stamps"]["stamp_minus_receive_ms"]["median"] == -3.0 and cam["stamps"]["backwards"] == 0, cam["stamps"])
         check(imu["stamps"]["stamp_minus_receive_ms"]["median"] == -1.0 and abs(imu["stamps"]["drift_ppm"]) < 0.5, imu["stamps"])
         check(imu["stamps"]["gaps_over_3_periods"] == 0, imu["stamps"])
 
         bayer_patterns(cli)
+        sixteen_bit_container(cli)
 
         # The converted recording is an ordinary dataset: import, intrinsics task, run.
         cli("init", cli.ws, "--name", "rosbag2")
@@ -293,7 +342,7 @@ def main():
         # how wide the camera-IMU time-shift search must be (nothing assumed synchronised).
         cli("dataset", "import", out_c, "--reader", "euroc_asl", "--bind", "cam0=basler", "--bind", "imu0=openrtk330")
         out = cli("dataset", "timing", "latest")
-        check("converted by rosbag2_camera_imu 1.3" in out and "finding: converter: cam0 vs imu0" in out, out)
+        check("converted by rosbag2_camera_imu 1.4" in out and "finding: converter: cam0 vs imu0" in out, out)
         check("set the camera-IMU task's max_shift_s to at least 0.13 s" in out, out)
         rep = json.loads(cli("dataset", "timing", "latest", "--json"))
         check(rep["converter"]["streams"]["imu0"]["drift_ppm"] > 19, rep["converter"])

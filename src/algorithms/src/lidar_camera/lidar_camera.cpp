@@ -837,7 +837,7 @@ class PlaneValidator final : public Validator {
       r.unit = c.unit;
       if (d.contains("translation_gain") && d["translation_gain"].is_number()) {
         r.value = d["translation_gain"].get<double>();
-        char b[320];
+        char b[512];
         std::snprintf(b, sizeof(b),
                       "the geometry of these %d boards turns an independent plane-distance error of 1 cm on each board into "
                       "%.1f cm of translation (vertical component %.1f cm). Linearised sensitivity of the layout, not a "
