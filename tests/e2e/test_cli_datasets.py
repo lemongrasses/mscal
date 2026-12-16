@@ -393,9 +393,18 @@ def kitti_lidar_camera(binary):
         check(a["source"] == "none" and a["unit"] == "boards", a)
         check(": passed" not in out.splitlines()[0], out)
         check(any("intrinsics_area_of_use" in l and l.split()[:1] == ["skipped"] for l in out.splitlines()), out)
+        # KI-2 translation sensitivity (algorithm/validator 1.5): one Advisory row, shown as information,
+        # with no comparator and no threshold, so it cannot move the outcome. Reported, never judged.
+        check(d["translation_gain"] > 0, d.get("translation_gain_not_computed", "no translation_gain"))
+        sens = [l for l in out.splitlines() if "translation_sensitivity" in l]
+        check(len(sens) == 1, sens)
+        fields = sens[0].split()
+        check(fields[:2] == ["information", "advisory"], sens[0])
+        check("-" in fields[4:6], f"a reported figure must show no threshold: {sens[0]}")
         print(f"KITTI lidar_camera: {d['boards_with_points']} boards, rms {d['residual_rms_m']*1e3:.1f} mm, "
               f"scale {d['distance_scale']:.4f}, validation: {out.splitlines()[0].split(': ')[-1]}; external intrinsics, "
-              f"corners out to {a['max_corner_radius_used_px']:.0f} px used (no validated area)")
+              f"corners out to {a['max_corner_radius_used_px']:.0f} px used (no validated area); "
+              f"translation sensitivity {d['translation_gain']:.1f} cm/cm (information only)")
     finally:
         cli.cleanup()
 

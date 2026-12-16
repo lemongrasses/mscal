@@ -11,10 +11,6 @@ import json
 
 import numpy as np
 
-ap = argparse.ArgumentParser()
-ap.add_argument("--json")
-ap.add_argument("--seed", type=int, default=2026)
-args = ap.parse_args()
 LAYOUTS, DRAWS, LIMIT = 200, 20, 0.05  # 5 cm
 T = np.array([0.1, -0.2, 0.05])  # LiDAR position in the camera frame; R = identity (axes of the camera)
 
@@ -106,35 +102,45 @@ def split(v, bad):
     return best[1]
 
 
-g = np.random.default_rng(args.seed)
-layouts = []
-while len(layouts) < LAYOUTS:
-    b = layout(g)
-    if len(b) >= 4:
-        layouts.append(b)
-M = [metrics(b) for b in layouts]
-exact = max(errors(b, np.random.default_rng(0), 0.0)[0] for b in layouts)
-print(f"check without any error, start 2 deg / 10 cm off: translation error at most {1e3 * exact:.4f} mm")
-res = {}
-for size in (1.0, 0.5, 2.0):
-    e = np.array([[errors(b, np.random.default_rng([k, j]), size) for j in range(DRAWS)] for k, b in enumerate(layouts)])
-    q = np.quantile(e, 0.95, axis=1)
-    bad = q[:, 0] >= LIMIT
-    print(f"## injected errors x {size}: 95 % error, median over layouts: translation {100 * np.median(q[:, 0]):.1f} cm, at the boards "
-          f"{100 * np.median(q[:, 1]):.1f}, at 10 m {100 * np.median(q[:, 2]):.1f}, at 20 m {100 * np.median(q[:, 3]):.1f}; {bad.sum()} of {LAYOUTS} layouts at 5 cm or more")
-    half = np.arange(LAYOUTS) < LAYOUTS // 2
-    for name in M[0]:
-        v = np.array([m[name] for m in M])
-        rank = lambda x: np.argsort(np.argsort(x))
-        rho = np.corrcoef(rank(v), rank(q[:, 0]))[0, 1]
-        rho20 = np.corrcoef(rank(v), rank(q[:, 3]))[0, 1]
-        if min(bad[half].sum(), (~bad[half]).sum(), bad[~half].sum(), (~bad[~half]).sum()) < 5:
-            print(f"  {name:26s} rank correlation {rho:+.2f} (20 m: {rho20:+.2f}); too few layouts on one side to choose a threshold")
-            continue
-        c = split(v[half], bad[half])
-        a, b = (v[~half & ~bad] > c).mean(), (v[~half & bad] <= c).mean()
-        print(f"  {name:26s} rank correlation {rho:+.2f} (20 m: {rho20:+.2f}); threshold {abs(c):.2f}; other half: good flagged {100 * a:.0f} %, bad let through "
-              f"{100 * b:.0f} %  {'USABLE' if max(a, b) <= 0.1 else 'not usable'}")
-        res[f"{name} x{size}"] = [float(abs(c)), float(a), float(b), float(rho)]
-if args.json:
-    json.dump(res, open(args.json, "w"), indent=1)
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--json")
+    ap.add_argument("--seed", type=int, default=2026)
+    args = ap.parse_args()
+    g = np.random.default_rng(args.seed)
+    layouts = []
+    while len(layouts) < LAYOUTS:
+        b = layout(g)
+        if len(b) >= 4:
+            layouts.append(b)
+    M = [metrics(b) for b in layouts]
+    exact = max(errors(b, np.random.default_rng(0), 0.0)[0] for b in layouts)
+    print(f"check without any error, start 2 deg / 10 cm off: translation error at most {1e3 * exact:.4f} mm")
+    res = {}
+    for size in (1.0, 0.5, 2.0):
+        e = np.array([[errors(b, np.random.default_rng([k, j]), size) for j in range(DRAWS)] for k, b in enumerate(layouts)])
+        q = np.quantile(e, 0.95, axis=1)
+        bad = q[:, 0] >= LIMIT
+        print(f"## injected errors x {size}: 95 % error, median over layouts: translation {100 * np.median(q[:, 0]):.1f} cm, at the boards "
+              f"{100 * np.median(q[:, 1]):.1f}, at 10 m {100 * np.median(q[:, 2]):.1f}, at 20 m {100 * np.median(q[:, 3]):.1f}; {bad.sum()} of {LAYOUTS} layouts at 5 cm or more")
+        half = np.arange(LAYOUTS) < LAYOUTS // 2
+        for name in M[0]:
+            v = np.array([m[name] for m in M])
+            rank = lambda x: np.argsort(np.argsort(x))
+            rho = np.corrcoef(rank(v), rank(q[:, 0]))[0, 1]
+            rho20 = np.corrcoef(rank(v), rank(q[:, 3]))[0, 1]
+            if min(bad[half].sum(), (~bad[half]).sum(), bad[~half].sum(), (~bad[~half]).sum()) < 5:
+                print(f"  {name:26s} rank correlation {rho:+.2f} (20 m: {rho20:+.2f}); too few layouts on one side to choose a threshold")
+                continue
+            c = split(v[half], bad[half])
+            a, b = (v[~half & ~bad] > c).mean(), (v[~half & bad] <= c).mean()
+            print(f"  {name:26s} rank correlation {rho:+.2f} (20 m: {rho20:+.2f}); threshold {abs(c):.2f}; other half: good flagged {100 * a:.0f} %, bad let through "
+                  f"{100 * b:.0f} %  {'USABLE' if max(a, b) <= 0.1 else 'not usable'}")
+            res[f"{name} x{size}"] = [float(abs(c)), float(a), float(b), float(rho)]
+    if args.json:
+        json.dump(res, open(args.json, "w"), indent=1)
+
+
+if __name__ == "__main__":
+    main()

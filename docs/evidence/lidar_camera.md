@@ -55,6 +55,11 @@ in the un-mirrored image).
 of use of the intrinsics (Required `intrinsics_area_of_use` in validator 1.4); evidence in
 `docs/evidence/validation_cycle3.md`.
 
+1.5.0 (2026-12-16): the KI-2 translation sensitivity of the board layout is recorded
+(`translation_gain`, `translation_gain_dt_y`, `translation_gain_condition`, `translation_gain_boards`), and
+validator 1.5 reports it as an Advisory row `translation_sensitivity`. Nothing else changed: no estimate, no
+check and no threshold. See the KI-2 section below.
+
 Static scene; inputs: camera intrinsics (the Active result, or an external parameter set named by
 the task), one camera stream, one LiDAR stream.
 Result `T_cam_lidar` with p_cam = R p_lidar + t (direction of KITTI `calib_velo_to_cam`).
@@ -330,3 +335,40 @@ layouts (seeds 2026 / 7):
   a linearised parameter sensitivity, so anything beyond Advisory would touch rule 4.12.13.
 - The error model (5 mm offset, 0.3° tilt, 1 % scale, 2 cm noise, independent per board) is an assumption. KITTI's boards
   show tilts of several degrees (H7), far beyond it, so these figures say nothing about accuracy on KITTI.
+
+### The gain as an Advisory indicator (algorithm / validator 1.5, 2026-12-16)
+
+Owner decision of 2026-12-16: report the gain, do not judge with it. Implemented exactly as
+measured above, with no threshold anywhere.
+
+- **What it is.** `translation_gain(groups, R)` in `src/algorithms/src/lidar_camera/planes.cpp`:
+  the 7-parameter (rotation, translation, distance scale) normal matrix H at the solved rotation,
+  every board averaged over its own points; the gain of board *k* is `pinv(H)` times that board's
+  mean Jacobian row, and the reported figure is the translation part added in quadrature over the
+  boards. Dimensionless, so cm per cm is the same number as m per m.
+- **What it says.** If every board's plane distance were independently wrong by 1 cm, the fitted
+  translation would move by *X* cm. It is a property of the layout's geometry, not a measurement of
+  the run's error, and KI-2 found no usable pass/fail line for it (20 / 18 % wrong at the 10 % rule).
+  The `reason` text says so in those words on every surface.
+- **Where it is shown.** One Advisory row with **no comparator and no threshold**, rendered as
+  `information` (`model::is_information` / `status_text`): CLI `validate` and `history`, the GUI
+  validations and acceptance pages, the result viewer and the HTML report. Advisory checks never
+  decide (`compute_outcome`), and a row with no condition raises an *information* hint, not a
+  warning (`src/engine/src/evidence.cpp`). Requirement 4.12.13 is therefore met, as for
+  `translation_std`.
+- **Only what KI-2 measured.** point-to-plane, `board_weighting = equal`, `fit_scale = true`.
+  Otherwise, and for a singular layout or a run made before 1.5, the row states why there is no
+  figure instead of showing one.
+- **Cross-check (synthetic).** `TranslationGain.MatchesTheScriptThatMeasuredIt` builds a fixed
+  three-board layout by the same formula as `scripts/kitti/ki2_layouts.py` and agrees with that
+  script's `metrics()` to 1e-9 (5.252829332217 and 1.105032556179). The script was restructured into
+  a `main()` so its functions can be imported; its output for seed 2026 is unchanged
+  (+0.14 / 0.00 / +0.59 / +0.85 and the same flag rates as the table above).
+- **No outcome moved.** `TranslationSensitivityRow.ReportsAFigureAndDecidesNothing` compares the
+  outcome computed with the row against the outcome computed without it, for a 1.4-era run, a 1.5
+  run, a `board_normals` run and a failing run: equal in all four. The whole suite (195 tests,
+  synthetic and dataset flows, every existing outcome assertion) passes unchanged, and the KITTI
+  CLI flow still reports the same outcome and candidate labelling.
+- **Figures seen so far.** Synthetic nine-board scene 5.8 cm/cm (translation error 0.27 cm, which is
+  the point: the figure is not the error); KITTI drive 0119, 11 boards, 4.8 cm/cm. No reading is
+  attached to either number.

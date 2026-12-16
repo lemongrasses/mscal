@@ -439,7 +439,8 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
          "<style>body{font-family:system-ui,sans-serif;max-width:1000px;margin:24px auto;padding:0 16px;color:#222}"
          "table{border-collapse:collapse;margin:8px 0}td,th{border:1px solid #ccc;padding:4px 8px;text-align:left}"
          ".formal{background:#e6f4ea;border:1px solid #34a853;padding:8px}.diag{background:#fdecea;border:1px solid #d93025;padding:8px}"
-         ".passed{color:#188038}.failed{color:#d93025}.skipped,.not_evaluated{color:#b06000}img{max-width:100%;border:1px solid #ddd}"
+         ".passed{color:#188038}.failed{color:#d93025}.skipped,.not_evaluated{color:#b06000}"
+         ".information{color:#5f6368}img{max-width:100%;border:1px solid #ddd}"
          "</style></head><body>";
     h << "<h1>Calibration report: " << esc(run.kind) << "</h1>";
     if (res.formal && !caution.empty()) {
@@ -504,7 +505,7 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
       for (const auto& c : val->checks) {
         h << "<tr><td>" << esc(c.title) << "</td><td>" << model::to_string(c.check_class) << (c.enabled ? "" : " (off)")
           << "</td><td>" << num(c.value) << " " << esc(c.unit) << "</td><td>" << esc(c.comparator) << " " << num(c.threshold)
-          << "</td><td class=\"" << model::to_string(c.status) << "\">" << model::to_string(c.status) << "</td><td>"
+          << "</td><td class=\"" << model::status_text(c) << "\">" << model::status_text(c) << "</td><td>"
           << esc(c.reason) << "</td></tr>";
       }
       h << "</table>";

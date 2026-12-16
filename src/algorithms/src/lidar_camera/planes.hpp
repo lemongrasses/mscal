@@ -104,6 +104,25 @@ OutlineResult board_outline(const cv::Matx33d& Rb, const cv::Vec3d& tb, const cv
 
 // sqrt of the smallest eigenvalue of mean(n n^T) over unit normals: 0 when all normals lie in
 // one plane (a translation direction is unobservable), 1/sqrt(3) for three orthogonal ones.
+// KI-2 translation sensitivity of a board layout (Advisory information only, requirement 4.12.13).
+// Linearised: if every board's plane distance were independently wrong by one metre, the fitted
+// translation would move by `translation` metres (the boards' contributions added in quadrature).
+// A property of the layout's geometry, not of this result's error: it says how strongly plane-distance
+// errors of any origin are turned into translation, not how large those errors are.
+//
+// H is the 7-parameter (rotation, translation, distance scale) normal matrix at `R`, every board
+// weighted equally (its points averaged), as `scripts/kitti/ki2_layouts.py` builds it; the gain of
+// board k is pinv(H) times that board's mean Jacobian row. Defined for the point-to-plane estimator
+// with equal board weights and a free scale, which is what KI-2 measured; `ok` is false for fewer than
+// two boards, a board without points, or a non-finite result.
+struct GainResult {
+  bool ok = false;
+  double translation = 0;  // m of translation per m of independent plane-distance offset per board
+  double dt_y = 0;         // its vertical (camera y) component alone
+  double condition = 0;    // largest / smallest retained singular value of H
+};
+GainResult translation_gain(const std::vector<PlaneGroup>& groups, const cv::Matx33d& R);
+
 double normal_diversity(const std::vector<cv::Vec3d>& normals);
 double rotation_angle_deg(const cv::Matx33d& a, const cv::Matx33d& b);
 

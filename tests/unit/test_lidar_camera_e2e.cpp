@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdio>
 #include <fstream>
 #include <iostream>
@@ -168,6 +169,27 @@ class LidarCameraE2E : public ::testing::Test {
     EXPECT_EQ(doc["status"], "candidate");  // owner 2026-11-04: candidate, never formal (schema v3)
     EXPECT_EQ(doc["accuracy_acceptance"]["result_class"], "candidate");
     EXPECT_FALSE(ex.value().accuracy_limitation.empty());
+    // KI-2 translation sensitivity (algorithm/validator 1.5): reported for information only. It must
+    // state a figure, decide nothing, and raise no warning; the outcome above is unchanged by it.
+    ASSERT_TRUE(d.contains("translation_gain")) << d.value("translation_gain_not_computed", "missing");
+    EXPECT_GT(d["translation_gain"].get<double>(), 0.0);
+    EXPECT_TRUE(std::isfinite(d["translation_gain"].get<double>()));
+    EXPECT_GE(d["translation_gain_boards"].get<int>(), 3);
+    const model::CheckResult* sens = nullptr;
+    for (const auto& c : v.value().checks) {
+      if (c.id == "translation_sensitivity") sens = &c;
+    }
+    ASSERT_NE(sens, nullptr) << "the validator reports no translation-sensitivity row";
+    EXPECT_EQ(sens->check_class, model::CheckClass::Advisory);
+    EXPECT_TRUE(sens->threshold.is_null()) << "a reported figure must carry no threshold";
+    EXPECT_TRUE(sens->comparator.empty()) << "a reported figure must carry no comparator";
+    EXPECT_TRUE(sens->value.is_number());
+    EXPECT_TRUE(model::is_information(*sens));
+    EXPECT_EQ(model::status_text(*sens), "information");
+    EXPECT_NE(sens->reason.find("not a measurement of this result's error"), std::string::npos) << sens->reason;
+    std::cout << "translation sensitivity: " << sens->value.get<double>() << " " << sens->unit << " ["
+              << model::status_text(*sens) << "] " << sens->reason << "\n";
+    EXPECT_NE(html.find(">information<"), std::string::npos) << "the HTML report does not show it as information";
     EXPECT_NE(outcome_text(*engine_, v.value()).find("accuracy not formally accepted"), std::string::npos);
     for (const char* f : {"calib_velo_to_cam.txt", "lidar_camera.yaml"}) {
       std::ifstream in(opts.out_dir / f);

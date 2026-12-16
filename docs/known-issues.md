@@ -12,7 +12,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 |---|---|---|---|
 | KI-4 odometry scale | **Yes** | LAB_Survey_2 ground truth had never been used | Corrected 2026-12-15: 1.8 % short on UZH, no scale error established on LAB (entry below; the 2026-12-11 numbers are withdrawn) |
 | KI-3 vertical offset | **Partly** | Nine hypotheses tested on the five drives; the laser index is recoverable from the file order after all | Done 2026-12-15: point_to_plane is off, not the reference; source not found (entry below) |
-| KI-2 one-depth boards | **Partly** | Layout metrics on synthetic scenes with a known answer | Done 2026-12-15: none is usable as a check, the spread of board distances least of all (entry below) |
+| KI-2 one-depth boards | **Partly** | Layout metrics on synthetic scenes with a known answer | Done 2026-12-15: none is usable as a check, the spread of board distances least of all (entry below). The gain is reported as an Advisory figure since 2026-12-16; the accuracy problem stays open |
 | KI-7 limitation (one-cell band) | No new question | The band errors are measured (cycle 2); the owner kept the band and the capture window now shows it | Closed for now (owner decision) |
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
@@ -107,6 +107,15 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   spread of board distances, is **withdrawn**: it does not separate layouts with small and large translation errors
   (about half wrong on each side). Neither do the other metrics at the 10 % set beforehand. The best, the gain from
   board misfit to translation (rank correlation 0.82–0.85), is a candidate for an Advisory figure (owner decision).
+- 2026-12-16 (owner decision): the gain is now **reported, not judged**. Algorithm `lidar_camera.target_planes` 1.5
+  records it and validator 1.5 shows it as one Advisory row `translation_sensitivity` with **no comparator and no
+  threshold**, rendered as `information`: "an independent plane-distance error of 1 cm on each board would move the
+  translation by X cm — linearised sensitivity of the layout, not a measurement of this result's error, and no
+  accuracy criterion". Advisory never decides (requirement 4.12.13) and a row with no condition raises an information
+  hint, not a warning. Computed only for what KI-2 measured (point-to-plane, equal boards, free scale); otherwise the
+  row says why there is no figure. Cross-checked against `ki2_layouts.py` to 1e-9; outcomes and candidate labelling
+  are unchanged, shown by comparing each outcome with and without the row on four cases and by the full suite.
+  **No acceptance rule changed, and no threshold exists to change one.** Evidence: `docs/evidence/lidar_camera.md`.
 - Treat every Passed LiDAR–camera validation as unverified in translation; results stay candidates. Next: an
   independent measurement, for example the checkerboard pattern test of KI-3 (H8), which sees what the plane
   distances do not, as a held-out check on synthetic data first.
@@ -127,7 +136,11 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
     the same places, so a laser's error cannot be told from a board place's. Correcting them does not close the gap.
   - **Camera side:** not the source of the board tilts (the same in all four cameras), but the offset still differs by up to
     12 cm between cameras on one drive, unexplained.
-  - **Not answered:** one laser block; laser offsets tilting boards that few lasers hit (undecided).
+  - **Not answered:** one laser block; laser offsets tilting boards that few lasers hit (undecided); a per-laser
+    *elevation-angle* error (distinct from H3's range offsets and H5's constant elevation error), which
+    arXiv 2611.23972 reports for 128-channel units with a CAD reference. Its effects there are millimetres, mostly
+    along the camera axis, not centimetres vertically, so it is not shown to explain this gap; untested here, and any
+    test needs an addendum first. Literature, not evidence of ours.
   - **Source not found.** No algorithm change is justified; the default method stays.
 - Next: scenes with boards in different places (KITTI's are nearly identical on all drives) and more than 15 lasers on each.
 

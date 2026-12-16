@@ -683,6 +683,24 @@ class PlaneAlgorithm final : public Algorithm {
       out.diagnostics["board_outline_median_offset_m"] = {m[0], m[1], m[2]};
       out.diagnostics["board_outline_offset_m"] = cv::norm(m);
     }
+    // ---- KI-2 translation sensitivity (Advisory information, algorithm 1.5). How strongly an
+    // independent plane-distance error on each board is turned into translation by this layout's
+    // geometry. Not a prediction of this result's translation error: KI-2 (2026-12-15) showed it
+    // ranks layouts but gives no usable pass/fail line, so it is reported, never judged.
+    // Defined for what KI-2 measured: point-to-plane, equal board weights, free scale.
+    if (s.rotation_from_normals || !s.equal_boards || !s.fit_scale) {
+      std::string why = "measured only for rotation_from = point_to_plane with board_weighting = equal and fit_scale = true; this run used ";
+      why += s.rotation_from_normals ? "rotation_from = board_normals" : !s.equal_boards ? "board_weighting = points" : "fit_scale = false";
+      out.diagnostics["translation_gain_not_computed"] = why;
+    } else if (const auto gain = translation_gain(groups, pose.R); gain.ok) {
+      out.diagnostics["translation_gain"] = gain.translation;
+      out.diagnostics["translation_gain_dt_y"] = gain.dt_y;
+      out.diagnostics["translation_gain_condition"] = gain.condition;
+      out.diagnostics["translation_gain_boards"] = groups.size();
+    } else {
+      out.diagnostics["translation_gain_not_computed"] = "the layout's normal matrix is singular or the gain is not finite";
+    }
+
     double depth_min = 1e9, depth_max = 0;
     for (std::size_t k = 0; k < groups.size(); ++k) {
       const double z = cv::norm(boards[group_board[k]].centre);
@@ -807,6 +825,33 @@ class PlaneValidator final : public Validator {
                                          enabled(c)));
     }
     push("translation_std", d.value("translation_std_m", 1e9));
+    // KI-2 translation sensitivity: reported, never judged. An Advisory row with no threshold and no
+    // comparator, so it cannot decide the outcome (requirement 4.12.13) and raises no warning; the
+    // figure is dimensionless, so cm per cm is the same number as metres per metre.
+    {
+      const CheckSpec c = spec("translation_sensitivity");
+      model::CheckResult r;
+      r.id = c.id;
+      r.title = c.title;
+      r.check_class = c.check_class;
+      r.unit = c.unit;
+      if (d.contains("translation_gain") && d["translation_gain"].is_number()) {
+        r.value = d["translation_gain"].get<double>();
+        char b[320];
+        std::snprintf(b, sizeof(b),
+                      "the geometry of these %d boards turns an independent plane-distance error of 1 cm on each board into "
+                      "%.1f cm of translation (vertical component %.1f cm). Linearised sensitivity of the layout, not a "
+                      "measurement of this result's error, and no accuracy criterion (KI-2): a large figure means the "
+                      "translation is weakly determined, a small one does not make it accurate",
+                      static_cast<int>(d.value("translation_gain_boards", 0)), d["translation_gain"].get<double>(),
+                      d.value("translation_gain_dt_y", 0.0));
+        r.reason = b;
+      } else {
+        r.reason = d.value("translation_gain_not_computed",
+                           std::string("the run has no translation-sensitivity statistic (algorithm < 1.5.0); run it again"));
+      }
+      out.checks.push_back(r);
+    }
     area::push_area_checks(info_, ctx.run, thr, enabled, out.checks);
     out.data = {{"evaluated", "recorded statistics of the run (same scene; not an independent recording)"}};
     if (d.contains(area::kAreaKey)) out.data[area::kAreaKey] = d[area::kAreaKey];
@@ -871,6 +916,7 @@ AlgorithmInfo make_info() {
       {"board_coverage", "Detected boards that have LiDAR points", CheckClass::Optional, 0.5, ">=", "fraction", true, true},
       {"translation_std", "Translation standard deviation (from the residual; optimistic)", CheckClass::Advisory, 0.02, "<=", "m", true, true},
       {"board_outline", "Median in-plane offset of free-standing boards' LiDAR outline from their corner grid (blind to rotation/translation trade-offs at one board depth)", CheckClass::Advisory, 0.03, "<=", "m", true, true},
+      {"translation_sensitivity", "Translation sensitivity of this board layout: cm of translation per cm of independent plane-distance error on each board (information, not this result's error)", CheckClass::Advisory, Json(), "", "cm/cm", false, true},
   };
   for (auto& c : area::area_check_specs()) info.checks.push_back(std::move(c));
   return info;

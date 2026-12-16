@@ -426,6 +426,62 @@ double normal_diversity(const std::vector<cv::Vec3d>& normals) {
   return std::sqrt(std::max(values[0], 0.0));
 }
 
+GainResult translation_gain(const std::vector<PlaneGroup>& groups, const cv::Matx33d& R) {
+  GainResult out;
+  const std::size_t boards = groups.size();
+  if (boards < 2) return out;
+  // Normal matrix with every board averaged over its own points (equal boards), and each board's mean
+  // Jacobian row, which is how a shift of that board's plane distance enters the normal equations.
+  cv::Matx<double, 7, 7> H = cv::Matx<double, 7, 7>::zeros();
+  std::vector<cv::Matx<double, 7, 1>> rows(boards);
+  for (std::size_t k = 0; k < boards; ++k) {
+    const auto& g = groups[k];
+    const std::size_t n_points = g.lidar_points.size();
+    if (n_points == 0) return out;
+    const cv::Vec3d n = g.cam_plane.n;
+    const double d = g.cam_plane.d;
+    cv::Matx<double, 7, 7> hk = cv::Matx<double, 7, 7>::zeros();
+    cv::Vec3d cross_sum(0, 0, 0);
+    for (const auto& p : g.lidar_points) {
+      const cv::Vec3d c = (R * p).cross(n);
+      const cv::Matx<double, 7, 1> j(c[0], c[1], c[2], n[0], n[1], n[2], d);
+      hk += j * j.t();
+      cross_sum += c;
+    }
+    H += hk * (1.0 / static_cast<double>(n_points));
+    cross_sum *= 1.0 / static_cast<double>(n_points);
+    rows[k] = cv::Matx<double, 7, 1>(cross_sum[0], cross_sum[1], cross_sum[2], n[0], n[1], n[2], d);
+  }
+  // Pseudo-inverse of H, directions below rcond of the largest singular value dropped (as numpy's pinv).
+  constexpr double kRcond = 1e-14;
+  cv::Mat w, u, vt;
+  cv::SVD::compute(cv::Mat(H), w, u, vt, cv::SVD::FULL_UV);
+  const double w_max = w.at<double>(0);
+  if (!(w_max > 0) || !std::isfinite(w_max)) return out;
+  cv::Mat inv_w = cv::Mat::zeros(7, 7, CV_64F);
+  double w_min = w_max;
+  for (int i = 0; i < 7; ++i) {
+    const double wi = w.at<double>(i);
+    if (wi > kRcond * w_max) {
+      inv_w.at<double>(i, i) = 1.0 / wi;
+      w_min = std::min(w_min, wi);
+    }
+  }
+  const cv::Mat pinv = vt.t() * inv_w * u.t();
+  double sum_sq = 0, sum_sq_y = 0;
+  for (const auto& row : rows) {
+    const cv::Mat gk = pinv * cv::Mat(row);
+    const double tx = gk.at<double>(3), ty = gk.at<double>(4), tz = gk.at<double>(5);
+    sum_sq += tx * tx + ty * ty + tz * tz;
+    sum_sq_y += ty * ty;
+  }
+  out.translation = std::sqrt(sum_sq);
+  out.dt_y = std::sqrt(sum_sq_y);
+  out.condition = w_max / w_min;
+  out.ok = std::isfinite(out.translation) && std::isfinite(out.dt_y);
+  return out;
+}
+
 double rotation_angle_deg(const cv::Matx33d& a, const cv::Matx33d& b) {
   const cv::Matx33d d = a.t() * b;
   const double c = std::clamp((cv::trace(d) - 1.0) / 2.0, -1.0, 1.0);

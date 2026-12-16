@@ -100,7 +100,7 @@ void print_validation(Engine& eng, const model::Validation& v) {
   std::cout << "validation " << v.id << " (" << model::to_string(v.mode) << ", acceptance rev "
             << v.acceptance_revision << "): " << mscal::engine::outcome_text(eng, v) << "\n";
   for (const auto& c : v.checks) {
-    std::printf("  %-14s %-10s %-24s %10s %2s %-8s %s\n", model::to_string(c.status).c_str(),
+    std::printf("  %-14s %-10s %-24s %10s %2s %-8s %s\n", model::status_text(c).c_str(),
                 model::to_string(c.check_class).c_str(), c.id.c_str(), val_str(c.value).c_str(),
                 c.comparator.c_str(), val_str(c.threshold).c_str(),
                 (c.enabled ? c.reason : "(disabled) " + c.reason).c_str());

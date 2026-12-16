@@ -24,6 +24,13 @@ Outcome compute_outcome(const std::vector<CheckResult>& checks) {
   return any_missing ? Outcome::Inconclusive : Outcome::Passed;
 }
 
+bool is_information(const CheckResult& c) {
+  return c.check_class == CheckClass::Advisory && c.comparator.empty() && c.threshold.is_null() &&
+         c.status == CheckStatus::NotEvaluated;
+}
+
+std::string status_text(const CheckResult& c) { return is_information(c) ? "information" : to_string(c.status); }
+
 std::string slot_key(const std::string& kind, const std::vector<std::string>& sensors) {
   std::string key = kind + ":";
   for (std::size_t i = 0; i < sensors.size(); ++i) {

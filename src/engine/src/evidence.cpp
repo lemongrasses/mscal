@@ -758,7 +758,9 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
       const std::string advice_text = it != kind_advice.end() ? it->second : ck.reason;
       const std::string unit = ck.unit.empty() ? "" : " " + ck.unit;
       if (ck.check_class == model::CheckClass::Advisory) {  // never decides: a warning, not a failed check
-        ev.hints.push_back({Level::Warning, ck.title + " " + model::to_string(ck.status) +
+        // A reported figure states no condition, so it is information, not a warning.
+        const Level level = model::is_information(ck) ? Level::Info : Level::Warning;
+        ev.hints.push_back({level, ck.title + " " + model::status_text(ck) +
                                                 (ck.value.is_number() ? " (" + fmt_g(ck.value.get<double>()) + unit + ")" : "") +
                                                 (advice_text.empty() ? "" : ": " + advice_text)});
         continue;

@@ -6,7 +6,9 @@
 
 #include <opencv2/calib3d.hpp>
 
+#include "lidar_camera/lidar_camera.hpp"
 #include "lidar_camera/planes.hpp"
+#include "mscal/algorithms/algorithm.hpp"
 
 namespace mscal::algorithms::lidar_camera {
 namespace {
@@ -192,6 +194,189 @@ TEST(LidarCameraPlanes, SegmentationSeparatesBoardFromWall) {
     }
   }
   EXPECT_TRUE(found) << "free-standing board not segmented on its own";
+}
+
+// KI-2 translation sensitivity, cross-checked against the Python that measured it
+// (scripts/kitti/ki2_layouts.py: metrics()["gain translation (added)"] / ["gain dt y"]). The layout
+// below is built by the same formula in both, so the two implementations must agree to many digits;
+// the reference numbers were produced by that script and are fixed here.
+TEST(TranslationGain, MatchesTheScriptThatMeasuredIt) {
+  const cv::Vec3d T(0.1, -0.2, 0.05);  // ki2_layouts.T: LiDAR position in the camera frame
+  struct Spec { cv::Vec3d centre, normal; int m; };
+  const std::vector<Spec> specs = {{{2.0, 0.3, 5.0}, {0.10, 0.20, -0.90}, 5},
+                                   {{-1.5, -0.4, 8.0}, {-0.15, 0.05, -0.95}, 4},
+                                   {{0.5, 0.8, 12.0}, {0.05, -0.30, -0.95}, 6}};
+  std::vector<PlaneGroup> groups;
+  for (const auto& sp : specs) {
+    const cv::Vec3d n = sp.normal / cv::norm(sp.normal);
+    PlaneGroup g;
+    g.cam_plane = Plane{n, -n.dot(sp.centre)};
+    cv::Vec3d ex = cv::Vec3d(0, 1, 0).cross(n);
+    ex /= cv::norm(ex);
+    const cv::Vec3d ey = n.cross(ex);
+    for (int i = 0; i < sp.m; ++i) {
+      for (int j = 0; j < sp.m; ++j) {
+        const double u = -0.5 + i / (sp.m - 1.0), v = -0.35 + 0.7 * j / (sp.m - 1.0);
+        g.lidar_points.push_back(sp.centre + u * ex + v * ey - T);
+      }
+    }
+    groups.push_back(std::move(g));
+  }
+  ASSERT_EQ(groups[0].lidar_points.size(), 25u);
+  ASSERT_EQ(groups[2].lidar_points.size(), 36u);
+  const auto gain = translation_gain(groups, cv::Matx33d::eye());
+  ASSERT_TRUE(gain.ok);
+  EXPECT_NEAR(gain.translation, 5.252829332217, 1e-9);  // ki2_layouts.py, same layout
+  EXPECT_NEAR(gain.dt_y, 1.105032556179, 1e-9);
+  EXPECT_GT(gain.condition, 1.0);
+  // It is a property of the layout, not of a pose error: the same boards seen from a rotated LiDAR
+  // frame give the same sensitivity.
+  std::vector<PlaneGroup> turned = groups;
+  const cv::Matx33d R = rot({0.03, -0.02, 0.05});
+  for (auto& g : turned) {
+    for (auto& p : g.lidar_points) p = R.t() * p;
+  }
+  const auto same = translation_gain(turned, R);
+  ASSERT_TRUE(same.ok);
+  EXPECT_NEAR(same.translation, gain.translation, 1e-9);
+
+  // Not computable: fewer than two boards, or a board without points.
+  EXPECT_FALSE(translation_gain({groups[0]}, cv::Matx33d::eye()).ok);
+  std::vector<PlaneGroup> empty_board = {groups[0], PlaneGroup{}};
+  EXPECT_FALSE(translation_gain(empty_board, cv::Matx33d::eye()).ok);
+}
+
+// Boards spread in depth and tilt are less sensitive than boards crowded at one depth: the figure
+// ranks layouts (KI-2 rank correlation 0.82-0.85), which is all it is reported for.
+TEST(TranslationGain, CrowdedLayoutIsMoreSensitiveThanASpreadOne) {
+  std::mt19937 rng(7);
+  auto make = [&](const std::vector<cv::Vec3d>& centres, const std::vector<cv::Vec3d>& normals) {
+    std::vector<PlaneGroup> gs;
+    for (std::size_t k = 0; k < centres.size(); ++k) {
+      PlaneGroup g;
+      cv::Vec3d n = normals[k] / cv::norm(normals[k]);
+      g.cam_plane = Plane{n, -n.dot(centres[k])};
+      g.lidar_points = patch(centres[k], n, 1.0, 0.7, 0.05, 0.0, rng);
+      gs.push_back(std::move(g));
+    }
+    return gs;
+  };
+  const auto crowded = make({{-1, 0, 6}, {0, 0, 6}, {1, 0, 6}, {0, 0.6, 6}},
+                            {{0, 0, -1}, {0.02, 0, -1}, {-0.02, 0, -1}, {0, 0.03, -1}});
+  const auto spread = make({{-2, -0.5, 3}, {0, 0.5, 7}, {2, -0.3, 12}, {0.5, 1.0, 18}},
+                           {{0.5, 0.2, -1}, {-0.3, -0.4, -1}, {0.4, 0.5, -1}, {-0.5, 0.3, -1}});
+  const auto gc = translation_gain(crowded, cv::Matx33d::eye());
+  const auto gs = translation_gain(spread, cv::Matx33d::eye());
+  ASSERT_TRUE(gc.ok);
+  ASSERT_TRUE(gs.ok);
+  EXPECT_GT(gc.translation, gs.translation) << "crowded " << gc.translation << " vs spread " << gs.translation;
+}
+
+// The reported figure must never move an outcome, and a run made before algorithm 1.5 must still
+// validate: it keeps every other check and says why the figure is absent.
+TEST(TranslationSensitivityRow, ReportsAFigureAndDecidesNothing) {
+  Registry reg;
+  register_builtin(reg);
+  const auto validator = reg.validator(kValidatorId);
+  ASSERT_TRUE(validator);
+  const auto info = make_info();
+
+  // Diagnostics of a good run, as algorithm 1.4 recorded them (no translation_gain).
+  Json d = {{"boards_with_points", 9},        {"boards_detected", 9},
+            {"residual_rms_m", 0.01},         {"residual_points", 900},
+            {"normal_diversity", 0.4},        {"translation_std_m", 0.004},
+            {"lobo_evaluated", 9},            {"lobo_max_rms_m", 0.02},
+            {"distance_scale", 1.001},        {"normal_agreement_held_out_median_deg", 0.6},
+            {"normal_agreement_held_out_boards", 9}, {"board_outline_offset_m", 0.007},
+            {"board_outline_boards", 6},      {"rotation_from", "point_to_plane"}};
+
+  model::Task task;
+  task.id = "task-1";
+  task.kind = "lidar_camera";
+  const auto validate_with = [&](const Json& diagnostics) {
+    model::Run run;
+    run.id = "run-1";
+    run.task_id = task.id;
+    run.kind = "lidar_camera";
+    run.algorithm_id = kAlgorithmId;
+    run.algorithm_version = "1.4.0";
+    run.status = model::RunStatus::Succeeded;
+    run.diagnostics = diagnostics;
+    CancelToken never;
+    const ValidationContext ctx{run, {}, task, model::ValidationMode::Acceptance, {}, {}, never};
+    return validator->validate(ctx);
+  };
+  const auto row_of = [](const ValidationOutput& out) {
+    const model::CheckResult* r = nullptr;
+    for (const auto& c : out.checks) {
+      if (c.id == "translation_sensitivity") r = &c;
+    }
+    return r;
+  };
+  // The outcome with the row and the outcome without it, for every case.
+  const auto outcome_without_row = [](const ValidationOutput& out) {
+    std::vector<model::CheckResult> rest;
+    for (const auto& c : out.checks) {
+      if (c.id != "translation_sensitivity") rest.push_back(c);
+    }
+    return model::compute_outcome(rest);
+  };
+
+  {  // 1.4 run: the figure is absent and said to be absent; nothing else changes.
+    const auto out = validate_with(d);
+    const auto* row = row_of(out);
+    ASSERT_NE(row, nullptr);
+    EXPECT_TRUE(model::is_information(*row));
+    EXPECT_EQ(model::status_text(*row), "information");
+    EXPECT_TRUE(row->value.is_null());
+    EXPECT_NE(row->reason.find("algorithm < 1.5.0"), std::string::npos) << row->reason;
+    EXPECT_EQ(model::compute_outcome(out.checks), outcome_without_row(out));
+  }
+  {  // 1.5 run: the figure is reported, and the outcome is the same as without the row.
+    Json with = d;
+    with["translation_gain"] = 5.81;
+    with["translation_gain_dt_y"] = 4.9;
+    with["translation_gain_boards"] = 9;
+    const auto out = validate_with(with);
+    const auto* row = row_of(out);
+    ASSERT_NE(row, nullptr);
+    EXPECT_TRUE(model::is_information(*row));
+    EXPECT_DOUBLE_EQ(row->value.get<double>(), 5.81);
+    EXPECT_TRUE(row->threshold.is_null());
+    EXPECT_TRUE(row->comparator.empty());
+    EXPECT_NE(row->reason.find("5.8 cm of translation"), std::string::npos) << row->reason;
+    EXPECT_NE(row->reason.find("not a measurement of this result's error"), std::string::npos) << row->reason;
+    EXPECT_EQ(model::compute_outcome(out.checks), outcome_without_row(out));
+  }
+  {  // An estimator KI-2 did not measure: the reason says so instead of a figure.
+    Json other = d;
+    other["rotation_from"] = "board_normals";
+    other["translation_gain_not_computed"] = "measured only for rotation_from = point_to_plane with board_weighting = equal and fit_scale = true; this run used rotation_from = board_normals";
+    const auto out = validate_with(other);
+    const auto* row = row_of(out);
+    ASSERT_NE(row, nullptr);
+    EXPECT_TRUE(model::is_information(*row));
+    EXPECT_TRUE(row->value.is_null());
+    EXPECT_NE(row->reason.find("board_normals"), std::string::npos) << row->reason;
+    EXPECT_EQ(model::compute_outcome(out.checks), outcome_without_row(out));
+  }
+  {  // A failing run stays failed, and the row is still only information.
+    Json bad = d;
+    bad["residual_rms_m"] = 0.5;  // violates the Required residual_rms
+    bad["translation_gain"] = 900.0;
+    bad["translation_gain_boards"] = 9;
+    const auto out = validate_with(bad);
+    EXPECT_EQ(model::compute_outcome(out.checks), model::Outcome::Failed);
+    EXPECT_EQ(model::compute_outcome(out.checks), outcome_without_row(out));
+    EXPECT_TRUE(model::is_information(*row_of(out)));
+  }
+  // The spec itself: Advisory, no threshold, no comparator, not adjustable.
+  const CheckSpec* spec = find_check(info, "translation_sensitivity");
+  ASSERT_NE(spec, nullptr);
+  EXPECT_EQ(spec->check_class, model::CheckClass::Advisory);
+  EXPECT_TRUE(spec->default_threshold.is_null());
+  EXPECT_TRUE(spec->comparator.empty());
+  EXPECT_FALSE(spec->threshold_adjustable);
 }
 
 }  // namespace

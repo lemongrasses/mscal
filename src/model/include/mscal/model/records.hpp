@@ -263,6 +263,15 @@ struct Validation {
 // check Failed -> Failed; else any of them Skipped/NotEvaluated -> Inconclusive; else, if at
 // least one was evaluated -> Passed; no checks -> NotEvaluated. Advisory never decides.
 Outcome compute_outcome(const std::vector<CheckResult>& checks);
+// An Advisory check that reports a figure and states no condition at all: no comparator, no
+// threshold, and a status that was never decided. It decides nothing (compute_outcome skips every
+// Advisory check) and raises no warning; surfaces show it as "information". A check with a real
+// pass/fail condition is never one of these, even an Advisory one with no numeric threshold
+// (camera_intrinsics `distortion_monotonic_corners` passes or fails and keeps its own status).
+bool is_information(const CheckResult& c);
+// The status word to show for a check: "information" for the above, else to_string(c.status).
+std::string status_text(const CheckResult& c);
+
 
 // ---------------------------------------------------------------- active
 
