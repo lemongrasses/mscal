@@ -88,23 +88,13 @@ std::vector<fs::path> sorted_entries(const fs::path& dir) {
   return out;
 }
 
-// Records that could not be read are not quietly left out of the list: each is noted, by file, so
-// the surface that listed the rest can say how many it could not read and why (KI-9).
+// Records that could not be read are not quietly left out of the lists: unreadable_records() reads
+// the record directories again and keeps the reason for each file it could not read (KI-9).
 using LoadProblems = std::map<std::string, std::string>;
 
-// A list call is the account's only source, so it replaces what it knew about that directory:
-// a record that was repaired, or removed, must not leave a problem behind.
-void forget_problems_under(LoadProblems* problems, const fs::path& dir) {
-  if (!problems) return;
-  for (auto it = problems->begin(); it != problems->end();) {
-    it = fs::path(it->first).parent_path() == dir ? problems->erase(it) : std::next(it);
-  }
-}
-
 template <class T>
-std::vector<T> load_all(const fs::path& dir, LoadProblems* problems) {
+std::vector<T> load_all(const fs::path& dir, LoadProblems* problems = nullptr) {
   std::vector<T> out;
-  forget_problems_under(problems, dir);
   for (const auto& p : sorted_entries(dir)) {
     if (p.extension() != ".json" || p.filename().string().front() == '.') continue;
     auto r = load_record<T>(p);
@@ -320,7 +310,7 @@ Result<model::Dataset> WorkspaceStore::dataset(const std::string& id) const {
 
 std::vector<model::Dataset> WorkspaceStore::datasets() const {
   std::lock_guard<std::mutex> g(mu_);
-  return load_all<model::Dataset>(root_ / "datasets", &load_problems_);
+  return load_all<model::Dataset>(root_ / "datasets");
 }
 
 fs::path WorkspaceStore::resolve_dataset_path(const model::Dataset& d) const {
@@ -343,7 +333,7 @@ Result<model::ExternalParameterSet> WorkspaceStore::parameters(const std::string
 
 std::vector<model::ExternalParameterSet> WorkspaceStore::parameter_sets() const {
   std::lock_guard<std::mutex> g(mu_);
-  return load_all<model::ExternalParameterSet>(root_ / "params", &load_problems_);
+  return load_all<model::ExternalParameterSet>(root_ / "params");
 }
 
 Status WorkspaceStore::save_task(const model::Task& t) {
@@ -358,7 +348,7 @@ Result<model::Task> WorkspaceStore::task(const std::string& id) const {
 
 std::vector<model::Task> WorkspaceStore::tasks() const {
   std::lock_guard<std::mutex> g(mu_);
-  return load_all<model::Task>(root_ / "tasks", &load_problems_);
+  return load_all<model::Task>(root_ / "tasks");
 }
 
 fs::path WorkspaceStore::run_dir(const std::string& run_id) const {
@@ -448,20 +438,27 @@ std::vector<model::Run> WorkspaceStore::runs() const {
   std::vector<model::Run> out;
   for (const auto& p : sorted_entries(root_ / "runs")) {
     if (!fs::is_directory(p)) continue;
-    const fs::path file = p / "run.json";
-    forget_problems_under(&load_problems_, p);
-    auto r = load_record<model::Run>(file);
+    auto r = load_record<model::Run>(p / "run.json");
     if (r.ok()) out.push_back(std::move(r).value());
-    else load_problems_[file.string()] = r.error().message;
   }
   return out;
 }
 
 std::vector<std::string> WorkspaceStore::unreadable_records() const {
   std::lock_guard<std::mutex> g(mu_);
+  LoadProblems problems;  // by file, so the order is the same from one call to the next
+  load_all<model::Dataset>(root_ / "datasets", &problems);
+  load_all<model::ExternalParameterSet>(root_ / "params", &problems);
+  load_all<model::Task>(root_ / "tasks", &problems);
+  load_all<model::Validation>(root_ / "validations", &problems);
+  for (const auto& p : sorted_entries(root_ / "runs")) {
+    if (!fs::is_directory(p)) continue;
+    const fs::path file = p / "run.json";
+    if (auto r = load_record<model::Run>(file); !r.ok()) problems[file.string()] = r.error().message;
+  }
   std::vector<std::string> out;
-  out.reserve(load_problems_.size());
-  for (const auto& [file, why] : load_problems_) out.push_back(why);
+  out.reserve(problems.size());
+  for (const auto& [file, why] : problems) out.push_back(why);
   return out;
 }
 
@@ -482,7 +479,7 @@ Result<model::Validation> WorkspaceStore::validation(const std::string& id) cons
 
 std::vector<model::Validation> WorkspaceStore::validations() const {
   std::lock_guard<std::mutex> g(mu_);
-  return load_all<model::Validation>(root_ / "validations", &load_problems_);
+  return load_all<model::Validation>(root_ / "validations");
 }
 
 Result<model::AdoptionEvent> WorkspaceStore::append_event(model::AdoptionEvent e) {

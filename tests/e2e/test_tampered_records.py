@@ -139,6 +139,18 @@ def main():
         state, _ = adopted(cli)
         check(state == "Adopted", f"state after restoring the validation {state!r}")
 
+        # 3b. The hash blanked and a value changed: the one edit the hash itself cannot catch, so a
+        # sealed record that carries no hash at all must be a problem in its own right.
+        before = rewrite(run_json, lambda d: (d.update(content_sha256=""),
+                                              d["result"]["intrinsics"].update(fx=9999.0)))
+        state, status = adopted(cli)
+        check(state.startswith("Not valid"), f"state with the hash blanked: {state!r}")
+        check("carries no content hash" in status, status)
+        out = cli("export", "--slot", slot, "--out", os.path.join(cli.root, "export_nohash"))
+        check(out.startswith("DIAGNOSTIC"), out)
+        restore(run_json, before)
+        check(adopted(cli)[0] == "Adopted", "state after restoring the hash")
+
         # 4. A record this build cannot read at all must not simply be absent from the lists.
         with open(run_json) as f:
             good = f.read()
@@ -149,8 +161,29 @@ def main():
         check("could not be read" in p.stderr and "run.json" in p.stderr, p.stderr)
         p = cli.raw("workflow")
         check("could not be read" in p.stdout, p.stdout)
-        state, status = adopted(cli)
-        check("unreadable" in status, status)
+        p = cli.raw("status")
+        check("unreadable" in p.stdout, p.stdout)          # the Active slot says its records are gone
+        check("could not be read" in p.stderr, p.stderr)   # and the file is named
+
+        # A run nothing points at: status reads the Active records by id and would never look at this
+        # one, so the note has to come from reading the record directories, not from what was listed.
+        restore(run_json, good)
+        cli("run", "latest")
+        other = cli.latest_run()
+        check(other["id"] != run["id"], "a second run")
+        other_json = os.path.join(cli.run_dir(other["id"]), "run.json")
+        with open(other_json) as f:
+            other_good = f.read()
+        with open(other_json, "w") as f:
+            f.write(other_good[: len(other_good) // 2])
+        p = cli.raw("status")
+        check(adopted(cli)[0] == "Adopted", "the Active result is untouched by a damaged other run")
+        check("could not be read" in p.stderr and other["id"] in p.stderr, p.stderr)
+        restore(other_json, other_good)
+        check(cli.raw("status").stderr.find("could not be read") == -1, "no note once it is readable again")
+
+        with open(run_json, "w") as f:
+            f.write(good[: len(good) // 2])
 
         # The same file written by a newer mscal: the note must say so, not call it corrupt.
         with open(run_json, "w") as f:

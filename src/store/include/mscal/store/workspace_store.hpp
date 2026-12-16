@@ -116,9 +116,9 @@ class WorkspaceStore {
   std::vector<std::string> modified_artifacts(const model::Run& run) const;
 
   // Record files that could not be read at all (bad JSON, a schema this build does not read, a
-  // record whose fields do not fit), one sentence each, newest problem per file. A list call keeps
-  // this up to date for the directory it read, so a surface that lists records can say how many it
-  // could not read instead of dropping them without a word.
+  // record whose fields do not fit), one sentence each. A surface that lists records calls this so
+  // that it can say what is missing from its list instead of dropping it without a word. It reads
+  // the record directories again, so it is always current and never reports a repaired record.
   std::vector<std::string> unreadable_records() const;
 
  private:
@@ -131,7 +131,6 @@ class WorkspaceStore {
   FileLock lock_;
   mutable std::mutex mu_;
   OpenReport open_report_;
-  mutable std::map<std::string, std::string> load_problems_;  // record file -> why it cannot be read
   std::vector<model::AdoptionEvent> events_;
 };
 

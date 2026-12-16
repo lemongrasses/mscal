@@ -24,12 +24,18 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   `mscal history` with exit 0, and `mscal workflow` quietly read "0/1 calibrations adopted" — the same
   text a workspace with no run at all would print. A record written by a *newer* mscal was indistinguishable
   from a damaged one: both were simply absent.
-- Fix: the store keeps an account of the record files it could not read, one sentence each, refreshed by
-  the list call for that directory (a repaired or deleted record leaves no problem behind), and offers it as
-  `unreadable_records()`. `mscal history` and `mscal status` print a note naming the file; `plan_workflow`
-  puts the same sentence at the top of its notes, so the GUI's workflow page says it too. Exit codes are
-  unchanged: being unable to read a record is not by itself a failed command.
-  The `store.schema` message now says which side is newer — "it was written by a newer mscal; this build
+- Fix: `store::WorkspaceStore::unreadable_records()` reads the record directories again, read-only, and
+  returns one sentence per file it could not read. It is a scan, not an account kept as a side effect of
+  earlier list calls: `mscal status` reads the Active records by id and never lists the others, so a cache
+  filled by list calls would have said nothing there (and could go stale in the GUI, which holds one store
+  open). `mscal history` and `mscal status` print a note naming the file, the GUI's history page shows the
+  same sentence above the table, and `plan_workflow` puts it at the top of its notes, so the workflow page
+  and `mscal workflow` say it too. Exit codes are unchanged: being unable to read a record is not by itself
+  a failed command.
+- Cost, measured on a copy of the largest workspace blown up to 549 runs, 488 validations and 2.1 GB
+  (no real workspace is near this): `mscal status` 0.18 s, `mscal workflow` 0.28 s, `mscal history` 1.22 s;
+  on the largest real workspace, 0.05–0.06 s.
+- The `store.schema` message now says which side is newer — "it was written by a newer mscal; this build
   reads 'mscal.run.v2' and 'mscal.run.v1'. Update mscal, or read this workspace with the version that wrote
   it" — instead of only naming the two schema strings.
 - Not changed: the torn last line of `events.jsonl` is still quarantined on open and reported through
@@ -39,7 +45,8 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   versions this build accepts: none would be reported unreadable. 647 of the 755 runs are `mscal.run.v1`
   and 6 of the tasks are `mscal.task.v1`, so the previous-schema path is exercised by real data.
 - Tests: `StoreTest.UnreadableRecordsAreAccountedForNotDropped` and the last part of `e2e_tampered_records`
-  (a truncated `run.json`, then the same file as `mscal.run.v99`).
+  (a truncated `run.json` for the adopted run, a truncated one for a run nothing points at — which only a
+  scan can notice — then the same file as `mscal.run.v99`, and each restored afterwards).
 
 ## KI-8 A sealed record changed after sealing was still reported as valid — resolved 2026-12-16
 
@@ -58,11 +65,26 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   record stays visible and is named; an acceptance validation (`store.seal`), an adoption, and a formal
   export refuse it, and the Active slot reads `Not valid — a sealed record has been changed`
   (`SlotIssue::Changed`, the same text in the CLI, the GUI and the export).
+- A record that carries **no** content hash is the same problem, and is refused by the same gates: a run is
+  sealed as soon as it stops running (succeeded, failed or aborted alike) and a validation is sealed when it
+  is written, so an empty `content_sha256` on either is damage, not an exemption. Without this, blanking the
+  field — the one edit a content hash cannot catch — restored the whole defect, including the artifact check.
+  Checked in `e2e_tampered_records`; no record written by any version of mscal is without a hash (control
+  below).
+- **Limit of this check.** `content_hash` is a plain, unkeyed sha256 and no other record stores a run's
+  hash, so anyone who edits a record can recompute its hash and re-seal it. The check catches a record that
+  was *changed*, not one that was deliberately re-sealed; it is an integrity check against damage and
+  accident, not a signature. Making it one would need a hash of the run in the validation and in the
+  adoption event (a schema change), and is not being done for this release candidate.
 - Controls run before the check was wired in, so that it cannot raise a false alarm:
-  - 2965 real, untouched records in six workspaces on the development PC verified, 0 modified, 0 unreadable
-    (read-only, no lock taken, nothing written). 643 of the 751 `run.json` files are the previous schema
-    `mscal.run.v1` — hashing the struct this build would rebuild from them would have reported every one of
-    them as modified, which is why the file is hashed as stored.
+  - 2969 real, untouched records — 757 `run.json`, 1950 validations, 262 parameter sets — in the 650
+    workspaces on the development PC verified: 0 modified, 0 unreadable (read-only, no lock taken, nothing
+    written; the workspaces were read where they are, and `mscal` itself was never run on them, since
+    opening a workspace takes its lock and seals partial runs). 647 of the 755 `run.json` files that the
+    schema scan read are the previous schema `mscal.run.v1` — hashing the struct this build would rebuild
+    from them would have reported every one as modified, which is why the file is hashed as stored.
+  - None of those records carries an empty content hash (checked separately over the same 650 workspaces),
+    so treating a missing hash as damage cannot reject a record mscal wrote.
   - The same record re-dumped with `sort_keys=True, indent=4`, and again compact, still verifies:
     reformatting is not a change of content.
   - A single last-digit change (`fx 500.2196963792596 → ...97`) reads as modified.

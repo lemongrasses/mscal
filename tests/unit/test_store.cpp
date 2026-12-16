@@ -321,9 +321,9 @@ TEST_F(StoreTest, SealVerificationCatchesAChangedValueAndNotAReformattedFile) {
   EXPECT_EQ(WorkspaceStore::verify_seal(file).state, Seal::Unreadable);
 }
 
-// A record the build cannot read is left out of the list it belongs to, so the store keeps an
-// account of what it could not read and why -- and says which side is newer when a schema does not
-// match, because that is the difference between "update mscal" and "this file is damaged".
+// A record the build cannot read is left out of the list it belongs to, so the store can say what it
+// could not read and why -- and says which side is newer when a schema does not match, because that
+// is the difference between "update mscal" and "this file is damaged".
 TEST_F(StoreTest, UnreadableRecordsAreAccountedForNotDropped) {
   auto s = make();
   model::Validation good;
@@ -342,7 +342,7 @@ TEST_F(StoreTest, UnreadableRecordsAreAccountedForNotDropped) {
   // Written by a newer mscal.
   const model::Json newer = {{"schema", "mscal.validation.v99"}, {"id", "val_future"}};
   write_text(broken, newer.dump());
-  EXPECT_EQ(s->validations().size(), 1u);  // a list call is what refreshes the account
+  EXPECT_EQ(s->validations().size(), 1u);
   const auto why = s->unreadable_records();
   ASSERT_EQ(why.size(), 1u);
   EXPECT_NE(why[0].find("newer mscal"), std::string::npos) << why[0];

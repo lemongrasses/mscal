@@ -513,6 +513,7 @@ class HistoryPage : public Page {
   std::string selected_validation() const;
 
   QComboBox* task_filter_;
+  QLabel* unreadable_;  // record files this build could not read (KI-9); hidden when there are none
   QTableWidget* runs_;
   QLabel* summary_;
   QTableWidget* validations_;

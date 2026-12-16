@@ -871,6 +871,14 @@ HistoryPage::HistoryPage(QWidget* parent) : Page(parent) {
   top->addWidget(new QLabel("Task"));
   top->addWidget(task_filter_, 1);
   lay->addLayout(top);
+  // A record that cannot be read is missing from the table below, so say so here rather than let the
+  // table look complete (KI-9; the CLI prints the same sentence).
+  unreadable_ = new QLabel;
+  unreadable_->setObjectName("unreadable");
+  unreadable_->setWordWrap(true);
+  unreadable_->setStyleSheet("color:#b26a00");
+  unreadable_->hide();
+  lay->addWidget(unreadable_);
   auto* split = new QSplitter(Qt::Vertical);
   runs_ = make_table({"Run", "Status", "State", "Started", "Algorithm", "Message"});
   runs_->setObjectName("runs");
@@ -949,6 +957,13 @@ void HistoryPage::refresh() {
   for (const auto& t : engine_->store().tasks()) task_filter_->addItem(qs(t.name), qs(t.id));
   task_filter_->setCurrentIndex(std::max(0, task_filter_->findData(keep_task)));
   task_filter_->blockSignals(false);
+  const auto unreadable = engine_->store().unreadable_records();
+  QStringList why;
+  for (const auto& u : unreadable) why << qs(u).toHtmlEscaped();
+  unreadable_->setText(why.isEmpty() ? QString()
+                                     : "A record in this workspace could not be read, so it is missing from the list "
+                                       "below:<br>" + why.join("<br>"));
+  unreadable_->setVisible(!why.isEmpty());
   const std::string filter = ss(task_filter_->currentData().toString());
   const std::string keep_run = run_id_;
   runs_->blockSignals(true);
