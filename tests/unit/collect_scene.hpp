@@ -3,6 +3,7 @@
 // A scripted live source for the collector and the simple page: rendered boards and a moving IMU at a driver's pace.
 // Synthetic; no hardware, no ROS.
 
+#include <algorithm>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "mscal/devices/device.hpp"
+#include "mscal/targets/target.hpp"
 #include "synthetic.hpp"
 
 namespace mscal::testing {
@@ -63,7 +65,7 @@ class ScriptedDevice final : public devices::Device {
   bool with_imu = false, imu_stamps_frozen = false, finite = true;
   std::string open_error;
   int repeats = 1;                // every image is sent this many times (the board held still)
-  std::chrono::milliseconds pause{30};
+  std::chrono::milliseconds pause{30};  // at least; see hold()
 
   devices::DeviceIdentity identity() const override { return {"test", "", "scripted", "", "", "simulated"}; }
   std::vector<devices::StreamDesc> streams() const override {
@@ -77,8 +79,9 @@ class ScriptedDevice final : public devices::Device {
       const auto t0 = now();
       std::int64_t last_imu = t0;
       for (const auto& img : images) {
+        const auto gap = hold(img);
         for (int r = 0; r < repeats && !stop_; ++r) {
-          std::this_thread::sleep_for(pause);
+          std::this_thread::sleep_for(gap);
           const std::int64_t t = now();
           for (; with_imu && last_imu < t; last_imu += 5'000'000) {
             auto s = imu_at(t0, last_imu, every_axis);
@@ -104,9 +107,19 @@ class ScriptedDevice final : public devices::Device {
   ~ScriptedDevice() override { stop(); }
 
  private:
+  // A pose counts as held still when two searched pictures show it. A person waits for the live view; this source
+  // waits by how long a search takes here and now, so that a slow computer (emulated ARM64) sees every pose too.
+  std::chrono::milliseconds hold(const cv::Mat& img) const {
+    if (repeats < 2 || stop_) return pause;
+    const auto began = std::chrono::steady_clock::now();
+    (void)detector_->detect(img);
+    const auto took = std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - began);
+    return std::max(pause, 2 * took);
+  }
   static std::int64_t now() {
     return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
   }
+  std::unique_ptr<targets::Detector> detector_ = targets::make_detector(targets::from_json(kBoard).value(), true).value();
   std::thread thread_;
   std::atomic<bool> stop_{false}, done_{false};
 };

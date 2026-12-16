@@ -214,7 +214,7 @@ TEST_F(CollectTest, IntrinsicsFromCollectingToAPassedValidation) {
   auto c = Collector::start(*engine_, std::move(dev), request(CollectKind::CameraIntrinsics));
   ASSERT_TRUE(c.ok()) << c.error().to_string();
   EXPECT_FALSE(c.value()->task().ok());  // not before the recording has been judged
-  const auto s = wait(*c.value());
+  const auto s = wait(*c.value(), 300);  // emulated ARM64 needs about a minute
   ASSERT_EQ(s.state, CollectState::Ready) << s.error;
   CollectPreview p;
   EXPECT_TRUE(c.value()->preview(p, 0));
