@@ -17,6 +17,37 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-8 A sealed record changed after sealing was still reported as valid — resolved 2026-12-16
+
+- Seen: 2026-12-16, system-level quality review of the release candidate (synthetic test, no external data).
+  Every sealed record carries `content_sha256`, the hash of its own content, and the export copies it into
+  the report as provenance — but nothing ever recomputed it. In a workspace built by the normal flow,
+  changing `result.intrinsics.fx` from 500.22 to 9999.0 and `cx` from 320.03 to 1.0 inside a sealed,
+  validated and adopted `run.json` left `mscal status` saying `state Adopted`, `mscal history` saying
+  `acceptance passed`, and `mscal export` producing a **formal** export whose
+  `provenance.run_content_sha256` did not match the content it shipped.
+- Cause: the hash was written at seal time and read back only to be printed. `WorkspaceStore` had no
+  verification entry point, so no caller could have checked it.
+- Fix (`store::WorkspaceStore::verify_seal` / `verify_run` / `verify_validation` / `modified_artifacts`,
+  `engine::Engine::seal_problems`): the record file is re-hashed **as stored** and compared with the hash it
+  carries; a run's artifact hashes are re-checked too. Reading and listing never consult this, so a damaged
+  record stays visible and is named; an acceptance validation (`store.seal`), an adoption, and a formal
+  export refuse it, and the Active slot reads `Not valid — a sealed record has been changed`
+  (`SlotIssue::Changed`, the same text in the CLI, the GUI and the export).
+- Controls run before the check was wired in, so that it cannot raise a false alarm:
+  - 2965 real, untouched records in six workspaces on the development PC verified, 0 modified, 0 unreadable
+    (read-only, no lock taken, nothing written). 643 of the 751 `run.json` files are the previous schema
+    `mscal.run.v1` — hashing the struct this build would rebuild from them would have reported every one of
+    them as modified, which is why the file is hashed as stored.
+  - The same record re-dumped with `sort_keys=True, indent=4`, and again compact, still verifies:
+    reformatting is not a change of content.
+  - A single last-digit change (`fx 500.2196963792596 → ...97`) reads as modified.
+  - `git log -L :content_hash:` shows one commit only, so the hashed form never changed and no
+    "sealed before version X" exemption is needed.
+- Tests: `StoreTest.SealVerificationCatchesAChangedValueAndNotAReformattedFile` (the four controls above)
+  and `e2e_tampered_records` (synthetic: a changed result value, a changed artifact and a changed validation
+  record, each checked through `status`, `export`, `validate` and `adopt`, and each restored afterwards).
+
 ## KI-5 Intrinsics validation accepts calibrations from a single image — resolved 2026-10-29
 
 - Seen: 2026-10-28, benchmark on b39b368 (`docs/evidence/benchmark.md`, reference-tool comparison).

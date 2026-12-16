@@ -578,10 +578,42 @@ Result<std::shared_ptr<RunHandle>> Engine::start_run(const std::string& task_id)
 
 // ---- validations
 
+std::vector<std::string> Engine::seal_problems(const model::Run& run, const model::Validation* val) const {
+  std::vector<std::string> out;
+  const auto describe = [](const char* what, const std::string& id, const store::WorkspaceStore::SealCheck& c) {
+    using Seal = store::WorkspaceStore::Seal;
+    if (c.state == Seal::Modified) {
+      return std::string(what) + " " + id + " has been changed since it was sealed (it holds content hash " +
+             c.stored.substr(0, 12) + "..., its content hashes to " + c.computed.substr(0, 12) + "...)";
+    }
+    return std::string(what) + " " + id + " cannot be read: " + c.detail;
+  };
+  if (!run.content_sha256.empty()) {
+    const auto c = store_->verify_run(run.id);
+    if (!c.ok()) out.push_back(describe("run", run.id, c));
+    for (const auto& a : store_->modified_artifacts(run)) out.push_back("artifact " + a + " of run " + run.id);
+  }
+  if (val && !val->content_sha256.empty()) {
+    const auto c = store_->verify_validation(val->id);
+    if (!c.ok()) out.push_back(describe("validation", val->id, c));
+  }
+  return out;
+}
+
 Result<model::Validation> Engine::validate(const std::string& run_id, model::ValidationMode mode) {
   auto r = store_->run(run_id);
   if (!r.ok()) return r.error();
   if (r.value().content_sha256.empty()) return make_error("validate.running", "run " + run_id + " is not sealed yet");
+  // An acceptance validation vouches for the run, so it must be the run that was sealed. An
+  // exploratory one is a look, not a statement, and stays possible on a damaged run.
+  if (mode == model::ValidationMode::Acceptance) {
+    const auto problems = seal_problems(r.value(), nullptr);
+    if (!problems.empty()) {
+      std::string why;
+      for (const auto& p : problems) why += (why.empty() ? "" : "; ") + p;
+      return make_error("store.seal", why + ". Run the task again; a sealed record is never repaired");
+    }
+  }
   auto t = store_->task(r.value().task_id);
   if (!t.ok()) return t.error();
   return validate_locked(r.value(), t.value(), mode);
@@ -760,6 +792,12 @@ std::vector<SlotStatus> Engine::active_slots(bool verify_datasets) {
         s.issues.push_back(SlotIssue::FailedReevaluation);
       }
     }
+    // The statement itself: an Active result whose sealed records no longer match their content
+    // hash is not valid, whatever its checks said. Cheap (two small files), so never behind --verify.
+    for (const auto& p : seal_problems(s.run, &s.validation)) {
+      s.reasons.push_back("invalid: " + p);
+      s.issues.push_back(SlotIssue::Changed);
+    }
     std::vector<std::string> run_text;
     for (auto code : run_issues(s.run, verify_datasets, &run_text)) s.issues.push_back(code);
     for (auto& reason : run_text) s.reasons.push_back(reason);
@@ -816,6 +854,8 @@ Result<AdoptPreview> Engine::preview_adopt_impl(const std::string& validation_id
                          "; current is " + std::to_string(t.value().acceptance.revision));
   }
   if (val.compatibility != "compatible") p.blockers.push_back("validator incompatible: " + val.compatibility);
+  // Adoption makes a result the Active one, so the run and the validation must still be what was sealed.
+  for (const auto& problem : seal_problems(run, &val)) p.blockers.push_back(problem);
   for (const auto& reason : run_reasons(run, true)) p.blockers.push_back(reason);
 
   for (const auto& s : active_slots()) {

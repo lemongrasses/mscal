@@ -27,6 +27,7 @@ programs work, never how fast they are.
 | A4 | No hardware adapter, policy or data in the package | `dpkg -c build/package-arm64/*.deb` | only the paths of `docs/deployment.md` |
 | A5 | Known issues reviewed, limits in the release note | `docs/known-issues.md` | every open issue named |
 | A6 | Checksum kept with the package | `sha256sum build/package-arm64/*.deb` | recorded here |
+| A7 | A changed sealed record is refused | `ctest -R 'e2e_tampered_records\|test_store'` | passed; acceptance validation, adoption and a formal export each refuse a record that no longer matches its content hash (KI-8) |
 
 ## B. On the device, no sensor involved (owner)
 

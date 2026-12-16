@@ -97,6 +97,27 @@ std::string WorkspaceStore::content_hash(Json j) {
   return sha256_hex(j.dump());
 }
 
+WorkspaceStore::SealCheck WorkspaceStore::verify_seal(const fs::path& record_file) {
+  SealCheck out;
+  auto j = load_json(record_file);
+  if (!j.ok()) {
+    out.detail = j.error().message;
+    return out;
+  }
+  if (!j.value().is_object()) {
+    out.detail = "'" + record_file.string() + "' does not hold a record";
+    return out;
+  }
+  out.stored = j.value().value("content_sha256", std::string());
+  if (out.stored.empty()) {  // still running, or a record kind that is not sealed
+    out.state = Seal::NotSealed;
+    return out;
+  }
+  out.computed = content_hash(j.value());
+  out.state = out.computed == out.stored ? Seal::Verified : Seal::Modified;
+  return out;
+}
+
 fs::path WorkspaceStore::default_standalone_dir() {
   if (const char* xdg = std::getenv("XDG_DATA_HOME"); xdg && *xdg) {
     return fs::path(xdg) / "mscal" / "workspaces";
@@ -352,6 +373,29 @@ Result<model::Run> WorkspaceStore::seal_run_locked(model::Run run) {
 Result<model::Run> WorkspaceStore::run(const std::string& id) const {
   std::lock_guard<std::mutex> g(mu_);
   return load_record<model::Run>(run_dir(id) / "run.json");
+}
+
+WorkspaceStore::SealCheck WorkspaceStore::verify_run(const std::string& run_id) const {
+  std::lock_guard<std::mutex> g(mu_);
+  return verify_seal(root_ / "runs" / run_id / "run.json");
+}
+
+WorkspaceStore::SealCheck WorkspaceStore::verify_validation(const std::string& validation_id) const {
+  std::lock_guard<std::mutex> g(mu_);
+  return verify_seal(root_ / "validations" / (validation_id + ".json"));
+}
+
+std::vector<std::string> WorkspaceStore::modified_artifacts(const model::Run& run) const {
+  std::lock_guard<std::mutex> g(mu_);
+  std::vector<std::string> out;
+  const fs::path dir = root_ / "runs" / run.id;
+  for (const auto& a : run.artifacts) {
+    if (a.sha256.empty()) continue;
+    auto h = hash_file(dir / a.path);
+    if (!h.ok()) out.push_back(a.path + " (" + h.error().message + ")");
+    else if (h.value().first != a.sha256) out.push_back(a.path + " (content changed since the run was sealed)");
+  }
+  return out;
 }
 
 std::vector<model::Run> WorkspaceStore::runs() const {

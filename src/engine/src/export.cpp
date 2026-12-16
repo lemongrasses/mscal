@@ -198,6 +198,10 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
   if (run.status != model::RunStatus::Succeeded) res.reasons.push_back("run status is " + model::to_string(run.status));
   if (!val) res.reasons.push_back("no validation selected");
   else if (val->outcome != model::Outcome::Passed) res.reasons.push_back("validation outcome is " + model::to_string(val->outcome));
+  // A formal export states that these are the sealed records. It carries their content hashes, so a
+  // record that no longer hashes to the one it holds must not go out as formal; it is still exported,
+  // as a diagnostic, with the reason in the report.
+  for (const auto& problem : seal_problems(run, val)) res.reasons.push_back(problem);
   res.formal = active != nullptr && res.reasons.empty();
 
   const std::string stamp = utc_now_iso8601().substr(0, 19);

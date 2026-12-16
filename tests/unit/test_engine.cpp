@@ -226,12 +226,15 @@ TEST_F(EngineTest, OlderValidatorVersionIsANoticeNotAnInvalidation) {
   auto v = engine_->validate(run.id, ValidationMode::Acceptance).value();
   ASSERT_TRUE(engine_->adopt(v.id, "tester").ok());
   ASSERT_TRUE(engine_->active_slots().at(0).notices.empty());
-  // The record as an older validator wrote it (test workspace only).
+  // The record as an older validator wrote it: sealed by that validator, so its content hash is the
+  // hash of what it says (test workspace only; a record changed after sealing is KI-8, not this).
   const fs::path file = root_ / "validations" / (v.id + ".json");
   ASSERT_TRUE(fs::exists(file));
   Json j = Json::parse(std::ifstream(file));
   j["validator_version"] = "1.0.0";
+  j["content_sha256"] = store::WorkspaceStore::content_hash(j);
   std::ofstream(file) << j.dump(2);
+  ASSERT_TRUE(store::WorkspaceStore::verify_seal(file).ok());
   const auto slots = engine_->active_slots();
   ASSERT_EQ(slots.size(), 1u);
   EXPECT_TRUE(slots[0].reasons.empty());  // still formally valid

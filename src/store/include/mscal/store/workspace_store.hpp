@@ -92,6 +92,28 @@ class WorkspaceStore {
   // sha256 of the canonical JSON of a record with its content hash field cleared.
   static std::string content_hash(model::Json j);
 
+  // Whether a sealed record's file still hashes to the `content_sha256` it carries.
+  //
+  // The file is hashed **as stored**, not the record this build would build from it: load_record
+  // upgrades a previous schema version in memory and fills in fields added since, so hashing the
+  // struct would report every run sealed before run.v2 as modified. Indentation does not matter
+  // (content_hash always dumps compact), a changed value does.
+  enum class Seal { Verified, Modified, NotSealed, Unreadable };
+  struct SealCheck {
+    Seal state = Seal::Unreadable;
+    std::string stored;    // the hash the file carries
+    std::string computed;  // the hash of the file's own content
+    std::string detail;    // why, when the file cannot be read
+    bool ok() const { return state == Seal::Verified || state == Seal::NotSealed; }
+  };
+  static SealCheck verify_seal(const fs::path& record_file);
+  // The same for a stored record, by id.
+  SealCheck verify_run(const std::string& run_id) const;
+  SealCheck verify_validation(const std::string& validation_id) const;
+  // Artifacts of a sealed run whose file no longer hashes to the run's own ArtifactRef, or is gone.
+  // (An artifact's hash lives in run.json, which verify_run covers, so the two together are complete.)
+  std::vector<std::string> modified_artifacts(const model::Run& run) const;
+
  private:
   WorkspaceStore(fs::path root, FileLock lock) : root_(std::move(root)), lock_(std::move(lock)) {}
   Status recover();

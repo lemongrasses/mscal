@@ -220,7 +220,8 @@ SlotLabel describe_slot(Engine& engine, const SlotStatus& slot) {
   }
   l.phase = StepPhase::Outdated;
   auto has = [&](SlotIssue i) { return std::find(slot.issues.begin(), slot.issues.end(), i) != slot.issues.end(); };
-  if (has(SlotIssue::BlockedByUpstream)) l.label = "Outdated — an earlier step is not valid";
+  if (has(SlotIssue::Changed)) l.label = "Not valid — a sealed record has been changed";
+  else if (has(SlotIssue::BlockedByUpstream)) l.label = "Outdated — an earlier step is not valid";
   else if (has(SlotIssue::DatasetMissing) || has(SlotIssue::DatasetChanged)) l.label = "Outdated — data changed or missing";
   else if (has(SlotIssue::StaleUpstream)) l.label = "Outdated — upstream result changed";
   else if (has(SlotIssue::NotReevaluated) || has(SlotIssue::FailedReevaluation)) l.label = "Outdated — acceptance settings changed";
@@ -616,9 +617,10 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
         continue;
       }
       s.state = StepState::ActiveNotValid;
-      s.summary = "The adopted result is outdated: " + a.reasons.front();
-      s.details.insert(s.details.end(), a.reasons.begin(), a.reasons.end());
       auto has = [&](SlotIssue i) { return std::find(a.issues.begin(), a.issues.end(), i) != a.issues.end(); };
+      s.summary = (has(SlotIssue::Changed) ? "The adopted result is not valid: " : "The adopted result is outdated: ") +
+                  a.reasons.front();
+      s.details.insert(s.details.end(), a.reasons.begin(), a.reasons.end());
       if (newest && newest->id != a.active.run_id) {  // a newer attempt exists: continue from it
         const auto p = progress(*newest, find_task(newest->task_id));
         s.action = p.action;

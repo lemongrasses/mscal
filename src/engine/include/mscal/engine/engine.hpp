@@ -112,6 +112,7 @@ class RunHandle {
 // Why an Active result (or a run) is not formally valid; the machine-readable twin of the reason text.
 enum class SlotIssue {
   Unreadable,          // adopted records cannot be read
+  Changed,             // a sealed record no longer matches the content hash it carries
   NotReevaluated,      // newer acceptance settings applied, no validation under them yet
   FailedReevaluation,  // validation under the newer acceptance settings did not pass
   StaleUpstream,       // an input's Active result was replaced after the run
@@ -211,6 +212,13 @@ class Engine {
 
   // Adoption
   Result<AdoptPreview> preview_adopt(const std::string& validation_id);
+
+  // Integrity of the records an action would vouch for: the run's own file, its artifacts and, when
+  // given, the validation's file, each re-hashed against the content hash it carries. Empty when
+  // everything verifies. One sentence per damaged record, used identically by the CLI, the GUI and
+  // the export, so every surface says the same thing. Reading and listing never consult this: a
+  // damaged record stays visible; only acceptance validation, adoption and a formal export refuse it.
+  std::vector<std::string> seal_problems(const model::Run& run, const model::Validation* val) const;
   Result<model::AdoptionEvent> adopt(const std::string& validation_id, const std::string& actor,
                                      const std::string& note = "");
 

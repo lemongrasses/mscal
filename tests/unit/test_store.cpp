@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <fstream>
+#include <iterator>
 
 #include "mscal/core/ids.hpp"
 #include "mscal/store/workspace_store.hpp"
@@ -13,6 +14,16 @@ using model::CheckResult;
 using model::CheckStatus;
 using model::Outcome;
 using store::WorkspaceStore;
+
+std::string slurp(const fs::path& p) {
+  std::ifstream in(p, std::ios::binary);
+  return std::string((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+}
+
+void write_text(const fs::path& p, const std::string& text) {
+  std::ofstream out(p, std::ios::binary | std::ios::trunc);
+  out << text;
+}
 
 class StoreTest : public ::testing::Test {
  protected:
@@ -241,6 +252,73 @@ TEST_F(StoreTest, ParameterSetsAreImmutableWithContentHash) {
   EXPECT_FALSE(s->add_parameters(p).ok());  // same id: never overwritten
   EXPECT_EQ(s->parameters(p.id).value().source.type, "datasheet");
   EXPECT_EQ(s->parameter_sets().size(), 1u);
+}
+
+// A sealed record's content hash is written, exported as provenance and now checked. These are the
+// controls the scheme was accepted on: reformatting the file must not raise a false alarm, a changed
+// value must, and a record of the previous schema version must still verify (hashing the record this
+// build would construct from it would report every run sealed before run.v2 as modified).
+TEST_F(StoreTest, SealVerificationCatchesAChangedValueAndNotAReformattedFile) {
+  using Seal = WorkspaceStore::Seal;
+  fs::path file;
+  std::string sealed_hash;
+  {
+    auto s = make();
+    model::Run run;
+    run.id = new_id("run");
+    run.task_id = "tsk_x";
+    run.kind = "camera_intrinsics";
+    run.algorithm_id = "camera_intrinsics.opencv";
+    run.status = model::RunStatus::Succeeded;
+    run.result = {{"intrinsics", {{"fx", 500.2196963792596}, {"fy", 500.3}, {"cx", 320.0}, {"cy", 240.0}}}};
+    ASSERT_TRUE(s->begin_run(run).ok());
+    auto sealed = s->seal_run(run);
+    ASSERT_TRUE(sealed.ok()) << sealed.error().to_string();
+    sealed_hash = sealed.value().content_sha256;
+    ASSERT_FALSE(sealed_hash.empty());
+    file = s->run_dir(run.id) / "run.json";
+    EXPECT_EQ(s->verify_run(run.id).state, Seal::Verified);
+  }
+  ASSERT_TRUE(fs::exists(file));
+
+  // Untouched.
+  auto check = WorkspaceStore::verify_seal(file);
+  EXPECT_EQ(check.state, Seal::Verified);
+  EXPECT_EQ(check.stored, sealed_hash);
+
+  // Re-indented and with its keys written in another order: the same content, so still verified
+  // (content_hash always dumps the parsed JSON compact).
+  const model::Json parsed = model::Json::parse(slurp(file));
+  write_text(file, parsed.dump(4) + "\n");
+  EXPECT_EQ(WorkspaceStore::verify_seal(file).state, Seal::Verified) << "re-indenting is not a change of content";
+  write_text(file, parsed.dump());
+  EXPECT_EQ(WorkspaceStore::verify_seal(file).state, Seal::Verified);
+
+  // One value changed in the last digit, the hash left as it was.
+  model::Json changed = parsed;
+  changed["result"]["intrinsics"]["fx"] = 500.2196963792597;
+  write_text(file, changed.dump(1));
+  const auto bad = WorkspaceStore::verify_seal(file);
+  EXPECT_EQ(bad.state, Seal::Modified);
+  EXPECT_EQ(bad.stored, sealed_hash);
+  EXPECT_NE(bad.computed, sealed_hash);
+
+  // A record of the previous schema version verifies: the file is hashed as stored, never as this
+  // build would rebuild it (load_record would upgrade run.v1 to run.v2 in memory).
+  model::Json old = parsed;
+  old["schema"] = model::Run::kPreviousSchema;
+  old.erase("content_sha256");
+  old["content_sha256"] = WorkspaceStore::content_hash(old);
+  write_text(file, old.dump(2));
+  EXPECT_EQ(WorkspaceStore::verify_seal(file).state, Seal::Verified) << "a previous-schema record must not read as modified";
+
+  // Not sealed, and unreadable.
+  model::Json running = parsed;
+  running["content_sha256"] = "";
+  write_text(file, running.dump());
+  EXPECT_EQ(WorkspaceStore::verify_seal(file).state, Seal::NotSealed);
+  write_text(file, "{ not json");
+  EXPECT_EQ(WorkspaceStore::verify_seal(file).state, Seal::Unreadable);
 }
 
 }  // namespace
