@@ -92,6 +92,8 @@ class Detector {
   virtual Detection detect(const cv::Mat& gray) = 0;
 };
 
-Result<std::unique_ptr<Detector>> make_detector(const TargetConfig& target);
+// `fast`: for showing large live images on a slow computer. The board is searched at half size and its corners refined
+// at full size; small or distant boards can be missed. Never for data a result is computed from.
+Result<std::unique_ptr<Detector>> make_detector(const TargetConfig& target, bool fast = false);
 
 }  // namespace mscal::targets

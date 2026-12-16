@@ -95,6 +95,17 @@ TEST_F(CollectTest, LiveSessionsMeasureWhatTheRecordingShows) {
   ASSERT_TRUE(d.ok()) << d.error().to_string();
   auto replay = CameraImuCaptureSession::open(*engine_, d.value().id, "cam0", "imu0", kBoard);
   ASSERT_TRUE(replay.ok()) << replay.error().to_string();
+  // Searched on several threads, as after a recording; a frame read again one by one is the same.
+  std::vector<std::size_t> all(replay.value()->frame_count());
+  for (std::size_t i = 0; i < all.size(); ++i) all[i] = i;
+  std::size_t most = 0;
+  ASSERT_TRUE(replay.value()->camera().preload(all, [&](std::size_t n) { return most = std::max(most, n), true; }).ok());
+  EXPECT_GE(most + 4, all.size());  // a few are read when the session opens
+  auto serial = CaptureSession::open(*engine_, d.value().id, "cam0", kBoard);
+  ASSERT_TRUE(serial.ok());
+  for (std::size_t i : {std::size_t{0}, all.size() / 2}) {
+    EXPECT_EQ(serial.value()->frame(i).value().corners, replay.value()->camera().frame(i).value().corners);
+  }
   for (std::size_t i = 0; i < replay.value()->frame_count(); ++i) {
     ASSERT_TRUE(replay.value()->frame(i).ok());
     (void)replay.value()->camera().offer(i);

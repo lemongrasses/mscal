@@ -34,6 +34,8 @@ adapter cannot open the camera while its driver runs.
   pictures taken so far gives tilt, fit and principal point (`TrialFit`); the position bars advise and do not decide.
   It is a prediction: the validation of the run decides, and adopting stays an explicit step.
 - Intrinsics: only pictures with the board held still in a new place are written. Camera-IMU: everything is written.
+- Large live pictures (from 1400 px width) are searched at half size and their corners refined at full size, so that
+  the page keeps up on the Jetson. The check of the recording and the run search at full size, as before.
 - The listener is a Python script, one process per topic, that passes serialised messages through a pipe. mscal does
   not link ROS: one package runs with and without it, and a driver's message rate never depends on the GUI.
 - `mscal collect` is the same in text (`--ros2`, `--replay`, `--mock`).
@@ -43,7 +45,8 @@ adapter cannot open the camera while its driver runs.
 
 - Host receive time includes the driver's and the middleware's delay, and its jitter. The IMU driver's header stamps
   stood still on 2026-12-16 (no GNSS time): the page warns, and a camera-IMU time offset from such a recording is
-  inexact (`docs/timing.md`).
+  inexact (`docs/timing.md`). On the rig's Jetson (2026-12-16, 10 s, listener alone) the camera arrived at 20.0 Hz with
+  gaps of at most 62 ms, the IMU at 100.0 Hz but in bursts: median gap 15 ms, at most 20 ms, instead of 10 ms.
 - The camera's automatic exposure is not changed by mscal; the page advises a short, fixed exposure for camera-IMU.
 
 ## Evidence
@@ -53,6 +56,8 @@ adapter cannot open the camera while its driver runs.
 | EuRoC `cam_april`, `imu_april` played in real time through `mscal collect --compute` | recorded data | ENOUGH; validation passed, both |
 | Rig recordings of 2026-12-11 (2) and 2026-12-16 (1), camera | recorded data | NOT ENOUGH; validation failed, all three, on the checks named before |
 | Listener with ROS 2 Humble and a fake driver (1920x1200 Bayer 20 Hz, IMU 100 Hz) | synthetic, real middleware | received and read correctly |
+| Listener on the rig's Jetson with the running drivers, 10 s each topic | real hardware, listening only | camera 20.0 Hz, IMU 100.0 Hz, drivers kept running |
+| Half-size against full search, 37 + 40 + 40 rig pictures | recorded data | board found in 33 / 23 / 39 against 30 / 18 / 36; 3 to 4 times faster on the PC |
 | The page's complete flows (`test_gui_simple`) | synthetic, real widgets | passed |
 
 Checks with the rig's sensors are listed in `docs/release-candidate.md` once done.

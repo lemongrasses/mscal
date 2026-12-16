@@ -698,7 +698,7 @@ Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target
 
 Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target, std::size_t count,
                                              const std::function<cv::Mat(std::size_t)>& gray_image,
-                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe) {
+                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe, bool fast) {
   targets::TargetConfig out = target;
   auto* grid = std::get_if<targets::AprilGrid>(&out);
   if (!grid || (grid->tag_border_bits != 0 && grid->separate_corners >= 0)) return out;
@@ -716,7 +716,7 @@ Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target
       targets::AprilGrid g = *grid;
       g.tag_border_bits = bits;
       g.separate_corners = sep;
-      auto d = targets::make_detector(targets::TargetConfig{g});
+      auto d = targets::make_detector(targets::TargetConfig{g}, fast);
       if (!d.ok()) return d.error();
       std::size_t tags = 0;
       for (std::size_t i : sample) {

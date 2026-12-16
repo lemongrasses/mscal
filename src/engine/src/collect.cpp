@@ -11,6 +11,7 @@
 #include <future>
 #include <map>
 #include <mutex>
+#include <numeric>
 #include <optional>
 #include <thread>
 
@@ -309,13 +310,14 @@ struct Collector::Impl final : devices::StreamSink {
     if (req.max_board_speed <= 0) return true;
     if (!before) return false;  // judged against the frame before it
     const double dt = static_cast<double>(f.timestamp_ns - before->timestamp_ns) * 1e-9;
-    if (dt <= 0 || dt > 1.0) return false;
+    if (dt <= 0 || dt > 3.0) return false;
     std::array<double, 4> d{};
     for (std::size_t i = 0; i < 4; ++i) {
       d[i] = std::hypot(f.outline[i][0] - before->outline[i][0], f.outline[i][1] - before->outline[i][1]);
     }
     std::sort(d.begin(), d.end());
-    return 0.5 * (d[1] + d[2]) / dt <= req.max_board_speed * camera->width();
+    // Over a long gap (a slow computer) the board could move and stop again unseen: no more than 0.3 s of movement.
+    return 0.5 * (d[1] + d[2]) <= req.max_board_speed * std::min(dt, 0.3) * camera->width();
   }
 
   void show(const devices::ImageSample& s, const CaptureFrame& f, bool taken) {
@@ -461,6 +463,14 @@ struct Collector::Impl final : devices::StreamSink {
     }
   }
 
+  std::function<bool(std::size_t)> progress_of(std::size_t total) {
+    return [this, total](std::size_t done) {
+      std::lock_guard<std::mutex> lock(mu);
+      st.check_progress = static_cast<double>(done) / static_cast<double>(total);
+      return !abandon;
+    };
+  }
+
   // The recording as it is on the disk decides.
   void check(const devices::RecordSummary& sum) {
     const auto written = [&](const std::string& s) {
@@ -487,13 +497,15 @@ struct Collector::Impl final : devices::StreamSink {
       if (!s.ok()) return fail(s.error().message);
       const std::size_t n = s.value()->frame_count(), stride = std::max<std::size_t>(1, (n + kMaxCheckedFrames - 1) / kMaxCheckedFrames);
       std::int64_t first = 0, last = 0;
-      for (std::size_t i = 0; i < n && !abandon; i += stride) {
+      std::vector<std::size_t> used;
+      for (std::size_t i = 0; i < n; i += stride) used.push_back(i);
+      if (auto p = s.value()->camera().preload(used, progress_of(used.size())); !p.ok()) return fail(p.error().message);
+      for (std::size_t i : used) {
+        if (abandon) return;
         auto f = s.value()->frame(i);
         if (!f.ok()) return fail(f.error().message);
         if (i == 0) first = f.value().timestamp_ns;
         last = f.value().timestamp_ns;
-        std::lock_guard<std::mutex> lock(mu);
-        st.check_progress = static_cast<double>(i + 1) / static_cast<double>(n);
       }
       if (abandon) return;
       v = judge_camera_imu(s.value()->status(), static_cast<double>(last - first) * 1e-9 * (1 + 1.0 / static_cast<double>(std::max<std::size_t>(1, n / stride))));
@@ -501,13 +513,14 @@ struct Collector::Impl final : devices::StreamSink {
     } else {
       auto s = CaptureSession::open(engine, id, camera_stream, camera->resolved_target());
       if (!s.ok()) return fail(s.error().message);
-      const std::size_t n = s.value()->frame_count();
-      for (std::size_t i = 0; i < n && !abandon; ++i) {
+      std::vector<std::size_t> all(s.value()->frame_count());
+      std::iota(all.begin(), all.end(), std::size_t{0});
+      if (auto p = s.value()->preload(all, progress_of(all.size())); !p.ok()) return fail(p.error().message);
+      for (std::size_t i : all) {
+        if (abandon) return;
         auto f = s.value()->frame(i);
         if (!f.ok()) return fail(f.error().message);
         if (f.value().detected) (void)s.value()->accept(i);  // every frame written was taken by the live rule
-        std::lock_guard<std::mutex> lock(mu);
-        st.check_progress = static_cast<double>(i + 1) / static_cast<double>(n);
       }
       if (abandon) return;
       const TrialFit fit = s.value()->trial_job()();

@@ -128,10 +128,10 @@ std::vector<std::size_t> spread(std::size_t n, std::size_t m);
 Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target,
                                              const std::vector<data::ImageFrame>& frames,
                                              const CancelToken& cancel, const ProgressFn& progress, Json* probe);
-// The same over `count` 8-bit gray images from `gray_image` (a live source has no files yet).
+// The same over `count` 8-bit gray images from `gray_image` (a live source has no files yet). `fast`: make_detector.
 Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target, std::size_t count,
                                              const std::function<cv::Mat(std::size_t)>& gray_image,
-                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe);
+                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe, bool fast = false);
 struct DetectionBatch {
   std::vector<targets::Detection> detections;  // aligned with `picked`
   cv::Size image_size;

@@ -120,6 +120,9 @@ class CaptureSession {
 
   // Detects frame `index` (cached) and fills its parameters and novelty against the accepted set.
   Result<CaptureFrame> frame(std::size_t index);
+  // Reads and searches these frames of the recording on several threads; frame() then returns them at once.
+  // `on_done(n)`: n of them are done; returning false stops.
+  Status preload(const std::vector<std::size_t>& indices, const std::function<bool(std::size_t)>& on_done = {});
   // Accepts frame `index` if it is detected and novel enough (the ROS rule); returns whether it was.
   Result<bool> offer(std::size_t index);
   // Manual decisions (accept needs a detected frame).

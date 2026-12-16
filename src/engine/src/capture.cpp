@@ -1,6 +1,11 @@
 #include "mscal/engine/capture.hpp"
 
 #include <algorithm>
+#include <thread>
+#include <optional>
+#include <mutex>
+#include <functional>
+#include <atomic>
 #include <cmath>
 #include <map>
 
@@ -17,6 +22,7 @@ namespace mscal::engine {
 namespace {
 
 using model::Json;
+constexpr int kFastWidth = 1400;  // live images from this width on are searched at half size
 constexpr double kRange[4] = {0.7, 0.7, 0.4, 0.5};  // ROS camera_calibration param_ranges
 
 double l1(const BoardParams& a, const BoardParams& b) {
@@ -93,6 +99,7 @@ struct CaptureSession::Impl {
   cv::Mat lit_max;                    // per-pixel maximum of the frames seen (as the validator's lit_maximum)
   double valid_px = -1;               // lit image radius of lit_max; < 0: to be computed
   double valid_x = 0, valid_y = 0;    // centre it was computed about
+  bool fast = false;                  // live only: large images are searched at half size
   bool target_resolved = true;        // live only: false until a frame showed how the AprilGrid is printed
 
   double novelty(const BoardParams& p) const {
@@ -101,8 +108,10 @@ struct CaptureSession::Impl {
     return best;
   }
 
-  // Detects the target in one image and caches the frame (the one path for recorded and live frames).
-  void analyse(std::size_t index, std::int64_t timestamp_ns, const cv::Mat& gray, std::string path, std::string relative_path) {
+  // Detects the target in one image and caches the frame (the one path for recorded and live frames). With `mu`,
+  // several threads may work on different frames, each with its own detector.
+  void analyse(std::size_t index, std::int64_t timestamp_ns, const cv::Mat& gray, std::string path, std::string relative_path,
+               targets::Detector& det, std::mutex* mu = nullptr) {
     CaptureFrame cf;
     cf.index = index;
     cf.timestamp_ns = timestamp_ns;
@@ -110,12 +119,14 @@ struct CaptureSession::Impl {
     cf.relative_path = std::move(relative_path);
     // Lit image area (validator 1.2): maximum over every frame read, blurred as lit_maximum does.
     const cv::Mat lit = algorithms::camera_intrinsics::lit_maximum({gray});
+    const auto d = det.detect(gray);
+    std::unique_lock<std::mutex> lock;
+    if (mu) lock = std::unique_lock<std::mutex>(*mu);
     if (!lit.empty() && (lit_max.empty() || lit_max.size() == lit.size())) {
       if (lit_max.empty()) lit_max = lit;
       else cv::max(lit_max, lit, lit_max);
       valid_px = -1;
     }
-    const auto d = detector->detect(gray);
     for (const auto& p : d.image_points) cf.corners.push_back({static_cast<float>(p[0]), static_cast<float>(p[1])});
     cf.detected = static_cast<int>(d.ids.size()) >= opt.min_corners;
     if (cf.detected) {
@@ -228,6 +239,12 @@ Result<CaptureFrame> CaptureSession::push(const devices::ImageSample& image, con
   if (impl_->frames.empty()) {
     impl_->width = gray.cols, impl_->height = gray.rows;
     impl_->stream = image.stream;
+    impl_->fast = gray.cols >= kFastWidth;  // the frames are only looked at here; the recording is read in full later
+    if (impl_->fast) {
+      auto det = targets::make_detector(impl_->target, true);
+      if (!det.ok()) return det.error();
+      impl_->detector = std::move(det).value();
+    }
   } else if (gray.cols != impl_->width || gray.rows != impl_->height) {
     return make_error("capture.input", "the image size changed from " + std::to_string(impl_->width) + " x " + std::to_string(impl_->height) +
                                            " to " + std::to_string(gray.cols) + " x " + std::to_string(gray.rows));
@@ -235,9 +252,9 @@ Result<CaptureFrame> CaptureSession::push(const devices::ImageSample& image, con
   if (!impl_->target_resolved) {
     algorithms::CancelToken never;
     auto r = algorithms::camera_intrinsics::resolve_target(impl_->target, 1, [&](std::size_t) { return gray; }, never,
-                                                           [](const algorithms::Progress&) {}, nullptr);
+                                                           [](const algorithms::Progress&) {}, nullptr, impl_->fast);
     if (!r.ok()) return r.error();
-    auto det = targets::make_detector(r.value());
+    auto det = targets::make_detector(r.value(), impl_->fast);
     if (!det.ok()) return det.error();
     // Kept only once a frame shows the target with it; until then every frame is probed again.
     if (static_cast<int>(det.value()->detect(gray).ids.size()) >= impl_->opt.min_corners) {
@@ -251,7 +268,7 @@ Result<CaptureFrame> CaptureSession::push(const devices::ImageSample& image, con
   data::ImageFrame f;
   f.timestamp_ns = image.stamp.host_ns;
   impl_->frames.push_back(f);
-  impl_->analyse(index, f.timestamp_ns, gray, "", "");
+  impl_->analyse(index, f.timestamp_ns, gray, "", "", *impl_->detector);
   return frame(index);
 }
 
@@ -262,6 +279,44 @@ const std::string& CaptureSession::dataset_id() const { return impl_->dataset_id
 const std::string& CaptureSession::stream() const { return impl_->stream; }
 const Json& CaptureSession::resolved_target() const { return impl_->target_json; }
 
+Status CaptureSession::preload(const std::vector<std::size_t>& indices, const std::function<bool(std::size_t)>& on_done) {
+  if (impl_->dataset_id.empty()) return ok_status();
+  std::vector<std::size_t> todo;
+  for (std::size_t i : indices) {
+    if (i < impl_->frames.size() && !impl_->cache.count(i)) todo.push_back(i);
+  }
+  std::mutex mu;
+  std::atomic<std::size_t> next{0};
+  std::atomic<bool> stop{false};
+  std::size_t done = 0;
+  std::optional<Error> error;
+  // Half of the computer: a rig's drivers and recorder run beside this.
+  const std::size_t n = std::min<std::size_t>(std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u), todo.size());
+  std::vector<std::thread> pool;
+  for (std::size_t t = 0; t < n; ++t) {
+    pool.emplace_back([&] {
+      const auto give_up = [&](Error e) {
+        std::lock_guard<std::mutex> lock(mu);
+        if (!error) error = std::move(e);
+        stop = true;
+      };
+      auto det = targets::make_detector(impl_->target);
+      if (!det.ok()) return give_up(det.error());
+      for (std::size_t k; !stop && (k = next++) < todo.size();) {
+        const auto& f = impl_->frames[todo[k]];
+        const cv::Mat gray = data::read_gray(f.path);
+        if (gray.empty()) return give_up(make_error("capture.io", "cannot read " + f.path.string()));
+        impl_->analyse(todo[k], f.timestamp_ns, gray, f.path.string(), fs::relative(f.path, impl_->root).generic_string(), *det.value(), &mu);
+        std::lock_guard<std::mutex> lock(mu);
+        if (on_done && !on_done(++done)) stop = true;
+      }
+    });
+  }
+  for (auto& t : pool) t.join();
+  if (error) return *error;
+  return ok_status();
+}
+
 Result<CaptureFrame> CaptureSession::frame(std::size_t index) {
   if (index >= impl_->frames.size()) return make_error("capture.range", "frame index out of range");
   auto it = impl_->cache.find(index);
@@ -269,7 +324,7 @@ Result<CaptureFrame> CaptureSession::frame(std::size_t index) {
     const auto& f = impl_->frames[index];
     const cv::Mat gray = data::read_gray(f.path);
     if (gray.empty()) return make_error("capture.io", "cannot read " + f.path.string());
-    impl_->analyse(index, f.timestamp_ns, gray, f.path.string(), fs::relative(f.path, impl_->root).generic_string());
+    impl_->analyse(index, f.timestamp_ns, gray, f.path.string(), fs::relative(f.path, impl_->root).generic_string(), *impl_->detector);
     it = impl_->cache.find(index);
   }
   CaptureFrame out = it->second;

@@ -771,9 +771,11 @@ int main(int argc, char** argv) {
   auto* detect = app.add_subcommand("detect", "Diagnostic: detect a target in images (no workspace needed)");
   std::vector<std::string> dt_images, dt_sets;
   std::string dt_target, dt_draw;
+  bool dt_fast = false;
   detect->add_option("images", dt_images, "Image files")->required();
   detect->add_option("--target", dt_target, "Kalibr target YAML or target JSON")->required();
   detect->add_option("--set", dt_sets, "Override a target field, e.g. tag_border_bits=2");
+  detect->add_flag("--fast", dt_fast, "Search at half size, as the live view does with large images");
   detect->add_option("--draw", dt_draw, "Write each image with its detected corners into this directory");
   detect->callback([&] {
     Json tj;
@@ -792,7 +794,7 @@ int main(int argc, char** argv) {
     }
     auto target = mscal::targets::from_json(tj);
     if (!target.ok()) { rc = fail(target.error()); return; }
-    auto det = mscal::targets::make_detector(target.value());
+    auto det = mscal::targets::make_detector(target.value(), dt_fast);
     if (!det.ok()) { rc = fail(det.error()); return; }
     std::size_t found = 0, points = 0;
     for (const auto& path : dt_images) {
