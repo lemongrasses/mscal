@@ -11,6 +11,7 @@
 #include "mscal/data/pixel_format.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/targets/target.hpp"
+#include "sample_gray.hpp"
 
 namespace mscal::engine {
 namespace {
@@ -73,16 +74,91 @@ struct CaptureSession::Impl {
   CaptureOptions opt;
   int width = 0, height = 0;
   std::map<std::size_t, CaptureFrame> cache;
+  std::map<std::size_t, std::vector<int>> ids;  // corner ids of the detected frames, as `corners`
   std::vector<std::size_t> accepted;  // in acceptance order
+
+  // The accepted frames the solver will use: in time order, without those the run holds out (the task's default
+  // validation data: every n-th frame).
+  std::vector<std::size_t> calibration_frames() const {
+    std::vector<std::size_t> sorted = accepted, out;
+    std::sort(sorted.begin(), sorted.end());
+    const model::ValidationDataSpec vd;
+    const auto every = static_cast<std::size_t>(std::max(2.0, std::round(1.0 / vd.holdout_fraction)));
+    for (std::size_t k = 0; k < sorted.size(); ++k) {
+      if (vd.mode == "holdout" && k % every == every / 2) continue;
+      out.push_back(sorted[k]);
+    }
+    return out;
+  }
   cv::Mat lit_max;                    // per-pixel maximum of the frames seen (as the validator's lit_maximum)
   double valid_px = -1;               // lit image radius of lit_max; < 0: to be computed
+  double valid_x = 0, valid_y = 0;    // centre it was computed about
+  bool target_resolved = true;        // live only: false until a frame showed how the AprilGrid is printed
 
   double novelty(const BoardParams& p) const {
     double best = 1e9;
     for (std::size_t i : accepted) best = std::min(best, l1(cache.at(i).params, p));
     return best;
   }
+
+  // Detects the target in one image and caches the frame (the one path for recorded and live frames).
+  void analyse(std::size_t index, std::int64_t timestamp_ns, const cv::Mat& gray, std::string path, std::string relative_path) {
+    CaptureFrame cf;
+    cf.index = index;
+    cf.timestamp_ns = timestamp_ns;
+    cf.path = std::move(path);
+    cf.relative_path = std::move(relative_path);
+    // Lit image area (validator 1.2): maximum over every frame read, blurred as lit_maximum does.
+    const cv::Mat lit = algorithms::camera_intrinsics::lit_maximum({gray});
+    if (!lit.empty() && (lit_max.empty() || lit_max.size() == lit.size())) {
+      if (lit_max.empty()) lit_max = lit;
+      else cv::max(lit_max, lit, lit_max);
+      valid_px = -1;
+    }
+    const auto d = detector->detect(gray);
+    for (const auto& p : d.image_points) cf.corners.push_back({static_cast<float>(p[0]), static_cast<float>(p[1])});
+    cf.detected = static_cast<int>(d.ids.size()) >= opt.min_corners;
+    if (cf.detected) {
+      cf.outline = outline(target, d);
+      cf.params = params(cf.outline, cf.corners, gray.cols, gray.rows);
+      ids[index] = d.ids;
+    }
+    cache.emplace(index, std::move(cf));
+  }
 };
+
+// 8-bit gray of a sample as a device delivers it.
+Result<cv::Mat> sample_gray(const devices::ImageSample& s, const std::string& stated) {
+  if (s.encoding == "png" || s.encoding == "jpeg") {
+    const cv::Mat g = data::decode_gray(s.data, stated);
+    if (g.empty()) return make_error("capture.input", "an image of stream " + s.stream + " cannot be decoded");
+    return g;
+  }
+  const auto f = data::parse_pixel_format(s.encoding);
+  if (!f) return make_error("capture.input", "unknown pixel format '" + s.encoding + "'");
+  const std::size_t bytes = static_cast<std::size_t>(std::max(0, s.width)) * static_cast<std::size_t>(std::max(0, s.height)) *
+                            static_cast<std::size_t>(f->channels * f->bytes_per_value());
+  if (bytes == 0 || s.data.size() != bytes) return make_error("capture.input", "an image of stream " + s.stream + " has the wrong size");
+  const cv::Mat stored(s.height, s.width, CV_MAKETYPE(f->bits > 8 ? CV_16U : CV_8U, f->channels),
+                       const_cast<std::uint8_t*>(s.data.data()));
+  const cv::Mat g = data::to_gray(stored, *f);
+  if (g.empty()) return make_error("capture.input", "a " + s.encoding + " image cannot be converted");
+  return g.data == stored.data ? g.clone() : g;  // never a view of the caller's pixels
+}
+
+namespace {
+
+// The target of a capture session: one board.
+Result<targets::TargetConfig> single_board(const Json& target) {
+  auto t = targets::from_json(target);
+  if (!t.ok()) return t.error();
+  if (std::holds_alternative<targets::CheckerboardSet>(t.value())) {
+    return make_error("capture.input", "the capture window needs a single-board target, not checkerboard_set");
+  }
+  return t;
+}
+
+}  // namespace
 
 CaptureSession::CaptureSession(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 CaptureSession::~CaptureSession() = default;
@@ -111,11 +187,8 @@ Result<std::unique_ptr<CaptureSession>> CaptureSession::open(Engine& engine, con
   if (!frames.ok()) return frames.error();
   impl->frames = frames.value();
   if (impl->frames.empty()) return make_error("capture.input", "stream '" + impl->stream + "' has no images");
-  auto t = targets::from_json(target);
+  auto t = single_board(target);
   if (!t.ok()) return t.error();
-  if (std::holds_alternative<targets::CheckerboardSet>(t.value())) {
-    return make_error("capture.input", "the capture window needs a single-board target, not checkerboard_set");
-  }
   algorithms::CancelToken never;
   auto resolved = algorithms::camera_intrinsics::resolve_target(t.value(), impl->frames, never, [](const algorithms::Progress&) {},
                                                                 nullptr);
@@ -129,6 +202,57 @@ Result<std::unique_ptr<CaptureSession>> CaptureSession::open(Engine& engine, con
   if (first.empty()) return make_error("capture.input", "cannot read " + impl->frames.front().path.string());
   impl->width = first.cols, impl->height = first.rows;
   return std::unique_ptr<CaptureSession>(new CaptureSession(std::move(impl)));
+}
+
+Result<std::unique_ptr<CaptureSession>> CaptureSession::live(const Json& target, CaptureOptions options) {
+  auto impl = std::make_unique<Impl>();
+  impl->opt = options;
+  auto t = single_board(target);
+  if (!t.ok()) return t.error();
+  if (auto v = targets::validate(t.value()); !v.ok()) return v.error();
+  impl->target = t.value();
+  impl->target_json = targets::to_json(impl->target);
+  const auto* grid = std::get_if<targets::AprilGrid>(&impl->target);
+  impl->target_resolved = !grid || (grid->tag_border_bits != 0 && grid->separate_corners >= 0);
+  auto det = targets::make_detector(impl->target);
+  if (!det.ok()) return det.error();
+  impl->detector = std::move(det).value();
+  return std::unique_ptr<CaptureSession>(new CaptureSession(std::move(impl)));
+}
+
+Result<CaptureFrame> CaptureSession::push(const devices::ImageSample& image, const std::string& stated) {
+  if (!impl_->dataset_id.empty()) return make_error("capture.state", "this session reads a dataset; frames cannot be added");
+  auto g = sample_gray(image, stated);
+  if (!g.ok()) return g.error();
+  const cv::Mat& gray = g.value();
+  if (impl_->frames.empty()) {
+    impl_->width = gray.cols, impl_->height = gray.rows;
+    impl_->stream = image.stream;
+  } else if (gray.cols != impl_->width || gray.rows != impl_->height) {
+    return make_error("capture.input", "the image size changed from " + std::to_string(impl_->width) + " x " + std::to_string(impl_->height) +
+                                           " to " + std::to_string(gray.cols) + " x " + std::to_string(gray.rows));
+  }
+  if (!impl_->target_resolved) {
+    algorithms::CancelToken never;
+    auto r = algorithms::camera_intrinsics::resolve_target(impl_->target, 1, [&](std::size_t) { return gray; }, never,
+                                                           [](const algorithms::Progress&) {}, nullptr);
+    if (!r.ok()) return r.error();
+    auto det = targets::make_detector(r.value());
+    if (!det.ok()) return det.error();
+    // Kept only once a frame shows the target with it; until then every frame is probed again.
+    if (static_cast<int>(det.value()->detect(gray).ids.size()) >= impl_->opt.min_corners) {
+      impl_->target = r.value();
+      impl_->target_json = targets::to_json(impl_->target);
+      impl_->detector = std::move(det).value();
+      impl_->target_resolved = true;
+    }
+  }
+  const std::size_t index = impl_->frames.size();
+  data::ImageFrame f;
+  f.timestamp_ns = image.stamp.host_ns;
+  impl_->frames.push_back(f);
+  impl_->analyse(index, f.timestamp_ns, gray, "", "");
+  return frame(index);
 }
 
 std::size_t CaptureSession::frame_count() const { return impl_->frames.size(); }
@@ -145,26 +269,8 @@ Result<CaptureFrame> CaptureSession::frame(std::size_t index) {
     const auto& f = impl_->frames[index];
     const cv::Mat gray = data::read_gray(f.path);
     if (gray.empty()) return make_error("capture.io", "cannot read " + f.path.string());
-    CaptureFrame cf;
-    cf.index = index;
-    cf.timestamp_ns = f.timestamp_ns;
-    cf.path = f.path.string();
-    cf.relative_path = fs::relative(f.path, impl_->root).generic_string();
-    // Lit image area (validator 1.2): maximum over every frame read, blurred as lit_maximum does.
-    const cv::Mat lit = algorithms::camera_intrinsics::lit_maximum({gray});
-    if (!lit.empty() && (impl_->lit_max.empty() || impl_->lit_max.size() == lit.size())) {
-      if (impl_->lit_max.empty()) impl_->lit_max = lit;
-      else cv::max(impl_->lit_max, lit, impl_->lit_max);
-      impl_->valid_px = -1;
-    }
-    const auto d = impl_->detector->detect(gray);
-    for (const auto& p : d.image_points) cf.corners.push_back({static_cast<float>(p[0]), static_cast<float>(p[1])});
-    cf.detected = static_cast<int>(d.ids.size()) >= impl_->opt.min_corners;
-    if (cf.detected) {
-      cf.outline = outline(impl_->target, d);
-      cf.params = params(cf.outline, cf.corners, gray.cols, gray.rows);
-    }
-    it = impl_->cache.emplace(index, std::move(cf)).first;
+    impl_->analyse(index, f.timestamp_ns, gray, f.path.string(), fs::relative(f.path, impl_->root).generic_string());
+    it = impl_->cache.find(index);
   }
   CaptureFrame out = it->second;
   out.accepted = std::find(impl_->accepted.begin(), impl_->accepted.end(), index) != impl_->accepted.end();
@@ -203,6 +309,7 @@ CaptureCoverage CaptureSession::coverage() const {
     lo.x = std::min(lo.x, p.x), lo.y = std::min(lo.y, p.y);
     hi.x = std::max(hi.x, p.x), hi.y = std::max(hi.y, p.y), hi.size = std::max(hi.size, p.size), hi.skew = std::max(hi.skew, p.skew);
   }
+  c.x_min = lo.x, c.x_max = hi.x, c.y_min = lo.y, c.y_max = hi.y;
   c.x = std::min((hi.x - lo.x) / kRange[0], 1.0);
   c.y = std::min((hi.y - lo.y) / kRange[1], 1.0);
   c.size = std::min((hi.size - lo.size) / kRange[2], 1.0);
@@ -223,33 +330,36 @@ const char* to_string(RadialReach::State s) {
 
 void CaptureSession::set_declared_area(double radius_px) { impl_->opt.declared_area_px = std::max(0.0, radius_px); }
 
-RadialReach CaptureSession::radial_reach() const {
+RadialReach CaptureSession::radial_reach(const TrialFit* trial) const {
   namespace ci = algorithms::camera_intrinsics;
   RadialReach r;
   const cv::Size size(impl_->width, impl_->height);
   r.centre_x = impl_->width / 2.0, r.centre_y = impl_->height / 2.0;
+  if (trial && trial->solved) r.centre_x = trial->cx, r.centre_y = trial->cy;
   r.corner_px = ci::corner_radius_px(r.centre_x, r.centre_y, size);
   r.cell_px = ci::grid_cell_px(size);
-  if (impl_->valid_px < 0) impl_->valid_px = ci::valid_image_radius(impl_->lit_max, r.centre_x, r.centre_y, size);
+  if (impl_->valid_px < 0 || impl_->valid_x != r.centre_x || impl_->valid_y != r.centre_y) {
+    impl_->valid_px = ci::valid_image_radius(impl_->lit_max, r.centre_x, r.centre_y, size);
+    impl_->valid_x = r.centre_x, impl_->valid_y = r.centre_y;
+  }
   r.valid_image_px = impl_->valid_px;
   r.declared = impl_->opt.declared_area_px > 0;
   r.area_px = r.declared ? std::min(impl_->opt.declared_area_px, r.corner_px) : r.valid_image_px;
-  // Supported radius as the validator computes it: one view per accepted frame, over the calibration views
-  // only (the run holds out every n-th frame in time order, as the task's default validation data does).
-  std::vector<std::size_t> sorted = impl_->accepted;
-  std::sort(sorted.begin(), sorted.end());
-  const model::ValidationDataSpec vd;
-  const auto every = static_cast<std::size_t>(std::max(2.0, std::round(1.0 / vd.holdout_fraction)));
+  // Supported radius as the validator computes it: one view per accepted frame, over the calibration views only.
   std::vector<ci::View> views;
-  for (std::size_t k = 0; k < sorted.size(); ++k) {
-    if (vd.mode == "holdout" && k % every == every / 2) continue;  // held out: not used by the solver
-    const std::size_t i = sorted[k];
+  for (std::size_t i : impl_->calibration_frames()) {
     ci::View v;
     v.frame_index = static_cast<int>(i);
-    for (const auto& c : impl_->cache.at(i).corners) v.image_points.emplace_back(c[0], c[1]);
+    for (const auto& c : impl_->cache.at(i).corners) {
+      v.image_points.emplace_back(c[0], c[1]);
+      const bool right = c[0] >= r.centre_x, down = c[1] >= r.centre_y;
+      auto& q = r.quarter_px[down ? (right ? 2 : 3) : (right ? 1 : 0)];
+      q = std::max(q, std::hypot(c[0] - r.centre_x, c[1] - r.centre_y));
+    }
     views.push_back(std::move(v));
   }
   r.supported_px = ci::supported_radius_px(r.centre_x, r.centre_y, views);
+  r.covered = ci::coverage_fraction_within(views, size, r.centre_x, r.centre_y, r.valid_image_px);
   if (r.supported_px <= 0) return r;  // NoData
   r.extrapolated_px = std::max(0.0, r.area_px - r.supported_px);
   r.extrapolation_ratio = r.area_px / r.supported_px;
@@ -257,6 +367,54 @@ RadialReach CaptureSession::radial_reach() const {
             : r.supported_px + r.cell_px >= r.area_px ? RadialReach::State::Tolerated
                                                       : RadialReach::State::Short;
   return r;
+}
+
+std::function<TrialFit()> CaptureSession::trial_job() const {
+  namespace ci = algorithms::camera_intrinsics;
+  std::vector<ci::View> views;
+  for (std::size_t i : impl_->calibration_frames()) {
+    const auto& f = impl_->cache.at(i);
+    ci::View v;
+    v.frame_index = static_cast<int>(i);
+    v.ids = impl_->ids.at(i);
+    for (std::size_t k = 0; k < v.ids.size(); ++k) {
+      v.image_points.emplace_back(f.corners[k][0], f.corners[k][1]);
+      const auto o = targets::object_point(impl_->target, v.ids[k]);
+      v.object_points.emplace_back(static_cast<float>(o[0]), static_cast<float>(o[1]), static_cast<float>(o[2]));
+    }
+    views.push_back(std::move(v));
+  }
+  return [views = std::move(views), size = cv::Size(impl_->width, impl_->height)]() mutable {
+    TrialFit t;
+    if (views.size() < 8) return t;
+    t.views = views.size();
+    const auto posed = [](std::vector<ci::View>& v) {
+      v.erase(std::remove_if(v.begin(), v.end(), [](const ci::View& x) { return !x.has_pose; }), v.end());
+    };
+    auto sr = ci::solve("pinhole-radtan", size, views);
+    if (!sr.ok || sr.per_view_rms.size() != views.size()) return t;
+    // Outlier views, with the run's rule and its default factor.
+    std::vector<double> sorted = sr.per_view_rms;
+    std::nth_element(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(sorted.size() / 2), sorted.end());
+    const double limit = std::max(3.0 * sorted[sorted.size() / 2], 0.5);
+    std::vector<ci::View> kept;
+    for (std::size_t i = 0; i < views.size(); ++i) {
+      if (views[i].has_pose && sr.per_view_rms[i] <= limit) kept.push_back(views[i]);
+    }
+    if (kept.size() >= 6 && kept.size() < views.size()) {
+      views = std::move(kept);
+      sr = ci::solve("pinhole-radtan", size, views);
+      if (!sr.ok) return t;
+    }
+    posed(views);
+    if (views.size() < 6) return t;
+    t.views = views.size();
+    t.solved = true;
+    t.tilt_deg = ci::tilt_spread_deg(views);
+    t.rms_px = ci::rms_error(sr.camera, views, nullptr);
+    t.cx = sr.camera.cx, t.cy = sr.camera.cy;
+    return t;
+  };
 }
 
 std::vector<std::size_t> CaptureSession::accepted() const { return impl_->accepted; }

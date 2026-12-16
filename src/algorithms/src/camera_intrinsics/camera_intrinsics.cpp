@@ -693,6 +693,12 @@ std::vector<std::size_t> spread(std::size_t n, std::size_t m) {
 Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target,
                                              const std::vector<data::ImageFrame>& frames,
                                              const CancelToken& cancel, const ProgressFn& progress, Json* probe) {
+  return resolve_target(target, frames.size(), [&](std::size_t i) { return data::read_gray(frames[i].path); }, cancel, progress, probe);
+}
+
+Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target, std::size_t count,
+                                             const std::function<cv::Mat(std::size_t)>& gray_image,
+                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe) {
   targets::TargetConfig out = target;
   auto* grid = std::get_if<targets::AprilGrid>(&out);
   if (!grid || (grid->tag_border_bits != 0 && grid->separate_corners >= 0)) return out;
@@ -704,7 +710,7 @@ Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target
   // Best (tags, border) per separation setting.
   std::map<int, std::pair<std::size_t, int>> best_by_sep;
   Json counts = Json::object();
-  const auto sample = spread(frames.size(), 20);
+  const auto sample = spread(count, 20);
   for (int bits : borders) {
     for (int sep : separations) {
       targets::AprilGrid g = *grid;
@@ -715,7 +721,7 @@ Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target
       std::size_t tags = 0;
       for (std::size_t i : sample) {
         if (cancel.requested()) return make_error("run.cancelled", "cancelled");
-        cv::Mat gray = data::read_gray(frames[i].path);
+        const cv::Mat gray = gray_image(i);
         if (!gray.empty()) tags += d.value()->detect(gray).ids.size() / 4;
       }
       counts["border" + std::to_string(bits) + "_separate" + std::to_string(sep)] = tags;

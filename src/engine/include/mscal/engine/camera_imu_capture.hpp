@@ -65,6 +65,17 @@ class CameraImuCaptureSession {
                                                                const std::string& camera_stream, const std::string& imu_stream,
                                                                const model::Json& target, const model::Task* task = nullptr,
                                                                const CameraImuReviewOptions& options = {});
+  // A session without a dataset (ADR-0008): camera frames and IMU samples are pushed as a live source delivers them,
+  // all on the host receive clock, and status() is computed by the same code as for a recording. `camera_sensor`:
+  // the workspace sensor whose Active intrinsics give the area of use. Not thread-safe: push and status from one
+  // thread (or under one lock).
+  static Result<std::unique_ptr<CameraImuCaptureSession>> live(Engine& engine, const std::string& camera_sensor,
+                                                               const model::Json& target, const model::Task* task = nullptr,
+                                                               const CameraImuReviewOptions& options = {});
+  void push_imu(const devices::ImuSample& sample);
+  // The interval between the camera's frames [s], also when only some of them are pushed (default 0.05).
+  void set_frame_interval(double seconds);
+  Result<CaptureFrame> push_frame(const devices::ImageSample& image, const std::string& stated = "");
   ~CameraImuCaptureSession();
 
   CaptureSession& camera();

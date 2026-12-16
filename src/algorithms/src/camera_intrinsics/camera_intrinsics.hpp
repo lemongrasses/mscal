@@ -4,6 +4,7 @@
 // Internal header: exposed to tests, not to engine/apps.
 
 #include <array>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -126,6 +127,10 @@ std::vector<std::size_t> spread(std::size_t n, std::size_t m);
 // Resolves AprilGrid tag_border_bits == 0 by probing up to 20 frames (records counts in *probe).
 Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target,
                                              const std::vector<data::ImageFrame>& frames,
+                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe);
+// The same over `count` 8-bit gray images from `gray_image` (a live source has no files yet).
+Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target, std::size_t count,
+                                             const std::function<cv::Mat(std::size_t)>& gray_image,
                                              const CancelToken& cancel, const ProgressFn& progress, Json* probe);
 struct DetectionBatch {
   std::vector<targets::Detection> detections;  // aligned with `picked`

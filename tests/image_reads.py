@@ -11,7 +11,7 @@ import sys
 
 # file -> number of direct reads allowed, and why
 ALLOWED = {
-    "src/data/src/pixel_format.cpp": 2,    # the loader itself
+    "src/data/src/pixel_format.cpp": 4,    # the loader itself (files, and files held in memory)
     "src/data/src/dataset_reader.cpp": 1,  # header facts of the stored file (size, channels, depth)
     "src/devices/src/sources.cpp": 1,      # replay of formats other than PNG / JPEG: stored pixels passed on
     "apps/gui/widgets.cpp": 2,             # load_dataset_image (plain formats); evidence images written by mscal
