@@ -28,6 +28,7 @@ struct StreamTiming {
   double interval_jitter = 0;  // max |dt - mean dt| / mean dt
   double largest_interval_s = 0;
   std::size_t non_increasing = 0, gaps = 0;  // gaps: intervals over 3 mean intervals
+  std::size_t unusable_rows = 0;             // IMU rows without a usable sample (KI-11)
 };
 
 struct TimingReport {

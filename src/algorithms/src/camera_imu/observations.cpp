@@ -94,6 +94,8 @@ Result<Observations> observe(const RunContext& ctx, const Settings& s, bool with
   const auto& gc = g.value();
   if (gc.origin_ns == 0) return make_error("run.input", "IMU stream has no absolute timestamps; cannot align it with the camera");
   if (gc.count < 100 || gc.non_increasing > 0) return make_error("run.input", "IMU stream too short or timestamps not increasing");
+  if (gc.unusable_rows) diagnostics["imu_unusable_rows"] = gc.unusable_rows;
+  o.unusable_note = gc.unusable_note();
   for (std::size_t i = 0; i < gc.count; ++i) {
     ImuSample smp;
     smp.t = gc.columns[0][i];

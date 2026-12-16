@@ -159,6 +159,7 @@ class AllanAlgorithm final : public Algorithm {
     std::vector<std::array<double, 2>> half_n(6, {std::nan(""), std::nan("")}), half_k(6, {std::nan(""), std::nan("")});
     std::array<double, 6> means{};
     Json stats;
+    std::string unusable;  // said in the run's message: fewer samples at a wrong rate scale every density
     std::atomic<int> done{0};
     for (int batch = 0; batch < 2; ++batch) {  // 3 axes in memory at a time
       ctx.progress({"read", std::string("reading ") + (batch ? "accelerometer" : "gyroscope") + " samples", -1});
@@ -174,6 +175,8 @@ class AllanAlgorithm final : public Algorithm {
                  {"sample_rate_hz", 1.0 / c.dt_mean_s}, {"dt_max_dev_ratio", c.dt_max_dev_ratio},
                  {"t_first_s", c.t_first_s}, {"t_last_s", c.t_last_s}};
         for (auto it = c.extra.begin(); it != c.extra.end(); ++it) stats[it.key()] = it.value();
+        if (c.unusable_rows) stats["unusable_rows"] = c.unusable_rows;
+        unusable = c.unusable_note();
       }
       const double t0 = c.dt_mean_s;  // MATLAB: fs = 1/mean(diff(t))
       const auto ms = cluster_sizes(c.count, s.max_num_m);
@@ -294,6 +297,7 @@ class AllanAlgorithm final : public Algorithm {
     std::snprintf(msg, sizeof(msg), "Allan variance on %.0f s at %.1f Hz", stats["duration_s"].get<double>(),
                   stats["sample_rate_hz"].get<double>());
     out.message = msg;
+    if (!unusable.empty()) out.message += "; caution: " + unusable;
     return out;
   }
 

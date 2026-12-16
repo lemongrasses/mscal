@@ -591,7 +591,7 @@ std::vector<std::string> Engine::seal_problems(const model::Run& run, const mode
   // A run is sealed as soon as it stops running -- succeeded, failed or aborted alike -- and a
   // validation is sealed when it is written. So a record of either kind that carries no content hash
   // is a problem in its own right: blanking the field is the one edit a content hash cannot catch,
-  // and no record written by any version of mscal is without one (5099 real records checked).
+  // and none of the 755 runs and 1949 validations checked on the development PC is without one.
   if (run.status != model::RunStatus::Running) {
     if (run.content_sha256.empty()) {
       out.push_back("run " + run.id + " carries no content hash, so what it holds cannot be checked");

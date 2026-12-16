@@ -604,6 +604,7 @@ TEST_F(EngineTest, DatasetTimingFindsGapsAndSteppedClocks) {
       if (k == 300) t -= 12'000'000LL;             // the clock steps back 12 ms
       imu << t << ",0,0,0,0,0,9.81\n";
     }
+    imu << t + 5'000'000LL << ",nan,0,0,0,0,9.81\n";  // not a sample (KI-11)
   }
   ASSERT_TRUE(engine_->add_sensor("imu0", model::SensorRole::Imu).ok());
   DatasetImport imp;
@@ -628,6 +629,9 @@ TEST_F(EngineTest, DatasetTimingFindsGapsAndSteppedClocks) {
   std::string all;
   for (const auto& f : t.value().findings) all += f + "\n";
   EXPECT_NE(all.find("imu0: 1 timestamps do not increase"), std::string::npos) << all;
+  EXPECT_EQ(imu->count, 400u);
+  EXPECT_EQ(imu->unusable_rows, 1u);
+  EXPECT_NE(all.find("imu0: 1 IMU rows hold no usable sample"), std::string::npos) << all;
   EXPECT_NE(all.find("imu0: 1 gaps over 3 sample intervals (largest 30.0 ms)"), std::string::npos) << all;
   EXPECT_NE(all.find("clock domain unknown"), std::string::npos) << all;
   EXPECT_EQ(all.find("cam0:"), std::string::npos) << all;

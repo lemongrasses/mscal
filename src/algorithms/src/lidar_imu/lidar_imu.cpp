@@ -185,6 +185,7 @@ class LidarImuAlgorithm final : public Algorithm {
     const auto& gc = g.value();
     if (gc.origin_ns == 0) return fail(out, "IMU stream has no absolute timestamps; cannot align it with the LiDAR");
     if (gc.count < 100 || gc.non_increasing > 0) return fail(out, "IMU stream too short or timestamps not increasing");
+    if (gc.unusable_rows) out.diagnostics["imu_unusable_rows"] = gc.unusable_rows;
     std::vector<ci::ImuSample> imu;
     std::vector<double> gyro_t;
     std::vector<cv::Vec3d> gyro_w;
@@ -354,6 +355,7 @@ class LidarImuAlgorithm final : public Algorithm {
     std::snprintf(msg, sizeof(msg), "T_lidar_imu from %zu scans (%zu pairs failed), time shift %.2f ms, lever arm %.1f mm",
                   poses.size(), failed, shift.shift_s * 1e3, cv::norm(t_li) * 1e3);
     out.message = msg;
+    if (const auto n = gc.unusable_note(); !n.empty()) out.message += "; caution: " + n;
     return out;
   }
 

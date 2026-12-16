@@ -64,6 +64,14 @@ struct ImuColumns {
   std::size_t non_increasing = 0;  // timestamps that did not increase
   double dt_max_s = 0;             // largest sample interval
   std::size_t gaps = 0;            // intervals over 3 x dt_mean (dropped samples)
+  // Rows of the whole file that hold no usable sample: too few columns, or a value that is not a finite
+  // number (KI-11). The CSV readers leave them out, and every other row missing halves the rate without
+  // leaving a gap; the .npy reader keeps them, so its columns can hold NaN.
+  std::size_t unusable_rows = 0;
+  std::string unusable_note() const {  // "" when every row is usable; the same words on every surface
+    return unusable_rows == 0 ? std::string()
+                              : std::to_string(unusable_rows) + " IMU rows hold no usable sample (missing or non-finite values)";
+  }
   std::vector<int> axes;                     // requested axes, in order
   std::vector<std::vector<double>> columns;  // one per requested axis
   nlohmann::json extra = nlohmann::json::object();  // e.g. temperature range

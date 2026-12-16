@@ -2,6 +2,7 @@
 
 #include "mscal/engine/timing.hpp"
 
+#include <map>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -61,6 +62,7 @@ Result<TimingReport> dataset_timing(Engine& engine, const std::string& dataset_i
   auto reader = data::open_reader(d.value().reader, root);
   if (!reader.ok()) return reader.error();
   TimingReport rep;
+  std::map<std::string, std::string> unusable;  // IMU stream -> the reader's note
   rep.dataset_id = d.value().id;
   rep.dataset_name = d.value().name;
   rep.time_base = reader.value()->time_base();
@@ -93,6 +95,8 @@ Result<TimingReport> dataset_timing(Engine& engine, const std::string& dataset_i
       s.largest_interval_s = c.value().dt_max_s;
       s.non_increasing = c.value().non_increasing;
       s.gaps = c.value().gaps;
+      s.unusable_rows = c.value().unusable_rows;
+      unusable[si.name] = c.value().unusable_note();
       rep.streams.push_back(s);
     }
   }
@@ -183,6 +187,9 @@ Result<TimingReport> dataset_timing(Engine& engine, const std::string& dataset_i
       rep.findings.push_back(s.stream + ": no timestamps (time-based calibrations cannot use this stream)");
       continue;
     }
+    if (s.unusable_rows) {
+      rep.findings.push_back(s.stream + ": " + unusable[s.stream] + fmt("; count and rate (%.1f Hz) may not be the sensor's", s.rate_hz));
+    }
     if (s.non_increasing) {
       rep.findings.push_back(s.stream + ": " + std::to_string(s.non_increasing) +
                              " timestamps do not increase (a stepped or reset clock, or repeated samples)");
@@ -251,7 +258,8 @@ model::Json to_json(const TimingReport& r) {
     streams.push_back({{"stream", s.stream}, {"kind", s.kind}, {"count", s.count}, {"stamped", s.stamped},
                        {"first_ns", s.first_ns}, {"last_ns", s.last_ns}, {"duration_s", s.duration_s}, {"rate_hz", s.rate_hz},
                        {"interval_jitter", s.interval_jitter}, {"largest_interval_s", s.largest_interval_s},
-                       {"non_increasing", s.non_increasing}, {"gaps", s.gaps}});
+                       {"non_increasing", s.non_increasing}, {"gaps", s.gaps},
+                       {"unusable_rows", s.unusable_rows}});
   }
   return {{"dataset_id", r.dataset_id}, {"dataset", r.dataset_name}, {"streams", streams}, {"time_base", r.time_base},
           {"converter", r.converter}, {"device_clocks", r.device_clocks}, {"findings", r.findings}};

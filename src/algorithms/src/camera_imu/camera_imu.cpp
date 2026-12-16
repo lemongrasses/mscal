@@ -138,6 +138,7 @@ class RotationAlgorithm final : public Algorithm {
     std::snprintf(msg, sizeof(msg), "rotation and time shift (%.2f ms) from %zu frame pairs; translation not estimated",
                   shift.shift_s * 1e3, rot.pairs);
     out.message = msg;
+    if (const auto n = obs_r.value().unusable_note; !n.empty()) out.message += "; caution: " + n;
     return out;
   }
 

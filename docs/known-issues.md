@@ -17,6 +17,27 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-11 Unusable IMU rows were dropped without a word, and the noise result changed — resolved (reporting) 2026-12-16
+
+- Seen: 2026-12-16, same review (synthetic test). The CSV readers skipped a row with too few columns, text, `nan`,
+  `inf` or an overflowing value, and kept no count. With every other row of a 200 Hz recording unusable,
+  `mscal dataset timing` said 100 Hz and `findings: none`: each interval doubles, so nothing jitters or reaches the
+  3x gap limit.
+- Effect: on 700 s of synthetic white noise, accel y noise density read 1.011e-3 instead of 7.18e-4 (+41 %, the
+  square root of the halved rate). `white_noise_fit`, `rate_jitter` and `split_consistency` passed; only `duration_s`
+  failed, because the test recording is short. A long recording would not have had that failure.
+- A NaN inside a TUM-VI `.npy` failed the mandatory `white_noise_fit` (safe), but nothing named the cause.
+- Fix: the readers count such rows (`ImuColumns::unusable_rows`). `mscal dataset timing` reports them as a finding and
+  in `--json`; IMU noise, camera–IMU and LiDAR–IMU runs say it in their message and record the count in their
+  diagnostics. **No acceptance rule changed**: such a run can still pass, with the caution in its message. Whether it
+  should fail is the owner's decision.
+- Control: no row is reported on any real IMU stream on the development PC (EuRoC, TUM-VI 512 / 1024, the converted
+  Hilti recordings, and the 79 964 381 rows of the TUM-VI static `.npy`).
+- Still silent: the capture-review windows do not show the count, and an image list (`data.csv`) row whose timestamp
+  cannot be read is skipped uncounted (a listed image that is missing is counted).
+- Tests: `ImuRows.UnusableRowsAreLeftOutAndCounted`, `EngineTest.DatasetTimingFindsGapsAndSteppedClocks`. The notes in
+  camera–IMU and LiDAR–IMU runs have no test of their own.
+
 ## KI-10 A number too large in the input aborted mscal with a core dump — resolved 2026-12-16
 
 - Seen: 2026-12-16, same review as KI-8 and KI-9 (synthetic test, no external data). `std::stoll` and its
@@ -45,8 +66,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Tests: `Parse.WholeStringOrNothing`, `ImageFolder.FileNamesTooLargeForATimestampAreNotTimestamps`,
   `TumViNpy.AShapeTooLargeToHoldIsRefused`, and the schema case in
   `StoreTest.UnreadableRecordsAreAccountedForNotDropped`.
-- Not changed: a malformed *row* in an IMU CSV is still skipped without being counted (the reader's
-  `parse_rows`), which is listed under "Not decided or not known yet" in `docs/release-candidate.md`.
+- Malformed *rows* are KI-11.
 
 ## KI-9 A record that could not be read was dropped from every list without a word — resolved 2026-12-16
 
@@ -72,8 +92,8 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Not changed: the torn last line of `events.jsonl` is still quarantined on open and reported through
   `OpenReport::quarantined_event_line`; that is designed behaviour with its own test.
 - Control: 5099 real records in the 650 workspaces on the development PC (755 runs, 1949 validations, 755
-  tasks, 728 datasets, 262 parameter sets, 650 workspace documents) were read read-only against the schema
-  versions this build accepts: none would be reported unreadable. 647 of the 755 runs are `mscal.run.v1`
+  tasks, 728 datasets, 262 parameter sets, 650 workspace documents) were parsed read-only by a script that
+  compared their schema with the versions this build accepts: none differs (field types were not checked). 647 of the 755 runs are `mscal.run.v1`
   and 6 of the tasks are `mscal.task.v1`, so the previous-schema path is exercised by real data.
 - Tests: `StoreTest.UnreadableRecordsAreAccountedForNotDropped` and the last part of `e2e_tampered_records`
   (a truncated `run.json` for the adopted run, a truncated one for a run nothing points at — which only a

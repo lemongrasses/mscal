@@ -1,7 +1,5 @@
 #include "imu_readers.hpp"
 
-#include "mscal/core/parse.hpp"
-
 #include <fcntl.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
@@ -11,8 +9,11 @@
 #include <cmath>
 #include <cstring>
 #include <fstream>
+#include <mutex>
 #include <regex>
 #include <sstream>
+
+#include "mscal/core/parse.hpp"
 
 namespace mscal::data::detail {
 namespace {
@@ -22,22 +23,28 @@ using Row = std::array<double, 7>;
 
 // `ns_per_unit`: nanoseconds per unit of the time column (1 for ns, 1e9 for s), exact for these, so
 // the absolute origin of ns timestamps (~1.6e18) keeps every digit (a double scale of 1e-9 was ~100 ns off).
-Result<std::vector<Row>> parse_rows(const fs::path& csv, long double ns_per_unit, std::int64_t* origin_ns = nullptr) {
+// `unusable`: rows after the header that are not a sample, counted so that what is left out can be named.
+Result<std::vector<Row>> parse_rows(const fs::path& csv, long double ns_per_unit, std::size_t* unusable,
+                                    std::int64_t* origin_ns = nullptr) {
   std::ifstream in(csv);
   if (!in) return make_error("data.not_found", "cannot read '" + csv.string() + "'");
   std::vector<Row> rows;
   std::vector<long double> raw_t;  // ns timestamps (~1e18) need more than double precision before subtraction
   std::string line;
   while (std::getline(in, line)) {
-    if (line.empty() || line[0] == '#' || std::isalpha(static_cast<unsigned char>(line[0]))) continue;
+    if (line.find_first_not_of(" \t\r") == std::string::npos || line[0] == '#') continue;
+    // Column names come before the first sample; text after it (e.g. "nan" as the time) is a bad row.
+    if (rows.empty() && *unusable == 0 && std::isalpha(static_cast<unsigned char>(line[0]))) continue;
     std::replace(line.begin(), line.end(), ',', ' ');
     std::istringstream ss(line);
     Row r{};
     long double t = 0;
-    if (!(ss >> t)) continue;
-    bool ok = true;
-    for (int k = 1; k < 7; ++k) ok = ok && static_cast<bool>(ss >> r[static_cast<std::size_t>(k)]);
-    if (!ok) continue;
+    bool ok = static_cast<bool>(ss >> t);
+    for (std::size_t k = 1; k < 7; ++k) ok = ok && static_cast<bool>(ss >> r[k]) && std::isfinite(r[k]);
+    if (!ok) {
+      ++*unusable;
+      continue;
+    }
     raw_t.push_back(t);
     rows.push_back(r);
   }
@@ -104,6 +111,13 @@ class TumViNpyReader final : public DatasetReader {
       }
       out.extra["temperature_range"] = {lo, hi};
     }
+    std::call_once(scanned_, [&] {  // once per reader: capture reviews read it chunk by chunk
+      for (std::size_t i = 0; i < rows_; ++i) {
+        const double* row = d + i * cols_;
+        if (!std::all_of(row, row + 7, [](double v) { return std::isfinite(v); })) ++unusable_rows_;
+      }
+    });
+    out.unusable_rows = unusable_rows_;
     return out;
   }
 
@@ -149,6 +163,8 @@ class TumViNpyReader final : public DatasetReader {
   }
 
   fs::path file_, root_;
+  mutable std::once_flag scanned_;
+  mutable std::size_t unusable_rows_ = 0;
   void* map_ = nullptr;
   std::size_t size_ = 0, offset_ = 0, rows_ = 0, cols_ = 0;
 };
@@ -158,10 +174,12 @@ class TumViNpyReader final : public DatasetReader {
 class ImuCsvReader final : public DatasetReader {
  public:
   static Result<std::unique_ptr<DatasetReader>> open(const fs::path& file) {
-    auto rows = parse_rows(file, 1e9L);
+    std::size_t unusable = 0;
+    auto rows = parse_rows(file, 1e9L, &unusable);
     if (!rows.ok()) return rows.error();
     std::unique_ptr<ImuCsvReader> r(new ImuCsvReader(file));
     r->rows_ = std::move(rows).value();
+    r->unusable_rows_ = unusable;
     return std::unique_ptr<DatasetReader>(std::move(r));
   }
   std::string reader_id() const override { return "imu_csv"; }
@@ -179,13 +197,16 @@ class ImuCsvReader final : public DatasetReader {
   Result<ImuColumns> read_imu(const std::string& stream, const std::vector<int>& axes, double a,
                               double b) const override {
     if (stream != "imu") return make_error("data.stream", "imu_csv has only stream 'imu'");
-    return from_rows(rows_, axes, a, b);
+    ImuColumns out = from_rows(rows_, axes, a, b);
+    out.unusable_rows = unusable_rows_;
+    return out;
   }
 
  private:
   explicit ImuCsvReader(fs::path file) : file_(std::move(file)), root_(file_) {}  // a dataset that is one file
   fs::path file_, root_;
   std::vector<Row> rows_;
+  std::size_t unusable_rows_ = 0;
 };
 
 }  // namespace
@@ -240,10 +261,12 @@ ImuColumns build_columns(std::size_t n, const std::function<double(std::size_t, 
 
 Result<ImuColumns> read_asl_imu_csv(const fs::path& csv, const std::vector<int>& axes, double a, double b) {
   std::int64_t origin = 0;
-  auto rows = parse_rows(csv, 1.0L, &origin);
+  std::size_t unusable = 0;
+  auto rows = parse_rows(csv, 1.0L, &unusable, &origin);
   if (!rows.ok()) return rows.error();
   ImuColumns out = from_rows(rows.value(), axes, a, b);
   out.origin_ns = origin;
+  out.unusable_rows = unusable;
   return out;
 }
 

@@ -124,6 +124,34 @@ TEST(EurocAsl, ImuOriginKeepsEveryNanosecond) {
   EXPECT_DOUBLE_EQ(c.value().columns[0][1], 0.005);
 }
 
+// KI-11: every other row unusable used to read as a clean recording at half the rate, with no word.
+TEST(ImuRows, UnusableRowsAreLeftOutAndCounted) {
+  const std::string good = ",0.1,0.2,0.3,0,0,9.81\n";
+  const std::vector<std::string> bad = {",nan,0.2,0.3,0,0,9.81\n", ",inf,0.2,0.3,0,0,9.81\n", ",1e999,0.2,0.3,0,0,9.81\n",
+                                        ",0.1,abc,0.3,0,0,9.81\n", ",0.1,0.2\n"};
+  std::string csv = "#timestamp [ns],wx,wy,wz,ax,ay,az\n\r\n", plain = "t,wx,wy,wz,ax,ay,az\n";
+  for (std::size_t i = 0; i < 2 * bad.size(); ++i) {
+    const std::string& rest = i % 2 ? bad[i / 2] : good;
+    csv += std::to_string(1600000000000000000LL + static_cast<long long>(i) * 5000000) + rest;
+    plain += std::to_string(0.005 * static_cast<double>(i)) + rest;
+  }
+  csv += "nan" + good;  // a time that is not a number, after the first sample: a bad row, not a header
+  plain += "nan" + good;
+  TempDir dir;
+  write_text(dir.path() / "mav0" / "imu0" / "data.csv", csv);
+  write_text(dir.path() / "imu.csv", plain);
+  for (const auto& [reader, path, stream] : {std::tuple{"euroc_asl", dir.path(), "imu0"}, std::tuple{"imu_csv", dir.path() / "imu.csv", "imu"}}) {
+    auto r = open_reader(reader, path);
+    ASSERT_TRUE(r.ok()) << r.error().to_string();
+    auto c = r.value()->read_imu(stream, {0});
+    ASSERT_TRUE(c.ok()) << c.error().to_string();
+    EXPECT_EQ(c.value().count, bad.size()) << reader;
+    EXPECT_EQ(c.value().unusable_rows, bad.size() + 1) << reader;
+    EXPECT_EQ(c.value().gaps, 0u) << reader << ": why the gap count cannot stand in for this";
+    EXPECT_EQ(c.value().unusable_note(), "6 IMU rows hold no usable sample (missing or non-finite values)") << reader;
+  }
+}
+
 TEST(KittiRaw, TimestampCountMismatchIsAnError) {
   TempDir dir;
   fs::create_directories(dir.path() / "velodyne_points" / "data");

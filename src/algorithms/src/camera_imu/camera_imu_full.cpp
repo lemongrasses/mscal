@@ -232,6 +232,7 @@ class FullAlgorithm final : public Algorithm {
                   s.refine_ceres ? " (refined)" : "", shift_out * 1e3, cv::norm(t_out) * 1e3, max_std(lever.cov_t) * 1e3,
                   lever.inliers);
     out.message = msg;
+    if (const auto n = obs_r.value().unusable_note; !n.empty()) out.message += "; caution: " + n;
     return out;
   }
 

@@ -27,9 +27,9 @@ programs work, never how fast they are.
 | A4 | No hardware adapter, policy or data in the package | `dpkg -c build/package-arm64/*.deb` | only the paths of `docs/deployment.md` |
 | A5 | Known issues reviewed, limits in the release note | `docs/known-issues.md` | every open issue named |
 | A6 | Checksum kept with the package | `sha256sum build/package-arm64/*.deb` | recorded here |
-| A7 | A changed sealed record is refused | `ctest -R 'e2e_tampered_records\|test_store'` | passed; acceptance validation, adoption and a formal export each refuse a record that no longer matches its content hash (KI-8) |
-| A8 | An unreadable record is named, not dropped | `ctest -R 'e2e_tampered_records\|test_store'` | passed; `history`, `status`, `workflow` and the GUI's history page each name a record they could not read, and say when it was written by a newer mscal (KI-9) |
-| A9 | Malformed input is refused, never fatal | `ctest -R 'number_parsing\|test_core\|test_data'` | passed; no throwing number conversion in `src/` or `apps/`, and the three inputs that aborted mscal are each refused with a message (KI-10) |
+| A7 | A changed sealed record is refused | `ctest -R 'e2e_tampered_records\|StoreTest'` | passed; acceptance validation, adoption and a formal export each refuse a record that no longer matches its content hash (KI-8) |
+| A8 | An unreadable record is named, not dropped | `ctest -R 'e2e_tampered_records\|StoreTest'` | passed; `history`, `status`, `workflow` and the GUI's history page each name a record they could not read, and say when it was written by a newer mscal (KI-9) |
+| A9 | Malformed input is refused, never fatal | `ctest -R 'number_parsing\|^Parse\|^ImageFolder\|^TumViNpy\|^ImuRows'` | passed; no throwing number conversion in `src/` or `apps/`, and the three inputs that aborted mscal are each handled with a message (KI-10); unusable IMU rows are counted and named (KI-11) |
 
 ## B. On the device, no sensor involved (owner)
 
@@ -106,14 +106,28 @@ Nothing in that path can be checked further without a camera; what remains for t
   and only counted in `failed_grabs`; a frame whose format differs from the stream's is loud (the recording
   fails, `tests/unit/test_devices.cpp`). Read `failed_grabs` at D2 rather than relying on a message.
 
+## What the system-level quality review of 2026-12-16 covered (offline, no hardware)
+
+Reviewed by reading the code and by probing the real CLI on workspaces built for the purpose. The
+oracle was not "does the command survive": it was whether damaged or impossible input is ever
+presented as valid, and whether anything the program drops is named.
+
+| Area | Result |
+|---|---|
+| Workspace integrity | Two defects found and fixed: a changed sealed record read as valid (KI-8), an unreadable record vanished from every list (KI-9). Their limits are listed below. |
+| Malformed input | One defect found and fixed, a class rather than a case: a number too large in the input aborted the process (KI-10); a guard in the suite rejects new uses of the conversions that caused it. |
+| Timestamps | Backward and duplicate stamps are counted by the reader (`non_increasing`) and **refused** by the algorithms that need a uniform time base: `imu_noise` stops ("Allan variance needs a uniform time base"), `camera_imu` stops ("IMU stream too short or timestamps not increasing"). `mscal dataset timing` reports count, rate, jitter, non-increasing stamps and gaps per stream, and names a stream with no timestamps at all. One defect found and fixed: unusable IMU rows were dropped silently and changed the noise result (KI-11). |
+| Coordinate frames | `scripts/convert/rosbag_params.py` refuses empty or identical frame names, values that are not finite, a quaternion that is not a rotation, a frame with two parents, an edge stated twice with different values, and a loop; `ros_tf_static` refuses an unknown frame (listing the ones in the file), two frames that are not connected, both sensors in one frame, and a loop, and records the chain it composed and that a static transform states no time offset. Most of these have a test in `e2e_rosbag_params`; empty or identical names, and a loop met by `ros_tf_static`, were only read in the code. A parent and child swapped in the bag cannot be detected. Gap: the frame chosen in the selector is not compared with the `frame_id` the images carry — the parameter set says so in `frames` ("not checked"). |
+| Recording interruption | Unsealed runs are sealed as Aborted on reopen and reported; a torn last line of `events.jsonl` is quarantined and reported; `mscal record check` counts truncated rows. Tests: `StoreTest.UnsealedRunIsAbortedOnReopen`, `e2e_record_recover`. Untested: real power loss (below). |
+| Backward compatibility | `mscal.run.v1` and `mscal.task.v1` are read and upgraded in memory; 647 of the 755 runs and 6 of the tasks on the development PC are those versions; all 5099 records carry a schema this build accepts. A newer schema is now named as such instead of looking like damage (KI-9). |
+| GUI / CLI consistency | One engine call decides the words: `describe_slot`, `outcome_text`, `model::status_text`. `Consistency.SameStateInPlanCliWorkflowAndExport` pins the plan, `mscal status`, `mscal workflow --json` and the export to the same label, and the new "Not valid — a sealed record has been changed" goes through the same call. The GUI history page now shows the unreadable-record sentence the CLI prints. |
+| Hardware access | With a temporary `HOME` and `XDG_CONFIG_HOME`, `mscal devices` reports "hardware: disabled (closed: .../hardware.json does not exist (only the owner creates it))", exit 0, and creates no file anywhere under that home. No device was enumerated or opened at any point in this review. |
+| Packaging | A3 above; run against the candidate commit. |
+
 ## Not decided or not known yet
 
 - Speed, heat and disk of the Jetson: B4 is the first measurement.
 - Behaviour on power loss: designed for, never tested (`docs/evidence/recording_reliability.md`).
 - Signing, or a package repository: the `.deb` is copied by hand, with its checksum.
-- A malformed *row* in an IMU CSV (too few columns, or a value that is not a number) is skipped by the
-  reader without being counted, so a file half of whose rows are unusable reads as a shorter recording.
-  Backward and duplicate stamps are refused loudly (`imu_noise` and `camera_imu` both stop on
-  `non_increasing`), and a dropped row leaves a 2x interval, which is below the 3x gap threshold, so
-  nothing names it. Counting dropped rows and reporting them in the timing report is the fix; not done.
+- Whether a recording with unusable IMU rows should fail acceptance: today it is reported, not refused (KI-11).
 - A content hash catches a record that was changed, not one that was deliberately re-sealed (KI-8).
