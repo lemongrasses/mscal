@@ -16,6 +16,7 @@
 
 #include "mscal/engine/camera_imu_capture.hpp"
 #include "mscal/engine/capture.hpp"
+#include "mscal/engine/collect.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/evidence.hpp"
 #include "mscal/engine/imu_capture.hpp"
@@ -34,6 +35,7 @@ class QListWidget;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
+class QRadioButton;
 class QSlider;
 class QSpinBox;
 class QStackedWidget;
@@ -538,6 +540,119 @@ class StatusPage : public Page {
   QTableWidget* slots_;
 };
 
+// ---------------------------------------------------------------- simple page (ADR-0008)
+
+// What the simple page records from and with; kept in the workspace's settings ("collect").
+struct CollectSettings {
+  Json target;  // null until the user said which board
+  bool live = true;
+  std::string recording;  // dataset folder, when not live
+  engine::RosSource ros;
+  static CollectSettings load(Engine& engine);
+  Status save(Engine& engine) const;
+};
+
+class CollectSettingsDialog : public QDialog {
+  Q_OBJECT
+ public:
+  explicit CollectSettingsDialog(const CollectSettings& s, QWidget* parent = nullptr);
+  CollectSettings value() const;
+
+ private:
+  CollectSettings start_;
+  TargetEditor* target_;
+  QRadioButton *live_, *recorded_;
+  QLineEdit *camera_topic_, *imu_topic_, *folder_;
+  QSpinBox* domain_;
+  QCheckBox* localhost_;
+};
+
+// The newest picture with the board's corners, or a text while there is none.
+class CollectView : public QWidget {
+  Q_OBJECT
+ public:
+  explicit CollectView(QWidget* parent = nullptr);
+  void set_text(const QString& text);  // removes the picture
+  void set_preview(engine::CollectPreview p, const QString& badge, const QColor& color);
+  bool has_picture() const { return !image_.isNull(); }
+  QSize sizeHint() const override { return {760, 500}; }
+
+ protected:
+  void paintEvent(QPaintEvent* e) override;
+
+ private:
+  engine::CollectPreview p_;
+  QImage image_;
+  QString text_, badge_;
+  QColor color_;
+};
+
+// One screen for the whole job: choose the calibration, collect, see whether the data is enough, compute, use the
+// result. Everything it shows comes from engine::Collector and the same run, validation and adoption as the other
+// pages; it holds no calibration logic. The other pages are behind "Advanced".
+class SimplePage : public Page {
+  Q_OBJECT
+ public:
+  explicit SimplePage(QWidget* parent = nullptr);
+  ~SimplePage() override;
+  void set_engine(Engine* e) override;
+  void refresh() override;
+  // Ends what is running and lets go of the engine (before the engine is replaced or destroyed).
+  void release();
+
+  enum class Stage { Idle, Collecting, Collected, Computing, Passed, Failed, InUse };
+  // Also used by tests.
+  Stage stage() const { return stage_; }
+  void choose(engine::CollectKind kind);
+  void start_or_stop();
+  void compute();
+  void use_result();
+  void set_source(std::function<Result<std::unique_ptr<devices::Device>>(engine::CollectKind)> f) { source_ = std::move(f); }
+
+ signals:
+  void advanced();
+
+ private:
+  void edit_settings();
+  void save_result();
+  void poll();
+  void poll_compute();
+  void show_status(const engine::CollectStatus& s);
+  void show_bars(const std::vector<engine::CollectBar>& bars);
+  void say(const QString& headline, const QString& color, const QString& hint, const QStringList& notes = {});
+  void show_idle();
+  void show_gate(const engine::LiveGate& g);
+  void set_stage(Stage s);
+  const engine::SlotStatus* slot(engine::CollectKind kind) const;
+
+  engine::CollectKind kind_ = engine::CollectKind::CameraIntrinsics;
+  Stage stage_ = Stage::Idle;
+  CollectSettings settings_;
+  std::function<Result<std::unique_ptr<devices::Device>>(engine::CollectKind)> source_;
+  std::unique_ptr<engine::Collector> collector_;
+  std::size_t shown_ = 0;       // serial of the preview shown
+  bool compute_next_ = false;   // Compute was pressed while collecting
+  bool was_enough_ = false;
+  std::shared_ptr<engine::RunHandle> run_;
+  struct Validating;
+  std::unique_ptr<Validating> validating_;
+  std::string validation_id_;
+  std::vector<engine::SlotStatus> slots_;
+
+  QPushButton *camera_, *camera_imu_, *start_, *compute_, *use_, *save_, *settings_btn_;
+  CollectView* view_;
+  QLabel *headline_, *hint_, *notes_, *source_label_;
+  QPlainTextEdit* command_;
+  QWidget* bars_host_;
+  struct BarRow {
+    std::string id;
+    QLabel *label, *text;
+    QProgressBar* bar;
+  };
+  std::vector<BarRow> bars_;
+  QTimer timer_;
+};
+
 // ---------------------------------------------------------------- main window
 
 class MainWindow : public QMainWindow {
@@ -546,7 +661,12 @@ class MainWindow : public QMainWindow {
   MainWindow();
   ~MainWindow() override;
   bool open_workspace(const QString& dir);
+  // The workspace mscal-gui opens when none is named: created when `dir` does not exist yet.
+  bool open_or_create(const QString& dir);
   QTabWidget* tabs() { return tabs_; }
+  SimplePage* simple() { return simple_; }
+  // The simple page, or the other pages ("Advanced"). A new window shows the latter; main() starts with the former.
+  void show_simple(bool on);
 
  private:
   void new_project();
@@ -557,6 +677,8 @@ class MainWindow : public QMainWindow {
   void refresh_all();
 
   std::unique_ptr<Engine> engine_;
+  QStackedWidget* stack_;
+  SimplePage* simple_;
   QTabWidget* tabs_;
   std::vector<Page*> pages_;
 };

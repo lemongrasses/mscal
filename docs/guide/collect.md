@@ -1,0 +1,26 @@
+# Guide: collect and calibrate on the simple page
+
+Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordings go to `~/mscal-calibration`.
+
+1. **1 Camera.** Press **Start collecting**. The first time, say which board you have (inner corners, not squares, for a
+   checkerboard). Show the board in the middle, in every corner, near, far and tilted, and hold it still for a moment
+   each time. Pictures are taken by themselves; the page says what to do next.
+2. When it says **ENOUGH** (it beeps once), press **Compute**. If the result **Passed**, press **Use this result**.
+3. **2 Camera + IMU.** Fix the board, point the camera at it, press **Start collecting**, and turn the rig back and forth
+   about every axis for a minute with the board in view. Then **Compute** as before. Set a short, fixed exposure in the
+   camera's driver first.
+
+**Save result…** writes the result in use to a folder. **Settings…** has the board, the topics and, instead of live
+sensors, a recording. **Advanced…** has everything else (LiDAR, IMU noise, all runs; [getting-started.md](getting-started.md)).
+
+| It says | What it means |
+|---|---|
+| Live sensors are off | The owner has not allowed mscal to listen on this computer; the page shows the command |
+| Nothing arrives on … | The sensor's driver is not running, or runs on another ROS domain (Settings) |
+| The board is not recognised | The board in Settings is not the one in view |
+| NOT ENOUGH | The bars show what is missing. **Compute anyway** is possible; the result's checks decide |
+| The IMU's own timestamps stand still | The IMU has no satellite time. The rotation can be found; the time offset will be inexact |
+| Did not pass | What to do differently, and the checks that failed |
+
+"Enough" is a prediction from the same limits the result is checked against later. Only the result's own checks decide.
+The same in a terminal: `mscal collect camera --ros2 --target board.yaml --compute`.

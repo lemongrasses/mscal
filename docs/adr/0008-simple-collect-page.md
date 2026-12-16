@@ -1,0 +1,58 @@
+# ADR-0008: One simple page to collect, judge and compute; live data from the running ROS 2 drivers
+
+**Status:** Accepted (owner, 2026-12-16)
+**Deciders:** Product/project owner (the page, the live source, which calibration first), engineering (details)
+
+## Context
+
+The first use of the GUI on the rig's Jetson showed that it is too hard to use. The owner: "I just want to run and
+collect data and know the data is sufficient or not to compute"; most other functions could be on another page.
+Until now the GUI worked only on recordings made and converted elsewhere, and the review windows judged them
+afterwards, when the rig was already put away.
+
+On the rig, the sensors are held by ROS 2 drivers (`/basler/image_raw`, `/openrtk330/imu/data_raw`). A native SDK
+adapter cannot open the camera while its driver runs.
+
+## Decision
+
+1. **One page first** (`apps/gui/simple_page.cpp`): choose Camera or Camera + IMU, *Start collecting*, see the picture,
+   ENOUGH / NOT ENOUGH, what is missing and the one thing to do now, *Compute*, passed or not, *Use this result*. All
+   previous pages are unchanged behind **Advanced**.
+2. **Live data from ROS 2 topics** (owner's choice; reverses "native SDKs for live sensors" of ADR-0007 for this
+   use). `devices/ros2_device` only listens: no publisher, no service call, no parameter, no driver setting. Choosing
+   it authorised read-only listening to those two topics on the rig, nothing else.
+3. **The gates of ADR-0007 stay in front of it**: build option `MSCAL_WITH_ROS2` (default OFF; on in the Jetson
+   package) and the machine's policy file, which only the owner creates. The page shows the command and never runs it.
+4. **Camera + IMU is first**, with the camera step it needs.
+
+## How
+
+- `engine::Collector` records with the ordinary Recorder and feeds the same capture sessions as the review windows
+  (`CaptureSession::live`, `CameraImuCaptureSession::live`). After Stop the recording is imported and judged again from
+  its files; only that verdict lets a task be made. Calibration still reads recordings only (ADR-0007 §1).
+- "Enough" follows the validator's checks, not the ROS position bars. For the intrinsics a trial calibration of the
+  pictures taken so far gives tilt, fit and principal point (`TrialFit`); the position bars advise and do not decide.
+  It is a prediction: the validation of the run decides, and adopting stays an explicit step.
+- Intrinsics: only pictures with the board held still in a new place are written. Camera-IMU: everything is written.
+- The listener is a Python script, one process per topic, that passes serialised messages through a pipe. mscal does
+  not link ROS: one package runs with and without it, and a driver's message rate never depends on the GUI.
+- `mscal collect` is the same in text (`--ros2`, `--replay`, `--mock`).
+- The page's choices are in the workspace's settings under `collect`; no record schema changed.
+
+## Consequences
+
+- Host receive time includes the driver's and the middleware's delay, and its jitter. The IMU driver's header stamps
+  stood still on 2026-12-16 (no GNSS time): the page warns, and a camera-IMU time offset from such a recording is
+  inexact (`docs/timing.md`).
+- The camera's automatic exposure is not changed by mscal; the page advises a short, fixed exposure for camera-IMU.
+
+## Evidence
+
+| What | Type | Result |
+|---|---|---|
+| EuRoC `cam_april`, `imu_april` played in real time through `mscal collect --compute` | recorded data | ENOUGH; validation passed, both |
+| Rig recordings of 2026-12-11 (2) and 2026-12-16 (1), camera | recorded data | NOT ENOUGH; validation failed, all three, on the checks named before |
+| Listener with ROS 2 Humble and a fake driver (1920x1200 Bayer 20 Hz, IMU 100 Hz) | synthetic, real middleware | received and read correctly |
+| The page's complete flows (`test_gui_simple`) | synthetic, real widgets | passed |
+
+Checks with the rig's sensors are listed in `docs/release-candidate.md` once done.

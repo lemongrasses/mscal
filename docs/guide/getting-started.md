@@ -1,6 +1,7 @@
 # Guide: your first calibration in the GUI
 
-This walks once through `mscal-gui`, led by the **Workflow** page:
+The GUI opens on the simple page ([collect.md](collect.md)), which is enough for the camera and camera + IMU. This
+guide covers the pages behind its **Advanced…** button. It walks once through them, led by the **Workflow** page:
 
 **Workflow → create task → capture frames → calibrate → validate → adopt → look at the result → export**
 
@@ -18,7 +19,7 @@ Start the GUI:
 scripts/dev.sh run mscal-gui [workspace folder]
 ```
 
-Without a folder, use **File → New project…** to create a workspace, or **File → Open workspace…** to
+Without a folder it opens `~/mscal-calibration`. Use **File → New project…** to create another workspace, or **File → Open workspace…** to
 open one. Then add the rig on the **Sensors & datasets** tab:
 
 1. For each sensor, type a name (e.g. `cam0`), choose its role (camera, imu, lidar), then click **Add sensor**.

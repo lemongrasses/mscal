@@ -24,7 +24,7 @@ programs work, never how fast they are.
 | A1 | Clean tree at the candidate commit | `git status --short` | no tracked change |
 | A2 | All tests, x86 and emulated ARM64 | `scripts/ci_local.sh` | `build/ci-local/summary.txt` all passed, for this commit |
 | A3 | Package built, installed and smoke-tested | `scripts/package_check.sh` | summary ok, for this commit |
-| A4 | No hardware adapter, policy or data in the package | `dpkg -c build/package-arm64/*.deb` | only the paths of `docs/deployment.md` |
+| A4 | No native hardware adapter, policy or data in the package (the ROS 2 listener is in it, behind the closed gate) | `dpkg -c build/package-arm64/*.deb` | only the paths of `docs/deployment.md` |
 | A5 | Known issues reviewed, limits in the release note | `docs/known-issues.md` | every open issue named |
 | A6 | Checksum kept with the package | `sha256sum build/package-arm64/*.deb` | recorded here |
 | A7 | A changed sealed record is refused | `ctest -R 'e2e_tampered_records\|StoreTest'` | passed; acceptance validation, adoption and a formal export each refuse a record that no longer matches its content hash (KI-8) |

@@ -14,6 +14,8 @@ How mscal is installed on a computer that records and calibrates (the Jetson Ori
 | `/usr/bin/mscal-gui` | the GUI (builds with `MSCAL_BUILD_GUI`, as the `release` preset) |
 | `/usr/bin/mscal-bench-recording` | recording throughput of the computer with generated frames; no camera, no hardware code (`docs/release-candidate.md`) |
 | `/usr/share/mscal/convert/*.py` | the offline converters for rig recordings (python3; `rosbags` as in `docs/guide/rig-recording.md`) |
+| `/usr/share/mscal/ros2/mscal_ros2_stream.py` | the ROS 2 listener (builds with `MSCAL_WITH_ROS2`, as the ARM64 package) |
+| `/usr/share/applications/mscal.desktop` | the menu entry of the GUI |
 | `/usr/share/doc/mscal/` | README, LICENSE, the user guide, deployment, release-candidate checklist, devices, timing, interchange, known issues |
 
 mscal's own libraries and the fetched ones (apriltag, Ceres, CLI11, nlohmann_json) are linked statically;
@@ -21,10 +23,13 @@ mscal's own libraries and the fetched ones (apriltag, Ceres, CLI11, nlohmann_jso
 is NVIDIA's `libopencv` 4.8.0, which ships no shlibs file, so it is declared explicitly
 (`-DMSCAL_DEB_EXTRA_DEPENDS='libopencv (>= 4.8.0)'`); on Ubuntu `dpkg-shlibdeps` finds Ubuntu's OpenCV packages.
 
-Hardware: the package contains **no hardware adapter** (`MSCAL_WITH_PYLON` is off) and **no hardware policy**.
-Installed, `mscal devices` reports the gates closed; nothing enumerates or opens a device. Enabling a device
-stays the owner's three steps (`docs/devices.md`): a build with the adapter, the machine-level policy file, the
-per-command opt-in.
+Hardware: the ARM64 package contains the ROS 2 listener (read-only, `docs/devices.md`), **no native adapter**
+(`MSCAL_WITH_PYLON` is off) and **no hardware policy**. Installed, `mscal devices` reports the gates closed and nothing
+is listened to, enumerated or opened. The owner opens the gate once per machine, as the GUI also shows:
+
+```
+mkdir -p ~/.config/mscal && echo '{"schema": "mscal.hardware_policy/1", "hardware_enabled": true}' > ~/.config/mscal/hardware.json
+```
 
 ## Building it
 

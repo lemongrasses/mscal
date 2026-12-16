@@ -7,6 +7,7 @@ include(GNUInstallDirs)
 install(TARGETS mscal_cli mscal_bench_recording RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime)
 if(TARGET mscal_gui)
   install(TARGETS mscal_gui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime)
+  install(FILES packaging/mscal.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications COMPONENT runtime)
 endif()
 # Offline converters for rig recordings (python3; rosbags as documented in docs/guide/rig-recording.md).
 install(PROGRAMS scripts/convert/rosbag2_camera_imu.py scripts/convert/rosbag2_survey.py scripts/convert/rosbag1_lidar_imu.py

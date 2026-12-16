@@ -64,12 +64,12 @@ std::string collect_advice(const std::string& check_id);
 // The workspace's first sensor of this role, added ("camera", "imu") when there is none.
 Result<std::string> collect_sensor(Engine& engine, model::SensorRole role);
 
-// The live source: topics of ROS 2 drivers that already run (devices/ros2_device.hpp). The topic names default to the
-// rig's drivers; the domain and localhost settings apply when mscal's environment does not set them.
+// The live source: topics of ROS 2 drivers that already run (devices/ros2_device.hpp). The defaults are the
+// rig's; the domain and localhost settings apply when mscal's environment does not set them.
 struct RosSource {
   std::string camera_topic = "/basler/image_raw";
   std::string imu_topic = "/openrtk330/imu/data_raw";
-  int domain_id = 0;
+  int domain_id = 10;
   bool localhost_only = true;
 };
 // The hardware gates for it (devices/gates.hpp), read now, and the file that opens the second one, which only the

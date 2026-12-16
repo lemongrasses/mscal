@@ -1,0 +1,114 @@
+#pragma once
+
+// A scripted live source for the collector and the simple page: rendered boards and a moving IMU at a driver's pace.
+// Synthetic; no hardware, no ROS.
+
+#include <atomic>
+#include <chrono>
+#include <cmath>
+#include <functional>
+#include <thread>
+#include <vector>
+
+#include "mscal/devices/device.hpp"
+#include "synthetic.hpp"
+
+namespace mscal::testing {
+
+using devices::ImageSample;
+using devices::ImuSample;
+using model::Json;
+
+inline const Json kBoard = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+inline const cv::Matx33d kK(500, 0, 320, 0, 500, 240, 0, 0, 1);
+
+// Boards over the whole image, near and far, tilted, into the corners (as the intrinsics tests use them).
+inline std::vector<cv::Mat> board_images(int n) {
+  auto poses = random_poses(n, 8 * 0.03, 5 * 0.03, 21);
+  push_to_edges(poses, 8 * 0.03, 5 * 0.03, kK, {640, 480});
+  std::vector<cv::Mat> out;
+  for (const auto& p : poses) out.push_back(render_checkerboard(kK, p, 6, 9, 0.03, {640, 480}));
+  return out;
+}
+
+inline ImageSample sample(const cv::Mat& img, std::int64_t t) {
+  ImageSample s;
+  s.stream = "cam0";
+  s.stamp.host_ns = t;
+  s.encoding = "mono8";
+  s.width = img.cols, s.height = img.rows;
+  s.data.assign(img.data, img.data + img.total());
+  return s;
+}
+
+inline ImuSample imu_at(std::int64_t t0, std::int64_t t, const std::function<cv::Vec3d(double)>& rate) {
+  ImuSample s;
+  s.stream = "imu0";
+  s.stamp.host_ns = t;
+  const double x = static_cast<double>(t - t0) * 1e-9;
+  const cv::Vec3d w = rate(x);
+  s.gyro = {w[0], w[1], w[2]};
+  s.accel = {2 * std::sin(7 * x), 0, 9.81};
+  return s;
+}
+
+inline cv::Vec3d every_axis(double t) {
+  return {0.9 * std::sin(2 * M_PI * 1.3 * t), 0.7 * std::sin(2 * M_PI * 2.1 * t + 1), 0.8 * std::sin(2 * M_PI * 2.9 * t + 2)};
+}
+
+// A scripted live source: what a driver delivers, at the pace given.
+class ScriptedDevice final : public devices::Device {
+ public:
+  std::vector<cv::Mat> images;
+  bool with_imu = false, imu_stamps_frozen = false, finite = true;
+  std::string open_error;
+  int repeats = 1;                // every image is sent this many times (the board held still)
+  std::chrono::milliseconds pause{30};
+
+  devices::DeviceIdentity identity() const override { return {"test", "", "scripted", "", "", "simulated"}; }
+  std::vector<devices::StreamDesc> streams() const override {
+    std::vector<devices::StreamDesc> s{{"cam0", "images", 20, "unknown", "mono8"}};
+    if (with_imu) s.push_back({"imu0", "imu", 200, "unknown"});
+    return s;
+  }
+  Status open() override { return open_error.empty() ? ok_status() : Status(make_error("device.test", open_error)); }
+  Status start(devices::StreamSink& sink) override {
+    thread_ = std::thread([this, &sink] {
+      const auto t0 = now();
+      std::int64_t last_imu = t0;
+      for (const auto& img : images) {
+        for (int r = 0; r < repeats && !stop_; ++r) {
+          std::this_thread::sleep_for(pause);
+          const std::int64_t t = now();
+          for (; with_imu && last_imu < t; last_imu += 5'000'000) {
+            auto s = imu_at(t0, last_imu, every_axis);
+            s.stamp.device_ns = imu_stamps_frozen ? 315964782000000000 : last_imu;
+            sink.imu(s);
+          }
+          sink.image(sample(img, t));
+        }
+      }
+      done_ = true;
+    });
+    return ok_status();
+  }
+  void stop() override {
+    stop_ = true;
+    if (thread_.joinable()) thread_.join();
+  }
+  bool wait_finished(double s) override {
+    std::this_thread::sleep_for(std::chrono::duration<double>(s));
+    return finite && done_;
+  }
+  Json settings_snapshot() const override { return {{"read_only", true}}; }
+  ~ScriptedDevice() override { stop(); }
+
+ private:
+  static std::int64_t now() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  }
+  std::thread thread_;
+  std::atomic<bool> stop_{false}, done_{false};
+};
+
+}  // namespace mscal::testing

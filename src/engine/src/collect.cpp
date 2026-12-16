@@ -103,7 +103,7 @@ CollectVerdict judge_intrinsics(const CaptureCoverage& c, const RadialReach& r, 
   else if (!v.enough && !better.empty()) v.next = better;
   else if (!covered || c.accepted < kMinPictures || !t.solved) v.next = "Keep going: show the board in a few more places.";
   else if (!fits) v.next = "The pictures do not fit together: check the board in Settings.";
-  else v.next = "Enough. Press Compute.";
+  else v.next = "Press Compute.";
   if (v.enough && !better.empty()) v.notes.push_back("For an even better result: " + better);
   return v;
 }
@@ -133,7 +133,7 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   else if (duration_s < kMinCameraImuSeconds) v.next = "Good. Keep turning about every axis until the time is full.";
   else if (!v.enough && s.overlap_s <= 0) v.next = "Camera and IMU times do not overlap.";
   else if (!v.enough) v.next = "Keep going: the board must be seen in more pictures.";
-  else v.next = "Enough. Press Compute.";
+  else v.next = "Press Compute.";
   if (!s.intrinsics_adopted) v.notes.push_back("Calibrate the camera first: this step needs its result.");
   else if (s.intrinsics_stale) v.notes.push_back("The camera calibration in use is out of date: calibrate the camera again first.");
   if (v.enough && s.accel_dynamic_rms < 0.2) {

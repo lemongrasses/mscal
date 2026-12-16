@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=mscal
+Comment=Calibrate the camera and IMU
+Exec=mscal-gui
+Icon=applications-science
+Terminal=false
+Categories=Science;Engineering;

@@ -33,6 +33,9 @@ if(MSCAL_BUILD_GUI)
   mscal_add_test(test_gui_flow SOURCES test_gui_flow.cpp LIBS mscal_gui_lib opencv_calib3d opencv_imgcodecs
                  ENVIRONMENT QT_QPA_PLATFORM=offscreen
                  ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
+  mscal_add_test(test_gui_simple SOURCES test_gui_simple.cpp LIBS mscal_gui_lib opencv_calib3d opencv_imgcodecs
+                 ENVIRONMENT QT_QPA_PLATFORM=offscreen
+                 ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
   # Real-dataset GUI flows: skipped unless MSCAL_GUI_DATASET_FLOWS=1 (minutes each).
   mscal_add_test(test_gui_datasets SOURCES test_gui_datasets.cpp LIBS mscal_gui_lib mscal::targets
                  ENVIRONMENT QT_QPA_PLATFORM=offscreen)

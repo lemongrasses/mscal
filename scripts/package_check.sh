@@ -8,7 +8,8 @@
 #      there, as on the Jetson) and smoke-test it: version, hardware gates closed (no device is enumerated or
 #      opened), a simulated recording checked and imported, an external parameter file imported, the GUI's
 #      libraries resolved, the converters' --help.
-# Never touches a device; the package contains no hardware policy and no hardware adapter (MSCAL_WITH_PYLON off).
+# Never touches a device; the package contains no hardware policy and no native adapter (MSCAL_WITH_PYLON
+# off); the ROS 2 listener (MSCAL_WITH_ROS2) is in it, behind the closed gate.
 #
 #   scripts/package_check.sh            snapshot of the committed HEAD
 #   scripts/package_check.sh --worktree the working tree (tracked + untracked, not ignored)
@@ -56,7 +57,7 @@ step=build
 docker run --rm --name "$NAME-build" "${limits[@]}" "${mounts[@]}" -v mscal-cross-ccache:/ccache -e CCACHE_DIR=/ccache \
   mscal-cross-arm64 timeout -k 60 "$TIMEOUT" bash -c "
     set -e
-    cmake --preset release -B /src/build/package-arm64 -DMSCAL_BUILD_TESTS=OFF -DMSCAL_DEB_EXTRA_DEPENDS='libopencv (>= 4.8.0)' \
+    cmake --preset release -B /src/build/package-arm64 -DMSCAL_BUILD_TESTS=OFF -DMSCAL_WITH_ROS2=ON -DMSCAL_DEB_EXTRA_DEPENDS='libopencv (>= 4.8.0)' \
       -DCMAKE_TOOLCHAIN_FILE=/src/cmake/toolchains/aarch64-jetson.cmake \
       -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache > /dev/null
     cmake --build /src/build/package-arm64" > "$OUT/build.log" 2>&1 && step=package
@@ -94,6 +95,11 @@ if [ "$step" = smoke ]; then
       mscal sensor add cam --role camera && mscal sensor add imu --role imu
       mscal dataset import /tmp/rec --reader euroc_asl --bind cam0=cam --bind imu0=imu
       mscal dataset timing latest
+      # The live source is there and refused: nothing is listened to without the policy file.
+      test -x /usr/share/mscal/ros2/mscal_ros2_stream.py
+      ! mscal collect camera --ros2 --target "{\"type\":\"checkerboard\",\"rows\":8,\"cols\":9,\"square_size_m\":0.06}" > /tmp/collect.txt 2>&1
+      cat /tmp/collect.txt && grep -q "device.gate.hardware" /tmp/collect.txt && test ! -e $HOME/.config/mscal
+      mscal-gui /tmp/ws --screenshot /tmp/shot && test -s /tmp/shot_simple.png
       printf "RadTan 458.654 457.296 367.215 248.375 -0.28340811 0.07395907 0.00019359 1.76187114e-05\n752 480\ncrop\n640 480\n" > /tmp/camera.txt
       mscal params import /tmp/camera.txt --kind camera_intrinsics --sensor cam --source-type prior_system --description smoke
       ! ldd /usr/bin/mscal /usr/bin/mscal-gui /usr/bin/mscal-bench-recording | grep "not found"
