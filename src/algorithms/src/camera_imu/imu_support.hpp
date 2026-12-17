@@ -49,4 +49,11 @@ CheckSpec imu_support_spec();
 void push_imu_support(const AlgorithmInfo& info, const model::Run& run, const Json& thresholds,
                       const std::function<bool(const CheckSpec&)>& enabled, std::vector<model::CheckResult>& out);
 
+// Advisory lever_arm_support: the same share for the lever arm, which needs about 1 s (2 x window_s) without a gap at a
+// time. Short gaps that come often leave nearly all pairs and few of these windows. Decides nothing; the evidence and
+// what a deciding limit would refuse are in docs/evidence/imu_loss.md.
+CheckSpec lever_arm_support_spec();
+void push_lever_arm_support(const AlgorithmInfo& info, const model::Run& run, const Json& thresholds,
+                            const std::function<bool(const CheckSpec&)>& enabled, std::vector<model::CheckResult>& out);
+
 }  // namespace mscal::algorithms::camera_imu

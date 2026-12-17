@@ -33,6 +33,7 @@ struct LidarImuScene {
   double gyro_noise = 1e-3, accel_noise = 1e-2, range_noise = 0.01;
   bool single_axis = false;  // rotate about the IMU z axis only (rotation not observable)
   double imu_gap_s = 0, imu_gap_period_s = 2;  // the IMU loses this long at the start of every period
+  double imu_gaps_from_s = 0;                  // from here on
   double rotation_speed = 1.0;  // scales the rotation's time axis (angular rates x this), not the translation
 
   LidarImuScene() {
@@ -117,7 +118,7 @@ struct LidarImuScene {
         pose(t, &R, &p);
         const cv::Vec3d w = gyro_true(t) + gyro_bias + gyro_noise * cv::Vec3d(n01(rng), n01(rng), n01(rng));
         const cv::Vec3d f = R.t() * (acceleration_w(t) - g_w) + accel_bias + accel_noise * cv::Vec3d(n01(rng), n01(rng), n01(rng));
-        if (std::fmod(t, imu_gap_period_s) < imu_gap_s) continue;
+        if (t >= imu_gaps_from_s && std::fmod(t, imu_gap_period_s) < imu_gap_s) continue;
         imu << kOrigin + static_cast<std::int64_t>(std::llround(t * 1e9)) << "," << w[0] << "," << w[1] << "," << w[2] << ","
             << f[0] << "," << f[1] << "," << f[2] << "\n";
       }

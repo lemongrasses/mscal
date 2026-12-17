@@ -5,7 +5,7 @@
 namespace mscal::algorithms::camera_imu {
 
 constexpr const char* kAlgorithmId = "camera_imu_rotation.gyro_alignment";
-constexpr const char* kAlgorithmVersion = "1.2.0";  // 1.2: the motion across an IMU gap is left out instead of interpolated
+constexpr const char* kAlgorithmVersion = "1.2.1";  // 1.2.1: a half without a time shift does not count as agreeing; 1.2: the motion across an IMU gap is left out instead of interpolated
 constexpr const char* kValidatorId = "camera_imu_rotation.checks";
 constexpr const char* kValidatorVersion = "1.2.0";  // 1.2: imu_support
 

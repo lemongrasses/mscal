@@ -139,6 +139,7 @@ AlgorithmInfo make_info() {
       {"timeshift_margin", "|time shift| / search window", CheckClass::Advisory, 0.8, "<=", "ratio", true, true},
   };
   info.checks.push_back(ci::imu_support_spec());
+  info.checks.push_back(ci::lever_arm_support_spec());
   return info;
 }
 
@@ -333,7 +334,7 @@ class LidarImuAlgorithm final : public Algorithm {
     if (with_scale.ok) out.diagnostics["accel"]["trajectory_scale"] = with_scale.scale;
     out.diagnostics["segments"] = {
         {"timeshift_s", {s1.shift_s, s2.shift_s}},
-        {"timeshift_diff_ms", std::abs(s1.shift_s - s2.shift_s) * 1e3},
+        {"timeshift_diff_ms", ci::shift_diff_ms(s1, s2)},
         {"rotation_diff_deg", (r1.ok && r2.ok) ? ci::rotation_angle_deg(r1.R_cam_imu, r2.R_cam_imu) : 180.0},
         {"translation_diff_m", (l1.ok && l2.ok) ? cv::norm(l1.t_ci - l2.t_ci) : 1e9}};
     out.diagnostics["max_shift_s"] = s.max_shift_s;
@@ -429,6 +430,7 @@ class LidarImuValidator final : public Validator {
     push("translation_std", a.value("translation_std_m", 1e9));
     push("timeshift_margin", std::abs(ctx.run.result.value("timeshift_lidar_imu_s", 0.0)) / d.value("max_shift_s", 0.1));
     ci::push_imu_support(info_, ctx.run, thr, enabled, out.checks);
+    ci::push_lever_arm_support(info_, ctx.run, thr, enabled, out.checks);
     out.data = {{"evaluated", "recorded statistics of the run (same recording; halves are not independent recordings)"}};
     out.metrics = {{"timeshift_ms", ctx.run.result.value("timeshift_lidar_imu_s", 0.0) * 1e3}};
     return out;

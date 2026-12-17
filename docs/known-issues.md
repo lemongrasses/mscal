@@ -17,6 +17,18 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-12 Short IMU gaps about once a second can leave a lever arm slightly off that passes — open, shown since 2026-12-17
+
+- Seen: 2026-12-17, EuRoC `imu_april` with gaps made by a script. Of 117 damaged copies that passed every check, 10 were out of the
+  benchmark tolerance: lever arm 20.3 to 28.6 mm off (limit 20 mm; undamaged 9.1 mm), or rotation 0.51° and 0.53° (limit 0.5°). None
+  of 105 damaged TUM-VI copies.
+- Cause: the lever arm needs about 1 s without a gap at a time. Such gaps leave most pairs (`imu_support` passes) and few
+  of those seconds, in both halves alike, and two thin halves can agree by chance.
+- Shown: Advisory `lever_arm_support`, below half of the windows, with the count in its reason. It decides nothing.
+- Not closed: as a deciding check it refuses all ten at 0.5, and about three quarters of the good results of these damaged recordings
+  too. The owner's decision; numbers in `docs/evidence/imu_loss.md`.
+- Recordings without gaps are not affected.
+
 ## KI-11 Unusable IMU rows were dropped without a word, and the noise result changed — resolved (reporting 2026-12-16, acceptance 2026-12-17)
 
 - Seen: 2026-12-16, same review (synthetic test). The CSV readers skipped a row with too few columns, text, `nan`,

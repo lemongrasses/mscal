@@ -123,6 +123,8 @@ const std::map<std::string, std::map<std::string, std::string>>& advice() {
         {"timeshift_margin", "The time shift is close to the search limit: widen max_shift_s."},
         {"imu_support", "The IMU data has gaps over more than half of the motion: check the IMU's connection and driver and what else "
                         "keeps the computer busy, then record again."},
+        {"lever_arm_support", "IMU gaps come so often that little unbroken motion is left for the lever arm: remove their cause (connection, "
+                              "driver, a busy computer) and record again, or record longer."},
         {"inlier_fraction", "Many frame pairs were left out as outliers: motion blur, wrong detections or uneven timestamps; use a "
                             "shorter exposure."},
         {"refined_reprojection_rms", "The refined reprojection error is high: blurred frames or wrong intrinsics."}}},
@@ -150,6 +152,8 @@ const std::map<std::string, std::map<std::string, std::string>>& advice() {
         {"translation_std", "The lever arm is poorly determined: add translations along every axis."},
         {"imu_support", "The IMU data has gaps over more than half of the motion: check the IMU's connection and driver and what else "
                         "keeps the computer busy, then record again."},
+        {"lever_arm_support", "IMU gaps come so often that little unbroken motion is left for the lever arm: remove their cause (connection, "
+                              "driver, a busy computer) and record again, or record longer."},
         {"accel_residual_rms", "Accelerometer residuals are high: vibration, or errors of the LiDAR odometry."},
         {"timeshift_margin", "The time shift is close to the search limit: widen max_shift_s."}}},
   };
@@ -182,6 +186,7 @@ const std::map<std::string, std::map<std::string, std::string>>& brief_advice() 
         {"translation_std", "Move the rig more along every axis as well as turning it."},
         {"accel_residual_rms", "The IMU's acceleration does not fit the camera's motion: move smoothly and check the IMU's timestamps."},
         {"imu_support", "The IMU's data broke off again and again: check its cable and driver, close other programs and collect again."},
+        {"lever_arm_support", "The IMU's data broke off often: check its cable and driver, then collect again."},
         {"inlier_fraction", "Many pictures do not fit: keep the board sharp and in view, and turn more smoothly."},
         {"refined_reprojection_rms", "The pictures do not fit the camera's calibration: keep the board sharp, or calibrate the camera again."},
         {"timeshift_margin", "The camera and IMU clocks are too far apart: check the IMU's timestamps."}}},

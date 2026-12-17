@@ -68,12 +68,30 @@ void push_imu_support(const AlgorithmInfo& info, const model::Run& run, const Js
   auto r = numeric_check(spec, thr, n.share(), enabled(spec));
   if (n.with_gap > 0) {
     char b[260];
-    int len = std::snprintf(b, sizeof(b), "%zu of %zu frame or scan pairs left out: %d IMU gaps over %.0f ms, the longest %.2f s", n.with_gap, n.pairs,
-                          s.value("gaps", 0), s.value("gap_limit_s", data::kImuGapS) * 1e3, s.value("longest_interval_s", 0.0));
-    const Json accel = run.diagnostics.value("accel", Json::object());  // the lever arm needs about 1 s without one
-    const int kept = accel.value("triples", 0), lost = accel.value("triples_with_gap", 0);
-    if (lost > 0) std::snprintf(b + len, sizeof(b) - static_cast<std::size_t>(len), "; the lever arm used %d of %d windows", kept, kept + lost);
+    std::snprintf(b, sizeof(b), "%zu of %zu frame or scan pairs left out: %d IMU gaps over %.0f ms, the longest %.2f s", n.with_gap, n.pairs,
+                  s.value("gaps", 0), s.value("gap_limit_s", data::kImuGapS) * 1e3, s.value("longest_interval_s", 0.0));
     r.reason = b;
+  }
+  out.push_back(r);
+}
+
+CheckSpec lever_arm_support_spec() {
+  return {"lever_arm_support", "Share of the lever arm's windows the IMU measured without a gap", model::CheckClass::Advisory, 0.5, ">=", "fraction", true, true};
+}
+
+void push_lever_arm_support(const AlgorithmInfo& info, const model::Run& run, const Json& thr,
+                            const std::function<bool(const CheckSpec&)>& enabled, std::vector<model::CheckResult>& out) {
+  const CheckSpec spec = *find_check(info, "lever_arm_support");
+  const Json accel = run.diagnostics.value("accel", Json::object());
+  const std::size_t kept = accel.value("triples", std::size_t{0}), lost = accel.value("triples_with_gap", std::size_t{0});
+  if (!accel.contains("triples_with_gap") || kept + lost == 0) {
+    out.push_back(skipped_check(spec, "the run did not record which windows had an IMU gap", enabled(spec)));
+    return;
+  }
+  auto r = numeric_check(spec, thr, static_cast<double>(kept) / static_cast<double>(kept + lost), enabled(spec));
+  if (lost > 0) {
+    r.reason = "the lever arm used " + std::to_string(kept) + " of " + std::to_string(kept + lost) +
+               " windows of about 1 s; the others had an IMU gap within. With few left, the lever arm can be off without another check failing";
   }
   out.push_back(r);
 }

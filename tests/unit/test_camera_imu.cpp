@@ -140,6 +140,48 @@ TEST(CameraImu, MotionAcrossAnImuGapIsLeftOut) {
   EXPECT_NE(slow.error().message.find("100 ms apart"), std::string::npos) << slow.error().message;
 }
 
+// A half whose motion the IMU did not measure has no time shift. Its default of 0 is close to most real offsets and
+// must not read as agreement between the halves.
+TEST(CameraImu, AHalfWithoutATimeShiftDoesNotAgree) {
+  const Scene s = make_scene(cv::Matx33d::eye(), 0.002, {}, 3);
+  std::vector<CameraRate> first, late = s.cam;
+  for (const auto& c : s.cam) {
+    if (c.t1 < 30) first.push_back(c);
+  }
+  for (auto& c : late) c.t0 += 100, c.t1 += 100;  // after the IMU stopped
+  const auto a = estimate_shift(first, s.measured, 0.1), b = estimate_shift(late, s.measured, 0.1), all = estimate_shift(s.cam, s.measured, 0.1);
+  ASSERT_TRUE(a.ok && all.ok);
+  ASSERT_FALSE(b.ok);
+  EXPECT_LT(shift_diff_ms(a, all), 1);
+  EXPECT_EQ(shift_diff_ms(a, b), 1e9);
+  EXPECT_EQ(shift_diff_ms(b, a), 1e9);
+  EXPECT_EQ(shift_diff_ms(b, b), 1e9);
+}
+
+// Advisory lever_arm_support on the run's record.
+TEST(CameraImu, LeverArmSupportIsShownAndDecidesNothing) {
+  AlgorithmInfo info;
+  info.checks = {lever_arm_support_spec()};
+  model::Run run;
+  const auto check = [&] {
+    std::vector<model::CheckResult> out;
+    push_lever_arm_support(info, run, Json::object(), [](const CheckSpec&) { return true; }, out);
+    return out.at(0);
+  };
+  EXPECT_EQ(check().status, model::CheckStatus::Skipped);
+  run.diagnostics["accel"] = {{"triples", 1365}};
+  EXPECT_EQ(check().status, model::CheckStatus::Skipped) << "a run from before the windows were counted";
+  run.diagnostics["accel"]["triples_with_gap"] = 0;
+  EXPECT_EQ(check().status, model::CheckStatus::Passed);
+  EXPECT_TRUE(check().reason.empty()) << check().reason;
+  run.diagnostics["accel"] = {{"triples", 114}, {"triples_with_gap", 1251}};
+  const auto few = check();
+  EXPECT_EQ(few.check_class, model::CheckClass::Advisory);
+  EXPECT_EQ(few.status, model::CheckStatus::Failed);
+  EXPECT_NEAR(few.value.get<double>(), 0.0835, 1e-3);
+  EXPECT_NE(few.reason.find("114 of 1365 windows"), std::string::npos) << few.reason;
+}
+
 // Short gaps that come often leave most pairs whole and the lever arm nothing: the run has to say that it was the gaps.
 TEST(CameraImu, TheLeverArmNamesTheGapsThatTookItsData) {
   const auto estimate = [](double lost_s, double every_s, double posed_s) {

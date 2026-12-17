@@ -121,7 +121,7 @@ class RotationAlgorithm final : public Algorithm {
     out.diagnostics["excitation_rad_s"] = {rot.excitation[0], rot.excitation[1], rot.excitation[2]};
     out.diagnostics["segments"] = {
         {"timeshift_s", {s1.shift_s, s2.shift_s}},
-        {"timeshift_diff_ms", std::abs(s1.shift_s - s2.shift_s) * 1e3},
+        {"timeshift_diff_ms", shift_diff_ms(s1, s2)},
         {"rotation_diff_deg", (r1.ok && r2.ok) ? rotation_angle_deg(r1.R_cam_imu, r2.R_cam_imu) : 180.0}};
     out.diagnostics["max_shift_s"] = s.max_shift_s;
     out.selection = {{"camera_dataset", obs.cam_dataset}, {"camera_stream", obs.cam_stream}, {"imu_dataset", obs.imu_dataset},

@@ -165,5 +165,6 @@ presented as valid, and whether anything the program drops is named.
 - Speed, heat and disk of the Jetson: B4 is the first measurement.
 - Behaviour on power loss: designed for, never tested (`docs/evidence/recording_reliability.md`).
 - Signing, or a package repository: the `.deb` is copied by hand, with its checksum.
-- How far an IMU may have gaps on this rig: the limit of `imu_support` rests on one marginal case in public data (KI-11).
+- How far an IMU may have gaps on this rig: the limit of `imu_support` rests on one marginal case in public data (KI-11), and whether
+  `lever_arm_support` should decide is open (KI-12).
 - A content hash catches a record that was changed, not one that was deliberately re-sealed (KI-8).

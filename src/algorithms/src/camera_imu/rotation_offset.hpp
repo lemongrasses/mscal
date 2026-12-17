@@ -54,6 +54,10 @@ struct ShiftEstimate {
 ShiftEstimate estimate_shift(const std::vector<CameraRate>& cam, const GyroSeries& gyro, double max_shift_s,
                              double step_s = 0.001);
 
+// Difference between the time shifts of the two halves of a recording [ms], for segment_timeshift_diff. A half without
+// an estimate has shift 0, which is no agreement: 1e9 then, as for the other differences between halves.
+double shift_diff_ms(const ShiftEstimate& first, const ShiftEstimate& second);
+
 struct RotationEstimate {
   bool ok = false;
   cv::Matx33d R_cam_imu = cv::Matx33d::eye();

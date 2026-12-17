@@ -18,9 +18,9 @@ namespace {
 using model::CheckClass;
 
 constexpr const char* kFullAlgorithmId = "camera_imu.accel_lever_arm";
-constexpr const char* kFullAlgorithmVersion = "1.3.0";  // 1.3: the motion across an IMU gap is left out instead of interpolated
+constexpr const char* kFullAlgorithmVersion = "1.3.1";  // 1.3.1: a half without a time shift does not count as agreeing; 1.3: the motion across an IMU gap is left out instead of interpolated
 constexpr const char* kFullValidatorId = "camera_imu.checks";
-constexpr const char* kFullValidatorVersion = "1.4.0";  // 1.4: imu_support
+constexpr const char* kFullValidatorVersion = "1.5.0";  // 1.5: lever_arm_support (Advisory); 1.4: imu_support
 constexpr double kGravity = 9.81;
 
 double max_std(const cv::Matx33d& cov) {
@@ -76,6 +76,7 @@ AlgorithmInfo make_full_info() {
       {"refined_reprojection_rms", "Corner reprojection RMS of the refined fit (refine = ceres)", CheckClass::Required, 1.0, "<=", "px", true, true},
   };
   info.checks.push_back(imu_support_spec());
+  info.checks.push_back(lever_arm_support_spec());
   for (auto& c : area_check_specs()) info.checks.push_back(std::move(c));
   return info;
 }
@@ -219,7 +220,7 @@ class FullAlgorithm final : public Algorithm {
     if (with_scale.ok) out.diagnostics["accel"]["trajectory_scale"] = with_scale.scale;  // absent when the fit failed
     out.diagnostics["segments"] = {
         {"timeshift_s", {s1.shift_s, s2.shift_s}},
-        {"timeshift_diff_ms", std::abs(s1.shift_s - s2.shift_s) * 1e3},
+        {"timeshift_diff_ms", shift_diff_ms(s1, s2)},
         {"rotation_diff_deg", (r1.ok && r2.ok) ? rotation_angle_deg(r1.R_cam_imu, r2.R_cam_imu) : 180.0},
         {"translation_diff_m", (l1.ok && l2.ok) ? cv::norm(l1.t_ci - l2.t_ci) : 1e9}};
     out.diagnostics["max_shift_s"] = s.max_shift_s;
@@ -309,6 +310,7 @@ class FullValidator final : public Validator {
     push("accel_residual_rms", a.value("residual_rms_m_s", 1e9));
     push("timeshift_margin", std::abs(ctx.run.result.value("timeshift_cam_imu_s", 0.0)) / d.value("max_shift_s", 0.1));
     push_imu_support(info_, ctx.run, thr, enabled, out.checks);
+    push_lever_arm_support(info_, ctx.run, thr, enabled, out.checks);
     push_area_checks(info_, ctx.run, thr, enabled, out.checks);
     out.data = {{"evaluated", "recorded statistics of the run"}};
     if (d.contains(kAreaKey)) out.data[kAreaKey] = d[kAreaKey];
