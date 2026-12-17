@@ -110,9 +110,11 @@ environment variables (in the file).
 | 100 min, IMU alone at 200 Hz, PC very busy (load up to 67: compilers, containers) | 1 200 000 samples | **2329 fewer**, all counted as dropped | the rest equal | 68 MiB after 10 min and at the end |
 | The same after the fix below, PC busy part of the time | 1 200 000 samples | all | all equal | 68 MiB after 10 min, at most, and at the end |
 | 30 min after the fix, pictures and IMU as in the first row, PC busy part of the time | 36 000 pictures, 360 000 samples | all | all equal | 79 MiB after 3 min, at most 178, 80 at the end |
+| 30 min through `engine::record` with the loop of `vnext/simple-collect` (`275a8bb`), beside a full local CI for part of the time | 36 000 pictures, 360 000 samples | all | all equal | 75 MiB after 3 min, at most 356, 262 at the end (below) |
+| The same 30 min again with the corrected memory limit (`8739461` and `487765a`) | 36 000 pictures, 360 000 samples | all | all equal | 79 MiB after 3 min, at most 336, 82 at the end; in use 22, at most 270, 22 |
 
-These runs drove the recorder itself. Since `abebc4f` the test goes through `engine::record`, the loop of every recording; a long run that way
-is not in the table yet. All of it on a fast desktop. It says nothing about a Jetson, a real driver or the transport to mscal.
+The first four drove the recorder itself. Since `abebc4f` the test goes through `engine::record`, the loop of every recording.
+All of it on a fast desktop. It says nothing about a Jetson, a real driver or the transport to mscal.
 
 **The 2329 lost samples are a defect, fixed the same day.** The rows are synced to the disk on the thread that writes them,
 and only 256 samples could wait meanwhile, pictures and IMU together: 1.3 s of an IMU at 200 Hz, 1.2 s with a camera. Now
@@ -128,6 +130,14 @@ apart: something outside held the disk up. In the 30-minute run the memory rose 
 for a while, which is about 43 pictures or 2 s waiting for the disk, and nothing was lost; 256 samples would have been full after
 1.2 s. That is inferred from the memory, not seen at the disk. **Not shown yet:** a stall observed directly that the new queue survived. Two attempts to bring one
 about (150 s beside three programs syncing 2 GB each; the three parallel replays again) lost nothing with either version.
+
+**The run on `275a8bb` was reported as failed by the test, for its memory, not its data.** Around the 17th minute about 280 MiB of pictures waited (about 6 s;
+256 samples would have been full after 1.2 s), and resident memory then stayed at 262 MiB for the last 12 minutes; the
+test allowed 64 MiB of growth. Reproduced with the disk held for 6 s three times: what the program uses went back to
+16 MiB each time, and resident memory to the same 259 MiB, because the allocator keeps freed memory and uses it again for the next stall.
+So it is not a leak. The test now limits the memory in use, by the same 64 MiB, and resident memory by what may wait (512 MiB)
+and 64. Checked: a held disk passes, a planted leak of 1 MiB a second fails. For the Jetson: mscal may hold up to
+about 600 MiB after a stall, until the recording ends.
 
 ### Pictures lost before mscal, over ROS 2 topics (same day, local fake driver, no sensor)
 

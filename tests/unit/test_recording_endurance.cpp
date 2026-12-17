@@ -8,6 +8,7 @@
 // Also MSCAL_ENDURANCE_FPS (20), _SIZE (1920x1200), _FORMAT (bayer_bggr8), _IMU_HZ (200).
 
 #include <gtest/gtest.h>
+#include <malloc.h>
 
 #include <algorithm>
 #include <array>
@@ -50,6 +51,13 @@ std::size_t resident_mib() {
   std::size_t total = 0, resident = 0;
   in >> total >> resident;
   return resident * 4096 / (1024 * 1024);
+}
+
+// What the program uses of it. After a stall of the disk the allocator keeps the memory of the pictures that waited and
+// uses it again for the next ones: resident memory then stays up without anything growing.
+std::size_t in_use_mib() {
+  const auto m = mallinfo2();
+  return (m.uordblks + m.hblkhd) / (1024 * 1024);
 }
 
 struct Plan {
@@ -220,7 +228,17 @@ void record_and_compare(const Plan& p) {
   request.options.min_free_bytes = p.long_run ? std::uint64_t{2} << 30 : std::uint64_t{1} << 20;
   request.max_duration_s = p.seconds;
   // Memory after a tenth of the run against the end: a leak would grow with the recording.
-  std::size_t warm = 0, peak = 0, last = 0;  // read after the thread has ended
+  struct Memory {
+    std::size_t warm = 0, peak = 0, last = 0;
+    void add(std::size_t now, bool warmed_up) {
+      last = now;
+      if (!warm && warmed_up) warm = now;
+      if (warm) peak = std::max(peak, now);
+    }
+    std::string text() const {
+      return std::to_string(warm) + " MiB after a tenth of the run, at most " + std::to_string(peak) + ", " + std::to_string(last) + " at the end";
+    }
+  } resident, in_use;  // read after the thread has ended
   std::atomic<bool> recorded{false};
   std::thread memory([&] {
     const auto t0 = Clock::now();
@@ -229,11 +247,10 @@ void record_and_compare(const Plan& p) {
       std::this_thread::sleep_for(std::chrono::duration<double>(std::min(0.5, p.seconds / 10)));
       const double elapsed = std::chrono::duration<double>(Clock::now() - t0).count();
       if (recorded) break;
-      last = resident_mib();
-      if (!warm && elapsed > p.seconds / 10) warm = last;
-      if (warm) peak = std::max(peak, last);
+      resident.add(resident_mib(), elapsed > p.seconds / 10);
+      in_use.add(in_use_mib(), elapsed > p.seconds / 10);
       if (elapsed >= next_line) {
-        std::cout << "  " << static_cast<int>(elapsed / 60) << " min, memory " << last << " MiB" << std::endl;
+        std::cout << "  " << static_cast<int>(elapsed / 60) << " min, memory " << resident.last << " MiB, in use " << in_use.last << std::endl;
         next_line += std::max(60.0, p.seconds / 20);
       }
     }
@@ -306,9 +323,11 @@ void record_and_compare(const Plan& p) {
     for (std::size_t i = 1; i < sent->size(); ++i) longest = std::max(longest, (*sent)[i] - (*sent)[i - 1]);
     if (!sent->empty()) std::cout << (sent == &rig.cam_host ? "cam0" : "imu0") << ": longest interval at the source " << static_cast<double>(longest) / 1e6 << " ms" << std::endl;
   }
-  std::cout << "memory: " << warm << " MiB after a tenth of the run, at most " << peak << ", " << last << " at the end" << std::endl;
+  std::cout << "memory: " << resident.text() << "\nin use: " << in_use.text() << std::endl;
   if (p.long_run) {
-    EXPECT_LT(last, warm + 64) << "memory grows with the recording";  // a guard, not a requirement
+    // Guards, not requirements.
+    EXPECT_LT(in_use.last, in_use.warm + 64) << "memory grows with the recording";
+    EXPECT_LT(resident.peak, resident.warm + (request.options.max_queue_bytes >> 20) + 64) << "more than the pictures that may wait";
   }
 }
 
