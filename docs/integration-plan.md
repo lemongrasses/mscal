@@ -6,7 +6,8 @@ This plan was prepared from a review of that branch at `ba1560a` and agreed betw
 branches. `vnext/main` has not taken anything from the simple page yet.
 
 **State, 2026-12-17, evening:** steps 1 to 4, 6 and 8 are done on `vnext/simple-collect` (`275a8bb`; local, not pushed), reviewed by the
-core session by reading. Open: 5, 7, 9, and the full local CI with ARM64 of that branch, which is running.
+core session by reading. Step 5 followed (`cef9ffc`). Open: 7 and 9. The full local CI with ARM64 passed on `275a8bb`; on
+`8739461`, with step 5 and `vnext/main` up to `59784c8`, it is running.
 
 ## Result of the review
 
@@ -48,7 +49,7 @@ one on `vnext/main`. A file has one owner at a time.
 | 2 | Lost IMU data: `loss_note` in the warnings, motion across a gap not counted, ENOUGH asks for the share of `imu_support` and for enough time without a gap for the lever arm. Reliable delivery from the drivers where they offer it | page | **done**: the rig's recording gives no false warning; a recording the check will refuse is not called ENOUGH |
 | 3 | One verdict and one set of limits, used by the page, the review window and `mscal collect` | page; core for the limits | **done** (`275a8bb`): one synthetic recording, enough and not enough; same pictures, verdict and checks |
 | 4 | One advice table, one recording loop, one outlier rule. The loop writes everything; what selects pictures only looks on | core: table, outlier rule; page: loop | **done** (`9c0e5e5`, `2882c1b`) |
-| 5 | A recording that was cut off is offered for recovery when the page opens | page | a killed collection is found and can be used |
+| 5 | A recording that was cut off is offered for recovery when the page opens | page | **done** (`cef9ffc`): a killed collection is found, recovered and used, in a test; "Leave it" deletes nothing |
 | 6 | Every picture of the camera step is kept; the calibration uses the selection, which can be reviewed and changed later. The search after Stop uses a selection: searching one picture takes 0.5 to 0.7 s on the Jetson | page; core for the selection | **done** (`c71a2c9`, `186f84a`, `68ba20c`): a collection can be opened again, shows what was selected and why, and a changed selection gives a new task and run. The time of the search on the Jetson is not measured (B4b) |
 | 7 | Local CI and the GitHub workflow also build and test with the listener | core | a fourth configuration in `scripts/ci_local.sh` |
 | 8 | Endurance tests, offline: camera at full size and rate, IMU for hours | core | **done**: 30 min of camera and IMU and 100 min of IMU, all there, bit for bit. The first 100 min showed a defect of the recorder (samples lost while the disk stood still), fixed before these |
