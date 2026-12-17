@@ -7,7 +7,7 @@
 #
 # What is tested is a snapshot of the committed HEAD (git archive), not the working tree: the
 # summary names the exact commit, and edits made while the check runs cannot leak into it.
-# Build trees live in the Docker volume "mscal-jetson-build" (kept between runs). Results go to
+# Build trees live in the Docker volume "mscal-jetson-build-<number>" (one per worktree, kept between runs). Results go to
 # build/docker-jetson/ (jetson_check.txt, jetson_test.log from the container; container.log and wrapper.txt
 # from this script, which cannot append to the container's root-owned files).
 #
@@ -28,6 +28,8 @@ SNAP="$OUT/src"
 CHECK_TIMEOUT="${MSCAL_CHECK_TIMEOUT_S:-10800}"
 TEST_TIMEOUT="${MSCAL_TEST_TIMEOUT_S:-1800}"
 NAME="mscal-arm64-check-$$"
+# One build volume per worktree, as scripts/cross_check.sh: two checks may run at the same time.
+VOLUME="mscal-jetson-build-$(printf %s "$ROOT" | cksum | cut -d" " -f1)"
 
 mkdir -p "$OUT"
 rm -f "$OUT/jetson_check.txt" "$OUT/jetson_test.log" "$OUT/jetson_build.log" "$OUT/container.log" "$OUT/wrapper.txt"
@@ -50,7 +52,7 @@ docker run -d --name "$NAME" --platform linux/arm64 --init \
   --cpus "${MSCAL_DOCKER_CPUS:-16}" --memory "${MSCAL_DOCKER_MEMORY:-32g}" --pids-limit "${MSCAL_DOCKER_PIDS:-4096}" \
   -e MSCAL_GIT_REV="$rev (snapshot of HEAD; $dirty uncommitted file(s) in the worktree not included)" \
   -e MSCAL_CHECK_OUT=/out -e MSCAL_TEST_TIMEOUT_S="$TEST_TIMEOUT" \
-  -v "$SNAP:/src:ro" -v mscal-jetson-build:/src/build -v "$OUT:/out" \
+  -v "$SNAP:/src:ro" -v "$VOLUME:/src/build" -v "$OUT:/out" \
   "$IMAGE" timeout -k 60 "$CHECK_TIMEOUT" bash scripts/jetson_check.sh "$PRESET" > /dev/null
 
 # The container's own limit ends it; this one only guards against a container that does not stop.

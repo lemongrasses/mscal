@@ -11,8 +11,9 @@
 #   --worktree  build the working tree (tracked + untracked, not ignored) instead of the committed HEAD
 #
 # Incremental: the source snapshot (build/cross/src) is updated with rsync --checksum, so unchanged files
-# keep their times and ninja rebuilds only what changed; the build trees (Docker volume mscal-cross-build)
-# and a compiler cache (volume mscal-cross-ccache) are kept between runs. What is not covered compared with
+# keep their times and ninja rebuilds only what changed; the build trees (Docker volume
+# mscal-cross-build-<number>, one per worktree) and a compiler cache (volume mscal-cross-ccache, shared) are
+# kept between runs. What is not covered compared with
 # docker_check.sh: the Jetson's native compiler run (same GCC 11, same flags, same libraries; run
 # docker_check.sh at milestones). Not the device: no Tegra kernel, GPU, sensors, real timing or ARM memory
 # ordering under load.
@@ -39,6 +40,9 @@ TEST_TIMEOUT="${MSCAL_TEST_TIMEOUT_S:-1800}"
 OUT="$ROOT/build/cross"
 SRC="$OUT/src"
 NAME="mscal-cross-$$"
+# One build volume per worktree: ninja compares file times only, so two worktrees on different branches sharing
+# one volume link each other's objects (2026-12-17).
+VOLUME="mscal-cross-build-$(printf %s "$ROOT" | cksum | cut -d" " -f1)"
 mkdir -p "$OUT"
 rm -f "$OUT/summary.txt" "$OUT/build.log" "$OUT/test.log"
 
@@ -64,7 +68,7 @@ cleanup() { docker rm -f "$NAME-build" "$NAME-test" > /dev/null 2>&1 || true; rm
 trap cleanup EXIT
 trap 'exit 130' INT TERM
 limits=(--init --cpus "${MSCAL_DOCKER_CPUS:-16}" --memory "${MSCAL_DOCKER_MEMORY:-32g}" --pids-limit "${MSCAL_DOCKER_PIDS:-4096}")
-mounts=(-v "$SRC:/src:ro" -v mscal-cross-build:/src/build)
+mounts=(-v "$SRC:/src:ro" -v "$VOLUME:/src/build")
 
 t0=$SECONDS
 build_rc=0
