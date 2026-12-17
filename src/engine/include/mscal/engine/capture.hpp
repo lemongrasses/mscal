@@ -111,6 +111,9 @@ struct CaptureOptions {
   double declared_area_px = 0;  // area of use declared for the task (radial_coverage threshold); 0 = lit image
 };
 
+// What was decided by hand in a task's or run's settings["selection"], in words ("2 left out, 1 added"); "" when nothing.
+std::string chosen_by_hand(const model::Json& settings);
+
 class CaptureSession {
  public:
   // Replay of `stream` of a dataset (empty stream: the first image stream); `target` as in the

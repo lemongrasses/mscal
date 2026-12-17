@@ -6,6 +6,8 @@
 
 #include <cstdlib>
 
+#include <sys/wait.h>
+
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -20,7 +22,9 @@
 #include "collect_scene.hpp"
 #include "gui.hpp"
 #include "gui_test_util.hpp"
+#include "mscal/core/fs.hpp"
 #include "mscal/core/ids.hpp"
+#include "mscal/engine/recording.hpp"
 
 namespace mscal::gui {
 namespace {
@@ -154,6 +158,7 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   EXPECT_FALSE(b("simple_review")->isVisible());
   ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, 60000));
   ASSERT_EQ(page().stage(), Stage::Passed) << text("simple_notes");
+  EXPECT_NE(text("simple_notes").find("Pictures chosen by hand: 1 left out, 0 added."), std::string::npos) << text("simple_notes");
   EXPECT_EQ(tasks(), 2);
   // Closed without calculating: nothing changes.
   review([&](CaptureWindow& c) {
@@ -212,6 +217,74 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   w_->show_simple(true);
   ASSERT_TRUE(open());
   EXPECT_EQ(headline(), "Calibrated");
+}
+
+// One recording through the page, its review window and the `mscal collect` program: the same pictures, verdict, checks.
+TEST_F(GuiSimple, ThePageTheReviewAndTheProgramAgree) {
+  for (const bool good : {true, false}) {
+    SCOPED_TRACE(good ? "enough" : "not enough");
+    const std::string tag = good ? "good" : "bad";
+    auto dev = std::make_unique<ScriptedDevice>();
+    dev->images = board_images(good ? 45 : 14);
+    dev->repeats = 3;
+    engine::RecordRequest rec;
+    rec.options.out_dir = root_ / ("recording_" + tag);
+    rec.options.min_free_bytes = 1 << 20;
+    ASSERT_TRUE(engine::record(*dev, rec).ok());
+
+    {
+      auto e = Engine::create_workspace(root_ / tag, tag, model::WorkspaceKind::Project).value();
+      CollectSettings s;
+      s.target = kBoard, s.live = false, s.recording = rec.options.out_dir.string();
+      ASSERT_TRUE(s.save(*e).ok());
+    }
+    ASSERT_TRUE(open(tag.c_str()));
+    page().set_source([&](CollectKind k) { return engine::replay_source(rec.options.out_dir, k); });
+    b("simple_start")->click();
+    ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, 60000));
+    ASSERT_EQ(page().stage(), Stage::Collected) << text("simple_hint");
+    const std::string verdict = headline();
+    std::size_t reviewed = 0;
+    review([&](CaptureWindow& c) {
+      reviewed = c.session().accepted().size();
+      ui_test::button(&c, "Close")->click();
+    });
+    b("simple_review")->click();
+    b("simple_compute")->click();
+    ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, 60000));
+    const bool passed = page().stage() == Stage::Passed;
+    w_.reset();  // lets go of the workspace
+    w_ = std::make_unique<MainWindow>();
+    w_->show_simple(true);
+
+    const std::string ws = (root_ / (tag + "_cli")).string(), log = (root_ / (tag + ".log")).string();
+    const std::string cli = std::string("'") + MSCAL_CLI + "' ";
+    ASSERT_EQ(std::system((cli + "init '" + ws + "' > /dev/null").c_str()), 0);
+    const int rc = std::system((cli + "-w '" + ws + "' collect camera --min-free-mb 1 --replay '" + rec.options.out_dir.string() + "' --target '" + kBoard.dump() +
+                                "' --compute > '" + log + "' 2>&1").c_str());
+    const std::string said = read_file(log).value();
+    EXPECT_EQ(WEXITSTATUS(rc), verdict == "ENOUGH" && passed ? 0 : 3) << said;
+    EXPECT_NE(said.find("\n" + verdict + " - "), std::string::npos) << said;
+    EXPECT_EQ(verdict, good ? "ENOUGH" : "NOT ENOUGH") << said;
+
+    // The pictures by their place in the recording (each replay has its own times), and every check of the validation.
+    const auto result = [](const fs::path& workspace) {
+      auto e = Engine::open_workspace(workspace).value();
+      const auto tasks = e->store().tasks();
+      EXPECT_EQ(tasks.size(), 1u);
+      auto s = engine::CaptureSession::open_task(*e, tasks.front().id).value();
+      Json checks = Json::object();
+      for (const auto& v : e->store().validations()) {
+        for (const auto& c : v.checks) checks[c.id] = model::to_string(c.status);
+      }
+      return std::pair{s->accepted(), checks};
+    };
+    const auto a = result(root_ / tag), c = result(ws);
+    EXPECT_EQ(a.first.size(), reviewed);
+    EXPECT_EQ(a.first, c.first);
+    EXPECT_FALSE(a.second.empty());
+    EXPECT_EQ(a.second, c.second);
+  }
 }
 
 TEST_F(GuiSimple, NotEnoughIsSaidAndAFailedResultIsNotOffered) {

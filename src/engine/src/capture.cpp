@@ -646,6 +646,19 @@ std::function<TrialFit()> CaptureSession::trial_job() const {
 
 std::vector<std::size_t> CaptureSession::accepted() const { return impl_->accepted; }
 const std::string& CaptureSession::based_on() const { return impl_->based_on; }
+std::string chosen_by_hand(const Json& settings) {
+  std::size_t out = 0, in = 0;
+  if (!settings.is_object()) return "";
+  const Json selection = settings.value("selection", Json::object());
+  if (!selection.is_object() || !selection.contains("frames") || !selection["frames"].is_object()) return "";
+  for (const auto& f : selection["frames"]) {
+    if (!f.is_object() || f.value("reason", Json()) != "by_hand") continue;
+    ++(f.value("status", Json()) == "used" ? in : out);
+  }
+  if (in + out == 0) return "";
+  return std::to_string(out) + " left out, " + std::to_string(in) + " added";
+}
+
 std::size_t CaptureSession::lost_on_opening() const { return impl_->lost_on_opening; }
 
 std::map<std::string, std::size_t> CaptureSession::run_use() const {
@@ -669,6 +682,7 @@ Result<TaskSpec> CaptureSession::changed_task(Engine& engine, const Json& base) 
   spec.name = from.name, spec.kind = from.kind, spec.sensors = from.sensors, spec.algorithm_id = from.algorithm_id;
   spec.dataset_ids = from.dataset_ids, spec.validation_data = from.validation_data, spec.input_sources = from.input_sources;
   spec.settings = task_settings(base), spec.thresholds = task_thresholds();
+  spec.enabled_optional_checks = from.acceptance.enabled_optional_checks;
   return spec;
 }
 

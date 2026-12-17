@@ -10,6 +10,7 @@
 #include "mscal/core/fs.hpp"
 #include "mscal/core/time.hpp"
 #include "mscal/core/version.hpp"
+#include "mscal/engine/capture.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/workflow.hpp"
 
@@ -497,7 +498,9 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
         h << (i ? ", " : "") << esc(order.size() > i ? order[i].get<std::string>() : "") << "=" << num(coeffs[i]);
       }
       h << "</td></tr><tr><th>Reprojection RMS</th><td>" << num(run.result.value("rms_reprojection_px", Json()))
-        << " px</td></tr></table>";
+        << " px</td></tr>";
+      if (const auto by_hand = chosen_by_hand(run.settings); !by_hand.empty()) h << "<tr><th>Pictures chosen by hand</th><td>" << by_hand << "</td></tr>";
+      h << "</table>";
     }
     if (val) {
       h << "<h2>Validation</h2><p>Outcome: <b class=\"" << model::to_string(val->outcome) << "\">"

@@ -1113,7 +1113,8 @@ int main(int argc, char** argv) {
     if (!val.ok()) { rc = fail(val.error()); return; }
     std::cout << "validation " << val.value().id << ": " << en::outcome_text(*eng, val.value()) << "\n";
     for (const auto& k : val.value().checks) {
-      if (k.status == mscal::model::CheckStatus::Passed) continue;
+      // As on the page: what did not decide is not shown as something to mend.
+      if (k.status == mscal::model::CheckStatus::Passed || k.check_class == mscal::model::CheckClass::Advisory || !k.enabled) continue;
       const std::string advice = en::collect_advice(req.kind, k);
       std::cout << "  " << k.id << " " << mscal::model::to_string(k.status) << " (" << k.value.dump() << ")" << (advice.empty() ? "" : ": " + advice) << "\n";
     }

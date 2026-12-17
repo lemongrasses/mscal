@@ -673,14 +673,20 @@ void SimplePage::poll_compute() {
     if (!a.isEmpty() && !advice.contains(a)) advice << a;
     notes << qs(c.title.empty() ? c.id : c.title) + (c.reason.empty() ? "" : ": " + qs(c.reason));
   }
+  auto run = engine_->store().run(val.run_id);
+  const QString by_hand = run.ok() ? qs(engine::chosen_by_hand(run.value().settings)) : QString();
+  const QString chosen = by_hand.isEmpty() ? QString() : "Pictures chosen by hand: " + by_hand + ".";
+  if (!chosen.isEmpty()) notes << chosen;
   if (val.outcome != model::Outcome::Passed) {
     return failed(advice.isEmpty() ? "Collect again." : advice.mid(0, 2).join("\n"), notes);
   }
   timer_.stop();
   validation_id_ = val.id;
   set_stage(Stage::Passed);
-  auto run = engine_->store().run(val.run_id);
-  say("Passed", kGreen, "The result passed its checks. Press “Use this result”.", run.ok() ? QStringList(qs(run.value().message)) : QStringList());
+  notes.clear();  // of checks: nothing to mend
+  if (run.ok()) notes << qs(run.value().message);
+  if (!chosen.isEmpty()) notes << chosen;
+  say("Passed", kGreen, "The result passed its checks. Press “Use this result”.", notes);
   emit changed();
 }
 

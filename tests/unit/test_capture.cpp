@@ -399,7 +399,8 @@ TEST_F(SelectionTest, TheChoiceDependsOnTheRecordingOnly) {
 TEST_F(SelectionTest, ASelectionIsReopenedAndChangedWithoutTouchingWhatItCameFrom) {
   auto s = CaptureSession::open(*engine_, sweep_, "", target_).value();
   ASSERT_TRUE(s->choose({}).ok());
-  const auto old = task(s->task_settings({{"outlier_factor", 4.0}}));
+  auto old = task(s->task_settings({{"outlier_factor", 4.0}}));
+  old = engine_->apply_acceptance(old.id, {}, {"max_view_rms_px"}).value();  // off by default
   EXPECT_EQ(old.settings["selection"]["frames"], s->task_settings()["selection"]["frames"]);  // kept by the task as it is
   const auto run = engine_->start_run(old.id).value()->wait().value();
   ASSERT_EQ(run.status, model::RunStatus::Succeeded) << run.message;
@@ -437,10 +438,13 @@ TEST_F(SelectionTest, ASelectionIsReopenedAndChangedWithoutTouchingWhatItCameFro
   const auto out = review.accepted().front();
   review.reject(out);
   EXPECT_FALSE(review.offer(out).value());  // not taken back by the rule
+  EXPECT_EQ(chosen_by_hand(old.settings), "");
   EXPECT_EQ(review.frame(out).value().reason, "by_hand");
   const auto spec = review.changed_task(*engine_);
   ASSERT_TRUE(spec.ok()) << spec.error().to_string();
   const auto changed = engine_->create_task(spec.value()).value();
+  EXPECT_EQ(chosen_by_hand(changed.settings), "1 left out, 0 added");
+  EXPECT_EQ(changed.acceptance.enabled_optional_checks, old.acceptance.enabled_optional_checks);
   EXPECT_EQ(changed.sensors, old.sensors);
   EXPECT_EQ(changed.acceptance.thresholds, old.acceptance.thresholds);
   EXPECT_NE(changed.id, old.id);

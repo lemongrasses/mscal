@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <map>
 #include <memory>
+#include <optional>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -39,6 +40,7 @@ struct TaskSpec {
   std::vector<std::string> dataset_ids;
   model::ValidationDataSpec validation_data;
   Json thresholds = Json::object();   // overrides of default check thresholds
+  std::optional<std::vector<std::string>> enabled_optional_checks;  // nullopt: the algorithm's defaults
   // Input name -> ExternalParameterSet id (id or unique id prefix); other inputs bind Active results.
   std::map<std::string, std::string> input_sources;
 };

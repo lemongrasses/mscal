@@ -10,6 +10,7 @@
 
 #include "camera_intrinsics/camera_intrinsics.hpp"  // camera model, views, projection (private)
 #include "mscal/core/fs.hpp"
+#include "mscal/engine/capture.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/workflow.hpp"
 
@@ -247,6 +248,7 @@ void camera_intrinsics(Ctx& c) {
                   {"Reprojection RMS", fmt(num(r, "rms_reprojection_px"), 3) + " px"},
                   {"Views", fmt(num(d, "views_calibration", 0), 0) + " calibration, " + fmt(num(d, "views_holdout", 0), 0) +
                                 " held out, " + fmt(num(d, "views_rejected", 0), 0) + " rejected"}};
+  if (const auto by_hand = chosen_by_hand(c.run.settings); !by_hand.empty()) c.ev.summary.push_back({"Pictures chosen by hand", by_hand});
 
   std::vector<algorithms::camera_intrinsics::View> calib, holdout;
   if (c.has("calibration_views.json")) {
