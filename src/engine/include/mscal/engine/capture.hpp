@@ -92,6 +92,13 @@ struct RadialReach {
   // Furthest corner from the centre in each quarter of the image: up-left, up-right, down-right, down-left.
   std::array<double, 4> quarter_px{};
   double covered = 0;  // coverage_fraction: share of the lit image's grid cells with a corner in them
+  int width = 0, height = 0;  // image size; 0 before the first frame
+  // Those cells, row by row: whether one counts (its centre is lit) and whether a corner was in it.
+  struct Cell {
+    bool counted = false, covered = false;
+  };
+  int columns = 0, rows = 0;
+  std::vector<Cell> cells;
 };
 const char* to_string(RadialReach::State s);
 

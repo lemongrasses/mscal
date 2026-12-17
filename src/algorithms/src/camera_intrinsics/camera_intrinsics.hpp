@@ -125,6 +125,16 @@ double grid_cell_px(cv::Size size);
 // Second largest of the per-frame largest corner radii: reached by at least two independent frames
 // (0 with fewer than two frames).
 double supported_radius_px(double cx, double cy, const std::vector<View>& views);
+// The cells coverage_fraction_within counts, row by row: `counted` when the cell's centre lies within valid_radius_px,
+// `hit` when a corner is in it (a corner beyond the image edge counts for the cell nearest to it).
+struct CoverageCells {
+  struct Cell {
+    bool counted = false, hit = false;
+  };
+  int columns = 0, rows = 0;
+  std::vector<Cell> cells;
+};
+CoverageCells coverage_cells(const std::vector<View>& views, cv::Size size, double cx, double cy, double valid_radius_px);
 // coverage_fraction with the cells whose centre lies beyond valid_radius_px left out of the denominator.
 double coverage_fraction_within(const std::vector<View>& views, cv::Size size, double cx, double cy, double valid_radius_px);
 

@@ -20,6 +20,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -40,11 +41,28 @@ struct CollectBar {
   double progress = 0;  // [0, 1]
   bool ok = false;
   bool required = true;  // false: makes the result better, but does not decide
+  double limit_at = 1;   // where the limit is on the bar: 1 = full is the goal; less = an error, which must stay left of it
+};
+
+// Camera: where the pictures show the board, to be drawn (docs/direction.md). The numbers are those the bars are judged
+// by; who draws it works out no limit. In image pixels.
+struct CollectMap {
+  int width = 0, height = 0;  // 0: nothing to draw
+  double centre_x = 0, centre_y = 0;
+  double reached_px = 0;  // two pictures reach this far from the centre (bar "reach") ...
+  double needed_px = 0;   // ... and have to reach this far; not the image corner: the check allows one cell less
+  int columns = 0, rows = 0;  // the cells of bar "area", row by row
+  std::vector<RadialReach::Cell> cells;
+  std::optional<std::array<double, 2>> go_to;  // the place `next` speaks of; none when it speaks of something else
+  // Of a result only: the area of use. Between reached_px and here the lens model continues without pictures ("less
+  // sure"); beyond it nothing was checked. needed_px is 0 then, unless the pictures did not reach far enough.
+  double area_px = 0;
 };
 
 struct CollectVerdict {
   bool enough = false;
   std::vector<CollectBar> bars;
+  CollectMap map;
   std::string next;                // the one thing to do now, in plain words
   std::vector<std::string> notes;  // what will limit the result even when the bars are full
 };
@@ -63,6 +81,17 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& status, double dur
 // What to do about a check of the validation that did not pass, in one plain sentence (check_advice; "" when unknown). A
 // skipped one gives its own reason: nothing was measured, so nothing to collect better.
 std::string collect_advice(CollectKind kind, const model::CheckResult& check);
+
+// A validated result as the page shows it.
+struct CollectResult {
+  bool passed = false;
+  std::vector<CollectBar> bars;      // what did not pass, and the few numbers that say how good it is
+  std::vector<std::string> advice;   // what to do about what did not pass; empty when it passed
+  std::vector<std::string> notes;    // collect_result_notes()
+  std::vector<std::string> details;  // the exact words of the checks that did not pass
+  CollectMap map;                    // camera only
+};
+CollectResult collect_result(CollectKind kind, const model::Run& run, const model::Validation& validation);
 
 // What else to know about a result, none of it deciding: pictures chosen by hand, and for camera-IMU how little unbroken
 // motion the lever arm had (lever_arm_support, when it is below its limit).

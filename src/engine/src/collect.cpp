@@ -9,6 +9,7 @@
 #include <ctime>
 #include <deque>
 #include <future>
+#include <map>
 #include <mutex>
 #include <optional>
 #include <sstream>
@@ -85,10 +86,12 @@ CollectVerdict judge_intrinsics(const CaptureCoverage& c, const RadialReach& r, 
   const double need = r.area_px - r.cell_px;
   v.bars.push_back(bar("reach", "Corners", need > 0 ? r.supported_px / need : 0, reached,
                        need > 0 ? fmt("%.0f of %.0f px", r.supported_px, need) : std::string("–")));
+  const bool covered = r.covered >= limits.covered;
+  v.bars.push_back(bar("area", "Area", limits.covered > 0 ? r.covered / limits.covered : 1, covered,
+                       fmt("%.0f of %.0f %%", std::floor(100 * r.covered), 100 * limits.covered)));
   v.bars.push_back(bar("count", "Pictures", static_cast<double>(c.accepted) / kMinPictures, c.accepted >= kMinPictures,
                        std::to_string(c.accepted) + " of " + std::to_string(kMinPictures)));
   const bool fits = t.solved && t.rms_px <= limits.rms_px;
-  const bool covered = r.covered >= limits.covered;
   v.enough = fits && covered && std::all_of(v.bars.begin(), v.bars.end(), [](const CollectBar& b) { return b.ok || !b.required; });
   if (t.solved && !fits) {
     v.notes.push_back(fmt("The board's corners fit only to %.1f px (at most %.1f): check the board in Settings, keep it flat and hold it still.",
@@ -96,17 +99,37 @@ CollectVerdict judge_intrinsics(const CaptureCoverage& c, const RadialReach& r, 
   }
   const char* quarter[4] = {"top left", "top right", "bottom right", "bottom left"};
   const auto far = std::min_element(r.quarter_px.begin(), r.quarter_px.end()) - r.quarter_px.begin();
+  CollectMap& m = v.map;
+  m.width = r.width, m.height = r.height;
+  m.centre_x = r.centre_x, m.centre_y = r.centre_y;
+  m.reached_px = r.supported_px, m.needed_px = std::max(0.0, need);
+  m.columns = r.columns, m.rows = r.rows, m.cells = r.cells;
   std::string better;  // the position bar furthest from full
-  if (!v.bars[2].ok) better = "Bring the board closer, until it nearly fills the picture.";
-  else if (!v.bars[0].ok) better = std::string("Move the board to the far ") + (c.x_min > 1 - c.x_max ? "left" : "right") + " of the picture.";
-  else if (!v.bars[1].ok) better = std::string("Move the board to the ") + (c.y_min > 1 - c.y_max ? "top" : "bottom") + " of the picture.";
+  std::optional<std::array<double, 2>> better_at;
+  if (!v.bars[2].ok) {
+    better = "Bring the board closer, until it nearly fills the picture.";
+  } else if (!v.bars[0].ok) {
+    const bool left = c.x_min > 1 - c.x_max;
+    better = std::string("Move the board to the far ") + (left ? "left" : "right") + " of the picture.";
+    better_at = {(left ? 0.1 : 0.9) * r.width, 0.5 * r.height};
+  } else if (!v.bars[1].ok) {
+    const bool top = c.y_min > 1 - c.y_max;
+    better = std::string("Move the board to the ") + (top ? "top" : "bottom") + " of the picture.";
+    better_at = {0.5 * r.width, (top ? 0.1 : 0.9) * r.height};
+  }
   if (c.accepted == 0) v.next = "Show the whole board to the camera and hold it still for a moment.";
   else if (t.solved && !tilted) v.next = "Tilt the board more: turn its left side, then its top, 20 to 40 degrees away from you.";
-  else if (c.accepted >= 8 && !reached) v.next = std::string("Bring the board right into the ") + quarter[far] + " corner of the picture.";
-  else if (!v.enough && !better.empty()) v.next = better;
+  else if (c.accepted >= 8 && !reached) {
+    v.next = std::string("Bring the board right into the ") + quarter[far] + " corner of the picture.";
+    // On the circle to reach, towards that corner of the picture.
+    const double dx = (far == 1 || far == 2 ? r.width : 0) - r.centre_x, dy = (far >= 2 ? r.height : 0) - r.centre_y;
+    const double k = std::min(1.0, m.needed_px / std::max(1.0, std::hypot(dx, dy)));
+    m.go_to = {r.centre_x + k * dx, r.centre_y + k * dy};
+  } else if (!v.enough && !better.empty()) v.next = better, m.go_to = better_at;
   else if (!covered || c.accepted < kMinPictures || !t.solved) v.next = "Keep going: show the board in a few more places.";
   else if (!fits) v.next = "The pictures do not fit together: check the board in Settings.";
   else v.next = "Press Compute.";
+  if (m.width == 0) m.go_to.reset();  // no picture yet
   if (v.enough && !better.empty()) v.notes.push_back("For an even better result: " + better);
   return v;
 }
@@ -170,6 +193,108 @@ std::vector<std::string> collect_result_notes(CollectKind kind, const model::Run
     notes.push_back("About the distance between camera and IMU: " + c.reason + ".");
   }
   return notes;
+}
+
+namespace {
+
+// How a check is said to the user. `shown`: also when it passed.
+struct PlainCheck {
+  const char* label;
+  const char* number;  // format of value and limit
+  const char* unit;
+  bool shown = false;
+  double times = 1;
+};
+const PlainCheck* plain_check(const std::string& id) {
+  static const std::map<std::string, PlainCheck> all = {
+      // camera
+      {"result_valid", {"Usable camera", "", ""}},
+      {"min_views", {"Pictures used", "%.0f", "", true}},
+      {"independent_frames", {"Different pictures", "%.0f", ""}},
+      {"pose_diversity", {"Tilt", "%.1f", "°"}},
+      {"radial_coverage", {"Corners", "%.0f", " px"}},
+      {"distortion_monotonic", {"Lens shape at the edge", "", ""}},
+      {"coverage_fraction", {"Area", "%.0f", " %", false, 100}},
+      {"rms_px", {"Error", "%.2f", " px", true}},
+      {"holdout_rms_px", {"Error, test pictures", "%.2f", " px", true}},
+      {"max_view_rms_px", {"Error, worst picture", "%.2f", " px"}},
+      // with an IMU
+      {"rotational_excitation", {"Turning speed", "%.2f", " rad/s", true}},
+      {"correlation_peak", {"Same motion seen", "%.2f", "", true}},
+      {"residual_rms", {"Error, turning", "%.3f", " rad/s", true}},
+      {"gravity_magnitude", {"Error, gravity", "%.2f", " m/s²"}},
+      {"trajectory_scale", {"Error, distance", "%.1f", " %", false, 100}},
+      {"segment_rotation_diff", {"Halves differ, turn", "%.2f", "°"}},
+      {"segment_timeshift_diff", {"Halves differ, time", "%.1f", " ms"}},
+      {"segment_translation_diff", {"Halves differ, place", "%.0f", " mm", false, 1000}},
+      {"accel_residual_rms", {"Error, moving", "%.2f", " m/s"}},
+      {"refined_reprojection_rms", {"Error, pictures", "%.2f", " px", true}},
+      {"imu_support", {"IMU without gaps", "%.0f", " %", false, 100}},
+      {"inlier_fraction", {"Pictures that fit", "%.0f", " %", false, 100}},
+  };
+  const auto it = all.find(id);
+  return it == all.end() ? nullptr : &it->second;
+}
+
+double number_of(const Json& j, const char* key) {
+  return j.is_object() && j.contains(key) && j[key].is_number() ? j[key].get<double>() : 0.0;
+}
+
+}  // namespace
+
+CollectResult collect_result(CollectKind kind, const model::Run& run, const model::Validation& validation) {
+  CollectResult r;
+  r.passed = validation.outcome == model::Outcome::Passed;
+  const Json area = validation.data.is_object() ? validation.data.value("area_of_use", Json::object()) : Json::object();
+  const double reached = number_of(area, "supported_radius_px");
+  for (const auto& c : validation.checks) {
+    if (c.check_class == model::CheckClass::Advisory || !c.enabled) continue;
+    const bool ok = c.status == model::CheckStatus::Passed;
+    const PlainCheck* p = plain_check(c.id);
+    if (!ok) {
+      const std::string a = collect_advice(kind, c);
+      if (!r.passed && !a.empty() && std::find(r.advice.begin(), r.advice.end(), a) == r.advice.end()) r.advice.push_back(a);
+      r.details.push_back((c.title.empty() ? c.id : c.title) + (c.reason.empty() ? "" : ": " + c.reason));
+    } else if (!p || !p->shown) {
+      continue;
+    }
+    CollectBar b = bar(c.id, p ? p->label : c.title.empty() ? c.id : c.title, ok ? 1 : 0, ok, ok ? "yes" : "no");
+    if (c.status != model::CheckStatus::Passed && c.status != model::CheckStatus::Failed) {
+      b.text = "not measured";
+    } else if (c.value.is_number() && c.threshold.is_number() && (c.comparator == ">=" || c.comparator == "<=")) {
+      const double k = p ? p->times : 1;
+      double value = k * c.value.get<double>(), limit = k * c.threshold.get<double>();
+      // Said as while collecting: how far two pictures reach, against what that has to be.
+      if (c.id == "radial_coverage" && reached > 0) limit -= value - reached, value = reached;
+      // Rounded away from the limit: one that failed never reads as if it had met it.
+      const char* number = p && *p->number ? p->number : "%.3g";
+      std::string v = fmt(number, value);
+      const std::string l = fmt(number, limit), unit = p ? p->unit : c.unit.empty() ? "" : " " + c.unit;
+      if (!ok && v == l) v = (c.comparator == ">=" ? "just under " : "just over ") + l;
+      if (c.comparator == ">=") {
+        b.text = v + ", needs " + l + unit;
+        b.progress = limit > 0 ? std::clamp(value / limit, 0.0, 1.0) : (ok ? 1 : 0);
+      } else {
+        b.text = v + ", at most " + l + unit;
+        b.limit_at = 2.0 / 3;
+        b.progress = limit > 0 ? std::clamp(b.limit_at * value / limit, 0.0, 1.0) : (ok ? 0 : 1);
+      }
+    }
+    r.bars.push_back(std::move(b));
+  }
+  std::stable_partition(r.bars.begin(), r.bars.end(), [](const CollectBar& b) { return !b.ok; });
+  r.notes = collect_result_notes(kind, run, validation);
+  const Json centre = area.is_object() ? area.value("principal_point", Json()) : Json();
+  if (kind == CollectKind::CameraIntrinsics && run.result.is_object() && centre.is_array() && centre.size() == 2 && centre[0].is_number() && centre[1].is_number()) {
+    CollectMap& m = r.map;
+    m.width = static_cast<int>(number_of(run.result, "width")), m.height = static_cast<int>(number_of(run.result, "height"));
+    m.centre_x = centre[0].get<double>(), m.centre_y = centre[1].get<double>();
+    m.reached_px = reached, m.area_px = number_of(area, "radius_px");
+    for (const auto& c : validation.checks) {
+      if (c.id == "radial_coverage" && c.status == model::CheckStatus::Failed && c.value.is_number()) m.needed_px = m.area_px - (c.value.get<double>() - reached);
+    }
+  }
+  return r;
 }
 
 namespace {

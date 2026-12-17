@@ -573,13 +573,17 @@ class CollectSettingsDialog : public QDialog {
   QCheckBox* localhost_;
 };
 
-// The newest picture with the board's corners, or a text while there is none.
+// The newest picture with the board's corners, or a text while there is none. Over it, for the camera, the map of the
+// places covered (docs/direction.md): drawn from the verdict as it is, nothing is decided here.
 class CollectView : public QWidget {
   Q_OBJECT
  public:
   explicit CollectView(QWidget* parent = nullptr);
   void set_text(const QString& text);  // removes the picture
   void set_preview(engine::CollectPreview p, const QString& badge, const QColor& color);
+  void set_map(const engine::CollectMap& m);  // an empty one removes it
+  void settle(const engine::CollectMap& m);  // the collecting is over: the same, and what was said of the last picture goes
+  const engine::CollectMap& map() const { return map_; }
   bool has_picture() const { return !image_.isNull(); }
   QSize sizeHint() const override { return {760, 500}; }
 
@@ -587,10 +591,34 @@ class CollectView : public QWidget {
   void paintEvent(QPaintEvent* e) override;
 
  private:
+  void draw_map(QPainter& g, const QRectF& at) const;
   engine::CollectPreview p_;
+  engine::CollectMap map_;
   QImage image_;
   QString text_, badge_;
   QColor color_;
+};
+
+// The bars of a collection or of a result, as the engine gives them: how far, the limit, and whether it is met.
+class CollectBars : public QWidget {
+  Q_OBJECT
+ public:
+  // `prefix`: of the object names (tests find a bar by it). `judged`: what is not met is said, not only not yet met.
+  CollectBars(const QString& title, const QString& prefix, bool judged, QWidget* parent = nullptr);
+  void show_bars(const std::vector<engine::CollectBar>& bars);  // none: hidden
+  void set_title(const QString& title);  // "": none
+
+ private:
+  struct Row {
+    std::string id;
+    QLabel *label, *text;
+    class CollectMeter* meter;
+  };
+  QString prefix_;
+  bool judged_;
+  QLabel* title_;
+  QLayout* rows_at_;
+  std::vector<Row> rows_;
 };
 
 // One screen for the whole job: choose the calibration, collect, see whether the data is enough, compute, use the
@@ -632,7 +660,9 @@ class SimplePage : public Page {
   bool make_task();                        // task_id_ over the recording just checked
   void run_task(const std::string& id);
   std::string task_to_review() const;      // "" when there is none
-  void show_bars(const std::vector<engine::CollectBar>& bars);
+  // Both empty: nothing to show. `collected` empty while there is a result: not from a collection of this session.
+  void show_bars(const std::vector<engine::CollectBar>& collected, const std::vector<engine::CollectBar>& result = {});
+  void set_details(const QStringList& lines);  // behind "Details"; none: no button
   void say(const QString& headline, const QString& color, const QString& hint, const QStringList& notes = {});
   void show_idle();
   void show_gate(const engine::LiveGate& g);
@@ -659,13 +689,10 @@ class SimplePage : public Page {
   CollectView* view_;
   QLabel *headline_, *hint_, *notes_, *source_label_;
   QPlainTextEdit* command_;
-  QWidget* bars_host_;
-  struct BarRow {
-    std::string id;
-    QLabel *label, *text;
-    QProgressBar* bar;
-  };
-  std::vector<BarRow> bars_;
+  CollectBars *result_bars_, *bars_;
+  std::vector<engine::CollectBar> collected_;  // of the recording the result is from; shown beside it
+  QPushButton* details_btn_;
+  QLabel* details_;
   QTimer timer_;
 };
 

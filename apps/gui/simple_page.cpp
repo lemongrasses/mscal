@@ -12,11 +12,10 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
-#include <QPainter>
 #include <QPlainTextEdit>
-#include <QProgressBar>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScrollArea>
 #include <QSpinBox>
 #include <QStorageInfo>
 #include <QVBoxLayout>
@@ -158,61 +157,6 @@ CollectSettings CollectSettingsDialog::value() const {
   return s;
 }
 
-// ================================================================ view
-
-CollectView::CollectView(QWidget* parent) : QWidget(parent) {
-  setMinimumSize(360, 240);
-  setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
-}
-
-void CollectView::set_text(const QString& text) {
-  text_ = text;
-  image_ = {};
-  badge_.clear();
-  update();
-}
-
-void CollectView::set_preview(engine::CollectPreview p, const QString& badge, const QColor& color) {
-  p_ = std::move(p);
-  image_ = QImage(p_.gray.data(), p_.width, p_.height, p_.width, QImage::Format_Grayscale8).copy();
-  badge_ = badge, color_ = color;
-  update();
-}
-
-void CollectView::paintEvent(QPaintEvent*) {
-  QPainter g(this);
-  g.fillRect(rect(), QColor("#202124"));
-  QFont f = font();
-  if (image_.isNull()) {
-    f.setPointSizeF(f.pointSizeF() * 1.5);
-    g.setFont(f);
-    g.setPen(QColor("#e8eaed"));
-    g.drawText(rect().adjusted(40, 20, -40, -20), Qt::AlignCenter | Qt::TextWordWrap, text_);
-    return;
-  }
-  g.setRenderHint(QPainter::Antialiasing);
-  g.setRenderHint(QPainter::SmoothPixmapTransform);
-  const double k = std::min(static_cast<double>(width()) / p_.width, static_cast<double>(height()) / p_.height);
-  const QRectF at((width() - k * p_.width) / 2, (height() - k * p_.height) / 2, k * p_.width, k * p_.height);
-  g.drawImage(at, image_);
-  g.setPen(QPen(QColor("#34a853"), 2));
-  if (p_.detected) {
-    for (const auto& c : p_.corners) g.drawEllipse(at.topLeft() + k * QPointF(c[0], c[1]), 3.5, 3.5);
-  }
-  if (!badge_.isEmpty()) {
-    f.setBold(true);
-    f.setPointSizeF(f.pointSizeF() * 1.4);
-    g.setFont(f);
-    const QRectF box = g.fontMetrics().boundingRect(badge_).adjusted(0, 0, 24, 12);
-    const QRectF place(at.left() + 12, at.top() + 12, box.width(), box.height());
-    g.setPen(Qt::NoPen);
-    g.setBrush(color_);
-    g.drawRoundedRect(place, 6, 6);
-    g.setPen(Qt::white);
-    g.drawText(place, Qt::AlignCenter, badge_);
-  }
-}
-
 // ================================================================ page
 
 struct SimplePage::Validating {
@@ -266,9 +210,22 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   hint_->setObjectName("simple_hint");
   scaled(hint_, 1.6);
   hint_->setWordWrap(true);
-  bars_host_ = new QWidget;
-  new QVBoxLayout(bars_host_);
-  bars_host_->layout()->setContentsMargins(0, 0, 0, 0);
+  result_bars_ = new CollectBars("The result", "result_", true);
+  bars_ = new CollectBars("", "bar_", false);
+  details_btn_ = new QPushButton;
+  details_btn_->setObjectName("simple_details");
+  details_btn_->setCheckable(true);
+  details_btn_->setFlat(true);
+  details_btn_->setStyleSheet("text-align:left; padding:2px");
+  details_ = new QLabel;
+  details_->setObjectName("simple_details_text");
+  details_->setWordWrap(true);
+  details_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  details_->setStyleSheet(QString("color:%1").arg(kGray));
+  connect(details_btn_, &QPushButton::toggled, this, [this](bool on) {
+    details_btn_->setText(on ? "▾ Details" : "▸ Details");
+    details_->setVisible(on);
+  });
   notes_ = new QLabel;
   notes_->setObjectName("simple_notes");
   notes_->setWordWrap(true);
@@ -278,9 +235,18 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   command_->setReadOnly(true);
   command_->setMaximumHeight(110);
   command_->hide();
-  sl->addWidget(headline_), sl->addWidget(hint_), sl->addWidget(command_), sl->addWidget(bars_host_), sl->addWidget(notes_);
+  sl->addWidget(headline_), sl->addWidget(hint_), sl->addWidget(command_), sl->addWidget(result_bars_), sl->addWidget(bars_), sl->addWidget(notes_);
+  sl->addWidget(details_btn_), sl->addWidget(details_);
+  set_details({});
   sl->addStretch(1);
-  middle->addWidget(side, 2);
+  // Everything stays readable on a small screen: the side scrolls, it is never squeezed.
+  auto* scroll = new QScrollArea;
+  scroll->setWidget(side);
+  scroll->setWidgetResizable(true);
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  scroll->setMinimumWidth(400);
+  middle->addWidget(scroll, 2);
   lay->addLayout(middle, 1);
 
   auto* bottom = new QHBoxLayout;
@@ -393,7 +359,9 @@ void SimplePage::say(const QString& headline, const QString& color, const QStrin
   headline_->setStyleSheet("color:" + color);
   hint_->setText(hint);
   notes_->setText(notes.join("\n\n"));
+  notes_->setVisible(!notes.isEmpty());
   command_->hide();
+  set_details({});
 }
 
 void SimplePage::set_stage(Stage s) {
@@ -416,6 +384,7 @@ void SimplePage::set_stage(Stage s) {
 }
 
 void SimplePage::show_idle() {
+  collected_.clear();
   show_bars({});
   const auto* s = slot(kind_);
   set_stage(s ? Stage::InUse : Stage::Idle);
@@ -550,43 +519,17 @@ void SimplePage::start_or_stop() {
   poll();
 }
 
-void SimplePage::show_bars(const std::vector<engine::CollectBar>& bars) {
-  bool same = bars.size() == bars_.size();
-  for (std::size_t i = 0; same && i < bars.size(); ++i) same = bars[i].id == bars_[i].id;
-  if (!same) {
-    auto* lay = static_cast<QVBoxLayout*>(bars_host_->layout());
-    while (auto* item = lay->takeAt(0)) {
-      delete item->widget();
-      delete item;
-    }
-    bars_.clear();
-    for (const auto& b : bars) {
-      auto* row = new QWidget;
-      auto* r = new QHBoxLayout(row);
-      r->setContentsMargins(0, 0, 0, 0);
-      BarRow w{b.id, new QLabel, new QLabel, new QProgressBar};
-      w.label->setText(qs(b.label));
-      w.label->setMinimumWidth(155);
-      w.text->setMinimumWidth(155);
-      w.bar->setObjectName("bar_" + qs(b.id));
-      w.bar->setRange(0, 1000);
-      w.bar->setTextVisible(false);
-      w.bar->setFixedHeight(14);
-      r->addWidget(w.label), r->addWidget(w.bar, 1), r->addWidget(w.text);
-      lay->addWidget(row);
-      bars_.push_back(w);
-    }
-  }
-  for (std::size_t i = 0; i < bars.size(); ++i) {
-    const auto& b = bars[i];
-    bars_[i].bar->setValue(static_cast<int>(1000 * std::clamp(b.progress, 0.0, 1.0)));
-    // State also in the text, not by colour alone.
-    bars_[i].bar->setStyleSheet(QString("QProgressBar{border:none;border-radius:7px;background:#e8eaed}"
-                                        "QProgressBar::chunk{border-radius:7px;background:%1}")
-                                    .arg(b.ok ? kGreen : b.required ? "#f29900" : "#9aa0a6"));
-    bars_[i].text->setText((b.ok ? "✓ " : "") + qs(b.text));
-    bars_[i].label->setToolTip(b.required ? "" : "Makes the result better; not required");
-  }
+void SimplePage::show_bars(const std::vector<engine::CollectBar>& collected, const std::vector<engine::CollectBar>& result) {
+  result_bars_->show_bars(result);
+  bars_->set_title(result.empty() ? "" : "The recording");
+  bars_->show_bars(collected);
+}
+
+void SimplePage::set_details(const QStringList& lines) {
+  details_->setText(lines.join("\n"));
+  details_btn_->setChecked(true);  // so that the next line always says it is closed
+  details_btn_->setChecked(false);
+  details_btn_->setVisible(!lines.isEmpty());
 }
 
 void SimplePage::poll() {
@@ -612,6 +555,7 @@ void SimplePage::poll() {
   } else if (s.state == CollectState::Ready) {
     timer_.stop();
     set_stage(Stage::Collected);
+    view_->settle(s.verdict.map);
     compute_->setText(s.verdict.enough ? "Compute" : "Compute anyway");
     emit changed();  // the recording is in the workspace's datasets now
     if (std::exchange(compute_next_, false)) compute();
@@ -619,7 +563,9 @@ void SimplePage::poll() {
 }
 
 void SimplePage::show_status(const engine::CollectStatus& s) {
-  show_bars(s.verdict.bars);
+  collected_ = s.verdict.bars;
+  show_bars(collected_);
+  view_->set_map(s.verdict.map);
   QStringList notes;
   for (const auto& w : s.warnings) notes << "⚠ " + qs(w);
   for (const auto& n : s.verdict.notes) notes << qs(n);
@@ -686,7 +632,9 @@ void SimplePage::run_task(const std::string& id) {
   auto run = engine_->start_run(id);
   if (!run.ok()) return say("Cannot compute", kRed, qs(run.error().message));
   run_ = run.value();
-  show_bars({});
+  // The bars of the recording stay beside the result; a result calculated from the review has none of this session.
+  if (!collector_) collected_.clear();
+  show_bars(collected_);
   set_stage(Stage::Computing);
   say("Computing…", kGray, "");
   timer_.start();
@@ -708,7 +656,7 @@ void SimplePage::poll_compute() {
     auto r = run_->wait();
     run_.reset();
     if (!r.ok()) return failed(qs(r.error().message), {});
-    if (r.value().status != model::RunStatus::Succeeded) return failed("It could not be computed from this data. Collect again.", {qs(r.value().message)});
+    if (r.value().status != model::RunStatus::Succeeded) return failed("It could not be computed from this data. Collect again.", {}), set_details({"• " + qs(r.value().message)});
     say("Checking the result…", kGray, "", {qs(r.value().message)});
     validating_ = std::make_unique<Validating>();
     validating_->done = std::async(std::launch::async, [e = engine_, id = r.value().id] { return e->validate(id, model::ValidationMode::Acceptance); });
@@ -719,25 +667,26 @@ void SimplePage::poll_compute() {
   validating_.reset();
   if (!v.ok()) return failed(qs(v.error().message), {});
   const auto& val = v.value();
-  QStringList notes, advice;
-  for (const auto& c : val.checks) {
-    if (c.status == model::CheckStatus::Passed || c.check_class == model::CheckClass::Advisory || !c.enabled) continue;
-    const QString a = qs(engine::collect_advice(kind_, c));
-    if (!a.isEmpty() && !advice.contains(a)) advice << a;
-    notes << qs(c.title.empty() ? c.id : c.title) + (c.reason.empty() ? "" : ": " + qs(c.reason));
-  }
   auto run = engine_->store().run(val.run_id);
-  QStringList more;
-  if (run.ok()) for (const auto& n : engine::collect_result_notes(kind_, run.value(), val)) more << qs(n);
-  if (val.outcome != model::Outcome::Passed) {
-    return failed(advice.isEmpty() ? "Collect again." : advice.mid(0, 2).join("\n"), notes + more);
+  if (!run.ok()) return failed(qs(run.error().message), {});
+  const auto result = engine::collect_result(kind_, run.value(), val);
+  show_bars(collected_, result.bars);
+  view_->settle(result.map);
+  QStringList notes, advice, details;
+  for (const auto& n : result.notes) notes << qs(n);
+  for (const auto& a : result.advice) advice << qs(a);
+  for (const auto& d : result.details) details << "• " + qs(d);
+  if (!run.value().message.empty()) details << "• " + qs(run.value().message);
+  if (!result.passed) {
+    // One thing to do; what else there is follows smaller.
+    failed(advice.isEmpty() ? "Collect again." : advice.front(), (advice.size() > 1 ? "Also: " + advice.mid(1, 2).join("\n") : QString()).split('\n', Qt::SkipEmptyParts) + notes);
+    return set_details(details);
   }
   timer_.stop();
   validation_id_ = val.id;
   set_stage(Stage::Passed);
-  notes.clear();  // of checks: nothing to mend
-  if (run.ok()) notes << qs(run.value().message);
-  say("Passed", kGreen, "The result passed its checks. Press “Use this result”.", notes + more);
+  say("Passed", kGreen, "The result passed its checks. Press “Use this result”.", notes);
+  set_details(details);
   emit changed();
 }
 
