@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <functional>
+#include <iostream>
 
 #include <QApplication>
 #include <QElapsedTimer>
@@ -50,6 +51,7 @@ inline bool wait_until(const std::function<bool()>& cond, int ms) {
     if (t.elapsed() > ms) return false;
     QApplication::processEvents(QEventLoop::AllEvents, 50);
   }
+  if (t.elapsed() > 5000) std::cout << "waited " << t.elapsed() / 1000 << " s (limit " << ms / 1000 << " s)" << std::endl;  // how near a slow machine is
   return true;
 }
 

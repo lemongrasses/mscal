@@ -41,6 +41,10 @@ using ui_test::on_modal;
 using ui_test::wait_until;
 using Stage = SimplePage::Stage;
 
+// Ends a wait that would never end; no expectation of speed. Collecting 45 places took 39 s on emulated ARM64 alone, 53
+// to over 60 s beside other tests (2026-12-17).
+constexpr int kHang = 180000;
+
 class GuiSimple : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -130,11 +134,11 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   wait_until([] { return false; }, 2500);
   shot("4_collecting");
   // Compute becomes available with ENOUGH; one press closes, checks, computes and validates.
-  ASSERT_TRUE(wait_until([&] { return headline() == "ENOUGH"; }, 60000)) << text("simple_hint");
+  ASSERT_TRUE(wait_until([&] { return headline() == "ENOUGH"; }, kHang)) << text("simple_hint");
   shot("5_enough");
   ASSERT_TRUE(b("simple_compute")->isEnabled());
   b("simple_compute")->click();
-  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, 60000));
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, kHang));
   ASSERT_EQ(page().stage(), Stage::Passed) << text("simple_notes");
   shot("6_passed");
   EXPECT_FALSE(b("simple_compute")->isVisible());
@@ -159,7 +163,7 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   b("simple_review")->click();
   EXPECT_EQ(page().stage(), Stage::Computing);
   EXPECT_FALSE(b("simple_review")->isVisible());
-  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, 60000));
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, kHang));
   ASSERT_EQ(page().stage(), Stage::Passed) << text("simple_notes");
   EXPECT_NE(text("simple_notes").find("Pictures chosen by hand: 1 left out, 0 added."), std::string::npos) << text("simple_notes");
   EXPECT_EQ(tasks(), 2);
@@ -191,7 +195,7 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   wait_until([] { return false; }, 800);
   shot("7_step2_collecting");
   b("simple_start")->click();
-  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Collected; }, 60000)) << text("simple_hint");
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Collected; }, kHang)) << text("simple_hint");
   EXPECT_EQ(headline(), "NOT ENOUGH");  // far shorter than a minute
   b("simple_advanced")->click();
   EXPECT_TRUE(w_->tabs()->isVisible());
@@ -252,7 +256,7 @@ TEST_F(GuiSimple, AKilledCollectionIsOfferedAndCanBeUsed) {
     }
     return std::ptrdiff_t{0};
   };
-  EXPECT_TRUE(wait_until([&] { return written() >= 100; }, 60000));
+  EXPECT_TRUE(wait_until([&] { return written() >= 100; }, kHang));
   ASSERT_EQ(kill(pid, SIGKILL), 0);  // the program started above
   int status = 0;
   ASSERT_EQ(waitpid(pid, &status, 0), pid);
@@ -266,12 +270,13 @@ TEST_F(GuiSimple, AKilledCollectionIsOfferedAndCanBeUsed) {
   shot("11_not_finished");
   b("simple_check")->click();
   EXPECT_FALSE(b("simple_check")->isVisible());
-  ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, 60000));
+  ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, kHang));
   ASSERT_EQ(page().stage(), Stage::Collected) << text("simple_hint");
   EXPECT_NE(text("simple_notes").find("was cut off"), std::string::npos) << text("simple_notes");
+  EXPECT_NE(text("simple_notes").find("were repaired"), std::string::npos) << text("simple_notes");
   shot("12_checked");
   b("simple_compute")->click();
-  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, 60000));
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, kHang));
   EXPECT_EQ(page().stage(), Stage::Passed) << text("simple_hint") << text("simple_notes");
   // Not offered again.
   ASSERT_TRUE(open("other"));
@@ -281,6 +286,8 @@ TEST_F(GuiSimple, AKilledCollectionIsOfferedAndCanBeUsed) {
 }
 
 // One recording through the page, its review window and the `mscal collect` program: the same pictures, verdict, checks.
+// The program judges the files the page recorded. A replay of its own would be another recording, with other times: after
+// a gap of over 0.5 s another one of several equal pictures is taken (seen on a busy machine, 2026-12-17).
 TEST_F(GuiSimple, ThePageTheReviewAndTheProgramAgree) {
   for (const bool good : {true, false}) {
     SCOPED_TRACE(good ? "enough" : "not enough");
@@ -302,7 +309,7 @@ TEST_F(GuiSimple, ThePageTheReviewAndTheProgramAgree) {
     ASSERT_TRUE(open(tag.c_str()));
     page().set_source([&](CollectKind k) { return engine::replay_source(rec.options.out_dir, k); });
     b("simple_start")->click();
-    ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, 60000));
+    ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, kHang));
     ASSERT_EQ(page().stage(), Stage::Collected) << text("simple_hint");
     const std::string verdict = headline();
     std::size_t reviewed = 0;
@@ -312,23 +319,26 @@ TEST_F(GuiSimple, ThePageTheReviewAndTheProgramAgree) {
     });
     b("simple_review")->click();
     b("simple_compute")->click();
-    ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, 60000));
+    ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, kHang));
     const bool passed = page().stage() == Stage::Passed;
     w_.reset();  // lets go of the workspace
     w_ = std::make_unique<MainWindow>();
     w_->show_simple(true);
 
+    std::vector<fs::path> made;
+    for (const auto& f : fs::directory_iterator(root_ / tag / "recordings")) made.push_back(f.path());
+    ASSERT_EQ(made.size(), 1u);
     const std::string ws = (root_ / (tag + "_cli")).string(), log = (root_ / (tag + ".log")).string();
     const std::string cli = std::string("'") + MSCAL_CLI + "' ";
     ASSERT_EQ(std::system((cli + "init '" + ws + "' > /dev/null").c_str()), 0);
-    const int rc = std::system((cli + "-w '" + ws + "' collect camera --min-free-mb 1 --replay '" + rec.options.out_dir.string() + "' --target '" + kBoard.dump() +
+    const int rc = std::system((cli + "-w '" + ws + "' collect camera --check '" + made.front().string() + "' --target '" + kBoard.dump() +
                                 "' --compute > '" + log + "' 2>&1").c_str());
     const std::string said = read_file(log).value();
     EXPECT_EQ(WEXITSTATUS(rc), verdict == "ENOUGH" && passed ? 0 : 3) << said;
     EXPECT_NE(said.find("\n" + verdict + " - "), std::string::npos) << said;
     EXPECT_EQ(verdict, good ? "ENOUGH" : "NOT ENOUGH") << said;
 
-    // The pictures by their place in the recording (each replay has its own times), and every check of the validation.
+    // The pictures by their place in the recording, and every check of the validation.
     const auto result = [](const fs::path& workspace) {
       auto e = Engine::open_workspace(workspace).value();
       const auto tasks = e->store().tasks();
@@ -362,14 +372,14 @@ TEST_F(GuiSimple, NotEnoughIsSaidAndAFailedResultIsNotOffered) {
     d.repeats = 5;
   });
   b("simple_start")->click();
-  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Collected; }, 60000)) << headline() << text("simple_hint");
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Collected; }, kHang)) << headline() << text("simple_hint");
   EXPECT_EQ(headline(), "NOT ENOUGH");
   EXPECT_FALSE(text("simple_hint").empty());
   EXPECT_EQ(b("simple_compute")->text(), "Compute anyway");
   EXPECT_TRUE(b("simple_review")->isVisible());  // before anything was computed
   shot("8_not_enough");
   b("simple_compute")->click();
-  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, 60000));
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, kHang));
   EXPECT_EQ(page().stage(), Stage::Failed);
   EXPECT_EQ(headline(), "Did not pass");
   EXPECT_FALSE(b("simple_use")->isVisible());
@@ -423,7 +433,7 @@ TEST_F(GuiSimple, AStoppedRecordingIsNamed) {
     d.repeats = 4;
   });
   b("simple_start")->click();
-  ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, 60000));
+  ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, kHang));
   EXPECT_EQ(headline(), "Stopped");
   EXPECT_NE(text("simple_hint").find("size changed"), std::string::npos) << text("simple_hint");
   EXPECT_NE(text("simple_notes").find("recordings"), std::string::npos) << text("simple_notes");
