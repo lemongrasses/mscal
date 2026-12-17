@@ -320,6 +320,7 @@ struct Recorder::Impl {
                      {"dropped_queue", s.counts.dropped_queue},
                      {"dropped_time", s.counts.dropped_time},
                      {"dropped_stopped", s.counts.dropped_stopped},
+                     {"lost_transport", s.counts.lost_transport ? Json(*s.counts.lost_transport) : Json()},
                      {"write_errors", s.counts.write_errors}});
       if (s.desc.kind == "images") {
         out.back()["pixel_format"] = s.desc.pixel_format.empty() ? "unknown" : s.desc.pixel_format;
@@ -346,7 +347,7 @@ struct Recorder::Impl {
     }
     std::size_t dropped = 0;
     for (const auto& [name, s] : streams) dropped += s.counts.dropped_queue + s.counts.dropped_time + s.counts.dropped_stopped;
-    return {{"schema", "mscal.capture/3"},
+    return {{"schema", "mscal.capture/4"},
             {"state", state},
             {"stop_reason", !error.empty() ? error : stop_reason},
             {"software", {{"name", opt.software}, {"version", kVersion}}},
@@ -548,6 +549,16 @@ void Recorder::imu(ImuSample s) {
 void Recorder::cloud(CloudSample s) {
   const std::size_t bytes = s.points.size() * 16 + s.time_s.size() * 4;
   if (impl_->admit(s.stream, "lidar", bytes)) impl_->push(std::move(s));
+}
+
+void Recorder::lost(const std::string& stream, std::size_t total) {
+  std::lock_guard<std::mutex> lock(impl_->mu);
+  if (auto it = impl_->streams.find(stream); it != impl_->streams.end()) it->second.counts.lost_transport = total;
+}
+
+void Recorder::ends_early(const std::string& reason) {
+  std::lock_guard<std::mutex> lock(impl_->mu);
+  if (impl_->stop_reason.empty()) impl_->stop_reason = reason;
 }
 
 bool Recorder::stopped() const { return impl_->halted.load(); }

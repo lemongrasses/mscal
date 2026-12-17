@@ -209,6 +209,34 @@ TEST_F(GuiSimple, AMissingSensorIsSaid) {
   EXPECT_TRUE(b("simple_start")->isEnabled());
 }
 
+TEST_F(GuiSimple, SeveralCamerasAreNotChosenBetween) {
+  {
+    auto e = Engine::create_workspace(root_ / "ws", "ws", model::WorkspaceKind::Project).value();
+    ASSERT_TRUE(e->add_sensor("left", model::SensorRole::Camera).ok());
+    ASSERT_TRUE(e->add_sensor("right", model::SensorRole::Camera).ok());
+  }
+  ASSERT_TRUE(open());
+  EXPECT_EQ(headline(), "Which sensor?");
+  EXPECT_NE(text("simple_hint").find("2 cameras (left, right)"), std::string::npos) << text("simple_hint");
+  EXPECT_FALSE(b("simple_start")->isEnabled());
+}
+
+// The camera changes its picture size in the middle: what is on the disk is named, not passed over.
+TEST_F(GuiSimple, AStoppedRecordingIsNamed) {
+  open_with_board();
+  source([](ScriptedDevice& d) {
+    d.images = board_images(6);
+    d.images.push_back(cv::Mat(100, 100, CV_8UC1, cv::Scalar(90)));
+    d.repeats = 4;
+  });
+  b("simple_start")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, 60000));
+  EXPECT_EQ(headline(), "Stopped");
+  EXPECT_NE(text("simple_hint").find("size changed"), std::string::npos) << text("simple_hint");
+  EXPECT_NE(text("simple_notes").find("recordings"), std::string::npos) << text("simple_notes");
+  EXPECT_TRUE(b("simple_start")->isEnabled());
+}
+
 TEST_F(GuiSimple, ClosingOrChangingTheFolderWhileCollecting) {
   open_with_board();
   source([](ScriptedDevice& d) {

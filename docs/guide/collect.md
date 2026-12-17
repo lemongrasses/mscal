@@ -20,6 +20,10 @@ sensors, a recording. **Advanced…** has everything else (LiDAR, IMU noise, all
 | The board is not recognised | The board in Settings is not the one in view |
 | NOT ENOUGH | The bars show what is missing. **Compute anyway** is possible; the result's checks decide |
 | The IMU's own timestamps stand still | The IMU has no satellite time. The rotation can be found; the time offset will be inexact |
+| … were lost between the driver and mscal | The computer or the network was too busy for every picture to arrive. A few do little harm; with many, close other programs and collect again |
+| The recording stopped early | The connection to a sensor ended by itself; what came before it is judged |
+| … has gaps | Data is missing in the middle: collect again if the result does not pass |
+| Which sensor? | This folder has several cameras or IMUs; use a folder of its own for each |
 | Did not pass | What to do differently, and the checks that failed |
 
 "Enough" is a prediction from the same limits the result is checked against later. Only the result's own checks decide.

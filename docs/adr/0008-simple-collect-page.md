@@ -30,6 +30,11 @@ adapter cannot open the camera while its driver runs.
 - `engine::Collector` records with the ordinary Recorder and feeds the same capture sessions as the review windows
   (`CaptureSession::live`, `CameraImuCaptureSession::live`). After Stop the recording is imported and judged again from
   its files; only that verdict lets a task be made. Calibration still reads recordings only (ADR-0007 §1).
+- How an AprilGrid is printed (border, separated corners) is guessed live from one picture, for drawing only. The check
+  of the recording is given the board as the user stated it and decides from a sample of pictures, as every run does.
+- What is missing is said (2026-12-17): pictures and IMU samples the middleware lost (`lost_transport`), a listener that
+  ended by itself (recording state `stopped`), gaps, samples that are not numbers. These are warnings; they do not yet
+  change ENOUGH.
 - "Enough" follows the validator's checks, not the ROS position bars. For the intrinsics a trial calibration of the
   pictures taken so far gives tilt, fit and principal point (`TrialFit`); the position bars advise and do not decide.
   It is a prediction: the validation of the run decides, and adopting stays an explicit step.
@@ -39,7 +44,8 @@ adapter cannot open the camera while its driver runs.
 - The listener is a Python script, one process per topic, that passes serialised messages through a pipe. mscal does
   not link ROS: one package runs with and without it, and a driver's message rate never depends on the GUI.
 - `mscal collect` is the same in text (`--ros2`, `--replay`, `--mock`).
-- The page's choices are in the workspace's settings under `collect`; no record schema changed.
+- The page's choices are in the workspace's settings under `collect`; no workspace record schema changed. The recording's
+  manifest did (`mscal.capture/4`, `docs/devices.md`).
 
 ## Consequences
 
@@ -53,7 +59,8 @@ adapter cannot open the camera while its driver runs.
 
 | What | Type | Result |
 |---|---|---|
-| EuRoC `cam_april`, `imu_april` played in real time through `mscal collect --compute` | recorded data | ENOUGH; validation passed, both |
+| EuRoC `cam_april`, `imu_april` played in real time through `mscal collect --compute`, 3 times (2026-12-17) | recorded data | ENOUGH; validation passed, both, every time; cx 364.6. Corrects the first version of this row: until `b9cb70d` the guess from one live picture decided the calibration (cx 373.8), and `imu_april` could fail with it (found in review) |
+| Losses with ROS 2 Humble, 1920x1200 at 20 Hz from a fake driver on the PC | synthetic, real middleware | of 600 sent, 513 received and 86 reported lost; before, no loss was reported |
 | Rig recordings of 2026-12-11 (2) and 2026-12-16 (1), camera | recorded data | NOT ENOUGH; validation failed, all three, on the checks named before |
 | Listener with ROS 2 Humble and a fake driver (1920x1200 Bayer 20 Hz, IMU 100 Hz) | synthetic, real middleware | received and read correctly |
 | Listener on the rig's Jetson with the running drivers, 10 s each topic | real hardware, listening only | camera 20.0 Hz, IMU 100.0 Hz, drivers kept running |

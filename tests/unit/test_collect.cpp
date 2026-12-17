@@ -7,6 +7,8 @@
 #include <chrono>
 #include <thread>
 
+#include <opencv2/imgcodecs.hpp>
+
 #include "collect_scene.hpp"
 #include "mscal/core/ids.hpp"
 #include "mscal/devices/recorder.hpp"
@@ -202,6 +204,10 @@ TEST(CollectVerdictTest, CameraImuNamesTheWeakAxis) {
   EXPECT_NE(v.next.find("y axis"), std::string::npos) << v.next;
   s.rate_rms = {0.5, 0.5, 0.5}, s.excitation = {0.4, 0.4, 0.5}, s.enough = true;
   EXPECT_TRUE(judge_camera_imu(s, 70).enough);
+  EXPECT_EQ(judge_camera_imu(s, 70).next, "Press Compute.");
+  s.intrinsics_adopted = false;  // enough data, but computing would fail
+  EXPECT_NE(judge_camera_imu(s, 70).next.find("calibrate the camera first"), std::string::npos);
+  s.intrinsics_adopted = true;
   EXPECT_FALSE(judge_camera_imu(s, 30).enough);  // too short
   s.frames_in_area = 30;
   EXPECT_FALSE(judge_camera_imu(s, 70).enough);  // board mostly out of view
@@ -250,6 +256,137 @@ TEST_F(CollectTest, FrozenImuTimestampsAreReported) {
     EXPECT_EQ(all.find("timestamps stand still") != std::string::npos, frozen) << all;
     EXPECT_FALSE(s.verdict.enough);  // far shorter than 60 s
   }
+}
+
+// One picture whose tags run into each other makes the live view guess "corners must be separated"; the recording as a
+// whole says otherwise, and the calibration must follow the recording (it moved EuRoC's principal point by 9 px).
+TEST_F(CollectTest, TheBoardIsDecidedFromTheRecordingNotFromOnePicture) {
+  const cv::Mat tags = cv::imread(std::string(MSCAL_FIXTURES_DIR) + "/images/aprilgrid_synthetic/aprilgrid_3x3.png", cv::IMREAD_GRAYSCALE);
+  ASSERT_FALSE(tags.empty());
+  cv::Mat joined = tags.clone();  // thin lines between the tags: gone once white is widened
+  for (int k : {120, 276, 432}) {
+    cv::line(joined, {60, k}, {492, k}, cv::Scalar(0), 1);
+    cv::line(joined, {k, 60}, {k, 492}, cv::Scalar(0), 1);
+  }
+  const auto view = [](const cv::Mat& board, float x, float y, float size, float skew) {
+    const std::vector<cv::Point2f> from = {{0, 0}, {551, 0}, {551, 551}, {0, 551}};
+    const std::vector<cv::Point2f> to = {{x, y}, {x + size, y + skew}, {x + size, y + size - skew}, {x, y + size}};
+    cv::Mat out;
+    cv::warpPerspective(board, out, cv::getPerspectiveTransform(from, to), {1000, 800}, cv::INTER_LINEAR, cv::BORDER_CONSTANT, cv::Scalar(255));
+    return out;
+  };
+  auto dev = std::make_unique<ScriptedDevice>();
+  dev->images.push_back(joined);
+  for (int i = 0; i < 12; ++i) {
+    dev->images.push_back(view(tags, static_cast<float>(40 * (i % 4) * 2), static_cast<float>(30 * (i % 3) * 2), static_cast<float>(552 + 20 * (i % 5)),
+                               static_cast<float>(10 * (i % 4))));
+  }
+  dev->images.front() = view(joined, 0, 0, 552, 0);
+  dev->repeats = 4;
+  auto r = request(CollectKind::CameraIntrinsics);
+  r.target = {{"type", "aprilgrid"}, {"tag_rows", 3}, {"tag_cols", 3}, {"tag_size_m", 0.096}, {"tag_spacing", 0.625}};
+  // The premise: that picture alone asks for separated corners.
+  auto alone = CaptureSession::live(r.target);
+  ASSERT_TRUE(alone.ok());
+  ASSERT_TRUE(alone.value()->push(sample(dev->images.front(), 1)).ok());
+  ASSERT_EQ(alone.value()->resolved_target()["separate_corners"], 1);
+  auto c = Collector::start(*engine_, std::move(dev), r);
+  ASSERT_TRUE(c.ok()) << c.error().to_string();
+  const auto s = wait(*c.value(), 300);
+  ASSERT_EQ(s.state, CollectState::Ready) << s.error;
+  const auto normal = CaptureSession::open(*engine_, s.dataset_id, "cam0", r.target);  // as every other way to a task
+  ASSERT_TRUE(normal.ok());
+  EXPECT_EQ(normal.value()->resolved_target()["separate_corners"], 0);
+  EXPECT_EQ(c.value()->task().value().settings["target"], normal.value()->resolved_target());
+}
+
+// Anything missing from a recording that otherwise looks complete must be said.
+TEST_F(CollectTest, MissingDataIsSaid) {
+  const auto said = [](const CollectStatus& s) {
+    std::string all;
+    for (const auto& w : s.warnings) all += w + "\n";
+    return all;
+  };
+  auto dev = std::make_unique<ScriptedDevice>();
+  dev->images = board_images(40), dev->with_imu = true;
+  dev->ends_with = "the listener on /cam ended by itself: killed";
+  dev->lost_images = 10;
+  dev->imu_gap_s = 0.6;
+  dev->imu_bad = 3;
+  auto c = Collector::start(*engine_, std::move(dev), request(CollectKind::CameraImu));
+  ASSERT_TRUE(c.ok()) << c.error().to_string();
+  auto s = wait(*c.value());
+  ASSERT_EQ(s.state, CollectState::Ready) << s.error;
+  EXPECT_NE(said(s).find("stopped early: the listener on /cam ended by itself: killed"), std::string::npos) << said(s);
+  EXPECT_NE(said(s).find("10 of 50 pictures were lost"), std::string::npos) << said(s);
+  EXPECT_NE(said(s).find("The IMU data has 1 gap, the longest 0.6"), std::string::npos) << said(s);
+  EXPECT_NE(said(s).find("3 IMU samples hold a value that is not a number"), std::string::npos) << said(s);
+  EXPECT_GT(s.verdict.bars.at(0).progress, 0.1);  // the bad samples did not spoil the measure
+  auto m = Json::parse(read_file(s.folder / "capture.json").value());
+  EXPECT_EQ(m["state"], "stopped");
+  EXPECT_EQ(m["stop_reason"], "the listener on /cam ended by itself: killed");
+  EXPECT_EQ(m["streams"][0]["lost_transport"], 10);
+  EXPECT_TRUE(m["streams"][1]["lost_transport"].is_null());  // the source did not say: not known, not 0
+  // The same source without any of it.
+  dev = std::make_unique<ScriptedDevice>();
+  dev->images = board_images(20), dev->with_imu = true;
+  c = Collector::start(*engine_, std::move(dev), request(CollectKind::CameraImu));
+  s = wait(*c.value());
+  ASSERT_EQ(s.state, CollectState::Ready) << s.error;
+  for (const char* w : {"early", "lost", "gap", "number", "before the rest"}) EXPECT_EQ(said(s).find(w), std::string::npos) << said(s);
+  EXPECT_EQ(Json::parse(read_file(s.folder / "capture.json").value())["state"], "complete");
+}
+
+TEST_F(CollectTest, TheLiveMeasureSkipsSamplesThatAreNotNumbers) {
+  auto live = CameraImuCaptureSession::live(*engine_, cam_, kBoard);
+  ASSERT_TRUE(live.ok());
+  live.value()->set_frame_interval(0.1);
+  const auto images = board_images(20);
+  std::int64_t k = 0;
+  for (std::size_t i = 0; i < images.size(); ++i) {
+    const std::int64_t t = static_cast<std::int64_t>(i + 1) * 100'000'000;
+    for (; k * 5'000'000 <= t + 60'000'000; ++k) {
+      auto s = imu_at(0, k * 5'000'000, every_axis);
+      if (k % 50 == 7) s.gyro[0] = std::nan("");
+      if (k % 50 == 9) s.accel[2] = std::numeric_limits<double>::infinity();
+      live.value()->push_imu(s);
+    }
+    ASSERT_TRUE(live.value()->push_frame(sample(images[i], t)).ok());
+  }
+  const auto s = live.value()->status();
+  for (double r : s.rate_rms) EXPECT_GT(r, 0.3);
+  EXPECT_TRUE(std::isfinite(s.accel_dynamic_rms));
+}
+
+TEST_F(CollectTest, SeveralCamerasAreNotChosenBetweenSilently) {
+  ASSERT_TRUE(engine_->add_sensor("second", model::SensorRole::Camera).ok());
+  const auto c = collect_sensor(*engine_, model::SensorRole::Camera);
+  ASSERT_FALSE(c.ok());
+  EXPECT_NE(c.error().message.find("2 cameras (camera, second)"), std::string::npos) << c.error().message;
+  EXPECT_TRUE(collect_sensor(*engine_, model::SensorRole::Imu).ok());
+}
+
+// A recording that is not used must not look complete on the disk, and the user is told where it is.
+TEST_F(CollectTest, ARecordingThatIsNotUsedSaysSo) {
+  const auto manifest = [](const fs::path& dir) { return Json::parse(read_file(dir / "capture.json").value()); };
+  auto dev = std::make_unique<ScriptedDevice>();
+  dev->images = board_images(6), dev->repeats = 4;
+  dev->images.push_back(cv::Mat(100, 100, CV_8UC1, cv::Scalar(90)));
+  auto c = Collector::start(*engine_, std::move(dev), request(CollectKind::CameraIntrinsics)).value();
+  const auto s = wait(*c);
+  EXPECT_EQ(s.state, CollectState::Failed);
+  EXPECT_NE(s.error.find("size changed"), std::string::npos) << s.error;
+  EXPECT_TRUE(s.kept);
+  EXPECT_EQ(manifest(s.folder)["state"], "stopped");
+  EXPECT_NE(manifest(s.folder)["stop_reason"].get<std::string>().find("size changed"), std::string::npos);
+  dev = std::make_unique<ScriptedDevice>();
+  dev->finite = false, dev->images = board_images(5), dev->repeats = 100;
+  c = Collector::start(*engine_, std::move(dev), request(CollectKind::CameraIntrinsics)).value();
+  fs::path folder;
+  for (int i = 0; i < 500 && (folder = c->status().folder).empty(); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  c.reset();
+  EXPECT_EQ(manifest(folder)["state"], "stopped");
+  EXPECT_EQ(manifest(folder)["stop_reason"], "closed before the recording was checked");
 }
 
 TEST_F(CollectTest, FailuresSayWhatIsWrong) {

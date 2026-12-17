@@ -61,7 +61,10 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& status, double dur
 // What to change in the recording when this check of the validation fails, in plain words ("" when unknown).
 std::string collect_advice(const std::string& check_id);
 
-// The workspace's first sensor of this role, added ("camera", "imu") when there is none.
+// The workspace's sensor of this role; "" when there is none. An error when there are several: a page for one camera
+// and one IMU must not choose between them silently.
+Result<std::string> find_collect_sensor(Engine& engine, model::SensorRole role);
+// The same, added ("camera", "imu") when there is none.
 Result<std::string> collect_sensor(Engine& engine, model::SensorRole role);
 
 // The live source: topics of ROS 2 drivers that already run (devices/ros2_device.hpp). The defaults are the
@@ -104,6 +107,8 @@ struct CollectStatus {
   CollectState state = CollectState::Connecting;
   double elapsed_s = 0;         // recording time
   std::size_t camera_frames = 0, imu_samples = 0;  // received
+  std::size_t camera_lost = 0, imu_lost = 0;       // lost before mscal received them, where the source counts them
+  std::size_t imu_unusable = 0;                    // IMU samples with a value that is not a number
   std::size_t analysed = 0;     // frames searched for the target
   std::size_t with_target = 0;
   std::size_t taken = 0;        // intrinsics: frames kept for the calibration
@@ -115,6 +120,7 @@ struct CollectStatus {
   std::string dataset_id;       // state Ready
   fs::path folder;
   std::string error;            // state Failed
+  bool kept = false;            // state Failed: `folder` holds what was recorded until then; it is not imported
 };
 
 // A frame as the live view shows it.

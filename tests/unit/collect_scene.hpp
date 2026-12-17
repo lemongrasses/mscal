@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -64,6 +65,10 @@ class ScriptedDevice final : public devices::Device {
   std::vector<cv::Mat> images;
   bool with_imu = false, imu_stamps_frozen = false, finite = true;
   std::string open_error;
+  std::string ends_with;          // after the last image the source ends by itself, with this reason
+  std::optional<std::size_t> lost_images;  // reported as lost before mscal
+  double imu_gap_s = 0;           // the IMU is silent this long in the middle of the recording
+  std::size_t imu_bad = 0;        // the first IMU samples have a value that is not a number
   int repeats = 1;                // every image is sent this many times (the board held still)
   std::chrono::milliseconds pause{30};  // at least; see hold()
 
@@ -74,17 +79,24 @@ class ScriptedDevice final : public devices::Device {
     return s;
   }
   Status open() override { return open_error.empty() ? ok_status() : Status(make_error("device.test", open_error)); }
+  std::string ended_by_itself() const override { return done_ ? ends_with : std::string(); }
   Status start(devices::StreamSink& sink) override {
+    if (lost_images) sink.lost("cam0", *lost_images);
     thread_ = std::thread([this, &sink] {
       const auto t0 = now();
       std::int64_t last_imu = t0;
+      std::int64_t silent_from = 0;
+      std::size_t sent = 0;
       for (const auto& img : images) {
+        if (++sent == images.size() / 2) silent_from = now();
         const auto gap = hold(img);
         for (int r = 0; r < repeats && !stop_; ++r) {
           std::this_thread::sleep_for(gap);
           const std::int64_t t = now();
           for (; with_imu && last_imu < t; last_imu += 5'000'000) {
             auto s = imu_at(t0, last_imu, every_axis);
+            if (silent_from && last_imu >= silent_from && last_imu < silent_from + static_cast<std::int64_t>(imu_gap_s * 1e9)) continue;
+            if (imu_bad > 0) --imu_bad, s.gyro[1] = std::nan("");
             s.stamp.device_ns = imu_stamps_frozen ? 315964782000000000 : last_imu;
             sink.imu(s);
           }

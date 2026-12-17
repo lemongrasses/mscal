@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
+#include <map>
 #include <mutex>
 #include <thread>
 
@@ -97,6 +98,8 @@ struct Sink final : StreamSink {
   std::mutex mu;
   std::vector<ImageSample> images;
   std::vector<ImuSample> imus;
+  std::map<std::string, std::size_t> losses;
+  void lost(const std::string& stream, std::size_t total) override { std::lock_guard<std::mutex> l(mu); losses[stream] = total; }
   void image(ImageSample s) override { std::lock_guard<std::mutex> l(mu); images.push_back(std::move(s)); }
   void imu(ImuSample s) override { std::lock_guard<std::mutex> l(mu); imus.push_back(std::move(s)); }
   void cloud(CloudSample) override {}
@@ -228,12 +231,46 @@ TEST_F(Ros2, OpenSaysWhatIsMissing) {
 TEST_F(Ros2, AListenerThatEndsFinishesTheRecording) {
   put("images", {{1000, image_message(3, 2, "mono8", 3, {1, 2, 3, 4, 5, 6})}});
   put("imu", {{1001, imu_message(1)}});
-  fake("sleep 0.3");
+  fake("sleep 0.3; echo gone >&2");
   auto d = std::move(ros2::make_device(options_, open_).value());
   ASSERT_TRUE(d->open().ok());
   Sink sink;
   ASSERT_TRUE(d->start(sink).ok());
   EXPECT_TRUE(d->wait_finished(5));
+  EXPECT_NE(d->ended_by_itself().find("ended by itself: gone"), std::string::npos) << d->ended_by_itself();
+}
+
+// Records of the listener's loss counter: those of the time before start() do not count.
+TEST_F(Ros2, WhatTheMiddlewareLostIsReported) {
+  const auto lost = [&](const char* file, std::int64_t total) {
+    std::ofstream f(dir_ / file, std::ios::binary);
+    const std::uint32_t version = 1;
+    const std::uint64_t n = 0;
+    f.write("LOST", 4);
+    f.write(reinterpret_cast<const char*>(&version), 4), f.write(reinterpret_cast<const char*>(&total), 8), f.write(reinterpret_cast<const char*>(&n), 8);
+  };
+  lost("early", 2), lost("late", 7);
+  put("images", {{1000, image_message(3, 2, "mono8", 3, {1, 2, 3, 4, 5, 6})}});
+  put("imu", {{1001, imu_message(1)}});
+  const std::string dir = "'" + dir_.string() + "'";
+  fake("if [ $2 = images ]; then cat " + dir + "/early; while [ ! -e " + dir + "/go ]; do sleep 0.02; done; cat " + dir + "/late; fi; sleep 30");
+  auto d = std::move(ros2::make_device(options_, open_).value());
+  ASSERT_TRUE(d->open().ok());
+  std::this_thread::sleep_for(std::chrono::milliseconds(200));
+  Sink sink;
+  ASSERT_TRUE(d->start(sink).ok());
+  {
+    std::lock_guard<std::mutex> l(sink.mu);
+    EXPECT_EQ(sink.losses, (std::map<std::string, std::size_t>{{"cam0", 0}}));  // the IMU's listener said nothing: not known
+  }
+  std::ofstream(dir_ / "go") << "1";
+  for (int i = 0; i < 300; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    std::lock_guard<std::mutex> l(sink.mu);
+    if (sink.losses["cam0"] != 0) break;
+  }
+  std::lock_guard<std::mutex> l(sink.mu);
+  EXPECT_EQ(sink.losses["cam0"], 5u);
 }
 
 // The real listener and middleware; the driver is a fake one on ROS domain 87, this machine only.
@@ -277,6 +314,7 @@ rclpy.spin(n)
     d->stop();
     EXPECT_GE(sink.images.size(), 20u);
     EXPECT_GE(sink.imus.size(), 100u);
+    EXPECT_EQ(sink.losses.count("cam0") + sink.losses.count("imu0"), 2u) << "this middleware does not count losses";
     EXPECT_EQ(d->streams()[0].pixel_format, "bayer_bggr8");
     if (!sink.images.empty()) {
       const auto& im = sink.images.back();

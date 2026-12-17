@@ -1,6 +1,7 @@
 #include "mscal/devices/ros2_device.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <bit>
 #include <cerrno>
@@ -10,6 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <thread>
 
 #include <fcntl.h>
@@ -27,7 +29,7 @@ namespace {
 
 std::atomic<std::size_t> g_started{0};
 
-constexpr std::size_t kHeader = 24;                    // "<4sIqQ" of the helper
+constexpr std::size_t kHeader = 24;                    // "<4sIqQ" of the helper: a message, or the number lost
 constexpr std::uint64_t kMaxMessage = 256ull << 20;    // anything larger is not a camera frame
 
 // Reads the fields of a serialised message (CDR, plain encoding; alignment counts from after the 4-byte header).
@@ -110,8 +112,8 @@ class Listener {
 
   const std::string kind, topic;
 
-  template <typename OnMessage>
-  Status begin(std::vector<std::string> argv, std::vector<std::string> env, OnMessage on_message) {
+  template <typename OnMessage, typename OnLost>
+  Status begin(std::vector<std::string> argv, std::vector<std::string> env, OnMessage on_message, OnLost on_lost) {
     int out[2], err[2];
     if (pipe2(out, O_CLOEXEC) != 0) return make_error("device.ros2", "no pipe for the ROS listener");
     if (pipe2(err, O_CLOEXEC) != 0) {
@@ -144,7 +146,7 @@ class Listener {
     }
     ++g_started;
     out_ = out[0], err_ = err[0];
-    reader_ = std::thread([this, on_message] { read_all(on_message); });
+    reader_ = std::thread([this, on_message, on_lost] { read_all(on_message, on_lost); });
     return ok_status();
   }
 
@@ -207,8 +209,8 @@ class Listener {
     }
     return true;
   }
-  template <typename OnMessage>
-  void read_all(const OnMessage& on_message) {
+  template <typename OnMessage, typename OnLost>
+  void read_all(const OnMessage& on_message, const OnLost& on_lost) {
     std::uint8_t h[kHeader];
     std::vector<std::uint8_t> body;
     while (read_exact(h, kHeader)) {
@@ -218,6 +220,10 @@ class Listener {
       std::memcpy(&version, h + 4, 4);
       std::memcpy(&received, h + 8, 8);
       std::memcpy(&size, h + 16, 8);
+      if (std::memcmp(h, "LOST", 4) == 0 && version == 1 && size == 0 && received >= 0) {
+        on_lost(static_cast<std::size_t>(received));
+        continue;
+      }
       if (std::memcmp(h, "MSR2", 4) != 0 || version != 1 || size > kMaxMessage) break;
       body.resize(size);
       if (!read_exact(body.data(), size)) break;
@@ -292,7 +298,7 @@ class Ros2Device final : public Device {
       const bool images = l->kind == "images";
       auto s = l->begin(command, env, [this, images](std::int64_t received, const std::vector<std::uint8_t>& m) {
         images ? on_image(received, m) : on_imu(received, m);
-      });
+      }, [this, images](std::size_t total) { on_lost(images ? 0 : 1, total); });
       if (!s.ok()) return close_with(s.error());
     }
     const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(opt_.open_timeout_s);
@@ -323,6 +329,10 @@ class Ros2Device final : public Device {
     if (listeners_.empty()) return make_error("device.ros2", "not open");
     std::lock_guard<std::mutex> lock(sink_mu_);
     sink_ = &sink;
+    for (std::size_t k = 0; k < 2; ++k) {  // what was lost before the start does not count
+      lost_before_[k] = lost_[k].value_or(0);
+      if (lost_[k]) sink_->lost(kStreams[k], 0);
+    }
     return ok_status();
   }
 
@@ -348,6 +358,19 @@ class Ros2Device final : public Device {
     }
   }
 
+  std::string ended_by_itself() const override {
+    {
+      std::lock_guard<std::mutex> lock(mu_);
+      if (!error_.empty()) return error_;
+    }
+    for (const auto& l : listeners_) {
+      if (!l->ended()) continue;
+      const std::string said = l->said();
+      return "the listener on " + l->topic + " ended by itself" + (said.empty() ? "" : ": " + said);
+    }
+    return {};
+  }
+
   Json settings_snapshot() const override {
     return {{"read_only", true},
             {"camera_topic", opt_.camera_topic},
@@ -358,6 +381,12 @@ class Ros2Device final : public Device {
   }
 
  private:
+  static constexpr const char* kStreams[2] = {"cam0", "imu0"};
+  void on_lost(std::size_t k, std::size_t total) {
+    std::lock_guard<std::mutex> lock(sink_mu_);
+    lost_[k] = total;
+    if (sink_) sink_->lost(kStreams[k], total - std::min(total, lost_before_[k]));
+  }
   Status close_with(const Error& e) {
     listeners_.clear();
     return e;
@@ -415,6 +444,8 @@ class Ros2Device final : public Device {
   bool image_seen_ = false, imu_seen_ = false;
   std::mutex sink_mu_;  // held while a sample is delivered: none after stop()
   StreamSink* sink_ = nullptr;
+  std::array<std::optional<std::size_t>, 2> lost_;  // as the listeners count; with sink_mu_, as the next
+  std::array<std::size_t, 2> lost_before_{};
 };
 
 }  // namespace

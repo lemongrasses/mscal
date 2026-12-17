@@ -6,7 +6,8 @@ One process per topic, so that copying images does not delay the receive time of
 as it was serialised; mscal reads its fields (src/devices/src/ros2_device.cpp).
 
 Each message: "<4sIqQ" = b"MSR2", 1, host receive time (CLOCK_MONOTONIC, ns), length; then the serialised message.
-Messages to the user go to stderr. Exits when mscal is gone.
+b"LOST" instead of b"MSR2": the count in the time's place is how many messages the middleware lost so far (sent once
+with 0 at the start when it can count them); length 0. Messages to the user go to stderr. Exits when mscal is gone.
 """
 
 import argparse
@@ -48,13 +49,30 @@ def main() -> int:
             os._exit(0)
         state["n"] += 1
 
+    def on_lost(info) -> None:
+        try:
+            write(HEADER.pack(b"LOST", 1, info.total_count, 0))
+        except BrokenPipeError:
+            os._exit(0)
+
     state = {"n": 0}
     rclpy.init(args=[])
     node = rclpy.create_node(f"mscal_listen_{a.kind}_{os.getpid()}", start_parameter_services=False)
     # Best effort: takes what any driver offers, and a slow reader never holds a driver back.
     qos = QoSProfile(history=QoSHistoryPolicy.KEEP_LAST, depth=5 if a.kind == "images" else 500,
                      reliability=QoSReliabilityPolicy.BEST_EFFORT)
-    node.create_subscription(Image if a.kind == "images" else Imu, a.topic, on_message, qos, raw=True)
+    kind = Image if a.kind == "images" else Imu
+    try:
+        try:
+            from rclpy.event_handler import SubscriptionEventCallbacks  # since Iron
+        except ImportError:
+            from rclpy.qos_event import SubscriptionEventCallbacks
+        node.create_subscription(kind, a.topic, on_message, qos, raw=True,
+                                 event_callbacks=SubscriptionEventCallbacks(message_lost=on_lost))
+    except Exception:  # this middleware cannot count losses: mscal then records them as not known
+        node.create_subscription(kind, a.topic, on_message, qos, raw=True)
+    else:
+        write(HEADER.pack(b"LOST", 1, 0, 0))
 
     def check() -> None:
         if os.getppid() != parent:

@@ -11,7 +11,10 @@ Result<devices::RecordSummary> record(devices::Device& device, const RecordReque
   MSCAL_TRY(device.start(*rec.value()));
   const auto start = std::chrono::steady_clock::now();
   for (;;) {
-    if (device.wait_finished(0.05)) break;
+    if (device.wait_finished(0.05)) {
+      if (const std::string why = device.ended_by_itself(); !why.empty()) rec.value()->ends_early(why);
+      break;
+    }
     if (cancel && cancel->load()) break;
     if (rec.value()->stopped()) break;  // free-space guard or a write error: stop the device too
     if (request.max_duration_s > 0 &&

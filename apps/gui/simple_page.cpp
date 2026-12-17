@@ -340,12 +340,10 @@ void SimplePage::set_engine(Engine* e) {
 
 const engine::SlotStatus* SimplePage::slot(CollectKind kind) const {
   if (!engine_) return nullptr;
-  // For the sensors this page uses: the workspace's first camera and IMU (engine::collect_sensor).
-  std::string cam, imu;
-  for (const auto& s : engine_->store().workspace().sensors) {
-    if (s.role == model::SensorRole::Camera && cam.empty()) cam = s.id;
-    if (s.role == model::SensorRole::Imu && imu.empty()) imu = s.id;
-  }
+  // For the sensors this page uses; with several of a role there is no answer (show_idle says so).
+  const auto c = engine::find_collect_sensor(*engine_, model::SensorRole::Camera), i = engine::find_collect_sensor(*engine_, model::SensorRole::Imu);
+  if (!c.ok() || (kind == CollectKind::CameraImu && !i.ok())) return nullptr;
+  const std::string cam = c.value(), imu = i.ok() ? i.value() : std::string();
   const std::string key = kind == CollectKind::CameraImu ? model::slot_key("camera_imu", {cam, imu}) : model::slot_key("camera_intrinsics", {cam});
   for (const auto& s : slots_) {
     if (s.slot_key == key) return &s;
@@ -409,6 +407,13 @@ void SimplePage::show_idle() {
     return;
   }
   view_->set_text(how_to(kind_));
+  for (const auto role : {model::SensorRole::Camera, model::SensorRole::Imu}) {
+    if (role == model::SensorRole::Imu && kind_ != CollectKind::CameraImu) continue;
+    if (const auto f = engine::find_collect_sensor(*engine_, role); !f.ok()) {
+      start_->setEnabled(false);
+      return say("Which sensor?", kAmber, qs(f.error().message));
+    }
+  }
   if (kind_ == CollectKind::CameraImu && !slot(CollectKind::CameraIntrinsics)) {
     say("Camera first", kAmber, "This step needs the camera's own calibration. Do step 1 and press “Use this result”.");
     return;
@@ -544,7 +549,8 @@ void SimplePage::poll() {
     compute_next_ = false;
     stage_ = Stage::Idle;
     emit changed();  // redraws the page as it is without a recording; then why there is none
-    say("Nothing recorded", kRed, qs(s.error));
+    if (s.kept) say("Stopped", kRed, qs(s.error) + " Collect again.", {"What was recorded until then is kept but not used: " + qs(s.folder.string())});
+    else say("Nothing recorded", kRed, qs(s.error));
   } else if (s.state == CollectState::Ready) {
     timer_.stop();
     set_stage(Stage::Collected);

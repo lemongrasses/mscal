@@ -31,9 +31,9 @@ Result<Json> read_manifest(const fs::path& dir) {
       return make_error("record.check", (dir / "capture.json").string() + " is not an mscal capture manifest");
     }
     const std::string version = m.value("schema", std::string()).substr(14);
-    if (version != "1" && version != "2" && version != "3") {  // a later version may say something this one would misread
+    if (version != "1" && version != "2" && version != "3" && version != "4") {  // a later version may say something this one would misread
       return make_error("record.check", (dir / "capture.json").string() + " has schema mscal.capture/" + version +
-                                            ": made by a newer mscal, this one reads up to mscal.capture/3");
+                                            ": made by a newer mscal, this one reads up to mscal.capture/4");
     }
     return m;
   } catch (const std::exception& e) {

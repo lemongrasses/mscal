@@ -21,6 +21,7 @@
 #include "mscal/devices/recorder.hpp"
 #include "mscal/devices/ros2_device.hpp"
 #include "mscal/devices/sources.hpp"
+#include "mscal/engine/timing.hpp"
 #include "sample_gray.hpp"
 
 namespace mscal::engine {
@@ -134,6 +135,7 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   else if (duration_s < kMinCameraImuSeconds) v.next = "Good. Keep turning about every axis until the time is full.";
   else if (!v.enough && s.overlap_s <= 0) v.next = "Camera and IMU times do not overlap.";
   else if (!v.enough) v.next = "Keep going: the board must be seen in more pictures.";
+  else if (!s.intrinsics_adopted || s.intrinsics_stale) v.next = "The data is enough, but calibrate the camera first.";
   else v.next = "Press Compute.";
   if (!s.intrinsics_adopted) v.notes.push_back("Calibrate the camera first: this step needs its result.");
   else if (s.intrinsics_stale) v.notes.push_back("The camera calibration in use is out of date: calibrate the camera again first.");
@@ -170,10 +172,22 @@ std::string collect_advice(const std::string& id) {
   return it == advice.end() ? std::string() : it->second;
 }
 
-Result<std::string> collect_sensor(Engine& engine, model::SensorRole role) {
+Result<std::string> find_collect_sensor(Engine& engine, model::SensorRole role) {
+  std::string id, names;
+  std::size_t n = 0;
   for (const auto& s : engine.store().workspace().sensors) {
-    if (s.role == role) return s.id;
+    if (s.role != role) continue;
+    if (n++ == 0) id = s.id;
+    names += (names.empty() ? "" : ", ") + s.name;
   }
+  if (n < 2) return id;
+  return make_error("collect.sensor", "This folder has " + std::to_string(n) + (role == model::SensorRole::Imu ? " IMUs (" : " cameras (") + names +
+                                          "), and this works with one. Use a folder of its own for each, or the Advanced view.");
+}
+
+Result<std::string> collect_sensor(Engine& engine, model::SensorRole role) {
+  auto found = find_collect_sensor(engine, role);
+  if (!found.ok() || !found.value().empty()) return found;
   auto s = engine.add_sensor(role == model::SensorRole::Imu ? "imu" : "camera", role);
   if (!s.ok()) return s.error();
   return s.value().id;
@@ -237,6 +251,7 @@ struct Collector::Impl final : devices::StreamSink {
   std::deque<devices::ImuSample> imu_queue;
   std::chrono::steady_clock::time_point began;
   std::int64_t image_first = 0, image_last = 0, imu_first = 0, imu_last = 0;
+  std::chrono::steady_clock::time_point image_at, imu_at;  // when the newest one arrived
   std::optional<std::int64_t> imu_device_last;
   std::size_t imu_device_stamps = 0, imu_device_stuck = 0;
   std::string analysis_error;
@@ -282,6 +297,7 @@ struct Collector::Impl final : devices::StreamSink {
       std::lock_guard<std::mutex> lock(mu);
       if (++st.camera_frames == 1) image_first = s.stamp.host_ns;
       image_last = s.stamp.host_ns;
+      image_at = std::chrono::steady_clock::now();
       newest = s;  // an older frame nobody looked at yet is skipped
     }
     cv.notify_all();
@@ -293,6 +309,9 @@ struct Collector::Impl final : devices::StreamSink {
       std::lock_guard<std::mutex> lock(mu);
       if (++st.imu_samples == 1) imu_first = s.stamp.host_ns;
       imu_last = s.stamp.host_ns;
+      imu_at = std::chrono::steady_clock::now();
+      const auto finite = [](double x) { return std::isfinite(x); };
+      if (!std::all_of(s.gyro.begin(), s.gyro.end(), finite) || !std::all_of(s.accel.begin(), s.accel.end(), finite)) ++st.imu_unusable;
       if (s.stamp.device_ns) {
         ++imu_device_stamps;
         if (imu_device_last && *s.stamp.device_ns <= *imu_device_last) ++imu_device_stuck;
@@ -303,6 +322,15 @@ struct Collector::Impl final : devices::StreamSink {
     recorder->imu(s);
   }
   void cloud(devices::CloudSample) override {}
+  void lost(const std::string& stream, std::size_t total) override {
+    if (req.kind != CollectKind::CameraImu) return;  // the intrinsics keep selected pictures: one lost is no loss
+    {
+      std::lock_guard<std::mutex> lock(mu);
+      if (stream == camera_stream) st.camera_lost = total;
+      if (stream == imu_stream) st.imu_lost = total;
+    }
+    recorder->lost(stream, total);
+  }
 
   // ---- analysis thread
   bool held_still(const CaptureFrame& f) {
@@ -393,10 +421,11 @@ struct Collector::Impl final : devices::StreamSink {
   }
 
   // ---- controller thread
-  void fail(const std::string& why) {
+  void fail(const std::string& why, bool kept = false) {
     std::lock_guard<std::mutex> lock(mu);
     st.state = CollectState::Failed;
     st.error = why;
+    st.kept = kept;
   }
 
   void run() {
@@ -426,7 +455,10 @@ struct Collector::Impl final : devices::StreamSink {
       why = s.error().message;
     } else {
       while (!stop_requested) {
-        if (device->wait_finished(0.05)) break;
+        if (device->wait_finished(0.05)) {
+          if (const std::string ended = device->ended_by_itself(); !ended.empty()) recorder->ends_early(ended);
+          break;
+        }
         std::lock_guard<std::mutex> lock(mu);
         if (recorder->stopped() || !analysis_error.empty()) break;
         if (std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count() >= req.max_duration_s) break;
@@ -442,9 +474,19 @@ struct Collector::Impl final : devices::StreamSink {
     }
     cv.notify_all();
     analyser.join();
+    if (why.empty()) {  // a picture analysed after the recording ended
+      std::lock_guard<std::mutex> lock(mu);
+      why = analysis_error;
+    }
+    if (!why.empty()) recorder->ends_early(why);
+    if (abandon) recorder->ends_early("closed before the recording was checked");
     auto sum = recorder->finish();
     if (abandon) return;
-    if (!why.empty()) return fail(why);
+    if (!why.empty()) {
+      std::size_t written = 0;
+      if (sum.ok()) for (const auto& [name, c] : sum.value().streams) written += c.written;
+      return fail(why, written > 0);
+    }
     if (!sum.ok()) return fail(sum.error().message);
     note_recording(sum.value());
     check(sum.value());
@@ -461,6 +503,34 @@ struct Collector::Impl final : devices::StreamSink {
     if (sum.dropped() > 0) {
       st.warnings.push_back(std::to_string(sum.dropped()) + " samples could not be written in time and are missing from the recording.");
     }
+  }
+
+  // What the files say about missing data (engine/timing.hpp), in plain words. Camera-IMU only: the pictures of the
+  // intrinsics are a selection.
+  void note_timing(const std::string& id) {
+    const auto t = dataset_timing(engine, id);
+    if (!t.ok()) return;
+    std::vector<std::string> w;
+    const StreamTiming* cam = nullptr;
+    const StreamTiming* imu = nullptr;
+    for (const auto& s : t.value().streams) {
+      if (s.stream == camera_stream) cam = &s;
+      if (s.stream == imu_stream) imu = &s;
+    }
+    for (const auto* s : {cam, imu}) {
+      if (!s) continue;
+      const std::string what = s == cam ? "The pictures have " : "The IMU data has ";
+      if (s->gaps > 0) {
+        w.push_back(what + std::to_string(s->gaps) + (s->gaps == 1 ? " gap" : " gaps") + fmt(", the longest %.2f s: that part is missing.", s->largest_interval_s));
+      }
+    }
+    if (cam && imu) {  // silent at an end: no gap between two samples
+      const double late = static_cast<double>(imu->first_ns - cam->first_ns) * 1e-9, early = static_cast<double>(cam->last_ns - imu->last_ns) * 1e-9;
+      if (std::abs(late) > 1) w.push_back(std::string(late > 0 ? "The IMU data" : "The pictures") + fmt(" began %.1f s later than the rest.", std::abs(late)));
+      if (std::abs(early) > 1) w.push_back(std::string(early > 0 ? "The IMU data" : "The pictures") + fmt(" ended %.1f s before the rest.", std::abs(early)));
+    }
+    std::lock_guard<std::mutex> lock(mu);
+    st.warnings.insert(st.warnings.end(), w.begin(), w.end());
   }
 
   std::function<bool(std::size_t)> progress_of(std::size_t total) {
@@ -491,9 +561,12 @@ struct Collector::Impl final : devices::StreamSink {
     auto d = engine.import_dataset(imp);
     if (!d.ok()) return fail(d.error().message);
     const std::string id = d.value().id;
+    if (rig) note_timing(id);
     CollectVerdict v;
+    // The sessions below are given the board as the user stated it, not as the live view guessed its print from one
+    // picture: they decide it from a sample of the recording, as every run does, and the task keeps their answer.
     if (rig) {
-      auto s = CameraImuCaptureSession::open(engine, id, camera_stream, imu_stream, rig->camera().resolved_target());
+      auto s = CameraImuCaptureSession::open(engine, id, camera_stream, imu_stream, req.target);
       if (!s.ok()) return fail(s.error().message);
       const std::size_t n = s.value()->frame_count(), stride = std::max<std::size_t>(1, (n + kMaxCheckedFrames - 1) / kMaxCheckedFrames);
       std::int64_t first = 0, last = 0;
@@ -511,7 +584,7 @@ struct Collector::Impl final : devices::StreamSink {
       v = judge_camera_imu(s.value()->status(), static_cast<double>(last - first) * 1e-9 * (1 + 1.0 / static_cast<double>(std::max<std::size_t>(1, n / stride))));
       settings = s.value()->task_settings();
     } else {
-      auto s = CaptureSession::open(engine, id, camera_stream, camera->resolved_target());
+      auto s = CaptureSession::open(engine, id, camera_stream, req.target);
       if (!s.ok()) return fail(s.error().message);
       std::vector<std::size_t> all(s.value()->frame_count());
       std::iota(all.begin(), all.end(), std::size_t{0});
@@ -541,7 +614,24 @@ struct Collector::Impl final : devices::StreamSink {
       w.push_back("The IMU's own timestamps stand still, so the time its data arrived is used. The time offset between camera and IMU "
                   "will be inexact. A GNSS-timed IMU does this until it has satellite time.");
     }
+    const auto missing = [&](std::size_t lost, std::size_t got, const char* what) {
+      if (lost == 0) return;
+      w.push_back(std::to_string(lost) + " of " + std::to_string(lost + got) + " " + what + " were lost between the driver and mscal (" +
+                  fmt("%.1f %%", 100.0 * static_cast<double>(lost) / static_cast<double>(lost + got)) + "): that part is missing.");
+    };
+    missing(st.camera_lost, st.camera_frames, "pictures");
+    missing(st.imu_lost, st.imu_samples, "IMU samples");
+    if (st.imu_unusable > 0) {
+      w.push_back(std::to_string(st.imu_unusable) + " IMU samples hold a value that is not a number and are left out: check the IMU's driver.");
+    }
     if (st.state == CollectState::Recording) {
+      const auto now = std::chrono::steady_clock::now();
+      const auto silent = [&](std::size_t n, std::chrono::steady_clock::time_point at, const char* what) {
+        const double s = std::chrono::duration<double>(now - at).count();
+        if (n > 0 && s > 1) w.push_back(what + fmt(" for %.0f s.", s));
+      };
+      silent(st.camera_frames, image_at, "No picture has arrived");
+      silent(st.imu_samples, imu_at, "No IMU data has arrived");
       const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
       if (t > 3 && st.camera_frames == 0) w.push_back("No pictures from the camera yet.");
       if (t > 3 && req.kind == CollectKind::CameraImu && st.imu_samples == 0) w.push_back("No data from the IMU yet.");

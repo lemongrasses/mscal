@@ -244,6 +244,8 @@ void CameraImuCaptureSession::set_frame_interval(double seconds) {
 
 void CameraImuCaptureSession::push_imu(const devices::ImuSample& s) {
   if (!impl_->live) return;
+  const auto finite = [](const std::array<double, 3>& v) { return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]); };
+  if (!finite(s.gyro) || !finite(s.accel)) return;  // one would spoil every mean after it; readers leave them out too
   if (!impl_->imu_t.empty() && s.stamp.host_ns <= impl_->imu_t.back()) return;  // the Recorder drops and counts it
   impl_->imu_t.push_back(s.stamp.host_ns);
   impl_->gyro.push_back(s.gyro);

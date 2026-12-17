@@ -1042,6 +1042,13 @@ int main(int argc, char** argv) {
       auto imu = en::collect_sensor(*eng, mscal::model::SensorRole::Imu);
       if (!imu.ok()) { rc = fail(imu.error()); return; }
       req.imu_sensor = imu.value();
+      const auto slots = eng->active_slots(false);
+      if (co_compute && std::none_of(slots.begin(), slots.end(), [&](const en::SlotStatus& s) {
+            return s.slot_key == mscal::model::slot_key("camera_intrinsics", {req.camera_sensor});
+          })) {
+        rc = fail("--compute needs the camera's own calibration in use: run `mscal collect camera ... --compute` and adopt its result first");
+        return;
+      }
     }
     req.max_duration_s = co_duration;
     req.max_board_speed = co_max_speed;
@@ -1083,7 +1090,11 @@ int main(int argc, char** argv) {
       std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
     std::signal(SIGINT, SIG_DFL);
-    if (st.state == en::CollectState::Failed) { rc = fail(st.error); return; }
+    if (st.state == en::CollectState::Failed) {
+      rc = fail(st.error);
+      if (st.kept) std::cerr << "what was recorded until then is kept but not used: " << st.folder.string() << "\n";
+      return;
+    }
     std::cout << "recording " << st.folder.string() << " (" << st.dataset_id << "), judged from its files:\n";
     print(st);
     if (!st.verdict.enough) rc = 3;

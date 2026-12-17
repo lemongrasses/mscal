@@ -188,7 +188,7 @@ TEST_F(Devices, HostReceiveTimeKeepsEachDeviceClockBesideTheData) {
   EXPECT_EQ(sum.value().dropped(), 0u);
   EXPECT_EQ(sum.value().streams.at("imu0").written, 4000u);
   const Json m = Json::parse(slurp(base_ / "rec" / "capture.json"));
-  EXPECT_EQ(m["schema"], "mscal.capture/3");
+  EXPECT_EQ(m["schema"], "mscal.capture/4");
   EXPECT_EQ(m["state"], "complete");
   EXPECT_EQ(sum.value().state, "complete");
   EXPECT_EQ(m["streams"][1]["write_errors"], 0);
@@ -293,7 +293,7 @@ TEST_F(Devices, TheManifestExistsFromTheStartAndStatesTheEnd) {
   auto rec = devices::Recorder::create(*dev, o);
   ASSERT_TRUE(rec.ok()) << rec.error().to_string();
   const Json at_start = Json::parse(slurp(base_ / "rec" / "capture.json"));
-  EXPECT_EQ(at_start["schema"], "mscal.capture/3");
+  EXPECT_EQ(at_start["schema"], "mscal.capture/4");
   EXPECT_EQ(at_start["state"], "recording");
   EXPECT_EQ(at_start["writer"]["pid"].get<long long>(), static_cast<long long>(::getpid()));
   // Being recorded: not interrupted, never recovered.
@@ -706,7 +706,11 @@ TEST_F(Devices, AMosaicWhoseFormatStatementIsLostIsNotReadAsGray) {
   std::ofstream(manifest) << m.dump();
   EXPECT_EQ(devices::capture_state(base_ / "r"), "complete");
   EXPECT_TRUE(data::open_reader("euroc_asl", base_ / "r").ok());
-  m["schema"] = "mscal.capture/4";
+  m["schema"] = "mscal.capture/3";  // before lost_transport
+  for (auto& s : m["streams"]) s.erase("lost_transport");
+  std::ofstream(manifest) << m.dump();
+  EXPECT_EQ(devices::capture_state(base_ / "r"), "complete");
+  m["schema"] = "mscal.capture/5";
   std::ofstream(manifest) << m.dump();
   EXPECT_EQ(devices::capture_state(base_ / "r"), "unreadable");
 }
