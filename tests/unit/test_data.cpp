@@ -167,6 +167,7 @@ TEST(ImuRows, MissingSamplesAreEstimated) {
     bool bursty;                    // receive times: pairs of samples arriving 2 ms and 8 ms apart, at random
     double missing, tolerance;
     std::size_t gaps;
+    double stall = 0;               // the first so many seconds of every 0.6 s arrive together, at their end
   };
   std::mt19937 rng(11);
   std::vector<double> u(12000);
@@ -174,7 +175,11 @@ TEST(ImuRows, MissingSamplesAreEstimated) {
   const auto all = [](int) { return true; };
   const auto lost = [&](double p) { return [&u, p](int k) { return u[static_cast<std::size_t>(k)] >= p; }; };
   const auto pause = [](int k) { return k < 4000 || k >= 4400; };  // 2 s
-  const std::vector<Case> cases{{"complete", all, false, 0, 0, 0},          {"complete, bursty", all, true, 0, 0, 0},
+  const auto often = [](int k) { return k % 120 < 52 || k % 120 >= 68; };  // without 80 ms of every 600 ms: a gap in every second
+  const std::vector<Case> cases{{"80 ms of 600 ms", often, false, 16.0 / 120, 0.002, 100},
+                                {"80 ms of 600 ms, bursty", often, true, 16.0 / 120, 0.01, 99},
+                                {"late by up to 80 ms of 600 ms, bursty", all, true, 0, 0.002, 99, 0.08},
+                                {"complete", all, false, 0, 0, 0},          {"complete, bursty", all, true, 0, 0, 0},
                                 {"10 % at random", lost(0.1), false, 0.10, 0.01, 0}, {"60 % at random", lost(0.6), false, 0.60, 0.02, 99},
                                 {"a 2 s pause", pause, false, 400.0 / 12000, 1e-9, 1}, {"a 2 s pause, bursty", pause, true, 400.0 / 12000, 0.002, 1}};
   for (const auto& c : cases) {
@@ -182,15 +187,16 @@ TEST(ImuRows, MissingSamplesAreEstimated) {
     std::string plain = "t,wx,wy,wz,ax,ay,az\n";
     for (int k = 0; k < 12000; ++k) {
       if (!c.keep(k)) continue;
-      const double t = 100 + 0.005 * k + (c.bursty ? 0.004 * u[static_cast<std::size_t>(k)] * (k % 3 - 1) : 0.0);
+      double t = 100 + 0.005 * k + (c.bursty ? 0.004 * u[static_cast<std::size_t>(k)] * (k % 3 - 1) : 0.0);
+      if (const int phase = k % 120; phase * 0.005 < c.stall) t = 100 + 0.005 * (k - phase) + c.stall + 1e-5 * phase;
       plain += std::to_string(t) + ",0.1,0.2,0.3,0,0,9.81\n";
     }
     write_text(dir.path() / "imu.csv", plain);
     const auto m = open_reader("imu_csv", dir.path() / "imu.csv").value()->read_imu("imu", {}).value();
-    EXPECT_NEAR(m.nominal_dt_s, 0.005, 0.0001) << c.name;
+    EXPECT_NEAR(m.nominal_dt_s, 0.005, c.stall > 0 ? 0.0005 : 0.0001) << c.name;
     EXPECT_NEAR(m.missing_ratio(), c.missing, c.tolerance) << c.name;
     if (c.gaps != 99) EXPECT_EQ(m.long_gaps, c.gaps) << c.name;
-    EXPECT_EQ(m.loss_note().empty(), c.missing == 0) << c.name << ": " << m.loss_note();
+    EXPECT_EQ(m.loss_note().empty(), c.missing == 0 && c.stall == 0) << c.name << ": " << m.loss_note();
   }
 }
 

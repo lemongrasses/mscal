@@ -12,16 +12,22 @@ is a model: no recording of this rig with real loss exists yet.
 
 - **Missing samples**: an interval longer than the sensor's own one held samples that are not there. The sensor's interval
   is the median, unless most intervals are whole multiples of a shorter one (half of the samples lost at random), or no
-  common interval exists (receive times that come in bursts: then the median of the rate over 1 s). Rows without a usable
-  value count as missing.
+  common interval exists (receive times that come in bursts: then the median of the rate over 1 s, or the rate between the
+  gaps when most seconds hold one). Rows without a usable value count as missing.
 - Against the known truth on more than 30 damaged copies at a steady rate, the estimate was within about 0.1 percentage
   points in nearly all; the worst read 58 % for 61 %.
 - **Cannot be seen**: loss so regular that a steady slower rate is left, when no row is left behind ("every 2nd" below
   reads 0 % missing).
 - **Bursts** (samples handed over several at a time) are late, not lost. Over a long interval, only what the second after
   it did not bring either counts as missing. 36 synthetic complete streams (100 to 400 Hz, 2 to 20 at a time) read 0 %.
-  The price: in such a stream a loss shorter than 50 ms is not seen, a loss that recurs every second reads too low
-  (22 to 29 % for 30 %, or 0 % with small batches), and only the gaps over 50 ms are named.
+  The price: in such a stream a loss shorter than 50 ms is not seen, and only the gaps over 50 ms are named.
+- **Uneven times and a gap in every second** (added 2026-12-17: the rate over 1 s took such loss for the normal rate, and
+  the rig's recording with 80 ms cut out of every 600 ms read 0.05 % instead of 14 %). Now 14 %. In 138 synthetic streams
+  (100 to 400 Hz; steady, in pairs, jittered, in batches) up to 0.2 s cut out of every 0.6 s reads within 2 percentage
+  points, with one exception (29 % for 33 %), and samples held back and then handed over at once read at most 0.5 %. Still wrong:
+  half of every second lost in an uneven stream reads about 0 % (the gaps are named), and samples held back and then
+  handed over only a little faster than normal read as loss (5 to 50 %); a queue that is emptied does not do that.
+  Acceptance does not use these numbers: `imu_support` looks at the gaps themselves.
 - **No false alarm** on the healthy recording of the rig (2026-12-16, receive times, 9139 samples): intervals of 0.1 to
   45.9 ms around a 10 ms mean, no loss reported. A rule of "3 times the mean interval" calls 23 of those intervals gaps.
 - **A gap** is an interval over 50 ms (`data::kImuGapS`). A pair of frames or scans with a gap between them is left out
