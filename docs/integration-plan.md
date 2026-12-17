@@ -1,0 +1,80 @@
+# Bringing the simple workflow and the existing system together (plan, 2026-12-17)
+
+Owner's decision (2026-12-17): the simple page of `vnext/simple-collect` (ADR-0008) is the intended way to use mscal. Keep
+the robustness of the engine underneath, remove what exists twice, and cut the release candidate from the result.
+This plan was prepared from a review of that branch at `ba1560a` and agreed between the two sessions that work on the
+branches. `vnext/main` has not taken anything from the simple page yet.
+
+**State, 2026-12-17:** steps 1 and 2 are done on `vnext/simple-collect` (`bcda5f9`, `af62642`, `428f660`; local, not pushed).
+On `vnext/main`, for the page to take over: the limits (3), the advice table and the outlier rule (4), the endurance tests (8).
+The other steps are open; 6 and the recording loop of 4 wait for decision 1.
+
+## Result of the review
+
+**Sound, and worth integrating.** The page is a thin layer over the engine: it records with the ordinary Recorder, feeds
+the same capture sessions as the review windows, makes the same tasks and runs, and adoption stays an explicit step. It
+opens no second way around the hardware gates. Older recordings still open (manifest `mscal.capture/4`, `/1` to `/3` read).
+
+| Checked | How | Result |
+|---|---|---|
+| Both branches together | trial merge of `ad3bcc3` and `ba1560a` in a throwaway clone, ROS 2 listener built in | no text conflict; 243 tests, none failed, 7 always skipped on this PC |
+| Loss between driver and mscal | fake driver, 1920×1200 at 20 Hz for 60 s, local | 1200 sent, 1152 written, 48 reported lost: exact |
+| Listener crash, NaN samples, changed picture size, closing while recording, two cameras | fault injection | each is stopped or refused, and named |
+| The rig's recording of 2026-12-16 | replay | **defect**: "23 gaps … missing" although all 9139 samples are there (cause: arrival in bursts). Fixed in `af62642`: replayed again, no such warning |
+| The same recording with 80 ms of IMU data cut out of every 600 ms | replay at `af62642` | the gaps are named ("IMU without gaps: 0 %"). The board is hardly in view in this recording, so it was not enough for that reason alone; the other session showed the verdict on EuRoC `imu_april`. It also showed a defect of the core: the amount read 0.05 % instead of 14 % (fixed) |
+| Pictures lost between the driver and the listener | fake driver, 1920×1200 at 20 Hz | best effort loses 2 to 7 %, reliable none. `428f660` asks for reliable delivery when the driver offers it |
+| Whole test suite at `af62642`, listener built in | x86, throwaway clone | 246 tests, one failed: two test runs on this PC heard each other's pictures (the test used fixed topic names; changed in `428f660`) |
+
+None of this touched a sensor.
+
+## What exists twice, and which one stays
+
+| | Today | After |
+|---|---|---|
+| "Enough" | the page's verdict follows the checks of the validator; the review window turns green by the older position bars (`CaptureCoverage::good_enough`) | one verdict, the page's; the bars (`good_enough`) become hints |
+| Limits behind it | `limits_of` (page) and `check_threshold` (timing report) each read the validator's defaults | one function that also honours the task's own limits |
+| Advice for a failed check | one table for the page, one for the result view | one table with a short and a full text; a test asks for both on every deciding check |
+| Recording loop | `engine::record` and `Collector::run` | one loop with a place to look at samples as they pass |
+| Outlier pictures | the trial calibration repeats the rule of the run | one function |
+| Lost IMU samples | the page counts gaps its own way | the reader's sentence (`loss_note`) and the share used by the check (`PairSupport`) |
+
+## Steps
+
+Each step is one or a few commits with all tests passing. "Page" is the session working on `vnext/simple-collect`, "core" the
+one on `vnext/main`. A file has one owner at a time.
+
+| # | Step | Who | Done when |
+|---|---|---|---|
+| 1 | Merge `vnext/main` **into** `vnext/simple-collect`, so that the mainline stays releasable meanwhile. Repeated when `vnext/main` moves | page | **done** for `1ab955a`: all tests, with the listener built in |
+| 2 | Lost IMU data: `loss_note` in the warnings, motion across a gap not counted, ENOUGH asks for the share of `imu_support` and for enough time without a gap for the lever arm. Reliable delivery from the drivers where they offer it | page | **done**: the rig's recording gives no false warning; a recording the check will refuse is not called ENOUGH |
+| 3 | One verdict and one set of limits, used by the page, the review window and `mscal collect` | page; core for the limits | the three agree on the same recording, in a test |
+| 4 | One advice table, one recording loop, one outlier rule. The loop after decision 1: if every picture is kept, it only looks on; if not, it must also filter | core: table, outlier rule; page: loop | the second copies are gone |
+| 5 | A recording that was cut off is offered for recovery when the page opens | page | a killed collection is found and can be used |
+| 6 | Native frame rate for the camera step. The search after Stop uses a selection: searching one picture takes 0.5 to 0.7 s on the Jetson | page | depends on decision 1 |
+| 7 | Local CI and the GitHub workflow also build and test with the listener | core | a fourth configuration in `scripts/ci_local.sh` |
+| 8 | Endurance tests, offline: camera at full size and rate, IMU for hours | core | **done** for 10 min of camera and IMU: all there, bit for bit. 100 min of IMU showed a defect of the recorder (samples lost while the disk stood still; fixed), and is being repeated |
+| 9 | `vnext/main` takes the branch; full local CI and package check on that commit; `0.2.0~rc1` | core, after the owner's go-ahead | `docs/release-candidate.md` part A |
+
+Steps 2 to 5 do not depend on a sensor. The rig comes after 9, with an authorisation for that session; see decision 3 for
+the package that is on the Jetson meanwhile.
+
+**Open, cause unknown:** `WorkflowStatesTest.ExternalIntrinsicsInputIsNotWaiting` failed once on `vnext/simple-collect`; the
+output was not kept. Since then 240 and 5384 repeats under load passed. If it comes back, keep the log.
+
+## Decisions for the owner
+
+1. **Camera step: keep every picture, or only the chosen ones?** Today only the pictures used for the calibration are
+   written. The requirement to keep the native frame rate says all. All: about 1.9 GB per minute as lossless PNG (measured on
+   the rig's own pictures, 1920×1200 at 20 Hz), and the Jetson must encode at that rate beside its drivers, which is not measured (B4 of
+   `docs/release-candidate.md`); it had 16 GB free on 2026-12-16, which is 8 minutes. **Recommended:** keep every picture, with the choice stored in
+   the task, and measure B4 first.
+2. **`imu_support` at one half** rests on a single marginal case (`docs/evidence/imu_loss.md`). **Recommended:** keep it until the
+   rig has recordings of its own.
+3. **An interim package for the Jetson?** The package that is there, or was handed over for it, has the false "data is missing" warning and
+   loses some pictures between driver and mscal. **Recommended:** one new package from `vnext/simple-collect` once its ARM64
+   tests and package check pass. It is not the release candidate; installing it is the owner's step.
+
+## Not part of this
+
+LiDAR and IMU noise stay under **Advanced**, unchanged; LiDAR results stay candidates. No new calibration, no change of a
+limit, no merge into `main`.

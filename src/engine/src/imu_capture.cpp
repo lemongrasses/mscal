@@ -63,13 +63,7 @@ Result<std::unique_ptr<ImuCaptureSession>> ImuCaptureSession::open(Engine& engin
   if (impl->stream.empty()) return make_error("capture.input", "the dataset has no IMU stream");
   // Thresholds of the existing checks: the task's acceptance settings, else the defaults.
   if (auto algo = engine.registry().algorithm("imu_noise.allan")) {
-    auto thr = [&](const char* id, double fallback) {
-      if (task && task->acceptance.thresholds.contains(id) && task->acceptance.thresholds[id].is_number()) {
-        return task->acceptance.thresholds[id].get<double>();
-      }
-      const auto* c = algorithms::find_check(algo->info(), id);
-      return c && c->default_threshold.is_number() ? c->default_threshold.get<double>() : fallback;
-    };
+    const auto thr = [&](const char* id, double fallback) { return algorithms::check_limit(algo->info(), id, task, fallback); };
     impl->required_s = thr("duration_s", 7200);
     impl->jitter_limit = thr("rate_jitter", 0.2);
     impl->gravity_limit = thr("static_gravity_deviation", 0.3);

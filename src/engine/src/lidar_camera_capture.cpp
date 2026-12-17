@@ -135,13 +135,7 @@ Result<std::unique_ptr<LidarCameraCaptureSession>> LidarCameraCaptureSession::op
   }
   // Thresholds of the existing checks: the task's acceptance settings, else the defaults.
   if (auto algo = engine.registry().algorithm(kAlgorithm)) {
-    auto thr = [&](const char* id, double fallback) {
-      if (task && task->acceptance.thresholds.contains(id) && task->acceptance.thresholds[id].is_number()) {
-        return task->acceptance.thresholds[id].get<double>();
-      }
-      const auto* chk = algorithms::find_check(algo->info(), id);
-      return chk && chk->default_threshold.is_number() ? chk->default_threshold.get<double>() : fallback;
-    };
+    const auto thr = [&](const char* id, double fallback) { return algorithms::check_limit(algo->info(), id, task, fallback); };
     impl->required_boards = static_cast<std::size_t>(std::llround(thr("board_planes", 3)));
     impl->required_diversity = thr("normal_diversity", 0.1);
   }

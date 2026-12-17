@@ -82,7 +82,9 @@ std::string rpy_text(const Json& R) {
 const std::map<std::string, std::map<std::string, std::string>>& advice() {
   static const std::map<std::string, std::map<std::string, std::string>> a = {
       {"camera_intrinsics",
-       {{"min_views", "Too few usable views: record more frames with the whole target visible and sharp."},
+       {{"result_valid", "The solution is not a camera (values that are not finite, or a principal point outside the image): check the "
+                         "target's type and size, and record more varied views."},
+        {"min_views", "Too few usable views: record more frames with the whole target visible and sharp."},
         {"independent_frames", "Too few distinct images: several boards in one image count as one frame. Record the target "
                                "(or move the camera) over many frames."},
         {"pose_diversity", "The target was hardly tilted: tilt it (or the camera) by 20-40 degrees in different directions."},
@@ -121,6 +123,8 @@ const std::map<std::string, std::map<std::string, std::string>>& advice() {
         {"timeshift_margin", "The time shift is close to the search limit: widen max_shift_s."},
         {"imu_support", "The IMU data has gaps over more than half of the motion: check the IMU's connection and driver and what else "
                         "keeps the computer busy, then record again."},
+        {"inlier_fraction", "Many frame pairs were left out as outliers: motion blur, wrong detections or uneven timestamps; use a "
+                            "shorter exposure."},
         {"refined_reprojection_rms", "The refined reprojection error is high: blurred frames or wrong intrinsics."}}},
       {"lidar_camera",
        {{"board_planes", "Fewer than 3 boards were found by both sensors: place more boards, fully visible to camera and LiDAR."},
@@ -146,7 +150,41 @@ const std::map<std::string, std::map<std::string, std::string>>& advice() {
         {"translation_std", "The lever arm is poorly determined: add translations along every axis."},
         {"imu_support", "The IMU data has gaps over more than half of the motion: check the IMU's connection and driver and what else "
                         "keeps the computer busy, then record again."},
+        {"accel_residual_rms", "Accelerometer residuals are high: vibration, or errors of the LiDAR odometry."},
         {"timeshift_margin", "The time shift is close to the search limit: widen max_shift_s."}}},
+  };
+  return a;
+}
+
+// The same in one plain sentence, for the simple page.
+const std::map<std::string, std::map<std::string, std::string>>& brief_advice() {
+  static const std::map<std::string, std::map<std::string, std::string>> a = {
+      {"camera_intrinsics",
+       {{"result_valid", "No usable camera came out: check the board's type and size in Settings and collect again."},
+        {"min_views", "Collect more pictures of the board."},
+        {"independent_frames", "Collect more pictures of the board in different places."},
+        {"pose_diversity", "Tilt the board more, in every direction: the pictures show it too flat to the camera."},
+        {"radial_coverage", "Bring the board right into the corners and edges of the picture."},
+        {"coverage_fraction", "Move the board over more of the picture."},
+        {"distortion_monotonic", "Bring the board right into the corners of the picture."},
+        {"rms_px", "The corners do not fit well: check the board size in Settings, keep the board flat and hold it still."},
+        {"holdout_rms_px", "Some pictures do not fit the rest: hold the board still and keep it flat."},
+        {"max_view_rms_px", "One picture fits badly: hold the board still and keep it flat."}}},
+      {"camera_imu",
+       {{"rotational_excitation", "Turn the rig more, about every axis."},
+        {"correlation_peak", "Camera and IMU do not show the same motion: turn the rig faster and keep the board in view."},
+        {"residual_rms", "Camera and IMU motion do not match well: check the IMU's timestamps and use a fixed, short exposure."},
+        {"gravity_magnitude", "The IMU's acceleration does not fit: check its timestamps and move the rig smoothly."},
+        {"trajectory_scale", "Move the rig more along every axis as well as turning it."},
+        {"segment_rotation_diff", "The two halves of the recording disagree: check the IMU's timestamps and record longer."},
+        {"segment_timeshift_diff", "The time offset changed during the recording: check the IMU's timestamps."},
+        {"segment_translation_diff", "Move the rig more along every axis as well as turning it, and record longer."},
+        {"translation_std", "Move the rig more along every axis as well as turning it."},
+        {"accel_residual_rms", "The IMU's acceleration does not fit the camera's motion: move smoothly and check the IMU's timestamps."},
+        {"imu_support", "The IMU's data broke off again and again: check its cable and driver, close other programs and collect again."},
+        {"inlier_fraction", "Many pictures do not fit: keep the board sharp and in view, and turn more smoothly."},
+        {"refined_reprojection_rms", "The pictures do not fit the camera's calibration: keep the board sharp, or calibrate the camera again."},
+        {"timeshift_margin", "The camera and IMU clocks are too far apart: check the IMU's timestamps."}}},
   };
   return a;
 }
@@ -687,6 +725,16 @@ void lidar_camera(Ctx& c) {
 
 }  // namespace
 
+CheckAdvice check_advice(const std::string& kind, const std::string& check_id) {
+  const auto find = [&](const std::map<std::string, std::map<std::string, std::string>>& table) {
+    const auto k = table.find(kind == "camera_imu_rotation" ? "camera_imu" : kind);
+    if (k == table.end()) return std::string();
+    const auto c = k->second.find(check_id);
+    return c == k->second.end() ? std::string() : c->second;
+  };
+  return {find(advice()), find(brief_advice())};
+}
+
 Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id) {
   auto run_r = engine.store().run(run_id);
   if (!run_r.ok()) return run_r.error();
@@ -753,15 +801,12 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
 
   // Checks that did not pass, with advice for this kind.
   if (val) {
-    const auto& kind_advice = advice().count(run.kind == "camera_imu_rotation" ? "camera_imu" : run.kind)
-                                  ? advice().at(run.kind == "camera_imu_rotation" ? "camera_imu" : run.kind)
-                                  : std::map<std::string, std::string>{};
     for (const auto& ck : val->checks) {
       if (!ck.enabled || ck.status == model::CheckStatus::Passed) continue;
-      const auto it = kind_advice.find(ck.id);
+      const std::string advised = check_advice(run.kind, ck.id).full;
       // The advice is for a check that was measured and failed; one that was skipped has only its reason.
       const bool skipped = ck.status == model::CheckStatus::Skipped && !ck.reason.empty();
-      const std::string advice_text = it != kind_advice.end() && !skipped ? it->second : ck.reason;
+      const std::string advice_text = !advised.empty() && !skipped ? advised : ck.reason;
       const std::string unit = ck.unit.empty() ? "" : " " + ck.unit;
       if (ck.check_class == model::CheckClass::Advisory) {  // never decides: a warning, not a failed check
         // A reported figure states no condition, so it is information, not a warning.

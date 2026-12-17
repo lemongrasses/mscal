@@ -482,6 +482,51 @@ TEST_F(Devices, AWriteErrorStopsTheRecordingAndItsCountsAreRepaired) {
   EXPECT_EQ(d.value().metadata["capture_state"], "failed");
 }
 
+// The disk may stand still for seconds (a sync behind another program's writes). IMU samples are small: none may be lost
+// to that, also not when the pictures that wait have used up their share of the memory. Found in a 100 min recording on a
+// busy PC: 2329 of 1.2 million samples dropped, because only 256 samples could wait.
+TEST_F(Devices, ADiskThatStandsStillCostsNoImuSamples) {
+  auto rig = devices::make_mock_device(devices::mock_camera_imu_rig(1));
+  std::atomic<bool> still{false}, reached{false};
+  devices::RecordOptions o;
+  o.out_dir = base_ / "rec";
+  o.flush_interval_s = 0.05;
+  o.max_queue_bytes = 20 * 64 * 48;
+  o.free_space = [&](const fs::path&) -> std::uint64_t {
+    for (reached = still.load(); still; ) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    return 8ull << 30;
+  };
+  auto rec = devices::Recorder::create(*rig, o);
+  ASSERT_TRUE(rec.ok()) << rec.error().to_string();
+  std::int64_t t = 1'000'000'000;
+  const auto imu = [&] {
+    devices::ImuSample s;
+    s.stream = "imu0", s.stamp.host_ns = t += 5'000'000;
+    rec.value()->imu(s);
+  };
+  still = true;
+  std::size_t sent = 0, pictures = 0;
+  for (; !reached; ++sent) imu(), std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  for (; sent < 6000; ++sent) {  // 30 s at 200 Hz
+    imu();
+    if (sent % 10) continue;
+    devices::ImageSample im;
+    im.stream = "cam0", im.width = 64, im.height = 48, im.encoding = "mono8";
+    im.data.assign(64 * 48, 7), im.stamp.host_ns = t;
+    rec.value()->image(std::move(im)), ++pictures;
+  }
+  still = false;
+  const auto sum = rec.value()->finish();
+  ASSERT_TRUE(sum.ok()) << sum.error().to_string();
+  const auto& i = sum.value().streams.at("imu0");
+  EXPECT_EQ(i.received, sent);
+  EXPECT_EQ(i.written, sent) << i.dropped_queue << " dropped";
+  const auto& c = sum.value().streams.at("cam0");
+  EXPECT_EQ(c.received, pictures);
+  EXPECT_GT(c.dropped_queue, 0u) << "the memory for pictures stays bounded";
+  EXPECT_EQ(c.written + c.dropped_queue, pictures);
+}
+
 TEST_F(Devices, TheFreeSpaceGuardRefusesToStartAndStopsCleanly) {
   auto dev = devices::make_mock_device(devices::mock_camera_imu_rig(30));
   devices::RecordOptions low;

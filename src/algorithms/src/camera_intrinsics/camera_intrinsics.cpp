@@ -23,13 +23,6 @@ namespace {
 
 using model::CheckClass;
 
-double median(std::vector<double> v) {
-  v.erase(std::remove_if(v.begin(), v.end(), [](double x) { return !std::isfinite(x); }), v.end());
-  if (v.empty()) return std::nan("");
-  std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
-  return v[v.size() / 2];
-}
-
 struct Settings {
   std::string camera_model;
   targets::TargetConfig target;
@@ -37,7 +30,7 @@ struct Settings {
   int max_detect_frames = 300;
   int max_views = 50;
   int min_points_per_view = 12;
-  double outlier_factor = 3.0;
+  double outlier_factor = kOutlierFactor;
   int threads = 0;
   bool estimate_k3 = false;
   std::vector<std::string> frames;  // explicit frame selection (image paths relative to the dataset root)
@@ -60,7 +53,7 @@ Result<Settings> parse_settings(const Json& j) {
     s.max_detect_frames = j.value("max_detect_frames", 300);
     s.max_views = j.value("max_views", 50);
     s.min_points_per_view = j.value("min_points_per_view", 12);
-    s.outlier_factor = j.value("outlier_factor", 3.0);
+    s.outlier_factor = j.value("outlier_factor", kOutlierFactor);
     s.threads = j.value("threads", 0);
     s.estimate_k3 = j.value("estimate_k3", false);
     if (j.contains("frames") && !j["frames"].is_null()) {
@@ -307,18 +300,9 @@ class CameraIntrinsicsAlgorithm final : public Algorithm {
     }
     std::vector<int> rejected_frames;
     for (int i : sr.dropped_views) rejected_frames.push_back(calib[static_cast<std::size_t>(i)].frame_index);
-    const double med = median(sr.per_view_rms);
-    const double limit = std::max(s.outlier_factor * med, 0.5);
-    std::vector<View> kept;
-    for (std::size_t i = 0; i < calib.size(); ++i) {
-      const double e = sr.per_view_rms[i];
-      if (!calib[i].has_pose) continue;  // dropped by the solver
-      if (std::isfinite(e) && e > limit) {
-        rejected_frames.push_back(calib[i].frame_index);
-        continue;
-      }
-      kept.push_back(calib[i]);
-    }
+    std::vector<std::size_t> outliers;
+    std::vector<View> kept = without_outliers(calib, sr.per_view_rms, s.outlier_factor, &outliers);
+    for (const std::size_t i : outliers) rejected_frames.push_back(calib[i].frame_index);
     if (kept.size() != calib.size()) {
       if (ctx.cancel.requested()) return cancelled(out, "cancelled before re-solving");
       ctx.progress({"solve", "re-solving without " + std::to_string(calib.size() - kept.size()) + " outlier views", -1});
@@ -810,7 +794,7 @@ AlgorithmInfo make_info() {
       {"max_detect_frames", "int", 300, {}, true, "Frames searched for the target (evenly spaced; 0 = all)"},
       {"max_views", "int", 50, {}, true, "Maximum views passed to the solver (evenly spaced in time)"},
       {"min_points_per_view", "int", 12, {}, true, "Minimum detected corners for a view to be used"},
-      {"outlier_factor", "number", 3.0, {}, true, "Views with RMS above factor x median are dropped"},
+      {"outlier_factor", "number", kOutlierFactor, {}, true, "Views with RMS above factor x median are dropped"},
       {"threads", "int", 0, {}, true, "Detection threads (0 = automatic)"},
       {"estimate_k3", "bool", false, {}, true,
        "pinhole-radtan only: also estimate k3 (OpenCV 5-coefficient form; not representable in Kalibr radtan)"},

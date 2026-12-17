@@ -248,5 +248,24 @@ TEST_F(EvidenceTest, RunWithoutArtifactsStillOpens) {
   EXPECT_FALSE(result_evidence(*engine_, "run_unknown").ok());
 }
 
+// A check that can decide a result must not fail without a word on what to do. The simple page makes the two calibrations
+// of the second list.
+TEST_F(EvidenceTest, EveryDecidingCheckHasAdvice) {
+  std::size_t checked = 0;
+  for (const auto& algo : engine_->registry().algorithms()) {
+    const auto info = algo->info();
+    for (const auto& c : info.checks) {
+      if (c.check_class == model::CheckClass::Advisory) continue;
+      if (c.id == "intrinsics_area_of_use") continue;  // its reason says what to do
+      const auto a = check_advice(info.kind, c.id);
+      EXPECT_FALSE(a.full.empty()) << info.id << " " << c.id;
+      if (info.kind == "camera_intrinsics" || info.kind == "camera_imu") EXPECT_FALSE(a.brief.empty()) << info.id << " " << c.id;
+      ++checked;
+    }
+  }
+  EXPECT_GT(checked, 30u);
+  EXPECT_TRUE(check_advice("camera_intrinsics", "no_such_check").full.empty());
+}
+
 }  // namespace
 }  // namespace mscal::engine

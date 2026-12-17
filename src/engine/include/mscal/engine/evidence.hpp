@@ -94,6 +94,13 @@ struct ResultEvidence {
   std::vector<std::string> missing;  // evidence this run does not have (e.g. written by older versions)
 };
 
+// What to change when a check of this kind of calibration did not pass: `full` for the result view; `brief`, one plain
+// sentence, for the simple page (the two calibrations it makes). Empty when there is nothing to advise.
+struct CheckAdvice {
+  std::string full, brief;
+};
+CheckAdvice check_advice(const std::string& kind, const std::string& check_id);
+
 Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id);
 
 }  // namespace mscal::engine

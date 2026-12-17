@@ -87,6 +87,13 @@ double coverage_fraction(const std::vector<View>& views, cv::Size image_size);
 // Validation measures (validator 1.1, KI-5).
 // Distinct images among the views (several boards in one image are one frame).
 std::size_t distinct_frames(const std::vector<View>& views);
+double median(std::vector<double> v);  // of the finite values; NaN without any
+// The outlier rule between the two solutions of a run, also for a trial fit that is to foresee the run: the views left
+// without those the solver could not pose and those with an RMS above factor x the median (at least 0.5 px), whose
+// indices go to `outliers`.
+constexpr double kOutlierFactor = 3.0;
+std::vector<View> without_outliers(const std::vector<View>& views, const std::vector<double>& per_view_rms, double factor,
+                                   std::vector<std::size_t>* outliers = nullptr);
 // Spread of the target's tilt relative to the optical axis over the posed views, in the weakest
 // direction: sqrt of the smallest eigenvalue of the covariance of (atan(nx/|nz|), atan(ny/|nz|)) of the
 // target normals, in degrees. 0 when every view has the same tilt or the tilt varies about one axis only.

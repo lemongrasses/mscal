@@ -97,10 +97,7 @@ std::string unsuitable_reason(const algorithms::AlgorithmInfo& info, const std::
     if (req.sensor_index >= sensors.size()) continue;
     const auto* check = algorithms::find_check(info, req.check_id);
     if (!check || !check->default_threshold.is_number()) continue;
-    double threshold = check->default_threshold.get<double>();
-    if (task && task->acceptance.thresholds.contains(req.check_id) && task->acceptance.thresholds[req.check_id].is_number()) {
-      threshold = task->acceptance.thresholds[req.check_id].get<double>();
-    }
+    const double threshold = algorithms::check_limit(info, req.check_id, task, 0);
     const auto* b = binding(d, sensors[req.sensor_index]);
     if (!b) continue;
     const auto f = facts(d, b->stream);

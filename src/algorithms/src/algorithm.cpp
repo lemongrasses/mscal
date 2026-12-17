@@ -158,8 +158,7 @@ model::CheckResult numeric_check(const CheckSpec& spec, const Json& thresholds, 
   r.enabled = enabled;
   r.comparator = spec.comparator;
   r.unit = spec.unit;
-  const Json thr = (spec.threshold_adjustable && thresholds.contains(spec.id)) ? thresholds.at(spec.id)
-                                                                               : spec.default_threshold;
+  const Json thr = limit_of(spec, thresholds);
   r.threshold = thr;
   if (!std::isfinite(value)) {
     r.status = model::CheckStatus::Failed;
@@ -195,6 +194,17 @@ const CheckSpec* find_check(const AlgorithmInfo& info, const std::string& id) {
     if (c.id == id) return &c;
   }
   return nullptr;
+}
+
+Json limit_of(const CheckSpec& spec, const Json& thresholds) {
+  return spec.threshold_adjustable && thresholds.contains(spec.id) ? thresholds.at(spec.id) : spec.default_threshold;
+}
+
+double check_limit(const AlgorithmInfo& info, const std::string& id, const model::Task* task, double fallback) {
+  const auto* spec = find_check(info, id);
+  if (!spec) return fallback;
+  const Json limit = limit_of(*spec, task ? task->acceptance.thresholds : Json::object());
+  return limit.is_number() ? limit.get<double>() : fallback;
 }
 
 }  // namespace mscal::algorithms

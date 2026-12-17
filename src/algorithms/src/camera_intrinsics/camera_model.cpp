@@ -287,6 +287,28 @@ std::size_t distinct_frames(const std::vector<View>& views) {
   return frames.size();
 }
 
+double median(std::vector<double> v) {
+  v.erase(std::remove_if(v.begin(), v.end(), [](double x) { return !std::isfinite(x); }), v.end());
+  if (v.empty()) return std::nan("");
+  std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
+  return v[v.size() / 2];
+}
+
+std::vector<View> without_outliers(const std::vector<View>& views, const std::vector<double>& rms, double factor,
+                                   std::vector<std::size_t>* outliers) {
+  const double limit = std::max(factor * median(rms), 0.5);
+  std::vector<View> kept;
+  for (std::size_t i = 0; i < views.size(); ++i) {
+    if (!views[i].has_pose) continue;
+    if (std::isfinite(rms[i]) && rms[i] > limit) {
+      if (outliers) outliers->push_back(i);
+    } else {
+      kept.push_back(views[i]);
+    }
+  }
+  return kept;
+}
+
 double tilt_spread_deg(const std::vector<View>& views) {
   std::vector<cv::Vec2d> tilt;
   for (const auto& v : views) {
