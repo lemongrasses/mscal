@@ -71,7 +71,7 @@ struct FailedCheck {
   std::string status;       // failed | skipped | not_evaluated
   std::string value;        // measured, with unit ("" when not evaluated)
   std::string limit;        // e.g. "<= 1 px"
-  std::string advice;       // what to change (kind-specific), else the validator's reason
+  std::string advice;       // what to change (kind-specific); the validator's reason for a skipped check or without advice
 };
 
 struct ResultEvidence {

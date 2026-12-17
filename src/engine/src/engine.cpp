@@ -815,8 +815,12 @@ std::vector<SlotStatus> Engine::active_slots(bool verify_datasets) {
     for (auto code : run_issues(s.run, verify_datasets, &run_text)) s.issues.push_back(code);
     for (auto& reason : run_text) s.reasons.push_back(reason);
     if (auto val = registry_->validator(s.validation.validator_id); val && val->version() != s.validation.validator_version) {
+      const auto algo = registry_->algorithm(s.run.algorithm_id);
+      const bool newer_algorithm = algo && algo->info().version != s.run.algorithm_version;
       s.notices.push_back("validated with " + s.validation.validator_id + " " + s.validation.validator_version + "; this build has " +
-                          val->version() + " (changed checks): validate again to apply them");
+                          val->version() + " (changed checks): " +
+                          (newer_algorithm ? "run the task again to apply them (this run may not have recorded what they need)"
+                                           : "validate again to apply them"));
     }
     out.push_back(std::move(s));
   }

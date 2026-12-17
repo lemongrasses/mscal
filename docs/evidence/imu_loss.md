@@ -91,7 +91,8 @@ Limits of the threshold, stated plainly:
 
 Runs need at least 50 pairs without a gap, as before; samples that are always more than 50 ms apart are an error, not a
 result. A run made before this rule has no `imu_support` record: validating it again gives **Inconclusive**, with "run the
-task again". Validations already stored do not change.
+task again". Validations already stored do not change, and an adopted result stays valid; the status says to run the task
+again to apply the new check.
 
 ## LiDAR–IMU
 
