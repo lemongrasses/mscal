@@ -47,6 +47,8 @@ adapter cannot open the camera while its driver runs.
 - Intrinsics: only pictures with the board held still in a new place are written. Camera-IMU: everything is written.
 - Large live pictures (from 1400 px width) are searched at half size and their corners refined at full size, so that
   the page keeps up on the Jetson. The check of the recording and the run search at full size, as before.
+- The listener subscribes as rosbag2 does: reliable when every publisher offers it, else best effort (2026-12-17; before,
+  always best effort, which lost pieces of large pictures). The rig's recordings of 2026-12 list both drivers as reliable.
 - The listener is a Python script, one process per topic, that passes serialised messages through a pipe. mscal does
   not link ROS: one package runs with and without it, and a driver's message rate never depends on the GUI.
 - `mscal collect` is the same in text (`--ros2`, `--replay`, `--mock`).
@@ -69,6 +71,7 @@ adapter cannot open the camera while its driver runs.
 | EuRoC `imu_april` with 80 ms of IMU data cut out every 200, 600, 1300 and 2000 ms, replayed (2026-12-17) | recorded data, damaged | 200 and 600: NOT ENOUGH, and the run fails; 1300 and 2000: ENOUGH, validation passed |
 | Rig recording of 2026-12-16, camera and IMU (all samples there, late in bursts) | recorded data | no warning about missing data (before: "23 gaps"); NOT ENOUGH, validation failed, as before |
 | Losses with ROS 2 Humble, 1920x1200 at 20 Hz from a fake driver on the PC | synthetic, real middleware | of 600 sent, 513 received and 86 reported lost; before, no loss was reported |
+| The same, listening as the driver sends, 600 sent each, PC busy (2026-12-17) | synthetic, real middleware | driver reliable: 600 received; best effort: 559, 40 reported lost. Listener frozen for 12 s: the pictures of that time are lost and all but 1 to 5 of them counted, and the driver kept its 20 Hz (longest publish call 14 ms). Not tested with the rig's drivers |
 | Rig recordings of 2026-12-11 (2) and 2026-12-16 (1), camera | recorded data | NOT ENOUGH; validation failed, all three, on the checks named before |
 | Listener with ROS 2 Humble and a fake driver (1920x1200 Bayer 20 Hz, IMU 100 Hz) | synthetic, real middleware | received and read correctly |
 | Listener on the rig's Jetson with the running drivers, 10 s each topic | real hardware, listening only | camera 20.0 Hz, IMU 100.0 Hz, drivers kept running |

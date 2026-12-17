@@ -29,7 +29,7 @@ namespace {
 
 std::atomic<std::size_t> g_started{0};
 
-constexpr std::size_t kHeader = 24;                    // "<4sIqQ" of the helper: a message, or the number lost
+constexpr std::size_t kHeader = 24;                    // "<4sIqQ" of the helper: a message, the number lost, or how it listens
 constexpr std::uint64_t kMaxMessage = 256ull << 20;    // anything larger is not a camera frame
 
 // Reads the fields of a serialised message (CDR, plain encoding; alignment counts from after the 4-byte header).
@@ -111,6 +111,9 @@ class Listener {
   Listener& operator=(const Listener&) = delete;
 
   const std::string kind, topic;
+
+  // 1 reliable, 0 best effort, -1 not said.
+  int reliable() const { return reliable_; }
 
   template <typename OnMessage, typename OnLost>
   Status begin(std::vector<std::string> argv, std::vector<std::string> env, OnMessage on_message, OnLost on_lost) {
@@ -224,6 +227,10 @@ class Listener {
         on_lost(static_cast<std::size_t>(received));
         continue;
       }
+      if (std::memcmp(h, "RELY", 4) == 0 && version == 1 && size == 0 && (received == 0 || received == 1)) {
+        reliable_ = static_cast<int>(received);
+        continue;
+      }
       if (std::memcmp(h, "MSR2", 4) != 0 || version != 1 || size > kMaxMessage) break;
       body.resize(size);
       if (!read_exact(body.data(), size)) break;
@@ -246,6 +253,7 @@ class Listener {
   int out_ = -1, err_ = -1;
   bool err_open_ = true;
   std::atomic<bool> quit_{false}, ended_{false};
+  std::atomic<int> reliable_{-1};
   std::thread reader_;
   mutable std::mutex mu_;
   std::string text_;
@@ -372,7 +380,13 @@ class Ros2Device final : public Device {
   }
 
   Json settings_snapshot() const override {
+    Json reliability = Json::object();
+    for (const auto& l : listeners_) {
+      const int r = l->reliable();
+      reliability[l->kind == "images" ? "cam0" : "imu0"] = r < 0 ? Json(nullptr) : Json(r ? "reliable" : "best_effort");
+    }
     return {{"read_only", true},
+            {"reliability", reliability},
             {"camera_topic", opt_.camera_topic},
             {"imu_topic", opt_.imu_topic},
             {"ros_domain_id", domain_},

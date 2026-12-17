@@ -25,8 +25,10 @@ core -> model -> store -> data/targets -> devices -> algorithms -> engine -> app
 `open_hardware("ros2", ros2::to_selector(options), policy)` listens to an Image and an Imu topic of drivers that
 already run; the simple page of the GUI and `mscal collect --ros2` use it. It starts
 `/usr/share/mscal/ros2/mscal_ros2_stream.py` once per topic with the machine's ROS environment (`/opt/ros/*`). The
-listener has one best-effort subscription, publishes nothing, and reads and changes no driver setting; it ends with
-mscal. `ROS_DOMAIN_ID` and `ROS_LOCALHOST_ONLY` of the environment are used; only when they are not set (e.g. started
+listener has one subscription, publishes nothing, and reads and changes no driver setting; it ends with mscal. It
+subscribes as rosbag2 does: reliable when every publisher of the topic offers it when the listening begins, else best
+effort; best effort loses pieces of large pictures. `settings_snapshot.reliability` of the recording says which. A driver
+that comes back during a recording with less than it offered before is no longer heard, and the page says it is silent. `ROS_DOMAIN_ID` and `ROS_LOCALHOST_ONLY` of the environment are used; only when they are not set (e.g. started
 from the desktop) the page's Settings apply. Host time is `CLOCK_MONOTONIC` when the message reaches the listener;
 `header.stamp` is kept as the device time, its clock "unknown".
 

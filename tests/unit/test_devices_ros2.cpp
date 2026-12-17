@@ -282,13 +282,14 @@ TEST_F(Ros2, TheListenerReceivesFromARunningDriver) {
   }
   if (setup.empty()) GTEST_SKIP() << "ROS 2 is not installed";
   std::ofstream(dir_ / "driver.py") << R"(
+import sys
 import rclpy
-from rclpy.qos import qos_profile_sensor_data
+from rclpy.qos import QoSProfile, qos_profile_sensor_data
 from sensor_msgs.msg import Image, Imu
 rclpy.init()
 n = rclpy.create_node('fake_driver')
-pi = n.create_publisher(Image, '/cam', qos_profile_sensor_data)
-pu = n.create_publisher(Imu, '/imu', qos_profile_sensor_data)
+pi = n.create_publisher(Image, sys.argv[2], QoSProfile(depth=10) if sys.argv[1] == 'reliable' else qos_profile_sensor_data)
+pu = n.create_publisher(Imu, sys.argv[3], qos_profile_sensor_data)
 im = Image(); im.header.frame_id = 'basler_link'; im.width, im.height, im.step, im.encoding = 1920, 1200, 1920, 'bayer_bggr8'
 im.data = bytes(range(256)) * (1920 * 1200 // 256)
 u = Imu(); u.angular_velocity.x = 0.25; u.linear_acceleration.z = 9.81
@@ -298,39 +299,47 @@ rclpy.spin(n)
 )";
   setenv("ROS_DOMAIN_ID", "87", 1);
   setenv("ROS_LOCALHOST_ONLY", "1", 1);
-  std::string script = ". " + setup + "; exec /usr/bin/python3 " + (dir_ / "driver.py").string();
-  char* argv[] = {const_cast<char*>("/bin/bash"), const_cast<char*>("-c"), script.data(), nullptr};
-  pid_t driver = -1;
-  ASSERT_EQ(posix_spawn(&driver, "/bin/bash", nullptr, nullptr, argv, environ), 0);
-  options_.open_timeout_s = 30;
-  auto d = std::move(ros2::make_device(options_, open_).value());
-  const auto o = d->open();
-  EXPECT_TRUE(o.ok()) << (o.ok() ? "" : o.error().message);
-  if (o.ok()) {
-    Sink sink;
-    ASSERT_TRUE(d->start(sink).ok());
-    const auto now = std::chrono::steady_clock::now().time_since_epoch();
-    for (int i = 0; i < 1500 && (sink.n_images() < 20 || sink.n_imus() < 100); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
-    d->stop();
-    EXPECT_GE(sink.images.size(), 20u);
-    EXPECT_GE(sink.imus.size(), 100u);
-    EXPECT_EQ(sink.losses.count("cam0") + sink.losses.count("imu0"), 2u) << "this middleware does not count losses";
-    EXPECT_EQ(d->streams()[0].pixel_format, "bayer_bggr8");
-    if (!sink.images.empty()) {
-      const auto& im = sink.images.back();
-      EXPECT_EQ(im.width, 1920);
-      EXPECT_EQ(im.height, 1200);
-      EXPECT_EQ(im.data.size(), 1920u * 1200u);
-      EXPECT_EQ(im.data[255], 255);
-      EXPECT_GT(im.stamp.host_ns, std::chrono::duration_cast<std::chrono::nanoseconds>(now).count());
+  // Names of its own: the suite of another work tree may run at the same time.
+  options_.camera_topic = "/cam_" + std::to_string(getpid()), options_.imu_topic = "/imu_" + std::to_string(getpid());
+  // It listens as the driver sends: best effort only loses pieces of large pictures, reliable only hears nothing here.
+  for (const std::string sends : {"reliable", "best_effort"}) {
+    SCOPED_TRACE(sends);
+    std::string script = ". " + setup + "; exec /usr/bin/python3 " + (dir_ / "driver.py").string() + " " + sends + " " + options_.camera_topic + " " +
+                         options_.imu_topic;
+    char* argv[] = {const_cast<char*>("/bin/bash"), const_cast<char*>("-c"), script.data(), nullptr};
+    pid_t driver = -1;
+    ASSERT_EQ(posix_spawn(&driver, "/bin/bash", nullptr, nullptr, argv, environ), 0);
+    options_.open_timeout_s = 30;
+    auto d = std::move(ros2::make_device(options_, open_).value());
+    const auto o = d->open();
+    EXPECT_TRUE(o.ok()) << (o.ok() ? "" : o.error().message);
+    if (o.ok()) {
+      EXPECT_EQ(d->settings_snapshot()["reliability"], (Json{{"cam0", sends}, {"imu0", "best_effort"}}));
+      Sink sink;
+      ASSERT_TRUE(d->start(sink).ok());
+      const auto now = std::chrono::steady_clock::now().time_since_epoch();
+      for (int i = 0; i < 1500 && (sink.n_images() < 20 || sink.n_imus() < 100); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
+      d->stop();
+      EXPECT_GE(sink.images.size(), 20u);
+      EXPECT_GE(sink.imus.size(), 100u);
+      EXPECT_EQ(sink.losses.count("cam0") + sink.losses.count("imu0"), 2u) << "this middleware does not count losses";
+      EXPECT_EQ(d->streams()[0].pixel_format, "bayer_bggr8");
+      if (!sink.images.empty()) {
+        const auto& im = sink.images.back();
+        EXPECT_EQ(im.width, 1920);
+        EXPECT_EQ(im.height, 1200);
+        EXPECT_EQ(im.data.size(), 1920u * 1200u);
+        EXPECT_EQ(im.data[255], 255);
+        EXPECT_GT(im.stamp.host_ns, std::chrono::duration_cast<std::chrono::nanoseconds>(now).count());
+      }
+      if (!sink.imus.empty()) {
+        EXPECT_EQ(sink.imus[0].gyro[0], 0.25);
+        EXPECT_EQ(sink.imus[0].accel[2], 9.81);
+      }
     }
-    if (!sink.imus.empty()) {
-      EXPECT_EQ(sink.imus[0].gyro[0], 0.25);
-      EXPECT_EQ(sink.imus[0].accel[2], 9.81);
-    }
+    kill(driver, SIGTERM);
+    waitpid(driver, nullptr, 0);
   }
-  kill(driver, SIGTERM);
-  waitpid(driver, nullptr, 0);
 }
 
 }  // namespace
