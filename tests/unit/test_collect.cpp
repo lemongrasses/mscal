@@ -291,6 +291,32 @@ TEST_F(CollectTest, WithoutOneUsablePictureThereIsNoTask) {
   }
 }
 
+// The live view saw pictures that never reached the disk: the recording decides, and the page says that it changed.
+TEST_F(CollectTest, TheRecordingDecidesAgainstTheLiveView) {
+  auto dev = std::make_unique<ScriptedDevice>();
+  dev->images = board_images(45);
+  dev->repeats = 2;
+  dev->stamps_stop_after = 10;
+  auto r = request(CollectKind::CameraIntrinsics);
+  r.max_board_speed = 0;  // movement cannot be judged with the time standing still
+  auto c = Collector::start(*engine_, std::move(dev), r);
+  ASSERT_TRUE(c.ok()) << c.error().to_string();
+  bool live = false;
+  CollectStatus s;
+  do {
+    s = c.value()->status();
+    if (s.state == CollectState::Recording || s.state == CollectState::Checking) live = s.verdict.enough;
+    std::this_thread::sleep_for(std::chrono::milliseconds(5));
+  } while (s.state != CollectState::Ready && s.state != CollectState::Failed);
+  ASSERT_EQ(s.state, CollectState::Ready) << s.error;
+  EXPECT_TRUE(live);
+  EXPECT_FALSE(s.verdict.enough);
+  ASSERT_FALSE(s.verdict.notes.empty());
+  EXPECT_NE(s.verdict.notes.back().find("looked like enough"), std::string::npos) << s.verdict.notes.back();
+  ASSERT_FALSE(s.warnings.empty());
+  EXPECT_NE(s.warnings.front().find("80 of 90 pictures could not be written"), std::string::npos) << s.warnings.front();
+}
+
 TEST_F(CollectTest, TheDiskFillingUpIsSaidBeforeItStopsTheRecording) {
   const auto began = std::chrono::steady_clock::now();
   auto dev = std::make_unique<ScriptedDevice>();

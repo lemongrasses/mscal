@@ -71,6 +71,7 @@ class ScriptedDevice final : public devices::Device {
   bool imu_bursts = false;        // complete, but 8 samples arrive at once every 40 ms
   std::size_t imu_bad = 0;        // the first IMU samples have a value that is not a number
   std::size_t images_twice = 0;   // the first images arrive again with the same time: the recorder drops the second
+  std::size_t stamps_stop_after = 0;  // images; from then on the time stands still and the recorder drops them. 0: never
   int repeats = 1;                // every image is sent this many times (the board held still)
   std::chrono::milliseconds pause{30};  // at least; see hold()
 
@@ -88,7 +89,8 @@ class ScriptedDevice final : public devices::Device {
       const auto t0 = now();
       std::int64_t last_imu = t0;
       std::int64_t silent_from = 0;
-      std::size_t sent = 0;
+      std::size_t sent = 0, images_sent = 0;
+      std::int64_t image_time = 0;
       for (const auto& img : images) {
         if (++sent == images.size() / 2) silent_from = now();
         const auto gap = hold(img);
@@ -103,8 +105,9 @@ class ScriptedDevice final : public devices::Device {
             s.stamp.device_ns = imu_stamps_frozen ? 315964782000000000 : last_imu;
             sink.imu(s);
           }
-          sink.image(sample(img, t));
-          if (images_twice > 0) --images_twice, sink.image(sample(img, t));
+          if (stamps_stop_after == 0 || images_sent++ < stamps_stop_after) image_time = t;
+          sink.image(sample(img, image_time));
+          if (images_twice > 0) --images_twice, sink.image(sample(img, image_time));
         }
       }
       done_ = true;
