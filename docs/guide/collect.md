@@ -4,7 +4,8 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
 
 1. **1 Camera.** Press **Start collecting**. The first time, say which board you have (inner corners, not squares, for a
    checkerboard). Show the board in the middle, in every corner, near, far and tilted, and hold it still for a moment
-   each time. Pictures are taken by themselves; the page says what to do next.
+   each time. Pictures are taken by themselves; the page says what to do next. Every picture is recorded (about 2 GB a
+   minute from a large camera) and the best ones are chosen when you stop, so stop when it is enough.
 2. When it says **ENOUGH** (it beeps once), press **Compute**. If the result **Passed**, press **Use this result**.
 3. **2 Camera + IMU.** Fix the board, point the camera at it, press **Start collecting**, and turn the rig back and forth
    about every axis for a minute with the board in view. Then **Compute** as before. Set a short, fixed exposure in the
@@ -25,6 +26,8 @@ sensors, a recording. **Advanced…** has everything else (LiDAR, IMU noise, all
 | The pictures have gaps | Data is missing in the middle: collect again if the result does not pass |
 | IMU data is missing | The sentence says how much and the longest gap. A few missing samples do little harm; if the result does not pass, check the IMU's cable and driver |
 | The IMU's data keeps breaking off | The IMU's data has gaps so often that too little of the motion is left to calculate with. Stop, check the cable and driver, close other programs, collect again |
+| The disk is almost full | The recording ends by itself before the disk is full. Delete old folders in `recordings` that no result needs, or stop earlier |
+| While collecting it looked like enough … | The recording is checked more closely after Stop, and is just short: collect again a little longer, as the page says |
 | Which sensor? | This folder has several cameras or IMUs; use a folder of its own for each |
 | Did not pass | What to do differently, and the checks that failed |
 

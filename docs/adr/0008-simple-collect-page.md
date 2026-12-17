@@ -44,7 +44,14 @@ adapter cannot open the camera while its driver runs.
 - "Enough" follows the validator's checks, not the ROS position bars. For the intrinsics a trial calibration of the
   pictures taken so far gives tilt, fit and principal point (`TrialFit`); the position bars advise and do not decide.
   It is a prediction: the validation of the run decides, and adopting stays an explicit step.
-- Intrinsics: only pictures with the board held still in a new place are written. Camera-IMU: everything is written.
+- Every picture and IMU sample is written, for both calibrations (2026-12-17, owner; before, the intrinsics wrote only
+  the pictures they took). After Stop the pictures of the intrinsics are chosen from the recording, so the choice no
+  longer depends on how fast the computer was. At 1920x1200 and 20 Hz this is about 2 GB a minute: the page shows the
+  free space, warns when the disk will be full within two minutes, and the recording ends by itself before it is.
+- The check looks at 600 pictures spread over the recording, at least two a second. Looking at more finds a few more
+  places and takes longer. It is a fixed number: searching on until it is enough would pass a recording at the limit by
+  luck. The live view can look at more pictures on a fast computer, and say ENOUGH where the check then does not; the
+  page says so and the check decides.
 - Large live pictures (from 1400 px width) are searched at half size and their corners refined at full size, so that
   the page keeps up on the Jetson. The check of the recording and the run search at full size, as before.
 - The listener subscribes as rosbag2 does: reliable when every publisher offers it, else best effort (2026-12-17; before,
@@ -70,7 +77,8 @@ reviewed and changed later. The choice belongs to the task, so no recording and 
   that is not listed was not searched. The frames that are `used` are exactly `settings["frames"]`.
 - Outliers are not in it: the run finds them itself, and dropping them beforehand would move the limit it finds them by.
 - `CaptureSession::choose` picks from a recording, in order of time, what shows the board, is new and is held still. The
-  result depends on the recording and the rule, not on the computer's speed.
+  result depends on the recording and the rule, not on the computer's speed. Pictures too far apart in time to tell
+  movement from a new place (0.5 s) are not refused for it.
 - `CaptureSession::open_task` opens the choice of a task again. A changed choice is a new task. If `frames` was edited
   without the list, `frames` counts and the next list is written from it.
 
@@ -92,6 +100,8 @@ reviewed and changed later. The choice belongs to the task, so no recording and 
 | Losses with ROS 2 Humble, 1920x1200 at 20 Hz from a fake driver on the PC | synthetic, real middleware | of 600 sent, 513 received and 86 reported lost; before, no loss was reported |
 | The same, listening as the driver sends, 600 sent each, PC busy (2026-12-17) | synthetic, real middleware | driver reliable: 600 received; best effort: 559, 40 reported lost. Listener frozen for 12 s: the pictures of that time are lost and all but 1 to 5 of them counted, and the driver kept its 20 Hz (longest publish call 14 ms). Not tested with the rig's drivers |
 | Reliable listener frozen for 12 of 24 s, by the history the driver keeps (2026-12-17) | synthetic, real middleware | last 1 or 5 pictures: 480 of 480 published, longest call 25 ms; everything (`KEEP_ALL`, 1000): 480 of 480, but two calls over 30 ms, the longest 170 ms; 20 ms with a best-effort listener |
+| EuRoC `cam_april` twice and three rig recordings, replayed with every picture kept and the choice after Stop (2026-12-17) | recorded data | `cam_april`: the same 26 pictures both times, ENOUGH, passed (before: 17 to 35, as the computer was busy). Rig: NOT ENOUGH and failed, all three, on the checks named before. Looked at 300 pictures |
+| The same four recordings, looking at 150, 300, 600, 1200 and all pictures (2026-12-17) | recorded data | the same verdict for three; the rig's of 2026-12-16 is at the limit (tilt 3.4 to 6.0° of 5) and ENOUGH only with all. 600 takes 3 to 19 s on the PC; not measured on the Jetson |
 | Rig recordings of 2026-12-11 (2) and 2026-12-16 (1), camera | recorded data | NOT ENOUGH; validation failed, all three, on the checks named before |
 | Listener with ROS 2 Humble and a fake driver (1920x1200 Bayer 20 Hz, IMU 100 Hz) | synthetic, real middleware | received and read correctly |
 | Listener on the rig's Jetson with the running drivers, 10 s each topic | real hardware, listening only | camera 20.0 Hz, IMU 100.0 Hz, drivers kept running |

@@ -239,11 +239,26 @@ TEST_F(CollectTest, IntrinsicsFromCollectingToAPassedValidation) {
   EXPECT_TRUE(c.value()->preview(p, 0));
   EXPECT_EQ(p.gray.size(), static_cast<std::size_t>(p.width) * static_cast<std::size_t>(p.height));
   EXPECT_FALSE(c.value()->preview(p, p.serial));
-  // Only the frames that were taken are on the disk, and the task uses exactly those.
+  // Every picture is on the disk. The task uses the chosen ones, and says which and why not the others.
   auto spec = c.value()->task();
   ASSERT_TRUE(spec.ok());
-  EXPECT_EQ(spec.value().settings["frames"].size(), s.taken);
+  const Json settings = spec.value().settings;
+  EXPECT_EQ(s.camera_frames, 180u);
+  std::size_t files = 0;
+  for (const auto& e : fs::directory_iterator(s.folder / "mav0" / "cam0" / "data")) files += e.is_regular_file() ? 1 : 0;
+  EXPECT_EQ(files, 180u);
+  EXPECT_EQ(settings["frames"].size(), s.taken);
   EXPECT_LT(s.taken, s.camera_frames / 2);
+  EXPECT_EQ(settings["selection"]["frames"].size(), 180u);
+  std::size_t used = 0;
+  for (const auto& f : settings["selection"]["frames"]) used += f["status"] == "used" ? 1 : 0;
+  EXPECT_EQ(used, s.taken);
+  EXPECT_EQ(settings["selection"]["rule"]["max_board_speed"], 0.15);
+  // It is the recording that decides: chosen again from the files alone, it is the same.
+  auto again = CaptureSession::open(*engine_, s.dataset_id, "cam0", kBoard);
+  ASSERT_TRUE(again.ok());
+  ASSERT_TRUE(again.value()->choose({}).ok());
+  EXPECT_EQ(again.value()->task_settings()["selection"], settings["selection"]);
   ASSERT_TRUE(s.verdict.enough) << s.verdict.next;
   auto task = engine_->create_task(spec.value());
   ASSERT_TRUE(task.ok()) << task.error().to_string();
@@ -253,6 +268,52 @@ TEST_F(CollectTest, IntrinsicsFromCollectingToAPassedValidation) {
   auto val = engine_->validate(run.value().id, model::ValidationMode::Acceptance);
   ASSERT_TRUE(val.ok());
   EXPECT_EQ(val.value().outcome, model::Outcome::Passed);
+}
+
+// Nothing to calculate with is said as what it is, the recording stays, and no task can be made of it.
+TEST_F(CollectTest, WithoutOneUsablePictureThereIsNoTask) {
+  for (bool board : {true, false}) {
+    auto dev = std::make_unique<ScriptedDevice>();
+    dev->images = board ? board_images(12) : std::vector<cv::Mat>(12, cv::Mat(480, 640, CV_8UC1, cv::Scalar(90)));
+    auto r = request(CollectKind::CameraIntrinsics);
+    r.max_board_speed = 1e-9;  // rendered boards never stand that still from one pose to the next
+    auto c = Collector::start(*engine_, std::move(dev), r);
+    ASSERT_TRUE(c.ok()) << c.error().to_string();
+    const auto s = wait(*c.value());
+    ASSERT_EQ(s.state, CollectState::Failed);
+    EXPECT_NE(s.error.find(board ? "never held still" : "not found in any picture"), std::string::npos) << s.error;
+    EXPECT_TRUE(s.kept);
+    EXPECT_TRUE(fs::exists(s.folder / "mav0" / "cam0" / "data.csv"));
+    EXPECT_FALSE(c.value()->task().ok());
+  }
+}
+
+TEST_F(CollectTest, TheDiskFillingUpIsSaidBeforeItStopsTheRecording) {
+  const auto began = std::chrono::steady_clock::now();
+  auto dev = std::make_unique<ScriptedDevice>();
+  dev->images = board_images(1);
+  dev->repeats = 10000;
+  auto r = request(CollectKind::CameraIntrinsics);
+  r.min_free_bytes = 1000;
+  r.free_space = [began](const fs::path&) -> std::uint64_t {  // 100 bytes a second, 7 s until the limit
+    const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+    return t > 17 ? 0 : 1700 - static_cast<std::uint64_t>(100 * t);
+  };
+  auto c = Collector::start(*engine_, std::move(dev), r);
+  ASSERT_TRUE(c.ok()) << c.error().to_string();
+  bool warned = false;
+  CollectStatus s;
+  do {
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    s = c.value()->status();
+    for (const auto& w : s.warnings) warned = warned || (s.state == CollectState::Recording && w.find("almost full") != std::string::npos);
+  } while (s.state == CollectState::Connecting || s.state == CollectState::Recording);
+  EXPECT_TRUE(warned);
+  s = wait(*c.value());
+  ASSERT_EQ(s.state, CollectState::Ready) << s.error;  // what is there is still judged
+  EXPECT_FALSE(s.verdict.enough);
+  ASSERT_FALSE(s.warnings.empty());
+  EXPECT_NE(s.warnings.front().find("stopped early"), std::string::npos) << s.warnings.front();
 }
 
 TEST_F(CollectTest, FrozenImuTimestampsAreReported) {

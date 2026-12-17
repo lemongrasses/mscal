@@ -384,10 +384,16 @@ TEST_F(SelectionTest, TheChoiceDependsOnTheRecordingOnly) {
   for (const auto& f : first["selection"]["frames"]) ++why[f.value("reason", "")];
   EXPECT_GT(why["duplicate"], 20);
   EXPECT_GT(why["moving"], 5);
-  // Nothing was taken while the board moved (frames 8 to 11 of every 12) or as it came to rest (0).
+  // However long the recording, two pictures a second are looked at: a board is held for a moment only.
+  auto sparse = CaptureSession::open(*engine_, sweep_, "", target_).value();
+  ASSERT_TRUE(sparse->choose({10, 0.5, 0.15}).ok());
+  EXPECT_EQ(sparse->task_settings()["selection"]["rule"]["stride"], 10);  // not 29
+  // Nothing was taken while the board moved (frames 8 to 11 of every 12) or as it came to rest (0). The very first
+  // frame has none before it and is judged by the next.
   auto s = CaptureSession::open(*engine_, sweep_, "", target_).value();
   ASSERT_TRUE(s->choose(rule).ok());
-  for (std::size_t i : s->accepted()) EXPECT_TRUE(i % 12 >= 1 && i % 12 <= 7) << i;
+  for (std::size_t i : s->accepted()) EXPECT_TRUE(i == 0 || (i % 12 >= 1 && i % 12 <= 7)) << i;
+  EXPECT_EQ(s->accepted().front(), 0u);
 }
 
 TEST_F(SelectionTest, ASelectionIsReopenedAndChangedWithoutTouchingWhatItCameFrom) {
@@ -444,6 +450,33 @@ TEST_F(SelectionTest, ASelectionIsReopenedAndChangedWithoutTouchingWhatItCameFro
   EXPECT_EQ(again.value()->task_settings()["selection"]["chosen_by"], "user");
 }
 
+// Single pictures, seconds apart: nothing shows whether the board moved, which is no reason to refuse them all.
+TEST_F(SelectionTest, PicturesFarApartAreNotCalledMoving) {
+  const fs::path from = base_ / "sweep" / "mav0" / "cam0", to = base_ / "single" / "mav0" / "cam0";
+  fs::create_directories(to / "data");
+  std::ifstream in(from / "data.csv");
+  std::ofstream csv(to / "data.csv");
+  std::string line;
+  std::getline(in, line);
+  csv << line << "\n";
+  for (std::size_t i = 0; std::getline(in, line); ++i) {
+    if (i % 12 != 4) continue;  // one picture of each pose, 2 s after the other
+    const std::string name = line.substr(line.find(',') + 1);
+    fs::copy_file(from / "data" / name, to / "data" / name);
+    csv << 1'000'000'000 + static_cast<std::int64_t>(i / 12) * 2'000'000'000 << "," << name << "\n";
+  }
+  csv.close();
+  DatasetImport di;
+  di.path = base_ / "single", di.reader = "euroc_asl", di.bindings["cam0"] = "cam0";
+  auto d = engine_->import_dataset(di);
+  ASSERT_TRUE(d.ok()) << d.error().to_string();
+  auto s = CaptureSession::open(*engine_, d.value().id, "", target_).value();
+  ASSERT_EQ(s->frame_count(), 24u);
+  ASSERT_TRUE(s->choose({}).ok());
+  EXPECT_GE(s->accepted().size(), 12u);
+  for (std::size_t i = 0; i < s->frame_count(); ++i) EXPECT_NE(s->frame(i).value().reason, "moving") << i;
+}
+
 TEST_F(SelectionTest, FramesDecideAgainstAnOldList) {
   auto s = CaptureSession::open(*engine_, sweep_, "", target_).value();
   ASSERT_TRUE(s->choose({}).ok());
@@ -456,6 +489,18 @@ TEST_F(SelectionTest, FramesDecideAgainstAnOldList) {
   EXPECT_EQ(now["frames"], settings["frames"]);
   EXPECT_EQ(frames(now), used(now));
   EXPECT_EQ(now["selection"]["frames"][gone]["reason"], "by_hand");
+  // It is opened with the numbers of its own rule, and a frame that no longer shows the board is counted, not just gone.
+  auto strict = settings;
+  strict["selection"]["rule"]["min_novelty"] = 0.31;
+  r = CaptureSession::open_task(*engine_, task(strict).id);
+  ASSERT_TRUE(r.ok()) << r.error().to_string();
+  EXPECT_EQ(r.value()->lost_on_opening(), 0u);
+  EXPECT_EQ(r.value()->task_settings()["selection"]["rule"]["min_novelty"], 0.31);
+  strict["selection"]["rule"]["min_corners"] = 55;  // the board has 54
+  r = CaptureSession::open_task(*engine_, task(strict).id);
+  ASSERT_TRUE(r.ok()) << r.error().to_string();
+  EXPECT_EQ(r.value()->lost_on_opening(), settings["frames"].size());
+  EXPECT_TRUE(r.value()->accepted().empty());
   // A task from before there was a list: its frames are used, nothing is known of the others.
   settings.erase("selection");
   r = CaptureSession::open_task(*engine_, task(settings).id);

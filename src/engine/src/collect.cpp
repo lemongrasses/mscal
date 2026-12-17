@@ -10,7 +10,6 @@
 #include <deque>
 #include <future>
 #include <mutex>
-#include <numeric>
 #include <optional>
 #include <thread>
 
@@ -31,6 +30,7 @@ constexpr std::size_t kMinPictures = 15;      // min_views 10 after every 5th is
 constexpr double kMinCameraImuSeconds = 60;   // ADR-0006, the journey: 60 s of rotation about every axis
 constexpr std::size_t kMaxCheckedFrames = 240;  // camera-IMU: frames searched when the recording is judged
 constexpr int kPreviewWidth = 960;
+constexpr double kDiskWarningSeconds = 120;
 
 std::string fmt(const char* f, double a, double b = 0) {
   char s[160];
@@ -288,7 +288,7 @@ struct Collector::Impl final : devices::StreamSink {
       newest = s;  // an older frame nobody looked at yet is skipped
     }
     cv.notify_all();
-    if (req.kind == CollectKind::CameraImu) recorder->image(std::move(s));
+    recorder->image(std::move(s));
   }
   void imu(devices::ImuSample s) override {
     if (s.stream != imu_stream || req.kind != CollectKind::CameraImu) return;
@@ -310,7 +310,6 @@ struct Collector::Impl final : devices::StreamSink {
   }
   void cloud(devices::CloudSample) override {}
   void lost(const std::string& stream, std::size_t total) override {
-    if (req.kind != CollectKind::CameraImu) return;  // the intrinsics keep selected pictures: one lost is no loss
     {
       std::lock_guard<std::mutex> lock(mu);
       if (stream == camera_stream) st.camera_lost = total;
@@ -323,16 +322,7 @@ struct Collector::Impl final : devices::StreamSink {
   bool held_still(const CaptureFrame& f) {
     const auto before = std::exchange(last_with_board, f);
     if (req.max_board_speed <= 0) return true;
-    if (!before) return false;  // judged against the frame before it
-    const double dt = static_cast<double>(f.timestamp_ns - before->timestamp_ns) * 1e-9;
-    if (dt <= 0 || dt > 3.0) return false;
-    std::array<double, 4> d{};
-    for (std::size_t i = 0; i < 4; ++i) {
-      d[i] = std::hypot(f.outline[i][0] - before->outline[i][0], f.outline[i][1] - before->outline[i][1]);
-    }
-    std::sort(d.begin(), d.end());
-    // Over a long gap (a slow computer) the board could move and stop again unseen: no more than 0.3 s of movement.
-    return 0.5 * (d[1] + d[2]) <= req.max_board_speed * std::min(dt, 0.3) * camera->width();
+    return before && CaptureSession::held_still(*before, f, req.max_board_speed, camera->width());
   }
 
   void show(const devices::ImageSample& s, const CaptureFrame& f, bool taken) {
@@ -397,7 +387,6 @@ struct Collector::Impl final : devices::StreamSink {
         return;
       }
       show(*s, f.value(), taken);
-      if (taken) recorder->image(std::move(*s));
       std::lock_guard<std::mutex> lock(mu);
       ++st.analysed;
       st.with_target += f.value().detected ? 1 : 0;
@@ -426,6 +415,7 @@ struct Collector::Impl final : devices::StreamSink {
     devices::RecordOptions ro;
     ro.out_dir = req.out_dir;
     ro.min_free_bytes = req.min_free_bytes;
+    ro.free_space = req.free_space;
     auto rec = devices::Recorder::create(*device, ro);
     if (!rec.ok()) return fail(rec.error().message);
     recorder = std::move(rec).value();
@@ -446,6 +436,7 @@ struct Collector::Impl final : devices::StreamSink {
           if (const std::string ended = device->ended_by_itself(); !ended.empty()) recorder->ends_early(ended);
           break;
         }
+        watch_disk();
         std::lock_guard<std::mutex> lock(mu);
         if (recorder->stopped() || !analysis_error.empty()) break;
         if (std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count() >= req.max_duration_s) break;
@@ -479,6 +470,26 @@ struct Collector::Impl final : devices::StreamSink {
     check(sum.value());
   }
 
+  // How long the disk lasts at the pace it has filled up so far.
+  void watch_disk() {
+    const auto now = std::chrono::steady_clock::now();
+    if (now < disk_next) return;
+    disk_next = now + std::chrono::seconds(1);
+    std::error_code ec;
+    std::uint64_t free = 0;
+    if (req.free_space) free = req.free_space(req.out_dir);
+    else if (const auto space = fs::space(req.out_dir, ec); ec) return;
+    else free = space.available;
+    if (!disk_first) disk_first = {now, free};
+    const double t = std::chrono::duration<double>(now - disk_first->first).count();
+    const double used = static_cast<double>(disk_first->second) - static_cast<double>(free);
+    const double left = static_cast<double>(free) - static_cast<double>(req.min_free_bytes);
+    std::lock_guard<std::mutex> lock(mu);
+    st.disk_left_s = t >= 3 && used > 0 ? std::max(0.0, left) * t / used : -1;
+  }
+  std::chrono::steady_clock::time_point disk_next;  // controller thread only
+  std::optional<std::pair<std::chrono::steady_clock::time_point, std::uint64_t>> disk_first;
+
   void give_up() {
     (void)recorder->finish();
     fail("Stopped before the recording began.");
@@ -492,8 +503,8 @@ struct Collector::Impl final : devices::StreamSink {
     }
   }
 
-  // What the files say about missing data (engine/timing.hpp), in plain words. Camera-IMU only: the pictures of the
-  // intrinsics are a selection.
+  // What the files say about missing data (engine/timing.hpp), in plain words. Camera-IMU only: each picture of the
+  // intrinsics counts for itself, so a gap between two does no harm.
   void note_timing(const std::string& id) {
     const auto t = dataset_timing(engine, id);
     if (!t.ok()) return;
@@ -534,8 +545,7 @@ struct Collector::Impl final : devices::StreamSink {
       return it == sum.streams.end() ? std::size_t{0} : it->second.written;
     };
     if (written(camera_stream) == 0) {
-      return fail(st.camera_frames == 0 ? "No pictures arrived from the camera."
-                                        : "The board was never seen held still, so nothing was kept. Check the board in Settings.");
+      return fail(st.camera_frames == 0 ? "No pictures arrived from the camera." : "No picture could be written to the disk.");
     }
     if (rig && written(imu_stream) < 10) return fail("No data arrived from the IMU.");
     DatasetImport imp;
@@ -572,19 +582,29 @@ struct Collector::Impl final : devices::StreamSink {
     } else {
       auto s = CaptureSession::open(engine, id, camera_stream, req.target);
       if (!s.ok()) return fail(s.error().message);
-      std::vector<std::size_t> all(s.value()->frame_count());
-      std::iota(all.begin(), all.end(), std::size_t{0});
-      if (auto p = s.value()->preload(all, progress_of(all.size())); !p.ok()) return fail(p.error().message);
-      for (std::size_t i : all) {
-        if (abandon) return;
-        auto f = s.value()->frame(i);
-        if (!f.ok()) return fail(f.error().message);
-        if (f.value().detected) (void)s.value()->accept(i);  // every frame written was taken by the live rule
-      }
+      ChooseRule rule;
+      rule.max_board_speed = req.max_board_speed;
+      const Status chosen = s.value()->choose(rule, [this](std::size_t done, std::size_t total) {
+        std::lock_guard<std::mutex> lock(mu);
+        st.check_progress = std::max(st.check_progress, static_cast<double>(done) / static_cast<double>(std::max<std::size_t>(1, total)));
+        return !abandon;
+      });
       if (abandon) return;
+      if (!chosen.ok()) return fail(chosen.error().message);
+      settings = s.value()->task_settings();
+      if (s.value()->accepted().empty()) {  // a task without pictures would let the run pick any
+        bool seen = false;
+        for (const auto& f : settings["selection"]["frames"]) seen = seen || f["status"] != "no_board";
+        return fail(seen ? "The board was never held still, so there is no sharp picture to use. Hold it still for a moment at each place."
+                         : "The board was not found in any picture. Check the board in Settings.", true);
+      }
       const TrialFit fit = s.value()->trial_job()();
       v = judge_intrinsics(s.value()->coverage(), s.value()->radial_reach(&fit), fit, limits);
-      settings = s.value()->task_settings();
+      std::lock_guard<std::mutex> lock(mu);
+      if (st.verdict.enough && !v.enough) {
+        v.notes.push_back("While collecting it looked like enough; looking at the recording more closely, it is just short. The recording decides.");
+      }
+      st.taken = s.value()->accepted().size();
     }
     std::lock_guard<std::mutex> lock(mu);
     st.verdict = std::move(v);
@@ -621,6 +641,9 @@ struct Collector::Impl final : devices::StreamSink {
       const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
       if (t > 3 && st.camera_frames == 0) w.push_back("No pictures from the camera yet.");
       if (t > 3 && req.kind == CollectKind::CameraImu && st.imu_samples == 0) w.push_back("No data from the IMU yet.");
+    }
+    if (st.state == CollectState::Recording && st.disk_left_s >= 0 && st.disk_left_s < kDiskWarningSeconds) {
+      w.push_back(fmt("The disk is almost full: the recording ends by itself in about %.0f s.", st.disk_left_s));
     }
     if (st.state == CollectState::Recording && st.with_target == 0 && st.analysed >= 30) {
       w.push_back("The board is not recognised in any picture. If it is fully in view, check the board in Settings.");

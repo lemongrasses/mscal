@@ -11,12 +11,14 @@
 // the recording meets these indicators, derived from the checks the validator applies later. It is not a calibration
 // result: the validation of the run decides.
 //
-// Camera intrinsics: only frames that show the board in a new place, held still, are written, so the recording is
-// small and the run uses exactly the frames that were judged. Camera-IMU: every frame and IMU sample is written;
-// the target is searched in the newest frame whenever the search is free, and in an even subset afterwards.
+// Every picture and IMU sample is written. While it records, the target is searched in the newest frame whenever the
+// search is free; that guides the user and decides nothing. After stop(), camera intrinsics: the pictures are chosen
+// from the recording (CaptureSession::choose: the board in a new place, held still), the verdict is about those, and
+// the task uses exactly those and says why not the others. Camera-IMU: the target is searched in an even subset.
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -97,6 +99,7 @@ struct CollectRequest {
   fs::path out_dir;           // new folder; empty: <workspace>/recordings/<time>_<kind>
   double max_duration_s = 600;  // the recording is closed after this long
   std::uint64_t min_free_bytes = 2ull << 30;
+  std::function<std::uint64_t(const fs::path&)> free_space;  // for tests; empty: the file system is asked
   // Intrinsics: a frame is taken only when the board moves slower than this across the image [image widths / s]
   // (motion blur moves the corners). 0 = no limit.
   double max_board_speed = 0.15;
@@ -112,16 +115,19 @@ struct CollectStatus {
   std::size_t imu_unusable = 0;                    // IMU samples with a value that is not a number
   std::size_t analysed = 0;     // frames searched for the target
   std::size_t with_target = 0;
-  std::size_t taken = 0;        // intrinsics: frames kept for the calibration
+  // Intrinsics: frames for the calibration. While it records, what the live view would take; then, what was chosen
+  // from the recording.
+  std::size_t taken = 0;
   double camera_hz = 0, imu_hz = 0;
   bool moving_too_fast = false;  // intrinsics: the last frame with the board was skipped for that
   CollectVerdict verdict;       // live until state Ready, then that of the recording
   std::vector<std::string> warnings;  // about the data itself (clock, drops, missing streams)
+  double disk_left_s = -1;      // state Recording: until the disk is full, at the pace so far; -1: not known
   double check_progress = 0;    // state Checking
   std::string dataset_id;       // state Ready
   fs::path folder;
   std::string error;            // state Failed
-  bool kept = false;            // state Failed: `folder` holds what was recorded until then; it is not imported
+  bool kept = false;            // state Failed: `folder` holds what was recorded until then; no task uses it
 };
 
 // A frame as the live view shows it.

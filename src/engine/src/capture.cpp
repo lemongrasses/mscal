@@ -25,6 +25,7 @@ namespace {
 
 using model::Json;
 constexpr int kFastWidth = 1400;  // live images from this width on are searched at half size
+constexpr std::int64_t kNeighbourNs = 500'000'000;  // choose(): movement is judged between pictures this close
 constexpr double kRange[4] = {0.7, 0.7, 0.4, 0.5};  // ROS camera_calibration param_ranges
 
 double l1(const BoardParams& a, const BoardParams& b) {
@@ -91,6 +92,7 @@ struct CaptureSession::Impl {
   Json rule;                              // of choose(), or of the opened task; null: offer()'s
   std::string based_on;                   // the opened task, with its settings and thresholds
   Json task_base = Json::object(), threshold_base = Json::object();
+  std::size_t lost_on_opening = 0;
   bool by_user = false;                   // the opened task's selection was already changed by hand
 
   std::string relative(std::size_t index) const { return fs::relative(frames[index].path, root).generic_string(); }
@@ -390,7 +392,11 @@ Status CaptureSession::choose(const ChooseRule& rule, const std::function<bool(s
   auto& s = *impl_;
   if (s.dataset_id.empty()) return make_error("capture.state", "frames are chosen from a recording");
   if (rule.max_considered == 0) return make_error("capture.input", "max_considered must be at least 1");
-  const std::size_t stride = std::max<std::size_t>(1, (s.frames.size() + rule.max_considered - 1) / rule.max_considered);
+  std::size_t stride = std::max<std::size_t>(1, (s.frames.size() + rule.max_considered - 1) / rule.max_considered);
+  if (const std::size_t n = s.frames.size(); n > 1 && rule.max_interval_s > 0) {
+    const double each = static_cast<double>(s.frames.back().timestamp_ns - s.frames.front().timestamp_ns) * 1e-9 / static_cast<double>(n - 1);
+    if (each > 0) stride = std::min(stride, static_cast<std::size_t>(std::max(1.0, rule.max_interval_s / each)));
+  }
   std::vector<std::size_t> considered, missing;
   for (std::size_t i = 0; i < s.frames.size(); i += stride) considered.push_back(i);
   missing = considered;
@@ -410,12 +416,22 @@ Status CaptureSession::choose(const ChooseRule& rule, const std::function<bool(s
     std::set<std::size_t> wanted;
     const auto still = [&](std::size_t i) {
       if (rule.max_board_speed <= 0) return true;
-      for (std::size_t k = 1; k <= std::min<std::size_t>(3, i); ++k) {  // the board may be missed in one
+      const auto near = [&](std::size_t a, std::size_t b) {  // close enough in time to tell movement from a new place
+        const auto dt = s.frames[b].timestamp_ns - s.frames[a].timestamp_ns;
+        return dt > 0 && dt <= kNeighbourNs;
+      };
+      // Against the frame before it; the first of a recording or after a pause, against the one after it. A picture
+      // without either (single pictures, seconds apart) says nothing about movement and is not refused for it.
+      for (std::size_t k = 1; k <= std::min<std::size_t>(3, i) && near(i - k, i); ++k) {  // the board may be missed in one
         const auto before = s.cache.find(i - k);
         if (before == s.cache.end()) return wanted.insert(i - k), true;
         if (before->second.detected) return held_still(before->second, s.cache.at(i), rule.max_board_speed, s.width);
       }
-      return false;
+      if (i > 0 && near(i - 1, i)) return false;  // it was not there just before: it is coming into view
+      if (i + 1 >= s.frames.size() || !near(i, i + 1)) return true;
+      const auto after = s.cache.find(i + 1);
+      if (after == s.cache.end()) return wanted.insert(i + 1), true;
+      return after->second.detected && held_still(s.cache.at(i), after->second, rule.max_board_speed, s.width);
     };
     s.accepted.clear(), s.choices.clear();
     for (std::size_t i : considered) {
@@ -444,7 +460,12 @@ Result<std::unique_ptr<CaptureSession>> CaptureSession::open_task(Engine& engine
   if (const Json frames = task.settings.value("frames", Json()); !frames.is_array() || frames.empty()) {
     return make_error("capture.input", "the pictures of this calibration were not chosen beforehand: its run picked them");
   }
+  const Json kept = task.settings.value("selection", Json::object());
   CaptureOptions options;
+  if (kept.is_object() && kept.contains("rule") && kept["rule"].is_object()) {  // as it was chosen, whatever the defaults are now
+    if (const Json v = kept["rule"].value("min_corners", Json()); v.is_number_integer()) options.min_corners = v;
+    if (const Json v = kept["rule"].value("min_novelty", Json()); v.is_number()) options.min_novelty = v;
+  }
   if (const auto& th = task.acceptance.thresholds; th.contains("radial_coverage") && th["radial_coverage"].is_number()) {
     options.declared_area_px = th["radial_coverage"].get<double>();
   }
@@ -455,7 +476,6 @@ Result<std::unique_ptr<CaptureSession>> CaptureSession::open_task(Engine& engine
   s.task_base.erase("selection");
   std::map<std::string, std::size_t> index;
   for (std::size_t i = 0; i < s.frames.size(); ++i) index[s.relative(i)] = i;
-  const Json kept = task.settings.value("selection", Json::object());
   if (kept.is_object() && kept.contains("frames") && kept["frames"].is_object()) {
     if (kept.contains("rule")) s.rule = kept["rule"];
     s.by_user = kept.contains("chosen_by") && kept["chosen_by"] == "user";
@@ -490,6 +510,7 @@ Result<std::unique_ptr<CaptureSession>> CaptureSession::open_task(Engine& engine
   for (std::size_t i : named) {
     if (!s.cache.at(i).detected) {
       s.choices[i] = {"no_board", ""};  // the run gets nothing from it either
+      ++s.lost_on_opening;
       continue;
     }
     s.accepted.push_back(i);
@@ -612,6 +633,7 @@ std::function<TrialFit()> CaptureSession::trial_job() const {
 
 std::vector<std::size_t> CaptureSession::accepted() const { return impl_->accepted; }
 const std::string& CaptureSession::based_on() const { return impl_->based_on; }
+std::size_t CaptureSession::lost_on_opening() const { return impl_->lost_on_opening; }
 
 Json CaptureSession::task_settings(const Json& base) const {
   Json s = impl_->task_base;

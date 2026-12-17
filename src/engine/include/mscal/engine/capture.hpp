@@ -48,8 +48,10 @@ struct CaptureFrame {
 
 // How choose() picks the frames of a recording.
 struct ChooseRule {
-  std::size_t max_considered = 300;  // evenly spread over the recording: every n-th frame
-  double max_board_speed = 0.15;     // image widths per second, against the recorded frame just before; 0: not asked
+  std::size_t max_considered = 600;  // evenly spread over the recording: every n-th frame ...
+  double max_interval_s = 0.5;       // ... but in a long recording no further apart than this: a board is held for a moment
+  // Image widths per second, against the recorded frame just before; 0: not asked, nor when no frame is near in time.
+  double max_board_speed = 0.15;
 };
 
 struct CaptureCoverage {
@@ -160,6 +162,7 @@ class CaptureSession {
   void set_declared_area(double radius_px);
   std::vector<std::size_t> accepted() const;
   const std::string& based_on() const;  // the task open_task() read; "" otherwise
+  std::size_t lost_on_opening() const;  // its frames in which no board is found now: not accepted any more
   // camera_intrinsics settings for a task over the accepted frames: target, frames (relative paths),
   // max_views >= the number of frames, and selection: the status of every frame somebody decided on, by which rule and
   // whether by hand (ADR-0008; not read by the algorithm). Other keys from `base`, and from the opened task.
