@@ -17,7 +17,7 @@ if(MSCAL_WITH_PYLON)  # the refusal path only: no camera is enumerated or opened
   mscal_add_test(test_devices_pylon SOURCES test_devices_pylon.cpp LIBS mscal::devices)
 endif()
 mscal_add_test(test_devices_ros2 SOURCES test_devices_ros2.cpp LIBS mscal::devices)
-mscal_add_test(test_recording_endurance SOURCES test_recording_endurance.cpp LIBS mscal::devices mscal::data opencv_core opencv_imgcodecs)
+mscal_add_test(test_recording_endurance SOURCES test_recording_endurance.cpp LIBS mscal::engine mscal::devices mscal::data opencv_core opencv_imgcodecs)
 mscal_add_test(test_devices SOURCES test_devices.cpp LIBS mscal::engine mscal::devices mscal::data opencv_core opencv_imgcodecs opencv_imgproc)
 mscal_add_test(test_camera_imu_capture SOURCES test_camera_imu_capture.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_camera_imu_area SOURCES test_camera_imu_area.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)

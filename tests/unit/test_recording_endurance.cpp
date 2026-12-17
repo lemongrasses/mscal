@@ -33,6 +33,7 @@
 #include "mscal/data/pixel_format.hpp"
 #include "mscal/devices/recorder.hpp"
 #include "mscal/devices/recording_check.hpp"
+#include "mscal/engine/recording.hpp"
 
 namespace mscal::devices {
 namespace {
@@ -213,33 +214,34 @@ void record_and_compare(const Plan& p) {
     }
   } cleanup{out};
   NumberedRig rig(p);
-  RecordOptions options;
-  options.out_dir = out;
-  options.min_free_bytes = p.long_run ? std::uint64_t{2} << 30 : std::uint64_t{1} << 20;
-  auto created = Recorder::create(rig, options);
-  ASSERT_TRUE(created.ok()) << created.error().to_string();
-  auto recorder = std::move(created).value();
-  ASSERT_TRUE(rig.start(*recorder).ok());
+  // Through engine::record, the loop of every recording (mscal record, the simple page).
+  engine::RecordRequest request;
+  request.options.out_dir = out;
+  request.options.min_free_bytes = p.long_run ? std::uint64_t{2} << 30 : std::uint64_t{1} << 20;
+  request.max_duration_s = p.seconds;
   // Memory after a tenth of the run against the end: a leak would grow with the recording.
-  const auto t0 = Clock::now();
-  const auto elapsed = [&] { return std::chrono::duration<double>(Clock::now() - t0).count(); };
-  std::size_t warm = 0, peak = 0;
-  double next_line = 60;
-  while (elapsed() < p.seconds && !recorder->stopped()) {
-    (void)rig.wait_finished(std::min(0.5, p.seconds / 10));
-    const std::size_t now = resident_mib();
-    if (!warm && elapsed() > p.seconds / 10) warm = now;
-    if (warm) peak = std::max(peak, now);
-    if (elapsed() >= next_line) {
-      std::cout << "  " << static_cast<int>(elapsed() / 60) << " min, memory " << now << " MiB" << std::endl;
-      next_line += std::max(60.0, p.seconds / 20);
+  std::size_t warm = 0, peak = 0, last = 0;  // read after the thread has ended
+  std::atomic<bool> recorded{false};
+  std::thread memory([&] {
+    const auto t0 = Clock::now();
+    double next_line = 60;
+    while (!recorded) {
+      std::this_thread::sleep_for(std::chrono::duration<double>(std::min(0.5, p.seconds / 10)));
+      const double elapsed = std::chrono::duration<double>(Clock::now() - t0).count();
+      if (recorded) break;
+      last = resident_mib();
+      if (!warm && elapsed > p.seconds / 10) warm = last;
+      if (warm) peak = std::max(peak, last);
+      if (elapsed >= next_line) {
+        std::cout << "  " << static_cast<int>(elapsed / 60) << " min, memory " << last << " MiB" << std::endl;
+        next_line += std::max(60.0, p.seconds / 20);
+      }
     }
-  }
-  rig.stop();
-  const std::size_t last = resident_mib();
-  const auto done = recorder->finish();
+  });
+  const auto done = engine::record(rig, request);
+  recorded = true;
+  memory.join();
   ASSERT_TRUE(done.ok()) << done.error().to_string();
-  recorder.reset();
   EXPECT_EQ(done.value().state, "complete") << done.value().stop_reason;
 
   const auto check = check_recording(out);
