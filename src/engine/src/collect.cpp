@@ -9,7 +9,6 @@
 #include <ctime>
 #include <deque>
 #include <future>
-#include <map>
 #include <mutex>
 #include <numeric>
 #include <optional>
@@ -21,6 +20,7 @@
 #include "mscal/devices/recorder.hpp"
 #include "mscal/devices/ros2_device.hpp"
 #include "mscal/devices/sources.hpp"
+#include "mscal/engine/evidence.hpp"
 #include "mscal/engine/timing.hpp"
 #include "sample_gray.hpp"
 
@@ -58,10 +58,8 @@ const char* to_string(CollectKind k) { return k == CollectKind::CameraImu ? "cam
 IntrinsicsLimits limits_of(const Engine& engine) {
   IntrinsicsLimits l;
   if (auto algo = engine.registry().algorithm("camera_intrinsics.opencv")) {
-    const auto read = [&](const char* id, double& v) {
-      const auto* c = algorithms::find_check(algo->info(), id);
-      if (c && c->default_threshold.is_number()) v = c->default_threshold.get<double>();
-    };
+    const auto info = algo->info();
+    const auto read = [&](const char* id, double& v) { v = algorithms::check_limit(info, id, nullptr, v); };  // no task yet
     read("pose_diversity", l.tilt_deg);
     read("rms_px", l.rms_px);
     read("coverage_fraction", l.covered);
@@ -156,36 +154,9 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   return v;
 }
 
-std::string collect_advice(const std::string& id) {
-  static const std::map<std::string, std::string> advice = {
-      {"min_views", "Collect more pictures of the board."},
-      {"independent_frames", "Collect more pictures of the board in different places."},
-      {"pose_diversity", "Tilt the board more, in every direction: the pictures show it too flat to the camera."},
-      {"radial_coverage", "Bring the board right into the corners and edges of the picture."},
-      {"coverage_fraction", "Move the board over more of the picture."},
-      {"distortion_monotonic", "Bring the board right into the corners of the picture."},
-      {"rms_px", "The corners do not fit well: check the board size in Settings, keep the board flat and hold it still."},
-      {"holdout_rms_px", "Some pictures do not fit the rest: hold the board still and keep it flat."},
-      {"rotational_excitation", "Turn the rig more, about every axis."},
-      {"correlation_peak", "Camera and IMU do not show the same motion: turn the rig faster and keep the board in view."},
-      {"residual_rms", "Camera and IMU motion do not match well: check the IMU's timestamps and use a fixed, short exposure."},
-      {"gravity_magnitude", "The IMU's acceleration does not fit: check its timestamps and move the rig smoothly."},
-      {"trajectory_scale", "Move the rig more along every axis as well as turning it."},
-      {"segment_rotation_diff", "The two halves of the recording disagree: check the IMU's timestamps and record longer."},
-      {"segment_timeshift_diff", "The time offset changed during the recording: check the IMU's timestamps."},
-      {"segment_translation_diff", "Move the rig more along every axis as well as turning it, and record longer."},
-      {"translation_std", "Move the rig more along every axis as well as turning it."},
-      {"accel_residual_rms", "The IMU's acceleration does not fit the camera's motion: move smoothly and check the IMU's timestamps."},
-      {"imu_support", "The IMU's data broke off again and again: check its cable and driver, close other programs and collect again."},
-      {"inlier_fraction", "Many pictures do not fit: keep the board sharp and in view, and turn more smoothly."},
-      {"timeshift_margin", "The camera and IMU clocks are too far apart: check the IMU's timestamps."},
-  };
-  const auto it = advice.find(id);
-  return it == advice.end() ? std::string() : it->second;
-}
-
-std::string collect_advice(const model::CheckResult& c) {
-  return c.status == model::CheckStatus::Skipped && !c.reason.empty() ? c.reason : collect_advice(c.id);
+std::string collect_advice(CollectKind kind, const model::CheckResult& c) {
+  if (c.status == model::CheckStatus::Skipped && !c.reason.empty()) return c.reason;
+  return check_advice(to_string(kind), c.id).brief;
 }
 
 Result<std::string> find_collect_sensor(Engine& engine, model::SensorRole role) {

@@ -635,7 +635,7 @@ void SimplePage::poll_compute() {
   QStringList notes, advice;
   for (const auto& c : val.checks) {
     if (c.status == model::CheckStatus::Passed || c.check_class == model::CheckClass::Advisory || !c.enabled) continue;
-    const QString a = qs(engine::collect_advice(c));
+    const QString a = qs(engine::collect_advice(kind_, c));
     if (!a.isEmpty() && !advice.contains(a)) advice << a;
     notes << qs(c.title.empty() ? c.id : c.title) + (c.reason.empty() ? "" : ": " + qs(c.reason));
   }

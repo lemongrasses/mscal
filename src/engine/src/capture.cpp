@@ -448,14 +448,7 @@ std::function<TrialFit()> CaptureSession::trial_job() const {
     };
     auto sr = ci::solve("pinhole-radtan", size, views);
     if (!sr.ok || sr.per_view_rms.size() != views.size()) return t;
-    // Outlier views, with the run's rule and its default factor.
-    std::vector<double> sorted = sr.per_view_rms;
-    std::nth_element(sorted.begin(), sorted.begin() + static_cast<std::ptrdiff_t>(sorted.size() / 2), sorted.end());
-    const double limit = std::max(3.0 * sorted[sorted.size() / 2], 0.5);
-    std::vector<ci::View> kept;
-    for (std::size_t i = 0; i < views.size(); ++i) {
-      if (views[i].has_pose && sr.per_view_rms[i] <= limit) kept.push_back(views[i]);
-    }
+    auto kept = ci::without_outliers(views, sr.per_view_rms, ci::kOutlierFactor);  // as the run
     if (kept.size() >= 6 && kept.size() < views.size()) {
       views = std::move(kept);
       sr = ci::solve("pinhole-radtan", size, views);

@@ -112,16 +112,10 @@ struct CameraImuCaptureSession::Impl {
   void bind_threshold(Engine& engine, const model::Task* task) {
     auto algo = engine.registry().algorithm("camera_imu.accel_lever_arm");
     if (!algo) return;
-    const auto read = [&](const char* id, double& v) {
-      const auto* chk = algorithms::find_check(algo->info(), id);
-      if (chk && chk->default_threshold.is_number()) v = chk->default_threshold.get<double>();
-      if (task && task->acceptance.thresholds.contains(id) && task->acceptance.thresholds[id].is_number()) {
-        v = task->acceptance.thresholds[id].get<double>();
-      }
-    };
-    read("rotational_excitation", required);
-    read("imu_support", required_support);
-    model::Json settings = algo->info().default_settings();
+    const auto info = algo->info();
+    required = algorithms::check_limit(info, "rotational_excitation", task, required);
+    required_support = algorithms::check_limit(info, "imu_support", task, required_support);
+    model::Json settings = info.default_settings();
     if (task) settings.update(task->settings);
     if (settings.contains("window_s") && settings["window_s"].is_number()) stretch_ns = static_cast<std::int64_t>(2e9 * settings["window_s"].get<double>());
   }

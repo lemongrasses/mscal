@@ -201,9 +201,9 @@ TEST(CollectSourceTest, TheLiveSourceIsBehindTheGates) {
 TEST(CollectVerdictTest, ASkippedCheckGivesItsOwnReason) {
   model::CheckResult c;
   c.id = "imu_support", c.status = model::CheckStatus::Failed, c.reason = "40 of 60 pairs left out";
-  EXPECT_NE(collect_advice(c).find("cable"), std::string::npos);
+  EXPECT_NE(collect_advice(CollectKind::CameraImu, c).find("cable"), std::string::npos);
   c.status = model::CheckStatus::Skipped, c.reason = "run the task again";
-  EXPECT_EQ(collect_advice(c), "run the task again");
+  EXPECT_EQ(collect_advice(CollectKind::CameraImu, c), "run the task again");
 }
 
 TEST(CollectVerdictTest, CameraImuNamesTheWeakAxis) {
