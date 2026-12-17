@@ -41,6 +41,15 @@ struct CaptureFrame {
   BoardParams params;
   double novelty = 0;         // L1 distance of params to the nearest accepted frame (1e9 when none)
   bool accepted = false;
+  // Why it is accepted or not, as the task keeps it (settings["selection"]): "used", "rejected", "no_board" or
+  // "not_searched" (nobody decided), and "duplicate", "moving", "by_hand" or "".
+  std::string status = "not_searched", reason;
+};
+
+// How choose() picks the frames of a recording.
+struct ChooseRule {
+  std::size_t max_considered = 300;  // evenly spread over the recording: every n-th frame
+  double max_board_speed = 0.15;     // image widths per second, against the recorded frame just before; 0: not asked
 };
 
 struct CaptureCoverage {
@@ -106,10 +115,18 @@ class CaptureSession {
   // acceptance, coverage, reach) is the same code as for a recording. An AprilGrid whose border width is not
   // stated is probed on the pushed frames until one shows the target.
   static Result<std::unique_ptr<CaptureSession>> live(const model::Json& target, CaptureOptions options = {});
+  // The selection of a camera_intrinsics task, to look at or to change: its recording with its frames accepted and the
+  // statuses it keeps. The task is only read; task_settings() is for a new one, which names this one (`based_on`).
+  // What the task's `frames` says counts, also against its `selection`. `on_done` as for preload().
+  static Result<std::unique_ptr<CaptureSession>> open_task(Engine& engine, const std::string& task_id,
+                                                           const std::function<bool(std::size_t)>& on_done = {});
   // Detects the target in `image` (raw pixels, or an encoded file with the pixel format `stated` by its stream)
   // and adds it as the next frame. The pixels are not kept.
   Result<CaptureFrame> push(const devices::ImageSample& image, const std::string& stated = "");
   ~CaptureSession();
+
+  // Whether the board moved less than `max_speed` (image widths per second) from `before` to `now`; 0: not asked.
+  static bool held_still(const CaptureFrame& before, const CaptureFrame& now, double max_speed, int width);
 
   std::size_t frame_count() const;
   int width() const;
@@ -125,7 +142,12 @@ class CaptureSession {
   Status preload(const std::vector<std::size_t>& indices, const std::function<bool(std::size_t)>& on_done = {});
   // Accepts frame `index` if it is detected and novel enough (the ROS rule); returns whether it was.
   Result<bool> offer(std::size_t index);
-  // Manual decisions (accept needs a detected frame).
+  // Chooses the frames of a recording, replacing what was accepted: in order of time, each considered frame that shows
+  // the board, is new (min_novelty) and in which the board is held still. It depends on the recording and the rule
+  // only, never on the computer's speed or the number of threads. Outliers are left to the run, which drops them
+  // itself. `on_done(done, total)`: frames searched; returning false stops.
+  Status choose(const ChooseRule& rule, const std::function<bool(std::size_t, std::size_t)>& on_done = {});
+  // Manual decisions (accept needs a detected frame). offer() does not take back a frame rejected by hand.
   Status accept(std::size_t index);
   void reject(std::size_t index);
 
@@ -137,10 +159,12 @@ class CaptureSession {
   // Area of use the task will declare (radial_coverage threshold, px); 0 = the lit image radius.
   void set_declared_area(double radius_px);
   std::vector<std::size_t> accepted() const;
+  const std::string& based_on() const;  // the task open_task() read; "" otherwise
   // camera_intrinsics settings for a task over the accepted frames: target, frames (relative paths),
-  // max_views >= the number of frames; other keys taken from `base`.
+  // max_views >= the number of frames, and selection: the status of every frame somebody decided on, by which rule and
+  // whether by hand (ADR-0008; not read by the algorithm). Other keys from `base`, and from the opened task.
   model::Json task_settings(const model::Json& base = model::Json::object()) const;
-  // Acceptance thresholds for that task: radial_coverage = the declared area of use, if any.
+  // Acceptance thresholds for that task: those of the opened task, radial_coverage = the declared area of use, if any.
   model::Json task_thresholds(const model::Json& base = model::Json::object()) const;
 
  private:

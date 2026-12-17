@@ -57,6 +57,23 @@ adapter cannot open the camera while its driver runs.
 - The page's choices are in the workspace's settings under `collect`; no workspace record schema changed. The recording's
   manifest did (`mscal.capture/4`, `docs/devices.md`).
 
+## Which pictures a calibration uses
+
+Owner, 2026-12-17: keep every recorded picture, calibrate with the chosen ones only, keep the choice, and let it be
+reviewed and changed later. The choice belongs to the task, so no recording and no sealed run is ever edited:
+
+- `settings["frames"]` is what the run uses, and the authority. `settings["selection"]` tells how it came about; the
+  algorithm does not read it, and the run seals it with the other settings (no record schema changed).
+- `selection`: `version` 1; `chosen_by` `program` or `user` (anything decided by hand); `program` (mscal's version);
+  `rule` (`id` and its numbers); `based_on`, the task it was made from; and `frames`, for each path a `status`
+  (`used`, `rejected`, `no_board`) and, where there is one, a `reason` (`duplicate`, `moving`, `by_hand`). A picture
+  that is not listed was not searched. The frames that are `used` are exactly `settings["frames"]`.
+- Outliers are not in it: the run finds them itself, and dropping them beforehand would move the limit it finds them by.
+- `CaptureSession::choose` picks from a recording, in order of time, what shows the board, is new and is held still. The
+  result depends on the recording and the rule, not on the computer's speed.
+- `CaptureSession::open_task` opens the choice of a task again. A changed choice is a new task. If `frames` was edited
+  without the list, `frames` counts and the next list is written from it.
+
 ## Consequences
 
 - Host receive time includes the driver's and the middleware's delay, and its jitter. The IMU driver's header stamps

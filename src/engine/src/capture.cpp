@@ -8,10 +8,12 @@
 #include <atomic>
 #include <cmath>
 #include <map>
+#include <set>
 
 #include <opencv2/imgcodecs.hpp>
 
 #include "camera_intrinsics/camera_intrinsics.hpp"
+#include "mscal/core/version.hpp"
 #include "mscal/data/dataset_reader.hpp"
 #include "mscal/data/pixel_format.hpp"
 #include "mscal/engine/engine.hpp"
@@ -82,6 +84,16 @@ struct CaptureSession::Impl {
   std::map<std::size_t, CaptureFrame> cache;
   std::map<std::size_t, std::vector<int>> ids;  // corner ids of the detected frames, as `corners`
   std::vector<std::size_t> accepted;  // in acceptance order
+  struct Choice {
+    std::string status, reason;
+  };
+  std::map<std::size_t, Choice> choices;  // "used" exactly for the accepted frames
+  Json rule;                              // of choose(), or of the opened task; null: offer()'s
+  std::string based_on;                   // the opened task, with its settings and thresholds
+  Json task_base = Json::object(), threshold_base = Json::object();
+  bool by_user = false;                   // the opened task's selection was already changed by hand
+
+  std::string relative(std::size_t index) const { return fs::relative(frames[index].path, root).generic_string(); }
 
   // The accepted frames the solver will use: in time order, without those the run holds out (the task's default
   // validation data: every n-th frame).
@@ -330,14 +342,19 @@ Result<CaptureFrame> CaptureSession::frame(std::size_t index) {
   CaptureFrame out = it->second;
   out.accepted = std::find(impl_->accepted.begin(), impl_->accepted.end(), index) != impl_->accepted.end();
   out.novelty = out.detected ? impl_->novelty(out.params) : 0.0;
+  if (const auto c = impl_->choices.find(index); c != impl_->choices.end()) out.status = c->second.status, out.reason = c->second.reason;
   return out;
 }
 
 Result<bool> CaptureSession::offer(std::size_t index) {
   auto f = frame(index);
   if (!f.ok()) return f.error();
-  if (!f.value().detected || f.value().accepted || f.value().novelty <= impl_->opt.min_novelty) return false;
+  if (f.value().accepted || f.value().reason == "by_hand") return false;
+  if (!f.value().detected) return impl_->choices[index] = {"no_board", ""}, false;
+  if (f.value().novelty <= impl_->opt.min_novelty) return impl_->choices[index] = {"rejected", "duplicate"}, false;
   impl_->accepted.push_back(index);
+  impl_->choices[index] = {"used", ""};
+  if (!impl_->rule.is_null() || !impl_->based_on.empty()) impl_->by_user = true;  // not what its rule chose
   return true;
 }
 
@@ -345,13 +362,141 @@ Status CaptureSession::accept(std::size_t index) {
   auto f = frame(index);
   if (!f.ok()) return f.error();
   if (!f.value().detected) return make_error("capture.reject", "no board detected in this frame");
-  if (!f.value().accepted) impl_->accepted.push_back(index);
+  if (f.value().accepted) return ok_status();
+  impl_->accepted.push_back(index);
+  impl_->choices[index] = {"used", "by_hand"};
   return ok_status();
 }
 
 void CaptureSession::reject(std::size_t index) {
   auto& a = impl_->accepted;
   a.erase(std::remove(a.begin(), a.end(), index), a.end());
+  const auto f = impl_->cache.find(index);
+  if (f != impl_->cache.end() && f->second.detected) impl_->choices[index] = {"rejected", "by_hand"};
+}
+
+bool CaptureSession::held_still(const CaptureFrame& before, const CaptureFrame& now, double max_speed, int width) {
+  if (max_speed <= 0) return true;
+  const double dt = static_cast<double>(now.timestamp_ns - before.timestamp_ns) * 1e-9;
+  if (dt <= 0 || dt > 3.0) return false;
+  std::array<double, 4> d{};
+  for (std::size_t i = 0; i < 4; ++i) d[i] = std::hypot(now.outline[i][0] - before.outline[i][0], now.outline[i][1] - before.outline[i][1]);
+  std::sort(d.begin(), d.end());
+  // Over a long gap (a slow computer) the board could move and stop again unseen: no more than 0.3 s of movement.
+  return 0.5 * (d[1] + d[2]) <= max_speed * std::min(dt, 0.3) * width;
+}
+
+Status CaptureSession::choose(const ChooseRule& rule, const std::function<bool(std::size_t, std::size_t)>& on_done) {
+  auto& s = *impl_;
+  if (s.dataset_id.empty()) return make_error("capture.state", "frames are chosen from a recording");
+  if (rule.max_considered == 0) return make_error("capture.input", "max_considered must be at least 1");
+  const std::size_t stride = std::max<std::size_t>(1, (s.frames.size() + rule.max_considered - 1) / rule.max_considered);
+  std::vector<std::size_t> considered, missing;
+  for (std::size_t i = 0; i < s.frames.size(); i += stride) considered.push_back(i);
+  missing = considered;
+  std::size_t searched = 0, total = 0;
+  bool stopped = false;
+  while (!missing.empty()) {
+    total += missing.size();
+    const Status st = preload(missing, [&](std::size_t n) {
+      if (on_done && !on_done(searched + n, total)) stopped = true;
+      return !stopped;
+    });
+    if (!st.ok()) return st;
+    if (stopped) return make_error("run.cancelled", "stopped");
+    searched += missing.size();
+    // All over again each time: whether a frame is new depends on those taken before it. A frame whose neighbour has
+    // not been searched is taken for now, and the neighbour searched next; the last round misses none.
+    std::set<std::size_t> wanted;
+    const auto still = [&](std::size_t i) {
+      if (rule.max_board_speed <= 0) return true;
+      for (std::size_t k = 1; k <= std::min<std::size_t>(3, i); ++k) {  // the board may be missed in one
+        const auto before = s.cache.find(i - k);
+        if (before == s.cache.end()) return wanted.insert(i - k), true;
+        if (before->second.detected) return held_still(before->second, s.cache.at(i), rule.max_board_speed, s.width);
+      }
+      return false;
+    };
+    s.accepted.clear(), s.choices.clear();
+    for (std::size_t i : considered) {
+      const auto& f = s.cache.at(i);
+      if (!f.detected) s.choices[i] = {"no_board", ""};
+      else if (s.novelty(f.params) <= s.opt.min_novelty) s.choices[i] = {"rejected", "duplicate"};
+      else if (!still(i)) s.choices[i] = {"rejected", "moving"};
+      else s.accepted.push_back(i), s.choices[i] = {"used", ""};
+    }
+    missing.assign(wanted.begin(), wanted.end());
+  }
+  s.by_user = false;
+  s.rule = {{"id", "new_and_still/1"}, {"min_novelty", s.opt.min_novelty}, {"min_corners", s.opt.min_corners},
+            {"max_board_speed", rule.max_board_speed}, {"stride", stride}};
+  return ok_status();
+}
+
+Result<std::unique_ptr<CaptureSession>> CaptureSession::open_task(Engine& engine, const std::string& task_id,
+                                                                  const std::function<bool(std::size_t)>& on_done) {
+  auto t = engine.store().task(task_id);
+  if (!t.ok()) return t.error();
+  const auto& task = t.value();
+  if (task.kind != "camera_intrinsics" || task.dataset_ids.empty() || !task.settings.contains("target")) {
+    return make_error("capture.input", "only a camera calibration over a recording has a selection of pictures");
+  }
+  if (const Json frames = task.settings.value("frames", Json()); !frames.is_array() || frames.empty()) {
+    return make_error("capture.input", "the pictures of this calibration were not chosen beforehand: its run picked them");
+  }
+  CaptureOptions options;
+  if (const auto& th = task.acceptance.thresholds; th.contains("radial_coverage") && th["radial_coverage"].is_number()) {
+    options.declared_area_px = th["radial_coverage"].get<double>();
+  }
+  auto opened = open(engine, task.dataset_ids.front(), task.settings.value("stream", std::string()), task.settings["target"], options);
+  if (!opened.ok()) return opened.error();
+  auto& s = *opened.value()->impl_;
+  s.based_on = task.id, s.task_base = task.settings, s.threshold_base = task.acceptance.thresholds;
+  s.task_base.erase("selection");
+  std::map<std::string, std::size_t> index;
+  for (std::size_t i = 0; i < s.frames.size(); ++i) index[s.relative(i)] = i;
+  const Json kept = task.settings.value("selection", Json::object());
+  if (kept.is_object() && kept.contains("frames") && kept["frames"].is_object()) {
+    if (kept.contains("rule")) s.rule = kept["rule"];
+    s.by_user = kept.contains("chosen_by") && kept["chosen_by"] == "user";
+    for (const auto& [path, f] : kept["frames"].items()) {
+      const auto at = index.find(path);
+      if (at == index.end() || !f.is_object() || !f.contains("status") || !f["status"].is_string()) continue;
+      const Json why = f.value("reason", Json(""));
+      s.choices[at->second] = {f["status"].get<std::string>(), why.is_string() ? why.get<std::string>() : std::string()};
+    }
+  }
+  if (!kept.is_object() || !kept.contains("rule")) {  // from before there was a list: how they were chosen is not known
+    s.rule = {{"id", "not_recorded"}};
+    s.by_user = true;
+  }
+  std::vector<std::size_t> used;
+  if (const Json frames = task.settings.value("frames", Json::array()); frames.is_array()) {
+    for (const auto& p : frames) {
+      const auto at = p.is_string() ? index.find(p.get<std::string>()) : index.end();
+      if (at == index.end()) return make_error("capture.input", "the recording has no picture " + p.dump() + " that the task uses");
+      used.push_back(at->second);
+    }
+  }
+  bool stopped = false;
+  const Status st = opened.value()->preload(used, [&](std::size_t n) { return !(stopped = on_done && !on_done(n)); });
+  if (!st.ok()) return st.error();
+  if (stopped) return make_error("run.cancelled", "stopped");
+  // `frames` was edited after the choice: what it no longer names was taken out, and what it adds was put in, by hand.
+  const std::set<std::size_t> named(used.begin(), used.end());
+  for (auto& [i, c] : s.choices) {
+    if (c.status == "used" && !named.count(i)) c = {"rejected", "by_hand"};
+  }
+  for (std::size_t i : named) {
+    if (!s.cache.at(i).detected) {
+      s.choices[i] = {"no_board", ""};  // the run gets nothing from it either
+      continue;
+    }
+    s.accepted.push_back(i);
+    auto& c = s.choices[i];
+    if (c.status != "used") c = {"used", kept.empty() ? "" : "by_hand"};
+  }
+  return std::move(opened).value();
 }
 
 CaptureCoverage CaptureSession::coverage() const {
@@ -466,22 +611,39 @@ std::function<TrialFit()> CaptureSession::trial_job() const {
 }
 
 std::vector<std::size_t> CaptureSession::accepted() const { return impl_->accepted; }
+const std::string& CaptureSession::based_on() const { return impl_->based_on; }
 
 Json CaptureSession::task_settings(const Json& base) const {
-  Json s = base.is_object() ? base : Json::object();
+  Json s = impl_->task_base;
+  if (base.is_object()) s.update(base);
   s["target"] = impl_->target_json;
   Json frames = Json::array();
   std::vector<std::size_t> sorted = impl_->accepted;
   std::sort(sorted.begin(), sorted.end());
   for (std::size_t i : sorted) frames.push_back(impl_->cache.at(i).relative_path);
   s["frames"] = frames;
+  if (!impl_->dataset_id.empty()) {
+    Json chosen = Json::object();
+    bool by_hand = impl_->by_user;
+    for (const auto& [i, c] : impl_->choices) {
+      auto& f = chosen[impl_->relative(i)] = {{"status", c.status}};
+      if (!c.reason.empty()) f["reason"] = c.reason;
+      by_hand = by_hand || c.reason == "by_hand";
+    }
+    Json rule = impl_->rule;
+    if (rule.is_null()) rule = {{"id", "new/1"}, {"min_novelty", impl_->opt.min_novelty}, {"min_corners", impl_->opt.min_corners}};
+    s["selection"] = {{"version", 1}, {"chosen_by", by_hand ? "user" : "program"}, {"program", kVersion}, {"rule", rule}, {"frames", chosen}};
+    if (!impl_->based_on.empty()) s["selection"]["based_on"] = impl_->based_on;
+  }
   s["max_views"] = std::max<int>(s.value("max_views", 50), static_cast<int>(sorted.size()));
   if (!impl_->stream.empty()) s["stream"] = impl_->stream;
   return s;
 }
 
 Json CaptureSession::task_thresholds(const Json& base) const {
-  Json t = base.is_object() ? base : Json::object();
+  Json t = impl_->threshold_base;
+  t.erase("radial_coverage");
+  if (base.is_object()) t.update(base);
   if (impl_->opt.declared_area_px > 0) t["radial_coverage"] = impl_->opt.declared_area_px;
   return t;
 }
