@@ -140,6 +140,36 @@ TEST(CameraImu, MotionAcrossAnImuGapIsLeftOut) {
   EXPECT_NE(slow.error().message.find("100 ms apart"), std::string::npos) << slow.error().message;
 }
 
+// Short gaps that come often leave most pairs whole and the lever arm nothing: the run has to say that it was the gaps.
+TEST(CameraImu, TheLeverArmNamesTheGapsThatTookItsData) {
+  const auto estimate = [](double lost_s, double every_s, double posed_s) {
+    std::vector<ImuSample> imu;
+    std::vector<PoseSample> poses;
+    for (int i = 0; i <= 6000; ++i) {
+      const double t = i * 0.005;
+      if (lost_s == 0 || std::fmod(t, every_s) >= lost_s) imu.push_back({t, {}, {0, 0, 9.81}});
+    }
+    for (double t = 1; t < 1 + posed_s; t += 0.05) poses.push_back({t, cv::Matx33d::eye(), {}});
+    return estimate_lever_arm(poses, imu, cv::Matx33d::eye(), {}, 0, {});
+  };
+  const auto often = estimate(0.08, 0.6, 20);
+  EXPECT_FALSE(often.ok);
+  EXPECT_EQ(often.triples, 0u);
+  EXPECT_GT(often.gap_triples, 300u);
+  EXPECT_EQ(lever_arm_failure(often, 0.5, "camera poses"),
+            "accelerometer fit failed: only 0 stretches of 1.0 s have camera poses and IMU data throughout (need >= 20); " +
+                std::to_string(often.gap_triples) + " more have an IMU gap within");
+  // Too few poses: no word of gaps.
+  const auto brief = estimate(0, 1, 1.2);
+  EXPECT_FALSE(brief.ok);
+  EXPECT_EQ(brief.gap_triples, 0u);
+  EXPECT_EQ(lever_arm_failure(brief, 0.5, "camera poses").find("gap"), std::string::npos);
+  // Enough data, no motion.
+  const auto still = estimate(0, 1, 20);
+  EXPECT_FALSE(still.ok);
+  EXPECT_NE(lever_arm_failure(still, 0.5, "camera poses").find("does not determine"), std::string::npos);
+}
+
 TEST(CameraImu, CameraRatesFromPoses) {
   // Camera rotating at a constant body rate w: R_tc(t) = R0 exp([w]x t), R_ct = R_tc^T.
   const cv::Vec3d w(0.2, -0.5, 0.9);

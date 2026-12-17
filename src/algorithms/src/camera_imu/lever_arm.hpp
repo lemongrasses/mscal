@@ -14,6 +14,7 @@
 // Camera positions enter only as differences over the window, so pose noise is not amplified
 // by differentiation. Unknowns t_ci, g, b_a (and s): unweighted linear least squares.
 
+#include <string>
 #include <vector>
 
 #include <opencv2/core.hpp>
@@ -40,6 +41,8 @@ struct LeverArmParams {
   bool estimate_scale = false;
 };
 
+constexpr std::size_t kMinTriples = 20;  // pose triples with IMU data throughout; fewer: no estimate
+
 struct LeverArmEstimate {
   bool ok = false;
   cv::Vec3d t_ci{0, 0, 0};       // IMU origin in the camera frame [m]
@@ -56,5 +59,9 @@ struct LeverArmEstimate {
 LeverArmEstimate estimate_lever_arm(const std::vector<PoseSample>& poses, const std::vector<ImuSample>& imu,
                                     const cv::Matx33d& R_ci, const cv::Vec3d& gyro_bias, double shift_s,
                                     const LeverArmParams& params);
+
+// Why an estimate is not ok, for a run's message: too few stretches of motion (and how many an IMU gap took), or
+// equations without a solution. `poses`: "camera poses" / "LiDAR poses".
+std::string lever_arm_failure(const LeverArmEstimate& est, double window_s, const std::string& poses);
 
 }  // namespace mscal::algorithms::camera_imu
