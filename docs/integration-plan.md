@@ -7,7 +7,7 @@ branches. `vnext/main` has not taken anything from the simple page yet.
 
 **State, 2026-12-17:** steps 1 and 2 are done on `vnext/simple-collect` (`bcda5f9`, `af62642`, `428f660`; local, not pushed).
 On `vnext/main`, for the page to take over: the limits (3), the advice table and the outlier rule (4), the endurance tests (8).
-The other steps are open; 6 and the recording loop of 4 wait for decision 1.
+The other steps are open; decision 1 settles 6 and the recording loop of 4.
 
 ## Result of the review
 
@@ -48,11 +48,11 @@ one on `vnext/main`. A file has one owner at a time.
 | 1 | Merge `vnext/main` **into** `vnext/simple-collect`, so that the mainline stays releasable meanwhile. Repeated when `vnext/main` moves | page | **done** for `1ab955a`: all tests, with the listener built in |
 | 2 | Lost IMU data: `loss_note` in the warnings, motion across a gap not counted, ENOUGH asks for the share of `imu_support` and for enough time without a gap for the lever arm. Reliable delivery from the drivers where they offer it | page | **done**: the rig's recording gives no false warning; a recording the check will refuse is not called ENOUGH |
 | 3 | One verdict and one set of limits, used by the page, the review window and `mscal collect` | page; core for the limits | the three agree on the same recording, in a test |
-| 4 | One advice table, one recording loop, one outlier rule. The loop after decision 1: if every picture is kept, it only looks on; if not, it must also filter | core: table, outlier rule; page: loop | the second copies are gone |
+| 4 | One advice table, one recording loop, one outlier rule. The loop writes everything; what selects pictures only looks on | core: table, outlier rule; page: loop | the second copies are gone |
 | 5 | A recording that was cut off is offered for recovery when the page opens | page | a killed collection is found and can be used |
-| 6 | Native frame rate for the camera step. The search after Stop uses a selection: searching one picture takes 0.5 to 0.7 s on the Jetson | page | depends on decision 1 |
+| 6 | Every picture of the camera step is kept; the calibration uses the selection, which can be reviewed and changed later. The search after Stop uses a selection: searching one picture takes 0.5 to 0.7 s on the Jetson | page; core for the selection | a collection can be opened again, shows what was selected, and a changed selection gives a new run |
 | 7 | Local CI and the GitHub workflow also build and test with the listener | core | a fourth configuration in `scripts/ci_local.sh` |
-| 8 | Endurance tests, offline: camera at full size and rate, IMU for hours | core | **done** for 10 min of camera and IMU: all there, bit for bit. 100 min of IMU showed a defect of the recorder (samples lost while the disk stood still; fixed), and is being repeated |
+| 8 | Endurance tests, offline: camera at full size and rate, IMU for hours | core | **done**: 30 min of camera and IMU and 100 min of IMU, all there, bit for bit. The first 100 min showed a defect of the recorder (samples lost while the disk stood still), fixed before these |
 | 9 | `vnext/main` takes the branch; full local CI and package check on that commit; `0.2.0~rc1` | core, after the owner's go-ahead | `docs/release-candidate.md` part A |
 
 Steps 2 to 5 do not depend on a sensor. The rig comes after 9, with an authorisation for that session; see decision 3 for
@@ -63,16 +63,21 @@ output was not kept. Since then 240 and 5384 repeats under load passed. If it co
 
 ## Decisions for the owner
 
-1. **Camera step: keep every picture, or only the chosen ones?** Today only the pictures used for the calibration are
-   written. The requirement to keep the native frame rate says all. All: about 1.9 GB per minute as lossless PNG (measured on
-   the rig's own pictures, 1920×1200 at 20 Hz), and the Jetson must encode at that rate beside its drivers, which is not measured (B4 of
-   `docs/release-candidate.md`); it had 16 GB free on 2026-12-16, which is 8 minutes. **Recommended:** keep every picture, with the choice stored in
-   the task, and measure B4 first.
-2. **`imu_support` at one half** rests on a single marginal case (`docs/evidence/imu_loss.md`). **Recommended:** keep it until the
-   rig has recordings of its own.
+1. **Decided 2026-12-17: the camera step keeps every picture.** "Keep every recorded image, but use only the selected images for
+   calibration. Preserve the selection status and allow users to review or reselect frames later." To plan for: about 1.9 GB per
+   minute as lossless PNG (measured on the rig's own pictures, 1920×1200 at 20 Hz), so 8 minutes in the 16 GB that the Jetson had
+   free on 2026-12-16; whether the Jetson can encode at that rate beside its drivers is not measured (B4 of
+   `docs/release-candidate.md`).
+2. **Decided 2026-12-17: a calibration still fails when more than half of the motion has IMU gaps**, "however, being below 50% should
+   not automatically imply sufficient data quality. The remaining usable motion and timing continuity still need to satisfy the
+   calibration requirements." What guards that, and the one pattern that gets past: `docs/evidence/imu_loss.md` (KI-12).
 3. **An interim package for the Jetson?** The package that is there, or was handed over for it, has the false "data is missing" warning and
    loses some pictures between driver and mscal. **Recommended:** one new package from `vnext/simple-collect` once its ARM64
    tests and package check pass. It is not the release candidate; installing it is the owner's step.
+4. **Should `lever_arm_support` decide?** Short gaps about once a second can leave a slightly wrong lever arm that passes every check
+   (10 of 117 on one public recording, none of 105 on others). As a Required check at one half it would refuse all ten, and about
+   three quarters of the good results from recordings damaged that way; it never touches a recording without gaps. **Recommended:** keep
+   it Advisory, as it is now, until the rig has recordings with real loss.
 
 ## Not part of this
 

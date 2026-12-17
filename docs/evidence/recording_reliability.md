@@ -108,6 +108,8 @@ environment variables (in the file).
 |---|---|---|---|---|
 | 10 min, 1920×1200 `bayer_bggr8` at 20 Hz and IMU at 200 Hz | 12 000 pictures, 120 000 samples | all | all equal | 73 MiB after 1 min and at the end |
 | 100 min, IMU alone at 200 Hz, PC very busy (load up to 67: compilers, containers) | 1 200 000 samples | **2329 fewer**, all counted as dropped | the rest equal | 68 MiB after 10 min and at the end |
+| The same after the fix below, PC busy part of the time | 1 200 000 samples | all | all equal | 68 MiB after 10 min, at most, and at the end |
+| 30 min after the fix, pictures and IMU as in the first row, PC busy part of the time | 36 000 pictures, 360 000 samples | all | all equal | 79 MiB after 3 min, at most 178, 80 at the end |
 
 This is the recorder alone, on a fast desktop. It says nothing about a Jetson, a real driver or the transport to mscal.
 
@@ -115,9 +117,16 @@ This is the recorder alone, on a fast desktop. It says nothing about a Jetson, a
 and only 256 samples could wait meanwhile, pictures and IMU together: 1.3 s of an IMU at 200 Hz, 1.2 s with a camera. Now
 65 536 may wait (about 10 MB), and IMU samples are no longer refused because waiting pictures fill their 512 MiB.
 `Devices.ADiskThatStandsStillCostsNoImuSamples` holds the disk still for 6000 samples: before, 5772 were lost; now none, and
-pictures are still refused once their memory is used up. That a disk stall caused the loss in the long run is an inference: the
-log did not say which of the three drop counters it was (it does now), and 150 s with three programs syncing 2 GB each did
-not bring it back with either version.
+pictures are still refused once their memory is used up. In the long run itself the cause is an
+inference: its log did not say which of the three drop counters it was (it does now).
+
+Recordings from the same day show it directly. Three replays of EuRoC `imu_april` recorded in parallel by three programs
+(`mscal collect`, before the fix) lost 4 + 28, 7 + 85 and 10 + 107 pictures + IMU samples, every one counted as
+`dropped_queue`. The longest gap of all three falls on the same tenth of a second of the clock, though they began 1.2 s
+apart: something outside held the disk up. In the 30-minute run the memory rose by about 100 MiB
+for a while, which is about 43 pictures or 2 s waiting for the disk, and nothing was lost; 256 samples would have been full after
+1.2 s. That is inferred from the memory, not seen at the disk. **Not shown yet:** a stall observed directly that the new queue survived. Two attempts to bring one
+about (150 s beside three programs syncing 2 GB each; the three parallel replays again) lost nothing with either version.
 
 ### Pictures lost before mscal, over ROS 2 topics (same day, local fake driver, no sensor)
 

@@ -98,6 +98,10 @@ ShiftEstimate estimate_shift(const std::vector<CameraRate>& cam, const GyroSerie
   return e;
 }
 
+double shift_diff_ms(const ShiftEstimate& first, const ShiftEstimate& second) {
+  return first.ok && second.ok ? std::abs(first.shift_s - second.shift_s) * 1e3 : 1e9;
+}
+
 RotationEstimate estimate_rotation(const std::vector<CameraRate>& cam, const GyroSeries& gyro, double shift) {
   RotationEstimate r;
   std::vector<cv::Vec3d> wc, wg;

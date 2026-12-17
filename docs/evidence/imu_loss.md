@@ -86,8 +86,9 @@ Reading:
   refuse it for nothing.
 - The existing checks (excitation, the two halves, residuals) catch all bad results but one: EuRoC `rep 1.5/3` passed
   them at 20.6 mm, just outside the 20 mm tolerance.
-- Hence `imu_support` **≥ 0.5, Required**, in `camera_imu_rotation`, `camera_imu` and `lidar_imu`. Every result that
-  passes it and the other checks was in tolerance, down to a share of 0.53.
+- Hence `imu_support` **≥ 0.5, Required**, in `camera_imu_rotation`, `camera_imu` and `lidar_imu`. Every result in the two
+  tables that passes it and the other checks was in tolerance, down to a share of 0.53. Gaps that come more often than in these tables
+  break that: see the next section.
 
 Limits of the threshold, stated plainly:
 - It rests on **one** marginal case, and was chosen on the same data it is judged by.
@@ -99,6 +100,50 @@ Runs need at least 50 pairs without a gap, as before; samples that are always mo
 result. A run made before this rule has no `imu_support` record: validating it again gives **Inconclusive**, with "run the
 task again". Validations already stored do not change, and an adopted result stays valid; the status says to run the task
 again to apply the new check.
+
+## Less than half lost is not enough by itself (added 2026-12-17)
+
+The owner's decision: "being below 50% should not automatically imply sufficient data quality. The remaining usable motion and timing
+continuity still need to satisfy the calibration requirements." What was tried, on the same two kinds of recording with
+the same tolerances; the reference values played no part in the runs:
+
+| What is left | What happens | What refuses it |
+|---|---|---|
+| Gaps every 1.02 to 1.08 s: pairs stay at 0.9, no or almost no second is whole | the run fails and names the gaps | fewer than 20 windows for the lever arm |
+| Good data in one half only, or in one stretch of 4 to 16 s; the rest with 0.1 s lost every 0.6 s (pairs 0.76 to 0.96) | every result out of tolerance was refused (3 of 18 runs) | `segment_translation_diff`: a half without an estimate counts as disagreeing; also `gravity_magnitude` |
+| One unbroken stretch of 5 to 30 s and nothing else (72 runs, `imu_support` set aside) | every result out of tolerance was refused (21 runs) | the two halves in nearly all, `residual_rms` in one |
+| **Short gaps spread evenly, about one a second** | **10 of 117 EuRoC results that passed every check were out of tolerance**; none of 105 from TUM-VI | nothing |
+
+In the last row both halves are equally thin and can agree by chance. `imu_support` does not see it: a pair needs 50 ms
+without a gap, the lever arm about 1 s. The ten: 20.3 to 28.6 mm (eight) and 0.51° and 0.53° (two); pairs 0.63 to 0.88; whole windows
+0.04 to 0.41. Undamaged, the same recording is 9.1 mm from its reference.
+
+`lever_arm_support` (new, **Advisory**, `camera_imu` 1.5 and `lidar_imu` 1.2 validators) shows the share of the lever arm's windows
+that had no gap. What it would do as a deciding check, among the results that pass everything else:
+
+| Limit | EuRoC: wrong results still accepted | EuRoC: good results refused | TUM-VI: good results refused |
+|---|---|---|---|
+| none (today) | 10 of 10 | 0 of 107 | 0 of 105 |
+| 0.1 of the windows | 5 | 17 | 31 |
+| 0.2 | 3 | 31 | 42 |
+| 0.3 | 2 | 49 | 55 |
+| **0.5**, the same half as for the pairs | **0** | 78 | 79 |
+| 10 s of windows, whatever the share | 4 | 21 | 42 |
+| 30 s of windows | 0 | 70 | 85 |
+
+Reading:
+- No limit separates them; only half of the windows or 30 s refuses all ten, at the price of most of the good ones. These are all
+  recordings with a gap every 0.7 to 5 s: one without gaps reads 1.0 and is never refused by a share.
+- All wrong results come from one recording, with gaps made by a script, and most lie just outside the tolerance. Whether the check should
+  decide is the owner's question; until then it is shown and decides nothing.
+- The estimate's own standard deviation does not separate them either, and may not decide (requirement 4.12.13).
+- `camera_imu_rotation` has no lever arm. Two of the ten are its concern: 0.51° and 0.53° at pair shares of 0.63 and 0.65, limit 0.5°.
+
+Runs: EuRoC `imu_april` 222, TUM-VI `calib-imu2` 132 (20 of the planned ones not run, for time) and 24 on `imu1`, `imu3`, `imu4`; patterns
+`rep` as above with seven phases each, and gaps of 0.06 to 0.4 s at random moments, 0.6 to 1.8 s apart on average.
+
+Also fixed: when one half had no time shift, its default of 0 was compared with the other half's, and for an offset under 5 ms that
+read as agreement. Such a half now counts as disagreeing, in all three kinds. No run is known in which it decided the outcome.
 
 ## LiDAR–IMU
 
@@ -142,6 +187,7 @@ diagnostic fields and, for the motion-based kinds, a passing `imu_support` check
 - Camera–IMU review window: **not yet**. The window and its rule are being reworked on `vnext/simple-collect`
   and take this over when the two branches are integrated.
 
-Tests (synthetic): `ImuRows.MissingSamplesAreEstimated`, `ImuRows.NpyRowsThatAreNotFiniteAreLeftOut`,
+Tests (synthetic): `GapsThatLeaveMostPairsAreStillJudgedByWhatIsLeft`, `AHalfWithoutATimeShiftDoesNotAgree`,
+`LeverArmSupportIsShownAndDecidesNothing`, `TheLeverArmNamesTheGapsThatTookItsData`, `ImuRows.MissingSamplesAreEstimated`, `ImuRows.NpyRowsThatAreNotFiniteAreLeftOut`,
 `MotionAcrossAnImuGapIsLeftOut`, `ImuGapsAreLeftOutAndCounted`, `EveryOtherRowMissingIsNotAccepted`,
 `MissingSamplesBreakTheSegmentAtRest`, `SamplesInBurstsAreNotCalledMissing`, and the hint in `test_gui_flow`.

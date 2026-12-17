@@ -335,5 +335,46 @@ TEST_F(LidarImuE2E, ImuGapsAreLeftOutAndCounted) {
   EXPECT_NE(all.find("the run leaves those out."), std::string::npos) << all;
 }
 
+// Less than half of the motion lost is not enough by itself: what is left has to carry the result. Each of these keeps
+// most pairs (imu_support passes) and is named by another check.
+TEST_F(LidarImuE2E, GapsThatLeaveMostPairsAreStillJudgedByWhatIsLeft) {
+  testing::LidarImuScene scene;
+  const auto judge = [&](const model::Run& r) {
+    std::map<std::string, model::CheckResult> by_id;
+    const auto v = engine_->validate(r.id, model::ValidationMode::Acceptance).value();
+    for (const auto& c : v.checks) by_id[c.id] = c;
+    EXPECT_EQ(by_id["imu_support"].status, model::CheckStatus::Passed) << by_id["imu_support"].reason;
+    by_id["outcome"].reason = model::to_string(v.outcome);
+    return by_id;
+  };
+
+  // Gaps in the second half only, too close together for the lever arm: that half has no estimate to compare.
+  scene.imu_gap_s = 0.1, scene.imu_gap_period_s = 0.6, scene.imu_gaps_from_s = 8;
+  const auto half = run(scene, "seq_half");
+  ASSERT_EQ(half.status, model::RunStatus::Succeeded) << half.message;
+  auto c = judge(half);
+  EXPECT_EQ(c["segment_translation_diff"].status, model::CheckStatus::Failed);
+  EXPECT_EQ(half.diagnostics["segments"]["translation_diff_m"], 1e9);
+  EXPECT_NE(c["outcome"].reason, model::to_string(model::Outcome::Passed));
+
+  // Short gaps all along: nearly all pairs stay, few windows of the lever arm do, and the advisory says so.
+  scene.imu_gap_s = 0.06, scene.imu_gap_period_s = 1.4, scene.imu_gaps_from_s = 0;
+  const auto often = run(scene, "seq_often");
+  ASSERT_EQ(often.status, model::RunStatus::Succeeded) << often.message;
+  c = judge(often);
+  EXPECT_GT(c["imu_support"].value.get<double>(), 0.8);
+  EXPECT_LT(c["lever_arm_support"].value.get<double>(), 0.4);
+  EXPECT_EQ(c["lever_arm_support"].check_class, model::CheckClass::Advisory);
+  EXPECT_EQ(c["lever_arm_support"].status, model::CheckStatus::Failed);
+  EXPECT_NE(c["lever_arm_support"].reason.find("windows of about 1 s"), std::string::npos) << c["lever_arm_support"].reason;
+
+  // No window of 1 s left at all: no result, and the message says why.
+  scene.imu_gap_period_s = 1.02;
+  const auto none = run(scene, "seq_none");
+  EXPECT_EQ(none.status, model::RunStatus::Failed);
+  EXPECT_NE(none.message.find("accelerometer fit failed"), std::string::npos) << none.message;
+  EXPECT_NE(none.message.find("more have an IMU gap within"), std::string::npos) << none.message;
+}
+
 }  // namespace
 }  // namespace mscal

@@ -16,6 +16,8 @@ programs work, never how fast they are.
 | 3 | Is LiDAR calibration part of it? Its results are candidates only (KI-2, KI-3, KI-4) | included, candidate only (2026-12-17) |
 | 4 | Camera resolution, rate and pixel format the rig must record (`docs/timing.md` item 1) | the sensor's own, unchanged, with its timestamps (2026-12-17). The rig's recording of 2026-12-16 was 1920×1200 `bayer_bggr8` at 20 Hz; B4 is read against 2448×2048 at 20 fps until the camera is confirmed |
 | 5 | Free space to keep, and the longest recording | 1 GiB (`--min-free-mb`), length open |
+| 6 | Which pictures of the camera step are kept | **all of them**; only the selected ones are used for the calibration, the status of the selection is kept, and the selection can be reviewed or changed later (2026-12-17) |
+| 7 | IMU data with gaps | a calibration fails when more than half of the motion is affected. Less than half is not enough by itself: the remaining motion and the continuity of its timing must meet the requirements too (2026-12-17). What guards this, and what does not yet: `docs/evidence/imu_loss.md` |
 
 ## A. Offline, on the development PC
 
@@ -79,6 +81,7 @@ default), more encoder threads, a lower rate or region in the camera, another di
 | D3 | Colours of one frame in a review window (pattern, `ReverseX/Y`); MB per frame against B4 | red is red; margins still hold |
 | D4a | For a 10 / 12-bit format: the camera's bit depth against the recorded `pixel_format`, and the largest stored value | the depth is the camera's, not a guess (a wrong depth makes every image 4x or 16x too dark) |
 | D4 | `mscal dataset timing` | device clocks and jitter reviewed; no synchronisation assumed |
+| D4b | Recording from the running ROS 2 drivers (after `docs/integration-plan.md`): `ros2 topic info -v` on both topics before, the drivers' rate before and while mscal listens | the rate does not change. With a driver that keeps an unlimited history, a reliable listener that stalls can hold single publish calls up (170 ms at most, a fake driver, 2026-12-17; none with a limited history); the bags do not say which the rig's drivers use |
 | D5 | The settings equal the snapshot afterwards; the rig's own software runs as before | unchanged |
 
 ## E. Sustained recordings (after D, owner present, same authorisation)
@@ -162,5 +165,6 @@ presented as valid, and whether anything the program drops is named.
 - Speed, heat and disk of the Jetson: B4 is the first measurement.
 - Behaviour on power loss: designed for, never tested (`docs/evidence/recording_reliability.md`).
 - Signing, or a package repository: the `.deb` is copied by hand, with its checksum.
-- How far an IMU may have gaps on this rig: the limit of `imu_support` rests on one marginal case in public data (KI-11).
+- How far an IMU may have gaps on this rig: the limit of `imu_support` rests on one marginal case in public data (KI-11), and whether
+  `lever_arm_support` should decide is open (KI-12).
 - A content hash catches a record that was changed, not one that was deliberately re-sealed (KI-8).
