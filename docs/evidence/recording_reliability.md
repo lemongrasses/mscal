@@ -115,9 +115,14 @@ This is the recorder alone, on a fast desktop. It says nothing about a Jetson, a
 and only 256 samples could wait meanwhile, pictures and IMU together: 1.3 s of an IMU at 200 Hz, 1.2 s with a camera. Now
 65 536 may wait (about 10 MB), and IMU samples are no longer refused because waiting pictures fill their 512 MiB.
 `Devices.ADiskThatStandsStillCostsNoImuSamples` holds the disk still for 6000 samples: before, 5772 were lost; now none, and
-pictures are still refused once their memory is used up. That a disk stall caused the loss in the long run is an inference: the
-log did not say which of the three drop counters it was (it does now), and 150 s with three programs syncing 2 GB each did
-not bring it back with either version.
+pictures are still refused once their memory is used up. In the long run itself the cause is an
+inference: its log did not say which of the three drop counters it was (it does now).
+
+Recordings from the same day show it directly. Three replays of EuRoC `imu_april` recorded in parallel by three programs
+(`mscal collect`, before the fix) lost 4 + 28, 7 + 85 and 10 + 107 pictures + IMU samples, every one counted as
+`dropped_queue`. The longest gap of all three falls on the same tenth of a second of the clock, though they began 1.2 s
+apart: something outside held the disk up. **Not shown yet:** a real stall that the new queue survived. Two attempts to bring one
+about (150 s beside three programs syncing 2 GB each; the three parallel replays again) lost nothing with either version.
 
 ### Pictures lost before mscal, over ROS 2 topics (same day, local fake driver, no sensor)
 
