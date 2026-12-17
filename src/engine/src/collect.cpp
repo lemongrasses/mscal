@@ -16,10 +16,10 @@
 #include <opencv2/imgproc.hpp>
 
 #include "mscal/devices/gates.hpp"
-#include "mscal/devices/recorder.hpp"
 #include "mscal/devices/ros2_device.hpp"
 #include "mscal/devices/sources.hpp"
 #include "mscal/engine/evidence.hpp"
+#include "mscal/engine/recording.hpp"
 #include "mscal/engine/timing.hpp"
 #include "sample_gray.hpp"
 
@@ -218,13 +218,12 @@ Result<std::unique_ptr<devices::Device>> replay_source(const fs::path& dataset, 
 
 // ---------------------------------------------------------------- Collector
 
-struct Collector::Impl final : devices::StreamSink {
+struct Collector::Impl final : RecordObserver {
   Engine& engine;
   std::unique_ptr<devices::Device> device;
   CollectRequest req;
   std::unique_ptr<CaptureSession> camera;        // intrinsics
   std::unique_ptr<CameraImuCaptureSession> rig;  // camera-IMU
-  std::unique_ptr<devices::Recorder> recorder;
   std::string camera_stream, imu_stream, stated_format;
 
   std::atomic<bool> stop_requested{false}, abandon{false}, recording_done{false};
@@ -278,7 +277,7 @@ struct Collector::Impl final : devices::StreamSink {
   }
 
   // ---- device thread
-  void image(devices::ImageSample s) override {
+  void image(const devices::ImageSample& s) override {
     if (s.stream != camera_stream) return;
     {
       std::lock_guard<std::mutex> lock(mu);
@@ -288,34 +287,26 @@ struct Collector::Impl final : devices::StreamSink {
       newest = s;  // an older frame nobody looked at yet is skipped
     }
     cv.notify_all();
-    recorder->image(std::move(s));
   }
-  void imu(devices::ImuSample s) override {
+  void imu(const devices::ImuSample& s) override {
     if (s.stream != imu_stream || req.kind != CollectKind::CameraImu) return;
-    {
-      std::lock_guard<std::mutex> lock(mu);
-      if (++st.imu_samples == 1) imu_first = s.stamp.host_ns;
-      imu_last = s.stamp.host_ns;
-      imu_at = std::chrono::steady_clock::now();
-      const auto finite = [](double x) { return std::isfinite(x); };
-      if (!std::all_of(s.gyro.begin(), s.gyro.end(), finite) || !std::all_of(s.accel.begin(), s.accel.end(), finite)) ++st.imu_unusable;
-      if (s.stamp.device_ns) {
-        ++imu_device_stamps;
-        if (imu_device_last && *s.stamp.device_ns <= *imu_device_last) ++imu_device_stuck;
-        imu_device_last = s.stamp.device_ns;
-      }
-      imu_queue.push_back(s);
+    std::lock_guard<std::mutex> lock(mu);
+    if (++st.imu_samples == 1) imu_first = s.stamp.host_ns;
+    imu_last = s.stamp.host_ns;
+    imu_at = std::chrono::steady_clock::now();
+    const auto finite = [](double x) { return std::isfinite(x); };
+    if (!std::all_of(s.gyro.begin(), s.gyro.end(), finite) || !std::all_of(s.accel.begin(), s.accel.end(), finite)) ++st.imu_unusable;
+    if (s.stamp.device_ns) {
+      ++imu_device_stamps;
+      if (imu_device_last && *s.stamp.device_ns <= *imu_device_last) ++imu_device_stuck;
+      imu_device_last = s.stamp.device_ns;
     }
-    recorder->imu(s);
+    imu_queue.push_back(s);
   }
-  void cloud(devices::CloudSample) override {}
   void lost(const std::string& stream, std::size_t total) override {
-    {
-      std::lock_guard<std::mutex> lock(mu);
-      if (stream == camera_stream) st.camera_lost = total;
-      if (stream == imu_stream) st.imu_lost = total;
-    }
-    recorder->lost(stream, total);
+    std::lock_guard<std::mutex> lock(mu);
+    if (stream == camera_stream) st.camera_lost = total;
+    if (stream == imu_stream) st.imu_lost = total;
   }
 
   // ---- analysis thread
@@ -404,22 +395,18 @@ struct Collector::Impl final : devices::StreamSink {
     st.kept = kept;
   }
 
-  void run() {
-    if (auto o = device->open(); !o.ok()) return fail(o.error().message);
-    for (const auto& s : device->streams()) {
+  // ---- RecordObserver, on the controller thread
+  Status opened(const devices::Device& d) override {
+    for (const auto& s : d.streams()) {
       if (s.kind == "images" && camera_stream.empty()) camera_stream = s.name, stated_format = s.pixel_format;
       if (s.kind == "imu" && imu_stream.empty()) imu_stream = s.name;
     }
-    if (camera_stream.empty()) return fail("The source has no camera.");
-    if (req.kind == CollectKind::CameraImu && imu_stream.empty()) return fail("The source has no IMU.");
-    devices::RecordOptions ro;
-    ro.out_dir = req.out_dir;
-    ro.min_free_bytes = req.min_free_bytes;
-    ro.free_space = req.free_space;
-    auto rec = devices::Recorder::create(*device, ro);
-    if (!rec.ok()) return fail(rec.error().message);
-    recorder = std::move(rec).value();
-    if (stop_requested) return give_up();
+    if (camera_stream.empty()) return make_error("collect.source", "The source has no camera.");
+    if (rig && imu_stream.empty()) return make_error("collect.source", "The source has no IMU.");
+    if (stop_requested) return make_error("collect.source", "Stopped before the recording began.");
+    return ok_status();
+  }
+  void recording() override {
     {
       std::lock_guard<std::mutex> lock(mu);
       st.state = CollectState::Recording;
@@ -427,43 +414,38 @@ struct Collector::Impl final : devices::StreamSink {
       began = std::chrono::steady_clock::now();
     }
     analyser = std::thread([this] { analyse(); });
-    std::string why;
-    if (auto s = device->start(*this); !s.ok()) {
-      why = s.error().message;
-    } else {
-      while (!stop_requested) {
-        if (device->wait_finished(0.05)) {
-          if (const std::string ended = device->ended_by_itself(); !ended.empty()) recorder->ends_early(ended);
-          break;
-        }
-        watch_disk();
-        std::lock_guard<std::mutex> lock(mu);
-        if (recorder->stopped() || !analysis_error.empty()) break;
-        if (std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count() >= req.max_duration_s) break;
-      }
-      device->stop();
-    }
+  }
+  bool goes_on() override {
+    watch_disk();
+    std::lock_guard<std::mutex> lock(mu);
+    return analysis_error.empty();
+  }
+  std::string ended() override {
     {
       std::lock_guard<std::mutex> lock(mu);
       recording_done = true;
-      if (why.empty()) why = analysis_error;
       st.elapsed_s = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
-      if (why.empty() && !abandon) st.state = CollectState::Checking;
+      if (analysis_error.empty() && !abandon) st.state = CollectState::Checking;
     }
     cv.notify_all();
     analyser.join();
-    if (why.empty()) {  // a picture analysed after the recording ended
-      std::lock_guard<std::mutex> lock(mu);
-      why = analysis_error;
-    }
-    if (!why.empty()) recorder->ends_early(why);
-    if (abandon) recorder->ends_early("closed before the recording was checked");
-    auto sum = recorder->finish();
+    std::lock_guard<std::mutex> lock(mu);
+    if (!analysis_error.empty()) return analysis_error;  // also from a picture analysed after the recording ended
+    return abandon ? "closed before the recording was checked" : "";
+  }
+
+  void run() {
+    RecordRequest rr;
+    rr.options.out_dir = req.out_dir;
+    rr.options.min_free_bytes = req.min_free_bytes;
+    rr.options.free_space = req.free_space;
+    rr.max_duration_s = req.max_duration_s;
+    const auto sum = record(*device, rr, &stop_requested, this);
     if (abandon) return;
-    if (!why.empty()) {
+    if (!analysis_error.empty()) {  // the analysis thread has ended
       std::size_t written = 0;
       if (sum.ok()) for (const auto& [name, c] : sum.value().streams) written += c.written;
-      return fail(why, written > 0);
+      return fail(analysis_error, written > 0);
     }
     if (!sum.ok()) return fail(sum.error().message);
     note_recording(sum.value());
@@ -489,11 +471,6 @@ struct Collector::Impl final : devices::StreamSink {
   }
   std::chrono::steady_clock::time_point disk_next;  // controller thread only
   std::optional<std::pair<std::chrono::steady_clock::time_point, std::uint64_t>> disk_first;
-
-  void give_up() {
-    (void)recorder->finish();
-    fail("Stopped before the recording began.");
-  }
 
   void note_recording(const devices::RecordSummary& sum) {
     std::lock_guard<std::mutex> lock(mu);

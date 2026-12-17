@@ -171,6 +171,57 @@ TEST_F(Devices, ReplayRecordsBackIdenticallyAndImportsWithItsTimeBase) {
   EXPECT_EQ(d.value().time_base.value("source", ""), "capture.json");
 }
 
+// Whoever looks on while a recording is made sees every sample that is written, and can end it, with a reason.
+TEST_F(Devices, AnObserverSeesWhatIsRecordedAndCanEndIt) {
+  struct Watch final : engine::RecordObserver {
+    std::string refuse, reason, order;
+    std::atomic<std::size_t> images{0}, imus{0};
+    std::size_t stop_after = 0;  // images; 0: never
+    Status opened(const devices::Device& d) override {
+      order += d.streams().empty() ? "-" : "o";
+      return refuse.empty() ? ok_status() : Status(make_error("test.refused", refuse));
+    }
+    void recording() override { order += "r"; }
+    bool goes_on() override { return stop_after == 0 || images < stop_after; }
+    std::string ended() override { return order += "e", reason; }
+    void image(const devices::ImageSample& s) override { images += s.data.empty() ? 0 : 1; }
+    void imu(const devices::ImuSample&) override { ++imus; }
+  };
+  const auto request = [&](const char* dir) {
+    engine::RecordRequest r;
+    r.options.out_dir = base_ / dir;
+    r.options.wait_when_full = true;
+    return r;
+  };
+  write_asl(base_ / "src");
+  Watch all;
+  auto sum = engine::record(*devices::make_replay_device(base_ / "src", "euroc_asl").value(), request("all"), nullptr, &all);
+  ASSERT_TRUE(sum.ok()) << sum.error().to_string();
+  EXPECT_EQ(all.order, "ore");
+  EXPECT_EQ(all.images, sum.value().streams.at("cam0").written);
+  EXPECT_EQ(all.imus, sum.value().streams.at("imu0").written);
+  EXPECT_EQ(sum.value().state, "complete");
+
+  Watch refused;
+  refused.refuse = "no";
+  sum = engine::record(*devices::make_replay_device(base_ / "src", "euroc_asl").value(), request("refused"), nullptr, &refused);
+  ASSERT_FALSE(sum.ok());
+  EXPECT_EQ(sum.error().message, "no");
+  EXPECT_EQ(refused.order, "o");
+  EXPECT_FALSE(fs::exists(base_ / "refused"));
+
+  Watch some;
+  some.stop_after = 3, some.reason = "seen enough";
+  devices::ReplayOptions slow;
+  slow.speed = 0.2;  // 10 images, 50 ms apart: 2.5 s
+  sum = engine::record(*devices::make_replay_device(base_ / "src", "euroc_asl", slow).value(), request("some"), nullptr, &some);
+  ASSERT_TRUE(sum.ok()) << sum.error().to_string();
+  EXPECT_EQ(sum.value().state, "stopped");
+  EXPECT_EQ(sum.value().stop_reason, "seen enough");
+  EXPECT_LT(sum.value().streams.at("cam0").written, 10u);
+  EXPECT_EQ(some.images, sum.value().streams.at("cam0").written);
+}
+
 TEST_F(Devices, HostReceiveTimeKeepsEachDeviceClockBesideTheData) {
   auto dev = devices::make_mock_device(devices::mock_camera_imu_rig(20));
   // Two clocks: recording on the devices' own time is refused.

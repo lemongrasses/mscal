@@ -27,7 +27,7 @@ adapter cannot open the camera while its driver runs.
 
 ## How
 
-- `engine::Collector` records with the ordinary Recorder and feeds the same capture sessions as the review windows
+- `engine::Collector` looks on while `engine::record` records (`RecordObserver`) and feeds the same capture sessions as the review windows
   (`CaptureSession::live`, `CameraImuCaptureSession::live`). After Stop the recording is imported and judged again from
   its files; only that verdict lets a task be made. Calibration still reads recordings only (ADR-0007 §1).
 - How an AprilGrid is printed (border, separated corners) is guessed live from one picture, for drawing only. The check
