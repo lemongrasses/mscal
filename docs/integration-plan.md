@@ -6,8 +6,12 @@ This plan was prepared from a review of that branch at `ba1560a` and agreed betw
 branches. `vnext/main` has not taken anything from the simple page yet.
 
 **State, 2026-12-17, evening:** steps 1 to 4, 6 and 8 are done on `vnext/simple-collect` (`275a8bb`; local, not pushed), reviewed by the
-core session by reading. Step 5 followed (`cef9ffc`). Open: 7 and 9. The full local CI with ARM64 passed on `275a8bb`; on
-`8739461`, with step 5 and `vnext/main` up to `59784c8`, it is running.
+core session by reading. Step 5 followed (`cef9ffc`). Open: 7 and 9. The full local CI with ARM64 passed on `275a8bb`. On
+`8739461`, with step 5 and `vnext/main` up to `59784c8`, it did **not** pass: three of the four jobs did, and the ARM64 dev job
+failed 1 of 267 tests, `GuiSimple.ThePageTheReviewAndTheProgramAgree`. It gave up after 60 s
+waiting for the page to finish replaying a recording, beside other heavy tests on the emulated ARM64, before any result was compared: no
+disagreement was seen, and none was ruled out by that run. Alone (emulated) it passed, in 162 s. That it was slow and not stuck is
+an inference until the full CI passes with a longer wait. Step 9 waits for that, on the final commit.
 
 ## Result of the review
 
