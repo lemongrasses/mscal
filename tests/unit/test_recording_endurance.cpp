@@ -249,7 +249,8 @@ void record_and_compare(const Plan& p) {
   const auto count = [&](const std::string& stream, std::size_t sent) {
     const auto& c = done.value().streams.at(stream);
     std::cout << stream << ": sent " << sent << ", received " << c.received << ", written " << c.written << ", dropped "
-              << c.dropped_queue + c.dropped_time + c.dropped_stopped << std::endl;
+              << c.dropped_queue << " with the queue full, " << c.dropped_time << " for their time, " << c.dropped_stopped
+              << " after the stop" << std::endl;
     EXPECT_EQ(c.received, sent);
     EXPECT_EQ(c.written + c.dropped_queue + c.dropped_time + c.dropped_stopped + c.write_errors, sent);
     EXPECT_EQ(c.write_errors, 0u);

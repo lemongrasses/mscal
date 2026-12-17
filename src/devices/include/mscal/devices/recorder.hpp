@@ -44,8 +44,10 @@ enum class TimeBase { HostReceive, Device };
 struct RecordOptions {
   fs::path out_dir;             // the dataset root (mav0/ and capture.json go here); must not exist or be empty
   TimeBase time_base = TimeBase::HostReceive;
-  std::size_t queue_capacity = 256;  // samples
-  std::size_t max_queue_bytes = std::size_t{512} << 20;  // and bytes of queued image / scan data (one sample always fits)
+  // What may wait while the disk stands still. Samples: 5 min at 200 Hz, about 10 MB. Bytes: image and scan data (one
+  // sample always fits); IMU samples are not refused for what the pictures take.
+  std::size_t queue_capacity = 65536;
+  std::size_t max_queue_bytes = std::size_t{512} << 20;
   std::size_t encoder_threads = 0;  // image files encoded in parallel; 0: half the cores, 1 to 4
   // A full queue makes the device wait instead of dropping: only for sources that are not real time
   // (replay as fast as possible, simulation). A live device never waits; it drops and counts.

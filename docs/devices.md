@@ -136,8 +136,10 @@ loss as far as the design allows (untested). Design (fixed before the code; test
 - **Keeping up with a camera.** PNG encoding of a colour (bgr8) frame takes longer than a 20 Hz frame period on
   one core (measured, `docs/evidence/recording_reliability.md`), so image files are encoded on `encoder_threads`
   threads (default half the cores, 1–4) while the writer commits their rows in arrival order; a frame that cannot
-  be written stops the recording after the rows before it. The queue is bounded by samples (`queue_capacity`) and by
-  bytes (`max_queue_bytes`, 512 MiB), so multi-megabyte frames cannot exhaust the memory of the recording computer.
+  be written stops the recording after the rows before it. The queue is bounded by samples (`queue_capacity`, 65536) and,
+  for images and scans, by bytes (`max_queue_bytes`, 512 MiB), so multi-megabyte frames cannot exhaust the memory of the
+  recording computer. A disk that stands still therefore costs pictures after about 11 s at 1920×1200 and 20 Hz, and IMU
+  samples only after minutes.
   Raw pixels are written with OpenCV's default PNG path (`png_compression = -1`, the fastest measured).
 - **In progress or interrupted.** The Recorder holds an exclusive `flock` on `mav0/` while it records (the
   manifest names the writing process and host). `check` reports such a folder as in progress; `recover` and import

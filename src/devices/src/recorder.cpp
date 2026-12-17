@@ -106,8 +106,11 @@ struct Recorder::Impl {
       ++it->second.counts.dropped_stopped;
       return false;
     }
-    // Bounded by samples and by bytes (camera frames of several MB each must not exhaust the memory).
-    auto full = [&] { return queue.size() >= opt.queue_capacity || (!queue.empty() && queued_bytes + bytes > opt.max_queue_bytes); };
+    // Bounded by samples and, for images and scans, by bytes (frames of several MB each must not exhaust the memory).
+    const bool large = it->second.desc.kind != "imu";
+    auto full = [&] {
+      return queue.size() >= opt.queue_capacity || (large && !queue.empty() && queued_bytes + bytes > opt.max_queue_bytes);
+    };
     if (opt.wait_when_full) space.wait(lock, [&] { return !full() || closing || halted; });
     if (halted) {
       ++it->second.counts.dropped_stopped;

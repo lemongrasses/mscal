@@ -107,8 +107,17 @@ environment variables (in the file).
 | Run | Sent | Written | Compared | Memory |
 |---|---|---|---|---|
 | 10 min, 1920×1200 `bayer_bggr8` at 20 Hz and IMU at 200 Hz | 12 000 pictures, 120 000 samples | all | all equal | 73 MiB after 1 min and at the end |
+| 100 min, IMU alone at 200 Hz, PC very busy (load up to 67: compilers, containers) | 1 200 000 samples | **2329 fewer**, all counted as dropped | the rest equal | 68 MiB after 10 min and at the end |
 
 This is the recorder alone, on a fast desktop. It says nothing about a Jetson, a real driver or the transport to mscal.
+
+**The 2329 lost samples are a defect, fixed the same day.** The rows are synced to the disk on the thread that writes them,
+and only 256 samples could wait meanwhile, pictures and IMU together: 1.3 s of an IMU at 200 Hz, 1.2 s with a camera. Now
+65 536 may wait (about 10 MB), and IMU samples are no longer refused because waiting pictures fill their 512 MiB.
+`Devices.ADiskThatStandsStillCostsNoImuSamples` holds the disk still for 6000 samples: before, 5772 were lost; now none, and
+pictures are still refused once their memory is used up. That a disk stall caused the loss in the long run is an inference: the
+log did not say which of the three drop counters it was (it does now), and 150 s with three programs syncing 2 GB each did
+not bring it back with either version.
 
 ### Pictures lost before mscal, over ROS 2 topics (same day, local fake driver, no sensor)
 
