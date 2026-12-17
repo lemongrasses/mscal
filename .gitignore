@@ -38,3 +38,6 @@ datasets/
 # Runtime outputs
 imgui.ini
 workspaces/
+
+# Team weekly reports (names, internal)
+/reports/
