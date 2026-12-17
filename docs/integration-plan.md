@@ -8,10 +8,17 @@ branches. `vnext/main` has not taken anything from the simple page yet.
 **State, 2026-12-17, evening:** steps 1 to 4, 6 and 8 are done on `vnext/simple-collect` (`275a8bb`; local, not pushed), reviewed by the
 core session by reading. Step 5 followed (`cef9ffc`). Open: 7 and 9. The full local CI with ARM64 passed on `275a8bb`. On
 `8739461`, with step 5 and `vnext/main` up to `59784c8`, it did **not** pass: three of the four jobs did, and the ARM64 dev job
-failed 1 of 267 tests, `GuiSimple.ThePageTheReviewAndTheProgramAgree`. It gave up after 60 s
-waiting for the page to finish replaying a recording, beside other heavy tests on the emulated ARM64, before any result was compared: no
-disagreement was seen, and none was ruled out by that run. Alone (emulated) it passed, in 162 s. That it was slow and not stuck is
-an inference until the full CI passes with a longer wait. Step 9 waits for that, on the final commit.
+failed 1 of 267 tests, `GuiSimple.ThePageTheReviewAndTheProgramAgree`. Two causes, both in the test:
+its 60 s wait for the page to finish replaying had almost no margin on emulated ARM64 (39 s alone, 53 to 56 s beside other load); and,
+found by the other session once the wait was longer, page and program had chosen different pictures (45 and 46, two copies of one view).
+Each had replayed the source, and a replay stamps pictures when it delivers them, so they judged two recordings. A gap over
+0.5 s before a picture makes `CaptureSession::choose` judge its movement against the next picture, not the one before. Changing only that gap
+in one recording brings the difference about; that it did so in the failing run is inferred, its files were gone. On one recording the choice does not
+vary. On `409727d` the program judges the page's own recording and the wait is 180 s; no calibration limit changed. The
+full local CI **passed** on that commit, all four jobs (232, 268, 232 and 268 tests), this test on emulated ARM64 beside the others in 252 s.
+Skipped as always there: the dataset and screenshot tests, and on ARM64 also the ROS 2 and rosbag ones. The CI does not build the ROS 2 listener (step 7);
+the other session built and tested it on this PC (`build/dev-ros2`, 268 tests). Its first wait took 95 s there and ended: slow, not stuck. The
+ARM64 package check passed on the same commit (emulated container, not a Jetson). Step 9 waits for the owner's go-ahead.
 
 ## Result of the review
 
