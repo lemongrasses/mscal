@@ -1,0 +1,267 @@
+// What the simple page draws (docs/direction.md): the picture with the map over it, and the bars. Both show the numbers of
+// the engine's verdict as they are; nothing is decided here.
+
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPainter>
+#include <QPainterPath>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <cmath>
+#include <functional>
+
+#include "gui.hpp"
+
+namespace mscal::gui {
+
+// ================================================================ view
+
+CollectView::CollectView(QWidget* parent) : QWidget(parent) {
+  setMinimumSize(360, 240);
+  setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
+}
+
+void CollectView::set_text(const QString& text) {
+  text_ = text;
+  image_ = {};
+  map_ = {};
+  badge_.clear();
+  update();
+}
+
+void CollectView::set_map(const engine::CollectMap& m) {
+  map_ = m;
+  update();
+}
+
+void CollectView::set_preview(engine::CollectPreview p, const QString& badge, const QColor& color) {
+  p_ = std::move(p);
+  image_ = QImage(p_.gray.data(), p_.width, p_.height, p_.width, QImage::Format_Grayscale8).copy();
+  badge_ = badge, color_ = color;
+  update();
+}
+
+void CollectView::settle(const engine::CollectMap& m) {
+  badge_.clear();
+  p_.detected = false;
+  set_map(m);
+}
+
+void CollectView::draw_map(QPainter& g, const QRectF& at) const {
+  const double k = at.width() / map_.width;
+  const auto place = [&](double x, double y) { return at.topLeft() + k * QPointF(x, y); };
+  g.save();
+  g.setClipRect(at);
+  if (map_.area_px > 0) {  // a result: covered, less sure, not checked, as circles (docs/direction.md)
+    const auto disc = [&](double radius) {
+      QPainterPath p;
+      if (radius > 0) p.addEllipse(place(map_.centre_x, map_.centre_y), k * radius, k * radius);
+      return p;
+    };
+    QPainterPath all;
+    all.addRect(at);
+    g.fillPath(disc(map_.reached_px), QColor(52, 168, 83, 60));
+    const QPainterPath unsure = disc(map_.area_px) - disc(map_.reached_px);
+    g.fillPath(unsure, QColor(242, 153, 0, 60));
+    g.fillPath(unsure, QBrush(QColor(255, 255, 255, 130), Qt::BDiagPattern));
+    g.fillPath(all - disc(std::max(map_.area_px, map_.reached_px)), QColor(32, 33, 36, 210));
+  }
+  // Places without the board are hatched; the covered ones are clear. No meaning by colour alone.
+  const double w = at.width() / std::max(1, map_.columns), h = at.height() / std::max(1, map_.rows);
+  for (std::size_t i = 0; i < map_.cells.size(); ++i) {
+    const auto c = static_cast<int>(i) % map_.columns, r = static_cast<int>(i) / map_.columns;
+    const QRectF cell(at.left() + c * w, at.top() + r * h, w, h);
+    if (map_.cells[i].covered || !map_.cells[i].counted) continue;
+    g.fillRect(cell, QColor(32, 33, 36, 120));
+    g.fillRect(cell, QBrush(QColor(255, 255, 255, 70), Qt::BDiagPattern));
+  }
+  // The circle to reach, and the one reached: they meet when the bar "Corners" is full.
+  const auto circle = [&](double radius, const QPen& pen) {
+    if (radius <= 0) return;
+    g.setBrush(Qt::NoBrush);
+    g.setPen(QPen(QColor(0, 0, 0, 140), pen.widthF() + 3));
+    g.drawEllipse(place(map_.centre_x, map_.centre_y), k * radius, k * radius);
+    g.setPen(pen);
+    g.drawEllipse(place(map_.centre_x, map_.centre_y), k * radius, k * radius);
+  };
+  circle(map_.needed_px, QPen(Qt::white, 3, Qt::DashLine));
+  circle(map_.reached_px, QPen(QColor("#34a853"), 4));
+  if (map_.go_to) {
+    const double size = 0.07 * at.height();
+    QPointF to = place((*map_.go_to)[0], (*map_.go_to)[1]);
+    to.setX(std::clamp(to.x(), at.left() + 1.3 * size, at.right() - 1.3 * size));
+    to.setY(std::clamp(to.y(), at.top() + 1.3 * size, at.bottom() - 1.3 * size));
+    QPointF way = to - at.center();
+    way /= std::max(1.0, std::hypot(way.x(), way.y()));
+    const QPointF side(-way.y(), way.x()), from = to - 4.2 * size * way, tip = to - 1.2 * size * way;
+    g.setPen(Qt::NoPen);
+    g.setBrush(QColor("#f29900"));
+    const double b = 0.28 * size;
+    g.setPen(QPen(QColor(32, 33, 36), 2));
+    g.drawPolygon(QPolygonF(QVector<QPointF>{from + b * side, tip - size * way + b * side, tip - size * way + 2.4 * b * side, tip,
+                            tip - size * way - 2.4 * b * side, tip - size * way - b * side, from - b * side}));
+    g.setBrush(Qt::NoBrush);
+    g.setPen(QPen(QColor(32, 33, 36), 9));
+    g.drawEllipse(to, size, size);
+    g.setPen(QPen(QColor("#f29900"), 5));
+    g.drawEllipse(to, size, size);
+  }
+  g.restore();
+}
+
+void CollectView::paintEvent(QPaintEvent*) {
+  QPainter g(this);
+  g.fillRect(rect(), QColor("#202124"));
+  g.setRenderHint(QPainter::Antialiasing);
+  g.setRenderHint(QPainter::SmoothPixmapTransform);
+  QFont f = font();
+  const bool mapped = map_.width > 0 && map_.height > 0;
+  if (image_.isNull() && !mapped) {
+    f.setPointSizeF(f.pointSizeF() * 1.5);
+    g.setFont(f);
+    g.setPen(QColor("#e8eaed"));
+    g.drawText(rect().adjusted(40, 20, -40, -20), Qt::AlignCenter | Qt::TextWordWrap, text_);
+    return;
+  }
+  const double W = image_.isNull() ? map_.width : p_.width, H = image_.isNull() ? map_.height : p_.height;
+  const double legend = mapped ? 34 : 0;  // a line below the picture says what is drawn
+  const double k = std::min(width() / W, (height() - legend) / H);
+  const QRectF at((width() - k * W) / 2, (height() - legend - k * H) / 2, k * W, k * H);
+  if (image_.isNull()) g.fillRect(at, QColor("#5f6368"));
+  else g.drawImage(at, image_);
+  if (mapped) draw_map(g, at);
+  g.setBrush(Qt::NoBrush);
+  g.setPen(QPen(QColor("#34a853"), 2));
+  if (!image_.isNull() && p_.detected) {
+    for (const auto& c : p_.corners) g.drawEllipse(at.topLeft() + k * QPointF(c[0], c[1]), 3.5, 3.5);
+  }
+  if (mapped) {
+    g.setFont(f);
+    const double y = at.bottom() + legend / 2;
+    double x = at.left() + 4;
+    const auto entry = [&](const QString& text, const std::function<void(const QRectF&)>& sign) {
+      sign(QRectF(x, y - 8, 26, 16));
+      g.setPen(QColor("#e8eaed"));
+      const double w = g.fontMetrics().horizontalAdvance(text);
+      g.drawText(QRectF(x + 32, y - legend / 2, w + 4, legend), Qt::AlignVCenter | Qt::AlignLeft, text);
+      x += 32 + w + 22;
+    };
+    const auto patch = [&](const QRectF& r, const QColor& c, bool hatched) {
+      g.fillRect(r, c);
+      if (hatched) g.fillRect(r, QBrush(QColor(255, 255, 255, 170), Qt::BDiagPattern));
+      g.setPen(QPen(QColor("#9aa0a6"), 1)), g.drawRect(r);
+    };
+    const bool result = map_.area_px > 0;
+    if (result) {
+      entry("covered by pictures", [&](const QRectF& r) { patch(r, QColor("#4f8a60"), false); });
+      if (map_.area_px > map_.reached_px) entry("less sure: no pictures", [&](const QRectF& r) { patch(r, QColor("#8a6f45"), true); });
+      const double far = std::hypot(std::max(map_.centre_x, map_.width - map_.centre_x), std::max(map_.centre_y, map_.height - map_.centre_y));
+      if (std::max(map_.area_px, map_.reached_px) < far - 1) entry("not checked", [&](const QRectF& r) { patch(r, QColor("#202124"), false); });
+    } else {
+      entry("board not shown here yet", [&](const QRectF& r) { patch(r, QColor("#5f6368"), true); });
+    }
+    const auto line = [&](const QRectF& r, const QPen& pen) { g.setPen(pen), g.drawLine(QPointF(r.left(), y), QPointF(r.right(), y)); };
+    if (!result) entry("reached", [&](const QRectF& r) { line(r, QPen(QColor("#34a853"), 4)); });
+    if (map_.needed_px > 0) entry("to reach", [&](const QRectF& r) { line(r, QPen(Qt::white, 3, Qt::DashLine)); });
+  }
+  if (!badge_.isEmpty()) {
+    f.setBold(true);
+    f.setPointSizeF(f.pointSizeF() * 1.4);
+    g.setFont(f);
+    const QRectF box = g.fontMetrics().boundingRect(badge_).adjusted(0, 0, 24, 12);
+    // Top left, or top right when the arrow points there.
+    const bool away = mapped && map_.go_to && (*map_.go_to)[0] < map_.width / 2.0 && (*map_.go_to)[1] < map_.height / 2.0;
+    const QRectF place(away ? at.right() - 12 - box.width() : at.left() + 12, at.top() + 12, box.width(), box.height());
+    g.setPen(Qt::NoPen);
+    g.setBrush(color_);
+    g.drawRoundedRect(place, 6, 6);
+    g.setPen(Qt::white);
+    g.drawText(place, Qt::AlignCenter, badge_);
+  }
+}
+
+// ================================================================ bars
+
+// A bar with the limit marked on it when that is not its end.
+class CollectMeter : public QWidget {
+ public:
+  explicit CollectMeter(QWidget* parent = nullptr) : QWidget(parent) { setFixedHeight(16), setMinimumWidth(80); }
+  void set(const engine::CollectBar& b) {
+    b_ = b;
+    update();
+  }
+
+ protected:
+  void paintEvent(QPaintEvent*) override {
+    QPainter g(this);
+    g.setRenderHint(QPainter::Antialiasing);
+    g.setPen(Qt::NoPen);
+    const QRectF all(0, 1, width(), 14);
+    QPainterPath round;
+    round.addRoundedRect(all, 7, 7);
+    g.setClipPath(round);
+    g.fillRect(all, QColor("#dadce0"));
+    g.fillRect(QRectF(0, 1, width() * std::clamp(b_.progress, 0.0, 1.0), 14), QColor(b_.ok ? "#188038" : b_.required ? "#f29900" : "#9aa0a6"));
+    g.setClipping(false);
+    if (b_.limit_at < 1) {
+      g.setBrush(QColor("#202124"));
+      g.drawRect(QRectF(width() * b_.limit_at - 1.5, 0, 3, 16));
+    }
+  }
+
+ private:
+  engine::CollectBar b_;
+};
+
+CollectBars::CollectBars(const QString& title, const QString& prefix, bool judged, QWidget* parent)
+    : QWidget(parent), prefix_(prefix), judged_(judged), title_(new QLabel) {
+  rows_at_ = new QVBoxLayout(this);
+  rows_at_->setContentsMargins(0, 0, 0, 0);
+  QFont f = title_->font();
+  f.setBold(true);
+  title_->setFont(f);
+  rows_at_->addWidget(title_);
+  set_title(title);
+  hide();
+}
+
+void CollectBars::set_title(const QString& title) {
+  title_->setText(title);
+  title_->setVisible(!title.isEmpty());
+}
+
+void CollectBars::show_bars(const std::vector<engine::CollectBar>& bars) {
+  bool same = bars.size() == rows_.size();
+  for (std::size_t i = 0; same && i < bars.size(); ++i) same = bars[i].id == rows_[i].id;
+  if (!same) {
+    while (rows_at_->count() > 1) {
+      auto* item = rows_at_->takeAt(1);
+      delete item->widget();
+      delete item;
+    }
+    rows_.clear();
+    for (const auto& b : bars) {
+      auto* row = new QWidget;
+      auto* r = new QHBoxLayout(row);
+      r->setContentsMargins(0, 0, 0, 0);
+      Row w{b.id, new QLabel(qs(b.label)), new QLabel, new CollectMeter};
+      w.label->setMinimumWidth(155);
+      w.text->setMinimumWidth(192);
+      w.meter->setObjectName(prefix_ + qs(b.id));
+      w.text->setObjectName(prefix_ + qs(b.id) + "_text");
+      r->addWidget(w.label), r->addWidget(w.meter, 1), r->addWidget(w.text);
+      rows_at_->addWidget(row);
+      rows_.push_back(w);
+    }
+  }
+  for (std::size_t i = 0; i < bars.size(); ++i) {
+    const auto& b = bars[i];
+    rows_[i].meter->set(b);
+    rows_[i].text->setText((b.ok ? "✓ " : judged_ && b.required ? "✗ " : "") + qs(b.text));  // not by colour alone
+    rows_[i].label->setToolTip(b.required ? "" : "Makes the result better; not required");
+  }
+  setVisible(!bars.empty());
+}
+
+}  // namespace mscal::gui

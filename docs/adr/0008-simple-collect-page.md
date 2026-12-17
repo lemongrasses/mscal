@@ -91,6 +91,24 @@ reviewed and changed later. The choice belongs to the task, so no recording and 
   window and beside it what the newest run did with each picture (in the result, kept aside to check it, dropped as an
   outlier; from the run's own `selection`): used does not mean that it is in the result.
 
+## What the page draws
+
+Owner, 2026-12-18: the simple page is the GUI, and a picture is understood faster than text ([direction.md](../direction.md)).
+The engine measures and the page draws; `mscal collect` says the same in text.
+
+- **Camera, collecting** (`CollectVerdict::map`). Over the live picture: the cells in which no picture showed the board yet
+  are hatched, two circles show how far two pictures reach and how far they have to, and an arrow goes to the place the
+  sentence speaks of. The cells are the 8 x 6 that `coverage_fraction` counts (`coverage_cells`, one function for the check and
+  the drawing). The circle to reach is the area of use less one cell, because `radial_coverage` passes there; drawn at the
+  area itself, the bar would be full with the circle not yet reached. No arrow when the sentence is about tilt or distance.
+- The covered area decides, and now has its bar, *Area* (before, it decided without being shown).
+- **The result** (`collect_result`). Numbers against their limits in plain words ("Turning speed 0.08, needs 0.20 rad/s");
+  an error is a bar with its limit marked. Checks that did not pass, and a few numbers that always say how good the result is;
+  the checks' own sentences are under *Details*. A number that failed is never rounded onto its limit. The bars of the
+  recording stay beside it under a title of their own, because the two can differ near a limit.
+- On a camera result, circles from the validation's `area_of_use`: covered by pictures, less sure (the lens model continues
+  there without pictures), not checked. No error for each place: there are too few corners in one to say it honestly.
+
 ## Consequences
 
 - Host receive time includes the driver's and the middleware's delay, and its jitter. The IMU driver's header stamps
@@ -117,6 +135,8 @@ reviewed and changed later. The choice belongs to the task, so no recording and 
 | Half-size against full search, 37 + 40 + 40 rig pictures | recorded data | board found in 33 / 23 / 39 against 30 / 18 / 36; 3 to 4 times faster on the PC |
 | `mscal collect camera --replay` on the rig's Jetson, 12 s of a rig recording at 20 Hz beside the running drivers | real computer, recorded data | about 5 searches per second, 1.4 cores, no dropped sample reported |
 | The page's complete flows (`test_gui_simple`) | synthetic, real widgets | passed |
+| Three rig recordings and EuRoC `cam_april` played through the page with the map and the new result (2026-12-18) | recorded data | verdicts as before: the rig's three NOT ENOUGH and failed, EuRoC ENOUGH and passed; the pictures were looked at. Nobody has used it on the rig yet |
+| `coverage_fraction` before and after the cells got their own function, 500 random sets of corners, also on and beyond the image edge | synthetic | equal |
 
 **Not done yet:** a recording from the live sensors through mscal (it needs the owner's policy file and somebody to move
 the board), and any camera-IMU result from the rig.

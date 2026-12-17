@@ -568,6 +568,7 @@ RadialReach CaptureSession::radial_reach(const TrialFit* trial) const {
   namespace ci = algorithms::camera_intrinsics;
   RadialReach r;
   const cv::Size size(impl_->width, impl_->height);
+  r.width = impl_->width, r.height = impl_->height;
   r.centre_x = impl_->width / 2.0, r.centre_y = impl_->height / 2.0;
   if (trial && trial->solved) r.centre_x = trial->cx, r.centre_y = trial->cy;
   r.corner_px = ci::corner_radius_px(r.centre_x, r.centre_y, size);
@@ -594,6 +595,9 @@ RadialReach CaptureSession::radial_reach(const TrialFit* trial) const {
   }
   r.supported_px = ci::supported_radius_px(r.centre_x, r.centre_y, views);
   r.covered = ci::coverage_fraction_within(views, size, r.centre_x, r.centre_y, r.valid_image_px);
+  const auto grid = ci::coverage_cells(views, size, r.centre_x, r.centre_y, r.valid_image_px);
+  r.columns = grid.columns, r.rows = grid.rows;
+  for (const auto& cell : grid.cells) r.cells.push_back({cell.counted, cell.hit});
   if (r.supported_px <= 0) return r;  // NoData
   r.extrapolated_px = std::max(0.0, r.area_px - r.supported_px);
   r.extrapolation_ratio = r.area_px / r.supported_px;

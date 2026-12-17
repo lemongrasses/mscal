@@ -1118,13 +1118,11 @@ int main(int argc, char** argv) {
     auto val = eng->validate(done.value().id, mscal::model::ValidationMode::Acceptance);
     if (!val.ok()) { rc = fail(val.error()); return; }
     std::cout << "validation " << val.value().id << ": " << en::outcome_text(*eng, val.value()) << "\n";
-    for (const auto& k : val.value().checks) {
-      // As on the page: what did not decide is not shown as something to mend.
-      if (k.status == mscal::model::CheckStatus::Passed || k.check_class == mscal::model::CheckClass::Advisory || !k.enabled) continue;
-      const std::string advice = en::collect_advice(req.kind, k);
-      std::cout << "  " << k.id << " " << mscal::model::to_string(k.status) << " (" << k.value.dump() << ")" << (advice.empty() ? "" : ": " + advice) << "\n";
-    }
-    for (const auto& n : en::collect_result_notes(req.kind, done.value(), val.value())) std::cout << "  note: " << n << "\n";
+    const auto result = en::collect_result(req.kind, done.value(), val.value());
+    for (const auto& b : result.bars) std::printf("  %-22s %s %s\n", b.label.c_str(), b.ok ? "ok " : "NO ", b.text.c_str());
+    for (const auto& a : result.advice) std::cout << "  to do: " << a << "\n";
+    for (const auto& n : result.notes) std::cout << "  note: " << n << "\n";
+    for (const auto& d : result.details) std::cout << "  details: " << d << "\n";
     if (val.value().outcome != mscal::model::Outcome::Passed) rc = 3;
     else std::cout << "use this result: mscal adopt " << val.value().id << " --yes\n";
   });

@@ -2,7 +2,10 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <cmath>
 #include <cstdlib>
+#include <limits>
 #include <random>
 
 #include "camera_intrinsics/camera_intrinsics.hpp"
@@ -310,6 +313,57 @@ TEST(CameraIntrinsics, ValidImageRadiusFollowsTheLitArea) {
   View centre;
   centre.image_points = {{250, 250}, {270, 270}, {250, 270}, {270, 250}};
   EXPECT_DOUBLE_EQ(coverage_fraction_within({centre}, {512, 512}, 256, 256, 70.0), 1.0);
+}
+
+// The rule written out a second time, as it was before the cells had a function of their own: the check must not have
+// changed, and the page draws the cells the check counts.
+double covered_as_before(const std::vector<View>& views, cv::Size size, double cx, double cy, double valid_radius_px) {
+  bool cell[6][8] = {};
+  for (const auto& v : views) {
+    for (const auto& p : v.image_points) {
+      const int c = std::clamp(static_cast<int>(p.x / static_cast<float>(size.width) * 8), 0, 7);
+      const int r = std::clamp(static_cast<int>(p.y / static_cast<float>(size.height) * 6), 0, 5);
+      cell[r][c] = true;
+    }
+  }
+  int hit = 0, counted = 0;
+  for (int r = 0; r < 6; ++r) {
+    for (int c = 0; c < 8; ++c) {
+      if (std::hypot((c + 0.5) * size.width / 8 - cx, (r + 0.5) * size.height / 6 - cy) > valid_radius_px) continue;
+      ++counted;
+      hit += cell[r][c] ? 1 : 0;
+    }
+  }
+  return counted ? static_cast<double>(hit) / counted : 0.0;
+}
+
+TEST(CameraIntrinsicsAreaOfUse, TheCellsAreThoseOfTheFraction) {
+  std::mt19937 rng(7);
+  const auto pick = [&](double lo, double hi) { return std::uniform_real_distribution<double>(lo, hi)(rng); };
+  int partly = 0;
+  for (int k = 0; k < 500; ++k) {
+    const cv::Size size(static_cast<int>(pick(300, 2000)), static_cast<int>(pick(300, 1300)));
+    std::vector<View> views(static_cast<std::size_t>(pick(0, 5)));
+    for (auto& v : views) {
+      for (int i = 0; i < 12; ++i) {  // also beyond the edges
+        v.image_points.emplace_back(static_cast<float>(pick(-0.1, 1.1) * size.width), static_cast<float>(pick(-0.1, 1.1) * size.height));
+      }
+      const auto w = static_cast<float>(size.width), h = static_cast<float>(size.height);
+      if (k % 5 == 0) v.image_points.insert(v.image_points.end(), {{0, 0}, {w, h}, {w, 0}, {w / 8, h / 6}});  // and on them
+    }
+    const double cx = size.width * pick(0.4, 0.6), cy = size.height * pick(0.4, 0.6);
+    const double radius = k % 10 == 0 ? std::numeric_limits<double>::infinity() : pick(0, 0.7) * size.width;
+    const auto grid = coverage_cells(views, size, cx, cy, radius);
+    ASSERT_EQ(grid.cells.size(), static_cast<std::size_t>(grid.columns * grid.rows));
+    int counted = 0, hit = 0;
+    for (const auto& c : grid.cells) counted += c.counted, hit += c.counted && c.hit;
+    const double f = coverage_fraction_within(views, size, cx, cy, radius);
+    EXPECT_DOUBLE_EQ(f, counted ? static_cast<double>(hit) / counted : 0.0);
+    EXPECT_DOUBLE_EQ(f, covered_as_before(views, size, cx, cy, radius));
+    partly += f > 0 && f < 1;
+  }
+  EXPECT_GT(partly, 200);
+  EXPECT_DOUBLE_EQ(coverage_fraction_within({}, {640, 480}, 320, 240, 0), 0.0);  // no cell counts
 }
 
 }  // namespace

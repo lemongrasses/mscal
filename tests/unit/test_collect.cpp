@@ -183,6 +183,41 @@ TEST(CollectVerdictTest, IntrinsicsNeedWhatTheValidatorChecks) {
   EXPECT_FALSE(judge_intrinsics({}, {}, {}).enough);
 }
 
+// The map is drawn with the numbers the bars are judged by (docs/direction.md, rule 5).
+TEST(CollectVerdictTest, TheMapShowsTheRuleThatDecides) {
+  CaptureCoverage c;
+  c.x = c.y = c.size = c.skew = 1, c.accepted = 30;
+  RadialReach r;
+  r.width = 640, r.height = 480, r.centre_x = 322, r.centre_y = 238;
+  r.state = RadialReach::State::Tolerated, r.area_px = 400, r.cell_px = 80, r.supported_px = 325, r.covered = 0.8;
+  r.quarter_px = {400, 410, 150, 405};
+  const TrialFit t{24, true, 8.0, 0.3};
+  const auto reach = [](const CollectVerdict& v) { return *std::find_if(v.bars.begin(), v.bars.end(), [](const auto& b) { return b.id == "reach"; }); };
+  auto v = judge_intrinsics(c, r, t);
+  EXPECT_TRUE(v.enough);
+  EXPECT_EQ(v.map.needed_px, 320);  // not 400: the check passes one cell earlier
+  EXPECT_TRUE(reach(v).ok && v.map.reached_px >= v.map.needed_px);
+  EXPECT_FALSE(v.map.go_to.has_value());
+  r.state = RadialReach::State::Short, r.supported_px = 319;
+  v = judge_intrinsics(c, r, t);
+  EXPECT_FALSE(reach(v).ok || v.map.reached_px >= v.map.needed_px);
+  // The arrow points where the sentence does: the bottom right, on the circle to reach.
+  EXPECT_NE(v.next.find("bottom right corner"), std::string::npos) << v.next;
+  ASSERT_TRUE(v.map.go_to.has_value());
+  const auto [x, y] = *v.map.go_to;
+  EXPECT_GT(x, r.centre_x);
+  EXPECT_GT(y, r.centre_y);
+  EXPECT_NEAR(std::hypot(x - r.centre_x, y - r.centre_y), v.map.needed_px, 1e-6);
+  // A sentence about something else has no place.
+  EXPECT_FALSE(judge_intrinsics(c, r, {24, true, 3.0, 0.3}).map.go_to.has_value());
+  // The area decides too, and has its bar.
+  r.state = RadialReach::State::Reached, r.covered = 0.39;
+  v = judge_intrinsics(c, r, t);
+  EXPECT_FALSE(v.enough);
+  EXPECT_TRUE(std::any_of(v.bars.begin(), v.bars.end(), [](const auto& b) { return b.id == "area" && b.required && !b.ok; }));
+  EXPECT_EQ(judge_intrinsics({}, {}, {}).map.width, 0);
+}
+
 TEST_F(CollectTest, LimitsAreTheValidatorsDefaults) {
   const auto l = limits_of(*engine_);
   const auto algo = engine_->registry().algorithm("camera_intrinsics.opencv");
@@ -207,6 +242,74 @@ TEST(CollectVerdictTest, ASkippedCheckGivesItsOwnReason) {
   EXPECT_NE(collect_advice(CollectKind::CameraImu, c).find("cable"), std::string::npos);
   c.status = model::CheckStatus::Skipped, c.reason = "run the task again";
   EXPECT_EQ(collect_advice(CollectKind::CameraImu, c), "run the task again");
+}
+
+// What a validated result says on the page: the numbers against their limits in plain words, the exact words apart.
+TEST(CollectResultTest, AFailedCheckIsSaidInPlainWords) {
+  const auto check = [](const char* id, model::CheckStatus st, Json value, Json limit, const char* cmp, const char* unit) {
+    model::CheckResult c;
+    c.id = id, c.title = std::string("title of ") + id, c.status = st, c.value = value, c.threshold = limit, c.comparator = cmp, c.unit = unit;
+    if (st == model::CheckStatus::Failed) c.reason = "value violates";
+    return c;
+  };
+  const auto find = [](const CollectResult& r, const std::string& id) -> const CollectBar* {
+    const auto it = std::find_if(r.bars.begin(), r.bars.end(), [&](const auto& b) { return b.id == id; });
+    return it == r.bars.end() ? nullptr : &*it;
+  };
+  using S = model::CheckStatus;
+  model::Run run;
+  model::Validation v;
+  v.outcome = model::Outcome::Failed;
+  v.checks = {check("rotational_excitation", S::Failed, 0.082596, 0.2, ">=", "rad/s"), check("residual_rms", S::Passed, 0.01, 0.05, "<=", "rad/s"),
+              check("segment_rotation_diff", S::Passed, 0.1, 1.0, "<=", "deg"), check("segment_translation_diff", S::Failed, 0.04, 0.02, "<=", "m"),
+              check("correlation_peak", S::Skipped, Json(), 0.9, ">=", ""), check("gravity_magnitude", S::Failed, 0.1001, 0.1, "<=", "m/s^2")};
+  v.checks.push_back(check("translation_std", S::Failed, 1, 0.005, "<=", "m"));
+  v.checks.back().check_class = model::CheckClass::Advisory;
+  auto r = collect_result(CollectKind::CameraImu, run, v);
+  EXPECT_FALSE(r.passed);
+  const auto* turning = find(r, "rotational_excitation");
+  ASSERT_NE(turning, nullptr);
+  EXPECT_EQ(turning->label + ": " + turning->text, "Turning speed: 0.08, needs 0.20 rad/s");
+  EXPECT_FALSE(turning->ok);
+  EXPECT_NEAR(turning->progress, 0.413, 1e-3);
+  // An error is full at one and a half times its limit, which is marked.
+  const auto* residual = find(r, "residual_rms");
+  ASSERT_NE(residual, nullptr);
+  EXPECT_TRUE(residual->ok);
+  EXPECT_LT(residual->progress, residual->limit_at);
+  const auto* halves = find(r, "segment_translation_diff");
+  ASSERT_NE(halves, nullptr);
+  EXPECT_EQ(halves->text, "40, at most 20 mm");
+  EXPECT_GT(halves->progress, halves->limit_at);
+  EXPECT_EQ(find(r, "gravity_magnitude")->text, "just over 0.10, at most 0.10 m/s²");  // not as if it were met
+  EXPECT_EQ(find(r, "correlation_peak")->text, "not measured");
+  EXPECT_EQ(find(r, "segment_rotation_diff"), nullptr);  // passed, and not one of the few that are always shown
+  EXPECT_EQ(find(r, "translation_std"), nullptr);        // advisory
+  EXPECT_FALSE(r.bars.front().ok);                       // what did not pass comes first
+  EXPECT_TRUE(r.bars.back().ok);
+  EXPECT_EQ(r.advice.front(), "Turn the rig more, about every axis.");
+  EXPECT_EQ(r.details.front(), "title of rotational_excitation: value violates");
+  EXPECT_EQ(r.map.width, 0);
+
+  // Camera: the circles of the area of use, and the corners counted as while collecting.
+  run.result = {{"width", 640}, {"height", 480}};
+  v.data = {{"area_of_use", {{"radius_px", 400.0}, {"supported_radius_px", 250.0}, {"principal_point", {321.0, 239.0}}}}};
+  v.checks = {check("radial_coverage", S::Failed, 330.0, 400.0, ">=", "px")};
+  r = collect_result(CollectKind::CameraIntrinsics, run, v);
+  EXPECT_EQ(r.bars.front().text, "250, needs 320 px");
+  EXPECT_EQ(r.map.reached_px, 250);
+  EXPECT_EQ(r.map.needed_px, 320);
+  EXPECT_EQ(r.map.area_px, 400);
+  EXPECT_EQ(r.map.centre_x, 321);
+  v.outcome = model::Outcome::Passed, v.checks = {check("radial_coverage", S::Passed, 410.0, 400.0, ">=", "px")};
+  v.data["area_of_use"]["supported_radius_px"] = 330.0;
+  r = collect_result(CollectKind::CameraIntrinsics, run, v);
+  EXPECT_TRUE(r.passed && r.advice.empty() && r.details.empty());
+  EXPECT_EQ(r.map.needed_px, 0);
+  EXPECT_LT(r.map.reached_px, r.map.area_px);  // the part that is less sure is still shown
+  // A record without any of it (validated by something older) has no map and does no harm.
+  v.data = Json();
+  EXPECT_EQ(collect_result(CollectKind::CameraIntrinsics, run, v).map.width, 0);
 }
 
 TEST(CollectVerdictTest, CameraImuNamesTheWeakAxis) {

@@ -133,6 +133,11 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   EXPECT_EQ(headline(), "NOT ENOUGH YET");
   wait_until([] { return false; }, 2500);
   shot("4_collecting");
+  const auto* view = page().findChild<CollectView*>();
+  EXPECT_EQ(view->map().width, 640);
+  EXPECT_GT(view->map().needed_px, 0);
+  ASSERT_EQ(view->map().cells.size(), 48u);
+  EXPECT_TRUE(std::any_of(view->map().cells.begin(), view->map().cells.end(), [](const auto& c) { return c.covered; }));
   // Compute becomes available with ENOUGH; one press closes, checks, computes and validates.
   ASSERT_TRUE(wait_until([&] { return headline() == "ENOUGH"; }, kHang)) << text("simple_hint");
   shot("5_enough");
@@ -181,6 +186,7 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   EXPECT_TRUE(b("simple_camera")->text().contains("done"));
   EXPECT_TRUE(b("simple_review")->isVisible());  // also later, of the result in use
   shot("7_in_use");
+  EXPECT_EQ(view->map().width, 0);  // of a collection, not of the result in use
   // Step 2 is open now; the other pages know the result; a restart shows it.
   b("simple_camera_imu")->click();
   EXPECT_TRUE(b("simple_start")->isEnabled());
@@ -404,6 +410,44 @@ TEST_F(GuiSimple, NotEnoughIsSaidAndAFailedResultIsNotOffered) {
   EXPECT_FALSE(b("simple_use")->isVisible());
   EXPECT_EQ(b("simple_start")->text(), "Collect again");
   shot("9_failed");
+}
+
+// Enough places for a result, but the board always flat to the camera: the check says so in numbers a user can read, and
+// the bars of the recording stay beside it.
+TEST_F(GuiSimple, AFailedCheckIsSaidInPlainWords) {
+  open_with_board();
+  source([](ScriptedDevice& d) {
+    for (int i = 0; i < 24; ++i) {
+      mscal::testing::Pose p;
+      const double z = i < 12 ? 0.5 : 0.75;
+      p.rvec = cv::Vec3d(0.06 * (i % 3 - 1), 0.06 * (i % 2), 0);
+      p.tvec = cv::Vec3d(z * (-0.55 + 0.23 * (i % 4)), z * (-0.38 + 0.19 * (i / 4 % 3)), z);
+      d.images.push_back(mscal::testing::render_checkerboard(mscal::testing::kK, p, 6, 9, 0.03, {640, 480}));
+    }
+    d.repeats = 5;
+  });
+  b("simple_start")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Collected; }, kHang)) << headline() << text("simple_hint");
+  EXPECT_EQ(headline(), "NOT ENOUGH");
+  b("simple_compute")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, kHang));
+  ASSERT_EQ(page().stage(), Stage::Failed);
+  ASSERT_NE(page().findChild<QWidget*>("result_pose_diversity"), nullptr) << text("simple_details_text");
+  const std::string tilt = text("result_pose_diversity_text");
+  EXPECT_EQ(tilt.rfind("✗ ", 0), 0u) << tilt;
+  EXPECT_NE(tilt.find(", needs 5.0°"), std::string::npos) << tilt;
+  EXPECT_NE(text("simple_hint").find("Tilt the board more"), std::string::npos) << text("simple_hint");
+  EXPECT_TRUE(page().findChild<QWidget*>("bar_tilt")->isVisible());
+  EXPECT_EQ(text("simple_notes").find("violates"), std::string::npos) << text("simple_notes");
+  EXPECT_FALSE(page().findChild<QLabel*>("simple_details_text")->isVisible());
+  const auto& map = page().findChild<CollectView*>()->map();
+  EXPECT_EQ(map.width, 640);
+  EXPECT_GT(map.area_px, 0);
+  shot("9a_failed_check");
+  b("simple_details")->click();
+  EXPECT_TRUE(page().findChild<QLabel*>("simple_details_text")->isVisible());
+  EXPECT_NE(text("simple_details_text").find("tilt spread"), std::string::npos) << text("simple_details_text");
+  shot("9b_details");
 }
 
 TEST_F(GuiSimple, TheClosedGateIsExplainedAndNotOpened) {

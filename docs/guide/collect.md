@@ -6,10 +6,16 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
    checkerboard). Show the board in the middle, in every corner, near, far and tilted, and hold it still for a moment
    each time. Pictures are taken by themselves; the page says what to do next. Every picture is recorded (about 2 GB a
    minute from a large camera) and the best ones are chosen when you stop, so stop when it is enough.
+   On the picture, the hatched places have not seen the board yet, the orange arrow goes to the place that is missing, and
+   the green circle has to grow to the dashed one.
 2. When it says **ENOUGH** (it beeps once), press **Compute**. If the result **Passed**, press **Use this result**.
 3. **2 Camera + IMU.** Fix the board, point the camera at it, press **Start collecting**, and turn the rig back and forth
    about every axis for a minute with the board in view. Then **Compute** as before. Set a short, fixed exposure in the
    camera's driver first.
+
+Beside a result are its numbers with their limits; on an error bar the black mark is the limit, and the bar has to end before
+it. Over the picture: green is covered by pictures, hatched is less sure because no picture reached it, dark was not checked.
+*Details* has the checks' exact words.
 
 **Review pictures…** (camera) shows which pictures the calibration uses, why others were left out, and what the last
 calculation did with each. Leave pictures out or use others, then press **Calculate again**: this makes a new calculation;
@@ -36,7 +42,7 @@ sensors, a recording. **Advanced…** has everything else (LiDAR, IMU noise, all
 | The disk is almost full | The recording ends by itself before the disk is full. Delete old folders in `recordings` that no result needs, or stop earlier |
 | While collecting it looked like enough … | The recording is checked as a whole after Stop, and that check decides: collect again a little longer, as the page says |
 | Which sensor? | This folder has several cameras or IMUs; use a folder of its own for each |
-| Did not pass | What to do differently, and the checks that failed |
+| Did not pass | What to do differently; ✗ marks the numbers that missed their limit |
 
 "Enough" is a prediction from the same limits the result is checked against later. Only the result's own checks decide.
 The same in a terminal: `mscal collect camera --ros2 --target board.yaml --compute`. With `--check FOLDER` instead of `--ros2`

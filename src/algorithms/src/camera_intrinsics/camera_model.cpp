@@ -259,24 +259,33 @@ double coverage_fraction(const std::vector<View>& views, cv::Size size) {
   return coverage_fraction_within(views, size, size.width / 2.0, size.height / 2.0, std::numeric_limits<double>::infinity());
 }
 
-double coverage_fraction_within(const std::vector<View>& views, cv::Size size, double cx, double cy, double valid_radius_px) {
+CoverageCells coverage_cells(const std::vector<View>& views, cv::Size size, double cx, double cy, double valid_radius_px) {
   constexpr int kCols = 8, kRows = 6;
-  bool cell[kRows][kCols] = {};
+  CoverageCells out;
+  out.columns = kCols, out.rows = kRows;
+  out.cells.resize(static_cast<std::size_t>(kCols) * kRows);
+  const auto at = [&](int r, int c) -> CoverageCells::Cell& { return out.cells[static_cast<std::size_t>(r) * kCols + static_cast<std::size_t>(c)]; };
   for (const auto& v : views) {
     for (const auto& p : v.image_points) {
       const int c = std::clamp(static_cast<int>(p.x / static_cast<float>(size.width) * kCols), 0, kCols - 1);
       const int r = std::clamp(static_cast<int>(p.y / static_cast<float>(size.height) * kRows), 0, kRows - 1);
-      cell[r][c] = true;
+      at(r, c).hit = true;
     }
   }
-  int hit = 0, counted = 0;
   for (int r = 0; r < kRows; ++r) {
     for (int c = 0; c < kCols; ++c) {
       const double u = (c + 0.5) * size.width / kCols, w = (r + 0.5) * size.height / kRows;
-      if (std::hypot(u - cx, w - cy) > valid_radius_px) continue;
-      ++counted;
-      hit += cell[r][c] ? 1 : 0;
+      at(r, c).counted = !(std::hypot(u - cx, w - cy) > valid_radius_px);
     }
+  }
+  return out;
+}
+
+double coverage_fraction_within(const std::vector<View>& views, cv::Size size, double cx, double cy, double valid_radius_px) {
+  int hit = 0, counted = 0;
+  for (const auto& cell : coverage_cells(views, size, cx, cy, valid_radius_px).cells) {
+    counted += cell.counted ? 1 : 0;
+    hit += cell.counted && cell.hit ? 1 : 0;
   }
   return counted ? static_cast<double>(hit) / counted : 0.0;
 }
