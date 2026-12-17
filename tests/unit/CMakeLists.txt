@@ -37,7 +37,7 @@ if(MSCAL_BUILD_GUI)
 endif()
 mscal_add_test(test_imu_noise SOURCES test_imu_noise.cpp LIBS mscal::algorithms)
 target_include_directories(test_imu_noise PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)
-mscal_add_test(test_camera_imu SOURCES test_camera_imu.cpp LIBS mscal::algorithms opencv_calib3d)
+mscal_add_test(test_camera_imu SOURCES test_camera_imu.cpp LIBS mscal::algorithms mscal::data opencv_calib3d)
 target_include_directories(test_camera_imu PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)
 mscal_add_test(test_camera_imu_refine SOURCES test_camera_imu_refine.cpp
                LIBS mscal::algorithms mscal::targets mscal::data opencv_calib3d)

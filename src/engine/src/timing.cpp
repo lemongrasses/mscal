@@ -2,7 +2,6 @@
 
 #include "mscal/engine/timing.hpp"
 
-#include <map>
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
@@ -62,7 +61,6 @@ Result<TimingReport> dataset_timing(Engine& engine, const std::string& dataset_i
   auto reader = data::open_reader(d.value().reader, root);
   if (!reader.ok()) return reader.error();
   TimingReport rep;
-  std::map<std::string, std::string> unusable;  // IMU stream -> the reader's note
   rep.dataset_id = d.value().id;
   rep.dataset_name = d.value().name;
   rep.time_base = reader.value()->time_base();
@@ -96,7 +94,11 @@ Result<TimingReport> dataset_timing(Engine& engine, const std::string& dataset_i
       s.non_increasing = c.value().non_increasing;
       s.gaps = c.value().gaps;
       s.unusable_rows = c.value().unusable_rows;
-      unusable[si.name] = c.value().unusable_note();
+      s.missing_samples = c.value().missing_samples;
+      s.missing_ratio = c.value().missing_ratio();
+      s.long_gaps = c.value().long_gaps;
+      s.nominal_interval_s = c.value().nominal_dt_s;
+      s.loss_note = c.value().loss_note();
       rep.streams.push_back(s);
     }
   }
@@ -187,14 +189,19 @@ Result<TimingReport> dataset_timing(Engine& engine, const std::string& dataset_i
       rep.findings.push_back(s.stream + ": no timestamps (time-based calibrations cannot use this stream)");
       continue;
     }
-    if (s.unusable_rows) {
-      rep.findings.push_back(s.stream + ": " + unusable[s.stream] + fmt("; count and rate (%.1f Hz) may not be the sensor's", s.rate_hz));
+    if (!s.loss_note.empty()) {
+      rep.findings.push_back(s.stream + ": " + s.loss_note +
+                             (s.missing_ratio >= 0.01 && s.nominal_interval_s > 0 ? fmt(" (%.1f Hz recorded, sampled at about %.1f Hz)", s.rate_hz, 1 / s.nominal_interval_s)
+                                                       : std::string()));
     }
     if (s.non_increasing) {
       rep.findings.push_back(s.stream + ": " + std::to_string(s.non_increasing) +
                              " timestamps do not increase (a stepped or reset clock, or repeated samples)");
     }
-    if (s.gaps) {
+    if (s.gaps && s.kind == "imu" && s.loss_note.empty()) {  // late, not lost: receive times arrive in bursts
+      rep.findings.push_back(s.stream + ": " + std::to_string(s.gaps) + " sample intervals are over 3 times the mean" +
+                             fmt(" (largest %.1f ms), but no sample is seen to be missing: they arrive unevenly", s.largest_interval_s * 1e3));
+    } else if (s.gaps) {
       rep.findings.push_back(s.stream + ": " + std::to_string(s.gaps) + " gaps over 3 sample intervals" +
                              fmt(" (largest %.1f ms)", s.largest_interval_s * 1e3));
     }
@@ -260,6 +267,10 @@ model::Json to_json(const TimingReport& r) {
                        {"interval_jitter", s.interval_jitter}, {"largest_interval_s", s.largest_interval_s},
                        {"non_increasing", s.non_increasing}, {"gaps", s.gaps},
                        {"unusable_rows", s.unusable_rows}});
+    if (s.kind == "imu") {
+      streams.back().update({{"missing_samples", s.missing_samples}, {"missing_ratio", s.missing_ratio}, {"long_gaps", s.long_gaps},
+                             {"nominal_interval_s", s.nominal_interval_s}});
+    }
   }
   return {{"dataset_id", r.dataset_id}, {"dataset", r.dataset_name}, {"streams", streams}, {"time_base", r.time_base},
           {"converter", r.converter}, {"device_clocks", r.device_clocks}, {"findings", r.findings}};

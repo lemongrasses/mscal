@@ -28,7 +28,11 @@ struct StreamTiming {
   double interval_jitter = 0;  // max |dt - mean dt| / mean dt
   double largest_interval_s = 0;
   std::size_t non_increasing = 0, gaps = 0;  // gaps: intervals over 3 mean intervals
-  std::size_t unusable_rows = 0;             // IMU rows without a usable sample (KI-11)
+  // IMU streams (KI-11, data::ImuColumns): rows without a usable sample, samples missing (these included) and
+  // their share, the interval the sensor sampled at, gaps the solvers leave out, and all of it in words.
+  std::size_t unusable_rows = 0, missing_samples = 0, long_gaps = 0;
+  double missing_ratio = 0, nominal_interval_s = 0;
+  std::string loss_note;  // "" when nothing was lost
 };
 
 struct TimingReport {

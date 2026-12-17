@@ -17,26 +17,33 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
-## KI-11 Unusable IMU rows were dropped without a word, and the noise result changed — resolved (reporting) 2026-12-16
+## KI-11 Unusable IMU rows were dropped without a word, and the noise result changed — resolved (reporting 2026-12-16, acceptance 2026-12-17)
 
 - Seen: 2026-12-16, same review (synthetic test). The CSV readers skipped a row with too few columns, text, `nan`,
   `inf` or an overflowing value, and kept no count. With every other row of a 200 Hz recording unusable,
   `mscal dataset timing` said 100 Hz and `findings: none`: each interval doubles, so nothing jitters or reaches the
   3x gap limit.
 - Effect: on 700 s of synthetic white noise, accel y noise density read 1.011e-3 instead of 7.18e-4 (+41 %, the
-  square root of the halved rate). `white_noise_fit`, `rate_jitter` and `split_consistency` passed; only `duration_s`
-  failed, because the test recording is short. A long recording would not have had that failure.
-- A NaN inside a TUM-VI `.npy` failed the mandatory `white_noise_fit` (safe), but nothing named the cause.
-- Fix: the readers count such rows (`ImuColumns::unusable_rows`). `mscal dataset timing` reports them as a finding and
-  in `--json`; IMU noise, camera–IMU and LiDAR–IMU runs say it in their message and record the count in their
-  diagnostics. **No acceptance rule changed**: such a run can still pass, with the caution in its message. Whether it
-  should fail is the owner's decision.
-- Control: no row is reported on any real IMU stream on the development PC (EuRoC, TUM-VI 512 / 1024, the converted
-  Hilti recordings, and the 79 964 381 rows of the TUM-VI static `.npy`).
-- Still silent: the capture-review windows do not show the count, and an image list (`data.csv`) row whose timestamp
-  cannot be read is skipped uncounted (a listed image that is missing is counted).
-- Tests: `ImuRows.UnusableRowsAreLeftOutAndCounted`, `EngineTest.DatasetTimingFindsGapsAndSteppedClocks`. The notes in
-  camera–IMU and LiDAR–IMU runs have no test of their own.
+  square root of the halved rate). On 8000 s of the same, where the duration check no longer helps, the run **passed**.
+- Reporting (2026-12-16): unusable rows are counted and named by `mscal dataset timing` and in the runs' messages.
+- Acceptance (owner's request, 2026-12-17; evidence in `docs/evidence/imu_loss.md`). No limit on the missing share:
+  half of the samples lost evenly does a motion-based calibration no measurable harm, while a few long gaps do.
+  - The readers estimate the samples missing from the intervals, whether or not a row was left behind, and every
+    reader leaves unusable rows out (the `.npy` reader kept them as NaN).
+  - IMU noise: `rate_jitter` (limit unchanged) compares the longest interval with the sensor's own, so the recording
+    above fails, with the size of the error in the reason.
+  - Camera–IMU (both kinds) and LiDAR–IMU: motion across a gap over 50 ms is left out instead of interpolated, and the
+    new Required check `imu_support` asks that at least half of the frame or scan pairs remain.
+- Effect on existing workspaces: stored validations do not change. Validating a camera–IMU or LiDAR–IMU run made before
+  this **again** gives Inconclusive ("run the task again"), because such a run did not record its gaps.
+- Control: results and earlier checks are identical in five runs on three real recordings without loss. The rig's healthy recording
+  of 2026-12-16, whose receive times arrive in bursts, reports no loss.
+- Limits: the 0.5 rests on one marginal case, and is carried over to LiDAR–IMU without evidence of its own. Loss so
+  regular that a steady slower rate is left cannot be seen when no row is left behind.
+  In a stream that arrives in bursts, a loss shorter than 50 ms looks like a late arrival and is not counted.
+- Still silent: the camera–IMU review window (it takes this over with the integration of `vnext/simple-collect`), and an
+  image list (`data.csv`) row whose timestamp cannot be read (a listed image that is missing is counted).
+- Tests: `ImuRows.*`, `EngineTest.DatasetTimingFindsGapsAndSteppedClocks`, and those listed in the evidence file.
 
 ## KI-10 A number too large in the input aborted mscal with a core dump — resolved 2026-12-16
 

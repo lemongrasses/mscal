@@ -159,7 +159,7 @@ class AllanAlgorithm final : public Algorithm {
     std::vector<std::array<double, 2>> half_n(6, {std::nan(""), std::nan("")}), half_k(6, {std::nan(""), std::nan("")});
     std::array<double, 6> means{};
     Json stats;
-    std::string unusable;  // said in the run's message: fewer samples at a wrong rate scale every density
+    std::string lost;  // said in the run's message: fewer samples at a wrong rate scale every density
     std::atomic<int> done{0};
     for (int batch = 0; batch < 2; ++batch) {  // 3 axes in memory at a time
       ctx.progress({"read", std::string("reading ") + (batch ? "accelerometer" : "gyroscope") + " samples", -1});
@@ -175,8 +175,14 @@ class AllanAlgorithm final : public Algorithm {
                  {"sample_rate_hz", 1.0 / c.dt_mean_s}, {"dt_max_dev_ratio", c.dt_max_dev_ratio},
                  {"t_first_s", c.t_first_s}, {"t_last_s", c.t_last_s}};
         for (auto it = c.extra.begin(); it != c.extra.end(); ++it) stats[it.key()] = it.value();
-        if (c.unusable_rows) stats["unusable_rows"] = c.unusable_rows;
-        unusable = c.unusable_note();
+        if (c.missing_samples) {  // the rate and every density assume that none is
+          stats["unusable_rows"] = c.unusable_rows;
+          stats["missing_samples"] = c.missing_samples;
+          stats["missing_ratio"] = c.missing_ratio();
+          stats["nominal_dt_s"] = c.nominal_dt_s;
+          stats["dt_max_s"] = c.dt_max_s;
+        }
+        lost = c.loss_note();
       }
       const double t0 = c.dt_mean_s;  // MATLAB: fs = 1/mean(diff(t))
       const auto ms = cluster_sizes(c.count, s.max_num_m);
@@ -297,7 +303,7 @@ class AllanAlgorithm final : public Algorithm {
     std::snprintf(msg, sizeof(msg), "Allan variance on %.0f s at %.1f Hz", stats["duration_s"].get<double>(),
                   stats["sample_rate_hz"].get<double>());
     out.message = msg;
-    if (!unusable.empty()) out.message += "; caution: " + unusable;
+    if (!lost.empty()) out.message += "; caution: " + lost;
     return out;
   }
 
@@ -316,6 +322,25 @@ class AllanAlgorithm final : public Algorithm {
 };
 
 // ---------------------------------------------------------------- validator
+
+// The largest deviation of a sample interval. When samples are missing it is taken from the interval the sensor
+// sampled at, not only from the mean: with every other row lost all intervals are equal, at half the rate.
+model::CheckResult rate_jitter(const CheckSpec& spec, const Json& thr, const Json& d) {
+  if (d.value("unusable_rows", 0.0) > 0 && !d.contains("nominal_dt_s")) {  // algorithm 1.1 counted them, no more
+    return skipped_check(spec, "the run counted unusable IMU rows without measuring the interval they left; run the task again");
+  }
+  double v = d.value("dt_max_dev_ratio", 1e9);
+  if (!d.contains("nominal_dt_s")) return numeric_check(spec, thr, v);
+  v = std::max(v, d.value("dt_max_s", 0.0) / d["nominal_dt_s"].get<double>() - 1.0);
+  auto r = numeric_check(spec, thr, v);
+  const double m = d.value("missing_ratio", 0.0);
+  char b[240];
+  std::snprintf(b, sizeof(b), "about %d IMU samples are missing (%.2g %%), the longest interval is %.4g s: white-noise densities read "
+                "about %.2g %% too high", d.value("missing_samples", 0), 100 * m, d.value("dt_max_s", 0.0),
+                100 * (1 / std::sqrt(1 - std::min(m, 0.999999)) - 1));
+  r.reason = b;
+  return r;
+}
 
 class AllanValidator final : public Validator {
  public:
@@ -369,7 +394,7 @@ class AllanValidator final : public Validator {
     };
     flag_check("white_noise_fit", all_fits("N"), "no slope -1/2 region found on at least one axis");
     out.checks.push_back(numeric_check(spec("duration_s"), thr, d.value("duration_s", 0.0)));
-    out.checks.push_back(numeric_check(spec("rate_jitter"), thr, d.value("dt_max_dev_ratio", 1e9)));
+    out.checks.push_back(rate_jitter(spec("rate_jitter"), thr, d));
     if (d.contains("split_half_N_max_rel_diff")) {
       const auto c = spec("split_consistency");
       out.checks.push_back(numeric_check(c, thr, d["split_half_N_max_rel_diff"].get<double>(), enabled(c)));

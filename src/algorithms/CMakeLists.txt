@@ -6,6 +6,7 @@ add_library(mscal_algorithms
   src/imu_noise/allan.cpp
   src/imu_noise/imu_noise.cpp
   src/camera_imu/rotation_offset.cpp
+  src/camera_imu/imu_support.cpp
   src/camera_imu/camera_imu.cpp
   src/camera_imu/lever_arm.cpp
   src/camera_imu/observations.cpp

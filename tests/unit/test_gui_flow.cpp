@@ -495,8 +495,8 @@ TEST(GuiFlow, ImuRecordingReviewCalibratesOverTheSegmentAtRest) {
       const double t = k * 0.01;
       const bool moving = t >= 120 && t < 130;
       const double w = moving ? std::sin(2 * M_PI * 0.8 * t) : 0.0;
-      f << 1000000000LL + static_cast<long long>(k) * 10000000LL << "," << w + gn(rng) << "," << gn(rng) << "," << gn(rng) << ","
-        << (moving ? 1.5 * w : 0.0) + an(rng) << "," << an(rng) << "," << 9.81 + an(rng) << "\n";
+      f << 1000000000LL + static_cast<long long>(k) * 10000000LL << "," << (k == 6000 ? "nan" : std::to_string(w + gn(rng))) << ","
+        << gn(rng) << "," << gn(rng) << "," << (moving ? 1.5 * w : 0.0) + an(rng) << "," << an(rng) << "," << 9.81 + an(rng) << "\n";
     }
   }
   {
@@ -539,6 +539,7 @@ TEST(GuiFlow, ImuRecordingReviewCalibratesOverTheSegmentAtRest) {
   EXPECT_TRUE(enabled_at_end);
   EXPECT_TRUE(bars.contains("of 200 s")) << bars.toStdString();
   EXPECT_TRUE(hints.contains("Motion or vibration")) << hints.toStdString();
+  EXPECT_TRUE(hints.contains("1 IMU rows hold no usable sample")) << hints.toStdString();  // KI-11
   // The new task covers the segment at rest; its run analysed only that segment.
   auto* history = open_tab(w, "History");
   QString record;

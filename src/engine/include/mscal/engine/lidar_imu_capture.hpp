@@ -36,6 +36,8 @@ struct LidarImuCaptureStatus {
   double scan_rate_hz = 0;
   std::size_t pairs = 0;                     // consecutive scan pairs the IMU covers, so far
   std::size_t required_pairs = 50;           // the run needs 50 registered pairs
+  std::size_t gap_pairs = 0;                 // pairs the run would leave out: an IMU gap within, so far
+  double required_support = 0.5;             // imu_support threshold (share of pairs without a gap)
   std::array<double, 3> rate_rms{};          // RMS of the mean rate between scans per IMU axis [rad/s]
   std::array<double, 3> excitation{};        // sqrt eigenvalues of its second moment, smallest first [rad/s]
   double required_rad_s = 0.2;               // rotational_excitation threshold
@@ -43,7 +45,7 @@ struct LidarImuCaptureStatus {
   double required_rad_s2 = 0.2;              // angular_acceleration_excitation threshold
   double overlap_s = 0;                      // time span where scans and IMU samples overlap
   bool clocks_known = true;                  // IMU and scans carry absolute times
-  bool enough = false;                       // both excitations and the pair count meet their checks
+  bool enough = false;                       // the excitations, pair count and IMU support meet their checks
   std::vector<std::string> hints;
 };
 

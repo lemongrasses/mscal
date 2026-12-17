@@ -31,6 +31,9 @@ struct ImuSample {
   cv::Vec3d gyro, accel;  // rad/s, m/s^2 (IMU frame)
 };
 
+// A sample interval over data::kImuGapS reaches into [t0, t1] (inside the span of `imu`).
+bool imu_gap(const std::vector<ImuSample>& imu, double t0, double t1);
+
 struct LeverArmParams {
   double window_s = 0.5;                  // spacing of the poses a, b, c
   double t_min = -1e300, t_max = 1e300;   // camera-time window used (for consistency halves)
@@ -45,6 +48,7 @@ struct LeverArmEstimate {
   double scale = 1.0;
   double residual_rms = 0;       // m/s per axis (velocity-difference equations), inliers
   std::size_t triples = 0, inliers = 0;
+  std::size_t gap_triples = 0;   // left out: an IMU gap within
   // Covariance of t_ci [m^2] from the residual, inflated by the overlap of the sliding windows.
   cv::Matx33d cov_t;
 };

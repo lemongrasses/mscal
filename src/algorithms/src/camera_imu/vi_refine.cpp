@@ -87,7 +87,7 @@ struct Preint {
 Preint preintegrate(const std::vector<ImuSample>& imu, double t0, double t1, const cv::Vec3d& bg, const cv::Vec3d& ba) {
   Preint P;
   P.bg0 = bg, P.ba0 = ba;
-  if (imu.empty() || t0 < imu.front().t || t1 > imu.back().t || t1 <= t0) return P;
+  if (imu.empty() || t0 < imu.front().t || t1 > imu.back().t || t1 <= t0 || imu_gap(imu, t0, t1)) return P;
   std::vector<ImuSample> s{sample_at(imu, t0)};
   auto it = std::upper_bound(imu.begin(), imu.end(), t0, [](double v, const ImuSample& x) { return v < x.t; });
   for (; it != imu.end() && it->t < t1; ++it) s.push_back(*it);
@@ -96,7 +96,6 @@ Preint preintegrate(const std::vector<ImuSample>& imu, double t0, double t1, con
   for (std::size_t k = 0; k + 1 < s.size(); ++k) {
     const double dt = s[k + 1].t - s[k].t;
     if (dt <= 0) continue;
-    if (dt > 0.05) return P;  // IMU gap
     const cv::Vec3d w = 0.5 * (s[k].gyro + s[k + 1].gyro) - bg;
     const cv::Vec3d a = 0.5 * (s[k].accel + s[k + 1].accel) - ba;
     const cv::Matx33d dRk = expm(w * dt);

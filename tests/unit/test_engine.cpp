@@ -637,5 +637,50 @@ TEST_F(EngineTest, DatasetTimingFindsGapsAndSteppedClocks) {
   EXPECT_EQ(all.find("cam0:"), std::string::npos) << all;
 }
 
+// Samples that arrive in bursts are late, not lost: the rig's receive times look like this (KI-11).
+TEST_F(EngineTest, SamplesInBurstsAreNotCalledMissing) {
+  ASSERT_TRUE(engine_->add_sensor("imu0", model::SensorRole::Imu).ok());
+  struct Case {
+    int batch;        // samples handed over at once, 100 Hz on average
+    int lost_from, lost_to;  // batches that never arrive
+  };
+  for (const Case c : {Case{4, 0, 0}, Case{10, 0, 0}, Case{10, 60, 80}}) {
+    SCOPED_TRACE(std::to_string(c.batch) + " at a time, " + std::to_string(c.lost_to - c.lost_from) + " batches lost");
+    const fs::path rec = root_ / ("bursts" + std::to_string(c.batch) + "_" + std::to_string(c.lost_to));
+    fs::create_directories(rec / "mav0" / "imu0");
+    {
+      std::ofstream imu(rec / "mav0" / "imu0" / "data.csv");
+      imu << "#timestamp [ns],w_RS_S_x [rad s^-1],w_RS_S_y [rad s^-1],w_RS_S_z [rad s^-1],a_RS_S_x [m s^-2],a_RS_S_y [m s^-2],"
+             "a_RS_S_z [m s^-2]\n";
+      for (int k = 0; k < 2000; ++k) {
+        const int b = k / c.batch;
+        if (b >= c.lost_from && b < c.lost_to) continue;
+        imu << 1'000'000'000LL + b * c.batch * 10'000'000LL + (k % c.batch) * 100'000LL << ",0,0,0,0,0,9.81\n";
+      }
+    }
+    DatasetImport imp;
+    imp.path = rec;
+    imp.reader = "euroc_asl";
+    imp.bindings["imu0"] = "imu0";
+    auto d = engine_->import_dataset(imp);
+    ASSERT_TRUE(d.ok()) << d.error().to_string();
+    auto t = dataset_timing(*engine_, d.value().id);
+    ASSERT_TRUE(t.ok()) << t.error().to_string();
+    ASSERT_EQ(t.value().streams.size(), 1u);
+    const auto& s = t.value().streams[0];
+    std::string all;
+    for (const auto& f : t.value().findings) all += f + "\n";
+    EXPECT_GT(s.gaps, 100u);  // over 3 times the mean interval
+    EXPECT_NEAR(static_cast<double>(s.missing_samples), (c.lost_to - c.lost_from) * c.batch, 2.0) << all;
+    if (c.batch == 4) {
+      EXPECT_EQ(s.loss_note, "");
+      EXPECT_EQ(all.find("gaps over"), std::string::npos) << all;
+      EXPECT_NE(all.find("no sample is seen to be missing"), std::string::npos) << all;
+    } else {
+      EXPECT_GT(s.long_gaps, 150u);  // 99 ms between batches: the motion in between is not measured at these times
+    }
+  }
+}
+
 }  // namespace
 }  // namespace mscal::engine

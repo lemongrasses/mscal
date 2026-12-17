@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <mutex>
@@ -23,8 +24,8 @@ using Row = std::array<double, 7>;
 
 // `ns_per_unit`: nanoseconds per unit of the time column (1 for ns, 1e9 for s), exact for these, so
 // the absolute origin of ns timestamps (~1.6e18) keeps every digit (a double scale of 1e-9 was ~100 ns off).
-// `unusable`: rows after the header that are not a sample, counted so that what is left out can be named.
-Result<std::vector<Row>> parse_rows(const fs::path& csv, long double ns_per_unit, std::size_t* unusable,
+// `unusable`: rows after the header that are not a sample, as build_columns takes them.
+Result<std::vector<Row>> parse_rows(const fs::path& csv, long double ns_per_unit, std::vector<std::size_t>* unusable,
                                     std::int64_t* origin_ns = nullptr) {
   std::ifstream in(csv);
   if (!in) return make_error("data.not_found", "cannot read '" + csv.string() + "'");
@@ -34,7 +35,7 @@ Result<std::vector<Row>> parse_rows(const fs::path& csv, long double ns_per_unit
   while (std::getline(in, line)) {
     if (line.find_first_not_of(" \t\r") == std::string::npos || line[0] == '#') continue;
     // Column names come before the first sample; text after it (e.g. "nan" as the time) is a bad row.
-    if (rows.empty() && *unusable == 0 && std::isalpha(static_cast<unsigned char>(line[0]))) continue;
+    if (rows.empty() && unusable->empty() && std::isalpha(static_cast<unsigned char>(line[0]))) continue;
     std::replace(line.begin(), line.end(), ',', ' ');
     std::istringstream ss(line);
     Row r{};
@@ -42,7 +43,7 @@ Result<std::vector<Row>> parse_rows(const fs::path& csv, long double ns_per_unit
     bool ok = static_cast<bool>(ss >> t);
     for (std::size_t k = 1; k < 7; ++k) ok = ok && static_cast<bool>(ss >> r[k]) && std::isfinite(r[k]);
     if (!ok) {
-      ++*unusable;
+      unusable->push_back(rows.size());
       continue;
     }
     raw_t.push_back(t);
@@ -56,9 +57,10 @@ Result<std::vector<Row>> parse_rows(const fs::path& csv, long double ns_per_unit
   return rows;
 }
 
-ImuColumns from_rows(const std::vector<Row>& rows, const std::vector<int>& axes, double a, double b) {
+ImuColumns from_rows(const std::vector<Row>& rows, const std::vector<std::size_t>& unusable, const std::vector<int>& axes,
+                     double a, double b) {
   return build_columns(rows.size(), [&](std::size_t i, int c) { return rows[i][static_cast<std::size_t>(c)]; },
-                       axes, a, b);
+                       axes, a, b, unusable);
 }
 
 // ---------------------------------------------------------------- TUM-VI .npy
@@ -82,7 +84,7 @@ class TumViNpyReader final : public DatasetReader {
                               {"file", file_.filename().string()}};
     if (rows_ > 1) {
       const auto* d = reinterpret_cast<const double*>(static_cast<const char*>(map_) + offset_);
-      details["duration_s"] = d[(rows_ - 1) * cols_] - d[0];
+      if (const double s = d[(rows_ - 1) * cols_] - d[0]; std::isfinite(s)) details["duration_s"] = s;
     }
     return {StreamInfo{"imu", "imu", rows_, details}};
   }
@@ -98,11 +100,26 @@ class TumViNpyReader final : public DatasetReader {
                               double b) const override {
     if (stream != "imu") return make_error("data.stream", "tum_vi_npy has only stream 'imu'");
     const auto* d = reinterpret_cast<const double*>(static_cast<const char*>(map_) + offset_);
-    const double t0 = d[0];
-    ImuColumns out = build_columns(rows_, [&](std::size_t i, int c) {
-      const double v = d[i * cols_ + static_cast<std::size_t>(c)];
+    std::call_once(scanned_, [&] {  // once per reader: capture reviews read it chunk by chunk
+      for (std::size_t i = 0; i < rows_; ++i) {
+        const double* row = d + i * cols_;
+        if (!std::all_of(row, row + 7, [](double v) { return std::isfinite(v); })) bad_.push_back(i);
+      }
+      if (bad_.empty()) return;  // the usual case needs no index
+      good_.reserve(rows_ - bad_.size());
+      for (std::size_t i = 0, k = 0; i < rows_; ++i) {
+        if (k < bad_.size() && bad_[k] == i) bad_[k++] = good_.size();  // from here: the usable rows before it
+        else good_.push_back(i);
+      }
+    });
+    const std::size_t n = bad_.empty() ? rows_ : good_.size();
+    if (n == 0) return make_error("data.format", "no usable IMU rows in '" + file_.string() + "'");
+    const auto at = [&](std::size_t i) { return d + (bad_.empty() ? i : good_[i]) * cols_; };
+    const double t0 = at(0)[0];
+    ImuColumns out = build_columns(n, [&](std::size_t i, int c) {
+      const double v = at(i)[c];
       return c == 0 ? v - t0 : v;
-    }, axes, a, b);
+    }, axes, a, b, bad_);
     if (cols_ >= 8) {  // temperature range (sampled) for the record
       double lo = 1e300, hi = -1e300;
       for (std::size_t i = 0; i < rows_; i += std::max<std::size_t>(1, rows_ / 10000)) {
@@ -111,13 +128,6 @@ class TumViNpyReader final : public DatasetReader {
       }
       out.extra["temperature_range"] = {lo, hi};
     }
-    std::call_once(scanned_, [&] {  // once per reader: capture reviews read it chunk by chunk
-      for (std::size_t i = 0; i < rows_; ++i) {
-        const double* row = d + i * cols_;
-        if (!std::all_of(row, row + 7, [](double v) { return std::isfinite(v); })) ++unusable_rows_;
-      }
-    });
-    out.unusable_rows = unusable_rows_;
     return out;
   }
 
@@ -164,7 +174,7 @@ class TumViNpyReader final : public DatasetReader {
 
   fs::path file_, root_;
   mutable std::once_flag scanned_;
-  mutable std::size_t unusable_rows_ = 0;
+  mutable std::vector<std::size_t> bad_, good_;  // rows without a usable sample; the others, if there are any
   void* map_ = nullptr;
   std::size_t size_ = 0, offset_ = 0, rows_ = 0, cols_ = 0;
 };
@@ -174,12 +184,12 @@ class TumViNpyReader final : public DatasetReader {
 class ImuCsvReader final : public DatasetReader {
  public:
   static Result<std::unique_ptr<DatasetReader>> open(const fs::path& file) {
-    std::size_t unusable = 0;
+    std::vector<std::size_t> unusable;
     auto rows = parse_rows(file, 1e9L, &unusable);
     if (!rows.ok()) return rows.error();
     std::unique_ptr<ImuCsvReader> r(new ImuCsvReader(file));
     r->rows_ = std::move(rows).value();
-    r->unusable_rows_ = unusable;
+    r->unusable_ = std::move(unusable);
     return std::unique_ptr<DatasetReader>(std::move(r));
   }
   std::string reader_id() const override { return "imu_csv"; }
@@ -197,22 +207,96 @@ class ImuCsvReader final : public DatasetReader {
   Result<ImuColumns> read_imu(const std::string& stream, const std::vector<int>& axes, double a,
                               double b) const override {
     if (stream != "imu") return make_error("data.stream", "imu_csv has only stream 'imu'");
-    ImuColumns out = from_rows(rows_, axes, a, b);
-    out.unusable_rows = unusable_rows_;
-    return out;
+    return from_rows(rows_, unusable_, axes, a, b);
   }
 
  private:
   explicit ImuCsvReader(fs::path file) : file_(std::move(file)), root_(file_) {}  // a dataset that is one file
   fs::path file_, root_;
   std::vector<Row> rows_;
-  std::size_t unusable_rows_ = 0;
+  std::vector<std::size_t> unusable_;
 };
+
+double quantile(std::vector<double>& v, double q) {
+  const auto at = v.begin() + static_cast<std::ptrdiff_t>(q * static_cast<double>(v.size()));
+  std::nth_element(v.begin(), at, v.end());
+  return *at;
+}
+
+// nominal_dt_s, loss_interval_s, missing_samples and long_gaps of `out` (count, times and unusable_rows set).
+// `row(i)`: the sample's place among all rows, the unusable ones included.
+void measure_loss(const std::function<double(std::size_t)>& t, const std::function<std::size_t(std::size_t)>& row, ImuColumns& out) {
+  if (!(out.dt_mean_s > 0)) return;
+  const std::size_t intervals = out.count - 1;
+  const std::size_t step = intervals / 1000000 + 1;  // recordings reach 80 million rows: an even sample of them
+  std::vector<double> dt;
+  for (std::size_t i = 0; i < intervals; i += step) dt.push_back((t(i + 1) - t(i)) / static_cast<double>(row(i + 1) - row(i)));
+  // The sample interval is the one the others are multiples of: the median, or the shortest tenth when so many
+  // samples are lost that the median is already two of them.
+  double nominal = 0;
+  bool regular = false;
+  const auto share = [&](const std::function<bool(double)>& is) {
+    return static_cast<double>(std::count_if(dt.begin(), dt.end(), is)) / static_cast<double>(dt.size());
+  };
+  for (const double q : {0.5, 0.1}) {
+    nominal = quantile(dt, q);
+    regular = nominal > 0 && share([&](double d) {
+                const double k = std::round(d / nominal);
+                return k >= 1 && std::abs(d / nominal - k) <= 0.35;
+              }) >= 0.9;
+    if (regular) break;
+  }
+  // The median interval at the rate over 1 s, so that a long pause does not count into it.
+  const auto by_rate = [&] {
+    std::vector<double> means;
+    for (std::size_t i = 0, j = 0; j < out.count; ++j) {
+      if (t(j) - t(i) < 1.0) continue;
+      means.push_back((t(j) - t(i)) / static_cast<double>(row(j) - row(i)));
+      i = j;
+    }
+    return means.empty() ? out.dt_mean_s : quantile(means, 0.5);
+  };
+  if (!regular) {
+    nominal = by_rate();
+  } else if (out.dt_mean_s > 3 * nominal) {
+    // Two thirds lost, or samples handed over in bursts: then the short interval is the transport's, it is the same
+    // in every second, and intervals of two or three samples, which random loss would leave, hardly occur.
+    const double rate = by_rate();
+    if (rate > 3 * nominal && share([&](double d) { return d > 1.5 * nominal && d < 3.5 * nominal; }) < 0.01) {
+      nominal = rate;
+      regular = false;
+    }
+  }
+  out.nominal_dt_s = nominal;
+  out.loss_interval_s = regular ? 1.5 * nominal : std::max(3 * nominal, kImuGapS);
+  double missing = 0;
+  std::size_t counted = 0;  // samples before this one are accounted for
+  for (std::size_t i = 0; i < intervals; ++i) {
+    const double d = t(i + 1) - t(i);
+    if (d > kImuGapS) ++out.long_gaps;
+    if (d <= out.loss_interval_s || i < counted) continue;
+    if (regular) {
+      missing += std::round(d / nominal) - 1;
+      continue;
+    }
+    // In bursts a long interval may only be late: what is lost is what the second after it did not bring either.
+    // The second ends where a burst does (the next long interval, if one comes within another second), as it began.
+    std::size_t j = i + 1;
+    while (j + 1 < out.count && t(j) - t(i + 1) < 1.0) ++j;
+    std::size_t e = j;
+    while (e + 1 < out.count && t(e + 1) - t(e) <= out.loss_interval_s && t(e) - t(j) < 1.0) ++e;
+    if (e + 1 == out.count || t(e + 1) - t(e) > out.loss_interval_s) j = e;
+    missing += std::max(0.0, std::round((t(j) - t(i)) / nominal - static_cast<double>(j - i)));
+    counted = j;
+  }
+  out.missing_samples = std::max(out.unusable_rows, static_cast<std::size_t>(std::max(0.0, missing)));
+}
 
 }  // namespace
 
 ImuColumns build_columns(std::size_t n, const std::function<double(std::size_t, int)>& get,
-                         const std::vector<int>& axes, double t_start_s, double t_end_s) {
+                         const std::vector<int>& axes, double t_start_s, double t_end_s,
+                         const std::vector<std::size_t>& unusable) {
   ImuColumns out;
   out.axes = axes;
   // Sample range [i0, i1) by time (timestamps are expected to increase; checked below).
@@ -234,6 +318,8 @@ ImuColumns build_columns(std::size_t n, const std::function<double(std::size_t, 
     i1 = lo;
   }
   out.count = i1 > i0 ? i1 - i0 : 0;
+  // A row between two ranges counts in the later one, so the counts of adjoining ranges add up.
+  for (const std::size_t p : unusable) out.unusable_rows += (p >= i0 && p < i1) || (p == n && i1 == n) ? 1 : 0;
   if (out.count < 2) return out;
   out.t_first_s = get(i0, 0);
   out.t_last_s = get(i1 - 1, 0);
@@ -249,6 +335,10 @@ ImuColumns build_columns(std::size_t n, const std::function<double(std::size_t, 
     prev = t;
   }
   out.dt_max_dev_ratio = out.dt_mean_s > 0 ? worst / out.dt_mean_s : 0;
+  measure_loss([&](std::size_t i) { return get(i0 + i, 0); },
+               [&](std::size_t i) {
+                 return unusable.empty() ? i : i + static_cast<std::size_t>(std::upper_bound(unusable.begin(), unusable.end(), i0 + i) - unusable.begin());
+               }, out);
   out.columns.resize(axes.size());
   for (std::size_t k = 0; k < axes.size(); ++k) {
     auto& col = out.columns[k];
@@ -261,12 +351,11 @@ ImuColumns build_columns(std::size_t n, const std::function<double(std::size_t, 
 
 Result<ImuColumns> read_asl_imu_csv(const fs::path& csv, const std::vector<int>& axes, double a, double b) {
   std::int64_t origin = 0;
-  std::size_t unusable = 0;
+  std::vector<std::size_t> unusable;
   auto rows = parse_rows(csv, 1.0L, &unusable, &origin);
   if (!rows.ok()) return rows.error();
-  ImuColumns out = from_rows(rows.value(), axes, a, b);
+  ImuColumns out = from_rows(rows.value(), unusable, axes, a, b);
   out.origin_ns = origin;
-  out.unusable_rows = unusable;
   return out;
 }
 
@@ -274,3 +363,27 @@ Result<std::unique_ptr<DatasetReader>> open_tum_vi_npy(const fs::path& file) { r
 Result<std::unique_ptr<DatasetReader>> open_imu_csv(const fs::path& file) { return ImuCsvReader::open(file); }
 
 }  // namespace mscal::data::detail
+
+namespace mscal::data {
+
+std::string ImuColumns::loss_note() const {
+  std::string s;
+  char b[160];
+  const auto add = [&] { s += (s.empty() ? "" : "; ") + std::string(b); };
+  if (unusable_rows) {
+    std::snprintf(b, sizeof(b), "%zu IMU rows hold no usable sample (missing or non-finite values)", unusable_rows);
+    add();
+  }
+  if (missing_samples > unusable_rows) {
+    std::snprintf(b, sizeof(b), "about %zu of %zu IMU samples are missing (%.2g %%)", missing_samples, count + missing_samples,
+                  100 * missing_ratio());
+    add();
+  }
+  if (long_gaps) {
+    std::snprintf(b, sizeof(b), "%zu IMU gaps over %.0f ms, the longest %.2f s", long_gaps, kImuGapS * 1e3, dt_max_s);
+    add();
+  }
+  return s;
+}
+
+}  // namespace mscal::data

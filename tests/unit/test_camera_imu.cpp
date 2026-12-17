@@ -10,6 +10,7 @@
 
 #include <opencv2/calib3d.hpp>
 
+#include "camera_imu/imu_support.hpp"
 #include "camera_imu/lever_arm.hpp"
 #include "mscal/algorithms/algorithm.hpp"
 #include "camera_imu/rotation_offset.hpp"
@@ -72,6 +73,72 @@ void expect_recovers(double shift) {
 
 TEST(CameraImu, RecoversPositiveShiftRotationAndBias) { expect_recovers(+0.0123); }
 TEST(CameraImu, RecoversNegativeShift) { expect_recovers(-0.020); }
+
+// KI-11: the gyro mean across a gap is a straight line, not the motion. Such pairs are left out, so a recording
+// with pauses gives the answer of the motion that was measured.
+TEST(CameraImu, MotionAcrossAnImuGapIsLeftOut) {
+  const GyroSeries g({0.0, 0.04, 0.08, 0.5, 0.54}, std::vector<cv::Vec3d>(5));
+  EXPECT_TRUE(g.covers(0.01, 0.08));
+  EXPECT_TRUE(g.covers(0.5, 0.54));
+  EXPECT_FALSE(g.covers(0.07, 0.09));
+  EXPECT_FALSE(g.covers(0.2, 0.3));
+  EXPECT_FALSE(g.covers(0.49, 0.52));
+  EXPECT_TRUE(g.spans(0.2, 0.3));
+  EXPECT_FALSE(g.covers(0.5, 0.6));  // past the end
+
+  cv::Matx33d R;
+  cv::Rodrigues(cv::Vec3d(0.3, -1.2, 2.0), R);
+  const Scene s = make_scene(R, 0.0123, {0.01, -0.02, 0.005}, 3);
+  std::vector<double> t;
+  std::vector<cv::Vec3d> w;
+  std::vector<ImuSample> imu;
+  data::ImuColumns c;
+  c.origin_ns = 1, c.nominal_dt_s = 0.005, c.dt_max_s = 0.4;
+  for (double ti = 0; ti <= 62.0; ti += 0.005) {
+    if (std::fmod(ti, 2.0) < 0.4) continue;  // 0.4 s lost every 2 s
+    t.push_back(ti), w.push_back(true_rate(ti) + cv::Vec3d(0.01, -0.02, 0.005));
+    imu.push_back({ti, w.back(), {}});
+  }
+  c.count = t.size();
+  EXPECT_TRUE(imu_gap(imu, 1.9, 2.5));
+  EXPECT_TRUE(imu_gap(imu, 2.1, 2.2));
+  EXPECT_FALSE(imu_gap(imu, 2.5, 3.9));
+  const GyroSeries gyro(t, w);
+  const auto e = estimate_shift(s.cam, gyro, 0.1);
+  const auto r = estimate_rotation(s.cam, gyro, e.shift_s);
+  ASSERT_TRUE(e.ok && r.ok);
+  EXPECT_NEAR(e.shift_s, 0.0123, 0.001);
+  EXPECT_LT(rotation_angle_deg(r.R_cam_imu, R), 0.2);
+  EXPECT_GT(r.inliers, r.pairs * 95 / 100) << "nothing interpolated is left for the outlier rule to find";
+
+  // The record of it, and the check on that record.
+  const Json d = imu_support(c, s.cam, gyro, e.shift_s);
+  const double lost = d["pairs_with_gap"].get<double>() / d["pairs"].get<double>();
+  EXPECT_GT(lost, 0.2);
+  EXPECT_LT(lost, 0.3);
+  AlgorithmInfo info;
+  info.checks = {imu_support_spec()};
+  model::Run run;
+  const auto check = [&] {
+    std::vector<model::CheckResult> out;
+    push_imu_support(info, run, Json::object(), [](const CheckSpec&) { return true; }, out);
+    return out.at(0);
+  };
+  EXPECT_EQ(check().status, model::CheckStatus::Skipped) << "a run from before the check";
+  run.diagnostics[kImuSupportKey] = d;
+  EXPECT_EQ(check().status, model::CheckStatus::Passed);
+  EXPECT_NE(check().reason.find("pairs left out"), std::string::npos) << check().reason;
+  EXPECT_TRUE(enough_pairs(d, "frame pairs").ok());
+  EXPECT_FALSE(enough_pairs(Json{{"pairs", 100}, {"pairs_with_gap", 51}}, "frame pairs").ok());
+  run.diagnostics[kImuSupportKey]["pairs_with_gap"] = 0.6 * d["pairs"].get<double>();
+  EXPECT_EQ(check().status, model::CheckStatus::Failed);
+
+  // An IMU that always samples farther apart than that cannot be used, and says why.
+  c.nominal_dt_s = 0.1;
+  const auto slow = check_imu(c, "the camera");
+  ASSERT_FALSE(slow.ok());
+  EXPECT_NE(slow.error().message.find("100 ms apart"), std::string::npos) << slow.error().message;
+}
 
 TEST(CameraImu, CameraRatesFromPoses) {
   // Camera rotating at a constant body rate w: R_tc(t) = R0 exp([w]x t), R_ct = R_tc^T.

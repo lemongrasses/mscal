@@ -53,6 +53,10 @@ struct StreamInfo {
   nlohmann::json details = nlohmann::json::object();  // resolution, rate, sensor.yaml summary
 };
 
+// Longest interval between IMU samples over which the motion is interpolated. Over a longer one the IMU says
+// nothing about the motion in between, whatever its rate: the camera-IMU and LiDAR-IMU solvers leave it out.
+inline constexpr double kImuGapS = 0.05;
+
 // IMU samples in SI units: gyro rad/s (axes 0-2), accel m/s^2 (axes 3-5).
 struct ImuColumns {
   std::int64_t origin_ns = 0;  // absolute time of the stream's first sample, if the format has one
@@ -64,14 +68,22 @@ struct ImuColumns {
   std::size_t non_increasing = 0;  // timestamps that did not increase
   double dt_max_s = 0;             // largest sample interval
   std::size_t gaps = 0;            // intervals over 3 x dt_mean (dropped samples)
-  // Rows of the whole file that hold no usable sample: too few columns, or a value that is not a finite
-  // number (KI-11). The CSV readers leave them out, and every other row missing halves the rate without
-  // leaving a gap; the .npy reader keeps them, so its columns can hold NaN.
+  // Lost samples (KI-11). Every reader leaves out a row without a usable sample (too few columns, or a value
+  // that is not a finite number) and counts it here, within the requested range. Every other row lost halves
+  // the rate without leaving a gap, so `nominal_dt_s` is the interval the sensor sampled at, as far as the
+  // data shows it: the unusable rows count as samples, and a stream whose intervals are not multiples of one
+  // interval (host receive times arrive in bursts) is judged by its rate over 1 s.
   std::size_t unusable_rows = 0;
-  std::string unusable_note() const {  // "" when every row is usable; the same words on every surface
-    return unusable_rows == 0 ? std::string()
-                              : std::to_string(unusable_rows) + " IMU rows hold no usable sample (missing or non-finite values)";
+  double nominal_dt_s = 0;
+  double loss_interval_s = 0;       // an interval over this lost samples
+  std::size_t missing_samples = 0;  // estimated from such intervals; includes the unusable rows
+  std::size_t long_gaps = 0;        // intervals over kImuGapS
+  double missing_ratio() const {
+    const double n = static_cast<double>(count + missing_samples);
+    return n > 0 ? static_cast<double>(missing_samples) / n : 0.0;
   }
+  // What was lost, in the same words on every surface; "" when nothing was.
+  std::string loss_note() const;
   std::vector<int> axes;                     // requested axes, in order
   std::vector<std::vector<double>> columns;  // one per requested axis
   nlohmann::json extra = nlohmann::json::object();  // e.g. temperature range

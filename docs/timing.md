@@ -17,9 +17,9 @@ up to 1 s). It never assumes that two streams are synchronised and never changes
 | Kind | Uses | Requirement | Estimated by the calibration | Checked |
 |---|---|---|---|---|
 | Camera intrinsics | frames only | none (frames are independent) | — | — |
-| IMU noise (Allan) | one IMU's sample times | near-uniform sampling of one clock; Allan deviation assumes a fixed rate | — | `rate_jitter` ≤ 0.2 (max \|dt − mean dt\| / mean dt) |
-| Camera–IMU | frame times + IMU times on one time base | the camera–IMU offset is **constant** over the recording; the camera stamp marks the same point of every exposure | a constant offset `timeshift_cam_imu` within ±`max_shift_s` (0.1 s), from the correlation of angular rates | `segment_timeshift_diff` ≤ 5 ms between the halves (Required); `timeshift_margin` ≤ 0.8 of the window (Advisory) |
-| LiDAR–IMU | scan times, per-point times after the scan stamp (deskew), IMU times on one base | constant offset; per-point times on the LiDAR's own clock are enough for deskew | constant `timeshift_lidar_imu` within ±0.1 s | `segment_timeshift_diff` ≤ 5 ms |
+| IMU noise (Allan) | one IMU's sample times | near-uniform sampling of one clock; Allan deviation assumes a fixed rate | — | `rate_jitter` ≤ 0.2 (max \|dt − mean dt\| / mean dt; with samples missing, against the sensor's own interval) |
+| Camera–IMU | frame times + IMU times on one time base | the camera–IMU offset is **constant** over the recording; the camera stamp marks the same point of every exposure | a constant offset `timeshift_cam_imu` within ±`max_shift_s` (0.1 s), from the correlation of angular rates | `segment_timeshift_diff` ≤ 5 ms between the halves (Required); `timeshift_margin` ≤ 0.8 of the window (Advisory); `imu_support` ≥ 0.5 (Required) |
+| LiDAR–IMU | scan times, per-point times after the scan stamp (deskew), IMU times on one base | constant offset; per-point times on the LiDAR's own clock are enough for deskew | constant `timeshift_lidar_imu` within ±0.1 s | `segment_timeshift_diff` ≤ 5 ms; `imu_support` ≥ 0.5 (Required) |
 | LiDAR–camera | one camera frame + merged scans of a static scene | none while the scene and rig are static | — | — |
 
 Consequences:
@@ -34,6 +34,12 @@ Consequences:
   simulated test (`Devices.ARecordingFeedsTheExistingReviewSession`, synthetic), 0.5 ms receive jitter on
   a 200 Hz IMU gives a `rate_jitter` ratio of 0.275, which fails the IMU noise check: IMU noise needs the
   IMU's own sample times (or a fixed-rate counter), not receive times.
+- **Lost IMU samples:** over an interval longer than 50 ms the IMU says nothing about the motion, so the frame or scan
+  pairs around it are left out, and at least half of the pairs must remain (`imu_support`). Samples lost one by one do
+  not matter there, but they raise every white-noise density by 1/√(1 − share missing). Evidence:
+  `docs/evidence/imu_loss.md`.
+- **Receive times in bursts are not gaps:** on the rig's recording of 2026-12-16 the IMU intervals run from 0.1 to 46 ms
+  around a 10 ms mean with nothing missing. "Over 3 times the mean" is therefore not used to say that data is lost.
 
 ## Clock domains a recording can contain
 

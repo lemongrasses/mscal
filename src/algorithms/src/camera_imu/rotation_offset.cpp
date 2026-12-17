@@ -6,6 +6,8 @@
 
 #include <opencv2/calib3d.hpp>
 
+#include "mscal/data/dataset_reader.hpp"  // kImuGapS
+
 namespace mscal::algorithms::camera_imu {
 
 std::vector<CameraRate> camera_rates(const std::vector<double>& t, const std::vector<cv::Matx33d>& R_ct,
@@ -24,7 +26,16 @@ std::vector<CameraRate> camera_rates(const std::vector<double>& t, const std::ve
 
 GyroSeries::GyroSeries(std::vector<double> t, std::vector<cv::Vec3d> w) : t_(std::move(t)), w_(std::move(w)) {
   cum_.resize(t_.size());
-  for (std::size_t i = 1; i < t_.size(); ++i) cum_[i] = cum_[i - 1] + (w_[i] + w_[i - 1]) * (0.5 * (t_[i] - t_[i - 1]));
+  for (std::size_t i = 1; i < t_.size(); ++i) {
+    cum_[i] = cum_[i - 1] + (w_[i] + w_[i - 1]) * (0.5 * (t_[i] - t_[i - 1]));
+    if (t_[i] - t_[i - 1] > data::kImuGapS) gaps_.emplace_back(t_[i - 1], t_[i]);
+  }
+}
+
+bool GyroSeries::covers(double a, double b) const {
+  if (!spans(a, b)) return false;
+  const auto g = std::upper_bound(gaps_.begin(), gaps_.end(), a, [](double v, const auto& x) { return v < x.second; });
+  return g == gaps_.end() || g->first >= b;  // the first gap that ends after a
 }
 
 cv::Vec3d GyroSeries::integral(double t) const {

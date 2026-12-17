@@ -12,6 +12,7 @@
 
 #include "area_of_use.hpp"
 #include "camera_intrinsics/camera_intrinsics.hpp"
+#include "imu_support.hpp"
 #include "lever_arm.hpp"
 #include "mscal/algorithms/algorithm.hpp"
 #include "rotation_offset.hpp"
@@ -53,7 +54,7 @@ struct Observations {
   std::vector<PoseSample> poses;  // camera time, seconds from the IMU stream origin
   std::vector<camera_intrinsics::View> views;  // the target corners behind each pose (same order)
   std::vector<ImuSample> imu;     // IMU time, same origin (accel zero unless requested)
-  std::string unusable_note;      // ImuColumns::unusable_note(), for the run's message
+  data::ImuColumns imu_columns;   // the samples' timing and losses (no columns), for imu_support and the message
   std::vector<double> gyro_t;
   std::vector<cv::Vec3d> gyro_w;
 };

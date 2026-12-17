@@ -5,9 +5,9 @@
 namespace mscal::algorithms::imu_noise {
 
 constexpr const char* kAlgorithmId = "imu_noise.allan";
-constexpr const char* kAlgorithmVersion = "1.1.0";  // 1.1: random-walk diagnostics (estimates unchanged)
+constexpr const char* kAlgorithmVersion = "1.2.0";  // 1.2: missing samples measured (estimates unchanged)
 constexpr const char* kValidatorId = "imu_noise.allan_checks";
-constexpr const char* kValidatorVersion = "1.1.0";  // 1.1: random-walk quality, separate from white noise
+constexpr const char* kValidatorVersion = "1.2.0";  // 1.2: rate_jitter counts missing samples
 
 AlgorithmInfo make_info();
 void register_builtin(Registry& reg);
