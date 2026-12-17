@@ -52,7 +52,7 @@ one on `vnext/main`. A file has one owner at a time.
 | 5 | A recording that was cut off is offered for recovery when the page opens | page | a killed collection is found and can be used |
 | 6 | Every picture of the camera step is kept; the calibration uses the selection, which can be reviewed and changed later. The search after Stop uses a selection: searching one picture takes 0.5 to 0.7 s on the Jetson | page; core for the selection | a collection can be opened again, shows what was selected, and a changed selection gives a new run |
 | 7 | Local CI and the GitHub workflow also build and test with the listener | core | a fourth configuration in `scripts/ci_local.sh` |
-| 8 | Endurance tests, offline: camera at full size and rate, IMU for hours | core | **done** for 10 min of camera and IMU: all there, bit for bit. 100 min of IMU showed a defect of the recorder (samples lost while the disk stood still; fixed), and is being repeated |
+| 8 | Endurance tests, offline: camera at full size and rate, IMU for hours | core | **done**: 30 min of camera and IMU and 100 min of IMU, all there, bit for bit. The first 100 min showed a defect of the recorder (samples lost while the disk stood still), fixed before these |
 | 9 | `vnext/main` takes the branch; full local CI and package check on that commit; `0.2.0~rc1` | core, after the owner's go-ahead | `docs/release-candidate.md` part A |
 
 Steps 2 to 5 do not depend on a sensor. The rig comes after 9, with an authorisation for that session; see decision 3 for
@@ -70,10 +70,14 @@ output was not kept. Since then 240 and 5384 repeats under load passed. If it co
    `docs/release-candidate.md`).
 2. **Decided 2026-12-17: a calibration still fails when more than half of the motion has IMU gaps**, "however, being below 50% should
    not automatically imply sufficient data quality. The remaining usable motion and timing continuity still need to satisfy the
-   calibration requirements." What guards that: `docs/evidence/imu_loss.md`.
+   calibration requirements." What guards that, and the one pattern that gets past: `docs/evidence/imu_loss.md` (KI-12).
 3. **An interim package for the Jetson?** The package that is there, or was handed over for it, has the false "data is missing" warning and
    loses some pictures between driver and mscal. **Recommended:** one new package from `vnext/simple-collect` once its ARM64
    tests and package check pass. It is not the release candidate; installing it is the owner's step.
+4. **Should `lever_arm_support` decide?** Short gaps about once a second can leave a slightly wrong lever arm that passes every check
+   (10 of 117 on one public recording, none of 105 on others). As a Required check at one half it would refuse all ten, and about
+   three quarters of the good results from recordings damaged that way; it never touches a recording without gaps. **Recommended:** keep
+   it Advisory, as it is now, until the rig has recordings with real loss.
 
 ## Not part of this
 
