@@ -123,17 +123,28 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   const bool in_view = visible >= 0.5 && s.frames_in_area >= 20;
   v.bars.push_back(bar("target", "Board in view", std::min(visible / 0.5, static_cast<double>(s.frames_in_area) / 20), in_view,
                        fmt("%.0f %% of the time", 100 * visible)));
+  const std::size_t whole = s.imu_stretches - s.imu_stretches_with_gap;
+  const bool unbroken = s.imu_support >= s.required_support && s.stretches_enough;
+  // Hopeless rather than unlucky: going on collecting would not mend it.
+  const bool breaking = (s.imu_pairs >= 20 && s.imu_support < s.required_support) || (!s.stretches_enough && s.imu_stretches >= 20 && s.imu_stretches_with_gap > whole);
+  if (s.imu_pairs_with_gap + s.imu_stretches_with_gap > 0) {  // only when there is something to say
+    const double share = static_cast<double>(whole) / static_cast<double>(std::max<std::size_t>(1, s.imu_stretches));
+    v.bars.push_back(bar("imu_support", "IMU without gaps", std::min(s.imu_support / s.required_support, s.stretches_enough ? 1.0 : static_cast<double>(whole) / 20),
+                         unbroken, fmt("%.0f %% of the time", std::floor(100 * std::min(s.imu_support, share)))));
+  }
   v.bars.push_back(bar("time", "Time", duration_s / kMinCameraImuSeconds, duration_s >= kMinCameraImuSeconds,
                        fmt("%.0f of %.0f s", std::floor(duration_s), kMinCameraImuSeconds)));
   v.enough = s.enough && std::all_of(v.bars.begin(), v.bars.end(), [](const CollectBar& b) { return b.ok; });
   const auto weakest = std::min_element(s.rate_rms.begin(), s.rate_rms.end());
   if (s.frames_seen == 0) v.next = "Keep the board fixed and point the camera at it.";
+  else if (breaking) v.next = "The IMU's data keeps breaking off. Stop, check its cable and driver, close other programs and collect again.";
   else if (visible < 0.5) v.next = "Keep the board in the middle of the picture while you turn the rig.";
   else if (*weakest < s.required_rad_s) {
     v.next = std::string("Turn the rig back and forth faster about the IMU's ") + axis[weakest - s.rate_rms.begin()] + " axis.";
   } else if (s.excitation[0] < s.required_rad_s) v.next = "Turn about one axis at a time: first one, then the next.";
   else if (duration_s < kMinCameraImuSeconds) v.next = "Good. Keep turning about every axis until the time is full.";
   else if (!v.enough && s.overlap_s <= 0) v.next = "Camera and IMU times do not overlap.";
+  else if (!unbroken) v.next = "Keep going: the IMU's data broke off, more of it without a gap is needed.";
   else if (!v.enough) v.next = "Keep going: the board must be seen in more pictures.";
   else if (!s.intrinsics_adopted || s.intrinsics_stale) v.next = "The data is enough, but calibrate the camera first.";
   else v.next = "Press Compute.";
@@ -165,11 +176,16 @@ std::string collect_advice(const std::string& id) {
       {"segment_translation_diff", "Move the rig more along every axis as well as turning it, and record longer."},
       {"translation_std", "Move the rig more along every axis as well as turning it."},
       {"accel_residual_rms", "The IMU's acceleration does not fit the camera's motion: move smoothly and check the IMU's timestamps."},
+      {"imu_support", "The IMU's data broke off again and again: check its cable and driver, close other programs and collect again."},
       {"inlier_fraction", "Many pictures do not fit: keep the board sharp and in view, and turn more smoothly."},
       {"timeshift_margin", "The camera and IMU clocks are too far apart: check the IMU's timestamps."},
   };
   const auto it = advice.find(id);
   return it == advice.end() ? std::string() : it->second;
+}
+
+std::string collect_advice(const model::CheckResult& c) {
+  return c.status == model::CheckStatus::Skipped && !c.reason.empty() ? c.reason : collect_advice(c.id);
 }
 
 Result<std::string> find_collect_sensor(Engine& engine, model::SensorRole role) {
@@ -517,13 +533,12 @@ struct Collector::Impl final : devices::StreamSink {
       if (s.stream == camera_stream) cam = &s;
       if (s.stream == imu_stream) imu = &s;
     }
-    for (const auto* s : {cam, imu}) {
-      if (!s) continue;
-      const std::string what = s == cam ? "The pictures have " : "The IMU data has ";
-      if (s->gaps > 0) {
-        w.push_back(what + std::to_string(s->gaps) + (s->gaps == 1 ? " gap" : " gaps") + fmt(", the longest %.2f s: that part is missing.", s->largest_interval_s));
-      }
+    if (cam && cam->gaps > 0) {
+      w.push_back("The pictures have " + std::to_string(cam->gaps) + (cam->gaps == 1 ? " gap" : " gaps") +
+                  fmt(", the longest %.2f s: that part is missing.", cam->largest_interval_s));
     }
+    // Not `gaps` for the IMU: receive times come in bursts, and a late sample is not a missing one.
+    if (imu && !imu->loss_note.empty()) w.push_back("IMU data is missing: " + imu->loss_note + ".");
     if (cam && imu) {  // silent at an end: no gap between two samples
       const double late = static_cast<double>(imu->first_ns - cam->first_ns) * 1e-9, early = static_cast<double>(cam->last_ns - imu->last_ns) * 1e-9;
       if (std::abs(late) > 1) w.push_back(std::string(late > 0 ? "The IMU data" : "The pictures") + fmt(" began %.1f s later than the rest.", std::abs(late)));
@@ -621,7 +636,7 @@ struct Collector::Impl final : devices::StreamSink {
     };
     missing(st.camera_lost, st.camera_frames, "pictures");
     missing(st.imu_lost, st.imu_samples, "IMU samples");
-    if (st.imu_unusable > 0) {
+    if (st.imu_unusable > 0 && st.state != CollectState::Ready) {  // then the recording's own count says it
       w.push_back(std::to_string(st.imu_unusable) + " IMU samples hold a value that is not a number and are left out: check the IMU's driver.");
     }
     if (st.state == CollectState::Recording) {

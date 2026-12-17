@@ -37,7 +37,16 @@ struct CameraImuCaptureStatus {
   double accel_dynamic_rms = 0;     // RMS of |a| - median |a| while in view [m/s^2] (translation, information)
   double overlap_s = 0;             // time span where camera frames and IMU samples overlap
   bool clocks_known = true;         // the IMU format carries absolute times
-  bool enough = false;              // weakest direction meets the check, target in view in >= 20 frames
+  bool enough = false;              // weakest direction and IMU gaps meet what the run asks, target in view in >= 20 frames
+  // As the imu_support check counts, with the frame interval around each frame in view as the pair: an estimate, because
+  // the run pairs consecutive posed frames and knows the time shift. Motion across an IMU gap counts towards no rate.
+  std::size_t imu_pairs = 0, imu_pairs_with_gap = 0;
+  double imu_support = 0;           // share of the pairs without a gap; 0 before the first
+  double required_support = 0.5;    // imu_support threshold
+  // The lever arm needs IMU data without a gap over two of its windows (1 s) in a row, so short gaps that come often can
+  // leave it nothing although most pairs are whole: the same count over the stretch that ends at each frame in view.
+  std::size_t imu_stretches = 0, imu_stretches_with_gap = 0;
+  bool stretches_enough = true;     // no gap at all, or >= 20 stretches without one (the run needs 20)
   std::vector<std::string> hints;
   // Area of use of the intrinsics the run will bind ("validated", "validated, narrowed by the task",
   // "declared", "none"); frames_in_area: frames with the target keeping >= 12 corners inside it (the frames the

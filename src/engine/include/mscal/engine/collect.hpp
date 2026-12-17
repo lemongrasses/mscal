@@ -60,6 +60,8 @@ CollectVerdict judge_intrinsics(const CaptureCoverage& coverage, const RadialRea
 CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& status, double duration_s);
 // What to change in the recording when this check of the validation fails, in plain words ("" when unknown).
 std::string collect_advice(const std::string& check_id);
+// The same for a result's check; a skipped one gives its own reason: nothing was measured, so nothing to collect better.
+std::string collect_advice(const model::CheckResult& check);
 
 // The workspace's sensor of this role; "" when there is none. An error when there are several: a page for one camera
 // and one IMU must not choose between them silently.

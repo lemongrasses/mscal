@@ -9,6 +9,7 @@
 
 #include <opencv2/core.hpp>
 
+#include "camera_imu/imu_support.hpp"      // PairSupport: the share of pairs the check looks at (private)
 #include "camera_imu/rotation_offset.hpp"  // GyroSeries: the gyro means the run uses (private)
 #include "mscal/data/dataset_reader.hpp"
 #include "mscal/engine/engine.hpp"
@@ -22,7 +23,9 @@ struct CameraImuCaptureSession::Impl {
   std::unique_ptr<algorithms::camera_imu::GyroSeries> rate;  // seconds after the first IMU sample
   bool clocks_known = true;
   double gravity = 9.81;
-  double required = 0.2;
+  double required = 0.2, required_support = 0.5;
+  algorithms::camera_imu::PairSupport support, stretches;
+  std::int64_t stretch_ns = 1'000'000'000;  // two windows of the lever-arm fit
   double frame_dt_ns = 5e7;
   std::set<std::size_t> seen;
   // Second moment of the mean angular rate over one frame interval around each frame in view (as the
@@ -54,8 +57,8 @@ struct CameraImuCaptureSession::Impl {
       std::int64_t origin = imu_t.front();
       std::unique_ptr<algorithms::camera_imu::GyroSeries> window;
       if (!series) {  // live: the samples around this frame only (the mean needs no others)
-        const auto hi = std::upper_bound(imu_t.begin(), imu_t.end(), t + half);
-        const auto a = static_cast<std::size_t>(lo - imu_t.begin()) - (lo == imu_t.begin() ? 0 : 1);
+        const auto from = std::lower_bound(imu_t.begin(), lo, t - stretch_ns), hi = std::upper_bound(imu_t.begin(), imu_t.end(), t + half);
+        const auto a = static_cast<std::size_t>(from - imu_t.begin()) - (from == imu_t.begin() ? 0 : 1);
         const auto b = std::min(imu_t.size() - 1, static_cast<std::size_t>(hi - imu_t.begin()));
         std::vector<double> ts;
         std::vector<cv::Vec3d> w;
@@ -67,8 +70,12 @@ struct CameraImuCaptureSession::Impl {
         window = std::make_unique<algorithms::camera_imu::GyroSeries>(std::move(ts), std::move(w));
         series = window.get();
       }
-      const double tc = static_cast<double>(t - origin) * 1e-9, h = static_cast<double>(half) * 1e-9;
-      const cv::Vec3d w = series->mean(tc - h, tc + h);
+      // Converted as the sample times are, so that an end that falls on the last sample is still inside.
+      const auto at = [&](std::int64_t ns) { return static_cast<double>(ns - origin) * 1e-9; };
+      const double t0 = at(t - half), t1 = at(t + half);
+      stretches.add(*series, at(t - stretch_ns), at(t));
+      if (!support.add(*series, t0, t1)) return;  // a straight line across a gap is not motion; the run leaves it out
+      const cv::Vec3d w = series->mean(t0, t1);
       M += w * w.t();
       n += 1;
     }
@@ -105,12 +112,18 @@ struct CameraImuCaptureSession::Impl {
   void bind_threshold(Engine& engine, const model::Task* task) {
     auto algo = engine.registry().algorithm("camera_imu.accel_lever_arm");
     if (!algo) return;
-    const auto* chk = algorithms::find_check(algo->info(), "rotational_excitation");
-    if (chk && chk->default_threshold.is_number()) required = chk->default_threshold.get<double>();
-    if (task && task->acceptance.thresholds.contains("rotational_excitation") &&
-        task->acceptance.thresholds["rotational_excitation"].is_number()) {
-      required = task->acceptance.thresholds["rotational_excitation"].get<double>();
-    }
+    const auto read = [&](const char* id, double& v) {
+      const auto* chk = algorithms::find_check(algo->info(), id);
+      if (chk && chk->default_threshold.is_number()) v = chk->default_threshold.get<double>();
+      if (task && task->acceptance.thresholds.contains(id) && task->acceptance.thresholds[id].is_number()) {
+        v = task->acceptance.thresholds[id].get<double>();
+      }
+    };
+    read("rotational_excitation", required);
+    read("imu_support", required_support);
+    model::Json settings = algo->info().default_settings();
+    if (task) settings.update(task->settings);
+    if (settings.contains("window_s") && settings["window_s"].is_number()) stretch_ns = static_cast<std::int64_t>(2e9 * settings["window_s"].get<double>());
   }
   void bind_area(Engine& engine, const std::string& camera_sensor, const model::Task* task, const CameraImuReviewOptions& options);
 };
@@ -309,7 +322,11 @@ CameraImuCaptureStatus CameraImuCaptureSession::status() const {
   st.frames_in_area = impl_->in_area;
   st.corners_in_area = impl_->corners_in;
   st.corners_beyond = impl_->corners_out;
-  st.enough = st.excitation[0] >= st.required_rad_s && st.frames_in_area >= 20 && st.overlap_s > 0;
+  st.imu_pairs = impl_->support.pairs, st.imu_pairs_with_gap = impl_->support.with_gap;
+  st.imu_support = impl_->support.share(), st.required_support = impl_->required_support;
+  st.imu_stretches = impl_->stretches.pairs, st.imu_stretches_with_gap = impl_->stretches.with_gap;
+  st.stretches_enough = st.imu_stretches_with_gap == 0 || st.imu_stretches - st.imu_stretches_with_gap >= 20;
+  st.enough = st.excitation[0] >= st.required_rad_s && st.imu_support >= st.required_support && st.stretches_enough && st.frames_in_area >= 20 && st.overlap_s > 0;
   // What to do, in the user's terms.
   char b[320];
   if (st.frames_seen == 0) {
@@ -336,6 +353,16 @@ CameraImuCaptureStatus CameraImuCaptureSession::status() const {
     std::snprintf(b, sizeof(b), "%zu of %zu frames with the target keep fewer than 12 corners inside the intrinsics' area of use "
                   "(r <= %.0f px) and will not be used: keep the target nearer the image centre.",
                   st.frames_detected - st.frames_in_area, st.frames_detected, st.area_radius_px);
+    st.hints.push_back(b);
+  }
+  if (st.imu_pairs_with_gap > 0) {
+    std::snprintf(b, sizeof(b), "The IMU data has gaps in %.0f %% of the motion (at most %.0f %%): check the IMU's connection and driver.",
+                  100 * (1 - st.imu_support), 100 * (1 - st.required_support));
+    st.hints.push_back(b);
+  }
+  if (!st.stretches_enough) {
+    std::snprintf(b, sizeof(b), "The IMU data has gaps so often that only %zu frames follow %.1f s without one (at least 20): check the IMU's connection and driver.",
+                  st.imu_stretches - st.imu_stretches_with_gap, static_cast<double>(impl_->stretch_ns) * 1e-9);
     st.hints.push_back(b);
   }
   const double visible = static_cast<double>(st.frames_detected) / static_cast<double>(st.frames_seen);

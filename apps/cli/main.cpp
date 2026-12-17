@@ -1114,7 +1114,7 @@ int main(int argc, char** argv) {
     std::cout << "validation " << val.value().id << ": " << en::outcome_text(*eng, val.value()) << "\n";
     for (const auto& k : val.value().checks) {
       if (k.status == mscal::model::CheckStatus::Passed) continue;
-      const std::string advice = en::collect_advice(k.id);
+      const std::string advice = en::collect_advice(k);
       std::cout << "  " << k.id << " " << mscal::model::to_string(k.status) << " (" << k.value.dump() << ")" << (advice.empty() ? "" : ": " + advice) << "\n";
     }
     if (val.value().outcome != mscal::model::Outcome::Passed) rc = 3;

@@ -120,6 +120,10 @@ TEST_F(CollectTest, LiveSessionsMeasureWhatTheRecordingShows) {
     EXPECT_NEAR(a.excitation[i], b.excitation[i], 1e-4);
   }
   EXPECT_NEAR(a.accel_dynamic_rms, b.accel_dynamic_rms, 1e-2);
+  EXPECT_EQ(a.imu_pairs, b.imu_pairs);
+  EXPECT_GT(a.imu_pairs, 20u);
+  EXPECT_EQ(a.imu_stretches, b.imu_stretches);
+  EXPECT_EQ(a.imu_pairs_with_gap + b.imu_pairs_with_gap + a.imu_stretches_with_gap + b.imu_stretches_with_gap, 0u);
   auto& ca = live.value()->camera();
   auto& cb = replay.value()->camera();
   EXPECT_EQ(ca.accepted(), cb.accepted());
@@ -194,10 +198,19 @@ TEST(CollectSourceTest, TheLiveSourceIsBehindTheGates) {
   EXPECT_FALSE(replay_source("/nonexistent", CollectKind::CameraImu).ok());
 }
 
+TEST(CollectVerdictTest, ASkippedCheckGivesItsOwnReason) {
+  model::CheckResult c;
+  c.id = "imu_support", c.status = model::CheckStatus::Failed, c.reason = "40 of 60 pairs left out";
+  EXPECT_NE(collect_advice(c).find("cable"), std::string::npos);
+  c.status = model::CheckStatus::Skipped, c.reason = "run the task again";
+  EXPECT_EQ(collect_advice(c), "run the task again");
+}
+
 TEST(CollectVerdictTest, CameraImuNamesTheWeakAxis) {
   CameraImuCaptureStatus s;
   s.frames_seen = 100, s.frames_detected = s.frames_in_area = 90;
   s.rate_rms = {0.5, 0.05, 0.5}, s.excitation = {0.05, 0.4, 0.5};
+  s.imu_pairs = 90, s.imu_support = 1;
   s.overlap_s = 70, s.enough = false, s.intrinsics_adopted = true, s.accel_dynamic_rms = 1;
   auto v = judge_camera_imu(s, 70);
   EXPECT_FALSE(v.enough);
@@ -319,8 +332,7 @@ TEST_F(CollectTest, MissingDataIsSaid) {
   ASSERT_EQ(s.state, CollectState::Ready) << s.error;
   EXPECT_NE(said(s).find("stopped early: the listener on /cam ended by itself: killed"), std::string::npos) << said(s);
   EXPECT_NE(said(s).find("10 of 50 pictures were lost"), std::string::npos) << said(s);
-  EXPECT_NE(said(s).find("The IMU data has 1 gap, the longest 0.6"), std::string::npos) << said(s);
-  EXPECT_NE(said(s).find("3 IMU samples hold a value that is not a number"), std::string::npos) << said(s);
+  EXPECT_NE(said(s).find("IMU data is missing"), std::string::npos) << said(s);
   EXPECT_GT(s.verdict.bars.at(0).progress, 0.1);  // the bad samples did not spoil the measure
   auto m = Json::parse(read_file(s.folder / "capture.json").value());
   EXPECT_EQ(m["state"], "stopped");
@@ -330,10 +342,12 @@ TEST_F(CollectTest, MissingDataIsSaid) {
   // The same source without any of it.
   dev = std::make_unique<ScriptedDevice>();
   dev->images = board_images(20), dev->with_imu = true;
+  // Nor when every sample is there but they arrive in bursts, as on the rig: late is not missing.
+  dev->imu_bursts = true;
   c = Collector::start(*engine_, std::move(dev), request(CollectKind::CameraImu));
   s = wait(*c.value());
   ASSERT_EQ(s.state, CollectState::Ready) << s.error;
-  for (const char* w : {"early", "lost", "gap", "number", "before the rest"}) EXPECT_EQ(said(s).find(w), std::string::npos) << said(s);
+  for (const char* w : {"early", "lost", "gap", "missing", "number", "before the rest"}) EXPECT_EQ(said(s).find(w), std::string::npos) << said(s);
   EXPECT_EQ(Json::parse(read_file(s.folder / "capture.json").value())["state"], "complete");
 }
 
@@ -356,6 +370,44 @@ TEST_F(CollectTest, TheLiveMeasureSkipsSamplesThatAreNotNumbers) {
   const auto s = live.value()->status();
   for (double r : s.rate_rms) EXPECT_GT(r, 0.3);
   EXPECT_TRUE(std::isfinite(s.accel_dynamic_rms));
+}
+
+// What the run would leave out may not look like motion here, and ENOUGH may not be said of it.
+TEST_F(CollectTest, MotionAcrossImuGapsDoesNotCount) {
+  const auto images = board_images(45);
+  const auto measure = [&](const std::function<bool(std::int64_t)>& there) {
+    auto live = CameraImuCaptureSession::live(*engine_, cam_, kBoard).value();
+    live->set_frame_interval(0.1);
+    std::int64_t k = 0;
+    for (std::size_t i = 0; i < images.size(); ++i) {
+      const std::int64_t t = static_cast<std::int64_t>(i + 1) * 100;  // ms
+      for (; k <= t + 60; k += 5) {
+        if (there(k)) live->push_imu(imu_at(0, k * 1'000'000, every_axis));
+      }
+      EXPECT_TRUE(live->push_frame(sample(images[i], t * 1'000'000)).ok());
+    }
+    return live->status();
+  };
+  const auto whole = measure([](std::int64_t) { return true; });
+  EXPECT_EQ(whole.imu_support, 1.0);
+  EXPECT_TRUE(whole.enough);
+  const auto single = measure([](std::int64_t ms) { return ms < 980 || ms >= 1035; });  // one 60 ms hole inside the interval around 1000 ms
+  EXPECT_EQ(single.imu_pairs_with_gap, 1u);
+  EXPECT_EQ(single.imu_pairs, whole.imu_pairs);
+  EXPECT_TRUE(single.enough);
+  const auto broken = measure([](std::int64_t ms) { return ms % 100 < 40; });  // a hole in every frame interval
+  EXPECT_EQ(broken.imu_pairs_with_gap, broken.imu_pairs);
+  EXPECT_EQ(broken.rate_rms, (std::array<double, 3>{}));
+  EXPECT_FALSE(broken.enough);
+  // Most frame intervals whole, but never a second without a gap: the lever-arm fit would have nothing to work with.
+  const auto often = measure([](std::int64_t ms) { return ms % 600 < 270 || ms % 600 >= 330; });
+  EXPECT_GE(often.imu_support, 0.5);
+  EXPECT_EQ(often.imu_stretches_with_gap, often.imu_stretches);
+  EXPECT_FALSE(often.enough);
+  EXPECT_NE(judge_camera_imu(often, 70).next.find("breaking off"), std::string::npos);
+  const auto v = judge_camera_imu(broken, 70);
+  EXPECT_FALSE(v.enough);
+  EXPECT_NE(v.next.find("breaking off"), std::string::npos) << v.next;
 }
 
 TEST_F(CollectTest, SeveralCamerasAreNotChosenBetweenSilently) {

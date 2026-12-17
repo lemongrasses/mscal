@@ -22,7 +22,9 @@ sensors, a recording. **Advanced…** has everything else (LiDAR, IMU noise, all
 | The IMU's own timestamps stand still | The IMU has no satellite time. The rotation can be found; the time offset will be inexact |
 | … were lost between the driver and mscal | The computer or the network was too busy for every picture to arrive. A few do little harm; with many, close other programs and collect again |
 | The recording stopped early | The connection to a sensor ended by itself; what came before it is judged |
-| … has gaps | Data is missing in the middle: collect again if the result does not pass |
+| The pictures have gaps | Data is missing in the middle: collect again if the result does not pass |
+| IMU data is missing | The sentence says how much and the longest gap. A few missing samples do little harm; if the result does not pass, check the IMU's cable and driver |
+| The IMU's data keeps breaking off | The IMU's data has gaps so often that too little of the motion is left to calculate with. Stop, check the cable and driver, close other programs, collect again |
 | Which sensor? | This folder has several cameras or IMUs; use a folder of its own for each |
 | Did not pass | What to do differently, and the checks that failed |
 

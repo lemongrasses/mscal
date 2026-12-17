@@ -33,8 +33,14 @@ adapter cannot open the camera while its driver runs.
 - How an AprilGrid is printed (border, separated corners) is guessed live from one picture, for drawing only. The check
   of the recording is given the board as the user stated it and decides from a sample of pictures, as every run does.
 - What is missing is said (2026-12-17): pictures and IMU samples the middleware lost (`lost_transport`), a listener that
-  ended by itself (recording state `stopped`), gaps, samples that are not numbers. These are warnings; they do not yet
-  change ENOUGH.
+  ended by itself (recording state `stopped`), gaps in the pictures, samples that are not numbers. Missing IMU data is
+  the reader's own sentence (`StreamTiming::loss_note`): samples that arrive late in a burst are not missing.
+- One loss changes ENOUGH: motion across an IMU gap does not count, and at least the share of the motion that the check
+  `imu_support` asks for has to be without one. The page counts with the check's own `PairSupport`, but over the frame
+  interval around each picture it looked at, so near the limit the run can decide otherwise.
+- That share does not cover the lever arm, which needs two of its windows in a row (1 s) without a gap: EuRoC `imu_april`
+  with 80 ms cut out every 600 ms keeps most frame pairs, and its run fails. So at least 20 of the pictures looked at
+  must also follow such a stretch, as the run needs 20.
 - "Enough" follows the validator's checks, not the ROS position bars. For the intrinsics a trial calibration of the
   pictures taken so far gives tilt, fit and principal point (`TrialFit`); the position bars advise and do not decide.
   It is a prediction: the validation of the run decides, and adopting stays an explicit step.
@@ -60,6 +66,8 @@ adapter cannot open the camera while its driver runs.
 | What | Type | Result |
 |---|---|---|
 | EuRoC `cam_april`, `imu_april` played in real time through `mscal collect --compute`, 3 times (2026-12-17) | recorded data | ENOUGH; validation passed, both, every time; cx 364.6. Corrects the first version of this row: until `b9cb70d` the guess from one live picture decided the calibration (cx 373.8), and `imu_april` could fail with it (found in review) |
+| EuRoC `imu_april` with 80 ms of IMU data cut out every 200, 600, 1300 and 2000 ms, replayed (2026-12-17) | recorded data, damaged | 200 and 600: NOT ENOUGH, and the run fails; 1300 and 2000: ENOUGH, validation passed |
+| Rig recording of 2026-12-16, camera and IMU (all samples there, late in bursts) | recorded data | no warning about missing data (before: "23 gaps"); NOT ENOUGH, validation failed, as before |
 | Losses with ROS 2 Humble, 1920x1200 at 20 Hz from a fake driver on the PC | synthetic, real middleware | of 600 sent, 513 received and 86 reported lost; before, no loss was reported |
 | Rig recordings of 2026-12-11 (2) and 2026-12-16 (1), camera | recorded data | NOT ENOUGH; validation failed, all three, on the checks named before |
 | Listener with ROS 2 Humble and a fake driver (1920x1200 Bayer 20 Hz, IMU 100 Hz) | synthetic, real middleware | received and read correctly |
