@@ -293,7 +293,7 @@ class LidarImuAlgorithm final : public Algorithm {
     ci::LeverArmParams lp;
     lp.window_s = s.window_s;
     const auto lever = ci::estimate_lever_arm(ps, imu, rot.R_cam_imu, rot.gyro_bias, shift.shift_s, lp);
-    if (!lever.ok) return fail(out, "accelerometer fit failed (too few IMU samples along the LiDAR trajectory)" + ci::loss_suffix(gc));
+    if (!lever.ok) return fail(out, ci::lever_arm_failure(lever, s.window_s, "LiDAR poses") + ci::loss_suffix(gc));
     ci::LeverArmParams scaled = lp, first = lp, second = lp;
     scaled.estimate_scale = true;
     first.t_max = mid, second.t_min = mid;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
 
 #include <opencv2/calib3d.hpp>
 
@@ -126,7 +127,7 @@ LeverArmEstimate estimate_lever_arm(const std::vector<PoseSample>& poses, const 
     b.push_back(rhs);
   }
   est.triples = A.size();
-  if (est.triples < 20) return est;
+  if (est.triples < kMinTriples) return est;
 
   // Least squares with outlier rejection (residual norm > 4 x the median).
   std::vector<char> use(A.size(), 1);
@@ -146,7 +147,7 @@ LeverArmEstimate estimate_lever_arm(const std::vector<PoseSample>& poses, const 
         }
       }
     }
-    if (n < 20 || !cv::solve(N, r, x, cv::DECOMP_CHOLESKY)) return est;
+    if (n < kMinTriples || !cv::solve(N, r, x, cv::DECOMP_CHOLESKY)) return est;
     std::vector<double> res(A.size()), inl;
     double ssr = 0;
     for (std::size_t k = 0; k < A.size(); ++k) {
@@ -178,6 +179,16 @@ LeverArmEstimate estimate_lever_arm(const std::vector<PoseSample>& poses, const 
   est.residual_rms = sigma;
   est.ok = true;
   return est;
+}
+
+std::string lever_arm_failure(const LeverArmEstimate& est, double window_s, const std::string& poses) {
+  if (est.triples >= kMinTriples) return "accelerometer fit failed: the motion does not determine the lever arm";
+  char b[240];
+  std::snprintf(b, sizeof(b), "accelerometer fit failed: only %zu stretches of %.1f s have %s and IMU data throughout (need >= %zu)",
+                est.triples, 2 * window_s, poses.c_str(), kMinTriples);
+  std::string s = b;
+  if (est.gap_triples > 0) s += "; " + std::to_string(est.gap_triples) + " more have an IMU gap within";
+  return s;
 }
 
 }  // namespace mscal::algorithms::camera_imu

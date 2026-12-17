@@ -137,7 +137,7 @@ class FullAlgorithm final : public Algorithm {
     LeverArmParams lp;
     lp.window_s = s.window_s;
     const auto lever = estimate_lever_arm(obs.poses, obs.imu, rot.R_cam_imu, rot.gyro_bias, shift.shift_s, lp);
-    if (!lever.ok) return fail(out, "accelerometer fit failed (too few IMU samples inside posed trajectory segments)" + loss_suffix(obs.imu_columns) +
+    if (!lever.ok) return fail(out, lever_arm_failure(lever, s.window_s, "camera poses") + loss_suffix(obs.imu_columns) +
                                     area_note(out.diagnostics));
     LeverArmParams scaled = lp;
     scaled.estimate_scale = true;

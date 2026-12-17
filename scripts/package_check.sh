@@ -27,6 +27,8 @@ done
 OUT="$ROOT/build/package-arm64"
 SRC="$ROOT/build/cross/src-package"
 NAME="mscal-package-$$"
+# The build volume of this worktree, as scripts/cross_check.sh.
+VOLUME="mscal-cross-build-$(printf %s "$ROOT" | cksum | cut -d" " -f1)"
 TIMEOUT="${MSCAL_CHECK_TIMEOUT_S:-10800}"
 mkdir -p "$OUT"
 rm -f "$OUT"/*.deb "$OUT/summary.txt" "$OUT/build.log" "$OUT/package.log" "$OUT/smoke.log"
@@ -50,7 +52,7 @@ rsync -lr --checksum --delete "$stage/" "$SRC/"
 docker build -q --platform linux/arm64 -t mscal-jetson-like "$ROOT/docker/jetson-like" > /dev/null
 docker build -q -t mscal-cross-arm64 "$ROOT/docker/cross-arm64" > /dev/null
 limits=(--init --cpus "${MSCAL_DOCKER_CPUS:-16}" --memory "${MSCAL_DOCKER_MEMORY:-32g}" --pids-limit "${MSCAL_DOCKER_PIDS:-4096}")
-mounts=(-v "$SRC:/src:ro" -v mscal-cross-build:/src/build)
+mounts=(-v "$SRC:/src:ro" -v "$VOLUME:/src/build")
 
 t0=$SECONDS
 step=build

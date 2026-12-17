@@ -246,15 +246,46 @@ void measure_loss(const std::function<double(std::size_t)>& t, const std::functi
               }) >= 0.9;
     if (regular) break;
   }
+  // The interval between the gaps, for gaps that come in every second. The time right after a gap, as long as the
+  // gap, is left out: samples that were only late arrive then. Counted in blocks of fixed length, because spans from
+  // one sample to another would count one end too many. 0: the gaps leave too little, as with bursts.
+  const auto between_gaps = [&] {
+    double time = 0;
+    std::size_t n = 0;
+    const auto add = [&](double from, std::size_t first, std::size_t last) {
+      const double blocks = std::floor((t(last) - from) / kImuGapS);
+      if (blocks < 1) return;
+      time += blocks * kImuGapS;
+      for (std::size_t k = first; k <= last && t(k) < from + blocks * kImuGapS; ++k) n += t(k) >= from ? 1 : 0;
+    };
+    std::size_t first = 0;
+    double from = t(0);
+    for (std::size_t i = 0; i < intervals; ++i) {
+      const double d = t(i + 1) - t(i);
+      if (d <= kImuGapS) continue;
+      add(from, first, i);
+      first = i + 1, from = t(i + 1) + d;
+    }
+    add(from, first, intervals);
+    return n > 0 && time >= std::max(1.0, 0.1 * (t(intervals) - t(0))) ? time / static_cast<double>(n) : 0.0;
+  };
   // The median interval at the rate over 1 s, so that a long pause does not count into it.
   const auto by_rate = [&] {
     std::vector<double> means;
+    std::size_t with_gap = 0;
+    bool gap = false;
     for (std::size_t i = 0, j = 0; j < out.count; ++j) {
+      gap = gap || (j > 0 && t(j) - t(j - 1) > kImuGapS);
       if (t(j) - t(i) < 1.0) continue;
       means.push_back((t(j) - t(i)) / static_cast<double>(row(j) - row(i)));
+      with_gap += gap ? 1 : 0;
+      gap = false;
       i = j;
     }
-    return means.empty() ? out.dt_mean_s : quantile(means, 0.5);
+    const double rate = means.empty() ? out.dt_mean_s : quantile(means, 0.5);
+    if (2 * with_gap <= means.size()) return rate;
+    const double between = between_gaps();
+    return between > 0 ? std::min(rate, between) : rate;
   };
   if (!regular) {
     nominal = by_rate();
