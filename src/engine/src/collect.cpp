@@ -510,7 +510,8 @@ struct Collector::Impl final : RecordObserver {
     const std::string was = devices::capture_state(req.out_dir);
     if (was.empty() || was == "unreadable") return fail(req.out_dir.string() + " is not a recording made by mscal.");
     if (devices::recording_in_progress(req.out_dir)) return fail("This recording is still being made.");
-    auto files = devices::needs_recovery(req.out_dir) ? devices::recover_recording(req.out_dir) : devices::check_recording(req.out_dir);
+    const bool repair = devices::needs_recovery(req.out_dir);
+    auto files = repair ? devices::recover_recording(req.out_dir) : devices::check_recording(req.out_dir);
     if (abandon) return;
     if (!files.ok()) return fail(files.error().message, true);
     devices::RecordSummary sum;
@@ -536,8 +537,25 @@ struct Collector::Impl final : RecordObserver {
       sum.streams[name] = c;
     }
     if (rig) count_stuck_stamps();
+    if (repair) note_repair(man);
     note_recording(sum);
     check(sum);
+  }
+
+  // Recovering rewrote files of the user's: said, with what it took out of them.
+  void note_repair(const Json& man) {
+    std::size_t n = 0;
+    const Json rec = man.is_object() ? man.value("recovered", Json::object()) : Json::object();
+    const Json streams = rec.value("streams", Json::object());  // named: items() of a temporary would dangle
+    for (const auto& [name, s] : streams.items()) {
+      for (const auto& [key, v] : s.items()) {
+        if (key.rfind("rows_dropped_", 0) == 0 && v.is_number_unsigned()) n += v.get<std::size_t>();
+      }
+    }
+    std::lock_guard<std::mutex> lock(mu);
+    st.warnings.push_back("The files of this recording were repaired: " +
+                          (n == 0 ? std::string("nothing had to be removed.")
+                                  : std::to_string(n) + (n == 1 ? " incomplete entry was removed." : " incomplete entries were removed.")));
   }
 
   void count_stuck_stamps() {  // as imu() does while it records

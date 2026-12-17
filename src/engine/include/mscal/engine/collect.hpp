@@ -161,7 +161,8 @@ class Collector {
   // Returns at once; connecting, recording and checking run on the collector's thread. `engine` must outlive it.
   static Result<std::unique_ptr<Collector>> start(Engine& engine, std::unique_ptr<devices::Device> device, CollectRequest request);
   // Judges a recording that is on the disk already (`request.out_dir`), as after stop(). One that was cut off is
-  // recovered first, which drops its incomplete last rows (devices::recover_recording).
+  // recovered first, which changes its files: incomplete rows are dropped (devices::recover_recording); a warning of
+  // the status says how many.
   static Result<std::unique_ptr<Collector>> judge(Engine& engine, CollectRequest request);
   ~Collector();  // stops; a recording that was not finished stays on the disk, not imported
 

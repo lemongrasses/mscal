@@ -5,14 +5,17 @@
 #include <gtest/gtest.h>
 
 #include <chrono>
+#include <fstream>
 #include <thread>
 
 #include <opencv2/imgcodecs.hpp>
 
 #include "collect_scene.hpp"
+#include "mscal/core/fs.hpp"
 #include "mscal/core/ids.hpp"
 #include "mscal/devices/recorder.hpp"
 #include "mscal/engine/collect.hpp"
+#include "mscal/engine/recording.hpp"
 
 namespace mscal::engine {
 namespace {
@@ -293,6 +296,35 @@ TEST_F(CollectTest, WithoutOneUsablePictureThereIsNoTask) {
 
 // Closing the program while it collects loses nothing: the recording is found, judged as it would have been, and then
 // no longer offered.
+// Recovering changes the user's files: it is said, once, with what was removed.
+TEST_F(CollectTest, RepairingACutOffRecordingIsSaid) {
+  ScriptedDevice dev;
+  dev.images = board_images(20), dev.repeats = 3;
+  RecordRequest rec;
+  rec.options.out_dir = base_ / "cut";
+  rec.options.min_free_bytes = 1 << 20;
+  ASSERT_TRUE(record(dev, rec).ok());
+  Json man = Json::parse(read_file(rec.options.out_dir / "capture.json").value());  // as a killed program leaves it
+  man["state"] = "recording";
+  std::ofstream(rec.options.out_dir / "capture.json") << man.dump(2);
+  std::ofstream(rec.options.out_dir / "mav0" / "cam0" / "data.csv", std::ios::app) << "17000";
+  auto r = request(CollectKind::CameraIntrinsics);
+  r.out_dir = rec.options.out_dir;
+  const auto said = [&] {
+    auto c = Collector::judge(*engine_, r);
+    EXPECT_TRUE(c.ok());
+    const auto s = wait(*c.value());
+    EXPECT_EQ(s.state, CollectState::Ready) << s.error;
+    std::string all;
+    for (const auto& w : s.warnings) all += w + "\n";
+    return all;
+  };
+  const std::string first = said(), again = said();
+  EXPECT_NE(first.find("repaired: 1 incomplete entry was removed."), std::string::npos) << first;
+  EXPECT_NE(again.find("was cut off"), std::string::npos) << again;
+  EXPECT_EQ(again.find("repaired"), std::string::npos) << again;
+}
+
 TEST_F(CollectTest, ACollectionThatWasClosedIsFoundAndJudged) {
   EXPECT_TRUE(unfinished_collections(*engine_).empty());
   const auto begin = [&](CollectKind kind, int poses) {

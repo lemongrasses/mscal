@@ -1011,7 +1011,7 @@ int main(int argc, char** argv) {
   collect->add_option("what", co_kind, "camera | camera-imu")->required()->check(CLI::IsMember({"camera", "camera-imu"}));
   collect->add_option("--target", co_target, "Kalibr target YAML or target JSON")->required();
   collect->add_option("--replay", co_replay, "Play a recorded dataset in real time instead of live sensors");
-  collect->add_option("--check", co_check, "Judge a recording made before (e.g. one that was cut off: it is recovered first) instead of recording");
+  collect->add_option("--check", co_check, "Judge a recording made before instead of recording. One that was cut off is recovered first, which changes its files");
   collect->add_flag("--ros2", co_ros2, "Listen to the running ROS 2 drivers (needs the hardware gates open, docs/devices.md)");
   collect->add_option("--camera-topic", co_ros.camera_topic, "With --ros2")->capture_default_str();
   collect->add_option("--imu-topic", co_ros.imu_topic, "With --ros2")->capture_default_str();
@@ -1097,6 +1097,7 @@ int main(int argc, char** argv) {
     std::signal(SIGINT, SIG_DFL);
     if (st.state == en::CollectState::Failed) {
       rc = fail(st.error);
+      for (const auto& w : st.warnings) std::cerr << "warning: " << w << "\n";
       if (st.kept) std::cerr << "what was recorded until then is kept but not used: " << st.folder.string() << "\n";
       return;
     }

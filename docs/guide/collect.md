@@ -40,4 +40,5 @@ sensors, a recording. **Advanced…** has everything else (LiDAR, IMU noise, all
 
 "Enough" is a prediction from the same limits the result is checked against later. Only the result's own checks decide.
 The same in a terminal: `mscal collect camera --ros2 --target board.yaml --compute`. With `--check FOLDER` instead of `--ros2`
-it judges a recording made before.
+it judges a recording made before. If that recording was cut off, its files are repaired first: entries that are not complete
+are removed, and the program says how many. If you want to keep the original as it is, check a copy.
