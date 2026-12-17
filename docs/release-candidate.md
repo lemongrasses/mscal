@@ -93,7 +93,12 @@ Before each: note the power mode, the free space and what else runs; the rig's o
 |---|---|---|---|
 | E1 | Camera + IMU, 10 min, rig at rest, board not needed | B4 passed; about 1.9 GB per minute (the rig's own pictures take 1.5 to 1.7 MB each as lossless PNG, at 1920×1200 and 20 Hz) | all of the list below |
 | E2 | The same for 30 min, with the case closed as in use | E1 passed | as E1; the second half loses no more than the first |
-| E3 | IMU alone, at rest, 2 h (the shortest the noise calibration accepts); if it passes, 6 h or overnight | a firm base, nobody near | as E1 for the IMU; then `imu_noise` runs on it |
+| E3 | IMU alone, at rest, 2 h (the shortest the noise calibration accepts); if it passes, 6 h or overnight | a firm base, nobody near | as E1 for the IMU. It tests the **recording**; whether it can also give the noise calibration is decided first, by the line below |
+
+**Before E3, look at the IMU's own times.** Receive times are not good enough for the noise calibration: on 2026-12-16 they came in
+bursts (`rate_jitter` 3.6, at most 0.2 is accepted), and the IMU's own times stood still. If they stand still again, no
+recording, however long, can pass `imu_noise` on this rig; do not spend a night on it. It needs the IMU's times to run (satellite
+time, or a counter in its packets): `docs/timing.md`, question 4.
 
 What to check after each, from `capture.json`, `mscal record check` and `mscal dataset timing`:
 
