@@ -6,6 +6,7 @@ This plan was prepared from a review of that branch at `ba1560a` and agreed betw
 branches. `vnext/main` has not taken anything from the simple page yet.
 
 **State, 2026-12-17:** steps 1 and 2 are done on `vnext/simple-collect` (`bcda5f9`, `af62642`, `428f660`; local, not pushed).
+On `vnext/main`, for the page to take over: the limits (3), the advice table and the outlier rule (4), the endurance tests (8).
 The other steps are open; 6 and the recording loop of 4 wait for decision 1.
 
 ## Result of the review
@@ -51,7 +52,7 @@ one on `vnext/main`. A file has one owner at a time.
 | 5 | A recording that was cut off is offered for recovery when the page opens | page | a killed collection is found and can be used |
 | 6 | Native frame rate for the camera step. The search after Stop uses a selection: searching one picture takes 0.5 to 0.7 s on the Jetson | page | depends on decision 1 |
 | 7 | Local CI and the GitHub workflow also build and test with the listener | core | a fourth configuration in `scripts/ci_local.sh` |
-| 8 | Endurance tests, offline: camera at full size and rate, IMU for hours | core | sent, received, written and lost add up; format, size and times unchanged |
+| 8 | Endurance tests, offline: camera at full size and rate, IMU for hours | core | **done** for 10 min of camera and IMU: all there, bit for bit. 100 min of IMU showed a defect of the recorder (samples lost while the disk stood still; fixed), and is being repeated |
 | 9 | `vnext/main` takes the branch; full local CI and package check on that commit; `0.2.0~rc1` | core, after the owner's go-ahead | `docs/release-candidate.md` part A |
 
 Steps 2 to 5 do not depend on a sensor. The rig comes after 9, with an authorisation for that session; see decision 3 for
