@@ -81,6 +81,34 @@ default), more encoder threads, a lower rate or region in the camera, another di
 | D4 | `mscal dataset timing` | device clocks and jitter reviewed; no synchronisation assumed |
 | D5 | The settings equal the snapshot afterwards; the rig's own software runs as before | unchanged |
 
+## E. Sustained recordings (after D, owner present, same authorisation)
+
+They answer whether the rig's data reaches the disk whole: the sensor's own resolution, rate, pixel format and times, over
+minutes for the camera and hours for the IMU. Nothing is written to a sensor. Prepared offline on 2026-12-17; **not run on the
+device**. The same comparison without a sensor is `test_recording_endurance` (`docs/evidence/recording_reliability.md`).
+
+Before each: note the power mode, the free space and what else runs; the rig's own software runs as in normal use.
+
+| # | Recording | Needs | Pass |
+|---|---|---|---|
+| E1 | Camera + IMU, 10 min, rig at rest, board not needed | B4 passed; about 1.9 GB per minute (the rig's own pictures take 1.5 to 1.7 MB each as lossless PNG, at 1920×1200 and 20 Hz) | all of the list below |
+| E2 | The same for 30 min, with the case closed as in use | E1 passed | as E1; the second half loses no more than the first |
+| E3 | IMU alone, at rest, 2 h (the shortest the noise calibration accepts); if it passes, 6 h or overnight | a firm base, nobody near | as E1 for the IMU; then `imu_noise` runs on it |
+
+What to check after each, from `capture.json`, `mscal record check` and `mscal dataset timing`:
+
+1. **Whole:** state `complete`; received = written; every drop count 0; `failed_grabs` (native adapter) or `lost_transport` (ROS 2
+   topics) 0. A loss before mscal is the driver's, the middleware's or the network's, and is named as such.
+2. **Rate:** samples ÷ duration within 0.5 % of the rate the driver states. The share missing and the longest interval are noted.
+3. **Unchanged:** width, height and `pixel_format` equal the driver's own (D1). One picture opened and looked at.
+4. **Times:** receive times increase; the device's times, when they run, increase and keep a steady rate against the
+   receive times. On 2026-12-16 the IMU's own times stood still (no satellite time): then there is nothing to compare, and it is said.
+5. **The computer:** memory of mscal at the start and the end; hottest zone; the rig's own software kept its rate.
+
+If pictures are lost before mscal (`lost_transport`), record the same minute with the rig's own recorder and compare. If both
+lose, it is the transport; what to change there (socket buffers, shared memory, the driver's QoS) is the owner's decision, since it
+changes the rig's system.
+
 ## Going back
 
 `sudo apt remove mscal` removes the package; recordings and workspaces stay. mscal changes no system setting, so nothing

@@ -96,6 +96,36 @@ deferring the conversion costs nothing. Both differ from mono by 0.82 ± 0.04 px
 cost of demosaicing these renders, whose edges are one pixel wide (no lens blur); not measured on a real colour
 camera. Keeping the raw data means a better conversion can be applied later without recording again.
 
+## Endurance: is what was sent what is on the disk? (2026-12-17, development PC, simulated sensors)
+
+`tests/unit/test_recording_endurance.cpp`: a camera and an IMU that number every sample deliver in real time, then everything in
+the files is compared with what was sent: pixels bit for bit, size, format, IMU values to the last digit, the host and the
+device time of every sample, and the counts of `capture.json`. Three planted errors (one exchanged picture, one IMU value
+changed in its last digit, one time changed by 1 ns) were each found. The ordinary suite runs it for 2 s; longer by
+environment variables (in the file).
+
+| Run | Sent | Written | Compared | Memory |
+|---|---|---|---|---|
+| 10 min, 1920×1200 `bayer_bggr8` at 20 Hz and IMU at 200 Hz | 12 000 pictures, 120 000 samples | all | all equal | 73 MiB after 1 min and at the end |
+
+This is the recorder alone, on a fast desktop. It says nothing about a Jetson, a real driver or the transport to mscal.
+
+### Pictures lost before mscal, over ROS 2 topics (same day, local fake driver, no sensor)
+
+The listener of `vnext/simple-collect` is not part of this branch yet; measured for its integration. Python publisher, 30 s per
+case, 20 Hz, `rmw_fastrtps_cpp`, localhost, this PC's default socket buffers (208 KiB):
+
+| Driver offers | Listener asks for | Size | Lost |
+|---|---|---|---|
+| best effort | best effort, queue 5 / 50 | 1920×1200 | 15 / 38 of 600 |
+| reliable | best effort, queue 5 | 1920×1200 | 11 of 600 |
+| reliable | **reliable**, queue 5 / 10 | 1920×1200 | **0 of 600 / 0 of 601** |
+| best effort | best effort, queue 5 | 640×480 | 0 of 601 |
+
+With the listener frozen for 12 s, the driver kept 20.0 pictures/s and a second listener lost nothing, whichever of the two the
+frozen one had asked for (one run each). The bags recorded on the rig (2026-12-11, 2026-12-16) say that its drivers offer reliable. Not
+tested with the rig's driver or on the Jetson.
+
 ## Durability (design; the power-loss part is untested)
 
 - Process crash (SIGKILL, tested): at most one flush interval of rows is lost (measured 0.17–0.22 s for 0.25 s).
