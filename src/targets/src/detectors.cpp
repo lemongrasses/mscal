@@ -25,16 +25,21 @@ namespace {
 
 class CheckerboardDetector final : public Detector {
  public:
-  explicit CheckerboardDetector(Checkerboard board) : board_(board) {}
+  CheckerboardDetector(Checkerboard board, bool fast) : board_(board), fast_(fast) {}
 
   Detection detect(const cv::Mat& gray) override {
     Detection out;
     const cv::Size pattern(board_.cols, board_.rows);
     std::vector<cv::Point2f> corners;
     const int flags = cv::CALIB_CB_ADAPTIVE_THRESH | cv::CALIB_CB_NORMALIZE_IMAGE;
-    if (!cv::findChessboardCorners(gray, pattern, corners, flags) ||
+    cv::Mat small;
+    if (fast_) cv::resize(gray, small, {}, 0.5, 0.5, cv::INTER_AREA);
+    if (!cv::findChessboardCorners(fast_ ? small : gray, pattern, corners, flags) ||
         corners.size() != static_cast<std::size_t>(board_.rows * board_.cols)) {
       return out;
+    }
+    if (fast_) {  // pixel centres at integers: x = 2 (x' + 0.5) - 0.5
+      for (auto& p : corners) p = {2 * p.x + 0.5f, 2 * p.y + 0.5f};
     }
     // The refinement window must stay inside one square, or corners drift to a neighbour
     // (a fixed 11 px half-window broke distant boards with ~18 px squares).
@@ -60,12 +65,13 @@ class CheckerboardDetector final : public Detector {
 
  private:
   Checkerboard board_;
+  bool fast_;
 };
 
 // One AprilTag decoder for tag36h11 with a given black-border width.
 class TagDecoder {
  public:
-  TagDecoder(int border_bits, const AprilGrid& g) {
+  TagDecoder(int border_bits, const AprilGrid& g, bool fast) {
     family_ = tag36h11_create();
     if (border_bits == 2) {
       // Kalibr-style 2-bit border: data bits move one cell inwards.
@@ -79,7 +85,7 @@ class TagDecoder {
     detector_ = apriltag_detector_create();
     apriltag_detector_add_family_bits(detector_, family_, g.max_hamming);
     detector_->nthreads = 1;
-    detector_->quad_decimate = 1.0f;
+    detector_->quad_decimate = fast ? 2.0f : 1.0f;  // quads at half size, edges refined at full size
     detector_->quad_sigma = static_cast<float>(g.quad_sigma);
     detector_->decode_sharpening = g.decode_sharpening;
     detector_->refine_edges = true;
@@ -100,9 +106,9 @@ class TagDecoder {
 
 class AprilGridDetector final : public Detector {
  public:
-  explicit AprilGridDetector(AprilGrid grid) : grid_(std::move(grid)) {
-    if (grid_.tag_border_bits != 2) decoders_.push_back(std::make_unique<TagDecoder>(1, grid_));
-    if (grid_.tag_border_bits != 1) decoders_.push_back(std::make_unique<TagDecoder>(2, grid_));
+  AprilGridDetector(AprilGrid grid, bool fast) : grid_(std::move(grid)) {
+    if (grid_.tag_border_bits != 2) decoders_.push_back(std::make_unique<TagDecoder>(1, grid_, fast));
+    if (grid_.tag_border_bits != 1) decoders_.push_back(std::make_unique<TagDecoder>(2, grid_, fast));
   }
 
   Detection detect(const cv::Mat& gray) override {
@@ -112,7 +118,9 @@ class AprilGridDetector final : public Detector {
     if (factor > 1) cv::resize(gray, src, cv::Size(), factor, factor, cv::INTER_LINEAR);
     if (grid_.separate_corners > 0) {  // dilating white shrinks black regions
       const int k = 2 * grid_.separate_corners + 1;
-      cv::dilate(src, src, cv::getStructuringElement(cv::MORPH_RECT, cv::Size(k, k)));
+      cv::Mat thinned;  // not in place: `src` can be the caller's image
+      cv::dilate(src, thinned, cv::getStructuringElement(cv::MORPH_RECT, cv::Size(k, k)));
+      src = thinned;
     }
     image_u8_t* im = image_u8_create(static_cast<unsigned>(src.cols), static_cast<unsigned>(src.rows));
     for (int y = 0; y < src.rows; ++y) {
@@ -217,15 +225,15 @@ class CheckerboardSetDetector final : public Detector {
 
 }  // namespace
 
-Result<std::unique_ptr<Detector>> make_detector(const TargetConfig& target) {
+Result<std::unique_ptr<Detector>> make_detector(const TargetConfig& target, bool fast) {
   MSCAL_TRY(validate(target));
   if (const auto* c = std::get_if<Checkerboard>(&target)) {
-    return std::unique_ptr<Detector>(new CheckerboardDetector(*c));
+    return std::unique_ptr<Detector>(new CheckerboardDetector(*c, fast));
   }
   if (const auto* s = std::get_if<CheckerboardSet>(&target)) {
     return std::unique_ptr<Detector>(new CheckerboardSetDetector(*s));
   }
-  return std::unique_ptr<Detector>(new AprilGridDetector(std::get<AprilGrid>(target)));
+  return std::unique_ptr<Detector>(new AprilGridDetector(std::get<AprilGrid>(target), fast));
 }
 
 }  // namespace mscal::targets

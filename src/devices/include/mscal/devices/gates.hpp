@@ -1,7 +1,7 @@
 #pragma once
 
 // The gates in front of real hardware (ADR-0007 §3), all closed by default:
-//   1. build: an adapter exists only when its build option is on (MSCAL_WITH_PYLON, ...);
+//   1. build: an adapter exists only when its build option is on (MSCAL_WITH_PYLON, MSCAL_WITH_ROS2);
 //   2. hardware enabled: a machine-level setting only the owner turns on (a file mscal never writes);
 //      without it no adapter is loaded and nothing is opened or enumerated;
 //   3. configuration: writing device settings; not implemented (mscal records settings, never changes them).
@@ -33,7 +33,8 @@ inline HardwarePolicy read_hardware_policy() { return read_hardware_policy(defau
 std::vector<std::string> compiled_adapters();
 
 // Opens a hardware device through `adapter` (e.g. "pylon") when gates 1 and 2 are open; otherwise an
-// error naming the closed gate, before any SDK is touched. `selector`: e.g. a serial number.
+// error naming the closed gate, before any SDK is touched. `selector`: a serial number
+// (pylon) or ros2::to_selector().
 Result<std::unique_ptr<Device>> open_hardware(const std::string& adapter, const std::string& selector,
                                               const HardwarePolicy& policy);
 

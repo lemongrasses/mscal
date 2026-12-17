@@ -1,0 +1,497 @@
+// The simple page through its real widgets (offscreen, synthetic data): from an empty folder to a result in use, and
+// what it says when the data is not enough, a sensor is missing or the hardware gate is closed.
+// MSCAL_GUI_SHOTS=<folder> keeps a picture of every state.
+
+#include <gtest/gtest.h>
+
+#include <csignal>
+#include <cstdio>
+#include <cstdlib>
+
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <QCheckBox>
+#include <QComboBox>
+#include <QDialog>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QLabel>
+#include <QLineEdit>
+#include <QPlainTextEdit>
+#include <QPushButton>
+#include <QSpinBox>
+
+#include "collect_scene.hpp"
+#include "gui.hpp"
+#include "gui_test_util.hpp"
+#include "mscal/core/fs.hpp"
+#include "mscal/core/ids.hpp"
+#include "mscal/engine/recording.hpp"
+
+namespace mscal::gui {
+namespace {
+
+namespace fs = std::filesystem;
+using engine::CollectKind;
+using mscal::testing::board_images;
+using mscal::testing::kBoard;
+using mscal::testing::ScriptedDevice;
+using ui_test::on_modal;
+using ui_test::wait_until;
+using Stage = SimplePage::Stage;
+
+// Ends a wait that would never end; no expectation of speed. Collecting 45 places took 39 s on emulated ARM64 alone, 53
+// to over 60 s beside other tests (2026-12-17).
+constexpr int kHang = 180000;
+
+class GuiSimple : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    root_ = fs::temp_directory_path() / ("mscal_simple_" + new_id("t"));
+    fs::create_directories(root_);
+    // Never this machine's own policy file.
+    setenv("MSCAL_HARDWARE_POLICY", (root_ / "config" / "hardware.json").c_str(), 1);
+    w_ = std::make_unique<MainWindow>();
+    w_->show_simple(true);
+    w_->resize(1280, 800);
+    w_->show();
+  }
+  void TearDown() override {
+    w_.reset();
+    unsetenv("MSCAL_HARDWARE_POLICY");
+    fs::remove_all(root_);
+  }
+  SimplePage& page() { return *w_->simple(); }
+  QPushButton* b(const char* name) { return page().findChild<QPushButton*>(name); }
+  std::string text(const char* name) { return page().findChild<QLabel*>(name)->text().toStdString(); }
+  std::string headline() { return text("simple_headline"); }
+  bool open(const char* name = "ws") { return w_->open_or_create(QString::fromStdString((root_ / name).string())); }
+  // The page with the board known, as after the first use.
+  void open_with_board() {
+    {
+      auto e = Engine::create_workspace(root_ / "ws", "ws", model::WorkspaceKind::Project).value();
+      CollectSettings s;
+      s.target = kBoard;
+      ASSERT_TRUE(s.save(*e).ok());
+    }
+    ASSERT_TRUE(open());
+  }
+  void source(std::function<void(ScriptedDevice&)> f) {
+    page().set_source([f](CollectKind) -> Result<std::unique_ptr<devices::Device>> {
+      auto d = std::make_unique<ScriptedDevice>();
+      f(*d);
+      return std::unique_ptr<devices::Device>(std::move(d));
+    });
+  }
+  // Runs `f` on the review window, once its pictures are open.
+  void review(std::function<void(CaptureWindow&)> f) {
+    on_modal([this, f](QWidget* m) {
+      if (auto* c = qobject_cast<CaptureWindow*>(m)) f(*c);
+      else review(f);  // still opening
+    });
+  }
+  void shot(const char* name) {
+    if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) {
+      QApplication::processEvents();
+      w_->grab().save(QString("%1/%2.png").arg(dir, name));
+    }
+  }
+  ui_test::App app_;
+  fs::path root_;
+  std::unique_ptr<MainWindow> w_;
+};
+
+TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
+  ASSERT_TRUE(open());
+  EXPECT_LE(w_->height(), 820);  // fits a 1080-line screen with its panels
+  EXPECT_EQ(headline(), "Not calibrated yet");
+  shot("1_start");
+  // Step 2 waits for step 1.
+  b("simple_camera_imu")->click();
+  EXPECT_EQ(headline(), "Camera first");
+  EXPECT_FALSE(b("simple_start")->isEnabled());
+  shot("2_step2_locked");
+  b("simple_camera")->click();
+  source([](ScriptedDevice& d) {
+    d.images = board_images(45);
+    d.repeats = 4;
+    d.finite = false;
+  });
+  // The first time it asks which board.
+  on_modal([&](QWidget* m) {
+    m->findChild<TargetEditor*>()->set_value(kBoard);
+    if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) m->grab().save(QString(dir) + "/3_settings.png");
+    m->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+  });
+  b("simple_start")->click();
+  ASSERT_EQ(page().stage(), Stage::Collecting);
+  EXPECT_EQ(b("simple_start")->text(), "Stop");
+  EXPECT_FALSE(b("simple_compute")->isEnabled());
+  EXPECT_FALSE(b("simple_settings")->isEnabled());
+  ASSERT_TRUE(wait_until([&] { return page().findChild<QWidget*>("bar_tilt") != nullptr && page().findChild<CollectView*>()->has_picture(); }, 10000));
+  EXPECT_EQ(headline(), "NOT ENOUGH YET");
+  wait_until([] { return false; }, 2500);
+  shot("4_collecting");
+  // Compute becomes available with ENOUGH; one press closes, checks, computes and validates.
+  ASSERT_TRUE(wait_until([&] { return headline() == "ENOUGH"; }, kHang)) << text("simple_hint");
+  shot("5_enough");
+  ASSERT_TRUE(b("simple_compute")->isEnabled());
+  b("simple_compute")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, kHang));
+  ASSERT_EQ(page().stage(), Stage::Passed) << text("simple_notes");
+  shot("6_passed");
+  EXPECT_FALSE(b("simple_compute")->isVisible());
+  // The pictures can be reviewed; leaving one out calculates again, as a task of its own.
+  const auto tasks = [&] { return std::distance(fs::directory_iterator(root_ / "ws" / "tasks"), fs::directory_iterator{}); };
+  ASSERT_EQ(tasks(), 1);
+  ASSERT_TRUE(b("simple_review")->isVisible());
+  review([&](CaptureWindow& c) {
+    EXPECT_TRUE(c.findChild<QLabel*>("review_counts")->text().contains("in the result"));
+    const std::size_t n = c.session().accepted().size(), first = c.session().accepted().front();
+    EXPECT_EQ(c.session().frame(first).value().status, "used");
+    c.findChild<QPushButton*>("review_next")->click();
+    if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) c.grab().save(QString(dir) + "/6a_review.png");
+    ui_test::button(&c, "Leave out")->click();
+    EXPECT_EQ(c.session().accepted().size(), n - 1);
+    EXPECT_TRUE(c.session().frame(first).value().accepted);
+    c.findChild<QComboBox*>("review_show")->setCurrentIndex(2);
+    c.findChild<QPushButton*>("review_previous")->click();
+    if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) c.grab().save(QString(dir) + "/6b_left_out.png");
+    ui_test::button(&c, "Calculate again")->click();
+  });
+  b("simple_review")->click();
+  EXPECT_EQ(page().stage(), Stage::Computing);
+  EXPECT_FALSE(b("simple_review")->isVisible());
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, kHang));
+  ASSERT_EQ(page().stage(), Stage::Passed) << text("simple_notes");
+  EXPECT_NE(text("simple_notes").find("Pictures chosen by hand: 1 left out, 0 added."), std::string::npos) << text("simple_notes");
+  EXPECT_EQ(tasks(), 2);
+  // Closed without calculating: nothing changes.
+  review([&](CaptureWindow& c) {
+    EXPECT_EQ(c.windowTitle(), "Review pictures — camera");
+    ui_test::button(&c, "Close")->click();
+  });
+  b("simple_review")->click();
+  EXPECT_EQ(page().stage(), Stage::Passed);
+  EXPECT_EQ(tasks(), 2);
+  b("simple_use")->click();
+  EXPECT_EQ(page().stage(), Stage::InUse);
+  EXPECT_EQ(headline(), "Calibrated");
+  EXPECT_TRUE(b("simple_camera")->text().contains("done"));
+  EXPECT_TRUE(b("simple_review")->isVisible());  // also later, of the result in use
+  shot("7_in_use");
+  // Step 2 is open now; the other pages know the result; a restart shows it.
+  b("simple_camera_imu")->click();
+  EXPECT_TRUE(b("simple_start")->isEnabled());
+  source([](ScriptedDevice& d) {
+    d.images = board_images(30);
+    d.repeats = 2;
+    d.with_imu = true, d.imu_stamps_frozen = true, d.finite = false;
+  });
+  b("simple_start")->click();
+  ASSERT_TRUE(wait_until([&] { return text("simple_notes").find("stand still") != std::string::npos; }, 20000)) << text("simple_notes");
+  EXPECT_NE(page().findChild<QWidget*>("bar_rate_x"), nullptr);
+  wait_until([] { return false; }, 800);
+  shot("7_step2_collecting");
+  b("simple_start")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Collected; }, kHang)) << text("simple_hint");
+  EXPECT_EQ(headline(), "NOT ENOUGH");  // far shorter than a minute
+  b("simple_advanced")->click();
+  EXPECT_TRUE(w_->tabs()->isVisible());
+  // There, too, the choice of a task is opened as it was made, not begun anew.
+  auto* advanced = w_->findChild<TaskPage*>();
+  std::string id, recorded;
+  for (const auto& f : fs::directory_iterator(root_ / "ws" / "tasks")) {
+    const Json t = Json::parse(read_file(f.path()).value());
+    if (t["kind"] == "camera_intrinsics") id = t["id"], recorded = std::to_string(t["settings"]["frames"].size());
+  }
+  w_->tabs()->setCurrentWidget(advanced);
+  advanced->open_task(id, false);
+  bool seen = false;
+  review([&](CaptureWindow& c) {
+    seen = true;
+    EXPECT_EQ(c.session().based_on(), id);
+    EXPECT_EQ(std::to_string(c.session().accepted().size()), recorded);
+    ui_test::button(&c, "Close")->click();
+  });
+  ui_test::button(advanced, "Capture frames…")->click();
+  EXPECT_TRUE(seen);
+  w_->findChild<QPushButton*>("simple_button")->click();
+  EXPECT_TRUE(page().isVisible());
+  w_.reset();
+  w_ = std::make_unique<MainWindow>();
+  w_->show_simple(true);
+  ASSERT_TRUE(open());
+  EXPECT_EQ(headline(), "Calibrated");
+}
+
+// The collecting program is killed in the middle: the page finds the recording when it opens, and it can be used.
+TEST_F(GuiSimple, AKilledCollectionIsOfferedAndCanBeUsed) {
+  ScriptedDevice dev;
+  dev.images = board_images(45), dev.repeats = 3;
+  engine::RecordRequest rec;
+  rec.options.out_dir = root_ / "recording";
+  rec.options.min_free_bytes = 1 << 20;
+  ASSERT_TRUE(engine::record(dev, rec).ok());
+  {
+    auto e = Engine::create_workspace(root_ / "ws", "ws", model::WorkspaceKind::Project).value();
+    CollectSettings s;
+    s.target = kBoard;
+    ASSERT_TRUE(s.save(*e).ok());
+  }
+  const std::string ws = (root_ / "ws").string(), source = rec.options.out_dir.string(), target = kBoard.dump();
+  const pid_t pid = fork();
+  ASSERT_GE(pid, 0);
+  if (pid == 0) {
+    if (!std::freopen("/dev/null", "w", stdout)) _exit(126);
+    execl(MSCAL_CLI, MSCAL_CLI, "-w", ws.c_str(), "collect", "camera", "--min-free-mb", "1", "--replay", source.c_str(), "--target", target.c_str(), nullptr);
+    _exit(127);
+  }
+  const auto written = [&] {  // pictures of the recording in progress
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(root_ / "ws" / "recordings", ec)) {
+      const auto d = fs::directory_iterator(e.path() / "mav0" / "cam0" / "data", ec);
+      return ec ? std::ptrdiff_t{0} : std::distance(d, fs::directory_iterator{});
+    }
+    return std::ptrdiff_t{0};
+  };
+  EXPECT_TRUE(wait_until([&] { return written() >= 100; }, kHang));
+  ASSERT_EQ(kill(pid, SIGKILL), 0);  // the program started above
+  int status = 0;
+  ASSERT_EQ(waitpid(pid, &status, 0), pid);
+  ASSERT_TRUE(WIFSIGNALED(status));
+
+  ASSERT_TRUE(open());
+  EXPECT_EQ(headline(), "Not finished");
+  EXPECT_NE(text("simple_hint").find("was cut off"), std::string::npos) << text("simple_hint");
+  ASSERT_TRUE(b("simple_check")->isVisible());
+  EXPECT_TRUE(b("simple_start")->isEnabled());  // a new one can be started instead
+  shot("11_not_finished");
+  b("simple_check")->click();
+  EXPECT_FALSE(b("simple_check")->isVisible());
+  ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, kHang));
+  ASSERT_EQ(page().stage(), Stage::Collected) << text("simple_hint");
+  EXPECT_NE(text("simple_notes").find("was cut off"), std::string::npos) << text("simple_notes");
+  EXPECT_NE(text("simple_notes").find("were repaired"), std::string::npos) << text("simple_notes");
+  shot("12_checked");
+  b("simple_compute")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, kHang));
+  EXPECT_EQ(page().stage(), Stage::Passed) << text("simple_hint") << text("simple_notes");
+  // Not offered again.
+  ASSERT_TRUE(open("other"));
+  ASSERT_TRUE(open());
+  EXPECT_EQ(headline(), "Not calibrated yet");
+  EXPECT_FALSE(b("simple_check")->isVisible());
+}
+
+// One recording through the page, its review window and the `mscal collect` program: the same pictures, verdict, checks.
+// The program judges the files the page recorded. A replay of its own would be another recording, with other times: after
+// a gap of over 0.5 s another one of several equal pictures is taken (seen on a busy machine, 2026-12-17).
+TEST_F(GuiSimple, ThePageTheReviewAndTheProgramAgree) {
+  for (const bool good : {true, false}) {
+    SCOPED_TRACE(good ? "enough" : "not enough");
+    const std::string tag = good ? "good" : "bad";
+    auto dev = std::make_unique<ScriptedDevice>();
+    dev->images = board_images(good ? 45 : 14);
+    dev->repeats = 3;
+    engine::RecordRequest rec;
+    rec.options.out_dir = root_ / ("recording_" + tag);
+    rec.options.min_free_bytes = 1 << 20;
+    ASSERT_TRUE(engine::record(*dev, rec).ok());
+
+    {
+      auto e = Engine::create_workspace(root_ / tag, tag, model::WorkspaceKind::Project).value();
+      CollectSettings s;
+      s.target = kBoard, s.live = false, s.recording = rec.options.out_dir.string();
+      ASSERT_TRUE(s.save(*e).ok());
+    }
+    ASSERT_TRUE(open(tag.c_str()));
+    page().set_source([&](CollectKind k) { return engine::replay_source(rec.options.out_dir, k); });
+    b("simple_start")->click();
+    ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, kHang));
+    ASSERT_EQ(page().stage(), Stage::Collected) << text("simple_hint");
+    const std::string verdict = headline();
+    std::size_t reviewed = 0;
+    review([&](CaptureWindow& c) {
+      reviewed = c.session().accepted().size();
+      ui_test::button(&c, "Close")->click();
+    });
+    b("simple_review")->click();
+    b("simple_compute")->click();
+    ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, kHang));
+    const bool passed = page().stage() == Stage::Passed;
+    w_.reset();  // lets go of the workspace
+    w_ = std::make_unique<MainWindow>();
+    w_->show_simple(true);
+
+    std::vector<fs::path> made;
+    for (const auto& f : fs::directory_iterator(root_ / tag / "recordings")) made.push_back(f.path());
+    ASSERT_EQ(made.size(), 1u);
+    const std::string ws = (root_ / (tag + "_cli")).string(), log = (root_ / (tag + ".log")).string();
+    const std::string cli = std::string("'") + MSCAL_CLI + "' ";
+    ASSERT_EQ(std::system((cli + "init '" + ws + "' > /dev/null").c_str()), 0);
+    const int rc = std::system((cli + "-w '" + ws + "' collect camera --check '" + made.front().string() + "' --target '" + kBoard.dump() +
+                                "' --compute > '" + log + "' 2>&1").c_str());
+    const std::string said = read_file(log).value();
+    EXPECT_EQ(WEXITSTATUS(rc), verdict == "ENOUGH" && passed ? 0 : 3) << said;
+    EXPECT_NE(said.find("\n" + verdict + " - "), std::string::npos) << said;
+    EXPECT_EQ(verdict, good ? "ENOUGH" : "NOT ENOUGH") << said;
+
+    // The pictures by their place in the recording, and every check of the validation.
+    const auto result = [](const fs::path& workspace) {
+      auto e = Engine::open_workspace(workspace).value();
+      const auto tasks = e->store().tasks();
+      EXPECT_EQ(tasks.size(), 1u);
+      auto s = engine::CaptureSession::open_task(*e, tasks.front().id).value();
+      Json checks = Json::object();
+      for (const auto& v : e->store().validations()) {
+        for (const auto& c : v.checks) checks[c.id] = model::to_string(c.status);
+      }
+      return std::pair{s->accepted(), checks};
+    };
+    const auto a = result(root_ / tag), c = result(ws);
+    EXPECT_EQ(a.first.size(), reviewed);
+    EXPECT_EQ(a.first, c.first);
+    EXPECT_FALSE(a.second.empty());
+    EXPECT_EQ(a.second, c.second);
+  }
+}
+
+// The program alone, from a replay to a result. Its pictures are its own (other times than the source), so not compared.
+TEST_F(GuiSimple, TheProgramReplaysAndComputes) {
+  ScriptedDevice dev;
+  dev.images = board_images(45), dev.repeats = 3;
+  engine::RecordRequest rec;
+  rec.options.out_dir = root_ / "recording";
+  rec.options.min_free_bytes = 1 << 20;
+  ASSERT_TRUE(engine::record(dev, rec).ok());
+  const std::string ws = (root_ / "cli").string(), log = (root_ / "cli.log").string(), cli = std::string("'") + MSCAL_CLI + "' ";
+  ASSERT_EQ(std::system((cli + "init '" + ws + "' > /dev/null").c_str()), 0);
+  const int rc = std::system((cli + "-w '" + ws + "' collect camera --min-free-mb 1 --replay '" + rec.options.out_dir.string() + "' --target '" +
+                              kBoard.dump() + "' --compute > '" + log + "' 2>&1").c_str());
+  const std::string said = read_file(log).value();
+  ASSERT_TRUE(WIFEXITED(rc)) << said;
+  EXPECT_EQ(WEXITSTATUS(rc), 0) << said;
+  EXPECT_NE(said.find("\nENOUGH - "), std::string::npos) << said;
+  EXPECT_NE(said.find("use this result: mscal adopt "), std::string::npos) << said;
+}
+
+TEST_F(GuiSimple, NotEnoughIsSaidAndAFailedResultIsNotOffered) {
+  open_with_board();
+  source([](ScriptedDevice& d) {  // the same few places near the middle, flat
+    std::vector<mscal::testing::Pose> poses;
+    for (int i = 0; i < 12; ++i) {
+      mscal::testing::Pose p;
+      p.rvec = cv::Vec3d(0.02 * (i % 3), 0.02 * (i % 2), 0);
+      p.tvec = cv::Vec3d(-0.12 + 0.03 * (i % 4), -0.07 + 0.03 * (i / 4), 0.5 + 0.02 * i);
+      poses.push_back(p);
+    }
+    for (const auto& p : poses) d.images.push_back(mscal::testing::render_checkerboard(mscal::testing::kK, p, 6, 9, 0.03, {640, 480}));
+    d.repeats = 5;
+  });
+  b("simple_start")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Collected; }, kHang)) << headline() << text("simple_hint");
+  EXPECT_EQ(headline(), "NOT ENOUGH");
+  EXPECT_FALSE(text("simple_hint").empty());
+  EXPECT_EQ(b("simple_compute")->text(), "Compute anyway");
+  EXPECT_TRUE(b("simple_review")->isVisible());  // before anything was computed
+  shot("8_not_enough");
+  b("simple_compute")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, kHang));
+  EXPECT_EQ(page().stage(), Stage::Failed);
+  EXPECT_EQ(headline(), "Did not pass");
+  EXPECT_FALSE(b("simple_use")->isVisible());
+  EXPECT_EQ(b("simple_start")->text(), "Collect again");
+  shot("9_failed");
+}
+
+TEST_F(GuiSimple, TheClosedGateIsExplainedAndNotOpened) {
+  open_with_board();
+  b("simple_start")->click();
+  EXPECT_EQ(page().stage(), Stage::Idle);
+  auto* command = page().findChild<QPlainTextEdit*>("simple_command");
+  if (engine::live_gate().in_build) {
+    EXPECT_EQ(headline(), "Live sensors are off");
+    EXPECT_TRUE(command->isVisible());
+    EXPECT_TRUE(command->toPlainText().contains(QString::fromStdString((root_ / "config" / "hardware.json").string())));
+    shot("10_gate");
+  } else {
+    EXPECT_EQ(headline(), "Live sensors not available");
+  }
+  EXPECT_FALSE(fs::exists(root_ / "config"));  // the page only shows how
+}
+
+TEST_F(GuiSimple, AMissingSensorIsSaid) {
+  open_with_board();
+  source([](ScriptedDevice& d) { d.open_error = "Nothing arrives on /cam."; });
+  b("simple_start")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, 10000));
+  EXPECT_EQ(text("simple_hint"), "Nothing arrives on /cam.");
+  EXPECT_TRUE(b("simple_start")->isEnabled());
+}
+
+TEST_F(GuiSimple, SeveralCamerasAreNotChosenBetween) {
+  {
+    auto e = Engine::create_workspace(root_ / "ws", "ws", model::WorkspaceKind::Project).value();
+    ASSERT_TRUE(e->add_sensor("left", model::SensorRole::Camera).ok());
+    ASSERT_TRUE(e->add_sensor("right", model::SensorRole::Camera).ok());
+  }
+  ASSERT_TRUE(open());
+  EXPECT_EQ(headline(), "Which sensor?");
+  EXPECT_NE(text("simple_hint").find("2 cameras (left, right)"), std::string::npos) << text("simple_hint");
+  EXPECT_FALSE(b("simple_start")->isEnabled());
+}
+
+// The camera changes its picture size in the middle: what is on the disk is named, not passed over.
+TEST_F(GuiSimple, AStoppedRecordingIsNamed) {
+  open_with_board();
+  source([](ScriptedDevice& d) {
+    d.images = board_images(6);
+    d.images.push_back(cv::Mat(100, 100, CV_8UC1, cv::Scalar(90)));
+    d.repeats = 4;
+  });
+  b("simple_start")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, kHang));
+  EXPECT_EQ(headline(), "Stopped");
+  EXPECT_NE(text("simple_hint").find("size changed"), std::string::npos) << text("simple_hint");
+  EXPECT_NE(text("simple_notes").find("recordings"), std::string::npos) << text("simple_notes");
+  EXPECT_TRUE(b("simple_start")->isEnabled());
+}
+
+TEST_F(GuiSimple, ClosingOrChangingTheFolderWhileCollecting) {
+  open_with_board();
+  source([](ScriptedDevice& d) {
+    d.images = board_images(5);
+    d.repeats = 1000;
+    d.finite = false;
+  });
+  b("simple_start")->click();
+  wait_until([] { return false; }, 500);
+  EXPECT_EQ(page().stage(), Stage::Collecting);
+  ASSERT_TRUE(open("other"));
+  EXPECT_EQ(page().stage(), Stage::Idle);
+  ASSERT_TRUE(open());
+  b("simple_start")->click();
+  wait_until([] { return false; }, 500);
+  ASSERT_EQ(page().stage(), Stage::Collecting);
+  w_.reset();
+}
+
+TEST_F(GuiSimple, SettingsAreKept) {
+  open_with_board();
+  on_modal([&](QWidget* m) {
+    m->findChild<QLineEdit*>("camera_topic")->setText("/my/camera");
+    m->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+  });
+  b("simple_settings")->click();
+  auto e = (w_.reset(), Engine::open_workspace(root_ / "ws"));
+  ASSERT_TRUE(e.ok());
+  const auto s = CollectSettings::load(*e.value());
+  EXPECT_EQ(s.ros.camera_topic, "/my/camera");
+  EXPECT_EQ(s.target["type"], "checkerboard");
+  EXPECT_TRUE(s.live);
+}
+
+}  // namespace
+}  // namespace mscal::gui

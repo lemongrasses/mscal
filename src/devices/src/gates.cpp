@@ -8,6 +8,9 @@
 #ifdef MSCAL_WITH_PYLON
 #include "mscal/devices/pylon_device.hpp"
 #endif
+#ifdef MSCAL_WITH_ROS2
+#include "mscal/devices/ros2_device.hpp"
+#endif
 
 namespace mscal::devices {
 
@@ -55,6 +58,9 @@ std::vector<std::string> compiled_adapters() {
 #ifdef MSCAL_WITH_PYLON
   out.push_back("pylon");
 #endif
+#ifdef MSCAL_WITH_ROS2
+  out.push_back("ros2");
+#endif
   return out;
 }
 
@@ -69,6 +75,13 @@ Result<std::unique_ptr<Device>> open_hardware(const std::string& adapter, const 
   }
 #ifdef MSCAL_WITH_PYLON
   if (adapter == "pylon") return pylon::make_device(selector, policy);
+#endif
+#ifdef MSCAL_WITH_ROS2
+  if (adapter == "ros2") {
+    auto o = ros2::from_selector(selector);
+    if (!o.ok()) return o.error();
+    return ros2::make_device(o.value(), policy);
+  }
 #endif
   (void)selector;
   return make_error("device.adapter", "no adapter '" + adapter + "'");

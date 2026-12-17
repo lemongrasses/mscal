@@ -48,6 +48,8 @@ std::string stated_pixel_format(const std::filesystem::path& image);
 // cv::imread(IMREAD_GRAYSCALE / IMREAD_COLOR) reads them.
 cv::Mat read_gray(const std::filesystem::path& image);
 cv::Mat read_bgr(const std::filesystem::path& image);
+// read_gray for an image file held in memory, of a stream that states `stated` ("" = none).
+cv::Mat decode_gray(const std::vector<std::uint8_t>& file, const std::string& stated);
 // The same conversion on pixels in memory (one channel for mono and mosaics).
 cv::Mat to_gray(const cv::Mat& stored, const PixelFormat& format);
 cv::Mat to_bgr(const cv::Mat& stored, const PixelFormat& format);

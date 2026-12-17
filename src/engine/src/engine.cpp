@@ -256,7 +256,9 @@ Result<model::Task> Engine::create_task(const TaskSpec& spec) {
   }
   for (const auto& c : algo->info().checks) {
     if (!c.default_threshold.is_null()) t.acceptance.thresholds[c.id] = c.default_threshold;
-    if (c.check_class == model::CheckClass::Optional && c.enabled_by_default) {
+    if (c.check_class != model::CheckClass::Optional) continue;
+    const auto& asked = spec.enabled_optional_checks;
+    if (asked ? std::find(asked->begin(), asked->end(), c.id) != asked->end() : c.enabled_by_default) {
       t.acceptance.enabled_optional_checks.push_back(c.id);
     }
   }

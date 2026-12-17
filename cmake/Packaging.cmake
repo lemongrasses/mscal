@@ -1,17 +1,21 @@
 # Install rules and the Debian package (docs/deployment.md). Only the component "runtime" is installed
 # and packaged: the fetched dependencies (apriltag, Ceres, ...) are linked statically and their own install
 # rules (component "Unspecified") are left out. Hardware adapters are whatever the build enabled
-# (MSCAL_WITH_PYLON, default OFF); the package never contains the hardware policy (docs/devices.md).
+# (MSCAL_WITH_PYLON, MSCAL_WITH_ROS2; default OFF); the package never contains the hardware policy (docs/devices.md).
 include(GNUInstallDirs)
 
 install(TARGETS mscal_cli mscal_bench_recording RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime)
 if(TARGET mscal_gui)
   install(TARGETS mscal_gui RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime)
+  install(FILES packaging/mscal.desktop DESTINATION ${CMAKE_INSTALL_DATADIR}/applications COMPONENT runtime)
 endif()
 # Offline converters for rig recordings (python3; rosbags as documented in docs/guide/rig-recording.md).
 install(PROGRAMS scripts/convert/rosbag2_camera_imu.py scripts/convert/rosbag2_survey.py scripts/convert/rosbag1_lidar_imu.py
                  scripts/convert/rosbag_params.py
         DESTINATION ${CMAKE_INSTALL_DATADIR}/mscal/convert COMPONENT runtime)
+if(MSCAL_WITH_ROS2)
+  install(PROGRAMS scripts/ros2/mscal_ros2_stream.py DESTINATION ${CMAKE_INSTALL_DATADIR}/mscal/ros2 COMPONENT runtime)
+endif()
 install(FILES README.md LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR} COMPONENT runtime)
 install(DIRECTORY docs/guide DESTINATION ${CMAKE_INSTALL_DOCDIR} COMPONENT runtime)
 install(FILES docs/deployment.md docs/devices.md docs/timing.md docs/interchange.md docs/known-issues.md

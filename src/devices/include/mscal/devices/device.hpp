@@ -82,6 +82,9 @@ class StreamSink {
   virtual void image(ImageSample s) = 0;
   virtual void imu(ImuSample s) = 0;
   virtual void cloud(CloudSample s) = 0;
+  // Samples of this stream lost before they reached mscal (in the middleware), in total since start(). A source that
+  // can count them reports 0 first; without any report the loss is unknown.
+  virtual void lost(const std::string& /*stream*/, std::size_t /*total*/) {}
 };
 
 // A source of samples. No setters: a device is observed, never configured, through this interface.
@@ -97,8 +100,10 @@ class Device {
   // Stops delivering; no sample reaches the sink after it returns.
   virtual void stop() = 0;
   // True once a finite source (replay, simulation) has delivered everything; waits up to `timeout_s`.
-  // A live device never finishes on its own.
+  // A live device returns true only when it can deliver no more; ended_by_itself() then says why.
   virtual bool wait_finished(double timeout_s) = 0;
+  // Why a live source ended without being stopped; empty for a finite source that delivered everything.
+  virtual std::string ended_by_itself() const { return {}; }
   // Read-only description of the device settings at capture time (exposure, gain, trigger mode, rates).
   virtual Json settings_snapshot() const = 0;
 };

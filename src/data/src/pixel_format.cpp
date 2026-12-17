@@ -98,6 +98,16 @@ std::string stated_pixel_format(const std::filesystem::path& image) {
   return {};
 }
 
+cv::Mat decode_gray(const std::vector<std::uint8_t>& file, const std::string& stated) {
+  if (file.empty()) return {};
+  if (!stated.empty()) {
+    const auto f = parse_pixel_format(stated);
+    if (!f) return {};
+    if (!f->plain()) return convert(cv::imdecode(file, cv::IMREAD_UNCHANGED), *f, true);
+  }
+  return cv::imdecode(file, cv::IMREAD_GRAYSCALE);
+}
+
 cv::Mat read_gray(const std::filesystem::path& image) { return read(image, true); }
 cv::Mat read_bgr(const std::filesystem::path& image) { return read(image, false); }
 cv::Mat to_gray(const cv::Mat& stored, const PixelFormat& format) { return convert(stored, format, true); }

@@ -8,6 +8,7 @@ mscal_add_test(test_camera_intrinsics SOURCES test_camera_intrinsics.cpp
 target_include_directories(test_camera_intrinsics PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)
 mscal_add_test(test_engine SOURCES test_engine.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_capture SOURCES test_capture.cpp LIBS mscal::engine mscal::targets opencv_calib3d opencv_imgcodecs)
+mscal_add_test(test_collect SOURCES test_collect.cpp LIBS mscal::engine mscal::devices mscal::targets opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_workflow SOURCES test_workflow.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_evidence SOURCES test_evidence.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_imu_capture SOURCES test_imu_capture.cpp LIBS mscal::engine)
@@ -15,6 +16,7 @@ mscal_add_test(test_imu_noise_quality SOURCES test_imu_noise_quality.cpp LIBS ms
 if(MSCAL_WITH_PYLON)  # the refusal path only: no camera is enumerated or opened
   mscal_add_test(test_devices_pylon SOURCES test_devices_pylon.cpp LIBS mscal::devices)
 endif()
+mscal_add_test(test_devices_ros2 SOURCES test_devices_ros2.cpp LIBS mscal::devices)
 mscal_add_test(test_recording_endurance SOURCES test_recording_endurance.cpp LIBS mscal::engine mscal::devices mscal::data opencv_core opencv_imgcodecs)
 mscal_add_test(test_devices SOURCES test_devices.cpp LIBS mscal::engine mscal::devices mscal::data opencv_core opencv_imgcodecs opencv_imgproc)
 mscal_add_test(test_camera_imu_capture SOURCES test_camera_imu_capture.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
@@ -32,6 +34,11 @@ if(MSCAL_BUILD_GUI)
   mscal_add_test(test_gui_flow SOURCES test_gui_flow.cpp LIBS mscal_gui_lib opencv_calib3d opencv_imgcodecs
                  ENVIRONMENT QT_QPA_PLATFORM=offscreen
                  ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
+  mscal_add_test(test_gui_simple SOURCES test_gui_simple.cpp LIBS mscal_gui_lib mscal::targets opencv_calib3d opencv_imgcodecs
+                 ENVIRONMENT QT_QPA_PLATFORM=offscreen
+                 ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
+  target_compile_definitions(test_gui_simple PRIVATE MSCAL_CLI="$<TARGET_FILE:mscal_cli>")
+  add_dependencies(test_gui_simple mscal_cli)
   # Real-dataset GUI flows: skipped unless MSCAL_GUI_DATASET_FLOWS=1 (minutes each).
   mscal_add_test(test_gui_datasets SOURCES test_gui_datasets.cpp LIBS mscal_gui_lib mscal::targets
                  ENVIRONMENT QT_QPA_PLATFORM=offscreen)

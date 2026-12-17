@@ -127,6 +127,15 @@ TEST_F(PixelFormatFiles, ReadByTheStreamsStatedFormat) {
   const fs::path p = write(mosaic(f), f.name);
   EXPECT_EQ(data::stated_pixel_format(p), "bayer_gbrg12");
   EXPECT_EQ(data::read_bgr(p).at<cv::Vec3b>(8, 8), cv::Vec3b(kB, kG, kR));
+  const auto in_memory = [](const fs::path& file, const std::string& stated) {  // a live device's encoded image
+    std::ifstream in(file, std::ios::binary);
+    const std::vector<std::uint8_t> bytes{std::istreambuf_iterator<char>(in), {}};
+    const cv::Mat a = data::decode_gray(bytes, stated), b = data::read_gray(file);
+    return !a.empty() && a.size() == b.size() && cv::norm(a, b, cv::NORM_INF) == 0;
+  };
+  EXPECT_TRUE(in_memory(p, f.name));
+  EXPECT_TRUE(data::decode_gray({1, 2, 3}, f.name).empty());
+  EXPECT_TRUE(data::decode_gray({}, "").empty());
   auto r = data::open_reader("euroc_asl", root_);
   ASSERT_TRUE(r.ok()) << r.error().to_string();
   EXPECT_EQ(r.value()->streams().at(0).details["pixel_format"], "bayer_gbrg12");
@@ -138,6 +147,7 @@ TEST_F(PixelFormatFiles, ReadByTheStreamsStatedFormat) {
     const fs::path q = write(m, name);
     EXPECT_EQ(cv::norm(data::read_gray(q), cv::imread(q.string(), cv::IMREAD_GRAYSCALE), cv::NORM_INF), 0) << name;
     EXPECT_EQ(cv::norm(data::read_bgr(q), cv::imread(q.string(), cv::IMREAD_COLOR), cv::NORM_INF), 0) << name;
+    EXPECT_TRUE(in_memory(q, name)) << name;
   }
 }
 

@@ -92,6 +92,41 @@ TEST(Targets, AprilGridDetectionIsRotationConsistent) {
   }
 }
 
+// The live search of large images: the same corners as the full one, refined at full size.
+TEST(Targets, FastDetectionFindsTheSameCorners) {
+  const cv::Matx33d K(1400, 0, 960, 0, 1400, 600, 0, 0, 1);
+  int both = 0;
+  for (const auto& p : testing::random_poses(12, 8 * 0.03, 5 * 0.03, 4)) {
+    const cv::Mat img = testing::render_checkerboard(K, p, 6, 9, 0.03, {1920, 1200});
+    const TargetConfig t{Checkerboard{6, 9, 0.03}};
+    const auto a = make_detector(t).value()->detect(img), b = make_detector(t, true).value()->detect(img);
+    if (!a.found() || !b.found()) continue;
+    ++both;
+    ASSERT_EQ(a.ids, b.ids);
+    for (std::size_t i = 0; i < a.image_points.size(); ++i) {
+      EXPECT_NEAR(a.image_points[i][0], b.image_points[i][0], 0.1);
+      EXPECT_NEAR(a.image_points[i][1], b.image_points[i][1], 0.1);
+    }
+  }
+  EXPECT_GE(both, 10);
+}
+
+// A live frame is probed with several detectors one after another: none may change the image for the next.
+TEST(Targets, DetectingLeavesTheImageAsItWas) {
+  cv::Mat img(240, 320, CV_8UC1);
+  cv::randu(img, 0, 255);
+  const cv::Mat before = img.clone();
+  for (int separate : {0, 1, 2}) {
+    AprilGrid g;
+    g.tag_rows = g.tag_cols = 6, g.tag_size_m = 0.088, g.tag_spacing = 0.3;
+    g.separate_corners = separate;
+    auto d = make_detector(TargetConfig{g});
+    ASSERT_TRUE(d.ok());
+    (void)d.value()->detect(img);
+    EXPECT_EQ(cv::norm(img, before, cv::NORM_INF), 0) << "separate_corners " << separate;
+  }
+}
+
 TEST(Targets, CheckerboardDetectionOnRenderedImage) {
   const cv::Matx33d K(500, 0, 320, 0, 500, 240, 0, 0, 1);
   const Checkerboard board{6, 9, 0.03};

@@ -1,8 +1,8 @@
 # Deployment
 
 How mscal is installed on a computer that records and calibrates (the Jetson Orin NX of the rig, or an Ubuntu
-22.04 PC). Status 2026-12-11: the package is built and installed **in the Jetson-like ARM64 container**
-(emulated); it has **not** been installed on the Jetson itself.
+22.04 PC). Status 2026-12-16: installed on the rig's Jetson (the package built from `0417c30`, after one from `98e4443`
+the same day); only the package `mscal` was added, the GUI opens on its display, the hardware gate is closed.
 
 ## The package
 
@@ -14,6 +14,8 @@ How mscal is installed on a computer that records and calibrates (the Jetson Ori
 | `/usr/bin/mscal-gui` | the GUI (builds with `MSCAL_BUILD_GUI`, as the `release` preset) |
 | `/usr/bin/mscal-bench-recording` | recording throughput of the computer with generated frames; no camera, no hardware code (`docs/release-candidate.md`) |
 | `/usr/share/mscal/convert/*.py` | the offline converters for rig recordings (python3; `rosbags` as in `docs/guide/rig-recording.md`) |
+| `/usr/share/mscal/ros2/mscal_ros2_stream.py` | the ROS 2 listener (builds with `MSCAL_WITH_ROS2`, as the ARM64 package) |
+| `/usr/share/applications/mscal.desktop` | the menu entry of the GUI |
 | `/usr/share/doc/mscal/` | README, LICENSE, the user guide, deployment, release-candidate checklist, devices, timing, interchange, known issues |
 
 mscal's own libraries and the fetched ones (apriltag, Ceres, CLI11, nlohmann_json) are linked statically;
@@ -21,10 +23,13 @@ mscal's own libraries and the fetched ones (apriltag, Ceres, CLI11, nlohmann_jso
 is NVIDIA's `libopencv` 4.8.0, which ships no shlibs file, so it is declared explicitly
 (`-DMSCAL_DEB_EXTRA_DEPENDS='libopencv (>= 4.8.0)'`); on Ubuntu `dpkg-shlibdeps` finds Ubuntu's OpenCV packages.
 
-Hardware: the package contains **no hardware adapter** (`MSCAL_WITH_PYLON` is off) and **no hardware policy**.
-Installed, `mscal devices` reports the gates closed; nothing enumerates or opens a device. Enabling a device
-stays the owner's three steps (`docs/devices.md`): a build with the adapter, the machine-level policy file, the
-per-command opt-in.
+Hardware: the ARM64 package contains the ROS 2 listener (read-only, `docs/devices.md`), **no native adapter**
+(`MSCAL_WITH_PYLON` is off) and **no hardware policy**. Installed, `mscal devices` reports the gates closed and nothing
+is listened to, enumerated or opened. The owner opens the gate once per machine, as the GUI also shows:
+
+```
+mkdir -p ~/.config/mscal && echo '{"schema": "mscal.hardware_policy/1", "hardware_enabled": true}' > ~/.config/mscal/hardware.json
+```
 
 ## Building it
 
@@ -69,8 +74,8 @@ The order of checks from the development PC to the first session with sensors is
 
 ## Not covered yet (open)
 
-- The package has not been installed or run on the Jetson (no Tegra kernel, GPU, real display or storage in the
-  container); the emulated run says nothing about speed.
+- No recording from the live sensors through mscal on the Jetson yet (`docs/adr/0008-simple-collect-page.md`). The
+  emulated run says nothing about speed.
 - Writer throughput on the Jetson: not measured. `mscal-bench-recording` is in the package for it; run it on the device
   before relying on 20 Hz recording of a large or colour camera (`docs/release-candidate.md`, B4).
 - A package with the pylon adapter needs the pylon SDK at build time and the owner's decision to enable hardware.

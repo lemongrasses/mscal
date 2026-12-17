@@ -4,8 +4,14 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <fstream>
+#include <iterator>
+#include <map>
+#include <set>
+#include <thread>
 
 #include <opencv2/imgcodecs.hpp>
 
@@ -278,6 +284,252 @@ TEST_F(CaptureTest, EurocCamApril) {
   EXPECT_NEAR(r.supported_px, a["supported_radius_px"].get<double>(), off);
   EXPECT_NEAR(r.area_px, a["radius_px"].get<double>(), off);
   EXPECT_NE(r.state, RadialReach::State::Short);  // radial_coverage passed
+}
+
+// A recording with its board swept and held: every pose for 8 frames, each time after 4 in between.
+class SelectionTest : public CaptureTest {
+ protected:
+  void SetUp() override {
+    CaptureTest::SetUp();
+    const fs::path root = base_ / "sweep" / "mav0" / "cam0";
+    fs::create_directories(root / "data");
+    std::ofstream csv(root / "data.csv");
+    csv << "#timestamp [ns],filename\n";
+    const cv::Matx33d K(500, 0, 320, 0, 500, 240, 0, 0, 1);
+    auto poses = testing::random_poses(24, 8 * 0.03, 5 * 0.03, 21);
+    for (std::size_t i = 0; i < poses.size(); ++i) {
+      poses[i].tvec += cv::Vec3d(0.15 * (static_cast<double>(i % 5) - 2.0), 0.1 * (static_cast<double>((i / 5) % 3) - 1.0), 0.2 * static_cast<double>(i % 2));
+    }
+    std::int64_t t = 1'000'000'000;
+    const auto add = [&](const cv::Mat& image) {
+      const std::string name = std::to_string(t) + ".png";
+      cv::imwrite((root / "data" / name).string(), image);
+      csv << t << "," << name << "\n";
+      t += 50'000'000;
+    };
+    for (std::size_t i = 0; i < poses.size(); ++i) {
+      for (int k = 1; i > 0 && k <= 4; ++k) {
+        auto p = poses[i];
+        p.rvec = poses[i - 1].rvec + (poses[i].rvec - poses[i - 1].rvec) * (0.2 * k);
+        p.tvec = poses[i - 1].tvec + (poses[i].tvec - poses[i - 1].tvec) * (0.2 * k);
+        add(testing::render_checkerboard(K, p, 6, 9, 0.03, {640, 480}));
+      }
+      const cv::Mat held = testing::render_checkerboard(K, poses[i], 6, 9, 0.03, {640, 480});
+      for (int k = 0; k < 8; ++k) add(held);
+    }
+    csv.close();
+    DatasetImport di;
+    di.path = base_ / "sweep", di.reader = "euroc_asl", di.bindings["cam0"] = "cam0";
+    auto d = engine_->import_dataset(di);
+    ASSERT_TRUE(d.ok()) << d.error().to_string();
+    sweep_ = d.value().id;
+  }
+  static std::map<std::string, std::string> tree(const fs::path& p) {  // every file below p, as it is
+    std::map<std::string, std::string> out;
+    for (const auto& e : fs::recursive_directory_iterator(p)) {
+      if (!e.is_regular_file()) continue;
+      std::ifstream f(e.path(), std::ios::binary);
+      out[fs::relative(e.path(), p).string()] = {std::istreambuf_iterator<char>(f), {}};
+    }
+    return out;
+  }
+  static std::set<std::string> used(const model::Json& settings) {
+    std::set<std::string> out;
+    for (const auto& [path, f] : settings["selection"]["frames"].items()) {
+      if (f["status"] == "used") out.insert(path);
+    }
+    return out;
+  }
+  static std::set<std::string> frames(const model::Json& settings) {
+    const auto v = settings["frames"].get<std::vector<std::string>>();
+    return {v.begin(), v.end()};
+  }
+  model::Task task(const model::Json& settings) {
+    TaskSpec spec;
+    spec.kind = "camera_intrinsics", spec.sensors = {"cam0"}, spec.dataset_ids = {sweep_}, spec.settings = settings;
+    return engine_->create_task(spec).value();
+  }
+  std::string sweep_;
+};
+
+TEST_F(SelectionTest, TheChoiceDependsOnTheRecordingOnly) {
+  model::Json first;
+  ChooseRule rule;
+  rule.max_considered = 100;
+  for (int round = 0; round < 3; ++round) {
+    auto s = CaptureSession::open(*engine_, sweep_, "", target_).value();
+    if (round == 1) {  // searched in another order, one by one, and more than is asked for; and chosen from before
+      for (std::size_t i = s->frame_count(); i-- > 0;) ASSERT_TRUE(s->frame(i).ok());
+      for (std::size_t i = 0; i < s->frame_count(); i += 7) (void)s->accept(i);
+    }
+    std::vector<std::thread> busy;  // and while the computer has other work
+    std::atomic<bool> stop{false};
+    for (unsigned k = 0; round == 2 && k < 2 * std::thread::hardware_concurrency(); ++k) busy.emplace_back([&] { while (!stop) {} });
+    std::size_t done = 0, total = 0;
+    const auto st = s->choose(rule, [&](std::size_t d, std::size_t t) { return done = d, total = t, true; });
+    stop = true;
+    for (auto& b : busy) b.join();
+    ASSERT_TRUE(st.ok()) << st.error().to_string();
+    if (round != 1) EXPECT_GT(total, 90u);
+    const auto settings = s->task_settings();
+    EXPECT_EQ(frames(settings), used(settings));
+    if (round == 0) first = settings;
+    else EXPECT_EQ(settings, first);
+  }
+  EXPECT_GE(first["frames"].size(), 12u);
+  EXPECT_EQ(first["selection"]["chosen_by"], "program");
+  EXPECT_EQ(first["selection"]["rule"]["stride"], 3);  // 284 frames, at most 100 of them
+  EXPECT_LE(first["selection"]["frames"].size(), 100u);
+  std::map<std::string, int> why;
+  for (const auto& f : first["selection"]["frames"]) ++why[f.value("reason", "")];
+  EXPECT_GT(why["duplicate"], 20);
+  EXPECT_GT(why["moving"], 5);
+  // However long the recording, two pictures a second are looked at: a board is held for a moment only.
+  auto sparse = CaptureSession::open(*engine_, sweep_, "", target_).value();
+  ASSERT_TRUE(sparse->choose({10, 0.5, 0.15}).ok());
+  EXPECT_EQ(sparse->task_settings()["selection"]["rule"]["stride"], 10);  // not 29
+  // Nothing was taken while the board moved (frames 8 to 11 of every 12) or as it came to rest (0). The very first
+  // frame has none before it and is judged by the next.
+  auto s = CaptureSession::open(*engine_, sweep_, "", target_).value();
+  ASSERT_TRUE(s->choose(rule).ok());
+  for (std::size_t i : s->accepted()) EXPECT_TRUE(i == 0 || (i % 12 >= 1 && i % 12 <= 7)) << i;
+  EXPECT_EQ(s->accepted().front(), 0u);
+}
+
+TEST_F(SelectionTest, ASelectionIsReopenedAndChangedWithoutTouchingWhatItCameFrom) {
+  auto s = CaptureSession::open(*engine_, sweep_, "", target_).value();
+  ASSERT_TRUE(s->choose({}).ok());
+  auto old = task(s->task_settings({{"outlier_factor", 4.0}}));
+  old = engine_->apply_acceptance(old.id, {}, {"max_view_rms_px"}).value();  // off by default
+  EXPECT_EQ(old.settings["selection"]["frames"], s->task_settings()["selection"]["frames"]);  // kept by the task as it is
+  const auto run = engine_->start_run(old.id).value()->wait().value();
+  ASSERT_EQ(run.status, model::RunStatus::Succeeded) << run.message;
+  EXPECT_EQ(run.settings["selection"], old.settings["selection"]);  // and by the sealed run
+  const auto hash = engine_->store().dataset(sweep_).value().fingerprint.manifest_sha256;
+  const auto before = tree(engine_->store().root()), recording = tree(base_ / "sweep");
+
+  auto r = CaptureSession::open_task(*engine_, old.id);
+  ASSERT_TRUE(r.ok()) << r.error().to_string();
+  auto& review = *r.value();
+  EXPECT_EQ(review.based_on(), old.id);
+  EXPECT_EQ(review.accepted().size(), s->accepted().size());
+  for (std::size_t i = 0; i < review.frame_count(); ++i) {
+    const auto a = s->frame(i).value(), b = review.frame(i).value();
+    EXPECT_EQ(a.status, b.status) << i;
+    EXPECT_EQ(a.reason, b.reason) << i;
+    EXPECT_EQ(a.accepted, b.accepted) << i;
+  }
+  auto same = review.task_settings();
+  EXPECT_EQ(same["frames"], old.settings["frames"]);
+  EXPECT_EQ(same["selection"]["chosen_by"], "program");
+  EXPECT_EQ(same["selection"]["based_on"], old.id);
+  EXPECT_EQ(same["selection"]["rule"], old.settings["selection"]["rule"]);
+  EXPECT_EQ(same["outlier_factor"], 4.0);
+
+  // What the run did with the pictures is told beside what was chosen.
+  auto use = review.run_use();
+  EXPECT_EQ(use["solved"], run.selection["calibration_frames"].size());
+  EXPECT_EQ(use["held_out"], run.selection["holdout_frames"].size());
+  EXPECT_EQ(use["solved"] + use["held_out"] + use["dropped"], review.accepted().size());
+  EXPECT_EQ(review.frame(run.selection["holdout_frames"][0].get<std::size_t>()).value().in_run, "held_out");
+  EXPECT_TRUE(s->run_use().empty());
+  EXPECT_FALSE(s->changed_task(*engine_).ok());
+
+  const auto out = review.accepted().front();
+  review.reject(out);
+  EXPECT_FALSE(review.offer(out).value());  // not taken back by the rule
+  EXPECT_EQ(chosen_by_hand(old.settings), "");
+  EXPECT_EQ(review.frame(out).value().reason, "by_hand");
+  const auto spec = review.changed_task(*engine_);
+  ASSERT_TRUE(spec.ok()) << spec.error().to_string();
+  const auto changed = engine_->create_task(spec.value()).value();
+  EXPECT_EQ(chosen_by_hand(changed.settings), "1 left out, 0 added");
+  EXPECT_EQ(changed.acceptance.enabled_optional_checks, old.acceptance.enabled_optional_checks);
+  EXPECT_EQ(changed.sensors, old.sensors);
+  EXPECT_EQ(changed.acceptance.thresholds, old.acceptance.thresholds);
+  EXPECT_NE(changed.id, old.id);
+  EXPECT_EQ(changed.settings["frames"].size() + 1, old.settings["frames"].size());
+  EXPECT_EQ(frames(changed.settings), used(changed.settings));
+  EXPECT_EQ(changed.settings["selection"]["chosen_by"], "user");
+  auto after = tree(engine_->store().root());
+  for (const auto& [path, content] : before) {
+    if (path.find(old.id) != std::string::npos || path.find(run.id) != std::string::npos || path.find(sweep_) != std::string::npos) {
+      EXPECT_EQ(after[path], content) << path;
+    }
+  }
+  EXPECT_EQ(tree(base_ / "sweep"), recording);
+  EXPECT_EQ(engine_->store().dataset(sweep_).value().fingerprint.manifest_sha256, hash);
+
+  // Still by hand when it is opened once more and nothing is changed.
+  auto again = CaptureSession::open_task(*engine_, changed.id);
+  ASSERT_TRUE(again.ok()) << again.error().to_string();
+  EXPECT_EQ(again.value()->frame(out).value().reason, "by_hand");
+  EXPECT_EQ(again.value()->task_settings()["selection"]["chosen_by"], "user");
+}
+
+// Single pictures, seconds apart: nothing shows whether the board moved, which is no reason to refuse them all.
+TEST_F(SelectionTest, PicturesFarApartAreNotCalledMoving) {
+  const fs::path from = base_ / "sweep" / "mav0" / "cam0", to = base_ / "single" / "mav0" / "cam0";
+  fs::create_directories(to / "data");
+  std::ifstream in(from / "data.csv");
+  std::ofstream csv(to / "data.csv");
+  std::string line;
+  std::getline(in, line);
+  csv << line << "\n";
+  for (std::size_t i = 0; std::getline(in, line); ++i) {
+    if (i % 12 != 4) continue;  // one picture of each pose, 2 s after the other
+    const std::string name = line.substr(line.find(',') + 1);
+    fs::copy_file(from / "data" / name, to / "data" / name);
+    csv << 1'000'000'000 + static_cast<std::int64_t>(i / 12) * 2'000'000'000 << "," << name << "\n";
+  }
+  csv.close();
+  DatasetImport di;
+  di.path = base_ / "single", di.reader = "euroc_asl", di.bindings["cam0"] = "cam0";
+  auto d = engine_->import_dataset(di);
+  ASSERT_TRUE(d.ok()) << d.error().to_string();
+  auto s = CaptureSession::open(*engine_, d.value().id, "", target_).value();
+  ASSERT_EQ(s->frame_count(), 24u);
+  ASSERT_TRUE(s->choose({}).ok());
+  EXPECT_GE(s->accepted().size(), 12u);
+  for (std::size_t i = 0; i < s->frame_count(); ++i) EXPECT_NE(s->frame(i).value().reason, "moving") << i;
+}
+
+TEST_F(SelectionTest, FramesDecideAgainstAnOldList) {
+  auto s = CaptureSession::open(*engine_, sweep_, "", target_).value();
+  ASSERT_TRUE(s->choose({}).ok());
+  auto settings = s->task_settings();
+  const std::string gone = settings["frames"][0];
+  settings["frames"].erase(0);
+  auto r = CaptureSession::open_task(*engine_, task(settings).id);
+  ASSERT_TRUE(r.ok()) << r.error().to_string();
+  auto now = r.value()->task_settings();
+  EXPECT_EQ(now["frames"], settings["frames"]);
+  EXPECT_EQ(frames(now), used(now));
+  EXPECT_EQ(now["selection"]["frames"][gone]["reason"], "by_hand");
+  // It is opened with the numbers of its own rule, and a frame that no longer shows the board is counted, not just gone.
+  auto strict = settings;
+  strict["selection"]["rule"]["min_novelty"] = 0.31;
+  r = CaptureSession::open_task(*engine_, task(strict).id);
+  ASSERT_TRUE(r.ok()) << r.error().to_string();
+  EXPECT_EQ(r.value()->lost_on_opening(), 0u);
+  EXPECT_EQ(r.value()->task_settings()["selection"]["rule"]["min_novelty"], 0.31);
+  strict["selection"]["rule"]["min_corners"] = 55;  // the board has 54
+  r = CaptureSession::open_task(*engine_, task(strict).id);
+  ASSERT_TRUE(r.ok()) << r.error().to_string();
+  EXPECT_EQ(r.value()->lost_on_opening(), settings["frames"].size());
+  EXPECT_TRUE(r.value()->accepted().empty());
+  // A task from before there was a list: its frames are used, nothing is known of the others.
+  settings.erase("selection");
+  r = CaptureSession::open_task(*engine_, task(settings).id);
+  ASSERT_TRUE(r.ok()) << r.error().to_string();
+  now = r.value()->task_settings();
+  EXPECT_EQ(now["frames"], settings["frames"]);
+  EXPECT_EQ(now["selection"]["frames"].size(), settings["frames"].size());
+  EXPECT_EQ(now["selection"]["rule"]["id"], "not_recorded");
+  settings["frames"][0] = "mav0/cam0/data/1.png";
+  EXPECT_FALSE(CaptureSession::open_task(*engine_, task(settings).id).ok());
+  settings.erase("frames");  // the run picks them: there is no selection to show, which is not "none used"
+  EXPECT_FALSE(CaptureSession::open_task(*engine_, task(settings).id).ok());
 }
 
 TEST_F(CaptureTest, MissingFrameIsAnError) {

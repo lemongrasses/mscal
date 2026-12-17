@@ -731,12 +731,29 @@ void TaskPage::open_capture() {
   const Json advanced = advanced_->values();
   for (auto& [k, v] : advanced.items()) base[k] = v;
   base["target"] = target_->value();
-  auto session = engine::CaptureSession::open(*engine_, dataset, stream, base["target"]);
-  if (!session.ok()) return show_error(this, session.error());
-  CaptureWindow dlg(*engine_, std::move(session).value(), sensor, base, this);
-  if (dlg.exec() != QDialog::Accepted || dlg.created_task().empty()) return;
+  // A task with chosen pictures, over the same recording, camera and board: its choice is opened, not begun anew.
+  const bool chosen = current_task && !draft_ && current_task->kind == "camera_intrinsics" && !current_task->settings.value("frames", Json::array()).empty() &&
+                      !current_task->dataset_ids.empty() && current_task->dataset_ids.front() == dataset &&
+                      !current_task->sensors.empty() && current_task->sensors.front() == sensor && [&] {
+                        const Json was = current_task->settings.value("target", Json::object());
+                        for (const auto& [k, v] : base["target"].items()) {
+                          if (!was.contains(k) || was[k] != v) return false;
+                        }
+                        return true;
+                      }();
+  std::unique_ptr<CaptureWindow> dlg;
+  if (chosen) {
+    base.erase("target");  // the task's own, with how it is printed
+    dlg = CaptureWindow::review(*engine_, current_task->id, base, this);
+    if (!dlg) return;
+  } else {
+    auto session = engine::CaptureSession::open(*engine_, dataset, stream, base["target"]);
+    if (!session.ok()) return show_error(this, session.error());
+    dlg = std::make_unique<CaptureWindow>(*engine_, std::move(session).value(), sensor, base, this);
+  }
+  if (dlg->exec() != QDialog::Accepted || dlg->created_task().empty()) return;
   emit changed();
-  const std::string id = dlg.created_task();
+  const std::string id = dlg->created_task();
   for (int i = 0; i < tasks_->count(); ++i) {
     if (ss(tasks_->item(i)->data(Qt::UserRole).toString()) == id) tasks_->setCurrentRow(i);
   }

@@ -17,15 +17,28 @@ core -> model -> store -> data/targets -> devices -> algorithms -> engine -> app
 | `make_replay_device(path, reader)` | plays a recorded dataset (any reader: ASL, KITTI, ...) in timestamp order | none |
 | `make_mock_device(options)` | simulated rig: camera, IMU, LiDAR with their own clocks (offset, drift, jitter, latency, drops) | none |
 | ROS 2 recordings | surveyed (`scripts/convert/rosbag2_survey.py`), converted offline to ASL per window (`scripts/convert/rosbag2_camera_imu.py`), then replayed or imported; flow in `docs/guide/rig-recording.md` | none |
+| `open_hardware("ros2", selector, policy)` | camera and IMU topics of running ROS 2 drivers, listening only | **disabled** until the owner's policy file (see gates) |
 | `open_hardware("pylon", serial, policy)` | Basler camera through the native pylon SDK (first adapter) | **disabled** (see gates) |
 
-A `ros2` adapter (subscribing to driver topics) would fit behind its own build option later; it is not
-planned now (owner: native SDKs for live sensors).
+## ROS 2 topics (ADR-0008)
+
+`open_hardware("ros2", ros2::to_selector(options), policy)` listens to an Image and an Imu topic of drivers that
+already run; the simple page of the GUI and `mscal collect --ros2` use it. It starts
+`/usr/share/mscal/ros2/mscal_ros2_stream.py` once per topic with the machine's ROS environment (`/opt/ros/*`). The
+listener has one subscription, publishes nothing, and reads and changes no driver setting; it ends with mscal. It
+subscribes as rosbag2 does: reliable when every publisher of the topic offers it when the listening begins, else best
+effort; best effort loses pieces of large pictures. `settings_snapshot.reliability` of the recording says which. A driver
+that comes back during a recording with less than it offered before is no longer heard, and the page says it is silent. `ROS_DOMAIN_ID` and `ROS_LOCALHOST_ONLY` of the environment are used; only when they are not set (e.g. started
+from the desktop) the page's Settings apply. Host time is `CLOCK_MONOTONIC` when the message reaches the listener;
+`header.stamp` is kept as the device time, its clock "unknown".
+
+Tests never open a real topic: a fake listener, and where ROS 2 is installed the real listener with a fake driver on
+its own ROS domain of the same machine.
 
 ## Gates (all closed by default)
 
-1. **Build:** an adapter is compiled only when its option is on (`MSCAL_WITH_PYLON`, default OFF; off in
-   CI and in the ARM64 container).
+1. **Build:** an adapter is compiled only when its option is on (`MSCAL_WITH_PYLON`, `MSCAL_WITH_ROS2`;
+   default OFF). The ARM64 package has `MSCAL_WITH_ROS2` on and no pylon adapter.
 2. **Hardware enabled:** a machine-level file only the owner creates; mscal never writes it.
    `$MSCAL_HARDWARE_POLICY`, else `$XDG_CONFIG_HOME/mscal/hardware.json`, else
    `~/.config/mscal/hardware.json`:
@@ -161,7 +174,7 @@ against the time base from `device_stamps.csv` (drift, device stamp at the first
 camera–IMU estimates what is left between the streams: the difference of their mean receive latencies. Known-answer
 system test: `tests/e2e/test_device_system.py` (evidence: `docs/evidence/device_system.md`).
 
-### `capture.json` (schema `mscal.capture/3`; `/1` and `/2` still read)
+### `capture.json` (schema `mscal.capture/4`; `/1` to `/3` still read)
 
 | Field | Meaning |
 |---|---|
@@ -176,6 +189,7 @@ system test: `tests/e2e/test_device_system.py` (evidence: `docs/evidence/device_
 | `streams[].write_errors` (v2) | samples whose file or rows could not be written |
 | `flush_interval_s`, `min_free_bytes` (v2) | the bounds the recording ran with |
 | `streams[].pixel_format`, `source_pixel_format` (v3) | what an image stream's stored pixels are; the device's own name for it |
+| `streams[].lost_transport` (v4) | samples lost before they reached mscal, as the source counts them (ROS 2: the middleware's `message_lost`); `null`: not known. Not in `dropped_total` |
 | `recovered` (v2, after `record recover`) | rows dropped (truncated, file missing), files without a row, when |
 
 The ASL reader reports the recording's time base from `capture.json` (dataset record `time_base`), and

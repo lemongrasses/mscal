@@ -2,7 +2,7 @@
 
 // Recorder: the StreamSink that turns samples into an ordinary dataset (ADR-0007 §1): the ASL layout
 // mscal already reads (mav0/<stream>/data.csv, images and scans under data/) plus capture.json, the
-// manifest (schema mscal.capture/3): device identity, streams, the settings snapshot, the time base,
+// manifest (schema mscal.capture/4): device identity, streams, the settings snapshot, the time base,
 // sample and drop counts, software version.
 //
 // Time base of data.csv (one for all streams):
@@ -33,6 +33,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "mscal/devices/device.hpp"
@@ -66,6 +67,7 @@ struct StreamCounts {
   std::size_t received = 0, written = 0, dropped_queue = 0, dropped_time = 0;  // dropped_time: not after the previous
   std::size_t write_errors = 0;    // file or rows could not be written
   std::size_t dropped_stopped = 0;  // arrived after the recording stopped (guard or error)
+  std::optional<std::size_t> lost_transport;  // lost before reaching mscal, as the source counts; nullopt: not known
 };
 
 struct RecordSummary {
@@ -85,7 +87,11 @@ class Recorder final : public StreamSink {
   void image(ImageSample s) override;
   void imu(ImuSample s) override;
   void cloud(CloudSample s) override;
+  void lost(const std::string& stream, std::size_t total) override;
 
+  // The recording ends before it was meant to (the source ended by itself, the program closes): finish() then gives
+  // state "stopped" with this reason instead of "complete". The first reason is kept; what is queued is still written.
+  void ends_early(const std::string& reason);
   // True once the recording stopped admitting samples (free-space guard or a write error): stop the device.
   bool stopped() const;
   // Writes what is queued, then capture.json. Call after the device stopped. A recording that stopped on the

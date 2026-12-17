@@ -4,6 +4,8 @@
 #include <QInputDialog>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QPushButton>
+#include <QStackedWidget>
 #include <QStatusBar>
 #include <QTabWidget>
 
@@ -27,7 +29,17 @@ MainWindow::MainWindow() {
   tabs_->addTab(setup, "Sensors && datasets");
   tabs_->addTab(tasks, "Tasks && runs");
   tabs_->addTab(history, "History");
-  setCentralWidget(tabs_);
+  auto* back = new QPushButton("‹ Simple view");
+  back->setObjectName("simple_button");
+  back->setFlat(true);
+  connect(back, &QPushButton::clicked, this, [this] { show_simple(true); });
+  tabs_->setCornerWidget(back, Qt::TopRightCorner);
+  simple_ = new SimplePage;
+  connect(simple_, &SimplePage::advanced, this, [this] { show_simple(false); });
+  stack_ = new QStackedWidget;
+  stack_->addWidget(tabs_);
+  stack_->addWidget(simple_);
+  setCentralWidget(stack_);
   // The Workflow page leads to the page that does a step: switch tab (which refreshes it), then act.
   Navigator nav;
   nav.open_setup = [this, setup] { tabs_->setCurrentWidget(setup); };
@@ -50,6 +62,8 @@ MainWindow::MainWindow() {
     if (a == Navigator::RunAction::Adopt) history->adopt();
   };
   workflow->set_navigator(std::move(nav));
+  connect(simple_, &Page::changed, this, &MainWindow::refresh_all);
+  connect(simple_, &Page::status, this, [this](const QString& m) { statusBar()->showMessage(m, 8000); });
   for (auto* p : pages_) {
     connect(p, &Page::changed, this, &MainWindow::refresh_all);
     connect(p, &Page::status, this, [this](const QString& m) { statusBar()->showMessage(m, 8000); });
@@ -75,10 +89,31 @@ MainWindow::MainWindow() {
   statusBar()->showMessage("Open or create a workspace (File menu).");
 }
 
-MainWindow::~MainWindow() = default;
+MainWindow::~MainWindow() { simple_->release(); }  // it records into the engine, which goes first
+
+void MainWindow::show_simple(bool on) {
+  if (on) simple_->refresh();
+  else if (auto* p = tabs_->currentIndex() >= 0 ? pages_[static_cast<std::size_t>(tabs_->currentIndex())] : nullptr; p && engine_) p->refresh();
+  // The page not shown must not set the window's smallest size (the tables need more height than the simple page).
+  tabs_->setSizePolicy(on ? QSizePolicy::Ignored : QSizePolicy::Expanding, on ? QSizePolicy::Ignored : QSizePolicy::Expanding);
+  stack_->setCurrentWidget(on ? static_cast<QWidget*>(simple_) : tabs_);
+}
+
+bool MainWindow::open_or_create(const QString& dir) {
+  if (QDir(dir).exists() && !QDir(dir).isEmpty()) return open_workspace(dir);
+  auto e = Engine::create_workspace(ss(dir), ss(QDir(dir).dirName()), model::WorkspaceKind::Project);
+  if (!e.ok()) {
+    show_error(this, e.error());
+    return false;
+  }
+  set_engine(std::move(e).value());
+  return true;
+}
 
 void MainWindow::set_engine(std::unique_ptr<Engine> e) {
+  simple_->release();
   engine_ = std::move(e);
+  simple_->set_engine(engine_.get());
   for (auto* p : pages_) {
     p->set_engine(engine_.get());
     p->setEnabled(engine_ != nullptr);
@@ -96,6 +131,7 @@ void MainWindow::set_engine(std::unique_ptr<Engine> e) {
 
 void MainWindow::refresh_all() {
   for (auto* p : pages_) p->refresh();
+  simple_->refresh();
 }
 
 bool MainWindow::open_workspace(const QString& dir) {

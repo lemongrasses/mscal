@@ -1,21 +1,31 @@
 #include "mscal/engine/capture.hpp"
 
 #include <algorithm>
+#include <thread>
+#include <optional>
+#include <mutex>
+#include <functional>
+#include <atomic>
 #include <cmath>
 #include <map>
+#include <set>
 
 #include <opencv2/imgcodecs.hpp>
 
 #include "camera_intrinsics/camera_intrinsics.hpp"
+#include "mscal/core/version.hpp"
 #include "mscal/data/dataset_reader.hpp"
 #include "mscal/data/pixel_format.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/targets/target.hpp"
+#include "sample_gray.hpp"
 
 namespace mscal::engine {
 namespace {
 
 using model::Json;
+constexpr int kFastWidth = 1400;  // live images from this width on are searched at half size
+constexpr std::int64_t kNeighbourNs = 500'000'000;  // choose(): movement is judged between pictures this close
 constexpr double kRange[4] = {0.7, 0.7, 0.4, 0.5};  // ROS camera_calibration param_ranges
 
 double l1(const BoardParams& a, const BoardParams& b) {
@@ -73,16 +83,108 @@ struct CaptureSession::Impl {
   CaptureOptions opt;
   int width = 0, height = 0;
   std::map<std::size_t, CaptureFrame> cache;
+  std::map<std::size_t, std::vector<int>> ids;  // corner ids of the detected frames, as `corners`
   std::vector<std::size_t> accepted;  // in acceptance order
+  struct Choice {
+    std::string status, reason;
+  };
+  std::map<std::size_t, Choice> choices;  // "used" exactly for the accepted frames
+  Json rule;                              // of choose(), or of the opened task; null: offer()'s
+  std::string based_on;                   // the opened task, with its settings and thresholds
+  Json task_base = Json::object(), threshold_base = Json::object();
+  std::size_t lost_on_opening = 0;
+  std::map<std::size_t, std::string> in_run;
+  bool by_user = false;                   // the opened task's selection was already changed by hand
+
+  std::string relative(std::size_t index) const { return fs::relative(frames[index].path, root).generic_string(); }
+
+  // The accepted frames the solver will use: in time order, without those the run holds out (the task's default
+  // validation data: every n-th frame).
+  std::vector<std::size_t> calibration_frames() const {
+    std::vector<std::size_t> sorted = accepted, out;
+    std::sort(sorted.begin(), sorted.end());
+    const model::ValidationDataSpec vd;
+    const auto every = static_cast<std::size_t>(std::max(2.0, std::round(1.0 / vd.holdout_fraction)));
+    for (std::size_t k = 0; k < sorted.size(); ++k) {
+      if (vd.mode == "holdout" && k % every == every / 2) continue;
+      out.push_back(sorted[k]);
+    }
+    return out;
+  }
   cv::Mat lit_max;                    // per-pixel maximum of the frames seen (as the validator's lit_maximum)
   double valid_px = -1;               // lit image radius of lit_max; < 0: to be computed
+  double valid_x = 0, valid_y = 0;    // centre it was computed about
+  bool fast = false;                  // live only: large images are searched at half size
+  bool target_resolved = true;        // live only: false until a frame showed how the AprilGrid is printed
 
   double novelty(const BoardParams& p) const {
     double best = 1e9;
     for (std::size_t i : accepted) best = std::min(best, l1(cache.at(i).params, p));
     return best;
   }
+
+  // Detects the target in one image and caches the frame (the one path for recorded and live frames). With `mu`,
+  // several threads may work on different frames, each with its own detector.
+  void analyse(std::size_t index, std::int64_t timestamp_ns, const cv::Mat& gray, std::string path, std::string relative_path,
+               targets::Detector& det, std::mutex* mu = nullptr) {
+    CaptureFrame cf;
+    cf.index = index;
+    cf.timestamp_ns = timestamp_ns;
+    cf.path = std::move(path);
+    cf.relative_path = std::move(relative_path);
+    // Lit image area (validator 1.2): maximum over every frame read, blurred as lit_maximum does.
+    const cv::Mat lit = algorithms::camera_intrinsics::lit_maximum({gray});
+    const auto d = det.detect(gray);
+    std::unique_lock<std::mutex> lock;
+    if (mu) lock = std::unique_lock<std::mutex>(*mu);
+    if (!lit.empty() && (lit_max.empty() || lit_max.size() == lit.size())) {
+      if (lit_max.empty()) lit_max = lit;
+      else cv::max(lit_max, lit, lit_max);
+      valid_px = -1;
+    }
+    for (const auto& p : d.image_points) cf.corners.push_back({static_cast<float>(p[0]), static_cast<float>(p[1])});
+    cf.detected = static_cast<int>(d.ids.size()) >= opt.min_corners;
+    if (cf.detected) {
+      cf.outline = outline(target, d);
+      cf.params = params(cf.outline, cf.corners, gray.cols, gray.rows);
+      ids[index] = d.ids;
+    }
+    cache.emplace(index, std::move(cf));
+  }
 };
+
+// 8-bit gray of a sample as a device delivers it.
+Result<cv::Mat> sample_gray(const devices::ImageSample& s, const std::string& stated) {
+  if (s.encoding == "png" || s.encoding == "jpeg") {
+    const cv::Mat g = data::decode_gray(s.data, stated);
+    if (g.empty()) return make_error("capture.input", "an image of stream " + s.stream + " cannot be decoded");
+    return g;
+  }
+  const auto f = data::parse_pixel_format(s.encoding);
+  if (!f) return make_error("capture.input", "unknown pixel format '" + s.encoding + "'");
+  const std::size_t bytes = static_cast<std::size_t>(std::max(0, s.width)) * static_cast<std::size_t>(std::max(0, s.height)) *
+                            static_cast<std::size_t>(f->channels * f->bytes_per_value());
+  if (bytes == 0 || s.data.size() != bytes) return make_error("capture.input", "an image of stream " + s.stream + " has the wrong size");
+  const cv::Mat stored(s.height, s.width, CV_MAKETYPE(f->bits > 8 ? CV_16U : CV_8U, f->channels),
+                       const_cast<std::uint8_t*>(s.data.data()));
+  const cv::Mat g = data::to_gray(stored, *f);
+  if (g.empty()) return make_error("capture.input", "a " + s.encoding + " image cannot be converted");
+  return g.data == stored.data ? g.clone() : g;  // never a view of the caller's pixels
+}
+
+namespace {
+
+// The target of a capture session: one board.
+Result<targets::TargetConfig> single_board(const Json& target) {
+  auto t = targets::from_json(target);
+  if (!t.ok()) return t.error();
+  if (std::holds_alternative<targets::CheckerboardSet>(t.value())) {
+    return make_error("capture.input", "the capture window needs a single-board target, not checkerboard_set");
+  }
+  return t;
+}
+
+}  // namespace
 
 CaptureSession::CaptureSession(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
 CaptureSession::~CaptureSession() = default;
@@ -111,11 +213,8 @@ Result<std::unique_ptr<CaptureSession>> CaptureSession::open(Engine& engine, con
   if (!frames.ok()) return frames.error();
   impl->frames = frames.value();
   if (impl->frames.empty()) return make_error("capture.input", "stream '" + impl->stream + "' has no images");
-  auto t = targets::from_json(target);
+  auto t = single_board(target);
   if (!t.ok()) return t.error();
-  if (std::holds_alternative<targets::CheckerboardSet>(t.value())) {
-    return make_error("capture.input", "the capture window needs a single-board target, not checkerboard_set");
-  }
   algorithms::CancelToken never;
   auto resolved = algorithms::camera_intrinsics::resolve_target(t.value(), impl->frames, never, [](const algorithms::Progress&) {},
                                                                 nullptr);
@@ -131,12 +230,107 @@ Result<std::unique_ptr<CaptureSession>> CaptureSession::open(Engine& engine, con
   return std::unique_ptr<CaptureSession>(new CaptureSession(std::move(impl)));
 }
 
+Result<std::unique_ptr<CaptureSession>> CaptureSession::live(const Json& target, CaptureOptions options) {
+  auto impl = std::make_unique<Impl>();
+  impl->opt = options;
+  auto t = single_board(target);
+  if (!t.ok()) return t.error();
+  if (auto v = targets::validate(t.value()); !v.ok()) return v.error();
+  impl->target = t.value();
+  impl->target_json = targets::to_json(impl->target);
+  const auto* grid = std::get_if<targets::AprilGrid>(&impl->target);
+  impl->target_resolved = !grid || (grid->tag_border_bits != 0 && grid->separate_corners >= 0);
+  auto det = targets::make_detector(impl->target);
+  if (!det.ok()) return det.error();
+  impl->detector = std::move(det).value();
+  return std::unique_ptr<CaptureSession>(new CaptureSession(std::move(impl)));
+}
+
+Result<CaptureFrame> CaptureSession::push(const devices::ImageSample& image, const std::string& stated) {
+  if (!impl_->dataset_id.empty()) return make_error("capture.state", "this session reads a dataset; frames cannot be added");
+  auto g = sample_gray(image, stated);
+  if (!g.ok()) return g.error();
+  const cv::Mat& gray = g.value();
+  if (impl_->frames.empty()) {
+    impl_->width = gray.cols, impl_->height = gray.rows;
+    impl_->stream = image.stream;
+    impl_->fast = gray.cols >= kFastWidth;  // the frames are only looked at here; the recording is read in full later
+    if (impl_->fast) {
+      auto det = targets::make_detector(impl_->target, true);
+      if (!det.ok()) return det.error();
+      impl_->detector = std::move(det).value();
+    }
+  } else if (gray.cols != impl_->width || gray.rows != impl_->height) {
+    return make_error("capture.input", "the image size changed from " + std::to_string(impl_->width) + " x " + std::to_string(impl_->height) +
+                                           " to " + std::to_string(gray.cols) + " x " + std::to_string(gray.rows));
+  }
+  if (!impl_->target_resolved) {
+    algorithms::CancelToken never;
+    auto r = algorithms::camera_intrinsics::resolve_target(impl_->target, 1, [&](std::size_t) { return gray; }, never,
+                                                           [](const algorithms::Progress&) {}, nullptr, impl_->fast);
+    if (!r.ok()) return r.error();
+    auto det = targets::make_detector(r.value(), impl_->fast);
+    if (!det.ok()) return det.error();
+    // Kept only once a frame shows the target with it; until then every frame is probed again.
+    if (static_cast<int>(det.value()->detect(gray).ids.size()) >= impl_->opt.min_corners) {
+      impl_->target = r.value();
+      impl_->target_json = targets::to_json(impl_->target);
+      impl_->detector = std::move(det).value();
+      impl_->target_resolved = true;
+    }
+  }
+  const std::size_t index = impl_->frames.size();
+  data::ImageFrame f;
+  f.timestamp_ns = image.stamp.host_ns;
+  impl_->frames.push_back(f);
+  impl_->analyse(index, f.timestamp_ns, gray, "", "", *impl_->detector);
+  return frame(index);
+}
+
 std::size_t CaptureSession::frame_count() const { return impl_->frames.size(); }
 int CaptureSession::width() const { return impl_->width; }
 int CaptureSession::height() const { return impl_->height; }
 const std::string& CaptureSession::dataset_id() const { return impl_->dataset_id; }
 const std::string& CaptureSession::stream() const { return impl_->stream; }
 const Json& CaptureSession::resolved_target() const { return impl_->target_json; }
+
+Status CaptureSession::preload(const std::vector<std::size_t>& indices, const std::function<bool(std::size_t)>& on_done) {
+  if (impl_->dataset_id.empty()) return ok_status();
+  std::vector<std::size_t> todo;
+  for (std::size_t i : indices) {
+    if (i < impl_->frames.size() && !impl_->cache.count(i)) todo.push_back(i);
+  }
+  std::mutex mu;
+  std::atomic<std::size_t> next{0};
+  std::atomic<bool> stop{false};
+  std::size_t done = 0;
+  std::optional<Error> error;
+  // Half of the computer: a rig's drivers and recorder run beside this.
+  const std::size_t n = std::min<std::size_t>(std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u), todo.size());
+  std::vector<std::thread> pool;
+  for (std::size_t t = 0; t < n; ++t) {
+    pool.emplace_back([&] {
+      const auto give_up = [&](Error e) {
+        std::lock_guard<std::mutex> lock(mu);
+        if (!error) error = std::move(e);
+        stop = true;
+      };
+      auto det = targets::make_detector(impl_->target);
+      if (!det.ok()) return give_up(det.error());
+      for (std::size_t k; !stop && (k = next++) < todo.size();) {
+        const auto& f = impl_->frames[todo[k]];
+        const cv::Mat gray = data::read_gray(f.path);
+        if (gray.empty()) return give_up(make_error("capture.io", "cannot read " + f.path.string()));
+        impl_->analyse(todo[k], f.timestamp_ns, gray, f.path.string(), fs::relative(f.path, impl_->root).generic_string(), *det.value(), &mu);
+        std::lock_guard<std::mutex> lock(mu);
+        if (on_done && !on_done(++done)) stop = true;
+      }
+    });
+  }
+  for (auto& t : pool) t.join();
+  if (error) return *error;
+  return ok_status();
+}
 
 Result<CaptureFrame> CaptureSession::frame(std::size_t index) {
   if (index >= impl_->frames.size()) return make_error("capture.range", "frame index out of range");
@@ -145,38 +339,26 @@ Result<CaptureFrame> CaptureSession::frame(std::size_t index) {
     const auto& f = impl_->frames[index];
     const cv::Mat gray = data::read_gray(f.path);
     if (gray.empty()) return make_error("capture.io", "cannot read " + f.path.string());
-    CaptureFrame cf;
-    cf.index = index;
-    cf.timestamp_ns = f.timestamp_ns;
-    cf.path = f.path.string();
-    cf.relative_path = fs::relative(f.path, impl_->root).generic_string();
-    // Lit image area (validator 1.2): maximum over every frame read, blurred as lit_maximum does.
-    const cv::Mat lit = algorithms::camera_intrinsics::lit_maximum({gray});
-    if (!lit.empty() && (impl_->lit_max.empty() || impl_->lit_max.size() == lit.size())) {
-      if (impl_->lit_max.empty()) impl_->lit_max = lit;
-      else cv::max(impl_->lit_max, lit, impl_->lit_max);
-      impl_->valid_px = -1;
-    }
-    const auto d = impl_->detector->detect(gray);
-    for (const auto& p : d.image_points) cf.corners.push_back({static_cast<float>(p[0]), static_cast<float>(p[1])});
-    cf.detected = static_cast<int>(d.ids.size()) >= impl_->opt.min_corners;
-    if (cf.detected) {
-      cf.outline = outline(impl_->target, d);
-      cf.params = params(cf.outline, cf.corners, gray.cols, gray.rows);
-    }
-    it = impl_->cache.emplace(index, std::move(cf)).first;
+    impl_->analyse(index, f.timestamp_ns, gray, f.path.string(), fs::relative(f.path, impl_->root).generic_string(), *impl_->detector);
+    it = impl_->cache.find(index);
   }
   CaptureFrame out = it->second;
   out.accepted = std::find(impl_->accepted.begin(), impl_->accepted.end(), index) != impl_->accepted.end();
   out.novelty = out.detected ? impl_->novelty(out.params) : 0.0;
+  if (const auto c = impl_->choices.find(index); c != impl_->choices.end()) out.status = c->second.status, out.reason = c->second.reason;
+  if (const auto r = impl_->in_run.find(index); r != impl_->in_run.end()) out.in_run = r->second;
   return out;
 }
 
 Result<bool> CaptureSession::offer(std::size_t index) {
   auto f = frame(index);
   if (!f.ok()) return f.error();
-  if (!f.value().detected || f.value().accepted || f.value().novelty <= impl_->opt.min_novelty) return false;
+  if (f.value().accepted || f.value().reason == "by_hand") return false;
+  if (!f.value().detected) return impl_->choices[index] = {"no_board", ""}, false;
+  if (f.value().novelty <= impl_->opt.min_novelty) return impl_->choices[index] = {"rejected", "duplicate"}, false;
   impl_->accepted.push_back(index);
+  impl_->choices[index] = {"used", ""};
+  if (!impl_->rule.is_null() || !impl_->based_on.empty()) impl_->by_user = true;  // not what its rule chose
   return true;
 }
 
@@ -184,13 +366,171 @@ Status CaptureSession::accept(std::size_t index) {
   auto f = frame(index);
   if (!f.ok()) return f.error();
   if (!f.value().detected) return make_error("capture.reject", "no board detected in this frame");
-  if (!f.value().accepted) impl_->accepted.push_back(index);
+  if (f.value().accepted) return ok_status();
+  impl_->accepted.push_back(index);
+  impl_->choices[index] = {"used", "by_hand"};
   return ok_status();
 }
 
 void CaptureSession::reject(std::size_t index) {
   auto& a = impl_->accepted;
   a.erase(std::remove(a.begin(), a.end(), index), a.end());
+  const auto f = impl_->cache.find(index);
+  if (f != impl_->cache.end() && f->second.detected) impl_->choices[index] = {"rejected", "by_hand"};
+}
+
+bool CaptureSession::held_still(const CaptureFrame& before, const CaptureFrame& now, double max_speed, int width) {
+  if (max_speed <= 0) return true;
+  const double dt = static_cast<double>(now.timestamp_ns - before.timestamp_ns) * 1e-9;
+  if (dt <= 0 || dt > 3.0) return false;
+  std::array<double, 4> d{};
+  for (std::size_t i = 0; i < 4; ++i) d[i] = std::hypot(now.outline[i][0] - before.outline[i][0], now.outline[i][1] - before.outline[i][1]);
+  std::sort(d.begin(), d.end());
+  // Over a long gap (a slow computer) the board could move and stop again unseen: no more than 0.3 s of movement.
+  return 0.5 * (d[1] + d[2]) <= max_speed * std::min(dt, 0.3) * width;
+}
+
+Status CaptureSession::choose(const ChooseRule& rule, const std::function<bool(std::size_t, std::size_t)>& on_done) {
+  auto& s = *impl_;
+  if (s.dataset_id.empty()) return make_error("capture.state", "frames are chosen from a recording");
+  if (rule.max_considered == 0) return make_error("capture.input", "max_considered must be at least 1");
+  std::size_t stride = std::max<std::size_t>(1, (s.frames.size() + rule.max_considered - 1) / rule.max_considered);
+  if (const std::size_t n = s.frames.size(); n > 1 && rule.max_interval_s > 0) {
+    const double each = static_cast<double>(s.frames.back().timestamp_ns - s.frames.front().timestamp_ns) * 1e-9 / static_cast<double>(n - 1);
+    if (each > 0) stride = std::min(stride, static_cast<std::size_t>(std::max(1.0, rule.max_interval_s / each)));
+  }
+  std::vector<std::size_t> considered, missing;
+  for (std::size_t i = 0; i < s.frames.size(); i += stride) considered.push_back(i);
+  missing = considered;
+  std::size_t searched = 0, total = 0;
+  bool stopped = false;
+  while (!missing.empty()) {
+    total += missing.size();
+    const Status st = preload(missing, [&](std::size_t n) {
+      if (on_done && !on_done(searched + n, total)) stopped = true;
+      return !stopped;
+    });
+    if (!st.ok()) return st;
+    if (stopped) return make_error("run.cancelled", "stopped");
+    searched += missing.size();
+    // All over again each time: whether a frame is new depends on those taken before it. A frame whose neighbour has
+    // not been searched is taken for now, and the neighbour searched next; the last round misses none.
+    std::set<std::size_t> wanted;
+    const auto still = [&](std::size_t i) {
+      if (rule.max_board_speed <= 0) return true;
+      const auto near = [&](std::size_t a, std::size_t b) {  // close enough in time to tell movement from a new place
+        const auto dt = s.frames[b].timestamp_ns - s.frames[a].timestamp_ns;
+        return dt > 0 && dt <= kNeighbourNs;
+      };
+      // Against the frame before it; the first of a recording or after a pause, against the one after it. A picture
+      // without either (single pictures, seconds apart) says nothing about movement and is not refused for it.
+      for (std::size_t k = 1; k <= std::min<std::size_t>(3, i) && near(i - k, i); ++k) {  // the board may be missed in one
+        const auto before = s.cache.find(i - k);
+        if (before == s.cache.end()) return wanted.insert(i - k), true;
+        if (before->second.detected) return held_still(before->second, s.cache.at(i), rule.max_board_speed, s.width);
+      }
+      if (i > 0 && near(i - 1, i)) return false;  // it was not there just before: it is coming into view
+      if (i + 1 >= s.frames.size() || !near(i, i + 1)) return true;
+      const auto after = s.cache.find(i + 1);
+      if (after == s.cache.end()) return wanted.insert(i + 1), true;
+      return after->second.detected && held_still(s.cache.at(i), after->second, rule.max_board_speed, s.width);
+    };
+    s.accepted.clear(), s.choices.clear();
+    for (std::size_t i : considered) {
+      const auto& f = s.cache.at(i);
+      if (!f.detected) s.choices[i] = {"no_board", ""};
+      else if (s.novelty(f.params) <= s.opt.min_novelty) s.choices[i] = {"rejected", "duplicate"};
+      else if (!still(i)) s.choices[i] = {"rejected", "moving"};
+      else s.accepted.push_back(i), s.choices[i] = {"used", ""};
+    }
+    missing.assign(wanted.begin(), wanted.end());
+  }
+  s.by_user = false;
+  s.rule = {{"id", "new_and_still/1"}, {"min_novelty", s.opt.min_novelty}, {"min_corners", s.opt.min_corners},
+            {"max_board_speed", rule.max_board_speed}, {"stride", stride}};
+  return ok_status();
+}
+
+Result<std::unique_ptr<CaptureSession>> CaptureSession::open_task(Engine& engine, const std::string& task_id,
+                                                                  const std::function<bool(std::size_t)>& on_done) {
+  auto t = engine.store().task(task_id);
+  if (!t.ok()) return t.error();
+  const auto& task = t.value();
+  if (task.kind != "camera_intrinsics" || task.dataset_ids.empty() || !task.settings.contains("target")) {
+    return make_error("capture.input", "only a camera calibration over a recording has a selection of pictures");
+  }
+  if (const Json frames = task.settings.value("frames", Json()); !frames.is_array() || frames.empty()) {
+    return make_error("capture.input", "the pictures of this calibration were not chosen beforehand: its run picked them");
+  }
+  const Json kept = task.settings.value("selection", Json::object());
+  CaptureOptions options;
+  if (kept.is_object() && kept.contains("rule") && kept["rule"].is_object()) {  // as it was chosen, whatever the defaults are now
+    if (const Json v = kept["rule"].value("min_corners", Json()); v.is_number_integer()) options.min_corners = v;
+    if (const Json v = kept["rule"].value("min_novelty", Json()); v.is_number()) options.min_novelty = v;
+  }
+  if (const auto& th = task.acceptance.thresholds; th.contains("radial_coverage") && th["radial_coverage"].is_number()) {
+    options.declared_area_px = th["radial_coverage"].get<double>();
+  }
+  auto opened = open(engine, task.dataset_ids.front(), task.settings.value("stream", std::string()), task.settings["target"], options);
+  if (!opened.ok()) return opened.error();
+  auto& s = *opened.value()->impl_;
+  s.based_on = task.id, s.task_base = task.settings, s.threshold_base = task.acceptance.thresholds;
+  s.task_base.erase("selection");
+  std::map<std::string, std::size_t> index;
+  for (std::size_t i = 0; i < s.frames.size(); ++i) index[s.relative(i)] = i;
+  if (kept.is_object() && kept.contains("frames") && kept["frames"].is_object()) {
+    if (kept.contains("rule")) s.rule = kept["rule"];
+    s.by_user = kept.contains("chosen_by") && kept["chosen_by"] == "user";
+    for (const auto& [path, f] : kept["frames"].items()) {
+      const auto at = index.find(path);
+      if (at == index.end() || !f.is_object() || !f.contains("status") || !f["status"].is_string()) continue;
+      const Json why = f.value("reason", Json(""));
+      s.choices[at->second] = {f["status"].get<std::string>(), why.is_string() ? why.get<std::string>() : std::string()};
+    }
+  }
+  if (!kept.is_object() || !kept.contains("rule")) {  // from before there was a list: how they were chosen is not known
+    s.rule = {{"id", "not_recorded"}};
+    s.by_user = true;
+  }
+  std::vector<std::size_t> used;
+  if (const Json frames = task.settings.value("frames", Json::array()); frames.is_array()) {
+    for (const auto& p : frames) {
+      const auto at = p.is_string() ? index.find(p.get<std::string>()) : index.end();
+      if (at == index.end()) return make_error("capture.input", "the recording has no picture " + p.dump() + " that the task uses");
+      used.push_back(at->second);
+    }
+  }
+  bool stopped = false;
+  const Status st = opened.value()->preload(used, [&](std::size_t n) { return !(stopped = on_done && !on_done(n)); });
+  if (!st.ok()) return st.error();
+  if (stopped) return make_error("run.cancelled", "stopped");
+  // `frames` was edited after the choice: what it no longer names was taken out, and what it adds was put in, by hand.
+  const std::set<std::size_t> named(used.begin(), used.end());
+  for (auto& [i, c] : s.choices) {
+    if (c.status == "used" && !named.count(i)) c = {"rejected", "by_hand"};
+  }
+  for (std::size_t i : named) {
+    if (!s.cache.at(i).detected) {
+      s.choices[i] = {"no_board", ""};  // the run gets nothing from it either
+      ++s.lost_on_opening;
+      continue;
+    }
+    s.accepted.push_back(i);
+    auto& c = s.choices[i];
+    if (c.status != "used") c = {"used", kept.empty() ? "" : "by_hand"};
+  }
+  const auto runs = engine.store().runs();  // oldest first
+  for (auto r = runs.rbegin(); r != runs.rend(); ++r) {
+    if (r->task_id != task.id || r->status != model::RunStatus::Succeeded || !r->selection.is_object()) continue;
+    // Dropped last: a frame is in both lists when only one of several boards in it was dropped.
+    for (const auto& [list, as] : {std::pair{"calibration_frames", "solved"}, {"holdout_frames", "held_out"}, {"rejected_frames", "dropped"}}) {
+      for (const auto& i : r->selection.value(list, Json::array())) {
+        if (i.is_number_integer() && i.get<std::int64_t>() >= 0) s.in_run[i.get<std::size_t>()] = as;
+      }
+    }
+    break;
+  }
+  return std::move(opened).value();
 }
 
 CaptureCoverage CaptureSession::coverage() const {
@@ -203,6 +543,7 @@ CaptureCoverage CaptureSession::coverage() const {
     lo.x = std::min(lo.x, p.x), lo.y = std::min(lo.y, p.y);
     hi.x = std::max(hi.x, p.x), hi.y = std::max(hi.y, p.y), hi.size = std::max(hi.size, p.size), hi.skew = std::max(hi.skew, p.skew);
   }
+  c.x_min = lo.x, c.x_max = hi.x, c.y_min = lo.y, c.y_max = hi.y;
   c.x = std::min((hi.x - lo.x) / kRange[0], 1.0);
   c.y = std::min((hi.y - lo.y) / kRange[1], 1.0);
   c.size = std::min((hi.size - lo.size) / kRange[2], 1.0);
@@ -223,33 +564,36 @@ const char* to_string(RadialReach::State s) {
 
 void CaptureSession::set_declared_area(double radius_px) { impl_->opt.declared_area_px = std::max(0.0, radius_px); }
 
-RadialReach CaptureSession::radial_reach() const {
+RadialReach CaptureSession::radial_reach(const TrialFit* trial) const {
   namespace ci = algorithms::camera_intrinsics;
   RadialReach r;
   const cv::Size size(impl_->width, impl_->height);
   r.centre_x = impl_->width / 2.0, r.centre_y = impl_->height / 2.0;
+  if (trial && trial->solved) r.centre_x = trial->cx, r.centre_y = trial->cy;
   r.corner_px = ci::corner_radius_px(r.centre_x, r.centre_y, size);
   r.cell_px = ci::grid_cell_px(size);
-  if (impl_->valid_px < 0) impl_->valid_px = ci::valid_image_radius(impl_->lit_max, r.centre_x, r.centre_y, size);
+  if (impl_->valid_px < 0 || impl_->valid_x != r.centre_x || impl_->valid_y != r.centre_y) {
+    impl_->valid_px = ci::valid_image_radius(impl_->lit_max, r.centre_x, r.centre_y, size);
+    impl_->valid_x = r.centre_x, impl_->valid_y = r.centre_y;
+  }
   r.valid_image_px = impl_->valid_px;
   r.declared = impl_->opt.declared_area_px > 0;
   r.area_px = r.declared ? std::min(impl_->opt.declared_area_px, r.corner_px) : r.valid_image_px;
-  // Supported radius as the validator computes it: one view per accepted frame, over the calibration views
-  // only (the run holds out every n-th frame in time order, as the task's default validation data does).
-  std::vector<std::size_t> sorted = impl_->accepted;
-  std::sort(sorted.begin(), sorted.end());
-  const model::ValidationDataSpec vd;
-  const auto every = static_cast<std::size_t>(std::max(2.0, std::round(1.0 / vd.holdout_fraction)));
+  // Supported radius as the validator computes it: one view per accepted frame, over the calibration views only.
   std::vector<ci::View> views;
-  for (std::size_t k = 0; k < sorted.size(); ++k) {
-    if (vd.mode == "holdout" && k % every == every / 2) continue;  // held out: not used by the solver
-    const std::size_t i = sorted[k];
+  for (std::size_t i : impl_->calibration_frames()) {
     ci::View v;
     v.frame_index = static_cast<int>(i);
-    for (const auto& c : impl_->cache.at(i).corners) v.image_points.emplace_back(c[0], c[1]);
+    for (const auto& c : impl_->cache.at(i).corners) {
+      v.image_points.emplace_back(c[0], c[1]);
+      const bool right = c[0] >= r.centre_x, down = c[1] >= r.centre_y;
+      auto& q = r.quarter_px[down ? (right ? 2 : 3) : (right ? 1 : 0)];
+      q = std::max(q, std::hypot(c[0] - r.centre_x, c[1] - r.centre_y));
+    }
     views.push_back(std::move(v));
   }
   r.supported_px = ci::supported_radius_px(r.centre_x, r.centre_y, views);
+  r.covered = ci::coverage_fraction_within(views, size, r.centre_x, r.centre_y, r.valid_image_px);
   if (r.supported_px <= 0) return r;  // NoData
   r.extrapolated_px = std::max(0.0, r.area_px - r.supported_px);
   r.extrapolation_ratio = r.area_px / r.supported_px;
@@ -259,23 +603,120 @@ RadialReach CaptureSession::radial_reach() const {
   return r;
 }
 
+std::function<TrialFit()> CaptureSession::trial_job() const {
+  namespace ci = algorithms::camera_intrinsics;
+  std::vector<ci::View> views;
+  for (std::size_t i : impl_->calibration_frames()) {
+    const auto& f = impl_->cache.at(i);
+    ci::View v;
+    v.frame_index = static_cast<int>(i);
+    v.ids = impl_->ids.at(i);
+    for (std::size_t k = 0; k < v.ids.size(); ++k) {
+      v.image_points.emplace_back(f.corners[k][0], f.corners[k][1]);
+      const auto o = targets::object_point(impl_->target, v.ids[k]);
+      v.object_points.emplace_back(static_cast<float>(o[0]), static_cast<float>(o[1]), static_cast<float>(o[2]));
+    }
+    views.push_back(std::move(v));
+  }
+  return [views = std::move(views), size = cv::Size(impl_->width, impl_->height)]() mutable {
+    TrialFit t;
+    if (views.size() < 8) return t;
+    t.views = views.size();
+    const auto posed = [](std::vector<ci::View>& v) {
+      v.erase(std::remove_if(v.begin(), v.end(), [](const ci::View& x) { return !x.has_pose; }), v.end());
+    };
+    auto sr = ci::solve("pinhole-radtan", size, views);
+    if (!sr.ok || sr.per_view_rms.size() != views.size()) return t;
+    auto kept = ci::without_outliers(views, sr.per_view_rms, ci::kOutlierFactor);  // as the run
+    if (kept.size() >= 6 && kept.size() < views.size()) {
+      views = std::move(kept);
+      sr = ci::solve("pinhole-radtan", size, views);
+      if (!sr.ok) return t;
+    }
+    posed(views);
+    if (views.size() < 6) return t;
+    t.views = views.size();
+    t.solved = true;
+    t.tilt_deg = ci::tilt_spread_deg(views);
+    t.rms_px = ci::rms_error(sr.camera, views, nullptr);
+    t.cx = sr.camera.cx, t.cy = sr.camera.cy;
+    return t;
+  };
+}
+
 std::vector<std::size_t> CaptureSession::accepted() const { return impl_->accepted; }
+const std::string& CaptureSession::based_on() const { return impl_->based_on; }
+std::string chosen_by_hand(const Json& settings) {
+  std::size_t out = 0, in = 0;
+  if (!settings.is_object()) return "";
+  const Json selection = settings.value("selection", Json::object());
+  if (!selection.is_object() || !selection.contains("frames") || !selection["frames"].is_object()) return "";
+  for (const auto& f : selection["frames"]) {
+    if (!f.is_object() || f.value("reason", Json()) != "by_hand") continue;
+    ++(f.value("status", Json()) == "used" ? in : out);
+  }
+  if (in + out == 0) return "";
+  return std::to_string(out) + " left out, " + std::to_string(in) + " added";
+}
+
+std::size_t CaptureSession::lost_on_opening() const { return impl_->lost_on_opening; }
+
+std::map<std::string, std::size_t> CaptureSession::run_use() const {
+  std::map<std::string, std::size_t> out;
+  for (const auto& [i, use] : impl_->in_run) ++out[use];
+  return out;
+}
+
+std::vector<std::size_t> CaptureSession::decided() const {
+  std::vector<std::size_t> out;
+  for (const auto& [i, c] : impl_->choices) out.push_back(i);
+  return out;
+}
+
+Result<TaskSpec> CaptureSession::changed_task(Engine& engine, const Json& base) const {
+  if (impl_->based_on.empty()) return make_error("capture.state", "no task was opened");
+  auto t = engine.store().task(impl_->based_on);
+  if (!t.ok()) return t.error();
+  const auto& from = t.value();
+  TaskSpec spec;
+  spec.name = from.name, spec.kind = from.kind, spec.sensors = from.sensors, spec.algorithm_id = from.algorithm_id;
+  spec.dataset_ids = from.dataset_ids, spec.validation_data = from.validation_data, spec.input_sources = from.input_sources;
+  spec.settings = task_settings(base), spec.thresholds = task_thresholds();
+  spec.enabled_optional_checks = from.acceptance.enabled_optional_checks;
+  return spec;
+}
 
 Json CaptureSession::task_settings(const Json& base) const {
-  Json s = base.is_object() ? base : Json::object();
+  Json s = impl_->task_base;
+  if (base.is_object()) s.update(base);
   s["target"] = impl_->target_json;
   Json frames = Json::array();
   std::vector<std::size_t> sorted = impl_->accepted;
   std::sort(sorted.begin(), sorted.end());
   for (std::size_t i : sorted) frames.push_back(impl_->cache.at(i).relative_path);
   s["frames"] = frames;
+  if (!impl_->dataset_id.empty()) {
+    Json chosen = Json::object();
+    bool by_hand = impl_->by_user;
+    for (const auto& [i, c] : impl_->choices) {
+      auto& f = chosen[impl_->relative(i)] = {{"status", c.status}};
+      if (!c.reason.empty()) f["reason"] = c.reason;
+      by_hand = by_hand || c.reason == "by_hand";
+    }
+    Json rule = impl_->rule;
+    if (rule.is_null()) rule = {{"id", "new/1"}, {"min_novelty", impl_->opt.min_novelty}, {"min_corners", impl_->opt.min_corners}};
+    s["selection"] = {{"version", 1}, {"chosen_by", by_hand ? "user" : "program"}, {"program", kVersion}, {"rule", rule}, {"frames", chosen}};
+    if (!impl_->based_on.empty()) s["selection"]["based_on"] = impl_->based_on;
+  }
   s["max_views"] = std::max<int>(s.value("max_views", 50), static_cast<int>(sorted.size()));
   if (!impl_->stream.empty()) s["stream"] = impl_->stream;
   return s;
 }
 
 Json CaptureSession::task_thresholds(const Json& base) const {
-  Json t = base.is_object() ? base : Json::object();
+  Json t = impl_->threshold_base;
+  t.erase("radial_coverage");
+  if (base.is_object()) t.update(base);
   if (impl_->opt.declared_area_px > 0) t["radial_coverage"] = impl_->opt.declared_area_px;
   return t;
 }

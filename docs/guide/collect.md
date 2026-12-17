@@ -1,0 +1,44 @@
+# Guide: collect and calibrate on the simple page
+
+Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordings go to `~/mscal-calibration`.
+
+1. **1 Camera.** Press **Start collecting**. The first time, say which board you have (inner corners, not squares, for a
+   checkerboard). Show the board in the middle, in every corner, near, far and tilted, and hold it still for a moment
+   each time. Pictures are taken by themselves; the page says what to do next. Every picture is recorded (about 2 GB a
+   minute from a large camera) and the best ones are chosen when you stop, so stop when it is enough.
+2. When it says **ENOUGH** (it beeps once), press **Compute**. If the result **Passed**, press **Use this result**.
+3. **2 Camera + IMU.** Fix the board, point the camera at it, press **Start collecting**, and turn the rig back and forth
+   about every axis for a minute with the board in view. Then **Compute** as before. Set a short, fixed exposure in the
+   camera's driver first.
+
+**Review pictures…** (camera) shows which pictures the calibration uses, why others were left out, and what the last
+calculation did with each. Leave pictures out or use others, then press **Calculate again**: this makes a new calculation;
+the recording and the earlier result stay. It also works later, for the result in use.
+
+**Save result…** writes the result in use to a folder. **Settings…** has the board, the topics and, instead of live
+sensors, a recording. **Advanced…** has everything else (LiDAR, IMU noise, all runs; [getting-started.md](getting-started.md)).
+
+| It says | What it means |
+|---|---|
+| Live sensors are off | The owner has not allowed mscal to listen on this computer; the page shows the command |
+| Nothing arrives on … | The sensor's driver is not running, or runs on another ROS domain (Settings) |
+| The board is not recognised | The board in Settings is not the one in view |
+| NOT ENOUGH | The bars show what is missing. **Compute anyway** is possible; the result's checks decide |
+| The IMU's own timestamps stand still | The IMU has no satellite time. The rotation can be found; the time offset will be inexact |
+| … were lost between the driver and mscal | The computer or the network was too busy for every picture to arrive. A few do little harm; with many, close other programs and collect again |
+| The recording stopped early | The connection to a sensor ended by itself; what came before it is judged |
+| The pictures have gaps | Data is missing in the middle: collect again if the result does not pass |
+| IMU data is missing | The sentence says how much and the longest gap. A few missing samples do little harm; if the result does not pass, check the IMU's cable and driver |
+| The IMU's data keeps breaking off | The IMU's data has gaps so often that too little of the motion is left to calculate with. Stop, check the cable and driver, close other programs, collect again |
+| … pictures could not be written in time | The disk or computer was too slow for every picture. It does no harm to the camera step if the result passes |
+| Not finished | A collection was cut off, or mscal was closed before its check. **Check it** uses what is there; **Leave it** stops the question, the files stay |
+| About the distance between camera and IMU … | Gaps in the IMU data left little unbroken motion to find that distance with: trust it less, or collect again |
+| The disk is almost full | The recording ends by itself before the disk is full. Delete old folders in `recordings` that no result needs, or stop earlier |
+| While collecting it looked like enough … | The recording is checked as a whole after Stop, and that check decides: collect again a little longer, as the page says |
+| Which sensor? | This folder has several cameras or IMUs; use a folder of its own for each |
+| Did not pass | What to do differently, and the checks that failed |
+
+"Enough" is a prediction from the same limits the result is checked against later. Only the result's own checks decide.
+The same in a terminal: `mscal collect camera --ros2 --target board.yaml --compute`. With `--check FOLDER` instead of `--ros2`
+it judges a recording made before. If that recording was cut off, its files are repaired first: entries that are not complete
+are removed, and the program says how many. If you want to keep the original as it is, check a copy.

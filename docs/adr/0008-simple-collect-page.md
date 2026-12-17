@@ -1,0 +1,122 @@
+# ADR-0008: One simple page to collect, judge and compute; live data from the running ROS 2 drivers
+
+**Status:** Accepted (owner, 2026-12-16)
+**Deciders:** Product/project owner (the page, the live source, which calibration first), engineering (details)
+
+## Context
+
+The first use of the GUI on the rig's Jetson showed that it is too hard to use. The owner: "I just want to run and
+collect data and know the data is sufficient or not to compute"; most other functions could be on another page.
+Until now the GUI worked only on recordings made and converted elsewhere, and the review windows judged them
+afterwards, when the rig was already put away.
+
+On the rig, the sensors are held by ROS 2 drivers (`/basler/image_raw`, `/openrtk330/imu/data_raw`). A native SDK
+adapter cannot open the camera while its driver runs.
+
+## Decision
+
+1. **One page first** (`apps/gui/simple_page.cpp`): choose Camera or Camera + IMU, *Start collecting*, see the picture,
+   ENOUGH / NOT ENOUGH, what is missing and the one thing to do now, *Compute*, passed or not, *Use this result*. All
+   previous pages are unchanged behind **Advanced**.
+2. **Live data from ROS 2 topics** (owner's choice; reverses "native SDKs for live sensors" of ADR-0007 for this
+   use). `devices/ros2_device` only listens: no publisher, no service call, no parameter, no driver setting. Choosing
+   it authorised read-only listening to those two topics on the rig, nothing else.
+3. **The gates of ADR-0007 stay in front of it**: build option `MSCAL_WITH_ROS2` (default OFF; on in the Jetson
+   package) and the machine's policy file, which only the owner creates. The page shows the command and never runs it.
+4. **Camera + IMU is first**, with the camera step it needs.
+
+## How
+
+- `engine::Collector` looks on while `engine::record` records (`RecordObserver`) and feeds the same capture sessions as the review windows
+  (`CaptureSession::live`, `CameraImuCaptureSession::live`). After Stop the recording is imported and judged again from
+  its files; only that verdict lets a task be made. Calibration still reads recordings only (ADR-0007 §1).
+- How an AprilGrid is printed (border, separated corners) is guessed live from one picture, for drawing only. The check
+  of the recording is given the board as the user stated it and decides from a sample of pictures, as every run does.
+- What is missing is said (2026-12-17): pictures and IMU samples the middleware lost (`lost_transport`), a listener that
+  ended by itself (recording state `stopped`), gaps in the pictures, samples that are not numbers. Missing IMU data is
+  the reader's own sentence (`StreamTiming::loss_note`): samples that arrive late in a burst are not missing.
+- One loss changes ENOUGH: motion across an IMU gap does not count, and at least the share of the motion that the check
+  `imu_support` asks for has to be without one. The page counts with the check's own `PairSupport`, but over the frame
+  interval around each picture it looked at, so near the limit the run can decide otherwise.
+- That share does not cover the lever arm, which needs two of its windows in a row (1 s) without a gap: EuRoC `imu_april`
+  with 80 ms cut out every 600 ms keeps most frame pairs, and its run fails. So at least 20 of the pictures looked at
+  must also follow such a stretch, as the run needs 20.
+- "Enough" follows the validator's checks, not the ROS position bars. For the intrinsics a trial calibration of the
+  pictures taken so far gives tilt, fit and principal point (`TrialFit`); the position bars advise and do not decide.
+  It is a prediction: the validation of the run decides, and adopting stays an explicit step.
+- Every picture and IMU sample is written, for both calibrations (2026-12-17, owner; before, the intrinsics wrote only
+  the pictures they took). After Stop the pictures of the intrinsics are chosen from the recording, so the choice no
+  longer depends on how fast the computer was. At 1920x1200 and 20 Hz this is about 2 GB a minute: the page shows the
+  free space, warns when the disk will be full within two minutes, and the recording ends by itself before it is.
+- The check looks at 600 pictures spread over the recording, at least two a second. Looking at more finds a few more
+  places and takes longer. It is a fixed number: searching on until it is enough would pass a recording at the limit by
+  luck. The live view can look at more pictures on a fast computer, and say ENOUGH where the check then does not; the
+  page says so and the check decides.
+- Large live pictures (from 1400 px width) are searched at half size and their corners refined at full size, so that
+  the page keeps up on the Jetson. The check of the recording and the run search at full size, as before.
+- The listener subscribes as rosbag2 does: reliable when every publisher offers it, else best effort (2026-12-17; before,
+  always best effort, which lost pieces of large pictures). The rig's recordings of 2026-12 list both drivers as reliable.
+  A listener that hangs does not hold back a driver with a limited history, but can delay one that keeps everything. Which
+  the rig's drivers do is not in the recordings: to be looked at in an authorised session (`ros2 topic info -v`).
+- The listener is a Python script, one process per topic, that passes serialised messages through a pipe. mscal does
+  not link ROS: one package runs with and without it, and a driver's message rate never depends on the GUI.
+- `mscal collect` is the same in text (`--ros2`, `--replay`, `--mock`).
+- A collection that was cut off (its manifest says so) or closed before its check is found in `recordings/` when the page
+  opens, and offered. *Check it* recovers it if needed (`devices::recover_recording`) and judges it as after Stop
+  (`Collector::judge`, `mscal collect --check`), with the board that is in Settings now. *Leave it*, and a collection that
+  turned out not to be usable, are remembered in the workspace's settings (`collect_left`); no file is deleted.
+- `lever_arm_support` is Advisory and decides nothing, but below its limit the page and `mscal collect` show its reason with
+  a camera-IMU result (owner, 2026-12-17: less than half lost is not enough by itself).
+- The page's choices are in the workspace's settings under `collect`; no workspace record schema changed. The recording's
+  manifest did (`mscal.capture/4`, `docs/devices.md`).
+
+## Which pictures a calibration uses
+
+Owner, 2026-12-17: keep every recorded picture, calibrate with the chosen ones only, keep the choice, and let it be
+reviewed and changed later. The choice belongs to the task, so no recording and no sealed run is ever edited:
+
+- `settings["frames"]` is what the run uses, and the authority. `settings["selection"]` tells how it came about; the
+  algorithm does not read it, and the run seals it with the other settings (no record schema changed).
+- `selection`: `version` 1; `chosen_by` `program` or `user` (anything decided by hand); `program` (mscal's version);
+  `rule` (`id` and its numbers); `based_on`, the task it was made from; and `frames`, for each path a `status`
+  (`used`, `rejected`, `no_board`) and, where there is one, a `reason` (`duplicate`, `moving`, `by_hand`). A picture
+  that is not listed was not searched. The frames that are `used` are exactly `settings["frames"]`.
+- Outliers are not in it: the run finds them itself, and dropping them beforehand would move the limit it finds them by.
+- `CaptureSession::choose` picks from a recording, in order of time, what shows the board, is new and is held still. The
+  result depends on the recording and the rule, not on the computer's speed. Pictures too far apart in time to tell
+  movement from a new place (0.5 s) are not refused for it.
+- `CaptureSession::open_task` opens the choice of a task again. A changed choice is a new task. If `frames` was edited
+  without the list, `frames` counts and the next list is written from it.
+- *Review pictures…* on the page, and *Capture frames…* of a saved task under Advanced, show the choice in the capture
+  window and beside it what the newest run did with each picture (in the result, kept aside to check it, dropped as an
+  outlier; from the run's own `selection`): used does not mean that it is in the result.
+
+## Consequences
+
+- Host receive time includes the driver's and the middleware's delay, and its jitter. The IMU driver's header stamps
+  stood still on 2026-12-16 (no GNSS time): the page warns, and a camera-IMU time offset from such a recording is
+  inexact (`docs/timing.md`). On the rig's Jetson (2026-12-16, 10 s, listener alone) the camera arrived at 20.0 Hz with
+  gaps of at most 62 ms, the IMU at 100.0 Hz but in bursts: median gap 15 ms, at most 20 ms, instead of 10 ms.
+- The camera's automatic exposure is not changed by mscal; the page advises a short, fixed exposure for camera-IMU.
+
+## Evidence
+
+| What | Type | Result |
+|---|---|---|
+| EuRoC `cam_april`, `imu_april` played in real time through `mscal collect --compute`, 3 times (2026-12-17) | recorded data | ENOUGH; validation passed, both, every time; cx 364.6. Corrects the first version of this row: until `b9cb70d` the guess from one live picture decided the calibration (cx 373.8), and `imu_april` could fail with it (found in review) |
+| EuRoC `imu_april` with 80 ms of IMU data cut out every 200, 600, 1300 and 2000 ms, replayed (2026-12-17) | recorded data, damaged | 200 and 600: NOT ENOUGH, and the run fails; 1300 and 2000: ENOUGH, validation passed |
+| Rig recording of 2026-12-16, camera and IMU (all samples there, late in bursts) | recorded data | no warning about missing data (before: "23 gaps"); NOT ENOUGH, validation failed, as before |
+| Losses with ROS 2 Humble, 1920x1200 at 20 Hz from a fake driver on the PC | synthetic, real middleware | of 600 sent, 513 received and 86 reported lost; before, no loss was reported |
+| The same, listening as the driver sends, 600 sent each, PC busy (2026-12-17) | synthetic, real middleware | driver reliable: 600 received; best effort: 559, 40 reported lost. Listener frozen for 12 s: the pictures of that time are lost and all but 1 to 5 of them counted, and the driver kept its 20 Hz (longest publish call 14 ms). Not tested with the rig's drivers |
+| Reliable listener frozen for 12 of 24 s, by the history the driver keeps (2026-12-17) | synthetic, real middleware | last 1 or 5 pictures: 480 of 480 published, longest call 25 ms; everything (`KEEP_ALL`, 1000): 480 of 480, but two calls over 30 ms, the longest 170 ms; 20 ms with a best-effort listener |
+| EuRoC `cam_april` twice and three rig recordings, replayed with every picture kept and the choice after Stop (2026-12-17) | recorded data | `cam_april`: 31 pictures chosen both times, ENOUGH, passed (before: 17 to 35, as the computer was busy). Rig: 38, 49 and 31 chosen, NOT ENOUGH and failed, all three; the recording of 2026-12-11 that had failed on tilt alone now also fails on `rms_px` (1.03 of 1.0) |
+| The same four recordings, looking at 150, 300, 600, 1200 and all pictures (2026-12-17) | recorded data | the same verdict for three; the rig's of 2026-12-16 is at the limit (tilt 3.4 to 6.0° of 5) and ENOUGH only with all. 600 takes 3 to 19 s on the PC; not measured on the Jetson |
+| Rig recordings of 2026-12-11 (2) and 2026-12-16 (1), camera | recorded data | NOT ENOUGH; validation failed, all three, on the checks named before |
+| Listener with ROS 2 Humble and a fake driver (1920x1200 Bayer 20 Hz, IMU 100 Hz) | synthetic, real middleware | received and read correctly |
+| Listener on the rig's Jetson with the running drivers, 10 s each topic | real hardware, listening only | camera 20.0 Hz, IMU 100.0 Hz, drivers kept running |
+| Half-size against full search, 37 + 40 + 40 rig pictures | recorded data | board found in 33 / 23 / 39 against 30 / 18 / 36; 3 to 4 times faster on the PC |
+| `mscal collect camera --replay` on the rig's Jetson, 12 s of a rig recording at 20 Hz beside the running drivers | real computer, recorded data | about 5 searches per second, 1.4 cores, no dropped sample reported |
+| The page's complete flows (`test_gui_simple`) | synthetic, real widgets | passed |
+
+**Not done yet:** a recording from the live sensors through mscal (it needs the owner's policy file and somebody to move
+the board), and any camera-IMU result from the rig.
