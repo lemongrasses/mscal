@@ -188,6 +188,11 @@ model::CheckResult numeric_check(const CheckSpec& spec, const Json& thresholds, 
                                  bool enabled = true);
 model::CheckResult skipped_check(const CheckSpec& spec, const std::string& reason, bool enabled = true);
 const CheckSpec* find_check(const AlgorithmInfo& info, const std::string& id);
+// The limit a check is judged by: the task's own where the algorithm allows one, else the check's default.
+Json limit_of(const CheckSpec& spec, const Json& task_thresholds);
+// The same as a number, for what is shown before there is a run (review windows, live guidance, suitability of a
+// recording), so that it cannot disagree with the validation. `task` may be null; `fallback`: no such check, or no number.
+double check_limit(const AlgorithmInfo& info, const std::string& id, const model::Task* task, double fallback);
 
 // Checks that `values` has the result format of `kind` that consuming algorithms read
 // (camera_intrinsics, camera_imu, lidar_camera), e.g. before binding external parameters.

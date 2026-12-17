@@ -637,6 +637,25 @@ TEST_F(EngineTest, DatasetTimingFindsGapsAndSteppedClocks) {
   EXPECT_EQ(all.find("cam0:"), std::string::npos) << all;
 }
 
+// What a review window or the live guidance shows as the limit is what the validation judges by, whoever set it.
+TEST_F(EngineTest, TheLimitShownIsTheLimitJudgedBy) {
+  algorithms::AlgorithmInfo info;
+  info.checks = {{"own", "", model::CheckClass::Required, 1.0, ">=", ""}, {"fixed", "", model::CheckClass::Required, 1.0, ">=", "", false}, {"text", ""}};
+  model::Task task;
+  task.acceptance.thresholds = {{"own", 3.0}, {"fixed", 3.0}, {"elsewhere", 3.0}};
+  for (const model::Task* t : {static_cast<const model::Task*>(nullptr), static_cast<const model::Task*>(&task)}) {
+    for (const char* id : {"own", "fixed"}) {
+      const double shown = algorithms::check_limit(info, id, t, -1);
+      EXPECT_EQ(shown, t && std::string(id) == "own" ? 3.0 : 1.0) << id;
+      const auto judged = algorithms::numeric_check(*algorithms::find_check(info, id), t ? t->acceptance.thresholds : Json::object(), 2.0);
+      EXPECT_EQ(judged.threshold.get<double>(), shown) << id;
+      EXPECT_EQ(judged.status == model::CheckStatus::Passed, 2.0 >= shown) << id;
+    }
+    EXPECT_EQ(algorithms::check_limit(info, "text", t, -1), -1);
+    EXPECT_EQ(algorithms::check_limit(info, "elsewhere", t, -1), -1) << "a limit for a check that does not exist";
+  }
+}
+
 // Samples that arrive in bursts are late, not lost: the rig's receive times look like this (KI-11).
 TEST_F(EngineTest, SamplesInBurstsAreNotCalledMissing) {
   ASSERT_TRUE(engine_->add_sensor("imu0", model::SensorRole::Imu).ok());

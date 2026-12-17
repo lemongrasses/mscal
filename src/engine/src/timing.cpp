@@ -44,14 +44,6 @@ StreamTiming frame_timing(const std::string& name, const std::string& kind, cons
   return s;
 }
 
-double check_threshold(Engine& engine, const char* algorithm, const char* check, double fallback) {
-  if (auto algo = engine.registry().algorithm(algorithm)) {
-    const auto* c = algorithms::find_check(algo->info(), check);
-    if (c && c->default_threshold.is_number()) return c->default_threshold.get<double>();
-  }
-  return fallback;
-}
-
 }  // namespace
 
 Result<TimingReport> dataset_timing(Engine& engine, const std::string& dataset_id) {
@@ -183,7 +175,8 @@ Result<TimingReport> dataset_timing(Engine& engine, const std::string& dataset_i
   }
 
   // Findings.
-  const double jitter_limit = check_threshold(engine, "imu_noise.allan", "rate_jitter", 0.2);
+  const auto noise = engine.registry().algorithm("imu_noise.allan");
+  const double jitter_limit = noise ? algorithms::check_limit(noise->info(), "rate_jitter", nullptr, 0.2) : 0.2;
   for (const auto& s : rep.streams) {
     if (!s.stamped) {
       rep.findings.push_back(s.stream + ": no timestamps (time-based calibrations cannot use this stream)");
