@@ -291,6 +291,88 @@ TEST_F(CollectTest, WithoutOneUsablePictureThereIsNoTask) {
   }
 }
 
+// Closing the program while it collects loses nothing: the recording is found, judged as it would have been, and then
+// no longer offered.
+TEST_F(CollectTest, ACollectionThatWasClosedIsFoundAndJudged) {
+  EXPECT_TRUE(unfinished_collections(*engine_).empty());
+  const auto begin = [&](CollectKind kind, int poses) {
+    auto dev = std::make_unique<ScriptedDevice>();
+    dev->images = board_images(poses), dev->repeats = 3, dev->finite = false;
+    dev->with_imu = kind == CollectKind::CameraImu, dev->imu_stamps_frozen = true;
+    auto c = Collector::start(*engine_, std::move(dev), request(kind)).value();
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(60);
+    while (c->status().camera_frames < static_cast<std::size_t>(3 * poses) && std::chrono::steady_clock::now() < end) std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    EXPECT_TRUE(unfinished_collections(*engine_).empty());  // not while it is being recorded
+    return c->status().folder;  // and closed here
+  };
+  const fs::path camera = begin(CollectKind::CameraIntrinsics, 30);
+  auto found = unfinished_collections(*engine_);
+  ASSERT_EQ(found.size(), 1u);
+  EXPECT_EQ(found[0].folder.filename(), camera.filename());
+  EXPECT_EQ(found[0].kind, CollectKind::CameraIntrinsics);
+  EXPECT_FALSE(found[0].cut_off);
+  EXPECT_EQ(found[0].when.size(), 16u) << found[0].when;
+  auto r = request(CollectKind::CameraIntrinsics);
+  r.out_dir = camera;
+  auto c = Collector::judge(*engine_, r);
+  ASSERT_TRUE(c.ok()) << c.error().to_string();
+  auto s = wait(*c.value());
+  ASSERT_EQ(s.state, CollectState::Ready) << s.error;
+  EXPECT_GT(s.taken, 5u);
+  ASSERT_FALSE(s.warnings.empty());
+  EXPECT_NE(s.warnings[0].find("closed before"), std::string::npos) << s.warnings[0];
+  EXPECT_EQ(c.value()->task().value().settings["frames"].size(), s.taken);
+  EXPECT_TRUE(unfinished_collections(*engine_).empty());
+  // Judged again, it is the same dataset.
+  c = Collector::judge(*engine_, r);
+  ASSERT_EQ(wait(*c.value()).state, CollectState::Ready);
+  EXPECT_EQ(engine_->store().datasets().size(), 1u);
+
+  // Camera-IMU: what was seen of the clock while it recorded is found in the files.
+  r = request(CollectKind::CameraImu);
+  r.out_dir = begin(CollectKind::CameraImu, 8);
+  found = unfinished_collections(*engine_);
+  ASSERT_EQ(found.size(), 1u);
+  EXPECT_EQ(found[0].kind, CollectKind::CameraImu);
+  c = Collector::judge(*engine_, r);
+  s = wait(*c.value());
+  ASSERT_EQ(s.state, CollectState::Ready) << s.error;
+  std::string all;
+  for (const auto& w : s.warnings) all += w + "\n";
+  EXPECT_NE(all.find("timestamps stand still"), std::string::npos) << all;
+
+  // Left alone, or not usable: not offered again, and still there.
+  const fs::path left = begin(CollectKind::CameraIntrinsics, 5);
+  ASSERT_EQ(unfinished_collections(*engine_).size(), 1u);
+  ASSERT_TRUE(leave_collection(*engine_, left).ok());
+  EXPECT_TRUE(unfinished_collections(*engine_).empty());
+  EXPECT_TRUE(fs::exists(left / "capture.json"));
+  r.out_dir = base_;
+  c = Collector::judge(*engine_, r);
+  ASSERT_TRUE(c.ok());
+  s = wait(*c.value());
+  EXPECT_EQ(s.state, CollectState::Failed);
+  EXPECT_NE(s.error.find("not a recording"), std::string::npos) << s.error;
+  EXPECT_FALSE(Collector::judge(*engine_, request(CollectKind::CameraIntrinsics)).ok());  // which?
+}
+
+TEST(CollectVerdictTest, NotesOfAResultDecideNothing) {
+  model::Run run;
+  model::Validation v;
+  model::CheckResult c;
+  c.id = "lever_arm_support", c.check_class = model::CheckClass::Advisory, c.status = model::CheckStatus::Failed;
+  c.reason = "the lever arm used 4 of 10 windows";
+  v.checks = {c};
+  const auto notes = collect_result_notes(CollectKind::CameraImu, run, v);
+  ASSERT_EQ(notes.size(), 1u);
+  EXPECT_NE(notes[0].find("4 of 10"), std::string::npos) << notes[0];
+  EXPECT_TRUE(collect_result_notes(CollectKind::CameraIntrinsics, run, v).empty());
+  for (const auto st : {model::CheckStatus::Passed, model::CheckStatus::Skipped}) {  // enough, or not recorded
+    v.checks[0].status = st;
+    EXPECT_TRUE(collect_result_notes(CollectKind::CameraImu, run, v).empty());
+  }
+}
+
 // The live view saw pictures that never reached the disk: the recording decides, and the page says that it changed.
 TEST_F(CollectTest, TheRecordingDecidesAgainstTheLiveView) {
   auto dev = std::make_unique<ScriptedDevice>();

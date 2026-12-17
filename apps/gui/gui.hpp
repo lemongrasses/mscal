@@ -613,6 +613,8 @@ class SimplePage : public Page {
   void start_or_stop();
   void compute();
   void use_result();
+  void check_unfinished();  // judges the collection offered; leave_unfinished() does not offer it again
+  void leave_unfinished();
   void review();  // the pictures of the calibration shown; a changed choice is calculated at once
   void set_source(std::function<Result<std::unique_ptr<devices::Device>>(engine::CollectKind)> f) { source_ = std::move(f); }
 
@@ -625,6 +627,8 @@ class SimplePage : public Page {
   void poll();
   void poll_compute();
   void show_status(const engine::CollectStatus& s);
+  bool make_request(engine::CollectRequest& req);
+  const engine::UnfinishedCollection* unfinished() const;  // of the calibration chosen; nullptr: none
   bool make_task();                        // task_id_ over the recording just checked
   void run_task(const std::string& id);
   std::string task_to_review() const;      // "" when there is none
@@ -649,8 +653,9 @@ class SimplePage : public Page {
   std::string validation_id_;
   std::string task_id_;         // of the recording or result shown; "" before there is one
   std::vector<engine::SlotStatus> slots_;
+  std::vector<engine::UnfinishedCollection> unfinished_;
 
-  QPushButton *camera_, *camera_imu_, *start_, *compute_, *use_, *save_, *review_, *settings_btn_;
+  QPushButton *camera_, *camera_imu_, *start_, *compute_, *use_, *save_, *review_, *check_, *leave_, *settings_btn_;
   CollectView* view_;
   QLabel *headline_, *hint_, *notes_, *source_label_;
   QPlainTextEdit* command_;

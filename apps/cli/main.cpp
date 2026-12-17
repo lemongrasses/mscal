@@ -1004,13 +1004,14 @@ int main(int argc, char** argv) {
   // ---- collect (ADR-0008): the GUI's simple page in text. Records, says whether the data is enough, then judges the
   // recording itself; --compute runs and validates the calibration. Adopting stays a separate, explicit command.
   auto* collect = app.add_subcommand("collect", "Record for one calibration and say whether the data is enough");
-  std::string co_kind, co_replay, co_target;
+  std::string co_kind, co_replay, co_target, co_check;
   bool co_mock = false, co_ros2 = false, co_compute = false;
   mscal::engine::RosSource co_ros;
   double co_duration = 600, co_min_free_mb = 2048, co_max_speed = mscal::engine::CollectRequest{}.max_board_speed;
   collect->add_option("what", co_kind, "camera | camera-imu")->required()->check(CLI::IsMember({"camera", "camera-imu"}));
   collect->add_option("--target", co_target, "Kalibr target YAML or target JSON")->required();
   collect->add_option("--replay", co_replay, "Play a recorded dataset in real time instead of live sensors");
+  collect->add_option("--check", co_check, "Judge a recording made before (e.g. one that was cut off: it is recovered first) instead of recording");
   collect->add_flag("--ros2", co_ros2, "Listen to the running ROS 2 drivers (needs the hardware gates open, docs/devices.md)");
   collect->add_option("--camera-topic", co_ros.camera_topic, "With --ros2")->capture_default_str();
   collect->add_option("--imu-topic", co_ros.imu_topic, "With --ros2")->capture_default_str();
@@ -1025,7 +1026,10 @@ int main(int argc, char** argv) {
     namespace en = mscal::engine;
     auto eng = open_or_die(workspace_dir(ws_opt), &rc);
     if (!eng) return;
-    if ((co_mock ? 1 : 0) + (co_ros2 ? 1 : 0) + (co_replay.empty() ? 0 : 1) != 1) { rc = fail("give one of --ros2, --replay DATASET or --mock"); return; }
+    if ((co_mock ? 1 : 0) + (co_ros2 ? 1 : 0) + (co_replay.empty() ? 0 : 1) + (co_check.empty() ? 0 : 1) != 1) {
+      rc = fail("give one of --ros2, --replay DATASET, --check RECORDING or --mock");
+      return;
+    }
     en::CollectRequest req;
     req.kind = co_kind == "camera" ? en::CollectKind::CameraIntrinsics : en::CollectKind::CameraImu;
     if (co_target[0] == '{') {
@@ -1058,12 +1062,13 @@ int main(int argc, char** argv) {
       auto mo = mscal::devices::mock_camera_imu_rig(co_duration);
       mo.realtime = true;
       device = mscal::devices::make_mock_device(mo);
-    } else {
+    } else if (co_check.empty()) {
       auto d = co_ros2 ? en::live_source(co_ros, req.kind) : en::replay_source(co_replay, req.kind);
       if (!d.ok()) { rc = fail(d.error()); return; }
       device = std::move(d).value();
     }
-    auto c = en::Collector::start(*eng, std::move(device), req);
+    req.out_dir = co_check;
+    auto c = co_check.empty() ? en::Collector::start(*eng, std::move(device), req) : en::Collector::judge(*eng, req);
     if (!c.ok()) { rc = fail(c.error()); return; }
     static std::atomic<bool> interrupted{false};
     std::signal(SIGINT, [](int) { interrupted = true; });
@@ -1118,6 +1123,7 @@ int main(int argc, char** argv) {
       const std::string advice = en::collect_advice(req.kind, k);
       std::cout << "  " << k.id << " " << mscal::model::to_string(k.status) << " (" << k.value.dump() << ")" << (advice.empty() ? "" : ": " + advice) << "\n";
     }
+    for (const auto& n : en::collect_result_notes(req.kind, done.value(), val.value())) std::cout << "  note: " << n << "\n";
     if (val.value().outcome != mscal::model::Outcome::Passed) rc = 3;
     else std::cout << "use this result: mscal adopt " << val.value().id << " --yes\n";
   });

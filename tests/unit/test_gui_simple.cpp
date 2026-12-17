@@ -4,9 +4,12 @@
 
 #include <gtest/gtest.h>
 
+#include <csignal>
+#include <cstdio>
 #include <cstdlib>
 
 #include <sys/wait.h>
+#include <unistd.h>
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -217,6 +220,64 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   w_->show_simple(true);
   ASSERT_TRUE(open());
   EXPECT_EQ(headline(), "Calibrated");
+}
+
+// The collecting program is killed in the middle: the page finds the recording when it opens, and it can be used.
+TEST_F(GuiSimple, AKilledCollectionIsOfferedAndCanBeUsed) {
+  ScriptedDevice dev;
+  dev.images = board_images(45), dev.repeats = 3;
+  engine::RecordRequest rec;
+  rec.options.out_dir = root_ / "recording";
+  rec.options.min_free_bytes = 1 << 20;
+  ASSERT_TRUE(engine::record(dev, rec).ok());
+  {
+    auto e = Engine::create_workspace(root_ / "ws", "ws", model::WorkspaceKind::Project).value();
+    CollectSettings s;
+    s.target = kBoard;
+    ASSERT_TRUE(s.save(*e).ok());
+  }
+  const std::string ws = (root_ / "ws").string(), source = rec.options.out_dir.string(), target = kBoard.dump();
+  const pid_t pid = fork();
+  ASSERT_GE(pid, 0);
+  if (pid == 0) {
+    if (!std::freopen("/dev/null", "w", stdout)) _exit(126);
+    execl(MSCAL_CLI, MSCAL_CLI, "-w", ws.c_str(), "collect", "camera", "--min-free-mb", "1", "--replay", source.c_str(), "--target", target.c_str(), nullptr);
+    _exit(127);
+  }
+  const auto written = [&] {  // pictures of the recording in progress
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator(root_ / "ws" / "recordings", ec)) {
+      const auto d = fs::directory_iterator(e.path() / "mav0" / "cam0" / "data", ec);
+      return ec ? std::ptrdiff_t{0} : std::distance(d, fs::directory_iterator{});
+    }
+    return std::ptrdiff_t{0};
+  };
+  EXPECT_TRUE(wait_until([&] { return written() >= 100; }, 60000));
+  ASSERT_EQ(kill(pid, SIGKILL), 0);  // the program started above
+  int status = 0;
+  ASSERT_EQ(waitpid(pid, &status, 0), pid);
+  ASSERT_TRUE(WIFSIGNALED(status));
+
+  ASSERT_TRUE(open());
+  EXPECT_EQ(headline(), "Not finished");
+  EXPECT_NE(text("simple_hint").find("was cut off"), std::string::npos) << text("simple_hint");
+  ASSERT_TRUE(b("simple_check")->isVisible());
+  EXPECT_TRUE(b("simple_start")->isEnabled());  // a new one can be started instead
+  shot("11_not_finished");
+  b("simple_check")->click();
+  EXPECT_FALSE(b("simple_check")->isVisible());
+  ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, 60000));
+  ASSERT_EQ(page().stage(), Stage::Collected) << text("simple_hint");
+  EXPECT_NE(text("simple_notes").find("was cut off"), std::string::npos) << text("simple_notes");
+  shot("12_checked");
+  b("simple_compute")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, 60000));
+  EXPECT_EQ(page().stage(), Stage::Passed) << text("simple_hint") << text("simple_notes");
+  // Not offered again.
+  ASSERT_TRUE(open("other"));
+  ASSERT_TRUE(open());
+  EXPECT_EQ(headline(), "Not calibrated yet");
+  EXPECT_FALSE(b("simple_check")->isVisible());
 }
 
 // One recording through the page, its review window and the `mscal collect` program: the same pictures, verdict, checks.

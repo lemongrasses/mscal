@@ -11,11 +11,14 @@
 #include <future>
 #include <mutex>
 #include <optional>
+#include <sstream>
 #include <thread>
 
 #include <opencv2/imgproc.hpp>
 
+#include "mscal/core/fs.hpp"
 #include "mscal/devices/gates.hpp"
+#include "mscal/devices/recording_check.hpp"
 #include "mscal/devices/ros2_device.hpp"
 #include "mscal/devices/sources.hpp"
 #include "mscal/engine/evidence.hpp"
@@ -157,6 +160,54 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
 std::string collect_advice(CollectKind kind, const model::CheckResult& c) {
   if (c.status == model::CheckStatus::Skipped && !c.reason.empty()) return c.reason;
   return check_advice(to_string(kind), c.id).brief;
+}
+
+std::vector<std::string> collect_result_notes(CollectKind kind, const model::Run& run, const model::Validation& validation) {
+  std::vector<std::string> notes;
+  if (const std::string by_hand = chosen_by_hand(run.settings); !by_hand.empty()) notes.push_back("Pictures chosen by hand: " + by_hand + ".");
+  for (const auto& c : validation.checks) {
+    if (kind != CollectKind::CameraImu || c.id != "lever_arm_support" || c.status != model::CheckStatus::Failed || c.reason.empty()) continue;
+    notes.push_back("About the distance between camera and IMU: " + c.reason + ".");
+  }
+  return notes;
+}
+
+namespace {
+constexpr const char* kLeftKey = "collect_left";  // workspace settings: folder names of collections not to offer again
+}
+
+std::vector<UnfinishedCollection> unfinished_collections(Engine& engine) {
+  std::vector<UnfinishedCollection> out;
+  const auto ws = engine.store().workspace();
+  const Json left = ws.settings.is_object() ? ws.settings.value(kLeftKey, Json::array()) : Json::array();
+  const auto datasets = engine.store().datasets();
+  std::error_code ec;
+  for (const auto& e : fs::directory_iterator(engine.store().root() / "recordings", ec)) {
+    const std::string name = e.path().filename().string();
+    UnfinishedCollection u;
+    u.folder = e.path();
+    // Named by start(): <time>_<kind>, and a number when there were two in one second.
+    if (name.find("_camera_imu") != std::string::npos) u.kind = CollectKind::CameraImu;
+    else if (name.find("_camera_intrinsics") == std::string::npos) continue;
+    const std::string state = devices::capture_state(e.path());
+    if (state.empty() || state == "unreadable" || devices::recording_in_progress(e.path())) continue;
+    if (left.is_array() && std::find(left.begin(), left.end(), Json(name)) != left.end()) continue;
+    if (std::any_of(datasets.begin(), datasets.end(), [&](const model::Dataset& d) { return fs::path(d.path).filename() == name; })) continue;
+    u.cut_off = devices::needs_recovery(e.path());
+    u.when = name.size() >= 15 ? name.substr(0, 4) + "-" + name.substr(4, 2) + "-" + name.substr(6, 2) + " " + name.substr(9, 2) + ":" + name.substr(11, 2) : name;
+    out.push_back(std::move(u));
+  }
+  std::sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.folder.filename() > b.folder.filename(); });
+  return out;
+}
+
+Status leave_collection(Engine& engine, const fs::path& folder) {
+  auto ws = engine.store().workspace();
+  if (!ws.settings.is_object()) ws.settings = Json::object();
+  Json& left = ws.settings[kLeftKey];
+  if (!left.is_array()) left = Json::array();
+  left.push_back(folder.filename().string());
+  return engine.store().save_workspace(ws);
 }
 
 Result<std::string> find_collect_sensor(Engine& engine, model::SensorRole role) {
@@ -389,6 +440,8 @@ struct Collector::Impl final : RecordObserver {
 
   // ---- controller thread
   void fail(const std::string& why, bool kept = false) {
+    std::error_code ec;
+    if (kept && fs::equivalent(req.out_dir.parent_path(), engine.store().root() / "recordings", ec)) (void)leave_collection(engine, req.out_dir);  // said once
     std::lock_guard<std::mutex> lock(mu);
     st.state = CollectState::Failed;
     st.error = why;
@@ -452,6 +505,57 @@ struct Collector::Impl final : RecordObserver {
     check(sum.value());
   }
 
+  // Collector::judge: the recording is there; what stop() would have handed over is read from its manifest.
+  void run_existing() {
+    const std::string was = devices::capture_state(req.out_dir);
+    if (was.empty() || was == "unreadable") return fail(req.out_dir.string() + " is not a recording made by mscal.");
+    if (devices::recording_in_progress(req.out_dir)) return fail("This recording is still being made.");
+    auto files = devices::needs_recovery(req.out_dir) ? devices::recover_recording(req.out_dir) : devices::check_recording(req.out_dir);
+    if (abandon) return;
+    if (!files.ok()) return fail(files.error().message, true);
+    devices::RecordSummary sum;
+    sum.out_dir = req.out_dir;
+    sum.state = files.value().state;
+    auto text = read_file(req.out_dir / "capture.json");
+    const Json man = text.ok() ? Json::parse(text.value(), nullptr, false) : Json();
+    if (man.is_object() && man.contains("stop_reason") && man["stop_reason"].is_string()) sum.stop_reason = man["stop_reason"];
+    for (const auto& [name, s] : files.value().streams) {
+      if (s.kind == "images" && camera_stream.empty()) camera_stream = name;
+      if (s.kind == "imu" && imu_stream.empty()) imu_stream = name;
+      devices::StreamCounts c;
+      c.written = c.received = s.rows;
+      for (const auto& m : man.is_object() ? man.value("streams", Json::array()) : Json::array()) {
+        const auto count = [&](const char* key) { return m.contains(key) && m[key].is_number_unsigned() ? m[key].get<std::size_t>() : std::size_t{0}; };
+        if (!m.is_object() || m.value("name", Json()) != name) continue;
+        c.received = std::max(c.received, count("received"));
+        c.dropped_queue = count("dropped_queue"), c.dropped_time = count("dropped_time");
+        std::lock_guard<std::mutex> lock(mu);
+        if (name == camera_stream) st.camera_lost = count("lost_transport"), st.camera_frames = c.received;
+        if (name == imu_stream) st.imu_lost = count("lost_transport"), st.imu_samples = c.received;
+      }
+      sum.streams[name] = c;
+    }
+    if (rig) count_stuck_stamps();
+    note_recording(sum);
+    check(sum);
+  }
+
+  void count_stuck_stamps() {  // as imu() does while it records
+    auto text = read_file(req.out_dir / "mav0" / imu_stream / "device_stamps.csv");
+    if (!text.ok()) return;
+    std::istringstream in(text.value());
+    std::string line;
+    std::lock_guard<std::mutex> lock(mu);
+    while (std::getline(in, line)) {
+      const auto a = line.find(','), b = a == std::string::npos ? a : line.find(',', a + 1);
+      if (line.empty() || line[0] == '#' || b == std::string::npos || b == a + 1) continue;
+      const std::int64_t t = std::atoll(line.c_str() + a + 1);
+      ++imu_device_stamps;
+      if (imu_device_last && t <= *imu_device_last) ++imu_device_stuck;
+      imu_device_last = t;
+    }
+  }
+
   // How long the disk lasts at the pace it has filled up so far.
   void watch_disk() {
     const auto now = std::chrono::steady_clock::now();
@@ -474,6 +578,7 @@ struct Collector::Impl final : RecordObserver {
 
   void note_recording(const devices::RecordSummary& sum) {
     std::lock_guard<std::mutex> lock(mu);
+    if (sum.state == "interrupted") st.warnings.push_back("The recording was cut off. What was complete until then is used.");
     if (sum.state == "stopped") st.warnings.push_back("The recording stopped early: " + sum.stop_reason);
     for (const auto& [name, c] : sum.streams) {
       const std::size_t n = c.dropped_queue + c.dropped_time;
@@ -535,9 +640,18 @@ struct Collector::Impl final : RecordObserver {
     imp.name = req.out_dir.filename().string();
     imp.bindings[camera_stream] = req.camera_sensor;
     if (rig) imp.bindings[imu_stream] = req.imu_sensor;
-    auto d = engine.import_dataset(imp);
-    if (!d.ok()) return fail(d.error().message);
-    const std::string id = d.value().id;
+    std::string id;
+    for (const auto& d : engine.store().datasets()) {  // judge(): it may be in the workspace already
+      const auto bound = [&](const std::string& stream, const std::string& sensor) {
+        return std::any_of(d.streams.begin(), d.streams.end(), [&](const auto& b) { return b.stream == stream && b.sensor_id == sensor; });
+      };
+      if (d.path == req.out_dir.string() && bound(camera_stream, req.camera_sensor) && (!rig || bound(imu_stream, req.imu_sensor))) id = d.id;
+    }
+    if (id.empty()) {
+      auto d = engine.import_dataset(imp);
+      if (!d.ok()) return fail(d.error().message);
+      id = d.value().id;
+    }
     if (rig) note_timing(id);
     CollectVerdict v;
     // The sessions below are given the board as the user stated it, not as the live view guessed its print from one
@@ -641,6 +755,17 @@ Collector::~Collector() = default;
 
 Result<std::unique_ptr<Collector>> Collector::start(Engine& engine, std::unique_ptr<devices::Device> device, CollectRequest req) {
   if (!device) return make_error("collect.input", "no source");
+  return make(engine, std::move(device), std::move(req));
+}
+
+Result<std::unique_ptr<Collector>> Collector::judge(Engine& engine, CollectRequest req) {
+  std::error_code ec;
+  req.out_dir = fs::canonical(req.out_dir, ec);
+  if (ec || !fs::is_directory(req.out_dir)) return make_error("collect.input", "there is no such recording folder");
+  return make(engine, nullptr, std::move(req));
+}
+
+Result<std::unique_ptr<Collector>> Collector::make(Engine& engine, std::unique_ptr<devices::Device> device, CollectRequest req) {
   auto cam = engine.find_sensor(req.camera_sensor);
   if (!cam.ok()) return cam.error();
   req.camera_sensor = cam.value().id;
@@ -676,7 +801,13 @@ Result<std::unique_ptr<Collector>> Collector::start(Engine& engine, std::unique_
     impl->st.verdict = judge_intrinsics({}, {}, {}, impl->limits);
   }
   auto* p = impl.get();
-  impl->controller = std::thread([p] { p->run(); });
+  if (p->device) {
+    impl->controller = std::thread([p] { p->run(); });
+  } else {
+    p->st.state = CollectState::Checking;
+    p->st.folder = p->req.out_dir;
+    impl->controller = std::thread([p] { p->run_existing(); });
+  }
   return std::unique_ptr<Collector>(new Collector(std::move(impl)));
 }
 

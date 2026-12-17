@@ -64,6 +64,10 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& status, double dur
 // skipped one gives its own reason: nothing was measured, so nothing to collect better.
 std::string collect_advice(CollectKind kind, const model::CheckResult& check);
 
+// What else to know about a result, none of it deciding: pictures chosen by hand, and for camera-IMU how little unbroken
+// motion the lever arm had (lever_arm_support, when it is below its limit).
+std::vector<std::string> collect_result_notes(CollectKind kind, const model::Run& run, const model::Validation& validation);
+
 // The workspace's sensor of this role; "" when there is none. An error when there are several: a page for one camera
 // and one IMU must not choose between them silently.
 Result<std::string> find_collect_sensor(Engine& engine, model::SensorRole role);
@@ -105,6 +109,18 @@ struct CollectRequest {
   double max_board_speed = 0.15;
 };
 
+// A collection in <workspace>/recordings that was never judged: cut off while it recorded (the program or the computer
+// stopped), or closed before its check. Only reads; newest first.
+struct UnfinishedCollection {
+  fs::path folder;
+  CollectKind kind = CollectKind::CameraIntrinsics;
+  bool cut_off = false;
+  std::string when;  // "2026-12-17 16:30"
+};
+std::vector<UnfinishedCollection> unfinished_collections(Engine& engine);
+// It is not listed again. The files stay.
+Status leave_collection(Engine& engine, const fs::path& folder);
+
 enum class CollectState { Connecting, Recording, Checking, Ready, Failed };
 
 struct CollectStatus {
@@ -144,6 +160,9 @@ class Collector {
  public:
   // Returns at once; connecting, recording and checking run on the collector's thread. `engine` must outlive it.
   static Result<std::unique_ptr<Collector>> start(Engine& engine, std::unique_ptr<devices::Device> device, CollectRequest request);
+  // Judges a recording that is on the disk already (`request.out_dir`), as after stop(). One that was cut off is
+  // recovered first, which drops its incomplete last rows (devices::recover_recording).
+  static Result<std::unique_ptr<Collector>> judge(Engine& engine, CollectRequest request);
   ~Collector();  // stops; a recording that was not finished stays on the disk, not imported
 
   // Ends the recording; the check of the recording follows (state Checking, then Ready or Failed).
@@ -157,6 +176,7 @@ class Collector {
 
  private:
   struct Impl;
+  static Result<std::unique_ptr<Collector>> make(Engine& engine, std::unique_ptr<devices::Device> device, CollectRequest request);
   explicit Collector(std::unique_ptr<Impl> impl);
   std::unique_ptr<Impl> impl_;
 };

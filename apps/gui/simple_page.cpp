@@ -289,7 +289,10 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   review_->setObjectName("simple_review");
   review_->setToolTip("See which pictures are used and why, and change it. Nothing recorded is lost.");
   start_->setObjectName("simple_start"), compute_->setObjectName("simple_compute"), use_->setObjectName("simple_use"), save_->setObjectName("simple_save");
-  for (auto* b : {start_, compute_, use_, save_, review_}) {
+  check_ = new QPushButton("Check it"), leave_ = new QPushButton("Leave it");
+  check_->setObjectName("simple_check"), leave_->setObjectName("simple_leave");
+  leave_->setToolTip("Do not ask again. The files stay where they are.");
+  for (auto* b : {start_, compute_, use_, save_, review_, check_, leave_}) {
     b->setMinimumHeight(52);
     b->setMinimumWidth(180);
     scaled(b, 1.4);
@@ -300,6 +303,8 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   connect(use_, &QPushButton::clicked, this, &SimplePage::use_result);
   connect(save_, &QPushButton::clicked, this, &SimplePage::save_result);
   connect(review_, &QPushButton::clicked, this, &SimplePage::review);
+  connect(check_, &QPushButton::clicked, this, &SimplePage::check_unfinished);
+  connect(leave_, &QPushButton::clicked, this, &SimplePage::leave_unfinished);
   bottom->addStretch(1);
   settings_btn_ = new QPushButton("Settings…");
   settings_btn_->setObjectName("simple_settings");
@@ -340,6 +345,11 @@ void SimplePage::release() {
 void SimplePage::set_engine(Engine* e) {
   Page::set_engine(e);
   settings_ = e ? CollectSettings::load(*e) : CollectSettings{};
+  if (e) {  // a collection that was cut off: open where it belongs
+    slots_ = e->active_slots(false);
+    unfinished_ = engine::unfinished_collections(*e);
+    if (!unfinished_.empty() && (unfinished_.front().kind == CollectKind::CameraIntrinsics || slot(CollectKind::CameraIntrinsics))) kind_ = unfinished_.front().kind;
+  }
 }
 
 const engine::SlotStatus* SimplePage::slot(CollectKind kind) const {
@@ -357,6 +367,7 @@ const engine::SlotStatus* SimplePage::slot(CollectKind kind) const {
 
 void SimplePage::refresh() {
   slots_ = engine_ ? engine_->active_slots(false) : std::vector<engine::SlotStatus>{};
+  unfinished_ = engine_ && !collector_ ? engine::unfinished_collections(*engine_) : std::vector<engine::UnfinishedCollection>{};
   int n = 0;
   for (auto* b : {camera_, camera_imu_}) {
     const CollectKind k = b == camera_ ? CollectKind::CameraIntrinsics : CollectKind::CameraImu;
@@ -399,6 +410,8 @@ void SimplePage::set_stage(Stage s) {
   compute_->setText("Compute");
   use_->setVisible(s == Stage::Passed);
   save_->setVisible(s == Stage::InUse);
+  const bool offer = !busy && !blocked && unfinished() && (s == Stage::Idle || s == Stage::InUse);
+  check_->setVisible(offer), leave_->setVisible(offer);
   review_->setVisible(s == Stage::Collected ? kind_ == CollectKind::CameraIntrinsics : !busy && !task_to_review().empty());
 }
 
@@ -422,6 +435,12 @@ void SimplePage::show_idle() {
   if (kind_ == CollectKind::CameraImu && !slot(CollectKind::CameraIntrinsics)) {
     say("Camera first", kAmber, "This step needs the camera's own calibration. Do step 1 and press “Use this result”.");
     return;
+  }
+  if (const auto* u = unfinished()) {
+    return say("Not finished", kAmber,
+               "The collection of " + qs(u->when) + (u->cut_off ? " was cut off." : " was closed before it was checked.") +
+                   " Press “Check it” to see whether it is enough, or start a new one.",
+               {"It is checked with the board in Settings."});
   }
   if (!s) return say("Not calibrated yet", kGray, "Press “Start collecting”.");
   const QString when = qs(s->active.at).left(10);
@@ -452,6 +471,55 @@ void SimplePage::edit_settings() {
   refresh();
 }
 
+const engine::UnfinishedCollection* SimplePage::unfinished() const {
+  const auto u = std::find_if(unfinished_.begin(), unfinished_.end(), [&](const auto& x) { return x.kind == kind_; });
+  return u == unfinished_.end() ? nullptr : &*u;
+}
+
+// What a collection needs to know, asked for the first time; ends what was shown before.
+bool SimplePage::make_request(engine::CollectRequest& req) {
+  if (settings_.target.is_null()) {  // the first time: which board
+    edit_settings();
+    if (settings_.target.is_null()) return false;
+  }
+  req.kind = kind_;
+  req.target = settings_.target;
+  auto cam = engine::collect_sensor(*engine_, model::SensorRole::Camera);
+  if (!cam.ok()) return show_error(this, cam.error()), false;
+  req.camera_sensor = cam.value();
+  if (kind_ == CollectKind::CameraImu) {
+    auto imu = engine::collect_sensor(*engine_, model::SensorRole::Imu);
+    if (!imu.ok()) return show_error(this, imu.error()), false;
+    req.imu_sensor = imu.value();
+  }
+  collector_.reset();
+  validation_id_.clear(), task_id_.clear();
+  return true;
+}
+
+void SimplePage::check_unfinished() {
+  if (!engine_ || !unfinished() || (stage_ != Stage::Idle && stage_ != Stage::InUse)) return;
+  engine::CollectRequest req;
+  const fs::path folder = unfinished()->folder;  // asking for the board refreshes the list
+  if (!make_request(req)) return;
+  req.out_dir = folder;
+  show_bars({});
+  auto c = engine::Collector::judge(*engine_, req);
+  if (!c.ok()) return show_error(this, c.error());
+  collector_ = std::move(c).value();
+  shown_ = 0, compute_next_ = false, was_enough_ = false;
+  set_stage(Stage::Collecting);
+  start_->setEnabled(false);  // nothing to stop: it is being checked
+  timer_.start();
+  poll();
+}
+
+void SimplePage::leave_unfinished() {
+  if (!engine_ || !unfinished()) return;
+  if (auto s = engine::leave_collection(*engine_, unfinished()->folder); !s.ok()) return show_error(this, s.error());
+  refresh();
+}
+
 void SimplePage::start_or_stop() {
   if (!engine_) return;
   if (stage_ == Stage::Collecting) {
@@ -460,23 +528,8 @@ void SimplePage::start_or_stop() {
     return;
   }
   if (stage_ == Stage::Computing) return;
-  if (settings_.target.is_null()) {  // the first time: which board
-    edit_settings();
-    if (settings_.target.is_null()) return;
-  }
-  collector_.reset();
-  validation_id_.clear(), task_id_.clear();
   engine::CollectRequest req;
-  req.kind = kind_;
-  req.target = settings_.target;
-  auto cam = engine::collect_sensor(*engine_, model::SensorRole::Camera);
-  if (!cam.ok()) return show_error(this, cam.error());
-  req.camera_sensor = cam.value();
-  if (kind_ == CollectKind::CameraImu) {
-    auto imu = engine::collect_sensor(*engine_, model::SensorRole::Imu);
-    if (!imu.ok()) return show_error(this, imu.error());
-    req.imu_sensor = imu.value();
-  }
+  if (!make_request(req)) return;
   show_bars({});
   auto device = source_(kind_);
   if (!device.ok()) {
@@ -674,19 +727,17 @@ void SimplePage::poll_compute() {
     notes << qs(c.title.empty() ? c.id : c.title) + (c.reason.empty() ? "" : ": " + qs(c.reason));
   }
   auto run = engine_->store().run(val.run_id);
-  const QString by_hand = run.ok() ? qs(engine::chosen_by_hand(run.value().settings)) : QString();
-  const QString chosen = by_hand.isEmpty() ? QString() : "Pictures chosen by hand: " + by_hand + ".";
-  if (!chosen.isEmpty()) notes << chosen;
+  QStringList more;
+  if (run.ok()) for (const auto& n : engine::collect_result_notes(kind_, run.value(), val)) more << qs(n);
   if (val.outcome != model::Outcome::Passed) {
-    return failed(advice.isEmpty() ? "Collect again." : advice.mid(0, 2).join("\n"), notes);
+    return failed(advice.isEmpty() ? "Collect again." : advice.mid(0, 2).join("\n"), notes + more);
   }
   timer_.stop();
   validation_id_ = val.id;
   set_stage(Stage::Passed);
   notes.clear();  // of checks: nothing to mend
   if (run.ok()) notes << qs(run.value().message);
-  if (!chosen.isEmpty()) notes << chosen;
-  say("Passed", kGreen, "The result passed its checks. Press “Use this result”.", notes);
+  say("Passed", kGreen, "The result passed its checks. Press “Use this result”.", notes + more);
   emit changed();
 }
 

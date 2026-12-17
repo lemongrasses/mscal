@@ -31,10 +31,13 @@ sensors, a recording. **Advanced…** has everything else (LiDAR, IMU noise, all
 | IMU data is missing | The sentence says how much and the longest gap. A few missing samples do little harm; if the result does not pass, check the IMU's cable and driver |
 | The IMU's data keeps breaking off | The IMU's data has gaps so often that too little of the motion is left to calculate with. Stop, check the cable and driver, close other programs, collect again |
 | … pictures could not be written in time | The disk or computer was too slow for every picture. It does no harm to the camera step if the result passes |
+| Not finished | A collection was cut off, or mscal was closed before its check. **Check it** uses what is there; **Leave it** stops the question, the files stay |
+| About the distance between camera and IMU … | Gaps in the IMU data left little unbroken motion to find that distance with: trust it less, or collect again |
 | The disk is almost full | The recording ends by itself before the disk is full. Delete old folders in `recordings` that no result needs, or stop earlier |
 | While collecting it looked like enough … | The recording is checked as a whole after Stop, and that check decides: collect again a little longer, as the page says |
 | Which sensor? | This folder has several cameras or IMUs; use a folder of its own for each |
 | Did not pass | What to do differently, and the checks that failed |
 
 "Enough" is a prediction from the same limits the result is checked against later. Only the result's own checks decide.
-The same in a terminal: `mscal collect camera --ros2 --target board.yaml --compute`.
+The same in a terminal: `mscal collect camera --ros2 --target board.yaml --compute`. With `--check FOLDER` instead of `--ros2`
+it judges a recording made before.

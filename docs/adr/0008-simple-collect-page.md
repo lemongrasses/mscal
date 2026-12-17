@@ -61,6 +61,12 @@ adapter cannot open the camera while its driver runs.
 - The listener is a Python script, one process per topic, that passes serialised messages through a pipe. mscal does
   not link ROS: one package runs with and without it, and a driver's message rate never depends on the GUI.
 - `mscal collect` is the same in text (`--ros2`, `--replay`, `--mock`).
+- A collection that was cut off (its manifest says so) or closed before its check is found in `recordings/` when the page
+  opens, and offered. *Check it* recovers it if needed (`devices::recover_recording`) and judges it as after Stop
+  (`Collector::judge`, `mscal collect --check`), with the board that is in Settings now. *Leave it*, and a collection that
+  turned out not to be usable, are remembered in the workspace's settings (`collect_left`); no file is deleted.
+- `lever_arm_support` is Advisory and decides nothing, but below its limit the page and `mscal collect` show its reason with
+  a camera-IMU result (owner, 2026-12-17: less than half lost is not enough by itself).
 - The page's choices are in the workspace's settings under `collect`; no workspace record schema changed. The recording's
   manifest did (`mscal.capture/4`, `docs/devices.md`).
 
