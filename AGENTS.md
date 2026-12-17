@@ -1,6 +1,7 @@
 # mscal Agent Instructions (vNext)
 
-Permanent repository-wide guardrails for the vNext codebase. Architecture overview:
+Permanent repository-wide guardrails for the vNext codebase. What the program should become, and
+the owner's rules for the GUI: [`docs/direction.md`](docs/direction.md), read it first. Architecture overview:
 [`docs/architecture.md`](docs/architecture.md). The pre-vNext code lives at tag
 `legacy/m8h-final` (see [`docs/legacy.md`](docs/legacy.md)).
 
