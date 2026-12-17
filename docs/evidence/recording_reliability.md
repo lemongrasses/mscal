@@ -111,7 +111,8 @@ environment variables (in the file).
 | The same after the fix below, PC busy part of the time | 1 200 000 samples | all | all equal | 68 MiB after 10 min, at most, and at the end |
 | 30 min after the fix, pictures and IMU as in the first row, PC busy part of the time | 36 000 pictures, 360 000 samples | all | all equal | 79 MiB after 3 min, at most 178, 80 at the end |
 
-This is the recorder alone, on a fast desktop. It says nothing about a Jetson, a real driver or the transport to mscal.
+These runs drove the recorder itself. Since `abebc4f` the test goes through `engine::record`, the loop of every recording; a long run that way
+is not in the table yet. All of it on a fast desktop. It says nothing about a Jetson, a real driver or the transport to mscal.
 
 **The 2329 lost samples are a defect, fixed the same day.** The rows are synced to the disk on the thread that writes them,
 and only 256 samples could wait meanwhile, pictures and IMU together: 1.3 s of an IMU at 200 Hz, 1.2 s with a camera. Now
