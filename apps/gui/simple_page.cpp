@@ -285,8 +285,11 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
 
   auto* bottom = new QHBoxLayout;
   start_ = new QPushButton, compute_ = new QPushButton("Compute"), use_ = new QPushButton("Use this result"), save_ = new QPushButton("Save result…");
+  review_ = new QPushButton("Review pictures…");
+  review_->setObjectName("simple_review");
+  review_->setToolTip("See which pictures are used and why, and change it. Nothing recorded is lost.");
   start_->setObjectName("simple_start"), compute_->setObjectName("simple_compute"), use_->setObjectName("simple_use"), save_->setObjectName("simple_save");
-  for (auto* b : {start_, compute_, use_, save_}) {
+  for (auto* b : {start_, compute_, use_, save_, review_}) {
     b->setMinimumHeight(52);
     b->setMinimumWidth(180);
     scaled(b, 1.4);
@@ -296,6 +299,7 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   connect(compute_, &QPushButton::clicked, this, &SimplePage::compute);
   connect(use_, &QPushButton::clicked, this, &SimplePage::use_result);
   connect(save_, &QPushButton::clicked, this, &SimplePage::save_result);
+  connect(review_, &QPushButton::clicked, this, &SimplePage::review);
   bottom->addStretch(1);
   settings_btn_ = new QPushButton("Settings…");
   settings_btn_->setObjectName("simple_settings");
@@ -328,7 +332,7 @@ void SimplePage::release() {
   validating_.reset();  // waits for it
   engine_ = nullptr;
   slots_.clear();
-  validation_id_.clear();
+  validation_id_.clear(), task_id_.clear();
   compute_next_ = false;
   stage_ = Stage::Idle;
 }
@@ -368,7 +372,7 @@ void SimplePage::choose(CollectKind kind) {
   if (stage_ == Stage::Collecting || stage_ == Stage::Computing) return refresh();  // not in between
   kind_ = kind;
   collector_.reset();
-  validation_id_.clear();
+  validation_id_.clear(), task_id_.clear();
   stage_ = Stage::Idle;
   refresh();
 }
@@ -395,6 +399,7 @@ void SimplePage::set_stage(Stage s) {
   compute_->setText("Compute");
   use_->setVisible(s == Stage::Passed);
   save_->setVisible(s == Stage::InUse);
+  review_->setVisible(s == Stage::Collected ? kind_ == CollectKind::CameraIntrinsics : !busy && !task_to_review().empty());
 }
 
 void SimplePage::show_idle() {
@@ -460,7 +465,7 @@ void SimplePage::start_or_stop() {
     if (settings_.target.is_null()) return;
   }
   collector_.reset();
-  validation_id_.clear();
+  validation_id_.clear(), task_id_.clear();
   engine::CollectRequest req;
   req.kind = kind_;
   req.target = settings_.target;
@@ -591,12 +596,41 @@ void SimplePage::compute() {
     collector_->stop();
     return;
   }
-  if (stage_ != Stage::Collected) return;
+  if (stage_ == Stage::Collected && make_task()) run_task(task_id_);
+}
+
+bool SimplePage::make_task() {
+  if (!task_id_.empty()) return true;
   auto spec = collector_->task();
-  if (!spec.ok()) return show_error(this, spec.error());
+  if (!spec.ok()) return show_error(this, spec.error()), false;
   auto task = engine_->create_task(spec.value());
-  if (!task.ok()) return say("Cannot compute", kRed, qs(task.error().message));
-  auto run = engine_->start_run(task.value().id);
+  if (!task.ok()) return say("Cannot compute", kRed, qs(task.error().message)), false;
+  task_id_ = task.value().id;
+  return true;
+}
+
+std::string SimplePage::task_to_review() const {
+  if (!engine_ || kind_ != CollectKind::CameraIntrinsics) return "";
+  std::string id = task_id_;
+  if (const auto* s = slot(kind_); id.empty() && s) id = s->run.task_id;
+  if (id.empty()) return "";
+  const auto t = engine_->store().task(id);  // an imported result has none; nor has one whose run picked the pictures
+  return t.ok() && t.value().settings.contains("frames") && !t.value().settings["frames"].empty() ? id : "";
+}
+
+void SimplePage::review() {
+  if (!engine_ || (stage_ == Stage::Collected && !make_task())) return;
+  const std::string id = task_to_review();
+  if (id.empty()) return;
+  auto w = CaptureWindow::review(*engine_, id, Json::object(), this);
+  if (!w || w->exec() != QDialog::Accepted || w->created_task().empty()) return;
+  task_id_ = w->created_task();
+  validation_id_.clear();
+  run_task(task_id_);
+}
+
+void SimplePage::run_task(const std::string& id) {
+  auto run = engine_->start_run(id);
   if (!run.ok()) return say("Cannot compute", kRed, qs(run.error().message));
   run_ = run.value();
   show_bars({});
@@ -664,7 +698,7 @@ void SimplePage::use_result() {
   const char* user = std::getenv("USER");
   auto e = engine_->adopt(validation_id_, user ? user : "unknown", note);
   if (!e.ok()) return show_error(this, e.error());
-  validation_id_.clear();
+  validation_id_.clear(), task_id_.clear();
   collector_.reset();
   stage_ = Stage::Idle;
   emit status("This result is now in use");

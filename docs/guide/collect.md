@@ -11,6 +11,10 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
    about every axis for a minute with the board in view. Then **Compute** as before. Set a short, fixed exposure in the
    camera's driver first.
 
+**Review pictures…** (camera) shows which pictures the calibration uses, why others were left out, and what the last
+calculation did with each. Leave pictures out or use others, then press **Calculate again**: this makes a new calculation;
+the recording and the earlier result stay. It also works later, for the result in use.
+
 **Save result…** writes the result in use to a folder. **Settings…** has the board, the topics and, instead of live
 sensors, a recording. **Advanced…** has everything else (LiDAR, IMU noise, all runs; [getting-started.md](getting-started.md)).
 
@@ -26,8 +30,9 @@ sensors, a recording. **Advanced…** has everything else (LiDAR, IMU noise, all
 | The pictures have gaps | Data is missing in the middle: collect again if the result does not pass |
 | IMU data is missing | The sentence says how much and the longest gap. A few missing samples do little harm; if the result does not pass, check the IMU's cable and driver |
 | The IMU's data keeps breaking off | The IMU's data has gaps so often that too little of the motion is left to calculate with. Stop, check the cable and driver, close other programs, collect again |
+| … pictures could not be written in time | The disk or computer was too slow for every picture. It does no harm to the camera step if the result passes |
 | The disk is almost full | The recording ends by itself before the disk is full. Delete old folders in `recordings` that no result needs, or stop earlier |
-| While collecting it looked like enough … | The recording is checked more closely after Stop, and is just short: collect again a little longer, as the page says |
+| While collecting it looked like enough … | The recording is checked as a whole after Stop, and that check decides: collect again a little longer, as the page says |
 | Which sensor? | This folder has several cameras or IMUs; use a folder of its own for each |
 | Did not pass | What to do differently, and the checks that failed |
 

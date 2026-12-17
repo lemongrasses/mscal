@@ -14,6 +14,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
@@ -25,6 +26,7 @@
 namespace mscal::engine {
 
 class Engine;
+struct TaskSpec;
 
 struct BoardParams {
   double x = 0, y = 0, size = 0, skew = 0;
@@ -44,6 +46,9 @@ struct CaptureFrame {
   // Why it is accepted or not, as the task keeps it (settings["selection"]): "used", "rejected", "no_board" or
   // "not_searched" (nobody decided), and "duplicate", "moving", "by_hand" or "".
   std::string status = "not_searched", reason;
+  // open_task(): what the newest finished run of that task did with it: "solved", "held_out" (kept aside to check the
+  // result), "dropped" (an outlier), or "" (not in it, or no run). Being used does not mean that it is in the result.
+  std::string in_run;
 };
 
 // How choose() picks the frames of a recording.
@@ -163,6 +168,10 @@ class CaptureSession {
   std::vector<std::size_t> accepted() const;
   const std::string& based_on() const;  // the task open_task() read; "" otherwise
   std::size_t lost_on_opening() const;  // its frames in which no board is found now: not accepted any more
+  std::map<std::string, std::size_t> run_use() const;  // frames per CaptureFrame::in_run; empty: no run
+  std::vector<std::size_t> decided() const;  // frames with a status, in order of time
+  // open_task(): that task with this selection, to be created: the same sensors, data, inputs and validation data.
+  Result<TaskSpec> changed_task(Engine& engine, const model::Json& base = model::Json::object()) const;
   // camera_intrinsics settings for a task over the accepted frames: target, frames (relative paths),
   // max_views >= the number of frames, and selection: the status of every frame somebody decided on, by which rule and
   // whether by hand (ADR-0008; not read by the algorithm). Other keys from `base`, and from the opened task.

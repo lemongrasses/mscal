@@ -425,11 +425,24 @@ TEST_F(SelectionTest, ASelectionIsReopenedAndChangedWithoutTouchingWhatItCameFro
   EXPECT_EQ(same["selection"]["rule"], old.settings["selection"]["rule"]);
   EXPECT_EQ(same["outlier_factor"], 4.0);
 
+  // What the run did with the pictures is told beside what was chosen.
+  auto use = review.run_use();
+  EXPECT_EQ(use["solved"], run.selection["calibration_frames"].size());
+  EXPECT_EQ(use["held_out"], run.selection["holdout_frames"].size());
+  EXPECT_EQ(use["solved"] + use["held_out"] + use["dropped"], review.accepted().size());
+  EXPECT_EQ(review.frame(run.selection["holdout_frames"][0].get<std::size_t>()).value().in_run, "held_out");
+  EXPECT_TRUE(s->run_use().empty());
+  EXPECT_FALSE(s->changed_task(*engine_).ok());
+
   const auto out = review.accepted().front();
   review.reject(out);
   EXPECT_FALSE(review.offer(out).value());  // not taken back by the rule
   EXPECT_EQ(review.frame(out).value().reason, "by_hand");
-  const auto changed = task(review.task_settings());
+  const auto spec = review.changed_task(*engine_);
+  ASSERT_TRUE(spec.ok()) << spec.error().to_string();
+  const auto changed = engine_->create_task(spec.value()).value();
+  EXPECT_EQ(changed.sensors, old.sensors);
+  EXPECT_EQ(changed.acceptance.thresholds, old.acceptance.thresholds);
   EXPECT_NE(changed.id, old.id);
   EXPECT_EQ(changed.settings["frames"].size() + 1, old.settings["frames"].size());
   EXPECT_EQ(frames(changed.settings), used(changed.settings));

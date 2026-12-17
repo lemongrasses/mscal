@@ -73,6 +73,13 @@ class GuiSimple : public ::testing::Test {
       return std::unique_ptr<devices::Device>(std::move(d));
     });
   }
+  // Runs `f` on the review window, once its pictures are open.
+  void review(std::function<void(CaptureWindow&)> f) {
+    on_modal([this, f](QWidget* m) {
+      if (auto* c = qobject_cast<CaptureWindow*>(m)) f(*c);
+      else review(f);  // still opening
+    });
+  }
   void shot(const char* name) {
     if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) {
       QApplication::processEvents();
@@ -124,10 +131,43 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   ASSERT_EQ(page().stage(), Stage::Passed) << text("simple_notes");
   shot("6_passed");
   EXPECT_FALSE(b("simple_compute")->isVisible());
+  // The pictures can be reviewed; leaving one out calculates again, as a task of its own.
+  const auto tasks = [&] { return std::distance(fs::directory_iterator(root_ / "ws" / "tasks"), fs::directory_iterator{}); };
+  ASSERT_EQ(tasks(), 1);
+  ASSERT_TRUE(b("simple_review")->isVisible());
+  review([&](CaptureWindow& c) {
+    EXPECT_TRUE(c.findChild<QLabel*>("review_counts")->text().contains("in the result"));
+    const std::size_t n = c.session().accepted().size(), first = c.session().accepted().front();
+    EXPECT_EQ(c.session().frame(first).value().status, "used");
+    c.findChild<QPushButton*>("review_next")->click();
+    if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) c.grab().save(QString(dir) + "/6a_review.png");
+    ui_test::button(&c, "Leave out")->click();
+    EXPECT_EQ(c.session().accepted().size(), n - 1);
+    EXPECT_TRUE(c.session().frame(first).value().accepted);
+    c.findChild<QComboBox*>("review_show")->setCurrentIndex(2);
+    c.findChild<QPushButton*>("review_previous")->click();
+    if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) c.grab().save(QString(dir) + "/6b_left_out.png");
+    ui_test::button(&c, "Calculate again")->click();
+  });
+  b("simple_review")->click();
+  EXPECT_EQ(page().stage(), Stage::Computing);
+  EXPECT_FALSE(b("simple_review")->isVisible());
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, 60000));
+  ASSERT_EQ(page().stage(), Stage::Passed) << text("simple_notes");
+  EXPECT_EQ(tasks(), 2);
+  // Closed without calculating: nothing changes.
+  review([&](CaptureWindow& c) {
+    EXPECT_EQ(c.windowTitle(), "Review pictures — camera");
+    ui_test::button(&c, "Close")->click();
+  });
+  b("simple_review")->click();
+  EXPECT_EQ(page().stage(), Stage::Passed);
+  EXPECT_EQ(tasks(), 2);
   b("simple_use")->click();
   EXPECT_EQ(page().stage(), Stage::InUse);
   EXPECT_EQ(headline(), "Calibrated");
   EXPECT_TRUE(b("simple_camera")->text().contains("done"));
+  EXPECT_TRUE(b("simple_review")->isVisible());  // also later, of the result in use
   shot("7_in_use");
   // Step 2 is open now; the other pages know the result; a restart shows it.
   b("simple_camera_imu")->click();
@@ -147,6 +187,24 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   EXPECT_EQ(headline(), "NOT ENOUGH");  // far shorter than a minute
   b("simple_advanced")->click();
   EXPECT_TRUE(w_->tabs()->isVisible());
+  // There, too, the choice of a task is opened as it was made, not begun anew.
+  auto* advanced = w_->findChild<TaskPage*>();
+  std::string id, recorded;
+  for (const auto& f : fs::directory_iterator(root_ / "ws" / "tasks")) {
+    const Json t = Json::parse(read_file(f.path()).value());
+    if (t["kind"] == "camera_intrinsics") id = t["id"], recorded = std::to_string(t["settings"]["frames"].size());
+  }
+  w_->tabs()->setCurrentWidget(advanced);
+  advanced->open_task(id, false);
+  bool seen = false;
+  review([&](CaptureWindow& c) {
+    seen = true;
+    EXPECT_EQ(c.session().based_on(), id);
+    EXPECT_EQ(std::to_string(c.session().accepted().size()), recorded);
+    ui_test::button(&c, "Close")->click();
+  });
+  ui_test::button(advanced, "Capture frames…")->click();
+  EXPECT_TRUE(seen);
   w_->findChild<QPushButton*>("simple_button")->click();
   EXPECT_TRUE(page().isVisible());
   w_.reset();
@@ -174,6 +232,7 @@ TEST_F(GuiSimple, NotEnoughIsSaidAndAFailedResultIsNotOffered) {
   EXPECT_EQ(headline(), "NOT ENOUGH");
   EXPECT_FALSE(text("simple_hint").empty());
   EXPECT_EQ(b("simple_compute")->text(), "Compute anyway");
+  EXPECT_TRUE(b("simple_review")->isVisible());  // before anything was computed
   shot("8_not_enough");
   b("simple_compute")->click();
   ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, 60000));

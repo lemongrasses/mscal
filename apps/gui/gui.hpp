@@ -219,10 +219,14 @@ class CaptureWindow : public QDialog {
   CaptureWindow(Engine& engine, std::unique_ptr<engine::CaptureSession> session, std::string sensor_id,
                 Json base_settings, QWidget* parent = nullptr);
   ~CaptureWindow() override;
+  // The selection of `task_id`, to look at and change; nullptr when there is none to show (said to the user) or the
+  // user stopped the search. Calibrate creates a new task; the old one stays as it is.
+  static std::unique_ptr<CaptureWindow> review(Engine& engine, const std::string& task_id, Json base_settings, QWidget* parent);
   const std::string& created_task() const { return created_task_; }
   // Also used by tests.
   void show_frame(std::size_t index);
   void step();
+  void step_shown(int direction);  // review: the next (1) or previous (-1) of the pictures chosen under "Show"
   void accept_current();
   void reject_current();
   void set_auto_accept(bool on);
@@ -231,6 +235,7 @@ class CaptureWindow : public QDialog {
 
  private:
   void refresh_bars();
+  bool reviewing() const { return !session_->based_on().empty(); }
   Engine& engine_;
   std::unique_ptr<engine::CaptureSession> session_;
   std::string sensor_id_, created_task_;
@@ -242,6 +247,7 @@ class CaptureWindow : public QDialog {
   QSpinBox* area_;
   QCheckBox* auto_;
   QPushButton *play_, *calibrate_;
+  QComboBox* show_;
   QLineEdit* name_;
   QTimer timer_;
 };
@@ -607,6 +613,7 @@ class SimplePage : public Page {
   void start_or_stop();
   void compute();
   void use_result();
+  void review();  // the pictures of the calibration shown; a changed choice is calculated at once
   void set_source(std::function<Result<std::unique_ptr<devices::Device>>(engine::CollectKind)> f) { source_ = std::move(f); }
 
  signals:
@@ -618,6 +625,9 @@ class SimplePage : public Page {
   void poll();
   void poll_compute();
   void show_status(const engine::CollectStatus& s);
+  bool make_task();                        // task_id_ over the recording just checked
+  void run_task(const std::string& id);
+  std::string task_to_review() const;      // "" when there is none
   void show_bars(const std::vector<engine::CollectBar>& bars);
   void say(const QString& headline, const QString& color, const QString& hint, const QStringList& notes = {});
   void show_idle();
@@ -637,9 +647,10 @@ class SimplePage : public Page {
   struct Validating;
   std::unique_ptr<Validating> validating_;
   std::string validation_id_;
+  std::string task_id_;         // of the recording or result shown; "" before there is one
   std::vector<engine::SlotStatus> slots_;
 
-  QPushButton *camera_, *camera_imu_, *start_, *compute_, *use_, *save_, *settings_btn_;
+  QPushButton *camera_, *camera_imu_, *start_, *compute_, *use_, *save_, *review_, *settings_btn_;
   CollectView* view_;
   QLabel *headline_, *hint_, *notes_, *source_label_;
   QPlainTextEdit* command_;

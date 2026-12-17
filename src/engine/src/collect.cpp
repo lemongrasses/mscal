@@ -498,8 +498,12 @@ struct Collector::Impl final : devices::StreamSink {
   void note_recording(const devices::RecordSummary& sum) {
     std::lock_guard<std::mutex> lock(mu);
     if (sum.state == "stopped") st.warnings.push_back("The recording stopped early: " + sum.stop_reason);
-    if (sum.dropped() > 0) {
-      st.warnings.push_back(std::to_string(sum.dropped()) + " samples could not be written in time and are missing from the recording.");
+    for (const auto& [name, c] : sum.streams) {
+      const std::size_t n = c.dropped_queue + c.dropped_time;
+      if (n == 0) continue;
+      st.warnings.push_back(std::to_string(n) + " of " + std::to_string(c.received) + (name == imu_stream ? " IMU samples" : " pictures") +
+                            " could not be written in time and are missing from the recording." +
+                            (rig ? "" : " That does no harm if the result passes."));
     }
   }
 
@@ -602,7 +606,7 @@ struct Collector::Impl final : devices::StreamSink {
       v = judge_intrinsics(s.value()->coverage(), s.value()->radial_reach(&fit), fit, limits);
       std::lock_guard<std::mutex> lock(mu);
       if (st.verdict.enough && !v.enough) {
-        v.notes.push_back("While collecting it looked like enough; looking at the recording more closely, it is just short. The recording decides.");
+        v.notes.push_back("While collecting it looked like enough; the check of the whole recording says it is not yet.");
       }
       st.taken = s.value()->accepted().size();
     }

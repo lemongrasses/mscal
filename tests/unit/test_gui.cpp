@@ -414,6 +414,38 @@ TEST(Gui, CaptureWindowAcceptsAndCalibrates) {
   EXPECT_EQ(task.settings["frames"].size(), accepted);
   // The declared area of use becomes the task's radial_coverage threshold.
   EXPECT_EQ(task.acceptance.thresholds.value("radial_coverage", 0.0), static_cast<double>(declared));
+  // Reviewed: opens at a used picture with nothing taken by itself, says what shows no board any more, and keeps what
+  // the task had, here the area, the name and a setting.
+  engine::TaskSpec edited;
+  edited.name = "by hand", edited.kind = task.kind, edited.sensors = task.sensors, edited.dataset_ids = task.dataset_ids;
+  edited.settings = task.settings, edited.thresholds = task.acceptance.thresholds;
+  edited.settings["outlier_factor"] = 4.0;
+  edited.settings["selection"]["rule"]["min_corners"] = 54;  // the whole board: every picture still has it
+  const auto base = e->create_task(edited).value();
+  auto review = CaptureWindow::review(*e, base.id, Json::object(), nullptr);
+  ASSERT_NE(review, nullptr);
+  EXPECT_EQ(review->session().accepted().size(), accepted);
+  EXPECT_EQ(review->findChild<QSpinBox*>("area_of_use")->value(), declared);
+  for (int i = 0; i < 5; ++i) review->step_shown(1);
+  EXPECT_EQ(review->session().accepted().size(), accepted);
+  EXPECT_FALSE(review->findChild<QLabel*>("review_hint")->text().contains("no board now"));
+  if (shots) review->grab().save(QString::fromStdString((fs::path(shots) / "review.png").string()));
+  review->reject_current();
+  review->calibrate();
+  const auto again = e->store().task(review->created_task()).value();
+  EXPECT_EQ(again.name, "by hand (changed)");
+  EXPECT_EQ(again.settings["outlier_factor"], 4.0);
+  EXPECT_EQ(again.settings["frames"].size(), accepted - 1);
+  EXPECT_EQ(again.settings["selection"]["based_on"], base.id);
+  EXPECT_EQ(again.acceptance.thresholds, base.acceptance.thresholds);
+  edited.settings["selection"]["rule"]["min_corners"] = 55;
+  auto none = CaptureWindow::review(*e, e->create_task(edited).value().id, Json::object(), nullptr);
+  ASSERT_NE(none, nullptr);
+  EXPECT_TRUE(none->findChild<QLabel*>("review_hint")->text().contains(QString("%1 pictures of the earlier choice show no board now").arg(accepted)))
+      << none->findChild<QLabel*>("review_hint")->text().toStdString();
+  EXPECT_FALSE(button(none.get(), "Calculate again")->isEnabled());
+  if (shots) none->grab().save(QString::fromStdString((fs::path(shots) / "review_lost.png").string()));
+  review.reset(), none.reset();
   e.reset();
   if (!std::getenv("MSCAL_KEEP_TEST_DIR")) fs::remove_all(root);
 }

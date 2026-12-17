@@ -230,6 +230,7 @@ TEST_F(CollectTest, IntrinsicsFromCollectingToAPassedValidation) {
   auto dev = std::make_unique<ScriptedDevice>();
   dev->images = board_images(45);
   dev->repeats = 4;
+  dev->images_twice = 3;
   auto c = Collector::start(*engine_, std::move(dev), request(CollectKind::CameraIntrinsics));
   ASSERT_TRUE(c.ok()) << c.error().to_string();
   EXPECT_FALSE(c.value()->task().ok());  // not before the recording has been judged
@@ -243,7 +244,9 @@ TEST_F(CollectTest, IntrinsicsFromCollectingToAPassedValidation) {
   auto spec = c.value()->task();
   ASSERT_TRUE(spec.ok());
   const Json settings = spec.value().settings;
-  EXPECT_EQ(s.camera_frames, 180u);
+  EXPECT_EQ(s.camera_frames, 183u);
+  ASSERT_EQ(s.warnings.size(), 1u);  // what the recorder had to drop is said, also where it does no harm
+  EXPECT_NE(s.warnings[0].find("3 of 183 pictures could not be written"), std::string::npos) << s.warnings[0];
   std::size_t files = 0;
   for (const auto& e : fs::directory_iterator(s.folder / "mav0" / "cam0" / "data")) files += e.is_regular_file() ? 1 : 0;
   EXPECT_EQ(files, 180u);

@@ -81,6 +81,9 @@ reviewed and changed later. The choice belongs to the task, so no recording and 
   movement from a new place (0.5 s) are not refused for it.
 - `CaptureSession::open_task` opens the choice of a task again. A changed choice is a new task. If `frames` was edited
   without the list, `frames` counts and the next list is written from it.
+- *Review pictures…* on the page, and *Capture frames…* of a saved task under Advanced, show the choice in the capture
+  window and beside it what the newest run did with each picture (in the result, kept aside to check it, dropped as an
+  outlier; from the run's own `selection`): used does not mean that it is in the result.
 
 ## Consequences
 

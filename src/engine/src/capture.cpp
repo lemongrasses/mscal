@@ -93,6 +93,7 @@ struct CaptureSession::Impl {
   std::string based_on;                   // the opened task, with its settings and thresholds
   Json task_base = Json::object(), threshold_base = Json::object();
   std::size_t lost_on_opening = 0;
+  std::map<std::size_t, std::string> in_run;
   bool by_user = false;                   // the opened task's selection was already changed by hand
 
   std::string relative(std::size_t index) const { return fs::relative(frames[index].path, root).generic_string(); }
@@ -345,6 +346,7 @@ Result<CaptureFrame> CaptureSession::frame(std::size_t index) {
   out.accepted = std::find(impl_->accepted.begin(), impl_->accepted.end(), index) != impl_->accepted.end();
   out.novelty = out.detected ? impl_->novelty(out.params) : 0.0;
   if (const auto c = impl_->choices.find(index); c != impl_->choices.end()) out.status = c->second.status, out.reason = c->second.reason;
+  if (const auto r = impl_->in_run.find(index); r != impl_->in_run.end()) out.in_run = r->second;
   return out;
 }
 
@@ -517,6 +519,17 @@ Result<std::unique_ptr<CaptureSession>> CaptureSession::open_task(Engine& engine
     auto& c = s.choices[i];
     if (c.status != "used") c = {"used", kept.empty() ? "" : "by_hand"};
   }
+  const auto runs = engine.store().runs();  // oldest first
+  for (auto r = runs.rbegin(); r != runs.rend(); ++r) {
+    if (r->task_id != task.id || r->status != model::RunStatus::Succeeded || !r->selection.is_object()) continue;
+    // Dropped last: a frame is in both lists when only one of several boards in it was dropped.
+    for (const auto& [list, as] : {std::pair{"calibration_frames", "solved"}, {"holdout_frames", "held_out"}, {"rejected_frames", "dropped"}}) {
+      for (const auto& i : r->selection.value(list, Json::array())) {
+        if (i.is_number_integer() && i.get<std::int64_t>() >= 0) s.in_run[i.get<std::size_t>()] = as;
+      }
+    }
+    break;
+  }
   return std::move(opened).value();
 }
 
@@ -634,6 +647,30 @@ std::function<TrialFit()> CaptureSession::trial_job() const {
 std::vector<std::size_t> CaptureSession::accepted() const { return impl_->accepted; }
 const std::string& CaptureSession::based_on() const { return impl_->based_on; }
 std::size_t CaptureSession::lost_on_opening() const { return impl_->lost_on_opening; }
+
+std::map<std::string, std::size_t> CaptureSession::run_use() const {
+  std::map<std::string, std::size_t> out;
+  for (const auto& [i, use] : impl_->in_run) ++out[use];
+  return out;
+}
+
+std::vector<std::size_t> CaptureSession::decided() const {
+  std::vector<std::size_t> out;
+  for (const auto& [i, c] : impl_->choices) out.push_back(i);
+  return out;
+}
+
+Result<TaskSpec> CaptureSession::changed_task(Engine& engine, const Json& base) const {
+  if (impl_->based_on.empty()) return make_error("capture.state", "no task was opened");
+  auto t = engine.store().task(impl_->based_on);
+  if (!t.ok()) return t.error();
+  const auto& from = t.value();
+  TaskSpec spec;
+  spec.name = from.name, spec.kind = from.kind, spec.sensors = from.sensors, spec.algorithm_id = from.algorithm_id;
+  spec.dataset_ids = from.dataset_ids, spec.validation_data = from.validation_data, spec.input_sources = from.input_sources;
+  spec.settings = task_settings(base), spec.thresholds = task_thresholds();
+  return spec;
+}
 
 Json CaptureSession::task_settings(const Json& base) const {
   Json s = impl_->task_base;

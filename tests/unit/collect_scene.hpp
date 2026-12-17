@@ -70,6 +70,7 @@ class ScriptedDevice final : public devices::Device {
   double imu_gap_s = 0;           // the IMU is silent this long in the middle of the recording
   bool imu_bursts = false;        // complete, but 8 samples arrive at once every 40 ms
   std::size_t imu_bad = 0;        // the first IMU samples have a value that is not a number
+  std::size_t images_twice = 0;   // the first images arrive again with the same time: the recorder drops the second
   int repeats = 1;                // every image is sent this many times (the board held still)
   std::chrono::milliseconds pause{30};  // at least; see hold()
 
@@ -103,6 +104,7 @@ class ScriptedDevice final : public devices::Device {
             sink.imu(s);
           }
           sink.image(sample(img, t));
+          if (images_twice > 0) --images_twice, sink.image(sample(img, t));
         }
       }
       done_ = true;

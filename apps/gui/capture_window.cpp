@@ -1,6 +1,10 @@
+#include <atomic>
+#include <chrono>
 #include <cmath>
+#include <future>
 
 #include <QCheckBox>
+#include <QComboBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QImage>
@@ -9,6 +13,7 @@
 #include <QPainter>
 #include <QPixmap>
 #include <QProgressBar>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QPainterPath>
 #include <QSlider>
@@ -25,6 +30,21 @@ QProgressBar* bar() {
   b->setRange(0, 100);
   b->setTextVisible(true);
   return b;
+}
+
+// Why a picture is used or not, and what the last calculation did with it.
+QString state_text(const engine::CaptureFrame& f) {
+  if (f.status == "used") {
+    QString s = f.reason == "by_hand" ? "used (your choice)" : "used";
+    if (f.in_run == "held_out") s += " - last time kept aside to check the result";
+    else if (f.in_run == "dropped") s += " - but dropped by the last calculation: it did not fit the others";
+    return s;
+  }
+  if (!f.detected) return "no board found";
+  if (f.reason == "duplicate") return "left out - like a picture already used";
+  if (f.reason == "moving") return "left out - the board was moving";
+  if (f.reason == "by_hand") return "left out (your choice)";
+  return "not looked at before";
 }
 }  // namespace
 
@@ -56,6 +76,16 @@ CaptureWindow::CaptureWindow(Engine& engine, std::unique_ptr<engine::CaptureSess
   auto* right = new QVBoxLayout;
   right->addWidget(new QLabel("<b>Coverage of the accepted frames</b>"));
   auto* form = new QFormLayout;
+  if (reviewing()) {
+    show_ = new QComboBox;
+    show_->setObjectName("review_show");
+    show_->addItem("Used pictures", "used");
+    show_->addItem("Dropped by the last calculation", "dropped");
+    show_->addItem("Left out, with the board", "left_out");
+    show_->addItem("Every picture", "all");
+  } else {
+    show_ = nullptr;
+  }
   bar_x_ = bar(), bar_y_ = bar(), bar_size_ = bar(), bar_skew_ = bar();
   form->addRow("X", bar_x_);
   form->addRow("Y", bar_y_);
@@ -79,6 +109,7 @@ CaptureWindow::CaptureWindow(Engine& engine, std::unique_ptr<engine::CaptureSess
   area_->setObjectName("area_of_use");
   area_->setRange(0, static_cast<int>(std::ceil(std::hypot(session_->width(), session_->height()) / 2.0)));
   area_->setSpecialValueText("whole lit image");
+  if (const auto r = session_->radial_reach(); r.declared) area_->setValue(static_cast<int>(std::lround(r.area_px)));  // the opened task's
   area_->setSuffix(" px");
   area_->setToolTip("Radius around the principal point the intrinsics are to be validated for (the task's radial_coverage "
                     "threshold). Leave at 'whole lit image' unless only the centre of the image is used: the result is "
@@ -91,13 +122,24 @@ CaptureWindow::CaptureWindow(Engine& engine, std::unique_ptr<engine::CaptureSess
   hint_->setWordWrap(true);
   right->addWidget(hint_);
   auto_ = new QCheckBox("Auto-accept new board poses");
-  auto_->setChecked(true);
+  auto_->setChecked(!reviewing());
   right->addWidget(auto_);
   auto* nav = new QHBoxLayout;
   play_ = new QPushButton("Play");
   auto* step_btn = new QPushButton("Step");
   nav->addWidget(play_);
   nav->addWidget(step_btn);
+  if (reviewing()) {
+    play_->hide(), step_btn->hide(), auto_->hide();
+    auto* sform = new QFormLayout;
+    sform->addRow("Show", show_);
+    right->addLayout(sform);
+    auto *previous = new QPushButton("Previous"), *next = new QPushButton("Next");
+    previous->setObjectName("review_previous"), next->setObjectName("review_next");
+    nav->addWidget(previous), nav->addWidget(next);
+    connect(previous, &QPushButton::clicked, this, [this] { step_shown(-1); });
+    connect(next, &QPushButton::clicked, this, [this] { step_shown(1); });
+  }
   right->addLayout(nav);
   auto* decide = new QHBoxLayout;
   auto* acc = new QPushButton("Accept frame");
@@ -129,6 +171,24 @@ CaptureWindow::CaptureWindow(Engine& engine, std::unique_ptr<engine::CaptureSess
     show_frame(current_);
   });
   connect(close, &QPushButton::clicked, this, &QDialog::reject);
+  if (reviewing()) {
+    setWindowTitle("Review pictures — camera");
+    QString hint = "These pictures were chosen for the calibration. Leave out what looks wrong, or use others, then press "
+                   "“Calculate again”. The recording and the earlier result stay as they are.";
+    if (const std::size_t n = session_->lost_on_opening(); n > 0) {
+      hint = QString("<b>%1 of the earlier choice show%2 no board now and cannot be used.</b><br>").arg(n == 1 ? QString("1 picture") : QString("%1 pictures").arg(n)).arg(n == 1 ? "s" : "") + hint;
+    }
+    hint_->setText(hint);
+    hint_->setObjectName("review_hint");
+    hint_->setMinimumHeight(hint_->fontMetrics().lineSpacing() * (session_->lost_on_opening() > 0 ? 8 : 6));  // word-wrapped
+    reach_label_->hide();  // the long text: a tooltip of its bar
+    acc->setText("Use this picture"), rej->setText("Leave out");
+    calibrate_->setText("Calculate again");
+    if (auto t = engine_.store().task(session_->based_on()); t.ok()) {
+      const QString name = qs(t.value().name), changed = " (changed)";
+      name_->setText(name.endsWith(changed) ? name : name + changed);
+    }
+  }
   connect(play_, &QPushButton::clicked, this, [this] {
     if (timer_.isActive()) {
       timer_.stop();
@@ -147,10 +207,59 @@ CaptureWindow::CaptureWindow(Engine& engine, std::unique_ptr<engine::CaptureSess
     }
     step();
   });
-  show_frame(0);
+  const auto used = session_->accepted();
+  show_frame(reviewing() && !used.empty() ? used.front() : 0);
 }
 
 CaptureWindow::~CaptureWindow() = default;
+
+std::unique_ptr<CaptureWindow> CaptureWindow::review(Engine& engine, const std::string& task_id, Json base_settings, QWidget* parent) {
+  QProgressDialog wait("Opening the pictures…", "Stop", 0, 0, parent);
+  wait.setWindowModality(Qt::WindowModal);
+  wait.setMinimumDuration(300);
+  std::atomic<std::size_t> searched{0};
+  std::atomic<bool> stop{false};
+  auto opening = std::async(std::launch::async, [&] {
+    return engine::CaptureSession::open_task(engine, task_id, [&](std::size_t n) { return searched = n, !stop; });
+  });
+  while (opening.wait_for(std::chrono::milliseconds(30)) != std::future_status::ready) {
+    wait.setLabelText(QString("Opening the pictures… %1").arg(searched.load()));
+    wait.setValue(0);  // also handles events
+    if (wait.wasCanceled()) stop = true;
+  }
+  wait.reset();
+  auto session = opening.get();
+  if (!session.ok()) {
+    if (!stop) show_error(parent, session.error());
+    return nullptr;
+  }
+  std::string sensor;
+  if (auto t = engine.store().task(task_id); t.ok() && !t.value().sensors.empty()) sensor = t.value().sensors.front();
+  return std::make_unique<CaptureWindow>(engine, std::move(session).value(), sensor, std::move(base_settings), parent);
+}
+
+void CaptureWindow::step_shown(int direction) {
+  const std::string what = ss(show_->currentData().toString());
+  const auto wanted = [&](std::size_t i) {
+    if (what == "all") return true;
+    const auto f = session_->frame(i);
+    if (!f.ok()) return false;
+    if (what == "used") return f.value().accepted;
+    if (what == "dropped") return f.value().in_run == "dropped";
+    return f.value().detected && !f.value().accepted;
+  };
+  // Only among the pictures somebody looked at: searching the others one by one would take minutes.
+  std::vector<std::size_t> among;
+  if (what == "all") {
+    for (std::size_t i = 0; i < session_->frame_count(); ++i) among.push_back(i);
+  } else {
+    among = session_->decided();
+  }
+  if (direction < 0) std::reverse(among.begin(), among.end());
+  for (const std::size_t i : among) {
+    if ((direction > 0 ? i > current_ : i < current_) && wanted(i)) return show_frame(i);
+  }
+}
 
 void CaptureWindow::set_auto_accept(bool on) {
   if (auto_->isChecked() != on) auto_->setChecked(on);
@@ -221,7 +330,9 @@ void CaptureWindow::show_frame(std::size_t index) {
     font.setPixelSize(std::max(12, canvas.height() / 25));
     p.setFont(font);
     QString state = "no board";
-    if (fr.accepted) {
+    if (reviewing()) {
+      state = state_text(fr);
+    } else if (fr.accepted) {
       state = "accepted";
     } else if (fr.detected) {
       state = fr.novelty > 1e8 ? QString("detected")
@@ -261,6 +372,16 @@ void CaptureWindow::refresh_bars() {
   bar_size_->setValue(static_cast<int>(c.size * 100));
   bar_skew_->setValue(static_cast<int>(c.skew * 100));
   accepted_label_->setText(QString("%1 frames accepted%2").arg(c.accepted).arg(c.good_enough ? " — coverage good" : ""));
+  if (reviewing()) {
+    QString text = QString("%1 pictures used").arg(c.accepted);
+    if (auto use = session_->run_use(); !use.empty()) {
+      text += QString("<br>Last calculation: %1 in the result, %2 kept aside to check it, %3 dropped because they did not fit")
+                  .arg(use["solved"]).arg(use["held_out"]).arg(use["dropped"]);
+    }
+    accepted_label_->setObjectName("review_counts");
+    accepted_label_->setWordWrap(true);
+    accepted_label_->setText(text);
+  }
   const auto r = session_->radial_reach();
   using State = engine::RadialReach::State;
   const QString area = r.declared ? QString("the declared area of use (r ≤ %1 px)").arg(r.area_px, 0, 'f', 0)
@@ -292,12 +413,22 @@ void CaptureWindow::refresh_bars() {
   }
   bar_reach_->setStyleSheet(colour.isEmpty() ? "" : "QProgressBar::chunk { background: " + colour + "; }");
   reach_label_->setText(text + estimate);
+  if (reviewing()) bar_reach_->setToolTip(text + estimate);
   calibrate_->setEnabled(c.accepted >= 10);
   calibrate_->setStyleSheet(c.good_enough ? "background: #3c9; font-weight: bold;" : "");
 }
 
 void CaptureWindow::calibrate() {
   timer_.stop();
+  if (reviewing()) {
+    auto changed = session_->changed_task(engine_, base_);
+    if (!changed.ok()) return show_error(this, changed.error());
+    changed.value().name = ss(name_->text());
+    auto t = engine_.create_task(changed.value());
+    if (!t.ok()) return show_error(this, t.error());
+    created_task_ = t.value().id;
+    return accept();
+  }
   engine::TaskSpec spec;
   spec.kind = "camera_intrinsics";
   spec.name = ss(name_->text());
