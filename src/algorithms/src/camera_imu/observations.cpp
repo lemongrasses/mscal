@@ -92,10 +92,7 @@ Result<Observations> observe(const RunContext& ctx, const Settings& s, bool with
   auto g = imu_reader.value()->read_imu(o.imu_stream, axes);
   if (!g.ok()) return g.error();
   const auto& gc = g.value();
-  if (gc.origin_ns == 0) return make_error("run.input", "IMU stream has no absolute timestamps; cannot align it with the camera");
-  if (gc.count < 100 || gc.non_increasing > 0) return make_error("run.input", "IMU stream too short or timestamps not increasing");
-  if (gc.unusable_rows) diagnostics["imu_unusable_rows"] = gc.unusable_rows;
-  o.unusable_note = gc.unusable_note();
+  MSCAL_TRY(check_imu(gc, "the camera"));
   for (std::size_t i = 0; i < gc.count; ++i) {
     ImuSample smp;
     smp.t = gc.columns[0][i];
@@ -105,6 +102,8 @@ Result<Observations> observe(const RunContext& ctx, const Settings& s, bool with
     o.gyro_t.push_back(smp.t);
     o.gyro_w.push_back(smp.gyro);
   }
+  o.imu_columns = gc;
+  o.imu_columns.columns.clear();
 
   // Target poses with the Active intrinsics.
   auto resolved = ci::resolve_target(s.target, frames, ctx.cancel, ctx.progress, &o.probe);

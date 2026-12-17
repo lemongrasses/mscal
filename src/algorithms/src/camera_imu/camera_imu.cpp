@@ -91,9 +91,13 @@ class RotationAlgorithm final : public Algorithm {
     // Time shift and rotation, then the same on each half (consistency evidence).
     ctx.progress({"align", "estimating time shift and rotation", -1});
     const auto shift = estimate_shift(rates, gyro, s.max_shift_s);
-    if (!shift.ok) return fail(out, "camera and gyro do not overlap in time");
+    if (!shift.ok) return fail(out, "camera and gyro do not overlap in time" + loss_suffix(obs.imu_columns));
+    out.diagnostics[kImuSupportKey] = imu_support(obs.imu_columns, rates, gyro, shift.shift_s);
+    if (auto st = enough_pairs(out.diagnostics[kImuSupportKey], "consecutive posed frame pairs"); !st.ok()) {
+      return fail(out, st.error().message + loss_suffix(obs.imu_columns) + area_note(out.diagnostics));
+    }
     const auto rot = estimate_rotation(rates, gyro, shift.shift_s);
-    if (!rot.ok) return fail(out, "not enough overlapping camera/gyro samples for the rotation" + area_note(out.diagnostics));
+    if (!rot.ok) return fail(out, "not enough overlapping camera/gyro samples for the rotation" + loss_suffix(obs.imu_columns) + area_note(out.diagnostics));
     const double mid = 0.5 * (rates.front().t0 + rates.back().t1);
     std::vector<CameraRate> h1, h2;
     for (const auto& r : rates) (r.t1 <= mid ? h1 : h2).push_back(r);
@@ -138,7 +142,7 @@ class RotationAlgorithm final : public Algorithm {
     std::snprintf(msg, sizeof(msg), "rotation and time shift (%.2f ms) from %zu frame pairs; translation not estimated",
                   shift.shift_s * 1e3, rot.pairs);
     out.message = msg;
-    if (const auto n = obs_r.value().unusable_note; !n.empty()) out.message += "; caution: " + n;
+    out.message += loss_suffix(obs.imu_columns);
     return out;
   }
 
@@ -198,6 +202,7 @@ class RotationValidator final : public Validator {
     push("segment_timeshift_diff", d["segments"].value("timeshift_diff_ms", 1e9));
     push("inlier_fraction", static_cast<double>(d.value("inliers", 0)) / std::max(1.0, d.value("pairs", 1.0)));
     push("timeshift_margin", std::abs(ctx.run.result.value("timeshift_cam_imu_s", 0.0)) / d.value("max_shift_s", 0.1));
+    push_imu_support(info_, ctx.run, thr, enabled, out.checks);
     push_area_checks(info_, ctx.run, thr, enabled, out.checks);
     out.data = {{"evaluated", "recorded statistics of the run"}};
     if (d.contains(kAreaKey)) out.data[kAreaKey] = d[kAreaKey];
@@ -243,6 +248,7 @@ AlgorithmInfo make_info() {
       {"inlier_fraction", "Frame pairs kept after outlier rejection", CheckClass::Optional, 0.8, ">=", "fraction", true, true},
       {"timeshift_margin", "|time shift| / search window", CheckClass::Advisory, 0.8, "<=", "ratio", true, true},
   };
+  info.checks.push_back(imu_support_spec());
   for (auto& c : area_check_specs()) info.checks.push_back(std::move(c));
   return info;
 }

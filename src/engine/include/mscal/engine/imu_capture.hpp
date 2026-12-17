@@ -25,7 +25,8 @@ struct ImuWindow {
   double gyro_spread = 0;      // max over axes of the std of the angular rate [rad/s]
   double accel_spread = 0;     // std of |a| [m/s^2]
   double accel_offset = 0;     // |mean |a| - median |a|| [m/s^2]
-  bool still = false;
+  bool lossy = false;          // samples are missing in it, so the noise cannot be measured over it
+  bool still = false;          // at rest (says nothing about losses)
 };
 
 struct ImuCaptureStatus {
@@ -33,7 +34,8 @@ struct ImuCaptureStatus {
   double length_s = 0;            // recording length
   double required_s = 7200;       // duration_s check threshold
   double still_s = 0;             // time at rest so far
-  double longest_still_s = 0;     // longest segment at rest so far
+  double lossy_s = 0;             // time in windows with missing samples so far
+  double longest_still_s = 0;     // longest segment at rest and without missing samples so far
   double longest_start_s = 0, longest_end_s = 0;
   double rate_hz = 0;
   double jitter_ratio = 0;        // max |dt - mean dt| / mean dt (the rate_jitter check value)

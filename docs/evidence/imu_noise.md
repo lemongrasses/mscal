@@ -29,6 +29,8 @@ bias random walk with known density (pinning K's definition). The MATLAB scripts
   N, K, B, τ_B within 1e-6 (port fidelity).
 - `Allan.RecoversWhiteNoiseDensity`: N within 5% (400 k samples).
 - `Allan.RecoversRateRandomWalkDensity`: K within 25% (one 40 000 s realisation).
+- `EveryOtherRowMissingIsNotAccepted`: every other sample lost fails `rate_jitter` (1.2.0; before, the halved rate read
+  as regular and the densities came out √2 too high: `imu_loss.md`).
 - `e2e_cli_imu`: the 82 s fixture runs, acceptance correctly FAILS on the duration check
   (< 7200 s), adoption is refused, a diagnostic export (incl. `imu.yaml`) is written.
 

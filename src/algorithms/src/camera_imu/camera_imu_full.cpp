@@ -18,9 +18,9 @@ namespace {
 using model::CheckClass;
 
 constexpr const char* kFullAlgorithmId = "camera_imu.accel_lever_arm";
-constexpr const char* kFullAlgorithmVersion = "1.2.0";
+constexpr const char* kFullAlgorithmVersion = "1.3.0";  // 1.3: the motion across an IMU gap is left out instead of interpolated
 constexpr const char* kFullValidatorId = "camera_imu.checks";
-constexpr const char* kFullValidatorVersion = "1.3.0";
+constexpr const char* kFullValidatorVersion = "1.4.0";  // 1.4: imu_support
 constexpr double kGravity = 9.81;
 
 double max_std(const cv::Matx33d& cov) {
@@ -75,6 +75,7 @@ AlgorithmInfo make_full_info() {
       // Only for refined runs (refine = ceres): the refined fit's own corner residual.
       {"refined_reprojection_rms", "Corner reprojection RMS of the refined fit (refine = ceres)", CheckClass::Required, 1.0, "<=", "px", true, true},
   };
+  info.checks.push_back(imu_support_spec());
   for (auto& c : area_check_specs()) info.checks.push_back(std::move(c));
   return info;
 }
@@ -118,9 +119,13 @@ class FullAlgorithm final : public Algorithm {
     }
     ctx.progress({"align", "estimating time shift and rotation", -1});
     const auto shift = estimate_shift(rates, gyro, s.max_shift_s);
-    if (!shift.ok) return fail(out, "camera and gyro do not overlap in time");
+    if (!shift.ok) return fail(out, "camera and gyro do not overlap in time" + loss_suffix(obs.imu_columns));
+    out.diagnostics[kImuSupportKey] = imu_support(obs.imu_columns, rates, gyro, shift.shift_s);
+    if (auto st = enough_pairs(out.diagnostics[kImuSupportKey], "consecutive posed frame pairs"); !st.ok()) {
+      return fail(out, st.error().message + loss_suffix(obs.imu_columns) + area_note(out.diagnostics));
+    }
     const auto rot = estimate_rotation(rates, gyro, shift.shift_s);
-    if (!rot.ok) return fail(out, "not enough overlapping camera/gyro samples for the rotation" + area_note(out.diagnostics));
+    if (!rot.ok) return fail(out, "not enough overlapping camera/gyro samples for the rotation" + loss_suffix(obs.imu_columns) + area_note(out.diagnostics));
     const double mid = 0.5 * (rates.front().t0 + rates.back().t1);
     std::vector<CameraRate> h1, h2;
     for (const auto& r : rates) (r.t1 <= mid ? h1 : h2).push_back(r);
@@ -132,7 +137,8 @@ class FullAlgorithm final : public Algorithm {
     LeverArmParams lp;
     lp.window_s = s.window_s;
     const auto lever = estimate_lever_arm(obs.poses, obs.imu, rot.R_cam_imu, rot.gyro_bias, shift.shift_s, lp);
-    if (!lever.ok) return fail(out, "accelerometer fit failed (too few IMU samples inside posed trajectory segments)" + area_note(out.diagnostics));
+    if (!lever.ok) return fail(out, "accelerometer fit failed (too few IMU samples inside posed trajectory segments)" + loss_suffix(obs.imu_columns) +
+                                    area_note(out.diagnostics));
     LeverArmParams scaled = lp;
     scaled.estimate_scale = true;
     const auto with_scale = estimate_lever_arm(obs.poses, obs.imu, rot.R_cam_imu, rot.gyro_bias, shift.shift_s, scaled);
@@ -207,6 +213,7 @@ class FullAlgorithm final : public Algorithm {
     out.diagnostics["accel"] = {{"residual_rms_m_s", lever.residual_rms},
                                 {"triples", lever.triples},
                                 {"inliers", lever.inliers},
+                                {"triples_with_gap", lever.gap_triples},
                                 {"gravity_norm_m_s2", cv::norm(lever.gravity_t)},
                                 {"translation_std_m", max_std(lever.cov_t)}};
     if (with_scale.ok) out.diagnostics["accel"]["trajectory_scale"] = with_scale.scale;  // absent when the fit failed
@@ -232,7 +239,7 @@ class FullAlgorithm final : public Algorithm {
                   s.refine_ceres ? " (refined)" : "", shift_out * 1e3, cv::norm(t_out) * 1e3, max_std(lever.cov_t) * 1e3,
                   lever.inliers);
     out.message = msg;
-    if (const auto n = obs_r.value().unusable_note; !n.empty()) out.message += "; caution: " + n;
+    out.message += loss_suffix(obs.imu_columns);
     return out;
   }
 
@@ -301,6 +308,7 @@ class FullValidator final : public Validator {
     if (refined) push("refined_reprojection_rms", d["refined"].value("reprojection_rms_px", 1e9));
     push("accel_residual_rms", a.value("residual_rms_m_s", 1e9));
     push("timeshift_margin", std::abs(ctx.run.result.value("timeshift_cam_imu_s", 0.0)) / d.value("max_shift_s", 0.1));
+    push_imu_support(info_, ctx.run, thr, enabled, out.checks);
     push_area_checks(info_, ctx.run, thr, enabled, out.checks);
     out.data = {{"evaluated", "recorded statistics of the run"}};
     if (d.contains(kAreaKey)) out.data[kAreaKey] = d[kAreaKey];

@@ -119,6 +119,8 @@ const std::map<std::string, std::map<std::string, std::string>>& advice() {
         {"segment_translation_diff", "The two halves give different lever arms: more translation in both halves."},
         {"accel_residual_rms", "Accelerometer residuals are high: vibration or motion blur."},
         {"timeshift_margin", "The time shift is close to the search limit: widen max_shift_s."},
+        {"imu_support", "The IMU data has gaps over more than half of the motion: check the IMU's connection and driver and what else "
+                        "keeps the computer busy, then record again."},
         {"refined_reprojection_rms", "The refined reprojection error is high: blurred frames or wrong intrinsics."}}},
       {"lidar_camera",
        {{"board_planes", "Fewer than 3 boards were found by both sensors: place more boards, fully visible to camera and LiDAR."},
@@ -142,6 +144,8 @@ const std::map<std::string, std::map<std::string, std::string>>& advice() {
         {"segment_timeshift_diff", "The two halves give different time shifts."},
         {"segment_translation_diff", "The two halves give different lever arms: more translation in both halves."},
         {"translation_std", "The lever arm is poorly determined: add translations along every axis."},
+        {"imu_support", "The IMU data has gaps over more than half of the motion: check the IMU's connection and driver and what else "
+                        "keeps the computer busy, then record again."},
         {"timeshift_margin", "The time shift is close to the search limit: widen max_shift_s."}}},
   };
   return a;
@@ -755,7 +759,9 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
     for (const auto& ck : val->checks) {
       if (!ck.enabled || ck.status == model::CheckStatus::Passed) continue;
       const auto it = kind_advice.find(ck.id);
-      const std::string advice_text = it != kind_advice.end() ? it->second : ck.reason;
+      // The advice is for a check that was measured and failed; one that was skipped has only its reason.
+      const bool skipped = ck.status == model::CheckStatus::Skipped && !ck.reason.empty();
+      const std::string advice_text = it != kind_advice.end() && !skipped ? it->second : ck.reason;
       const std::string unit = ck.unit.empty() ? "" : " " + ck.unit;
       if (ck.check_class == model::CheckClass::Advisory) {  // never decides: a warning, not a failed check
         // A reported figure states no condition, so it is information, not a warning.

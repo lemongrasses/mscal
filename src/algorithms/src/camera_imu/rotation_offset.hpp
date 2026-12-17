@@ -8,6 +8,7 @@
 // Hence the camera's angular velocity over a camera-clock interval [t0, t1] matches
 //   w_cam = R_cam_imu * (mean gyro over [t0 + shift, t1 + shift] - gyro_bias).
 
+#include <utility>
 #include <vector>
 
 #include <opencv2/core.hpp>
@@ -25,17 +26,21 @@ struct CameraRate {
 std::vector<CameraRate> camera_rates(const std::vector<double>& t, const std::vector<cv::Matx33d>& R_ct,
                                      double max_gap_s);
 
-// Gyro samples with exact interval means (the gyro is treated as piecewise linear in time).
+// Gyro samples with exact interval means (the gyro is treated as piecewise linear in time). A mean is only
+// meaningful over an interval that covers() accepts: across a gap it would be a straight line, not the motion.
 class GyroSeries {
  public:
   GyroSeries(std::vector<double> t, std::vector<cv::Vec3d> w);
-  bool covers(double a, double b) const { return !t_.empty() && a >= t_.front() && b <= t_.back(); }
+  bool spans(double a, double b) const { return !t_.empty() && a >= t_.front() && b <= t_.back(); }
+  // Spans it and no sample interval over data::kImuGapS reaches into it.
+  bool covers(double a, double b) const;
   cv::Vec3d mean(double a, double b) const;
 
  private:
   cv::Vec3d integral(double t) const;
   std::vector<double> t_;
   std::vector<cv::Vec3d> w_, cum_;
+  std::vector<std::pair<double, double>> gaps_;
 };
 
 struct ShiftEstimate {

@@ -24,7 +24,7 @@ QString human(double s) {
   return QString("%1 h").arg(s / 3600, 0, 'f', 1);
 }
 
-// Windows as points over time (minutes), at rest green, moving red; at most ~3000 points (max per bucket).
+// Windows as points over time (minutes), at rest green, moving red, with samples missing amber; at most ~3000 points (max per bucket).
 engine::Plot window_plot(const std::vector<engine::ImuWindow>& w, bool gyro, double position_s) {
   engine::Plot p;
   p.title = gyro ? "Gyro spread per second" : "Accelerometer |a| offset per second";
@@ -33,19 +33,22 @@ engine::Plot window_plot(const std::vector<engine::ImuWindow>& w, bool gyro, dou
   p.log_y = true;
   engine::PlotSeries still{engine::PlotSeries::Style::Points, "at rest", {}, {}, "#188038"};
   engine::PlotSeries moving{engine::PlotSeries::Style::Points, "moving", {}, {}, "#d93025"};
+  engine::PlotSeries lossy{engine::PlotSeries::Style::Points, "samples missing", {}, {}, "#f9ab00"};
   const std::size_t step = std::max<std::size_t>(1, w.size() / 3000);
   for (std::size_t i = 0; i < w.size(); i += step) {
     double v = 0;
-    bool any_moving = false;
+    bool any_moving = false, any_lossy = false;
     for (std::size_t k = i; k < std::min(w.size(), i + step); ++k) {
       v = std::max(v, gyro ? w[k].gyro_spread : std::max(w[k].accel_offset, w[k].accel_spread));
       any_moving = any_moving || !w[k].still;
+      any_lossy = any_lossy || w[k].lossy;
     }
-    auto& s = any_moving ? moving : still;
+    auto& s = any_lossy ? lossy : any_moving ? moving : still;
     s.x.push_back(w[i].t0_s / 60.0);
     s.y.push_back(std::max(v, 1e-6));
   }
   p.series = {still, moving};
+  if (!lossy.x.empty()) p.series.push_back(lossy);
   p.lines = {{true, position_s / 60.0, "replay"}};
   return p;
 }

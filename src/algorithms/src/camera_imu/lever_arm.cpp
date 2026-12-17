@@ -5,6 +5,8 @@
 
 #include <opencv2/calib3d.hpp>
 
+#include "mscal/data/dataset_reader.hpp"  // kImuGapS
+
 namespace mscal::algorithms::camera_imu {
 namespace {
 
@@ -29,7 +31,7 @@ ImuSample lerp(const ImuSample& a, const ImuSample& b, double t) {
 
 Preintegrated preintegrate(const std::vector<ImuSample>& imu, double t0, double t1, const cv::Vec3d& gyro_bias) {
   Preintegrated p;
-  if (imu.size() < 2 || t0 < imu.front().t || t1 > imu.back().t || t1 <= t0) return p;
+  if (imu.size() < 2 || t0 < imu.front().t || t1 > imu.back().t || t1 <= t0 || imu_gap(imu, t0, t1)) return p;
   auto it = std::upper_bound(imu.begin(), imu.end(), t0, [](double v, const ImuSample& s) { return v < s.t; });
   const std::size_t k0 = static_cast<std::size_t>(it - imu.begin());  // first sample after t0
   std::vector<ImuSample> s{lerp(imu[k0 - 1], imu[k0], t0)};
@@ -42,7 +44,6 @@ Preintegrated preintegrate(const std::vector<ImuSample>& imu, double t0, double 
   for (std::size_t k = 0; k + 1 < s.size(); ++k) {
     const double dt = s[k + 1].t - s[k].t;
     if (dt <= 0) continue;
-    if (dt > 0.05) return p;  // IMU gap
     const cv::Vec3d w = 0.5 * (s[k].gyro + s[k + 1].gyro) - gyro_bias;
     const cv::Vec3d f = 0.5 * (s[k].accel + s[k + 1].accel);
     const cv::Matx33d Rm = dR * exp_so3(w * (0.5 * dt));
@@ -58,6 +59,15 @@ Preintegrated preintegrate(const std::vector<ImuSample>& imu, double t0, double 
 }
 
 }  // namespace
+
+bool imu_gap(const std::vector<ImuSample>& imu, double t0, double t1) {
+  auto it = std::upper_bound(imu.begin(), imu.end(), t0, [](double v, const ImuSample& s) { return v < s.t; });
+  if (it == imu.begin()) ++it;
+  for (; it != imu.end() && (it - 1)->t < t1; ++it) {
+    if (it->t - (it - 1)->t > data::kImuGapS) return true;
+  }
+  return false;
+}
 
 LeverArmEstimate estimate_lever_arm(const std::vector<PoseSample>& poses, const std::vector<ImuSample>& imu,
                                     const cv::Matx33d& R_ci, const cv::Vec3d& gyro_bias, double shift_s,
@@ -88,7 +98,10 @@ LeverArmEstimate estimate_lever_arm(const std::vector<PoseSample>& poses, const 
     const auto& pc = poses[ic];
     const auto ab = preintegrate(imu, a.t + shift_s, pb.t + shift_s, gyro_bias);
     const auto bc = preintegrate(imu, pb.t + shift_s, pc.t + shift_s, gyro_bias);
-    if (!ab.ok || !bc.ok) continue;
+    if (!ab.ok || !bc.ok) {
+      if (a.t + shift_s >= imu.front().t && pc.t + shift_s <= imu.back().t && imu_gap(imu, a.t + shift_s, pc.t + shift_s)) ++est.gap_triples;
+      continue;
+    }
     const double D1 = pb.t - a.t, D2 = pc.t - pb.t;
     const cv::Matx33d R_tc_a = a.R_ct.t(), R_tc_b = pb.R_ct.t(), R_tc_c = pc.R_ct.t();
     const cv::Matx33d Ra = R_tc_a * R_ci, Rb = R_tc_b * R_ci;

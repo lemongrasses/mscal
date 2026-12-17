@@ -9,12 +9,12 @@ programs work, never how fast they are.
 
 ## Owner decisions before a candidate is cut
 
-| # | Decision | Default until decided |
+| # | Decision | State |
 |---|---|---|
-| 1 | Version of the candidate (the package is 0.1.0 today). Debian sorts `0.2.0~rc1` before `0.2.0`, so an upgrade from candidate to release works | no candidate is tagged |
-| 2 | Branch or tag it is cut from (`main` is not touched) | `vnext/main` |
-| 3 | Is LiDAR calibration part of it? Its results are candidates only (KI-2, KI-3, KI-4) | included, labelled candidate |
-| 4 | Camera resolution, rate and pixel format the rig must record (`docs/timing.md` item 1) | unknown; B4 is read against 2448×2048 at 20 fps |
+| 1 | Version of the candidate (the package is 0.1.0 today). Debian sorts `0.2.0~rc1` before `0.2.0`, so an upgrade from candidate to release works | **0.2.0~rc1**, once the required checks pass (2026-12-17) |
+| 2 | What it contains, and the branch it is cut from (`main` is not touched) | the **simple workflow** of `vnext/simple-collect`, integrated first: the candidate shows the intended way of working, not the present GUI because it passes CI (2026-12-17). Cut from `vnext/main` after the integration |
+| 3 | Is LiDAR calibration part of it? Its results are candidates only (KI-2, KI-3, KI-4) | included, candidate only (2026-12-17) |
+| 4 | Camera resolution, rate and pixel format the rig must record (`docs/timing.md` item 1) | the sensor's own, unchanged, with its timestamps (2026-12-17). The rig's recording of 2026-12-16 was 1920×1200 `bayer_bggr8` at 20 Hz; B4 is read against 2448×2048 at 20 fps until the camera is confirmed |
 | 5 | Free space to keep, and the longest recording | 1 GiB (`--min-free-mb`), length open |
 
 ## A. Offline, on the development PC
@@ -29,7 +29,7 @@ programs work, never how fast they are.
 | A6 | Checksum kept with the package | `sha256sum build/package-arm64/*.deb` | recorded here |
 | A7 | A changed sealed record is refused | `ctest -R 'e2e_tampered_records\|StoreTest'` | passed; acceptance validation, adoption and a formal export each refuse a record that no longer matches its content hash (KI-8) |
 | A8 | An unreadable record is named, not dropped | `ctest -R 'e2e_tampered_records\|StoreTest'` | passed; `history`, `status`, `workflow` and the GUI's history page each name a record they could not read, and say when it was written by a newer mscal (KI-9) |
-| A9 | Malformed input is refused, never fatal | `ctest -R 'number_parsing\|^Parse\|^ImageFolder\|^TumViNpy\|^ImuRows'` | passed; no throwing number conversion in `src/` or `apps/`, and the three inputs that aborted mscal are each handled with a message (KI-10); unusable IMU rows are counted and named (KI-11) |
+| A9 | Malformed input is refused, never fatal | `ctest -R 'number_parsing\|^Parse\|^ImageFolder\|^TumViNpy\|^ImuRows'` | passed; no throwing number conversion in `src/` or `apps/`, and the three inputs that aborted mscal are each handled with a message (KI-10); missing IMU samples are counted, named and judged (KI-11) |
 
 ## B. On the device, no sensor involved (owner)
 
@@ -116,7 +116,7 @@ presented as valid, and whether anything the program drops is named.
 |---|---|
 | Workspace integrity | Two defects found and fixed: a changed sealed record read as valid (KI-8), an unreadable record vanished from every list (KI-9). Their limits are listed below. |
 | Malformed input | One defect found and fixed, a class rather than a case: a number too large in the input aborted the process (KI-10); a guard in the suite rejects new uses of the conversions that caused it. |
-| Timestamps | Backward and duplicate stamps are counted by the reader (`non_increasing`) and **refused** by the algorithms that need a uniform time base: `imu_noise` stops ("Allan variance needs a uniform time base"), `camera_imu` stops ("IMU stream too short or timestamps not increasing"). `mscal dataset timing` reports count, rate, jitter, non-increasing stamps and gaps per stream, and names a stream with no timestamps at all. One defect found and fixed: unusable IMU rows were dropped silently and changed the noise result (KI-11). |
+| Timestamps | Backward and duplicate stamps are counted by the reader (`non_increasing`) and **refused** by the algorithms that need a uniform time base: `imu_noise` stops ("Allan variance needs a uniform time base"), `camera_imu` stops ("IMU stream too short or timestamps not increasing"). `mscal dataset timing` reports count, rate, jitter, non-increasing stamps and gaps per stream, and names a stream with no timestamps at all. One defect found and fixed: unusable IMU rows were dropped silently and changed the noise result; acceptance now judges what is missing (KI-11, `docs/evidence/imu_loss.md`). |
 | Coordinate frames | `scripts/convert/rosbag_params.py` refuses empty or identical frame names, values that are not finite, a quaternion that is not a rotation, a frame with two parents, an edge stated twice with different values, and a loop; `ros_tf_static` refuses an unknown frame (listing the ones in the file), two frames that are not connected, both sensors in one frame, and a loop, and records the chain it composed and that a static transform states no time offset. Most of these have a test in `e2e_rosbag_params`; empty or identical names, and a loop met by `ros_tf_static`, were only read in the code. A parent and child swapped in the bag cannot be detected. Gap: the frame chosen in the selector is not compared with the `frame_id` the images carry — the parameter set says so in `frames` ("not checked"). |
 | Recording interruption | Unsealed runs are sealed as Aborted on reopen and reported; a torn last line of `events.jsonl` is quarantined and reported; `mscal record check` counts truncated rows. Tests: `StoreTest.UnsealedRunIsAbortedOnReopen`, `e2e_record_recover`. Untested: real power loss (below). |
 | Backward compatibility | `mscal.run.v1` and `mscal.task.v1` are read and upgraded in memory; 647 of the 755 runs and 6 of the tasks on the development PC are those versions; all 5099 records carry a schema this build accepts. A newer schema is now named as such instead of looking like damage (KI-9). |
@@ -129,5 +129,5 @@ presented as valid, and whether anything the program drops is named.
 - Speed, heat and disk of the Jetson: B4 is the first measurement.
 - Behaviour on power loss: designed for, never tested (`docs/evidence/recording_reliability.md`).
 - Signing, or a package repository: the `.deb` is copied by hand, with its checksum.
-- Whether a recording with unusable IMU rows should fail acceptance: today it is reported, not refused (KI-11).
+- How far an IMU may have gaps on this rig: the limit of `imu_support` rests on one marginal case in public data (KI-11).
 - A content hash catches a record that was changed, not one that was deliberately re-sealed (KI-8).

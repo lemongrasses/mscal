@@ -2,7 +2,10 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <fstream>
+#include <functional>
+#include <random>
 
 #include <opencv2/imgcodecs.hpp>
 
@@ -148,8 +151,75 @@ TEST(ImuRows, UnusableRowsAreLeftOutAndCounted) {
     EXPECT_EQ(c.value().count, bad.size()) << reader;
     EXPECT_EQ(c.value().unusable_rows, bad.size() + 1) << reader;
     EXPECT_EQ(c.value().gaps, 0u) << reader << ": why the gap count cannot stand in for this";
-    EXPECT_EQ(c.value().unusable_note(), "6 IMU rows hold no usable sample (missing or non-finite values)") << reader;
+    EXPECT_EQ(c.value().loss_note(), "6 IMU rows hold no usable sample (missing or non-finite values)") << reader;
+    EXPECT_NEAR(c.value().nominal_dt_s, 0.005, 1e-9) << reader << ": the rows left out count as samples";
+    EXPECT_NEAR(c.value().dt_mean_s, 0.010, 1e-9) << reader;
+    EXPECT_EQ(c.value().missing_samples, 6u) << reader;
   }
+}
+
+// What is missing is measured against the interval the sensor sampled at, for the loss patterns of a
+// recording (KI-11), and nothing is reported missing where only the receive times are uneven.
+TEST(ImuRows, MissingSamplesAreEstimated) {
+  struct Case {
+    const char* name;
+    std::function<bool(int)> keep;  // sample k of 12000 at 200 Hz (60 s)
+    bool bursty;                    // receive times: pairs of samples arriving 2 ms and 8 ms apart, at random
+    double missing, tolerance;
+    std::size_t gaps;
+  };
+  std::mt19937 rng(11);
+  std::vector<double> u(12000);
+  for (auto& v : u) v = std::uniform_real_distribution<double>(0, 1)(rng);
+  const auto all = [](int) { return true; };
+  const auto lost = [&](double p) { return [&u, p](int k) { return u[static_cast<std::size_t>(k)] >= p; }; };
+  const auto pause = [](int k) { return k < 4000 || k >= 4400; };  // 2 s
+  const std::vector<Case> cases{{"complete", all, false, 0, 0, 0},          {"complete, bursty", all, true, 0, 0, 0},
+                                {"10 % at random", lost(0.1), false, 0.10, 0.01, 0}, {"60 % at random", lost(0.6), false, 0.60, 0.02, 99},
+                                {"a 2 s pause", pause, false, 400.0 / 12000, 1e-9, 1}, {"a 2 s pause, bursty", pause, true, 400.0 / 12000, 0.002, 1}};
+  for (const auto& c : cases) {
+    TempDir dir;
+    std::string plain = "t,wx,wy,wz,ax,ay,az\n";
+    for (int k = 0; k < 12000; ++k) {
+      if (!c.keep(k)) continue;
+      const double t = 100 + 0.005 * k + (c.bursty ? 0.004 * u[static_cast<std::size_t>(k)] * (k % 3 - 1) : 0.0);
+      plain += std::to_string(t) + ",0.1,0.2,0.3,0,0,9.81\n";
+    }
+    write_text(dir.path() / "imu.csv", plain);
+    const auto m = open_reader("imu_csv", dir.path() / "imu.csv").value()->read_imu("imu", {}).value();
+    EXPECT_NEAR(m.nominal_dt_s, 0.005, 0.0001) << c.name;
+    EXPECT_NEAR(m.missing_ratio(), c.missing, c.tolerance) << c.name;
+    if (c.gaps != 99) EXPECT_EQ(m.long_gaps, c.gaps) << c.name;
+    EXPECT_EQ(m.loss_note().empty(), c.missing == 0) << c.name << ": " << m.loss_note();
+  }
+}
+
+// The .npy reader leaves out a row that is not finite as the CSV readers do: one NaN would reach every sum.
+TEST(ImuRows, NpyRowsThatAreNotFiniteAreLeftOut) {
+  TempDir dir;
+  std::vector<double> d;
+  for (int k = 0; k < 400; ++k) {
+    for (const double v : {1000.0 + 0.005 * k, k == 100 ? std::nan("") : 0.1, 0.2, 0.3, 0.0, 0.0, 9.81}) d.push_back(v);
+  }
+  d[0] = std::nan("");  // the first row's time
+  std::string header = "{'descr': '<f8', 'fortran_order': False, 'shape': (400, 7), }";
+  header += std::string(118 - header.size() - 1, ' ') + "\n";
+  std::ofstream f(dir.path() / "imu.npy", std::ios::binary);
+  f << "\x93NUMPY" << '\x01' << '\0' << static_cast<char>(header.size()) << '\0' << header;
+  f.write(reinterpret_cast<const char*>(d.data()), static_cast<std::streamsize>(d.size() * sizeof(double)));
+  f.close();
+  auto r = open_reader("tum_vi_npy", dir.path() / "imu.npy");
+  ASSERT_TRUE(r.ok()) << r.error().to_string();
+  const auto c = r.value()->read_imu("imu", {-1, 0}).value();
+  EXPECT_EQ(c.count, 398u);
+  EXPECT_EQ(c.unusable_rows, 2u);
+  EXPECT_NEAR(c.dt_max_s, 0.010, 1e-6);
+  for (const double v : c.columns[0]) ASSERT_TRUE(std::isfinite(v));
+  for (const double v : c.columns[1]) ASSERT_EQ(v, 0.1);
+  // Read in two parts, as the capture review does: each bad row counts once.
+  const auto a = r.value()->read_imu("imu", {0}, 0, 0.4925).value(), b = r.value()->read_imu("imu", {0}, 0.4925, 0).value();
+  EXPECT_EQ(a.count + b.count, 398u);
+  EXPECT_EQ(a.unusable_rows + b.unusable_rows, 2u);
 }
 
 TEST(KittiRaw, TimestampCountMismatchIsAnError) {

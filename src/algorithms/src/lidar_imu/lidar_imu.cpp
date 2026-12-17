@@ -10,6 +10,7 @@
 #include <cmath>
 #include <sstream>
 
+#include "../camera_imu/imu_support.hpp"
 #include "../camera_imu/lever_arm.hpp"
 #include "../camera_imu/rotation_offset.hpp"
 #include "lidar_odometry.hpp"
@@ -74,6 +75,7 @@ cv::Vec3d angular_acceleration_excitation(const std::vector<double>& t, const st
   cv::Matx33d m = cv::Matx33d::zeros();
   std::size_t n = 0;
   for (double a = t.front(); a + 2 * kStep <= t.back(); a += kStep) {
+    if (!g.covers(a, a + 2 * kStep)) continue;
     const cv::Vec3d acc = (g.mean(a + kStep, a + 2 * kStep) - g.mean(a, a + kStep)) * (1.0 / kStep);
     m += acc * acc.t();
     ++n;
@@ -136,6 +138,7 @@ AlgorithmInfo make_info() {
       {"translation_std", "Translation standard deviation (unweighted fit; from the residual)", CheckClass::Advisory, 0.01, "<=", "m", true, true},
       {"timeshift_margin", "|time shift| / search window", CheckClass::Advisory, 0.8, "<=", "ratio", true, true},
   };
+  info.checks.push_back(ci::imu_support_spec());
   return info;
 }
 
@@ -183,9 +186,7 @@ class LidarImuAlgorithm final : public Algorithm {
     auto g = imu_reader.value()->read_imu(imu_stream, {-1, 0, 1, 2, 3, 4, 5});
     if (!g.ok()) return fail(out, g.error().to_string());
     const auto& gc = g.value();
-    if (gc.origin_ns == 0) return fail(out, "IMU stream has no absolute timestamps; cannot align it with the LiDAR");
-    if (gc.count < 100 || gc.non_increasing > 0) return fail(out, "IMU stream too short or timestamps not increasing");
-    if (gc.unusable_rows) out.diagnostics["imu_unusable_rows"] = gc.unusable_rows;
+    if (auto st = ci::check_imu(gc, "the LiDAR"); !st.ok()) return fail(out, st.error().message);
     std::vector<ci::ImuSample> imu;
     std::vector<double> gyro_t;
     std::vector<cv::Vec3d> gyro_w;
@@ -270,10 +271,14 @@ class LidarImuAlgorithm final : public Algorithm {
     };
     ci::ShiftEstimate coarse, c1, c2;
     const auto aligned = align(rates, &coarse);
-    if (!coarse.ok) return fail(out, "LiDAR and gyro do not overlap in time");
-    if (!aligned.ok) return fail(out, "not enough overlapping LiDAR/gyro samples for the rotation");
+    if (!coarse.ok) return fail(out, "LiDAR and gyro do not overlap in time" + ci::loss_suffix(gc));
+    if (!aligned.ok) return fail(out, "not enough overlapping LiDAR/gyro samples for the rotation" + ci::loss_suffix(gc));
     const ci::ShiftEstimate shift{true, aligned.shift_s, coarse.peak, coarse.curve};
     const auto& rot = aligned.rotation;
+    out.diagnostics[ci::kImuSupportKey] = ci::imu_support(gc, rates, gyro, shift.shift_s);
+    if (auto st = ci::enough_pairs(out.diagnostics[ci::kImuSupportKey], "registered scan pairs"); !st.ok()) {
+      return fail(out, st.error().message + ci::loss_suffix(gc));
+    }
     const double mid = 0.5 * (rates.front().t0 + rates.back().t1);
     std::vector<ci::CameraRate> h1, h2;
     for (const auto& r : rates) (r.t1 <= mid ? h1 : h2).push_back(r);
@@ -288,7 +293,7 @@ class LidarImuAlgorithm final : public Algorithm {
     ci::LeverArmParams lp;
     lp.window_s = s.window_s;
     const auto lever = ci::estimate_lever_arm(ps, imu, rot.R_cam_imu, rot.gyro_bias, shift.shift_s, lp);
-    if (!lever.ok) return fail(out, "accelerometer fit failed (too few IMU samples along the LiDAR trajectory)");
+    if (!lever.ok) return fail(out, "accelerometer fit failed (too few IMU samples along the LiDAR trajectory)" + ci::loss_suffix(gc));
     ci::LeverArmParams scaled = lp, first = lp, second = lp;
     scaled.estimate_scale = true;
     first.t_max = mid, second.t_min = mid;
@@ -323,6 +328,7 @@ class LidarImuAlgorithm final : public Algorithm {
     out.diagnostics["excitation_rad_s"] = {rot.excitation[0], rot.excitation[1], rot.excitation[2]};
     out.diagnostics["angular_acceleration_excitation_rad_s2"] = {acc_ex[0], acc_ex[1], acc_ex[2]};
     out.diagnostics["accel"] = {{"residual_rms_m_s", lever.residual_rms}, {"triples", lever.triples}, {"inliers", lever.inliers},
+                                {"triples_with_gap", lever.gap_triples},
                                 {"gravity_norm_m_s2", cv::norm(lever.gravity_t)}, {"translation_std_m", max_std(lever.cov_t)}};
     if (with_scale.ok) out.diagnostics["accel"]["trajectory_scale"] = with_scale.scale;
     out.diagnostics["segments"] = {
@@ -355,7 +361,7 @@ class LidarImuAlgorithm final : public Algorithm {
     std::snprintf(msg, sizeof(msg), "T_lidar_imu from %zu scans (%zu pairs failed), time shift %.2f ms, lever arm %.1f mm",
                   poses.size(), failed, shift.shift_s * 1e3, cv::norm(t_li) * 1e3);
     out.message = msg;
-    if (const auto n = gc.unusable_note(); !n.empty()) out.message += "; caution: " + n;
+    out.message += ci::loss_suffix(gc);
     return out;
   }
 
@@ -422,6 +428,7 @@ class LidarImuValidator final : public Validator {
     push("accel_residual_rms", a.value("residual_rms_m_s", 1e9));
     push("translation_std", a.value("translation_std_m", 1e9));
     push("timeshift_margin", std::abs(ctx.run.result.value("timeshift_lidar_imu_s", 0.0)) / d.value("max_shift_s", 0.1));
+    ci::push_imu_support(info_, ctx.run, thr, enabled, out.checks);
     out.data = {{"evaluated", "recorded statistics of the run (same recording; halves are not independent recordings)"}};
     out.metrics = {{"timeshift_ms", ctx.run.result.value("timeshift_lidar_imu_s", 0.0) * 1e3}};
     return out;

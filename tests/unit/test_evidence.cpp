@@ -197,6 +197,39 @@ TEST_F(EvidenceTest, LidarImuTrajectoryCorrelationAndCaution) {
   EXPECT_TRUE(hint(ev, Level::Info, "Not validated yet"));
 }
 
+// A skipped check shows why it was skipped, not the advice for one that was measured and failed: "record more"
+// would be wrong where the answer is to run the task again (KI-11).
+TEST_F(EvidenceTest, ASkippedCheckShowsItsReason) {
+  testing::LidarImuScene scene;
+  scene.duration_s = 8;
+  scene.write(base_ / "seq", 5);
+  ASSERT_TRUE(engine_->add_sensor("lidar", model::SensorRole::Lidar).ok());
+  ASSERT_TRUE(engine_->add_sensor("imu", model::SensorRole::Imu).ok());
+  TaskSpec spec;
+  spec.kind = "lidar_imu";
+  spec.sensors = {"lidar", "imu"};
+  spec.dataset_ids = {import(base_ / "seq", "euroc_asl", {{"lidar0", "lidar"}, {"imu0", "imu"}})};
+  auto r = run(spec);
+  ASSERT_EQ(r.status, RunStatus::Succeeded) << r.message;
+  ASSERT_TRUE(r.diagnostics.contains("imu_support"));
+  // The same run as a version before the check would have recorded it.
+  r.id = new_id("run");
+  r.algorithm_version = "1.2.0";
+  r.diagnostics.erase("imu_support");
+  r.artifacts.clear();
+  ASSERT_TRUE(engine_->store().begin_run(r).ok());
+  const auto sealed = engine_->store().seal_run(r);
+  ASSERT_TRUE(sealed.ok()) << sealed.error().to_string();
+  const auto v = engine_->validate(r.id, ValidationMode::Acceptance);
+  ASSERT_TRUE(v.ok()) << v.error().to_string();
+  const auto ev = result_evidence(*engine_, r.id).value();
+  const auto f = std::find_if(ev.failed_checks.begin(), ev.failed_checks.end(),
+                              [](const FailedCheck& c) { return c.title.find("without a gap") != std::string::npos; });
+  ASSERT_NE(f, ev.failed_checks.end());
+  EXPECT_EQ(f->status, "skipped");
+  EXPECT_NE(f->advice.find("run the task again"), std::string::npos) << f->advice;
+}
+
 TEST_F(EvidenceTest, RunWithoutArtifactsStillOpens) {
   auto& st = engine_->store();
   model::Run r;

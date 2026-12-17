@@ -35,6 +35,7 @@ std::string human(double s) {
 struct ImuCaptureSession::Impl {
   std::string dataset_id, stream;
   std::vector<ImuWindow> windows;
+  std::string loss_note;  // what the stream lost
   double length_s = 0, rate_hz = 0, jitter = 0, gravity = 0;
   double required_s = 7200, jitter_limit = 0.2, gravity_limit = 0.3;
 };
@@ -73,18 +74,29 @@ Result<std::unique_ptr<ImuCaptureSession>> ImuCaptureSession::open(Engine& engin
     impl->jitter_limit = thr("rate_jitter", 0.2);
     impl->gravity_limit = thr("static_gravity_deviation", 0.3);
   }
+  // The timing of the whole stream: an interval over loss_interval_s lost samples (KI-11).
+  auto whole = reader.value()->read_imu(impl->stream, {});
+  if (!whole.ok()) return whole.error();
+  const double end_s = whole.value().t_last_s, loss_s = whole.value().loss_interval_s;
+  impl->loss_note = whole.value().loss_note();
   // 1 s windows over the whole recording, chunk by chunk.
   std::vector<double> norms_sample;  // |a| of a subsample, for the median
+  std::vector<std::pair<double, double>> lost;  // intervals with missing samples
+  double prev = -1;
   std::size_t samples = 0;
-  for (double t = 0;; t += kChunkS) {
+  for (double t = 0; t <= end_s; t += kChunkS) {
     auto cols = reader.value()->read_imu(impl->stream, {-1, 0, 1, 2, 3, 4, 5}, t, t + kChunkS);
     if (!cols.ok()) return cols.error();
     const auto& c = cols.value();
-    if (c.count == 0) break;
+    if (c.columns.empty()) continue;  // a pause as long as a chunk
     samples += c.count;
     impl->jitter = std::max(impl->jitter, c.dt_max_dev_ratio);
     impl->length_s = std::max(impl->length_s, c.t_last_s);
     const auto& ts = c.columns[0];
+    for (const double v : ts) {
+      if (prev >= 0 && loss_s > 0 && v - prev > loss_s) lost.emplace_back(prev, v);
+      prev = v;
+    }
     std::size_t i = 0;
     while (i < c.count) {
       const double w0 = std::floor(ts[i] / kWindowS) * kWindowS;
@@ -111,7 +123,7 @@ Result<std::unique_ptr<ImuCaptureSession>> ImuCaptureSession::open(Engine& engin
       }
       i = j;
     }
-  }  // ends at the first empty chunk
+  }
   if (impl->windows.empty()) return make_error("capture.input", "stream '" + impl->stream + "' has too few IMU samples");
   impl->rate_hz = impl->length_s > 0 ? static_cast<double>(samples - 1) / impl->length_s : 0;
   impl->gravity = percentile(norms_sample, 0.5);
@@ -123,6 +135,11 @@ Result<std::unique_ptr<ImuCaptureSession>> ImuCaptureSession::open(Engine& engin
     w.accel_offset = std::abs(w.accel_offset - impl->gravity);
     w.still = w.accel_offset <= impl->gravity_limit && w.gyro_spread <= std::max(4 * g_floor, g_floor + 0.002) &&
               w.accel_spread <= std::max(4 * a_floor, a_floor + 0.01);
+  }
+  for (std::size_t i = 0, k = 0; i < impl->windows.size(); ++i) {
+    auto& w = impl->windows[i];
+    while (k < lost.size() && lost[k].second <= w.t0_s) ++k;
+    w.lossy = k < lost.size() && lost[k].first < w.t1_s;
   }
   return std::unique_ptr<ImuCaptureSession>(new ImuCaptureSession(std::move(impl)));
 }
@@ -142,12 +159,14 @@ ImuCaptureStatus ImuCaptureSession::status(double up_to_s) const {
   st.jitter_limit = impl_->jitter_limit;
   st.gravity_m_s2 = impl_->gravity;
   st.gravity_limit_m_s2 = impl_->gravity_limit;
-  double run_start = -1, moving_s = 0;
+  double run_start = -1, run_end = -1, moving_s = 0;
   for (const auto& w : impl_->windows) {
     if (w.t1_s > st.position_s + 1e-9) break;
-    if (w.still) {
-      st.still_s += w.t1_s - w.t0_s;
-      if (run_start < 0) run_start = w.t0_s;
+    if (w.lossy) st.lossy_s += w.t1_s - w.t0_s;
+    if (w.still) st.still_s += w.t1_s - w.t0_s;
+    if (w.still && !w.lossy) {
+      if (run_start < 0 || w.t0_s > run_end + 1e-9) run_start = w.t0_s;  // windows without samples are not listed
+      run_end = w.t1_s;
       if (w.t1_s - run_start > st.longest_still_s) {
         st.longest_still_s = w.t1_s - run_start;
         st.longest_start_s = run_start;
@@ -155,7 +174,7 @@ ImuCaptureStatus ImuCaptureSession::status(double up_to_s) const {
       }
     } else {
       run_start = -1;
-      moving_s += w.t1_s - w.t0_s;
+      if (!w.still) moving_s += w.t1_s - w.t0_s;
     }
   }
   st.enough = st.longest_still_s >= st.required_s;
@@ -168,6 +187,10 @@ ImuCaptureStatus ImuCaptureSession::status(double up_to_s) const {
                        " needed; keep the IMU still and record longer.");
   }
   if (moving_s > 0) st.hints.push_back("Motion or vibration in " + human(moving_s) + " of the recording: those parts cannot be used.");
+  if (!impl_->loss_note.empty()) {
+    st.hints.push_back("IMU: " + impl_->loss_note + (st.lossy_s > 0 ? ". Samples are missing in " + human(st.lossy_s) +
+                                                                          " of the recording: those parts cannot be used." : "."));
+  }
   if (st.jitter_ratio > st.jitter_limit) {
     char b[160];
     std::snprintf(b, sizeof(b), "Sample timing is irregular (max deviation %.2f of the interval, limit %.2f): check the driver.",

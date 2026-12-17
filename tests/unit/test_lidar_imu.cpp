@@ -308,5 +308,32 @@ TEST_F(LidarImuE2E, SingleAxisRotationDoesNotPass) {
   EXPECT_NE(v.value().outcome, model::Outcome::Passed);
 }
 
+// KI-11: scan pairs with an IMU gap within take no part in the run or in the review, and both say so.
+TEST_F(LidarImuE2E, ImuGapsAreLeftOutAndCounted) {
+  testing::LidarImuScene scene;
+  scene.imu_gap_s = 0.5;
+  const auto r = run(scene, "seq_gaps");
+  ASSERT_EQ(r.status, model::RunStatus::Succeeded) << r.message;
+  EXPECT_NE(r.message.find("IMU gaps over 50 ms"), std::string::npos) << r.message;
+  const auto& s = r.diagnostics["imu_support"];
+  const double share = s["pairs_with_gap"].get<double>() / s["pairs"].get<double>();
+  std::printf("IMU gaps: %s; rotation error %.3f deg\n", s.dump().c_str(), angle_deg(mat(r.result["T_lidar_imu"]["rotation"]), scene.R_il.t()));
+  EXPECT_NEAR(share, 0.3, 0.05);  // 0.5 s of every 2 s, and the pairs the gap's ends fall into
+  EXPECT_LT(angle_deg(mat(r.result["T_lidar_imu"]["rotation"]), scene.R_il.t()), 0.2);  // regression guard
+  const auto v = engine_->validate(r.id, model::ValidationMode::Acceptance).value();
+  for (const auto& c : v.checks) {
+    if (c.id != "imu_support") continue;
+    EXPECT_EQ(c.status, model::CheckStatus::Passed);  // more than half is left
+    EXPECT_NE(c.reason.find("scan pairs left out"), std::string::npos) << c.reason;
+  }
+  const auto st = review(r);
+  EXPECT_NEAR(static_cast<double>(st.gap_pairs) / static_cast<double>(st.pairs + st.gap_pairs), share, 0.03);
+  EXPECT_NEAR(st.angular_acceleration[0], r.diagnostics["angular_acceleration_excitation_rad_s2"][0].get<double>(), 1e-6);
+  std::string all;
+  for (const auto& h : st.hints) all += h + "\n";
+  EXPECT_NE(all.find("IMU gaps over 50 ms"), std::string::npos) << all;
+  EXPECT_NE(all.find("the run leaves those out."), std::string::npos) << all;
+}
+
 }  // namespace
 }  // namespace mscal

@@ -95,6 +95,46 @@ TEST_F(ImuCapture, FindsTheLongestSegmentAtRestAndUsesTheTaskThreshold) {
   EXPECT_NEAR(run.result["data"]["duration_s"].get<double>(), 699, 2.0);  // only the segment at rest was analysed
 }
 
+// KI-11: a segment with missing samples is not one to calibrate over, a pause longer than a read (600 s) does not
+// end the recording, and the review says what was lost.
+TEST_F(ImuCapture, MissingSamplesBreakTheSegmentAtRest) {
+  const fs::path m = root_ / "lossy" / "mav0" / "imu0";
+  fs::create_directories(m);
+  {  // 50 Hz at rest: 0-400 s with a bad row at 100 s and 3 s missing from 250 s, nothing until 1700 s, then 200 s
+    std::ofstream f(m / "data.csv");
+    f << "#timestamp [ns],wx,wy,wz,ax,ay,az\n";
+    std::mt19937 rng(8);
+    std::normal_distribution<double> gn(0, 0.002), an(0, 0.01);
+    for (int k = 0; k < 95000; ++k) {
+      const double t = k * 0.02;
+      if ((t >= 250 && t < 253) || (t >= 400 && t < 1700)) continue;
+      f << 1000000000LL + static_cast<long long>(k) * 20000000LL << ",";
+      if (k == 5000) f << "nan"; else f << gn(rng);
+      f << "," << gn(rng) << "," << gn(rng) << "," << an(rng) << "," << an(rng) << "," << 9.81 + an(rng) << "\n";
+    }
+  }
+  DatasetImport imp;
+  imp.path = root_ / "lossy";
+  imp.reader = "euroc_asl";
+  imp.bindings["imu0"] = imu_;
+  const auto d = engine_->import_dataset(imp).value();
+  auto s = ImuCaptureSession::open(*engine_, d.id, "");
+  ASSERT_TRUE(s.ok()) << s.error().to_string();
+  EXPECT_NEAR(s.value()->length_s(), 1899.98, 0.05);
+  const auto st = s.value()->status();
+  EXPECT_NEAR(st.longest_still_s, 200, 2);
+  EXPECT_NEAR(st.longest_start_s, 1700, 2);
+  EXPECT_GT(st.lossy_s, 0);
+  std::string all;
+  for (const auto& h : st.hints) all += h + "\n";
+  EXPECT_NE(all.find("1 IMU rows hold no usable sample"), std::string::npos) << all;
+  EXPECT_NE(all.find("2 IMU gaps over 50 ms, the longest 1300"), std::string::npos) << all;
+  EXPECT_EQ(all.find("Motion or vibration"), std::string::npos) << all;
+  const auto early = s.value()->status(240);
+  EXPECT_NEAR(early.longest_still_s, 139, 2);  // after the bad row
+  EXPECT_NEAR(early.longest_start_s, 101, 1.5);
+}
+
 TEST(ImuCaptureDataset, TumViStaticRecordingIsLongEnough) {
   const char* root = std::getenv("MSCAL_DATASETS");
   const fs::path npy = fs::path(root ? root : "") / "tum_vi" / "raw" / "imu_static" / "dataset-calib-imu-static2.npy";
