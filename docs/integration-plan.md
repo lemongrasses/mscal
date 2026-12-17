@@ -3,7 +3,12 @@
 Owner's decision (2026-12-17): the simple page of `vnext/simple-collect` (ADR-0008) is the intended way to use mscal. Keep
 the robustness of the engine underneath, remove what exists twice, and cut the release candidate from the result.
 This plan was prepared from a review of that branch at `ba1560a` and agreed between the two sessions that work on the
-branches. `vnext/main` has not taken anything from the simple page yet.
+branches.
+
+**State, 2026-12-18:** the simple page is in (step 9, owner's go-ahead): `80438a8`, which is also `main` since then, here and on origin. On that
+commit the full local CI passed (232, 269, 232 and 269 tests, x86 and emulated ARM64; dataset and screenshot tests skipped) and so did the
+ARM64 package check in an emulated container. The drawn camera screens followed (`6f3973b`). Open: step 7, and `0.2.0~rc1`. What comes next is
+in [direction.md](direction.md). Below is the record of how it got there.
 
 **State, 2026-12-17, evening:** steps 1 to 4, 6 and 8 are done on `vnext/simple-collect` (`275a8bb`; local, not pushed), reviewed by the
 core session by reading. Step 5 followed (`cef9ffc`). Open: 7 and 9. The full local CI with ARM64 passed on `275a8bb`. On
@@ -18,7 +23,7 @@ vary. On `409727d` the program judges the page's own recording and the wait is 1
 full local CI **passed** on that commit, all four jobs (232, 268, 232 and 268 tests), this test on emulated ARM64 beside the others in 252 s.
 Skipped as always there: the dataset and screenshot tests, and on ARM64 also the ROS 2 and rosbag ones. The CI does not build the ROS 2 listener (step 7);
 the other session built and tested it on this PC (`build/dev-ros2`, 268 tests). Its first wait took 95 s there and ended: slow, not stuck. The
-ARM64 package check passed on the same commit (emulated container, not a Jetson). Step 9 waits for the owner's go-ahead.
+ARM64 package check passed on the same commit (emulated container, not a Jetson). Step 9 waited for the owner's go-ahead.
 
 ## Result of the review
 
@@ -64,7 +69,7 @@ one on `vnext/main`. A file has one owner at a time.
 | 6 | Every picture of the camera step is kept; the calibration uses the selection, which can be reviewed and changed later. The search after Stop uses a selection: searching one picture takes 0.5 to 0.7 s on the Jetson | page; core for the selection | **done** (`c71a2c9`, `186f84a`, `68ba20c`): a collection can be opened again, shows what was selected and why, and a changed selection gives a new task and run. The time of the search on the Jetson is not measured (B4b) |
 | 7 | Local CI and the GitHub workflow also build and test with the listener | core | a fourth configuration in `scripts/ci_local.sh` |
 | 8 | Endurance tests, offline: camera at full size and rate, IMU for hours | core | **done**: 30 min of camera and IMU and 100 min of IMU, all there, bit for bit. The first 100 min showed a defect of the recorder (samples lost while the disk stood still), fixed before these |
-| 9 | `vnext/main` takes the branch; full local CI and package check on that commit; `0.2.0~rc1` | core, after the owner's go-ahead | `docs/release-candidate.md` part A |
+| 9 | `vnext/main` takes the branch; full local CI and package check on that commit; `0.2.0~rc1` | core, after the owner's go-ahead | merge, CI and package check **done** (`80438a8`); the candidate is open, `docs/release-candidate.md` part A |
 
 Steps 2 to 5 do not depend on a sensor. The rig comes after 9, with an authorisation for that session; see decision 3 for
 the package that is on the Jetson meanwhile.
@@ -93,4 +98,4 @@ output was not kept. Since then 240 and 5384 repeats under load passed. If it co
 ## Not part of this
 
 LiDAR and IMU noise stay under **Advanced**, unchanged; LiDAR results stay candidates. No new calibration, no change of a
-limit, no merge into `main`.
+limit. (It also said no merge into `main`; the owner decided otherwise on 2026-12-18.)

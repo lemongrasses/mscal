@@ -4,7 +4,7 @@ mscal calibrates cameras, IMUs and LiDARs, standalone or as a system, with an
 auditable history: every calibration **Run** is sealed with the exact inputs it used,
 every **Validation** is kept, and results become **Active** only when a user adopts them.
 
-This branch is the vNext rewrite. The previous implementation is at tag `legacy/m8h-final`
+This is the vNext rewrite, on `main` since 2026-12-18. The previous implementation is at tag `legacy/m8h-final`
 (see `docs/legacy.md`).
 
 ## Build

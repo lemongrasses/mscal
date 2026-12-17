@@ -499,7 +499,9 @@ TEST_F(LidarCameraE2E, BoardsWithinTheIntrinsicsAreaOfUse) {
     EXPECT_EQ(st.boards, a["views_posed"].get<std::size_t>());
     EXPECT_EQ(st.boards_lost_to_area, a["views_excluded"].get<std::size_t>());
     std::size_t beyond = 0;
-    for (const auto& b : rs.value()->frame(st.best_frame).value().boards) beyond += b.corners.size() >= 12 ? b.corners_beyond : 0;
+    const auto best = rs.value()->frame(st.best_frame);  // named: a range-for over a part of a temporary outlives it
+    ASSERT_TRUE(best.ok());
+    for (const auto& b : best.value().boards) beyond += b.corners.size() >= 12 ? b.corners_beyond : 0;
     EXPECT_EQ(beyond, a["corners_excluded"].get<std::size_t>());
   }
 

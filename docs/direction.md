@@ -16,8 +16,8 @@ says otherwise about the GUI, this one counts. It does not change the guardrails
 | | |
 |---|---|
 | Owner | Decides the direction, tries the program, says what is good and bad |
-| Core session (`vnext/main`) | Keeps the core design and this page, watches and reviews the work, reports to the owner, turns what the owner found into rules |
-| Simple-page session (`vnext/simple-collect`) | Does the work and writes its record: code, tests, ADR-0008, the guide, evidence |
+| Core session | Keeps the core design and this page, watches and reviews the work, reports to the owner, turns what the owner found into rules |
+| Simple-page session | Does the work and writes its record: code, tests, ADR-0008, the guide, evidence |
 
 Only the owner approves a merge, a push, an installation or the use of hardware. Neither session can do that for the other.
 
@@ -36,10 +36,12 @@ The first two are the owner's; 3 to 8 are how the core session applies them, unt
    `mscal collect` gives the same answer in text.
 7. **Simple screens, unchanged safety.** Originals are never edited, sealed records stay sealed, checks and limits are not loosened for a
    nicer screen, adopting stays a step of the user's, and hardware stays off without the owner's word for that session.
-8. **No other new features** until the camera and the camera + IMU steps are easy to use on the real rig. One exception, reported by the simple-page session as approved by the owner on 2026-12-18 and to be
-   confirmed here: a LiDAR + IMU step in the same style, after the screens below. LiDAR results stay candidate-only, and say so.
+8. **No other new features** until the camera and the camera + IMU steps are easy to use on the real rig. One exception
+   (owner, 2026-12-18): a LiDAR + IMU step in the same style, after the screens below. LiDAR results stay candidate-only, and say so.
 
 ## Order of work
+
+First everything is brought into `main`, then new work starts (owner, 2026-12-18). Screens 1 and 2 are built (`6f3973b`); the owner has not tried them yet.
 
 The owner approved the drawn page on 2026-12-18 (to the simple-page session): plain words for a failed check instead of "value 0.08 violates
 >= 0.2", a map of the places covered, a guide for which way to turn the rig, and the bars kept beside the result.
@@ -49,7 +51,7 @@ The owner approved the drawn page on 2026-12-18 (to the simple-page session): pl
 | 1 | Camera, collecting | Places covered, the circle to reach, the place to go next | Those positions in `CollectVerdict`, beside the sentence |
 | 2 | Result, passed and not passed | Where it is good, the error against its limit, the missing places, the pictures used | The meaning of the colours, below |
 | 3 | Camera + IMU, collecting | Which way to turn, the share done, time with data missing | The direction to turn as seen on the rig |
-| 4 | LiDAR + IMU (to be confirmed) | As 3 | Nothing decided yet |
+| 4 | LiDAR + IMU, marked candidate | As 3 | Nothing decided yet |
 
 Each is shown to the owner with screenshots as soon as it is there. Work on the next may go on meanwhile; what the owner finds goes first.
 `0.2.0~rc1` is proposed after 1 to 3, not before.
@@ -70,10 +72,11 @@ Newest first. Good: keep it. Bad: what changed, and the rule it made.
 
 | Date | Found | Good or bad | What follows |
 |---|---|---|---|
+| 2026-12-18 | The drawn result: good middle, less sure edges, the error on a scale beside its limit | Good: "I think this is a good one" (on the sketch) | Screen 2 is built that way |
 | 2026-12-18 | Pictures are understood faster than text | Good: the live picture. Bad: the rest in words and bars | Rules 2 and 3 |
 | 2026-12-16 | The GUI with its five pages is too hard to use | Bad | Rule 1, ADR-0008 |
 
 ## Open
 
-- The LiDAR + IMU step: confirmed here by the owner? Who else will use the program; whether the old pages go away in time.
+- How new work is branched once everything is in `main`. Who else will use the program; whether the old pages go away in time.
 - Tilt is one number today. Showing it by direction would be a new measurement, not only a drawing.

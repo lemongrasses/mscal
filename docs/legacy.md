@@ -3,8 +3,8 @@
 vNext is a fresh skeleton. The previous implementation (milestones M0–M8h: ImGui
 workbench, CLI-driven calibration, live capture backends) is preserved unchanged:
 
-- Tag `legacy/m8h-final` (commit `c493e10`, also the tip of
-  `wave/m8h-basler-pylon-camera-backend` on origin).
+- Tag `legacy/m8h-final` (commit `c493e10`; it is in the history of `main`, and its branch
+  `wave/m8h-basler-pylon-camera-backend` was deleted on 2026-12-18).
 - Test baseline at that tag: 130/130 ctest tests passing (73 C++ unit + 57 Python e2e),
   `desktop-dev` preset, observed 2026-10-21.
 
