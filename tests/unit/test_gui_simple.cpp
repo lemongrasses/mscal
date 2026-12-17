@@ -358,6 +358,25 @@ TEST_F(GuiSimple, ThePageTheReviewAndTheProgramAgree) {
   }
 }
 
+// The program alone, from a replay to a result. Its pictures are its own (other times than the source), so not compared.
+TEST_F(GuiSimple, TheProgramReplaysAndComputes) {
+  ScriptedDevice dev;
+  dev.images = board_images(45), dev.repeats = 3;
+  engine::RecordRequest rec;
+  rec.options.out_dir = root_ / "recording";
+  rec.options.min_free_bytes = 1 << 20;
+  ASSERT_TRUE(engine::record(dev, rec).ok());
+  const std::string ws = (root_ / "cli").string(), log = (root_ / "cli.log").string(), cli = std::string("'") + MSCAL_CLI + "' ";
+  ASSERT_EQ(std::system((cli + "init '" + ws + "' > /dev/null").c_str()), 0);
+  const int rc = std::system((cli + "-w '" + ws + "' collect camera --min-free-mb 1 --replay '" + rec.options.out_dir.string() + "' --target '" +
+                              kBoard.dump() + "' --compute > '" + log + "' 2>&1").c_str());
+  const std::string said = read_file(log).value();
+  ASSERT_TRUE(WIFEXITED(rc)) << said;
+  EXPECT_EQ(WEXITSTATUS(rc), 0) << said;
+  EXPECT_NE(said.find("\nENOUGH - "), std::string::npos) << said;
+  EXPECT_NE(said.find("use this result: mscal adopt "), std::string::npos) << said;
+}
+
 TEST_F(GuiSimple, NotEnoughIsSaidAndAFailedResultIsNotOffered) {
   open_with_board();
   source([](ScriptedDevice& d) {  // the same few places near the middle, flat
