@@ -16,6 +16,8 @@ programs work, never how fast they are.
 | 3 | Is LiDAR calibration part of it? Its results are candidates only (KI-2, KI-3, KI-4) | included, candidate only (2026-12-17) |
 | 4 | Camera resolution, rate and pixel format the rig must record (`docs/timing.md` item 1) | the sensor's own, unchanged, with its timestamps (2026-12-17). The rig's recording of 2026-12-16 was 1920×1200 `bayer_bggr8` at 20 Hz; B4 is read against 2448×2048 at 20 fps until the camera is confirmed |
 | 5 | Free space to keep, and the longest recording | 1 GiB (`--min-free-mb`), length open |
+| 6 | Which pictures of the camera step are kept | **all of them**; only the selected ones are used for the calibration, the status of the selection is kept, and the selection can be reviewed or changed later (2026-12-17) |
+| 7 | IMU data with gaps | a calibration fails when more than half of the motion is affected. Less than half is not enough by itself: the remaining motion and the continuity of its timing must meet the requirements too (2026-12-17). What guards this, and what does not yet: `docs/evidence/imu_loss.md` |
 
 ## A. Offline, on the development PC
 
