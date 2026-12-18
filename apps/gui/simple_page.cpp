@@ -605,7 +605,10 @@ void SimplePage::compute() {
     collector_->stop();
     return;
   }
-  if (stage_ == Stage::Collected && make_task()) run_task(task_id_);
+  if (stage_ == Stage::Collected && make_task()) {
+    view_->set_turns(std::nullopt);  // the turning guide is for collecting; a result says its own advice
+    run_task(task_id_);
+  }
 }
 
 bool SimplePage::make_task() {
@@ -682,6 +685,7 @@ void SimplePage::poll_compute() {
   const auto result = engine::collect_result(kind_, run.value(), val);
   show_bars(collected_, result.bars);
   view_->settle(result.map);
+  view_->set_turns(std::nullopt);
   QStringList notes, advice, details;
   for (const auto& n : result.notes) notes << qs(n);
   for (const auto& a : result.advice) advice << qs(a);

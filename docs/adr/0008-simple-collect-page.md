@@ -111,12 +111,14 @@ The engine measures and the page draws; `mscal collect` says the same in text.
   2026-12-18), and the number of pictures of the result is shown only when it failed: "Pictures taken 20 of 15" beside
   "Pictures used, needs 10" read as two limits for one thing. What was seen in the newest picture ("board found") is said
   below it, not over its top left corner, where a missing place often is.
-- **Camera + IMU, collecting** (`CollectVerdict::turns`). In the corner of the picture, the IMU's three axes, each with a
-  ring in the plane it turns in: the ring is filled as far as the bar *Turn about x/y/z* (the same `progress`, so a full ring
-  is a met bar), green when met, otherwise orange. The axis the sentence asks for is drawn thicker, in orange, with ⟲⟳, and
-  the line under it says the same ("turn back and forth about y", or "one axis at a time" when every axis is fast enough
-  only together). The axes are the IMU's, not the camera's: its frame is what the check measures and the only one known
-  before a result. No drawing before the camera has seen anything; none on the camera step.
+- **Camera + IMU, collecting** (`CollectVerdict::turns`). Under the picture, never over it (the board has to stay in view),
+  the IMU's three axes, each with a ring in the plane it turns in: the ring is filled as far as the bar *Turn about x/y/z*
+  (the same `progress`, so a full ring is a met bar), green when met. The axis the sentence asks for is the only strong
+  orange: thicker, with ⟲⟳, and the words beside it say the same ("turn back and forth about y", or "one axis at a time"
+  when every axis is fast enough only together); other axes not yet met are a pale orange (core session's review,
+  2026-12-18). The axes are the IMU's, not the camera's: its frame is what the check measures and the only one known
+  before a result. No drawing before the camera has seen anything, none on the camera step, and none once Compute is
+  pressed: a result gives its own advice, which can differ from the recording's.
 - On a camera result, circles from the validation's `area_of_use`: covered by pictures, less sure (the lens model continues
   there without pictures), not checked. No error for each place: there are too few corners in one to say it honestly.
 
@@ -148,7 +150,7 @@ The engine measures and the page draws; `mscal collect` says the same in text.
 | The page's complete flows (`test_gui_simple`) | synthetic, real widgets | passed |
 | Three rig recordings and EuRoC `cam_april` played through the page with the map and the new result (2026-12-18) | recorded data | verdicts as before: the rig's three NOT ENOUGH and failed, EuRoC ENOUGH and passed; the pictures were looked at. Nobody has used it on the rig yet |
 | `coverage_fraction` before and after the cells got their own function, 500 random sets of corners, also on and beyond the image edge | synthetic | equal |
-| EuRoC `imu_april` and the rig's camera-IMU recording of 2026-12-16 played through the page with the turning guide (2026-12-18) | recorded data | EuRoC: every ring full and green, ENOUGH, passed; rig: every ring short, y asked for as in the sentence, NOT ENOUGH and failed, as before. The pictures were looked at |
+| EuRoC `imu_april` and the rig's camera-IMU recording of 2026-12-16 played through the page with the turning guide (2026-12-18) | recorded data | EuRoC: every ring full and green, ENOUGH, passed; rig: every ring short, z then y asked for as in the sentence, NOT ENOUGH and failed, as before; no guide on either result. All eight pictures were looked at |
 
 **Not done yet:** a recording from the live sensors through mscal (it needs the owner's policy file and somebody to move
 the board), and any camera-IMU result from the rig.

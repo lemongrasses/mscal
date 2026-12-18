@@ -594,7 +594,7 @@ class CollectView : public QWidget {
 
  private:
   void draw_map(QPainter& g, const QRectF& at) const;
-  void draw_turns(QPainter& g, const QRectF& at) const;
+  void draw_turns(QPainter& g, const QRectF& panel) const;
   engine::CollectPreview p_;
   engine::CollectMap map_;
   std::optional<engine::CollectTurns> turns_;

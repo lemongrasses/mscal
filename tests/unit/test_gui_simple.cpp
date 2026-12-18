@@ -214,6 +214,7 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   b("simple_start")->click();
   ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Collected; }, kHang)) << text("simple_hint");
   EXPECT_EQ(headline(), "NOT ENOUGH");  // far shorter than a minute
+  EXPECT_TRUE(view->turns().has_value());  // the advice is still the recording's, and so is the drawing
   b("simple_advanced")->click();
   EXPECT_TRUE(w_->tabs()->isVisible());
   // There, too, the choice of a task is opened as it was made, not begun anew.
@@ -241,6 +242,7 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   w_->show_simple(true);
   ASSERT_TRUE(open());
   EXPECT_EQ(headline(), "Calibrated");
+  EXPECT_FALSE(page().findChild<CollectView*>()->turns().has_value());  // nothing being collected: no turning guide
 }
 
 // The collecting program is killed in the middle: the page finds the recording when it opens, and it can be used.
