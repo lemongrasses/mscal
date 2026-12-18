@@ -13,6 +13,11 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
    about every axis for a minute with the board in view. Then **Compute** as before. Set a short, fixed exposure in the
    camera's driver first. Under the picture, a ring around each of the IMU's axes fills as you turn about it fast
    enough; the axis to turn about now is bright orange, with ⟲⟳ beside it. A ring is full when its bar is.
+4. **3 LiDAR + IMU** (from a recording for now: choose it in **Settings…**). Record where walls and corners are around the
+   LiDAR, turning the rig back and forth about every axis and starting and stopping the turns, for half a minute or more.
+   The picture shows the newest scan from above, with the same rings as step 2. Its result is a **candidate**: it can pass
+   its checks, but its accuracy is not formally accepted. The page says "Passed, as a candidate" and **Use as a candidate**,
+   and never "Calibrated". It does not need step 1.
 
 Beside a result are its numbers with their limits; on an error bar the black mark is the limit, and the bar has to end before
 it. Over the picture: green is covered by pictures, hatched is less sure because no picture reached it, dark was not checked.
@@ -24,7 +29,7 @@ calculation did with each. Leave pictures out or use others, then press **Calcul
 the recording and the earlier result stay. It also works later, for the result in use.
 
 **Save result…** writes the result in use to a folder. **Settings…** has the board, the topics and, instead of live
-sensors, a recording. **Advanced…** has everything else (LiDAR, IMU noise, all runs; [getting-started.md](getting-started.md)).
+sensors, a recording. **Advanced…** has everything else (LiDAR + camera, IMU noise, all runs; [getting-started.md](getting-started.md)).
 
 | It says | What it means |
 |---|---|
@@ -43,10 +48,13 @@ sensors, a recording. **Advanced…** has everything else (LiDAR, IMU noise, all
 | About the distance between camera and IMU … | Gaps in the IMU data left little unbroken motion to find that distance with: trust it less, or collect again |
 | The disk is almost full | The recording ends by itself before the disk is full. Delete old folders in `recordings` that no result needs, or stop earlier |
 | While collecting it looked like enough … | The recording is checked as a whole after Stop, and that check decides: collect again a little longer, as the page says |
+| Choose a recording | LiDAR + IMU cannot listen to live sensors yet: choose a recording in Settings |
+| Passed, as a candidate | A LiDAR + IMU result passed its checks; its accuracy is not formally accepted |
 | Which sensor? | This folder has several cameras or IMUs; use a folder of its own for each |
 | Did not pass | What to do differently; ✗ marks the numbers that missed their limit |
 
 "Enough" is a prediction from the same limits the result is checked against later. Only the result's own checks decide.
-The same in a terminal: `mscal collect camera --ros2 --target board.yaml --compute`. With `--check FOLDER` instead of `--ros2`
+The same in a terminal: `mscal collect camera --ros2 --target board.yaml --compute`, and for LiDAR + IMU
+`mscal collect lidar-imu --replay FOLDER --compute` (no board). With `--check FOLDER` instead of `--ros2`
 it judges a recording made before. If that recording was cut off, its files are repaired first: entries that are not complete
 are removed, and the program says how many. If you want to keep the original as it is, check a copy.

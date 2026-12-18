@@ -442,8 +442,11 @@ void SimplePage::show_idle() {
     return;
   }
   if (engine::uses_lidar(kind_) && settings_.live) {
-    say("Choose a recording", kAmber, "LiDAR from live sensors is not available yet. Choose a recording in Settings.");
-    return;
+    const QString why = "LiDAR from live sensors is not available yet. Choose a recording in Settings.";
+    if (s && s->reasons.empty()) {  // what is in use stays said; collecting again needs a recording
+      return say("Candidate in use", kAmber, qs(engine::describe_slot(*engine_, *s).label) + ".", {"To collect again: " + why});
+    }
+    return say("Choose a recording", kAmber, why);
   }
   if (const auto* u = unfinished()) {
     return say("Not finished", kAmber,

@@ -119,6 +119,16 @@ The engine measures and the page draws; `mscal collect` says the same in text.
   2026-12-18). The axes are the IMU's, not the camera's: its frame is what the check measures and the only one known
   before a result. No drawing before the camera has seen anything, none on the camera step, and none once Compute is
   pressed: a result gives its own advice, which can differ from the recording's.
+- **LiDAR + IMU, collecting** (2026-12-18; owner: a candidate step, after the drawn screens). The newest scan from above
+  (480 x 480, the scale from the 90th percentile of its ranges, a cross at the LiDAR), and under it the same turning guide
+  on the IMU's axes. The bars are what the recording's own review measures (`LidarImuCaptureSession::live` gives the
+  numbers of `open().status(last)`, tested): turns per axis, each turn on its own, change of speed, scans. Whether the LiDAR
+  can follow its scans shows only after Compute, and the page says so. From a recording only: LiDAR from live sensors
+  needs a PointCloud2 listener in `src/devices`, which is the owner's to allow. It does not wait for the camera step.
+- **A candidate is never shown as final** (direction.md, rule 8). A LiDAR + IMU result that passes is "Passed, as a
+  candidate", in amber, with the engine's `kCheckedNotAccepted` and the algorithm's caution; the button is "Use as a
+  candidate", the adoption dialog shows the caution, the step reads "✓ candidate" and, in use, "Candidate in use" with
+  `describe_slot`'s label. Never "Calibrated". `mscal collect lidar-imu` says the same.
 - On a camera result, circles from the validation's `area_of_use`: covered by pictures, less sure (the lens model continues
   there without pictures), not checked. No error for each place: there are too few corners in one to say it honestly.
 
@@ -154,3 +164,5 @@ The engine measures and the page draws; `mscal collect` says the same in text.
 
 **Not done yet:** a recording from the live sensors through mscal (it needs the owner's policy file and somebody to move
 the board), and any camera-IMU result from the rig.
+| A synthetic 30 s LiDAR + IMU recording (32 beams) through the page, replayed with simulated arrival times (`test_gui_simple`, 2026-12-18) | synthetic, real widgets | ENOUGH; passed as a candidate; used as a candidate, with the caution shown; "Candidate in use", also with live sensors set; never "Calibrated". About 50 s, 273 s with ASan |
+| Hilti 2021 `uzh_run2`, 10 to 60 s (`lidar0`, `imu0`), played in real time through the page (2026-12-18) | recorded data (public) | NOT ENOUGH: turns about x 0.18 of 0.20 rad/s, and x asked for; Compute anyway: did not pass (turning 0.17 of 0.20, distance error 5.4 % of 3 %, known issue KI-4), as the Hilti test expects. The three pictures were looked at. Nobody has used this step on the rig |

@@ -603,6 +603,19 @@ TEST_F(GuiSimple, LidarImuIsACandidateFromStartToUse) {
   EXPECT_NE(text("simple_hint").find("candidate"), std::string::npos) << text("simple_hint");
   EXPECT_NE(b("simple_lidar_imu")->text().toStdString().find("candidate"), std::string::npos);
   for (const auto* name : {"simple_headline", "simple_hint"}) EXPECT_EQ(text(name).find("Calibrated"), std::string::npos) << name;
+  ASSERT_TRUE(open());  // lets ws2 go
+  {  // back on live sensors, as on the rig
+    auto e = Engine::open_workspace(root_ / "ws2").value();
+    CollectSettings s = CollectSettings::load(*e);
+    s.live = true;
+    ASSERT_TRUE(s.save(*e).ok());
+  }
+  ASSERT_TRUE(open("ws2"));
+  b("simple_lidar_imu")->click();
+  EXPECT_EQ(headline(), "Candidate in use");  // what is in use is still said
+  EXPECT_NE(text("simple_notes").find("Choose a recording"), std::string::npos) << text("simple_notes");
+  EXPECT_FALSE(b("simple_start")->isEnabled());
+  shot("li_4_in_use_live");
 }
 
 TEST_F(GuiSimple, SettingsAreKept) {
