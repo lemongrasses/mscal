@@ -37,16 +37,25 @@ const char* const kAmber = "#b06000";
 const char* const kRed = "#c5221f";
 const char* const kGray = "#5f6368";
 
-QString name_of(CollectKind k) { return k == CollectKind::CameraImu ? "Camera + IMU" : "Camera"; }
+QString name_of(CollectKind k) {
+  switch (k) {
+    case CollectKind::CameraIntrinsics: return "Camera";
+    case CollectKind::CameraImu: return "Camera + IMU";
+  }
+  return {};
+}
 
 QString how_to(CollectKind k) {
-  if (k == CollectKind::CameraImu) {
-    return "Fix the board in place, point the camera at it and turn the rig back and forth about every axis, "
-           "keeping the whole board in view. Takes about a minute.\n\n"
-           "Use a short, fixed exposure: automatic exposure blurs the pictures and shifts their time.";
+  switch (k) {
+    case CollectKind::CameraIntrinsics:
+      return "Hold the board in front of the camera and show it in many places: the middle, every corner, near and far, "
+             "and tilted. Hold it still for a moment at each place; pictures are taken by themselves.";
+    case CollectKind::CameraImu:
+      return "Fix the board in place, point the camera at it and turn the rig back and forth about every axis, "
+             "keeping the whole board in view. Takes about a minute.\n\n"
+             "Use a short, fixed exposure: automatic exposure blurs the pictures and shifts their time.";
   }
-  return "Hold the board in front of the camera and show it in many places: the middle, every corner, near and far, "
-         "and tilted. Hold it still for a moment at each place; pictures are taken by themselves.";
+  return {};
 }
 
 }  // namespace

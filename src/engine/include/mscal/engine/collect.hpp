@@ -34,6 +34,21 @@ namespace mscal::engine {
 
 enum class CollectKind { CameraIntrinsics, CameraImu };
 const char* to_string(CollectKind k);  // the calibration kind: "camera_intrinsics" | "camera_imu"
+// What a kind records. Switches without a default: a new kind is a compile error (-Wswitch) wherever it is not handled.
+constexpr bool uses_camera(CollectKind k) {
+  switch (k) {
+    case CollectKind::CameraIntrinsics:
+    case CollectKind::CameraImu: return true;
+  }
+  return false;
+}
+constexpr bool uses_imu(CollectKind k) {
+  switch (k) {
+    case CollectKind::CameraIntrinsics: return false;
+    case CollectKind::CameraImu: return true;
+  }
+  return false;
+}
 
 // One thing the recording needs, as shown: how far it is and whether it is met.
 struct CollectBar {

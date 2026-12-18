@@ -60,7 +60,13 @@ std::string local_time_name() {
 
 }  // namespace
 
-const char* to_string(CollectKind k) { return k == CollectKind::CameraImu ? "camera_imu" : "camera_intrinsics"; }
+const char* to_string(CollectKind k) {
+  switch (k) {
+    case CollectKind::CameraIntrinsics: return "camera_intrinsics";
+    case CollectKind::CameraImu: return "camera_imu";
+  }
+  return "";
+}
 
 IntrinsicsLimits limits_of(const Engine& engine) {
   IntrinsicsLimits l;
@@ -325,8 +331,11 @@ std::vector<UnfinishedCollection> unfinished_collections(Engine& engine) {
     UnfinishedCollection u;
     u.folder = e.path();
     // Named by start(): <time>_<kind>, and a number when there were two in one second.
-    if (name.find("_camera_imu") != std::string::npos) u.kind = CollectKind::CameraImu;
-    else if (name.find("_camera_intrinsics") == std::string::npos) continue;
+    bool known = false;
+    for (const auto k : {CollectKind::CameraIntrinsics, CollectKind::CameraImu}) {
+      if (name.find(std::string("_") + to_string(k)) != std::string::npos) u.kind = k, known = true;
+    }
+    if (!known) continue;
     const std::string state = devices::capture_state(e.path());
     if (state.empty() || state == "unreadable" || devices::recording_in_progress(e.path())) continue;
     if (left.is_array() && std::find(left.begin(), left.end(), Json(name)) != left.end()) continue;
@@ -381,9 +390,9 @@ LiveGate live_gate() {
 Result<std::unique_ptr<devices::Device>> live_source(const RosSource& source, CollectKind kind) {
   devices::ros2::Options o;
   o.camera_topic = source.camera_topic;
-  if (kind == CollectKind::CameraImu) o.imu_topic = source.imu_topic;
+  if (uses_imu(kind)) o.imu_topic = source.imu_topic;
   o.domain_id = source.domain_id, o.localhost_only = source.localhost_only;
-  if (o.camera_topic.empty() || (kind == CollectKind::CameraImu && o.imu_topic.empty())) {
+  if (o.camera_topic.empty() || (uses_imu(kind) && o.imu_topic.empty())) {
     return make_error("collect.source", "Choose the topics in Settings.");
   }
   return devices::open_hardware("ros2", devices::ros2::to_selector(o), devices::read_hardware_policy());
@@ -401,7 +410,7 @@ Result<std::unique_ptr<devices::Device>> replay_source(const fs::path& dataset, 
     return false;
   };
   if (!take("images")) return make_error("collect.source", "The recording has no pictures.");
-  if (kind == CollectKind::CameraImu && !take("imu")) return make_error("collect.source", "The recording has no IMU data.");
+  if (uses_imu(kind) && !take("imu")) return make_error("collect.source", "The recording has no IMU data.");
   return devices::make_replay_device(dataset, "auto", ro);
 }
 
@@ -478,7 +487,7 @@ struct Collector::Impl final : RecordObserver {
     cv.notify_all();
   }
   void imu(const devices::ImuSample& s) override {
-    if (s.stream != imu_stream || req.kind != CollectKind::CameraImu) return;
+    if (s.stream != imu_stream || !uses_imu(req.kind)) return;
     std::lock_guard<std::mutex> lock(mu);
     if (++st.imu_samples == 1) imu_first = s.stamp.host_ns;
     imu_last = s.stamp.host_ns;
@@ -891,7 +900,7 @@ struct Collector::Impl final : RecordObserver {
       silent(st.imu_samples, imu_at, "No IMU data has arrived");
       const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
       if (t > 3 && st.camera_frames == 0) w.push_back("No pictures from the camera yet.");
-      if (t > 3 && req.kind == CollectKind::CameraImu && st.imu_samples == 0) w.push_back("No data from the IMU yet.");
+      if (t > 3 && uses_imu(req.kind) && st.imu_samples == 0) w.push_back("No data from the IMU yet.");
     }
     if (st.state == CollectState::Recording && st.disk_left_s >= 0 && st.disk_left_s < kDiskWarningSeconds) {
       w.push_back(fmt("The disk is almost full: the recording ends by itself in about %.0f s.", st.disk_left_s));
