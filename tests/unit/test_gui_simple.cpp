@@ -138,6 +138,7 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   EXPECT_GT(view->map().needed_px, 0);
   ASSERT_EQ(view->map().cells.size(), 48u);
   EXPECT_TRUE(std::any_of(view->map().cells.begin(), view->map().cells.end(), [](const auto& c) { return c.covered; }));
+  EXPECT_FALSE(view->turns().has_value());  // the turning guide is of step 2 only
   // Compute becomes available with ENOUGH; one press closes, checks, computes and validates.
   ASSERT_TRUE(wait_until([&] { return headline() == "ENOUGH"; }, kHang)) << text("simple_hint");
   shot("5_enough");
@@ -206,6 +207,8 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   b("simple_start")->click();
   ASSERT_TRUE(wait_until([&] { return text("simple_notes").find("stand still") != std::string::npos; }, 20000)) << text("simple_notes");
   EXPECT_NE(page().findChild<QWidget*>("bar_rate_x"), nullptr);
+  // Step 2 draws the turns about the IMU's axes (their values: CollectVerdictTest.TheTurnsAreTheBarsThatDecide).
+  EXPECT_TRUE(view->turns().has_value());
   wait_until([] { return false; }, 800);
   shot("7_step2_collecting");
   b("simple_start")->click();

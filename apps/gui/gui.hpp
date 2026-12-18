@@ -584,6 +584,8 @@ class CollectView : public QWidget {
   void set_map(const engine::CollectMap& m);  // an empty one removes it
   void settle(const engine::CollectMap& m);  // the collecting is over: the same, and what was said of the last picture goes
   const engine::CollectMap& map() const { return map_; }
+  void set_turns(const std::optional<engine::CollectTurns>& t);  // none: not drawn
+  const std::optional<engine::CollectTurns>& turns() const { return turns_; }
   bool has_picture() const { return !image_.isNull(); }
   QSize sizeHint() const override { return {760, 500}; }
 
@@ -592,8 +594,10 @@ class CollectView : public QWidget {
 
  private:
   void draw_map(QPainter& g, const QRectF& at) const;
+  void draw_turns(QPainter& g, const QRectF& at) const;
   engine::CollectPreview p_;
   engine::CollectMap map_;
+  std::optional<engine::CollectTurns> turns_;
   QImage image_;
   QString text_, badge_;
   QColor color_;

@@ -163,18 +163,26 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
                        fmt("%.0f of %.0f s", std::floor(duration_s), kMinCameraImuSeconds)));
   v.enough = s.enough && std::all_of(v.bars.begin(), v.bars.end(), [](const CollectBar& b) { return b.ok; });
   const auto weakest = std::min_element(s.rate_rms.begin(), s.rate_rms.end());
+  CollectTurns turns;
+  for (std::size_t a = 0; a < 3; ++a) turns.share[a] = v.bars[a].progress, turns.ok[a] = v.bars[a].ok;
+  turns.apart = v.bars[3].progress, turns.apart_ok = v.bars[3].ok;
   if (s.frames_seen == 0) v.next = "Keep the board fixed and point the camera at it.";
   else if (breaking) v.next = "The IMU's data keeps breaking off. Stop, check its cable and driver, close other programs and collect again.";
   else if (visible < 0.5) v.next = "Keep the board in the middle of the picture while you turn the rig.";
   else if (*weakest < s.required_rad_s) {
     v.next = std::string("Turn the rig back and forth faster about the IMU's ") + axis[weakest - s.rate_rms.begin()] + " axis.";
-  } else if (s.excitation[0] < s.required_rad_s) v.next = "Turn about one axis at a time: first one, then the next.";
+    turns.next = static_cast<int>(weakest - s.rate_rms.begin());
+  } else if (s.excitation[0] < s.required_rad_s) {
+    v.next = "Turn about one axis at a time: first one, then the next.";
+    turns.one_at_a_time = true;
+  }
   else if (duration_s < kMinCameraImuSeconds) v.next = "Good. Keep turning about every axis until the time is full.";
   else if (!v.enough && s.overlap_s <= 0) v.next = "Camera and IMU times do not overlap.";
   else if (!unbroken) v.next = "Keep going: the IMU's data broke off, more of it without a gap is needed.";
   else if (!v.enough) v.next = "Keep going: the board must be seen in more pictures.";
   else if (!s.intrinsics_adopted || s.intrinsics_stale) v.next = "The data is enough, but calibrate the camera first.";
   else v.next = "Press Compute.";
+  if (s.frames_seen > 0) v.turns = turns;
   if (!s.intrinsics_adopted) v.notes.push_back("Calibrate the camera first: this step needs its result.");
   else if (s.intrinsics_stale) v.notes.push_back("The camera calibration in use is out of date: calibrate the camera again first.");
   if (v.enough && s.accel_dynamic_rms < 0.2) {

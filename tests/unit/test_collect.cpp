@@ -336,6 +336,41 @@ TEST(CollectVerdictTest, CameraImuNamesTheWeakAxis) {
   EXPECT_FALSE(judge_camera_imu(s, 70).enough);  // board mostly out of view
 }
 
+// Screen 3 (docs/direction.md): the drawing of the turns is the bars that decide, and asks for the axis the words ask for.
+TEST(CollectVerdictTest, TheTurnsAreTheBarsThatDecide) {
+  CameraImuCaptureStatus s;
+  s.rate_rms = {0.5, 0.05, 0.5}, s.excitation = {0.05, 0.4, 0.5};
+  s.imu_pairs = 90, s.imu_support = 1;
+  s.overlap_s = 70, s.intrinsics_adopted = true, s.accel_dynamic_rms = 1;
+  EXPECT_FALSE(judge_camera_imu(s, 10).turns.has_value());  // nothing seen yet: nothing to draw
+  s.frames_seen = 100, s.frames_detected = s.frames_in_area = 90;
+  auto v = judge_camera_imu(s, 70);
+  ASSERT_TRUE(v.turns.has_value());
+  for (std::size_t a = 0; a < 3; ++a) {
+    EXPECT_DOUBLE_EQ(v.turns->share[a], v.bars[a].progress) << a;
+    EXPECT_EQ(v.turns->ok[a], v.bars[a].ok) << a;
+  }
+  EXPECT_DOUBLE_EQ(v.turns->apart, v.bars[3].progress);
+  EXPECT_FALSE(v.turns->apart_ok);
+  EXPECT_EQ(v.turns->next, 1);  // y, as the words say
+  EXPECT_NE(v.next.find("y axis"), std::string::npos) << v.next;
+  EXPECT_FALSE(v.turns->one_at_a_time);
+  // Every axis fast enough, but always together: one at a time, and no single axis asked for.
+  s.rate_rms = {0.5, 0.5, 0.5};
+  v = judge_camera_imu(s, 70);
+  ASSERT_TRUE(v.turns.has_value());
+  EXPECT_EQ(v.turns->next, -1);
+  EXPECT_TRUE(v.turns->one_at_a_time);
+  EXPECT_NE(v.next.find("one axis at a time"), std::string::npos) << v.next;
+  s.excitation = {0.4, 0.4, 0.5}, s.enough = true;
+  v = judge_camera_imu(s, 70);
+  ASSERT_TRUE(v.turns.has_value());
+  EXPECT_EQ(v.turns->next, -1);
+  EXPECT_FALSE(v.turns->one_at_a_time);
+  EXPECT_TRUE(v.turns->apart_ok && v.turns->ok[0] && v.turns->ok[1] && v.turns->ok[2]);
+  EXPECT_FALSE(judge_intrinsics({}, {}, {}).turns.has_value());  // the camera step has no turns
+}
+
 TEST_F(CollectTest, IntrinsicsFromCollectingToAPassedValidation) {
   auto dev = std::make_unique<ScriptedDevice>();
   dev->images = board_images(45);

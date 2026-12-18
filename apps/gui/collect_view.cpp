@@ -1,6 +1,7 @@
 // What the simple page draws (docs/direction.md): the picture with the map over it, and the bars. Both show the numbers of
 // the engine's verdict as they are; nothing is decided here.
 
+#include <QFontMetricsF>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
@@ -27,6 +28,7 @@ void CollectView::set_text(const QString& text) {
   text_ = text;
   image_ = {};
   map_ = {};
+  turns_.reset();
   badge_.clear();
   update();
 }
@@ -47,6 +49,89 @@ void CollectView::settle(const engine::CollectMap& m) {
   badge_.clear();
   p_.detected = false;
   set_map(m);
+}
+
+void CollectView::set_turns(const std::optional<engine::CollectTurns>& t) {
+  turns_ = t;
+  update();
+}
+
+// The IMU's three axes, drawn as a box seen from above at an angle, each with a ring that fills as the turning about it
+// does. The axes are the IMU's own: which way they lie on the rig is not known, so no direction is claimed, only "back and
+// forth about this one".
+void CollectView::draw_turns(QPainter& g, const QRectF& at) const {
+  const auto& t = *turns_;
+  const char* names[3] = {"x", "y", "z"};
+  QString foot;
+  QColor ink("#e8eaed");
+  if (t.next >= 0) foot = QString("turn back and forth about %1").arg(names[t.next]), ink = QColor("#f29900");
+  else if (t.one_at_a_time) foot = "one axis at a time", ink = QColor("#f29900");
+  else if (t.apart_ok && t.ok[0] && t.ok[1] && t.ok[2]) foot = "✓ every axis turned";
+  const QString title = "Turning about the IMU's axes";
+  QFont f = font();
+  const QFontMetricsF m(f);
+  // The panel is as wide as its words: nothing is cut off.
+  const double h = std::min(0.46 * at.height(), 240.0);
+  const double w = std::min(at.width() - 20, std::max({1.15 * h, m.horizontalAdvance(title) + 28, m.horizontalAdvance(foot) + 28}));
+  const QRectF panel(at.right() - w - 10, at.bottom() - h - 10, w, h);
+  g.save();
+  g.setPen(Qt::NoPen);
+  g.setBrush(QColor(32, 33, 36, 215));
+  g.drawRoundedRect(panel, 10, 10);
+  g.setFont(f);
+  g.setPen(QColor("#e8eaed"));
+  g.drawText(panel.adjusted(10, 6, -10, 0), Qt::AlignTop | Qt::AlignHCenter, title);
+  const double L = 0.30 * h;
+  const QPointF o(panel.center().x() - 0.02 * w, panel.center().y() + 0.12 * h);
+  // x to the lower right, y to the lower left, z up.
+  const std::array<QPointF, 3> e{QPointF(0.866, 0.5), QPointF(-0.866, 0.5), QPointF(0, -1)};
+  const auto project = [&](const std::array<double, 3>& p) { return o + L * (p[0] * e[0] + p[1] * e[1] + p[2] * e[2]); };
+  for (int a = 0; a < 3; ++a) {
+    const bool next = t.next == a;
+    const QColor done = t.ok[a] ? QColor("#34a853") : QColor("#f29900");
+    std::array<double, 3> tip{};
+    tip[a] = 1.0;
+    g.setPen(QPen(next ? QColor("#f29900") : QColor("#bdc1c6"), next ? 4 : 2));
+    g.drawLine(o, project(tip));
+    // The ring around the axis, in the plane of the other two.
+    const int b = (a + 1) % 3, c = (a + 2) % 3;
+    const auto ring = [&](double from, double to) {
+      QPainterPath path;
+      for (int i = 0; i <= 48; ++i) {
+        const double u = from + (to - from) * i / 48;
+        std::array<double, 3> p{};
+        p[a] = 0.72, p[b] = 0.32 * std::cos(u), p[c] = 0.32 * std::sin(u);
+        i == 0 ? path.moveTo(project(p)) : path.lineTo(project(p));
+      }
+      return path;
+    };
+    g.setBrush(Qt::NoBrush);
+    g.setPen(QPen(QColor(255, 255, 255, 60), 6, Qt::SolidLine, Qt::RoundCap));
+    g.drawPath(ring(0, 2 * M_PI));
+    if (t.share[a] > 0) {
+      g.setPen(QPen(done, 6, Qt::SolidLine, Qt::RoundCap));
+      g.drawPath(ring(0, 2 * M_PI * std::clamp(t.share[a], 0.0, 1.0)));
+    }
+    std::array<double, 3> label{};
+    label[a] = 1.12;
+    QFont lf = f;
+    lf.setBold(true);
+    lf.setPointSizeF(f.pointSizeF() * 1.15);
+    g.setFont(lf);
+    g.setPen(next ? QColor("#f29900") : QColor("#e8eaed"));
+    const QString text = QString(names[a]) + (t.ok[a] ? " ✓" : next ? "  ⟲⟳" : "");
+    // Written away from the drawing: x to the right of its tip, y to the left, z above.
+    const QPointF tip_at = project(label);
+    const double tw = QFontMetricsF(lf).horizontalAdvance(text) + 6, th = QFontMetricsF(lf).height();
+    const QRectF box = a == 0   ? QRectF(tip_at.x(), tip_at.y() - th / 2, tw, th)
+                       : a == 1 ? QRectF(tip_at.x() - tw, tip_at.y() - th / 2, tw, th)
+                                : QRectF(tip_at.x() - tw / 2, tip_at.y() - th, tw, th);
+    g.drawText(box, Qt::AlignCenter, text);
+  }
+  g.setFont(f);
+  g.setPen(ink);
+  g.drawText(panel.adjusted(10, 0, -10, -6), Qt::AlignBottom | Qt::AlignHCenter, foot);
+  g.restore();
 }
 
 void CollectView::draw_map(QPainter& g, const QRectF& at) const {
@@ -128,6 +213,7 @@ void CollectView::paintEvent(QPaintEvent*) {
   const double W = image_.isNull() ? map_.width : p_.width, H = image_.isNull() ? map_.height : p_.height;
   // A line below the picture says what is drawn, and what was seen in it: over the picture it would hide a place.
   const double legend = mapped || !badge_.isEmpty() ? 40 : 0;
+  g.setFont(f);
   const double k = std::min(width() / W, (height() - legend) / H);
   const QRectF at((width() - k * W) / 2, (height() - legend - k * H) / 2, k * W, k * H);
   if (image_.isNull()) g.fillRect(at, QColor("#5f6368"));
@@ -138,14 +224,31 @@ void CollectView::paintEvent(QPaintEvent*) {
   if (!image_.isNull() && p_.detected) {
     for (const auto& c : p_.corners) g.drawEllipse(at.topLeft() + k * QPointF(c[0], c[1]), 3.5, 3.5);
   }
+  QRectF badge;  // under the picture, at the right
+  if (!badge_.isEmpty()) {
+    QFont bf = f;
+    bf.setBold(true);
+    bf.setPointSizeF(f.pointSizeF() * 1.2);
+    g.setFont(bf);
+    const QRectF box = g.fontMetrics().boundingRect(badge_).adjusted(0, 0, 24, 8);
+    badge = QRectF(at.right() - box.width() - 4, at.bottom() + (legend - box.height()) / 2, box.width(), box.height());
+    g.setPen(Qt::NoPen);
+    g.setBrush(color_);
+    g.drawRoundedRect(badge, 6, 6);
+    g.setPen(Qt::white);
+    g.drawText(badge, Qt::AlignCenter, badge_);
+  }
+  if (turns_) draw_turns(g, at);
   if (mapped) {
     g.setFont(f);
     const double y = at.bottom() + legend / 2;
     double x = at.left() + 4;
+    const double end = badge.isNull() ? at.right() : badge.left() - 12;
     const auto entry = [&](const QString& text, const std::function<void(const QRectF&)>& sign) {
+      const double w = g.fontMetrics().horizontalAdvance(text);
+      if (x + 32 + w > end) return;  // a narrow window: what does not fit is left out, never drawn under the badge
       sign(QRectF(x, y - 8, 26, 16));
       g.setPen(QColor("#e8eaed"));
-      const double w = g.fontMetrics().horizontalAdvance(text);
       g.drawText(QRectF(x + 32, y - legend / 2, w + 4, legend), Qt::AlignVCenter | Qt::AlignLeft, text);
       x += 32 + w + 22;
     };
@@ -166,18 +269,6 @@ void CollectView::paintEvent(QPaintEvent*) {
     const auto line = [&](const QRectF& r, const QPen& pen) { g.setPen(pen), g.drawLine(QPointF(r.left(), y), QPointF(r.right(), y)); };
     if (!result) entry("reached", [&](const QRectF& r) { line(r, QPen(QColor("#34a853"), 4)); });
     if (map_.needed_px > 0) entry("to reach", [&](const QRectF& r) { line(r, QPen(Qt::white, 3, Qt::DashLine)); });
-  }
-  if (!badge_.isEmpty()) {
-    f.setBold(true);
-    f.setPointSizeF(f.pointSizeF() * 1.2);
-    g.setFont(f);
-    const QRectF box = g.fontMetrics().boundingRect(badge_).adjusted(0, 0, 24, 8);
-    const QRectF place(at.right() - box.width() - 4, at.bottom() + (legend - box.height()) / 2, box.width(), box.height());
-    g.setPen(Qt::NoPen);
-    g.setBrush(color_);
-    g.drawRoundedRect(place, 6, 6);
-    g.setPen(Qt::white);
-    g.drawText(place, Qt::AlignCenter, badge_);
   }
 }
 

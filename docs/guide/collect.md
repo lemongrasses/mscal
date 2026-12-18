@@ -11,7 +11,8 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
 2. When it says **ENOUGH** (it beeps once), press **Compute**. If the result **Passed**, press **Use this result**.
 3. **2 Camera + IMU.** Fix the board, point the camera at it, press **Start collecting**, and turn the rig back and forth
    about every axis for a minute with the board in view. Then **Compute** as before. Set a short, fixed exposure in the
-   camera's driver first.
+   camera's driver first. In the corner of the picture, a ring around each of the IMU's axes fills as you turn about it
+   fast enough; the axis still missing is orange, with ⟲⟳ beside it. A ring is full when its bar is.
 
 Beside a result are its numbers with their limits; on an error bar the black mark is the limit, and the bar has to end before
 it. Over the picture: green is covered by pictures, hatched is less sure because no picture reached it, dark was not checked.

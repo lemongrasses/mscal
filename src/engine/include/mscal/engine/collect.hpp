@@ -60,10 +60,22 @@ struct CollectMap {
   double area_px = 0;
 };
 
+// Camera + IMU: how much of the turning each of the IMU's own axes has, to be drawn. The same shares as the bars "rate_x"
+// to "rate_z" and "weakest". The axes are the IMU's; how they lie on the rig is not known to mscal.
+struct CollectTurns {
+  std::array<double, 3> share{};  // turning about x, y, z against what is needed, [0, 1]
+  std::array<bool, 3> ok{};
+  double apart = 0;     // the weakest direction, turned about on its own (bar "weakest"), [0, 1]
+  bool apart_ok = false;
+  int next = -1;        // the axis `next` asks for; -1: none
+  bool one_at_a_time = false;  // `next` asks to turn about one axis at a time
+};
+
 struct CollectVerdict {
   bool enough = false;
   std::vector<CollectBar> bars;
   CollectMap map;
+  std::optional<CollectTurns> turns;  // camera + IMU only
   std::string next;                // the one thing to do now, in plain words
   std::vector<std::string> notes;  // what will limit the result even when the bars are full
 };
