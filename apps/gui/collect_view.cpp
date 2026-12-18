@@ -371,6 +371,7 @@ void CollectBars::show_bars(const std::vector<engine::CollectBar>& bars) {
       Row w{b.id, new QLabel(qs(b.label)), new QLabel, new CollectMeter};
       w.label->setMinimumWidth(155);
       w.text->setMinimumWidth(192);
+      w.text->setWordWrap(true);  // a long value goes on to a second line rather than past the edge (with a scroll bar)
       w.meter->setObjectName(prefix_ + qs(b.id));
       w.text->setObjectName(prefix_ + qs(b.id) + "_text");
       r->addWidget(w.label), r->addWidget(w.meter, 1), r->addWidget(w.text);
@@ -382,7 +383,10 @@ void CollectBars::show_bars(const std::vector<engine::CollectBar>& bars) {
   for (std::size_t i = 0; i < bars.size(); ++i) {
     const auto& b = bars[i];
     rows_[i].meter->set(b);
-    rows_[i].text->setText((b.ok ? "✓ " : judged_ && b.required ? "✗ " : "") + qs(b.text));  // not by colour alone
+    QLabel* t = rows_[i].text;
+    t->setText((b.ok ? "✓ " : judged_ && b.required ? "✗ " : "") + qs(b.text));  // not by colour alone
+    // On one line up to a width that still leaves the bar room in the narrow column; only a longer value wraps.
+    t->setMinimumWidth(std::clamp(t->fontMetrics().horizontalAdvance(t->text()) + 4, 192, 222));
     rows_[i].label->setToolTip(b.required ? "" : "Makes the result better; not required");
   }
   setVisible(!bars.empty());
