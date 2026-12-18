@@ -25,8 +25,10 @@
 #include "collect_scene.hpp"
 #include "gui.hpp"
 #include "gui_test_util.hpp"
+#include "lidar_imu_scene.hpp"
 #include "mscal/core/fs.hpp"
 #include "mscal/core/ids.hpp"
+#include "mscal/devices/sources.hpp"
 #include "mscal/engine/recording.hpp"
 
 namespace mscal::gui {
@@ -537,6 +539,70 @@ TEST_F(GuiSimple, ClosingOrChangingTheFolderWhileCollecting) {
   wait_until([] { return false; }, 500);
   ASSERT_EQ(page().stage(), Stage::Collecting);
   w_.reset();
+}
+
+// The third step on a synthetic recording: nothing about a board, the newest scan for a picture, and a result that passes
+// its checks is said and used as a candidate, never as calibrated (docs/direction.md, rule 8).
+TEST_F(GuiSimple, LidarImuIsACandidateFromStartToUse) {
+  mscal::testing::LidarImuScene scene;  // a calibration-length recording, as test_lidar_imu's that passes its validation
+  scene.beams = 32, scene.columns = 1024, scene.duration_s = 30;
+  scene.write(root_ / "seq", 7);
+  {
+    auto e = Engine::create_workspace(root_ / "ws", "ws", model::WorkspaceKind::Project).value();
+    CollectSettings s;
+    s.live = true;  // first as it is on a rig: live sensors
+    ASSERT_TRUE(s.save(*e).ok());
+  }
+  ASSERT_TRUE(open());
+  b("simple_lidar_imu")->click();
+  EXPECT_EQ(headline(), "Choose a recording");  // no LiDAR from live sensors yet: said, not tried
+  EXPECT_FALSE(b("simple_start")->isEnabled());
+  {  // then with the recording chosen
+    auto e = Engine::create_workspace(root_ / "ws2", "ws2", model::WorkspaceKind::Project).value();
+    CollectSettings s;
+    s.live = false, s.recording = (root_ / "seq").string();
+    ASSERT_TRUE(s.save(*e).ok());
+  }
+  ASSERT_TRUE(open("ws2"));
+  b("simple_lidar_imu")->click();
+  EXPECT_EQ(headline(), "Not calibrated yet");
+  ASSERT_TRUE(b("simple_start")->isEnabled());
+  const fs::path seq = root_ / "seq";
+  page().set_source([seq](CollectKind k) -> Result<std::unique_ptr<devices::Device>> {
+    EXPECT_EQ(k, CollectKind::LidarImu);
+    devices::ReplayOptions ro;
+    ro.speed = 0, ro.streams = {"lidar0", "imu0"};
+    // Arrival times as on a rig, each with its own delay (as fast as possible would put every scan in one moment).
+    ro.clocks["lidar0"] = {0, 0, 0, 0.012, 0.002};
+    ro.clocks["imu0"] = {0, 0, 0, 0.001, 0.0002};
+    return devices::make_replay_device(seq, "auto", ro);
+  });
+  b("simple_start")->click();  // no board is asked for
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Collected; }, kHang)) << headline() << text("simple_hint");
+  shot("li_1_collected");
+  EXPECT_EQ(headline(), "ENOUGH") << text("simple_hint");
+  b("simple_compute")->click();
+  // A hang guard, as kHang: the calculation of 30 s took 45 s on the PC (2026-12-18) and is several times slower with ASan.
+  constexpr int kLidarHang = 1200000;
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, kLidarHang));
+  shot("li_2_result");
+  ASSERT_EQ(page().stage(), Stage::Passed) << headline() << text("simple_hint") << "\n" << text("simple_details_text");
+  EXPECT_EQ(headline(), "Passed, as a candidate");
+  EXPECT_NE(text("simple_hint").find(engine::kCheckedNotAccepted), std::string::npos) << text("simple_hint");
+  EXPECT_EQ(b("simple_use")->text(), "Use as a candidate");
+  bool cautioned = false;
+  on_modal([&](QWidget* m) {  // the adoption says the accuracy is not accepted
+    cautioned = m->findChild<QLabel*>("adopt_caution") != nullptr;
+    m->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+  });
+  b("simple_use")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::InUse; }, 5000)) << headline();
+  EXPECT_TRUE(cautioned);
+  shot("li_3_in_use");
+  EXPECT_EQ(headline(), "Candidate in use");
+  EXPECT_NE(text("simple_hint").find("candidate"), std::string::npos) << text("simple_hint");
+  EXPECT_NE(b("simple_lidar_imu")->text().toStdString().find("candidate"), std::string::npos);
+  for (const auto* name : {"simple_headline", "simple_hint"}) EXPECT_EQ(text(name).find("Calibrated"), std::string::npos) << name;
 }
 
 TEST_F(GuiSimple, SettingsAreKept) {

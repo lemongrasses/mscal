@@ -11,6 +11,9 @@
 #include <opencv2/imgcodecs.hpp>
 
 #include "collect_scene.hpp"
+#include "lidar_imu_scene.hpp"
+#include "mscal/data/dataset_reader.hpp"
+#include "mscal/devices/sources.hpp"
 #include "mscal/core/fs.hpp"
 #include "mscal/core/ids.hpp"
 #include "mscal/devices/recorder.hpp"
@@ -369,6 +372,125 @@ TEST(CollectVerdictTest, TheTurnsAreTheBarsThatDecide) {
   EXPECT_FALSE(v.turns->one_at_a_time);
   EXPECT_TRUE(v.turns->apart_ok && v.turns->ok[0] && v.turns->ok[1] && v.turns->ok[2]);
   EXPECT_FALSE(judge_intrinsics({}, {}, {}).turns.has_value());  // the camera step has no turns
+}
+
+// LiDAR + IMU (candidate only): the same bars and turning guide as camera + IMU, from the run's own indicators.
+TEST(CollectVerdictTest, LidarImuNamesTheWeakAxisAndSaysCandidate) {
+  LidarImuCaptureStatus s;
+  EXPECT_FALSE(judge_lidar_imu(s).turns.has_value());  // no scan yet
+  s.scans = 80, s.scan_index = 79, s.pairs = 60, s.overlap_s = 8;
+  s.rate_rms = {0.5, 0.05, 0.5}, s.excitation = {0.05, 0.4, 0.5}, s.angular_acceleration = {0.5, 0.6, 0.7};
+  auto v = judge_lidar_imu(s);
+  EXPECT_FALSE(v.enough);
+  EXPECT_NE(v.next.find("y axis"), std::string::npos) << v.next;
+  ASSERT_TRUE(v.turns.has_value());
+  EXPECT_EQ(v.turns->next, 1);
+  for (std::size_t a = 0; a < 3; ++a) EXPECT_DOUBLE_EQ(v.turns->share[a], v.bars[a].progress);
+  EXPECT_TRUE(std::any_of(v.notes.begin(), v.notes.end(), [](const std::string& n) { return n.find("candidate") != std::string::npos; }));
+  // Fast enough, but the speed never changes: said, and not enough.
+  s.rate_rms = {0.5, 0.5, 0.5}, s.excitation = {0.4, 0.45, 0.5}, s.angular_acceleration = {0.05, 0.6, 0.7};
+  v = judge_lidar_imu(s);
+  EXPECT_FALSE(v.enough);
+  EXPECT_NE(v.next.find("how fast"), std::string::npos) << v.next;
+  EXPECT_EQ(v.turns->next, -1);
+  // Everything met: enough only as the status says (its own check of pairs, support and clocks).
+  s.angular_acceleration = {0.5, 0.6, 0.7};
+  EXPECT_FALSE(judge_lidar_imu(s).enough);
+  s.enough = true;
+  v = judge_lidar_imu(s);
+  EXPECT_TRUE(v.enough);
+  EXPECT_EQ(v.next, "Press Compute.");
+  s.pairs = 30, s.enough = false;
+  v = judge_lidar_imu(s);
+  EXPECT_FALSE(v.enough);
+  EXPECT_NE(v.next.find("enough scans"), std::string::npos) << v.next;
+}
+
+// A short synthetic LiDAR + IMU recording (not real data).
+fs::path lidar_imu_recording(const fs::path& dir, double seconds) {
+  mscal::testing::LidarImuScene scene;
+  scene.duration_s = seconds, scene.beams = 8, scene.columns = 256;
+  scene.write(dir, 7);
+  return dir;
+}
+
+// What the page shows while collecting is what the recording's own review says at its end.
+TEST(LidarImuLive, MeasuresWhatTheRecordingShows) {
+  const fs::path base = fs::temp_directory_path() / ("mscal_li_live_" + new_id("t"));
+  const fs::path seq = lidar_imu_recording(base / "seq", 8);
+  auto engine = Engine::create_workspace(base / "ws", "li", model::WorkspaceKind::Project).value();
+  const auto lidar = collect_sensor(*engine, model::SensorRole::Lidar).value(), imu = collect_sensor(*engine, model::SensorRole::Imu).value();
+  DatasetImport di;
+  di.path = seq, di.reader = "euroc_asl", di.bindings = {{"lidar0", lidar}, {"imu0", imu}};
+  const auto d = engine->import_dataset(di);
+  ASSERT_TRUE(d.ok()) << d.error().to_string();
+  const auto whole = LidarImuCaptureSession::open(*engine, d.value().id, "lidar0", "imu0").value();
+  const auto st = whole->status(whole->scan_count() - 1);
+  auto reader = data::open_reader("euroc_asl", seq).value();
+  auto live = LidarImuCaptureSession::live(*engine).value();
+  const auto cols = reader->read_imu("imu0", {-1, 0, 1, 2}).value();
+  for (std::size_t i = 0; i < cols.count; ++i) {
+    live->push_gyro(cols.origin_ns + static_cast<std::int64_t>(std::llround(cols.columns[0][i] * 1e9)), {cols.columns[1][i], cols.columns[2][i], cols.columns[3][i]});
+  }
+  const auto frames = reader->cloud_frames("lidar0").value();  // kept: a loop over a part of a temporary would dangle
+  for (const auto& f : frames) live->push_scan(f.timestamp_ns);
+  const auto ls = live->status();
+  EXPECT_EQ(ls.scans, st.scans);
+  EXPECT_EQ(ls.pairs, st.pairs);
+  for (std::size_t a = 0; a < 3; ++a) {
+    EXPECT_NEAR(ls.rate_rms[a], st.rate_rms[a], 1e-6) << a;
+    EXPECT_NEAR(ls.excitation[a], st.excitation[a], 1e-6) << a;
+    EXPECT_NEAR(ls.angular_acceleration[a], st.angular_acceleration[a], 1e-6) << a;
+  }
+  EXPECT_EQ(ls.enough, st.enough);
+  engine.reset();
+  fs::remove_all(base);
+}
+
+// From a replayed recording to the task, as the page does it: recorded again, judged from its files.
+TEST(LidarImuLive, FromAReplayToATask) {
+  const fs::path base = fs::temp_directory_path() / ("mscal_li_collect_" + new_id("t"));
+  const fs::path seq = lidar_imu_recording(base / "seq", 8);
+  auto engine = Engine::create_workspace(base / "ws", "li", model::WorkspaceKind::Project).value();
+  CollectRequest r;
+  r.kind = CollectKind::LidarImu;
+  r.lidar_sensor = collect_sensor(*engine, model::SensorRole::Lidar).value();
+  r.imu_sensor = collect_sensor(*engine, model::SensorRole::Imu).value();
+  r.min_free_bytes = 1 << 20;
+  EXPECT_FALSE(live_source({}, CollectKind::LidarImu).ok());  // no LiDAR from ROS yet: said, not tried
+  EXPECT_FALSE(replay_source(base / "nothing", CollectKind::LidarImu).ok());
+  devices::ReplayOptions ro;
+  ro.speed = 0, ro.streams = {"lidar0", "imu0"};
+  auto dev = devices::make_replay_device(seq, "auto", ro);
+  ASSERT_TRUE(dev.ok()) << dev.error().to_string();
+  auto c = Collector::start(*engine, std::move(dev).value(), r);
+  ASSERT_TRUE(c.ok()) << c.error().to_string();
+  CollectStatus s;
+  const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(120);
+  do {
+    s = c.value()->status();
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  } while (s.state != CollectState::Ready && s.state != CollectState::Failed && std::chrono::steady_clock::now() < end);
+  ASSERT_EQ(s.state, CollectState::Ready) << s.error;
+  EXPECT_GT(s.lidar_scans, 50u);
+  EXPECT_GT(s.imu_samples, 1000u);
+  CollectPreview p;
+  EXPECT_TRUE(c.value()->preview(p, 0));  // the newest scan, from above
+  EXPECT_EQ(p.width, 480);
+  // Judged from the files, by the recording's own review.
+  const auto whole = LidarImuCaptureSession::open(*engine, s.dataset_id, "lidar0", "imu0").value();
+  const auto again = judge_lidar_imu(whole->status(whole->scan_count() - 1));
+  EXPECT_EQ(s.verdict.enough, again.enough);
+  ASSERT_EQ(s.verdict.bars.size(), again.bars.size());
+  for (std::size_t i = 0; i < again.bars.size(); ++i) EXPECT_EQ(s.verdict.bars[i].text, again.bars[i].text) << again.bars[i].id;
+  const auto t = c.value()->task();
+  ASSERT_TRUE(t.ok()) << t.error().to_string();
+  EXPECT_EQ(t.value().kind, "lidar_imu");
+  EXPECT_EQ(t.value().sensors, (std::vector<std::string>{r.lidar_sensor, r.imu_sensor}));
+  EXPECT_NE(s.folder.filename().string().find("_lidar_imu"), std::string::npos);
+  c.value().reset();
+  engine.reset();
+  fs::remove_all(base);
 }
 
 TEST_F(CollectTest, IntrinsicsFromCollectingToAPassedValidation) {

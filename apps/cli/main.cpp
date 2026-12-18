@@ -1008,8 +1008,9 @@ int main(int argc, char** argv) {
   bool co_mock = false, co_ros2 = false, co_compute = false;
   mscal::engine::RosSource co_ros;
   double co_duration = 600, co_min_free_mb = 2048, co_max_speed = mscal::engine::CollectRequest{}.max_board_speed;
-  collect->add_option("what", co_kind, "camera | camera-imu")->required()->check(CLI::IsMember({"camera", "camera-imu"}));
-  collect->add_option("--target", co_target, "Kalibr target YAML or target JSON")->required();
+  collect->add_option("what", co_kind, "camera | camera-imu | lidar-imu (recordings only; its result is a candidate)")
+      ->required()->check(CLI::IsMember({"camera", "camera-imu", "lidar-imu"}));
+  collect->add_option("--target", co_target, "Kalibr target YAML or target JSON (camera and camera-imu)");
   collect->add_option("--replay", co_replay, "Play a recorded dataset in real time instead of live sensors");
   collect->add_option("--check", co_check, "Judge a recording made before instead of recording. One that was cut off is recovered first, which changes its files");
   collect->add_flag("--ros2", co_ros2, "Listen to the running ROS 2 drivers (needs the hardware gates open, docs/devices.md)");
@@ -1031,21 +1032,38 @@ int main(int argc, char** argv) {
       return;
     }
     en::CollectRequest req;
-    req.kind = co_kind == "camera" ? en::CollectKind::CameraIntrinsics : en::CollectKind::CameraImu;
-    if (co_target[0] == '{') {
+    req.kind = co_kind == "camera" ? en::CollectKind::CameraIntrinsics : co_kind == "camera-imu" ? en::CollectKind::CameraImu : en::CollectKind::LidarImu;
+    if (en::uses_camera(req.kind) && co_target.empty()) {
+      rc = fail("--target is needed for " + co_kind);
+      return;
+    }
+    if (!co_target.empty() && co_target[0] == '{') {
       req.target = Json::parse(co_target, nullptr, false);
-    } else {
+    } else if (!co_target.empty()) {
       auto t = en::target_settings_from_kalibr_yaml(co_target);
       if (!t.ok()) { rc = fail(t.error()); return; }
       req.target = t.value();
     }
-    auto cam = en::collect_sensor(*eng, mscal::model::SensorRole::Camera);
-    if (!cam.ok()) { rc = fail(cam.error()); return; }
-    req.camera_sensor = cam.value();
-    if (req.kind == en::CollectKind::CameraImu) {
+    if (co_mock && en::uses_lidar(req.kind)) {
+      rc = fail("--mock has no LiDAR: give --replay DATASET");
+      return;
+    }
+    if (en::uses_camera(req.kind)) {
+      auto cam = en::collect_sensor(*eng, mscal::model::SensorRole::Camera);
+      if (!cam.ok()) { rc = fail(cam.error()); return; }
+      req.camera_sensor = cam.value();
+    }
+    if (en::uses_lidar(req.kind)) {
+      auto lidar = en::collect_sensor(*eng, mscal::model::SensorRole::Lidar);
+      if (!lidar.ok()) { rc = fail(lidar.error()); return; }
+      req.lidar_sensor = lidar.value();
+    }
+    if (en::uses_imu(req.kind)) {
       auto imu = en::collect_sensor(*eng, mscal::model::SensorRole::Imu);
       if (!imu.ok()) { rc = fail(imu.error()); return; }
       req.imu_sensor = imu.value();
+    }
+    if (req.kind == en::CollectKind::CameraImu) {
       const auto slots = eng->active_slots(false);
       if (co_compute && std::none_of(slots.begin(), slots.end(), [&](const en::SlotStatus& s) {
             return s.slot_key == mscal::model::slot_key("camera_intrinsics", {req.camera_sensor});
@@ -1087,9 +1105,14 @@ int main(int argc, char** argv) {
       if (st.state == en::CollectState::Recording && (st.elapsed_s - shown >= 5 || st.verdict.enough != was_enough)) {
         shown = st.elapsed_s;
         was_enough = st.verdict.enough;
-        std::printf("%5.1f s  camera %zu (%.1f Hz), IMU %zu (%.1f Hz), searched %zu, board in %zu, taken %zu  %s - %s\n", st.elapsed_s,
-                    st.camera_frames, st.camera_hz, st.imu_samples, st.imu_hz, st.analysed, st.with_target, st.taken,
-                    st.verdict.enough ? "ENOUGH" : "not enough", st.verdict.next.c_str());
+        if (en::uses_lidar(req.kind)) {
+          std::printf("%5.1f s  LiDAR %zu (%.1f Hz), IMU %zu (%.1f Hz)  %s - %s\n", st.elapsed_s, st.lidar_scans, st.lidar_hz, st.imu_samples,
+                      st.imu_hz, st.verdict.enough ? "ENOUGH" : "not enough", st.verdict.next.c_str());
+        } else {
+          std::printf("%5.1f s  camera %zu (%.1f Hz), IMU %zu (%.1f Hz), searched %zu, board in %zu, taken %zu  %s - %s\n", st.elapsed_s,
+                      st.camera_frames, st.camera_hz, st.imu_samples, st.imu_hz, st.analysed, st.with_target, st.taken,
+                      st.verdict.enough ? "ENOUGH" : "not enough", st.verdict.next.c_str());
+        }
         std::fflush(stdout);
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(100));
@@ -1124,7 +1147,12 @@ int main(int argc, char** argv) {
     for (const auto& n : result.notes) std::cout << "  note: " << n << "\n";
     for (const auto& d : result.details) std::cout << "  details: " << d << "\n";
     if (val.value().outcome != mscal::model::Outcome::Passed) rc = 3;
-    else std::cout << "use this result: mscal adopt " << val.value().id << " --yes\n";
+    else if (const auto caution = en::describe_run(*eng, done.value()).caution; !caution.empty()) {
+      std::cout << "note: " << en::kCheckedNotAccepted << " (" << caution << ")\n";
+      std::cout << "use it as a candidate: mscal adopt " << val.value().id << " --yes\n";
+    } else {
+      std::cout << "use this result: mscal adopt " << val.value().id << " --yes\n";
+    }
   });
 
   CLI11_PARSE(app, argc, argv);

@@ -41,8 +41,19 @@ QString name_of(CollectKind k) {
   switch (k) {
     case CollectKind::CameraIntrinsics: return "Camera";
     case CollectKind::CameraImu: return "Camera + IMU";
+    case CollectKind::LidarImu: return "LiDAR + IMU";
   }
   return {};
+}
+
+// The camera's own calibration in use first (camera + IMU uses it).
+bool needs_camera_first(CollectKind k) {
+  switch (k) {
+    case CollectKind::CameraImu: return true;
+    case CollectKind::CameraIntrinsics:
+    case CollectKind::LidarImu: return false;
+  }
+  return false;
 }
 
 QString how_to(CollectKind k) {
@@ -54,6 +65,10 @@ QString how_to(CollectKind k) {
       return "Fix the board in place, point the camera at it and turn the rig back and forth about every axis, "
              "keeping the whole board in view. Takes about a minute.\n\n"
              "Use a short, fixed exposure: automatic exposure blurs the pictures and shifts their time.";
+    case CollectKind::LidarImu:
+      return "Stand where walls and corners are around the LiDAR. Turn the rig back and forth about every axis, starting and "
+             "stopping the turns, for half a minute or more. The picture shows the newest scan from above.\n\n"
+             "Its result is a candidate: the checks can pass, its accuracy is not formally accepted.";
   }
   return {};
 }
@@ -184,10 +199,10 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   };
 
   auto* top = new QHBoxLayout;
-  camera_ = new QPushButton, camera_imu_ = new QPushButton;
-  camera_->setObjectName("simple_camera"), camera_imu_->setObjectName("simple_camera_imu");
+  camera_ = new QPushButton, camera_imu_ = new QPushButton, lidar_imu_ = new QPushButton;
+  camera_->setObjectName("simple_camera"), camera_imu_->setObjectName("simple_camera_imu"), lidar_imu_->setObjectName("simple_lidar_imu");
   auto* group = new QButtonGroup(this);
-  for (auto* b : {camera_, camera_imu_}) {
+  for (auto* b : {camera_, camera_imu_, lidar_imu_}) {
     b->setCheckable(true);
     b->setMinimumHeight(44);
     scaled(b, 1.2);
@@ -196,6 +211,7 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   }
   connect(camera_, &QPushButton::clicked, this, [this] { choose(CollectKind::CameraIntrinsics); });
   connect(camera_imu_, &QPushButton::clicked, this, [this] { choose(CollectKind::CameraImu); });
+  connect(lidar_imu_, &QPushButton::clicked, this, [this] { choose(CollectKind::LidarImu); });
   top->addStretch(1);
   source_label_ = new QLabel;
   source_label_->setStyleSheet(QString("color:%1").arg(kGray));
@@ -324,17 +340,23 @@ void SimplePage::set_engine(Engine* e) {
   if (e) {  // a collection that was cut off: open where it belongs
     slots_ = e->active_slots(false);
     unfinished_ = engine::unfinished_collections(*e);
-    if (!unfinished_.empty() && (unfinished_.front().kind == CollectKind::CameraIntrinsics || slot(CollectKind::CameraIntrinsics))) kind_ = unfinished_.front().kind;
+    if (!unfinished_.empty() && (!needs_camera_first(unfinished_.front().kind) || slot(CollectKind::CameraIntrinsics))) kind_ = unfinished_.front().kind;
   }
 }
 
 const engine::SlotStatus* SimplePage::slot(CollectKind kind) const {
   if (!engine_) return nullptr;
   // For the sensors this page uses; with several of a role there is no answer (show_idle says so).
-  const auto c = engine::find_collect_sensor(*engine_, model::SensorRole::Camera), i = engine::find_collect_sensor(*engine_, model::SensorRole::Imu);
-  if (!c.ok() || (kind == CollectKind::CameraImu && !i.ok())) return nullptr;
-  const std::string cam = c.value(), imu = i.ok() ? i.value() : std::string();
-  const std::string key = kind == CollectKind::CameraImu ? model::slot_key("camera_imu", {cam, imu}) : model::slot_key("camera_intrinsics", {cam});
+  const auto c = engine::find_collect_sensor(*engine_, model::SensorRole::Camera), i = engine::find_collect_sensor(*engine_, model::SensorRole::Imu),
+             l = engine::find_collect_sensor(*engine_, model::SensorRole::Lidar);
+  if ((engine::uses_camera(kind) && !c.ok()) || (engine::uses_imu(kind) && !i.ok()) || (engine::uses_lidar(kind) && !l.ok())) return nullptr;
+  const std::string cam = c.ok() ? c.value() : std::string(), imu = i.ok() ? i.value() : std::string(), lidar = l.ok() ? l.value() : std::string();
+  std::string key;
+  switch (kind) {
+    case CollectKind::CameraIntrinsics: key = model::slot_key("camera_intrinsics", {cam}); break;
+    case CollectKind::CameraImu: key = model::slot_key("camera_imu", {cam, imu}); break;
+    case CollectKind::LidarImu: key = model::slot_key("lidar_imu", {lidar, imu}); break;
+  }
   for (const auto& s : slots_) {
     if (s.slot_key == key) return &s;
   }
@@ -345,10 +367,11 @@ void SimplePage::refresh() {
   slots_ = engine_ ? engine_->active_slots(false) : std::vector<engine::SlotStatus>{};
   unfinished_ = engine_ && !collector_ ? engine::unfinished_collections(*engine_) : std::vector<engine::UnfinishedCollection>{};
   int n = 0;
-  for (auto* b : {camera_, camera_imu_}) {
-    const CollectKind k = b == camera_ ? CollectKind::CameraIntrinsics : CollectKind::CameraImu;
+  for (auto* b : {camera_, camera_imu_, lidar_imu_}) {
+    const CollectKind k = b == camera_ ? CollectKind::CameraIntrinsics : b == camera_imu_ ? CollectKind::CameraImu : CollectKind::LidarImu;
     const auto* s = slot(k);
-    b->setText(QString("  %1  %2%3  ").arg(++n).arg(name_of(k), !s ? "" : s->reasons.empty() ? "  ✓ done" : "  – out of date"));
+    const QString done = engine::uses_lidar(k) ? "  ✓ candidate" : "  ✓ done";  // never reads as final (docs/direction.md)
+    b->setText(QString("  %1  %2%3  ").arg(++n).arg(name_of(k), !s ? "" : s->reasons.empty() ? done : "  – out of date"));
     b->setChecked(k == kind_);
   }
   source_label_->setText(!engine_ ? "" : settings_.live ? "Live sensors" : "Recording: " + QDir(qs(settings_.recording)).dirName());
@@ -379,8 +402,9 @@ void SimplePage::set_stage(Stage s) {
   const bool busy = s == Stage::Collecting || s == Stage::Computing;
   camera_->setEnabled(engine_ && (!busy || kind_ == CollectKind::CameraIntrinsics));
   camera_imu_->setEnabled(engine_ && (!busy || kind_ == CollectKind::CameraImu));
+  lidar_imu_->setEnabled(engine_ && (!busy || kind_ == CollectKind::LidarImu));
   settings_btn_->setEnabled(engine_ && !busy);
-  const bool blocked = kind_ == CollectKind::CameraImu && !slot(CollectKind::CameraIntrinsics);
+  const bool blocked = (needs_camera_first(kind_) && !slot(CollectKind::CameraIntrinsics)) || (engine::uses_lidar(kind_) && settings_.live);
   start_->setEnabled(engine_ && s != Stage::Computing && !blocked);
   start_->setText(s == Stage::Collecting ? "Stop" : s == Stage::Idle ? "Start collecting" : "Collect again");
   compute_->setVisible(s != Stage::Passed && s != Stage::Failed && s != Stage::InUse);
@@ -404,15 +428,21 @@ void SimplePage::show_idle() {
     return;
   }
   view_->set_text(how_to(kind_));
-  for (const auto role : {model::SensorRole::Camera, model::SensorRole::Imu}) {
-    if (role == model::SensorRole::Imu && kind_ != CollectKind::CameraImu) continue;
+  for (const auto role : {model::SensorRole::Camera, model::SensorRole::Imu, model::SensorRole::Lidar}) {
+    if (role == model::SensorRole::Camera && !engine::uses_camera(kind_)) continue;
+    if (role == model::SensorRole::Imu && !engine::uses_imu(kind_)) continue;
+    if (role == model::SensorRole::Lidar && !engine::uses_lidar(kind_)) continue;
     if (const auto f = engine::find_collect_sensor(*engine_, role); !f.ok()) {
       start_->setEnabled(false);
       return say("Which sensor?", kAmber, qs(f.error().message));
     }
   }
-  if (kind_ == CollectKind::CameraImu && !slot(CollectKind::CameraIntrinsics)) {
+  if (needs_camera_first(kind_) && !slot(CollectKind::CameraIntrinsics)) {
     say("Camera first", kAmber, "This step needs the camera's own calibration. Do step 1 and press “Use this result”.");
+    return;
+  }
+  if (engine::uses_lidar(kind_) && settings_.live) {
+    say("Choose a recording", kAmber, "LiDAR from live sensors is not available yet. Choose a recording in Settings.");
     return;
   }
   if (const auto* u = unfinished()) {
@@ -423,6 +453,9 @@ void SimplePage::show_idle() {
   }
   if (!s) return say("Not calibrated yet", kGray, "Press “Start collecting”.");
   const QString when = qs(s->active.at).left(10);
+  if (s->reasons.empty() && engine::uses_lidar(kind_)) {  // the engine's own words for a candidate
+    return say("Candidate in use", kAmber, qs(engine::describe_slot(*engine_, *s).label) + (when.isEmpty() ? QString() : ", since " + when) + ".");
+  }
   if (s->reasons.empty()) return say("Calibrated", kGreen, "This result is in use" + (when.isEmpty() ? QString() : " since " + when) + ".");
   QStringList why;
   for (const auto& r : s->reasons) why << qs(r);
@@ -457,16 +490,23 @@ const engine::UnfinishedCollection* SimplePage::unfinished() const {
 
 // What a collection needs to know, asked for the first time; ends what was shown before.
 bool SimplePage::make_request(engine::CollectRequest& req) {
-  if (settings_.target.is_null()) {  // the first time: which board
+  if (engine::uses_camera(kind_) && settings_.target.is_null()) {  // the first time: which board
     edit_settings();
     if (settings_.target.is_null()) return false;
   }
   req.kind = kind_;
   req.target = settings_.target;
-  auto cam = engine::collect_sensor(*engine_, model::SensorRole::Camera);
-  if (!cam.ok()) return show_error(this, cam.error()), false;
-  req.camera_sensor = cam.value();
-  if (kind_ == CollectKind::CameraImu) {
+  if (engine::uses_camera(kind_)) {
+    auto cam = engine::collect_sensor(*engine_, model::SensorRole::Camera);
+    if (!cam.ok()) return show_error(this, cam.error()), false;
+    req.camera_sensor = cam.value();
+  }
+  if (engine::uses_lidar(kind_)) {
+    auto lidar = engine::collect_sensor(*engine_, model::SensorRole::Lidar);
+    if (!lidar.ok()) return show_error(this, lidar.error()), false;
+    req.lidar_sensor = lidar.value();
+  }
+  if (engine::uses_imu(kind_)) {
     auto imu = engine::collect_sensor(*engine_, model::SensorRole::Imu);
     if (!imu.ok()) return show_error(this, imu.error()), false;
     req.imu_sensor = imu.value();
@@ -558,7 +598,8 @@ void SimplePage::poll() {
   if (collector_->preview(p, shown_)) {
     shown_ = p.serial;
     QString badge = p.taken ? "✓ taken" : !p.detected ? "no board" : s.moving_too_fast ? "hold still" : "board found";
-    const QColor color(p.taken || (p.detected && !s.moving_too_fast) ? kGreen : kAmber);
+    QColor color(p.taken || (p.detected && !s.moving_too_fast) ? kGreen : kAmber);
+    if (engine::uses_lidar(kind_)) badge = "newest scan, from above", color = QColor(kGray);
     view_->set_preview(std::move(p), badge, color);
   }
   show_status(s);
@@ -593,8 +634,9 @@ void SimplePage::show_status(const engine::CollectStatus& s) {
     return say("Checking…", kGray, QString("Checking the recording: %1 %").arg(static_cast<int>(100 * s.check_progress)), notes);
   }
   if (s.state == CollectState::Recording) {
-    QString info = QString("%1 s · camera %2 Hz").arg(s.elapsed_s, 0, 'f', 0).arg(s.camera_hz, 0, 'f', 0);
-    if (kind_ == CollectKind::CameraImu) info += QString(" · IMU %1 Hz").arg(s.imu_hz, 0, 'f', 0);
+    QString info = engine::uses_lidar(kind_) ? QString("%1 s · LiDAR %2 Hz").arg(s.elapsed_s, 0, 'f', 0).arg(s.lidar_hz, 0, 'f', 0)
+                                             : QString("%1 s · camera %2 Hz").arg(s.elapsed_s, 0, 'f', 0).arg(s.camera_hz, 0, 'f', 0);
+    if (engine::uses_imu(kind_)) info += QString(" · IMU %1 Hz").arg(s.imu_hz, 0, 'f', 0);
     info += QString(" · %1 GB free").arg(static_cast<double>(QStorageInfo(qs(engine_->store().root().string())).bytesAvailable()) * 1e-9, 0, 'f', 0);
     notes << info;
     compute_->setEnabled(s.verdict.enough && !compute_next_ && start_->isEnabled());
@@ -708,7 +750,14 @@ void SimplePage::poll_compute() {
   timer_.stop();
   validation_id_ = val.id;
   set_stage(Stage::Passed);
-  say("Passed", kGreen, "The result passed its checks. Press “Use this result”.", notes);
+  if (const auto caution = engine::describe_run(*engine_, run.value()).caution; !caution.empty()) {  // a candidate, in the engine's words
+    say("Passed, as a candidate", kAmber, "Its checks passed, but it is a " + QString(engine::kCheckedNotAccepted) + ". Press “Use as a candidate”.",
+        QStringList{qs(caution)} + notes);
+    use_->setText("Use as a candidate");
+  } else {
+    say("Passed", kGreen, "The result passed its checks. Press “Use this result”.", notes);
+    use_->setText("Use this result");
+  }
   set_details(details);
   emit changed();
 }

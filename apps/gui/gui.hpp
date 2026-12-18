@@ -694,7 +694,7 @@ class SimplePage : public Page {
   std::vector<engine::SlotStatus> slots_;
   std::vector<engine::UnfinishedCollection> unfinished_;
 
-  QPushButton *camera_, *camera_imu_, *start_, *compute_, *use_, *save_, *review_, *check_, *leave_, *settings_btn_;
+  QPushButton *camera_, *camera_imu_, *lidar_imu_, *start_, *compute_, *use_, *save_, *review_, *check_, *leave_, *settings_btn_;
   CollectView* view_;
   QLabel *headline_, *hint_, *notes_, *source_label_;
   QPlainTextEdit* command_;

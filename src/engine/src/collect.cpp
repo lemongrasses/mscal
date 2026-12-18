@@ -64,6 +64,7 @@ const char* to_string(CollectKind k) {
   switch (k) {
     case CollectKind::CameraIntrinsics: return "camera_intrinsics";
     case CollectKind::CameraImu: return "camera_imu";
+    case CollectKind::LidarImu: return "lidar_imu";
   }
   return "";
 }
@@ -197,9 +198,63 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   return v;
 }
 
+CollectVerdict judge_lidar_imu(const LidarImuCaptureStatus& s) {
+  CollectVerdict v;
+  const char* axis[3] = {"x", "y", "z"};
+  // The first four as for camera + IMU: an axis's rate is never below the weakest direction, so the axis bars are met
+  // whenever "Each turn on its own", which the check uses, is.
+  for (std::size_t a = 0; a < 3; ++a) {
+    v.bars.push_back(bar(std::string("rate_") + axis[a], std::string("Turn about ") + axis[a], s.rate_rms[a] / s.required_rad_s,
+                         s.rate_rms[a] >= s.required_rad_s, fmt("%.2f of %.2f rad/s", s.rate_rms[a], s.required_rad_s)));
+  }
+  v.bars.push_back(bar("weakest", "Each turn on its own", s.excitation[0] / s.required_rad_s, s.excitation[0] >= s.required_rad_s,
+                       fmt("%.2f of %.2f rad/s", s.excitation[0], s.required_rad_s)));
+  v.bars.push_back(bar("speed_change", "Change of speed", s.angular_acceleration[0] / s.required_rad_s2,
+                       s.angular_acceleration[0] >= s.required_rad_s2, fmt("%.2f of %.2f rad/s²", s.angular_acceleration[0], s.required_rad_s2)));
+  const double support = s.pairs + s.gap_pairs ? static_cast<double>(s.pairs) / static_cast<double>(s.pairs + s.gap_pairs) : 1.0;
+  if (s.gap_pairs > 0) {  // only when there is something to say
+    v.bars.push_back(bar("imu_support", "IMU without gaps", support / s.required_support, support >= s.required_support,
+                         fmt("%.0f %% of the scans", std::floor(100 * support))));
+  }
+  v.bars.push_back(bar("scans", "Scans", static_cast<double>(s.pairs) / static_cast<double>(std::max<std::size_t>(1, s.required_pairs)),
+                       s.pairs >= s.required_pairs, fmt("%.0f of %.0f", static_cast<double>(s.pairs), static_cast<double>(s.required_pairs))));
+  v.enough = s.enough && std::all_of(v.bars.begin(), v.bars.end(), [](const CollectBar& b) { return b.ok; });
+  const auto weakest = std::min_element(s.rate_rms.begin(), s.rate_rms.end());
+  CollectTurns turns;
+  for (std::size_t a = 0; a < 3; ++a) turns.share[a] = v.bars[a].progress, turns.ok[a] = v.bars[a].ok;
+  turns.apart = v.bars[3].progress, turns.apart_ok = v.bars[3].ok;
+  const bool breaking = s.pairs + s.gap_pairs >= 20 && support < s.required_support;
+  if (s.scans == 0) v.next = "Point the LiDAR at walls and corners and start turning the rig.";
+  else if (!s.clocks_known) v.next = "The IMU or the scans have no times of their own: LiDAR and IMU cannot be matched.";
+  else if (s.pairs + s.gap_pairs > 0 && s.overlap_s <= 0) v.next = "LiDAR and IMU times do not overlap.";
+  else if (breaking) v.next = "The IMU's data keeps breaking off. Stop, check its cable and driver, close other programs and collect again.";
+  else if (s.pairs == 0) v.next = "Keep the rig moving: no scan has IMU data around it yet.";
+  else if (*weakest < s.required_rad_s) {
+    v.next = std::string("Turn the rig back and forth faster about the IMU's ") + axis[weakest - s.rate_rms.begin()] + " axis.";
+    turns.next = static_cast<int>(weakest - s.rate_rms.begin());
+  } else if (s.excitation[0] < s.required_rad_s) {
+    v.next = "Turn about one axis at a time: first one, then the next.";
+    turns.one_at_a_time = true;
+  } else if (s.angular_acceleration[0] < s.required_rad_s2) {
+    v.next = "Change more often how fast and which way you turn: start and stop the turns.";
+  } else if (s.pairs < s.required_pairs) {
+    v.next = "Good. Keep turning until there are enough scans.";
+  } else if (!v.enough) {
+    v.next = "Keep going: more scans with IMU data without a gap are needed.";
+  } else {
+    v.next = "Press Compute.";
+  }
+  if (s.scans > 0) v.turns = turns;
+  v.notes.push_back("Whether the LiDAR can follow its scans (walls and corners in view) shows only after Compute.");
+  v.notes.push_back("A LiDAR + IMU result is a candidate: its checks can pass, its accuracy is not formally accepted.");
+  return v;
+}
+
 std::string collect_advice(CollectKind kind, const model::CheckResult& c) {
   if (c.status == model::CheckStatus::Skipped && !c.reason.empty()) return c.reason;
-  return check_advice(to_string(kind), c.id).brief;
+  const CheckAdvice a = check_advice(to_string(kind), c.id);
+  // LiDAR + IMU has no short wording of its own yet: its full advice is already one sentence.
+  return a.brief.empty() && kind == CollectKind::LidarImu ? a.full : a.brief;
 }
 
 std::vector<std::string> collect_result_notes(CollectKind kind, const model::Run& run, const model::Validation& validation) {
@@ -249,6 +304,9 @@ const PlainCheck* plain_check(const std::string& id) {
       {"refined_reprojection_rms", {"Error, pictures", "%.2f", " px", true}},
       {"imu_support", {"IMU without gaps", "%.0f", " %", false, 100}},
       {"inlier_fraction", {"Pictures that fit", "%.0f", " %", false, 100}},
+      // with a LiDAR
+      {"angular_acceleration_excitation", {"Change of speed", "%.2f", " rad/s²", true}},
+      {"odometry_failed_pairs", {"Scans not followed", "%.0f", ""}},
   };
   const auto it = all.find(id);
   return it == all.end() ? nullptr : &it->second;
@@ -332,7 +390,7 @@ std::vector<UnfinishedCollection> unfinished_collections(Engine& engine) {
     u.folder = e.path();
     // Named by start(): <time>_<kind>, and a number when there were two in one second.
     bool known = false;
-    for (const auto k : {CollectKind::CameraIntrinsics, CollectKind::CameraImu}) {
+    for (const auto k : {CollectKind::CameraIntrinsics, CollectKind::CameraImu, CollectKind::LidarImu}) {
       if (name.find(std::string("_") + to_string(k)) != std::string::npos) u.kind = k, known = true;
     }
     if (!known) continue;
@@ -366,14 +424,15 @@ Result<std::string> find_collect_sensor(Engine& engine, model::SensorRole role) 
     names += (names.empty() ? "" : ", ") + s.name;
   }
   if (n < 2) return id;
-  return make_error("collect.sensor", "This folder has " + std::to_string(n) + (role == model::SensorRole::Imu ? " IMUs (" : " cameras (") + names +
+  const char* what = role == model::SensorRole::Imu ? " IMUs (" : role == model::SensorRole::Lidar ? " LiDARs (" : " cameras (";
+  return make_error("collect.sensor", "This folder has " + std::to_string(n) + what + names +
                                           "), and this works with one. Use a folder of its own for each, or the Advanced view.");
 }
 
 Result<std::string> collect_sensor(Engine& engine, model::SensorRole role) {
   auto found = find_collect_sensor(engine, role);
   if (!found.ok() || !found.value().empty()) return found;
-  auto s = engine.add_sensor(role == model::SensorRole::Imu ? "imu" : "camera", role);
+  auto s = engine.add_sensor(role == model::SensorRole::Imu ? "imu" : role == model::SensorRole::Lidar ? "lidar" : "camera", role);
   if (!s.ok()) return s.error();
   return s.value().id;
 }
@@ -388,6 +447,9 @@ LiveGate live_gate() {
 }
 
 Result<std::unique_ptr<devices::Device>> live_source(const RosSource& source, CollectKind kind) {
+  if (uses_lidar(kind)) {  // the ROS 2 listener has no point clouds yet
+    return make_error("collect.source", "LiDAR from live sensors is not available yet. Choose a recording in Settings.");
+  }
   devices::ros2::Options o;
   o.camera_topic = source.camera_topic;
   if (uses_imu(kind)) o.imu_topic = source.imu_topic;
@@ -409,7 +471,8 @@ Result<std::unique_ptr<devices::Device>> replay_source(const fs::path& dataset, 
     }
     return false;
   };
-  if (!take("images")) return make_error("collect.source", "The recording has no pictures.");
+  if (uses_camera(kind) && !take("images")) return make_error("collect.source", "The recording has no pictures.");
+  if (uses_lidar(kind) && !take("lidar")) return make_error("collect.source", "The recording has no LiDAR scans.");
   if (uses_imu(kind) && !take("imu")) return make_error("collect.source", "The recording has no IMU data.");
   return devices::make_replay_device(dataset, "auto", ro);
 }
@@ -422,7 +485,8 @@ struct Collector::Impl final : RecordObserver {
   CollectRequest req;
   std::unique_ptr<CaptureSession> camera;        // intrinsics
   std::unique_ptr<CameraImuCaptureSession> rig;  // camera-IMU
-  std::string camera_stream, imu_stream, stated_format;
+  std::unique_ptr<LidarImuCaptureSession> scans;  // LiDAR-IMU
+  std::string camera_stream, imu_stream, lidar_stream, stated_format;
 
   std::atomic<bool> stop_requested{false}, abandon{false}, recording_done{false};
   std::thread controller, analyser;
@@ -432,10 +496,12 @@ struct Collector::Impl final : RecordObserver {
   CollectStatus st;
   CollectPreview shown;
   std::optional<devices::ImageSample> newest;
+  std::optional<devices::CloudSample> newest_cloud;
+  std::deque<std::int64_t> scan_queue;  // times of the scans not analysed yet
   std::deque<devices::ImuSample> imu_queue;
   std::chrono::steady_clock::time_point began;
-  std::int64_t image_first = 0, image_last = 0, imu_first = 0, imu_last = 0;
-  std::chrono::steady_clock::time_point image_at, imu_at;  // when the newest one arrived
+  std::int64_t image_first = 0, image_last = 0, imu_first = 0, imu_last = 0, lidar_first = 0, lidar_last = 0;
+  std::chrono::steady_clock::time_point image_at, imu_at, lidar_at;  // when the newest one arrived
   std::optional<std::int64_t> imu_device_last;
   std::size_t imu_device_stamps = 0, imu_device_stuck = 0;
   std::string analysis_error;
@@ -501,6 +567,18 @@ struct Collector::Impl final : RecordObserver {
     }
     imu_queue.push_back(s);
   }
+  void cloud(const devices::CloudSample& s) override {
+    if (s.stream != lidar_stream || !scans) return;
+    {
+      std::lock_guard<std::mutex> lock(mu);
+      if (++st.lidar_scans == 1) lidar_first = s.stamp.host_ns;
+      lidar_last = s.stamp.host_ns;
+      lidar_at = std::chrono::steady_clock::now();
+      scan_queue.push_back(s.stamp.host_ns);
+      newest_cloud = s;  // an older scan nobody looked at yet is not drawn
+    }
+    cv.notify_all();
+  }
   void lost(const std::string& stream, std::size_t total) override {
     std::lock_guard<std::mutex> lock(mu);
     if (stream == camera_stream) st.camera_lost = total;
@@ -532,7 +610,65 @@ struct Collector::Impl final : RecordObserver {
     shown = std::move(p);
   }
 
+  // The scan from above: LiDAR x to the right, y up, out to where most of it lies. Only for the eye: the check uses
+  // the scan times, and the run whether the odometry follows the scans.
+  void show_cloud(const devices::CloudSample& c) {
+    constexpr int kSide = 480;
+    std::vector<float> reach;
+    for (const auto& p : c.points) {
+      const float r = std::hypot(p[0], p[1]);
+      if (std::isfinite(r) && r >= 1.0f && r <= 60.0f) reach.push_back(r);
+    }
+    double far = 10;
+    if (!reach.empty()) {
+      auto mid = reach.begin() + static_cast<std::ptrdiff_t>(reach.size() * 9 / 10);
+      std::nth_element(reach.begin(), mid, reach.end());
+      far = std::clamp(5.0 * std::ceil(*mid / 5.0), 5.0, 60.0);
+    }
+    CollectPreview p;
+    p.width = p.height = kSide;
+    p.gray.assign(static_cast<std::size_t>(kSide) * kSide, 24);
+    const double k = 0.48 * kSide / far;
+    for (const auto& q : c.points) {
+      const float r = std::hypot(q[0], q[1]);
+      if (!std::isfinite(r) || r < 1.0f || r > 60.0f) continue;
+      const int x = static_cast<int>(kSide / 2 + k * q[0]), y = static_cast<int>(kSide / 2 - k * q[1]);
+      if (x >= 0 && y >= 0 && x < kSide && y < kSide) p.gray[static_cast<std::size_t>(y) * kSide + x] = 235;
+    }
+    for (int d = -6; d <= 6; ++d) {  // where the LiDAR is
+      p.gray[static_cast<std::size_t>(kSide / 2) * kSide + kSide / 2 + d] = 140;
+      p.gray[static_cast<std::size_t>(kSide / 2 + d) * kSide + kSide / 2] = 140;
+    }
+    std::lock_guard<std::mutex> lock(mu);
+    p.serial = shown.serial + 1;
+    shown = std::move(p);
+  }
+
+  void analyse_scans() {
+    for (;;) {
+      std::optional<devices::CloudSample> c;
+      std::deque<std::int64_t> times;
+      std::deque<devices::ImuSample> samples;
+      {
+        std::unique_lock<std::mutex> lock(mu);
+        cv.wait(lock, [&] { return newest_cloud || recording_done || abandon; });
+        if (abandon || (!newest_cloud && recording_done)) return;
+        c.swap(newest_cloud);
+        times.swap(scan_queue);
+        samples.swap(imu_queue);
+      }
+      for (const auto& x : samples) scans->push_gyro(x.stamp.host_ns, x.gyro);
+      for (const auto t : times) scans->push_scan(t);
+      CollectVerdict v = judge_lidar_imu(scans->status());
+      show_cloud(*c);
+      std::lock_guard<std::mutex> lock(mu);
+      ++st.analysed;
+      if (st.state == CollectState::Recording) st.verdict = std::move(v);
+    }
+  }
+
   void analyse() {
+    if (scans) return analyse_scans();
     for (;;) {
       std::optional<devices::ImageSample> s;
       std::deque<devices::ImuSample> samples;
@@ -600,9 +736,11 @@ struct Collector::Impl final : RecordObserver {
     for (const auto& s : d.streams()) {
       if (s.kind == "images" && camera_stream.empty()) camera_stream = s.name, stated_format = s.pixel_format;
       if (s.kind == "imu" && imu_stream.empty()) imu_stream = s.name;
+      if (s.kind == "lidar" && lidar_stream.empty()) lidar_stream = s.name;
     }
-    if (camera_stream.empty()) return make_error("collect.source", "The source has no camera.");
-    if (rig && imu_stream.empty()) return make_error("collect.source", "The source has no IMU.");
+    if (uses_camera(req.kind) && camera_stream.empty()) return make_error("collect.source", "The source has no camera.");
+    if (uses_lidar(req.kind) && lidar_stream.empty()) return make_error("collect.source", "The source has no LiDAR.");
+    if (uses_imu(req.kind) && imu_stream.empty()) return make_error("collect.source", "The source has no IMU.");
     if (stop_requested) return make_error("collect.source", "Stopped before the recording began.");
     return ok_status();
   }
@@ -670,6 +808,7 @@ struct Collector::Impl final : RecordObserver {
     for (const auto& [name, s] : files.value().streams) {
       if (s.kind == "images" && camera_stream.empty()) camera_stream = name;
       if (s.kind == "imu" && imu_stream.empty()) imu_stream = name;
+      if (s.kind == "lidar" && lidar_stream.empty()) lidar_stream = name;
       devices::StreamCounts c;
       c.written = c.received = s.rows;
       for (const auto& m : man.is_object() ? man.value("streams", Json::array()) : Json::array()) {
@@ -680,10 +819,11 @@ struct Collector::Impl final : RecordObserver {
         std::lock_guard<std::mutex> lock(mu);
         if (name == camera_stream) st.camera_lost = count("lost_transport"), st.camera_frames = c.received;
         if (name == imu_stream) st.imu_lost = count("lost_transport"), st.imu_samples = c.received;
+        if (name == lidar_stream) st.lidar_scans = c.received;
       }
       sum.streams[name] = c;
     }
-    if (rig) count_stuck_stamps();
+    if (uses_imu(req.kind)) count_stuck_stamps();
     if (repair) note_repair(man);
     note_recording(sum);
     check(sum);
@@ -748,9 +888,10 @@ struct Collector::Impl final : RecordObserver {
     for (const auto& [name, c] : sum.streams) {
       const std::size_t n = c.dropped_queue + c.dropped_time;
       if (n == 0) continue;
-      st.warnings.push_back(std::to_string(n) + " of " + std::to_string(c.received) + (name == imu_stream ? " IMU samples" : " pictures") +
+      st.warnings.push_back(std::to_string(n) + " of " + std::to_string(c.received) +
+                            (name == imu_stream ? " IMU samples" : name == lidar_stream ? " scans" : " pictures") +
                             " could not be written in time and are missing from the recording." +
-                            (rig ? "" : " That does no harm if the result passes."));
+                            (uses_imu(req.kind) ? "" : " That does no harm if the result passes."));
     }
   }
 
@@ -762,20 +903,22 @@ struct Collector::Impl final : RecordObserver {
     std::vector<std::string> w;
     const StreamTiming* cam = nullptr;
     const StreamTiming* imu = nullptr;
+    const std::string main = uses_lidar(req.kind) ? lidar_stream : camera_stream;  // what the IMU is matched with
+    const std::string things = uses_lidar(req.kind) ? "scans" : "pictures";
     for (const auto& s : t.value().streams) {
-      if (s.stream == camera_stream) cam = &s;
+      if (s.stream == main) cam = &s;
       if (s.stream == imu_stream) imu = &s;
     }
     if (cam && cam->gaps > 0) {
-      w.push_back("The pictures have " + std::to_string(cam->gaps) + (cam->gaps == 1 ? " gap" : " gaps") +
+      w.push_back("The " + things + " have " + std::to_string(cam->gaps) + (cam->gaps == 1 ? " gap" : " gaps") +
                   fmt(", the longest %.2f s: that part is missing.", cam->largest_interval_s));
     }
     // Not `gaps` for the IMU: receive times come in bursts, and a late sample is not a missing one.
     if (imu && !imu->loss_note.empty()) w.push_back("IMU data is missing: " + imu->loss_note + ".");
     if (cam && imu) {  // silent at an end: no gap between two samples
       const double late = static_cast<double>(imu->first_ns - cam->first_ns) * 1e-9, early = static_cast<double>(cam->last_ns - imu->last_ns) * 1e-9;
-      if (std::abs(late) > 1) w.push_back(std::string(late > 0 ? "The IMU data" : "The pictures") + fmt(" began %.1f s later than the rest.", std::abs(late)));
-      if (std::abs(early) > 1) w.push_back(std::string(early > 0 ? "The IMU data" : "The pictures") + fmt(" ended %.1f s before the rest.", std::abs(early)));
+      if (std::abs(late) > 1) w.push_back((late > 0 ? std::string("The IMU data") : "The " + things) + fmt(" began %.1f s later than the rest.", std::abs(late)));
+      if (std::abs(early) > 1) w.push_back((early > 0 ? std::string("The IMU data") : "The " + things) + fmt(" ended %.1f s before the rest.", std::abs(early)));
     }
     std::lock_guard<std::mutex> lock(mu);
     st.warnings.insert(st.warnings.end(), w.begin(), w.end());
@@ -789,8 +932,51 @@ struct Collector::Impl final : RecordObserver {
     };
   }
 
+  // LiDAR-IMU: the recording as it is on the disk decides, as for the others.
+  void check_scans(const devices::RecordSummary& sum) {
+    const auto written = [&](const std::string& s) {
+      const auto it = sum.streams.find(s);
+      return it == sum.streams.end() ? std::size_t{0} : it->second.written;
+    };
+    if (written(lidar_stream) == 0) return fail(st.lidar_scans == 0 ? "No scans arrived from the LiDAR." : "No scan could be written to the disk.");
+    if (written(imu_stream) < 10) return fail("No data arrived from the IMU.");
+    DatasetImport imp;
+    imp.path = req.out_dir;
+    imp.reader = "euroc_asl";
+    imp.name = req.out_dir.filename().string();
+    imp.bindings[lidar_stream] = req.lidar_sensor;
+    imp.bindings[imu_stream] = req.imu_sensor;
+    std::string id;
+    for (const auto& d : engine.store().datasets()) {  // judge(): it may be in the workspace already
+      const auto bound = [&](const std::string& stream, const std::string& sensor) {
+        return std::any_of(d.streams.begin(), d.streams.end(), [&](const auto& b) { return b.stream == stream && b.sensor_id == sensor; });
+      };
+      if (d.path == req.out_dir.string() && bound(lidar_stream, req.lidar_sensor) && bound(imu_stream, req.imu_sensor)) id = d.id;
+    }
+    if (id.empty()) {
+      auto d = engine.import_dataset(imp);
+      if (!d.ok()) return fail(d.error().message);
+      id = d.value().id;
+    }
+    note_timing(id);
+    if (abandon) return;
+    auto s = LidarImuCaptureSession::open(engine, id, lidar_stream, imu_stream);
+    if (!s.ok()) return fail(s.error().message);
+    CollectVerdict v = judge_lidar_imu(s.value()->status(s.value()->scan_count() - 1));
+    std::lock_guard<std::mutex> lock(mu);
+    if (st.verdict.enough && !v.enough) {
+      v.notes.insert(v.notes.begin(), "While collecting it looked like enough; the check of the whole recording says it is not yet.");
+    }
+    settings = Json::object();  // the kind's defaults, as a new task in the Advanced view
+    st.verdict = std::move(v);
+    st.dataset_id = id;
+    st.check_progress = 1;
+    st.state = CollectState::Ready;
+  }
+
   // The recording as it is on the disk decides.
   void check(const devices::RecordSummary& sum) {
+    if (uses_lidar(req.kind)) return check_scans(sum);
     const auto written = [&](const std::string& s) {
       const auto it = sum.streams.find(s);
       return it == sum.streams.end() ? std::size_t{0} : it->second.written;
@@ -898,14 +1084,16 @@ struct Collector::Impl final : RecordObserver {
       };
       silent(st.camera_frames, image_at, "No picture has arrived");
       silent(st.imu_samples, imu_at, "No IMU data has arrived");
+      silent(st.lidar_scans, lidar_at, "No LiDAR scan has arrived");
       const double t = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
-      if (t > 3 && st.camera_frames == 0) w.push_back("No pictures from the camera yet.");
+      if (t > 3 && uses_camera(req.kind) && st.camera_frames == 0) w.push_back("No pictures from the camera yet.");
+      if (t > 3 && uses_lidar(req.kind) && st.lidar_scans == 0) w.push_back("No scans from the LiDAR yet.");
       if (t > 3 && uses_imu(req.kind) && st.imu_samples == 0) w.push_back("No data from the IMU yet.");
     }
     if (st.state == CollectState::Recording && st.disk_left_s >= 0 && st.disk_left_s < kDiskWarningSeconds) {
       w.push_back(fmt("The disk is almost full: the recording ends by itself in about %.0f s.", st.disk_left_s));
     }
-    if (st.state == CollectState::Recording && st.with_target == 0 && st.analysed >= 30) {
+    if (st.state == CollectState::Recording && uses_camera(req.kind) && st.with_target == 0 && st.analysed >= 30) {
       w.push_back("The board is not recognised in any picture. If it is fully in view, check the board in Settings.");
     }
     if (adopted_width && shown.serial && std::abs(shown.width / shown.scale - static_cast<double>(adopted_width)) > 2) {
@@ -931,13 +1119,20 @@ Result<std::unique_ptr<Collector>> Collector::judge(Engine& engine, CollectReque
 }
 
 Result<std::unique_ptr<Collector>> Collector::make(Engine& engine, std::unique_ptr<devices::Device> device, CollectRequest req) {
-  auto cam = engine.find_sensor(req.camera_sensor);
-  if (!cam.ok()) return cam.error();
-  req.camera_sensor = cam.value().id;
-  if (req.kind == CollectKind::CameraImu) {
+  if (uses_camera(req.kind)) {
+    auto cam = engine.find_sensor(req.camera_sensor);
+    if (!cam.ok()) return cam.error();
+    req.camera_sensor = cam.value().id;
+  }
+  if (uses_imu(req.kind)) {
     auto imu = engine.find_sensor(req.imu_sensor);
     if (!imu.ok()) return imu.error();
     req.imu_sensor = imu.value().id;
+  }
+  if (uses_lidar(req.kind)) {
+    auto lidar = engine.find_sensor(req.lidar_sensor);
+    if (!lidar.ok()) return lidar.error();
+    req.lidar_sensor = lidar.value().id;
   }
   if (req.out_dir.empty()) {
     const fs::path base = engine.store().root() / "recordings" / (local_time_name() + "_" + to_string(req.kind));
@@ -946,7 +1141,12 @@ Result<std::unique_ptr<Collector>> Collector::make(Engine& engine, std::unique_p
     for (int i = 2; fs::exists(req.out_dir, ec); ++i) req.out_dir = base.string() + "_" + std::to_string(i);
   }
   auto impl = std::make_unique<Impl>(engine, std::move(device), std::move(req));
-  if (impl->req.kind == CollectKind::CameraImu) {
+  if (impl->req.kind == CollectKind::LidarImu) {
+    auto s = LidarImuCaptureSession::live(engine);
+    if (!s.ok()) return s.error();
+    impl->scans = std::move(s).value();
+    impl->st.verdict = judge_lidar_imu(impl->scans->status());
+  } else if (impl->req.kind == CollectKind::CameraImu) {
     auto s = CameraImuCaptureSession::live(engine, impl->req.camera_sensor, impl->req.target);
     if (!s.ok()) return s.error();
     impl->rig = std::move(s).value();
@@ -989,6 +1189,7 @@ CollectStatus Collector::status() const {
   };
   s.camera_hz = hz(s.camera_frames, impl_->image_first, impl_->image_last);
   s.imu_hz = hz(s.imu_samples, impl_->imu_first, impl_->imu_last);
+  s.lidar_hz = hz(s.lidar_scans, impl_->lidar_first, impl_->lidar_last);
   for (auto& w : impl_->data_warnings()) s.warnings.push_back(std::move(w));
   return s;
 }
@@ -1006,8 +1207,11 @@ Result<TaskSpec> Collector::task() const {
   TaskSpec t;
   t.kind = to_string(impl_->req.kind);
   t.name = impl_->req.out_dir.filename().string();
-  t.sensors = {impl_->req.camera_sensor};
-  if (impl_->rig) t.sensors.push_back(impl_->req.imu_sensor);
+  switch (impl_->req.kind) {
+    case CollectKind::CameraIntrinsics: t.sensors = {impl_->req.camera_sensor}; break;
+    case CollectKind::CameraImu: t.sensors = {impl_->req.camera_sensor, impl_->req.imu_sensor}; break;
+    case CollectKind::LidarImu: t.sensors = {impl_->req.lidar_sensor, impl_->req.imu_sensor}; break;
+  }
   t.dataset_ids = {impl_->st.dataset_id};
   t.settings = impl_->settings;
   return t;

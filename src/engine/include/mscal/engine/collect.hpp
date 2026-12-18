@@ -29,23 +29,34 @@
 #include "mscal/engine/camera_imu_capture.hpp"
 #include "mscal/engine/capture.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/lidar_imu_capture.hpp"
 
 namespace mscal::engine {
 
-enum class CollectKind { CameraIntrinsics, CameraImu };
-const char* to_string(CollectKind k);  // the calibration kind: "camera_intrinsics" | "camera_imu"
+enum class CollectKind { CameraIntrinsics, CameraImu, LidarImu };
+const char* to_string(CollectKind k);  // the calibration kind: "camera_intrinsics" | "camera_imu" | "lidar_imu"
 // What a kind records. Switches without a default: a new kind is a compile error (-Wswitch) wherever it is not handled.
 constexpr bool uses_camera(CollectKind k) {
   switch (k) {
     case CollectKind::CameraIntrinsics:
     case CollectKind::CameraImu: return true;
+    case CollectKind::LidarImu: return false;
   }
   return false;
 }
 constexpr bool uses_imu(CollectKind k) {
   switch (k) {
     case CollectKind::CameraIntrinsics: return false;
-    case CollectKind::CameraImu: return true;
+    case CollectKind::CameraImu:
+    case CollectKind::LidarImu: return true;
+  }
+  return false;
+}
+constexpr bool uses_lidar(CollectKind k) {
+  switch (k) {
+    case CollectKind::CameraIntrinsics:
+    case CollectKind::CameraImu: return false;
+    case CollectKind::LidarImu: return true;
   }
   return false;
 }
@@ -90,7 +101,7 @@ struct CollectVerdict {
   bool enough = false;
   std::vector<CollectBar> bars;
   CollectMap map;
-  std::optional<CollectTurns> turns;  // camera + IMU only
+  std::optional<CollectTurns> turns;  // camera + IMU and LiDAR + IMU
   std::string next;                // the one thing to do now, in plain words
   std::vector<std::string> notes;  // what will limit the result even when the bars are full
 };
@@ -106,6 +117,9 @@ CollectVerdict judge_intrinsics(const CaptureCoverage& coverage, const RadialRea
                                 const IntrinsicsLimits& limits = {});
 // `duration_s`: length of the recording so far.
 CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& status, double duration_s);
+// LiDAR + IMU (candidate only, KI-4): the indicators and limits of LidarImuCaptureSession, which are those of the run's
+// checks. Whether the LiDAR follows the scans shows only in the run, and the note says so.
+CollectVerdict judge_lidar_imu(const LidarImuCaptureStatus& status);
 // What to do about a check of the validation that did not pass, in one plain sentence (check_advice; "" when unknown). A
 // skipped one gives its own reason: nothing was measured, so nothing to collect better.
 std::string collect_advice(CollectKind kind, const model::CheckResult& check);
@@ -156,7 +170,8 @@ struct CollectRequest {
   CollectKind kind = CollectKind::CameraIntrinsics;
   Json target;                // as the task setting
   std::string camera_sensor;  // workspace sensors the streams are bound to
-  std::string imu_sensor;     // camera-IMU only
+  std::string imu_sensor;     // camera-IMU and LiDAR-IMU
+  std::string lidar_sensor;   // LiDAR-IMU only
   fs::path out_dir;           // new folder; empty: <workspace>/recordings/<time>_<kind>
   double max_duration_s = 600;  // the recording is closed after this long
   std::uint64_t min_free_bytes = 2ull << 30;
@@ -183,7 +198,7 @@ enum class CollectState { Connecting, Recording, Checking, Ready, Failed };
 struct CollectStatus {
   CollectState state = CollectState::Connecting;
   double elapsed_s = 0;         // recording time
-  std::size_t camera_frames = 0, imu_samples = 0;  // received
+  std::size_t camera_frames = 0, imu_samples = 0, lidar_scans = 0;  // received
   std::size_t camera_lost = 0, imu_lost = 0;       // lost before mscal received them, where the source counts them
   std::size_t imu_unusable = 0;                    // IMU samples with a value that is not a number
   std::size_t analysed = 0;     // frames searched for the target
@@ -191,7 +206,7 @@ struct CollectStatus {
   // Intrinsics: frames for the calibration. While it records, what the live view would take; then, what was chosen
   // from the recording.
   std::size_t taken = 0;
-  double camera_hz = 0, imu_hz = 0;
+  double camera_hz = 0, imu_hz = 0, lidar_hz = 0;
   bool moving_too_fast = false;  // intrinsics: the last frame with the board was skipped for that
   CollectVerdict verdict;       // live until state Ready, then that of the recording
   std::vector<std::string> warnings;  // about the data itself (clock, drops, missing streams)

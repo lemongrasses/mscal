@@ -33,6 +33,7 @@ class RecordObserver {
   // On the device's thread, before the sample goes to the Recorder:
   virtual void image(const devices::ImageSample&) {}
   virtual void imu(const devices::ImuSample&) {}
+  virtual void cloud(const devices::CloudSample&) {}
   virtual void lost(const std::string& /*stream*/, std::size_t /*total*/) {}
 };
 

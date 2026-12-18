@@ -41,6 +41,58 @@ struct LidarImuCaptureSession::Impl {
   std::vector<std::size_t> rot_n, gap_n;
   std::vector<cv::Matx33d> acc;
   std::vector<double> acc_end;  // end time of each window
+  // Live: what was pushed, in ns on one clock; the sums are built again when it grew.
+  bool live = false;
+  std::vector<std::int64_t> live_scans, live_t;
+  std::vector<cv::Vec3d> live_w;
+  std::size_t built_scans = 0, built_t = 0;
+
+  // The prefix sums over scan_t and the gyro series t [s], w [rad/s].
+  void build(const std::vector<double>& t, std::vector<cv::Vec3d> w) {
+    imu_first = t.empty() ? 0 : t.front(), imu_last = t.empty() ? 0 : t.back();
+    rot.assign(std::max<std::size_t>(1, scan_t.size()), cv::Matx33d::zeros());
+    rot_n.assign(rot.size(), 0);
+    gap_n.assign(rot.size(), 0);
+    acc.assign(1, cv::Matx33d::zeros());
+    acc_end.clear();
+    if (t.size() < 2) return;
+    const algorithms::camera_imu::GyroSeries gyro(t, std::move(w));
+    const auto mean = [&](double a, double b) { return gyro.mean(a, b); };
+    // Rotation: mean rate between consecutive scans the IMU covers.
+    for (std::size_t k = 1; k < scan_t.size(); ++k) {
+      rot[k] = rot[k - 1], rot_n[k] = rot_n[k - 1], gap_n[k] = gap_n[k - 1];
+      const double a = scan_t[k - 1], b = scan_t[k];
+      if (!clocks_known || !(b > a)) continue;
+      algorithms::camera_imu::PairSupport n;
+      const bool used = n.add(gyro, a, b);  // as the run: motion across an IMU gap is left out
+      gap_n[k] += n.with_gap;
+      if (!used) continue;
+      const cv::Vec3d m = mean(a, b);
+      rot[k] += m * m.t();
+      ++rot_n[k];
+    }
+    // Angular acceleration: differences of gyro means over 0.05 s windows, over the whole IMU stream.
+    for (double a = t.front(); a + 2 * kAccStepS <= t.back(); a += kAccStepS) {
+      if (!gyro.covers(a, a + 2 * kAccStepS)) continue;
+      const cv::Vec3d v = (mean(a + kAccStepS, a + 2 * kAccStepS) - mean(a, a + kAccStepS)) * (1.0 / kAccStepS);
+      acc.push_back(acc.back() + v * v.t());
+      acc_end.push_back(a + 2 * kAccStepS);
+    }
+  }
+
+  // Live: the sums over what was pushed, times from the first sample of either.
+  void build_live() {
+    if (built_scans == live_scans.size() && built_t == live_t.size()) return;
+    built_scans = live_scans.size(), built_t = live_t.size();
+    std::int64_t origin = 0;
+    if (!live_t.empty()) origin = live_t.front();
+    if (!live_scans.empty() && (live_t.empty() || live_scans.front() < origin)) origin = live_scans.front();
+    scan_t.clear();
+    for (const auto s : live_scans) scan_t.push_back(static_cast<double>(s - origin) * 1e-9);
+    std::vector<double> t;
+    for (const auto x : live_t) t.push_back(static_cast<double>(x - origin) * 1e-9);
+    build(t, live_w);
+  }
 };
 
 LidarImuCaptureSession::LidarImuCaptureSession(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}
@@ -74,35 +126,9 @@ Result<std::unique_ptr<LidarImuCaptureSession>> LidarImuCaptureSession::open(Eng
   impl->clocks_known = c.origin_ns != 0 && impl->frames.front().timestamp_ns != 0;
   for (const auto& f : impl->frames) impl->scan_t.push_back(static_cast<double>(f.timestamp_ns - c.origin_ns) * 1e-9);
   const auto& t = c.columns[0];
-  impl->imu_first = t.front(), impl->imu_last = t.back();
   std::vector<cv::Vec3d> w(c.count);
   for (std::size_t i = 0; i < c.count; ++i) w[i] = {c.columns[1][i], c.columns[2][i], c.columns[3][i]};
-  const algorithms::camera_imu::GyroSeries gyro(t, std::move(w));
-  const auto mean = [&](double a, double b) { return gyro.mean(a, b); };
-  // Rotation: mean rate between consecutive scans the IMU covers.
-  impl->rot.assign(impl->frames.size(), cv::Matx33d::zeros());
-  impl->rot_n.assign(impl->frames.size(), 0);
-  impl->gap_n.assign(impl->frames.size(), 0);
-  for (std::size_t k = 1; k < impl->frames.size(); ++k) {
-    impl->rot[k] = impl->rot[k - 1], impl->rot_n[k] = impl->rot_n[k - 1], impl->gap_n[k] = impl->gap_n[k - 1];
-    const double a = impl->scan_t[k - 1], b = impl->scan_t[k];
-    if (!impl->clocks_known || !(b > a)) continue;
-    algorithms::camera_imu::PairSupport n;
-    const bool used = n.add(gyro, a, b);  // as the run: motion across an IMU gap is left out
-    impl->gap_n[k] += n.with_gap;
-    if (!used) continue;
-    const cv::Vec3d m = mean(a, b);
-    impl->rot[k] += m * m.t();
-    ++impl->rot_n[k];
-  }
-  // Angular acceleration: differences of gyro means over 0.05 s windows, over the whole IMU stream.
-  impl->acc.push_back(cv::Matx33d::zeros());
-  for (double a = t.front(); a + 2 * kAccStepS <= t.back(); a += kAccStepS) {
-    if (!gyro.covers(a, a + 2 * kAccStepS)) continue;
-    const cv::Vec3d v = (mean(a + kAccStepS, a + 2 * kAccStepS) - mean(a, a + kAccStepS)) * (1.0 / kAccStepS);
-    impl->acc.push_back(impl->acc.back() + v * v.t());
-    impl->acc_end.push_back(a + 2 * kAccStepS);
-  }
+  impl->build(t, std::move(w));
   // Thresholds of the existing checks: the task's acceptance settings, else the defaults.
   if (auto algo = engine.registry().algorithm(kAlgorithm)) {
     const auto thr = [&](const char* id, double fallback) { return algorithms::check_limit(algo->info(), id, task, fallback); };
@@ -114,7 +140,42 @@ Result<std::unique_ptr<LidarImuCaptureSession>> LidarImuCaptureSession::open(Eng
 }
 
 const std::string& LidarImuCaptureSession::dataset_id() const { return impl_->dataset_id; }
-std::size_t LidarImuCaptureSession::scan_count() const { return impl_->frames.size(); }
+std::size_t LidarImuCaptureSession::scan_count() const { return impl_->live ? impl_->live_scans.size() : impl_->frames.size(); }
+
+Result<std::unique_ptr<LidarImuCaptureSession>> LidarImuCaptureSession::live(Engine& engine) {
+  auto impl = std::make_unique<Impl>();
+  impl->live = true;
+  if (auto algo = engine.registry().algorithm(kAlgorithm)) {
+    const auto thr = [&](const char* id, double fallback) { return algorithms::check_limit(algo->info(), id, nullptr, fallback); };
+    impl->required = thr("rotational_excitation", 0.2);
+    impl->required_acc = thr("angular_acceleration_excitation", 0.2);
+    impl->required_support = thr("imu_support", 0.5);
+  }
+  impl->build({}, {});
+  return std::unique_ptr<LidarImuCaptureSession>(new LidarImuCaptureSession(std::move(impl)));
+}
+
+void LidarImuCaptureSession::push_scan(std::int64_t timestamp_ns) {
+  if (!impl_->live || (!impl_->live_scans.empty() && timestamp_ns <= impl_->live_scans.back())) return;
+  impl_->live_scans.push_back(timestamp_ns);
+}
+
+void LidarImuCaptureSession::push_gyro(std::int64_t timestamp_ns, const std::array<double, 3>& w) {
+  if (!impl_->live || !std::isfinite(w[0]) || !std::isfinite(w[1]) || !std::isfinite(w[2])) return;  // as the readers
+  if (!impl_->live_t.empty() && timestamp_ns <= impl_->live_t.back()) return;
+  impl_->live_t.push_back(timestamp_ns);
+  impl_->live_w.push_back({w[0], w[1], w[2]});
+}
+
+LidarImuCaptureStatus LidarImuCaptureSession::status() const {
+  impl_->build_live();
+  if (impl_->scan_t.empty()) {
+    LidarImuCaptureStatus st;
+    st.required_rad_s = impl_->required, st.required_rad_s2 = impl_->required_acc, st.required_support = impl_->required_support;
+    return st;
+  }
+  return status(impl_->scan_t.size() - 1);
+}
 
 Result<LidarScanView> LidarImuCaptureSession::scan(std::size_t index) const {
   if (index >= impl_->frames.size()) return make_error("capture.index", "no scan " + std::to_string(index));
@@ -133,7 +194,8 @@ Result<LidarScanView> LidarImuCaptureSession::scan(std::size_t index) const {
 LidarImuCaptureStatus LidarImuCaptureSession::status(std::size_t index) const {
   const auto& im = *impl_;
   LidarImuCaptureStatus st;
-  st.scans = im.frames.size();
+  st.scans = im.scan_t.size();
+  if (st.scans == 0) return st;
   st.scan_index = std::min(index, st.scans - 1);
   const bool at_end = st.scan_index + 1 == st.scans;
   st.position_s = im.scan_t[st.scan_index] - im.scan_t.front();

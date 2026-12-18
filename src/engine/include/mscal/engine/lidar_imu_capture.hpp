@@ -58,6 +58,13 @@ class LidarImuCaptureSession {
                                                               const std::string& lidar_stream, const std::string& imu_stream,
                                                               const model::Json& settings = model::Json::object(),
                                                               const model::Task* task = nullptr);
+  // A session without a dataset (ADR-0008, the simple page): scan times and gyro samples are pushed as a source delivers
+  // them, on one clock; status() gives the same indicators over everything pushed so far, as at the last scan of a
+  // recording. scan() has nothing to load.
+  static Result<std::unique_ptr<LidarImuCaptureSession>> live(Engine& engine);
+  void push_scan(std::int64_t timestamp_ns);
+  void push_gyro(std::int64_t timestamp_ns, const std::array<double, 3>& rate);
+  LidarImuCaptureStatus status() const;  // live: over all that was pushed
   ~LidarImuCaptureSession();
 
   const std::string& dataset_id() const;

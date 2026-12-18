@@ -17,7 +17,10 @@ struct Forward final : devices::StreamSink {  // to the observer, then to the re
     observer.imu(s);
     recorder.imu(std::move(s));
   }
-  void cloud(devices::CloudSample s) override { recorder.cloud(std::move(s)); }
+  void cloud(devices::CloudSample s) override {
+    observer.cloud(s);
+    recorder.cloud(std::move(s));
+  }
   void lost(const std::string& stream, std::size_t total) override {
     observer.lost(stream, total);
     recorder.lost(stream, total);
