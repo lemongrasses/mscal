@@ -42,6 +42,7 @@ struct CollectBar {
   bool ok = false;
   bool required = true;  // false: makes the result better, but does not decide
   double limit_at = 1;   // where the limit is on the bar: 1 = full is the goal; less = an error, which must stay left of it
+  std::string same_as;   // of a result: the bar of the recording that measures the same thing; shown once, this one
 };
 
 // Camera: where the pictures show the board, to be drawn (docs/direction.md). The numbers are those the bars are judged

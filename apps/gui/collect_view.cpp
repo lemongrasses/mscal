@@ -5,6 +5,7 @@
 #include <QLabel>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPushButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -125,7 +126,8 @@ void CollectView::paintEvent(QPaintEvent*) {
     return;
   }
   const double W = image_.isNull() ? map_.width : p_.width, H = image_.isNull() ? map_.height : p_.height;
-  const double legend = mapped ? 34 : 0;  // a line below the picture says what is drawn
+  // A line below the picture says what is drawn, and what was seen in it: over the picture it would hide a place.
+  const double legend = mapped || !badge_.isEmpty() ? 40 : 0;
   const double k = std::min(width() / W, (height() - legend) / H);
   const QRectF at((width() - k * W) / 2, (height() - legend - k * H) / 2, k * W, k * H);
   if (image_.isNull()) g.fillRect(at, QColor("#5f6368"));
@@ -167,12 +169,10 @@ void CollectView::paintEvent(QPaintEvent*) {
   }
   if (!badge_.isEmpty()) {
     f.setBold(true);
-    f.setPointSizeF(f.pointSizeF() * 1.4);
+    f.setPointSizeF(f.pointSizeF() * 1.2);
     g.setFont(f);
-    const QRectF box = g.fontMetrics().boundingRect(badge_).adjusted(0, 0, 24, 12);
-    // Top left, or top right when the arrow points there.
-    const bool away = mapped && map_.go_to && (*map_.go_to)[0] < map_.width / 2.0 && (*map_.go_to)[1] < map_.height / 2.0;
-    const QRectF place(away ? at.right() - 12 - box.width() : at.left() + 12, at.top() + 12, box.width(), box.height());
+    const QRectF box = g.fontMetrics().boundingRect(badge_).adjusted(0, 0, 24, 8);
+    const QRectF place(at.right() - box.width() - 4, at.bottom() + (legend - box.height()) / 2, box.width(), box.height());
     g.setPen(Qt::NoPen);
     g.setBrush(color_);
     g.drawRoundedRect(place, 6, 6);
@@ -215,20 +215,30 @@ class CollectMeter : public QWidget {
 };
 
 CollectBars::CollectBars(const QString& title, const QString& prefix, bool judged, QWidget* parent)
-    : QWidget(parent), prefix_(prefix), judged_(judged), title_(new QLabel) {
+    : QWidget(parent), prefix_(prefix), judged_(judged), title_(new QPushButton) {
   rows_at_ = new QVBoxLayout(this);
   rows_at_->setContentsMargins(0, 0, 0, 0);
-  QFont f = title_->font();
-  f.setBold(true);
-  title_->setFont(f);
+  title_->setObjectName(prefix + "title");
+  title_->setFlat(true);
+  title_->setStyleSheet("text-align:left; padding:2px 0; font-weight:bold; color:#202124");
+  connect(title_, &QPushButton::clicked, this, [this] { set_folded(!folded_); });
   rows_at_->addWidget(title_);
   set_title(title);
   hide();
 }
 
 void CollectBars::set_title(const QString& title) {
-  title_->setText(title);
-  title_->setVisible(!title.isEmpty());
+  title_text_ = title;
+  if (title.isEmpty()) folded_ = false;
+  set_folded(folded_);
+}
+
+void CollectBars::set_folded(bool folded) {
+  folded_ = folded && foldable_ && !title_text_.isEmpty();
+  title_->setText(title_text_.isEmpty() ? "" : (!foldable_ ? "" : folded_ ? "▸ " : "▾ ") + title_text_);
+  title_->setEnabled(foldable_);
+  title_->setVisible(!title_text_.isEmpty());
+  for (int i = 1; i < rows_at_->count(); ++i) rows_at_->itemAt(i)->widget()->setVisible(!folded_);
 }
 
 void CollectBars::show_bars(const std::vector<engine::CollectBar>& bars) {
@@ -252,6 +262,7 @@ void CollectBars::show_bars(const std::vector<engine::CollectBar>& bars) {
       w.text->setObjectName(prefix_ + qs(b.id) + "_text");
       r->addWidget(w.label), r->addWidget(w.meter, 1), r->addWidget(w.text);
       rows_at_->addWidget(row);
+      row->setVisible(!folded_);
       rows_.push_back(w);
     }
   }

@@ -43,7 +43,10 @@ std::string fmt(const char* f, double a, double b = 0) {
 }
 
 CollectBar bar(std::string id, std::string label, double progress, bool ok, std::string text) {
-  return {std::move(id), std::move(label), std::move(text), std::clamp(progress, 0.0, 1.0), ok};
+  CollectBar b;
+  b.id = std::move(id), b.label = std::move(label), b.text = std::move(text);
+  b.progress = std::clamp(progress, 0.0, 1.0), b.ok = ok;
+  return b;
 }
 
 std::string local_time_name() {
@@ -89,7 +92,7 @@ CollectVerdict judge_intrinsics(const CaptureCoverage& c, const RadialReach& r, 
   const bool covered = r.covered >= limits.covered;
   v.bars.push_back(bar("area", "Area", limits.covered > 0 ? r.covered / limits.covered : 1, covered,
                        fmt("%.0f of %.0f %%", std::floor(100 * r.covered), 100 * limits.covered)));
-  v.bars.push_back(bar("count", "Pictures", static_cast<double>(c.accepted) / kMinPictures, c.accepted >= kMinPictures,
+  v.bars.push_back(bar("count", "Pictures taken", static_cast<double>(c.accepted) / kMinPictures, c.accepted >= kMinPictures,
                        std::to_string(c.accepted) + " of " + std::to_string(kMinPictures)));
   const bool fits = t.solved && t.rms_px <= limits.rms_px;
   v.enough = fits && covered && std::all_of(v.bars.begin(), v.bars.end(), [](const CollectBar& b) { return b.ok || !b.required; });
@@ -204,17 +207,18 @@ struct PlainCheck {
   const char* unit;
   bool shown = false;
   double times = 1;
+  const char* same_as = "";  // the bar of the recording that says the same
 };
 const PlainCheck* plain_check(const std::string& id) {
   static const std::map<std::string, PlainCheck> all = {
       // camera
       {"result_valid", {"Usable camera", "", ""}},
-      {"min_views", {"Pictures used", "%.0f", "", true}},
+      {"min_views", {"Pictures used", "%.0f", "", false, 1, "count"}},
       {"independent_frames", {"Different pictures", "%.0f", ""}},
-      {"pose_diversity", {"Tilt", "%.1f", "°"}},
-      {"radial_coverage", {"Corners", "%.0f", " px"}},
+      {"pose_diversity", {"Tilt", "%.1f", "°", false, 1, "tilt"}},
+      {"radial_coverage", {"Corners", "%.0f", " px", false, 1, "reach"}},
       {"distortion_monotonic", {"Lens shape at the edge", "", ""}},
-      {"coverage_fraction", {"Area", "%.0f", " %", false, 100}},
+      {"coverage_fraction", {"Area", "%.0f", " %", false, 100, "area"}},
       {"rms_px", {"Error", "%.2f", " px", true}},
       {"holdout_rms_px", {"Error, test pictures", "%.2f", " px", true}},
       {"max_view_rms_px", {"Error, worst picture", "%.2f", " px"}},
@@ -259,6 +263,7 @@ CollectResult collect_result(CollectKind kind, const model::Run& run, const mode
       continue;
     }
     CollectBar b = bar(c.id, p ? p->label : c.title.empty() ? c.id : c.title, ok ? 1 : 0, ok, ok ? "yes" : "no");
+    if (p) b.same_as = p->same_as;
     if (c.status != model::CheckStatus::Passed && c.status != model::CheckStatus::Failed) {
       b.text = "not measured";
     } else if (c.value.is_number() && c.threshold.is_number() && (c.comparator == ">=" || c.comparator == "<=")) {

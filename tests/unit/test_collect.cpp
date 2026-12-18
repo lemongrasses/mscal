@@ -290,6 +290,7 @@ TEST(CollectResultTest, AFailedCheckIsSaidInPlainWords) {
   EXPECT_EQ(r.advice.front(), "Turn the rig more, about every axis.");
   EXPECT_EQ(r.details.front(), "title of rotational_excitation: value violates");
   EXPECT_EQ(r.map.width, 0);
+  EXPECT_EQ(turning->same_as, "");  // no bar of the recording measures it
 
   // Camera: the circles of the area of use, and the corners counted as while collecting.
   run.result = {{"width", 640}, {"height", 480}};
@@ -297,14 +298,17 @@ TEST(CollectResultTest, AFailedCheckIsSaidInPlainWords) {
   v.checks = {check("radial_coverage", S::Failed, 330.0, 400.0, ">=", "px")};
   r = collect_result(CollectKind::CameraIntrinsics, run, v);
   EXPECT_EQ(r.bars.front().text, "250, needs 320 px");
+  EXPECT_EQ(r.bars.front().same_as, "reach");  // the recording's "Corners" is the same and shown once
   EXPECT_EQ(r.map.reached_px, 250);
   EXPECT_EQ(r.map.needed_px, 320);
   EXPECT_EQ(r.map.area_px, 400);
   EXPECT_EQ(r.map.centre_x, 321);
   v.outcome = model::Outcome::Passed, v.checks = {check("radial_coverage", S::Passed, 410.0, 400.0, ">=", "px")};
   v.data["area_of_use"]["supported_radius_px"] = 330.0;
+  v.checks.push_back(check("min_views", S::Passed, 25.0, 10.0, ">=", "views"));
   r = collect_result(CollectKind::CameraIntrinsics, run, v);
   EXPECT_TRUE(r.passed && r.advice.empty() && r.details.empty());
+  EXPECT_TRUE(r.bars.empty());  // the number of pictures is the recording's bar; this one only when it fails
   EXPECT_EQ(r.map.needed_px, 0);
   EXPECT_LT(r.map.reached_px, r.map.area_px);  // the part that is less sure is still shown
   // A record without any of it (validated by something older) has no map and does no harm.

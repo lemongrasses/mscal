@@ -212,6 +212,7 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   hint_->setWordWrap(true);
   result_bars_ = new CollectBars("The result", "result_", true);
   bars_ = new CollectBars("", "bar_", false);
+  bars_->set_foldable(true);
   details_btn_ = new QPushButton;
   details_btn_->setObjectName("simple_details");
   details_btn_->setCheckable(true);
@@ -521,8 +522,16 @@ void SimplePage::start_or_stop() {
 
 void SimplePage::show_bars(const std::vector<engine::CollectBar>& collected, const std::vector<engine::CollectBar>& result) {
   result_bars_->show_bars(result);
-  bars_->set_title(result.empty() ? "" : "The recording");
-  bars_->show_bars(collected);
+  // What the result measures again is shown once, as the result has it.
+  std::vector<engine::CollectBar> rest;
+  for (const auto& b : collected) {
+    if (std::none_of(result.begin(), result.end(), [&](const engine::CollectBar& r) { return r.same_as == b.id; })) rest.push_back(b);
+  }
+  const bool met = std::all_of(rest.begin(), rest.end(), [](const engine::CollectBar& b) { return b.ok || !b.required; });
+  const bool moved = rest.size() < collected.size();
+  bars_->set_title(result.empty() ? "" : !met ? "The recording" : moved ? "The rest of the recording: met" : "The recording: everything met");
+  bars_->show_bars(rest);
+  bars_->set_folded(!result.empty() && met);
 }
 
 void SimplePage::set_details(const QStringList& lines) {

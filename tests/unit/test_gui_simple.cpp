@@ -146,6 +146,14 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, kHang));
   ASSERT_EQ(page().stage(), Stage::Passed) << text("simple_notes");
   shot("6_passed");
+  // A passed result: the recording's bars, all met, are folded and can be opened.
+  auto* recording = b("bar_title");
+  ASSERT_TRUE(recording && recording->isVisible());
+  EXPECT_FALSE(page().findChild<QWidget*>("bar_tilt")->isVisible());
+  EXPECT_FALSE(page().findChild<QWidget*>("result_min_views"));  // one count of pictures, not two
+  recording->click();
+  EXPECT_TRUE(page().findChild<QWidget*>("bar_tilt")->isVisible());
+  shot("6c_passed_unfolded");
   EXPECT_FALSE(b("simple_compute")->isVisible());
   // The pictures can be reviewed; leaving one out calculates again, as a task of its own.
   const auto tasks = [&] { return std::distance(fs::directory_iterator(root_ / "ws" / "tasks"), fs::directory_iterator{}); };
@@ -437,7 +445,11 @@ TEST_F(GuiSimple, AFailedCheckIsSaidInPlainWords) {
   EXPECT_EQ(tilt.rfind("✗ ", 0), 0u) << tilt;
   EXPECT_NE(tilt.find(", needs 5.0°"), std::string::npos) << tilt;
   EXPECT_NE(text("simple_hint").find("Tilt the board more"), std::string::npos) << text("simple_hint");
-  EXPECT_TRUE(page().findChild<QWidget*>("bar_tilt")->isVisible());
+  // Tilt and corners once, as the result has them; the rest of the recording is met, and folded.
+  EXPECT_FALSE(page().findChild<QWidget*>("bar_tilt"));
+  EXPECT_FALSE(page().findChild<QWidget*>("bar_reach"));
+  EXPECT_FALSE(page().findChild<QWidget*>("bar_count")->isVisible());
+  EXPECT_EQ(b("bar_title")->text().toStdString(), "▸ The rest of the recording: met");
   EXPECT_EQ(text("simple_notes").find("violates"), std::string::npos) << text("simple_notes");
   EXPECT_FALSE(page().findChild<QLabel*>("simple_details_text")->isVisible());
   const auto& map = page().findChild<CollectView*>()->map();

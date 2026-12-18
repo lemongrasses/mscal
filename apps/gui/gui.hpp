@@ -607,6 +607,10 @@ class CollectBars : public QWidget {
   CollectBars(const QString& title, const QString& prefix, bool judged, QWidget* parent = nullptr);
   void show_bars(const std::vector<engine::CollectBar>& bars);  // none: hidden
   void set_title(const QString& title);  // "": none
+  // Folded: only the title, which unfolds it when pressed. Without a title it cannot be folded.
+  void set_folded(bool folded);
+  void set_foldable(bool on) { foldable_ = on, set_folded(false); }
+  bool folded() const { return folded_; }
 
  private:
   struct Row {
@@ -615,8 +619,9 @@ class CollectBars : public QWidget {
     class CollectMeter* meter;
   };
   QString prefix_;
-  bool judged_;
-  QLabel* title_;
+  bool judged_, folded_ = false, foldable_ = false;
+  QString title_text_;
+  QPushButton* title_;
   QLayout* rows_at_;
   std::vector<Row> rows_;
 };

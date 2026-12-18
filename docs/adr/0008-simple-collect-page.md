@@ -106,6 +106,11 @@ The engine measures and the page draws; `mscal collect` says the same in text.
   an error is a bar with its limit marked. Checks that did not pass, and a few numbers that always say how good the result is;
   the checks' own sentences are under *Details*. A number that failed is never rounded onto its limit. The bars of the
   recording stay beside it under a title of their own, because the two can differ near a limit.
+- What the result measures again (tilt, corners, area, number of pictures) is shown once, as the result has it
+  (`CollectBar::same_as`). The recording's bars are folded when everything left in them is met (core session's review,
+  2026-12-18), and the number of pictures of the result is shown only when it failed: "Pictures taken 20 of 15" beside
+  "Pictures used, needs 10" read as two limits for one thing. What was seen in the newest picture ("board found") is said
+  below it, not over its top left corner, where a missing place often is.
 - On a camera result, circles from the validation's `area_of_use`: covered by pictures, less sure (the lens model continues
   there without pictures), not checked. No error for each place: there are too few corners in one to say it honestly.
 

@@ -15,7 +15,8 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
 
 Beside a result are its numbers with their limits; on an error bar the black mark is the limit, and the bar has to end before
 it. Over the picture: green is covered by pictures, hatched is less sure because no picture reached it, dark was not checked.
-*Details* has the checks' exact words.
+The bars of the recording are folded when all of them are met; press the line to open them. *Details* has the checks'
+exact words.
 
 **Review pictures…** (camera) shows which pictures the calibration uses, why others were left out, and what the last
 calculation did with each. Leave pictures out or use others, then press **Calculate again**: this makes a new calculation;
