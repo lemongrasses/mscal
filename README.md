@@ -93,6 +93,7 @@ mscal task create --kind lidar_imu --sensor ouster --sensor imu0 --dataset lates
 
 ## Documentation
 
+- `docs/results.md` — what mscal can calibrate, how well, against what, and what is not shown yet
 - `docs/guide/collect.md` — the simple page: collect, see whether the data is enough, compute
 - `docs/guide/getting-started.md` — step-by-step GUI walkthrough (Workflow page, capture, validate, adopt, result viewer, export)
 - `docs/architecture.md` — layers, data model, status

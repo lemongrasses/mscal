@@ -82,7 +82,7 @@ default), more encoder threads, a lower rate or region in the camera, another di
 | D3 | Colours of one frame in a review window (pattern, `ReverseX/Y`); MB per frame against B4 | red is red; margins still hold |
 | D4a | For a 10 / 12-bit format: the camera's bit depth against the recorded `pixel_format`, and the largest stored value | the depth is the camera's, not a guess (a wrong depth makes every image 4x or 16x too dark) |
 | D4 | `mscal dataset timing` | device clocks and jitter reviewed; no synchronisation assumed |
-| D4b | Recording from the running ROS 2 drivers (after `docs/integration-plan.md`): `ros2 topic info -v` on both topics before, the drivers' rate before and while mscal listens | the rate does not change. With a driver that keeps an unlimited history, a reliable listener that stalls can hold single publish calls up (170 ms at most, a fake driver, 2026-12-17; none with a limited history); the bags do not say which the rig's drivers use |
+| D4b | Recording from the running ROS 2 drivers (with the simple page, ADR-0008): `ros2 topic info -v` on both topics before, the drivers' rate before and while mscal listens | the rate does not change. With a driver that keeps an unlimited history, a reliable listener that stalls can hold single publish calls up (170 ms at most, a fake driver, 2026-12-17; none with a limited history); the bags do not say which the rig's drivers use |
 | D5 | The settings equal the snapshot afterwards; the rig's own software runs as before | unchanged |
 
 ## E. Sustained recordings (after D, owner present, same authorisation)
