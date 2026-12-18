@@ -34,7 +34,7 @@ for a in "$@"; do
   esac
 done
 # Tests over 60 s in the emulated run of 2026-11-04 (build/docker-jetson/jetson_test.log).
-QUICK_EXCLUDE='PoseDiversitySweep|LidarImuE2E\.|LidarCameraE2E\.|CameraImuRefine\.SyntheticComparison|LidarImu\.(TimeShift|Odometry)|GuiFlow\.LidarCamera|Gui\.LidarImuTask|EngineTest\.InputsAreBound|EvidenceTest\.LidarImu'
+QUICK_EXCLUDE='PoseDiversitySweep|LidarImuE2E\.|LidarCameraE2E\.|CameraImuRefine\.SyntheticComparison|LidarImu\.(TimeShift|Odometry)|GuiFlow\.LidarCamera|Gui\.LidarImuTask|EngineTest\.InputsAreBound|EvidenceTest\.LidarImu|GuiSimple\.LidarImuIsACandidate'
 CHECK_TIMEOUT="${MSCAL_CHECK_TIMEOUT_S:-10800}"
 TEST_TIMEOUT="${MSCAL_TEST_TIMEOUT_S:-1800}"
 OUT="$ROOT/build/cross"
