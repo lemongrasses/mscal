@@ -853,7 +853,8 @@ std::vector<std::string> corner_notes(const store::WorkspaceStore& store, const 
   namespace ci = algorithms::camera_intrinsics;
   std::vector<std::string> out;
   // The first versions with the corners where they are.
-  const std::map<std::string, int> corrected = {{"camera_imu_rotation.gyro_alignment", 5}, {"camera_imu.accel_lever_arm", 6}, {"lidar_camera.target_planes", 7}};
+  const std::map<std::string, int> corrected = {{"camera_imu_rotation.gyro_alignment", 5}, {"camera_imu.accel_lever_arm", 6}, {"camera_imu.gyro_attitude", 0},
+                                                {"lidar_camera.target_planes", 7}};
   if (const auto it = corrected.find(run.algorithm_id); it != corrected.end() && !run.algorithm_version.empty() && !ci::before(run.algorithm_version, 1, it->second)) {
     for (const auto& in : run.inputs) {
       if (in.source != "active") continue;

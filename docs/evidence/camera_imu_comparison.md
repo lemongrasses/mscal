@@ -1,10 +1,48 @@
 # Camera + IMU: today's method and "gyro attitude" side by side
 
-**Begun 2026-12-23, not finished.** The owner chooses between the two methods from this document, after new recordings. It does not choose. The full tables, both methods on every dataset, come from the
-C++ program once "gyro attitude" is built in it. **Every number below is from the Python reference** (`research/camera_imu/e36_bad_triples.py`), not from the program; all cases are in
-[the hand-over](camera_imu_gyro_attitude_handover.md), section 4 C.
+**Begun 2026-12-23, not finished.** The owner chooses between the two methods from this document, after new recordings. It does not choose. Today's method (`camera_imu.accel_lever_arm` 1.6.0) is the
+default; "gyro attitude" (`camera_imu.gyro_attitude` 1.0.0) is a candidate, chosen by its name only.
+
+## Both methods in the program, on the same recordings (2026-12-23)
+
+Same program, same pictures, same intrinsics (published ones; the simulated ones exact). "Refined" is today's method with `refine=ceres`. Nearest to the truth or reference in bold.
+
+| Recording (evidence) | Method | Distance from the truth or reference | Halves | Shift | Scale |
+|---|---|---|---|---|---|
+| Simulated, 640 x 480, 40 s (truth 12.00 ms) | today | 0.013 deg, **2.8 mm** | 0.12 deg, 7.6 mm | 11.69 ms | 0.998 |
+| | today, refined | 0.008 deg, 4.5 mm | 0.01 deg, 5.8 mm | 11.94 ms | 0.998 |
+| | gyro attitude | **0.005 deg**, 6.2 mm | 0.02 deg, 6.4 mm | 12.05 ms | 1.004 |
+| The same with four IMU gaps of 0.3 s | today | 0.014 deg, **2.1 mm** | 0.15 deg, 7.9 mm | 11.69 ms | 1.000 |
+| | today, refined | 0.016 deg, 4.9 mm | 0.01 deg, 6.2 mm | 11.93 ms | 1.000 |
+| | gyro attitude | **0.003 deg**, 4.8 mm | 0.01 deg, 6.5 mm | 12.13 ms | 1.005 |
+| EuRoC `imu_april` (dataset replay; reference from Kalibr) | today | 0.253 deg, 9.5 mm | 0.26 deg, 10.8 mm | -0.12 ms | 0.981 |
+| | today, refined | **0.021 deg, 5.5 mm** | 0.31 deg, 10.7 mm | -0.01 ms | 0.981 |
+| | gyro attitude | 0.158 deg, 6.0 mm | 0.10 deg, 2.3 mm | -0.45 ms | 1.000 |
+| TUM-VI `calib-imu1` 1024 (dataset replay; reference from Kalibr) | today | **0.034 deg**, 2.9 mm | 0.02 deg, 6.9 mm | +0.21 ms | 1.002 |
+| | today, refined | 0.043 deg, **2.4 mm** | 0.03 deg, 2.1 mm | +0.13 ms | 1.002 |
+| | gyro attitude | 0.035 deg, 3.6 mm | 0.06 deg, 4.7 mm | +0.20 ms | 0.999 |
+| Rig 3 (real recording, **no truth**) | today | - | 0.59 deg, 666 mm | -20.46 ms | 0.152 |
+| | today, refined | - | 0.11 deg, 14.2 mm | -21.38 ms | 0.152 |
+| | gyro attitude | - | 0.32 deg, 17.8 mm | -21.16 ms | 0.982 |
+
+With the camera calibration that the program itself makes from the recording set (the program's dataset tests), distance from the reference:
+
+| | today | today, refined | gyro attitude |
+|---|---|---|---|
+| EuRoC | 0.347 deg, 8.9 mm | **0.213 deg, 8.4 mm** | 0.360 deg, 8.6 mm |
+| TUM-VI | 0.073 deg, **1.4 mm** | 0.076 deg, 1.6 mm | **0.065 deg**, 2.7 mm |
+
+On EuRoC this calibration instead of the published one moves every method by 0.1 to 0.2 deg away from the reference. An earlier calibration of the same recording had its principal point 1.7 px beside the
+published one, which is 0.2 deg; the present one was not compared. The rotation of today's method is that of its first step (`camera_imu_rotation`).
+
+- **Rig 3 is accepted by none of them:** the turning is too small for the check that all share. Today's method fails four more checks, or three when refined; the scale of the refined one is that of its start.
+- Two more simulated recordings must fail (too few pictures; camera and IMU not at the same time): both methods refuse them, with the same message.
+- One recording of each kind: differences of a millimetre or two between the methods are not established.
 
 ## What does not speak for "gyro attitude"
+
+Points 1 to 3 are from the Python reference (`research/camera_imu/e36_bad_triples.py`), not from the program; all its cases are in
+[the hand-over](camera_imu_gyro_attitude_handover.md), section 4 C.
 
 1. **On TUM-VI today's method is nearer to the published reference**, by about 1 to 2.5 mm, in every case but the one with 4 px of noise. The cause is not known. (Dataset replay.)
 
@@ -20,8 +58,37 @@ C++ program once "gyro attitude" is built in it. **Every number below is from th
    had 9.5 mm there; it was given up because a turn of 0.05 deg could move its lever arm by 6.2 mm (now 0.9 mm at most). Today's method has 37.8 mm in the same case. (Dataset replay, one case.)
 3. **The test with bad data is small:** one kind of wrong picture (all corners 10 to 30 px off in one direction), one share (5 % of the pictures), 1 to 4 seeds or sessions per case. Other mistakes are not tried.
 
+4. **On the two plain simulated recordings today's method finds the lever arm better**, 2.8 against 6.2 mm and 2.1 against 4.8 mm (table above). One motion, one set of noise; the cause is not looked into.
+5. **On EuRoC the refined form of today's method is nearer** than "gyro attitude", most of all in the turning: 0.021 against 0.158 deg, and 0.213 against 0.360 with the program's own calibration.
+6. **A rule that leaves pictures out is still in its first step, the turning:** a picture beyond 6 sigma does not count. In the program, with the rule and with weights only:
+
+   | Recording | Pictures left out | Result without the rule |
+   |---|---|---|
+   | simulated, EuRoC, TUM-VI | 0 | the same, value for value |
+   | simulated with IMU gaps | 0; in the first half some | the same; halves 6.51 -> 6.48 mm |
+   | rig 3 | 43 of 1678 | moves by 0.032 deg, 1.0 mm, 0.007 ms; halves 17.8 -> 17.9 mm (limit 20); no verdict changes. Which is nearer to the truth is not known |
+
+   Not tested: whether the rule can make the result jump, and whether weights alone hold against grossly wrong pictures.
+
+## What the tests of "gyro attitude" were predicted to give, and gave (synthetic and dataset replay, 2026-12-23)
+
+The limits had been written before anything was built. Three predictions were missed, two on simulated data and one on EuRoC. For the simulated ones the Python reference on the very same data agrees with the program to 0.003 deg and 0.4 mm (not with IMU gaps: it
+does not begin a new stretch there, and is 5.3 mm off against 1.1), so the predictions were wrong, not the calculation. For EuRoC see the table with the program's own calibration above. What is asked
+now is a regression guard.
+
+| Test | Predicted | Measured | Asked now |
+|---|---|---|---|
+| 0.3 px of noise, 40 % of the pictures lost, 3 seeds: rotation | under 0.1 deg | **0.116 deg: missed** | 0.2 deg |
+| the same: lever arm, time shift | 5 mm, 0.3 ms | 1.54 mm, 0.028 ms | 3 mm, 0.1 ms |
+| Turning of the axis between two samples taken into account: less rotation error | 25 % | **24.8 %: missed** | 15 % |
+| the same: better agreement of gyro and pictures | not predicted | 37 % | 20 % |
+| 5 % of the pictures wrong by 20 px: lever arm | 5 mm | 0.85 mm | 3 mm |
+| the same: R_ci turned by 0.05 deg moves the lever arm by | under 1.5 mm | 0.61 mm (first 0.00: the test was empty, the turn did not reach the calculation) | 1.5 mm, and more than 0.01 |
+| EuRoC, own camera calibration: from the reference | under 0.3 deg, 10 mm | **0.360 deg: missed**; 8.6 mm | 0.5 deg (as for today's method), 10 mm |
+| TUM-VI, own camera calibration: from the reference | under 0.2 deg, 10 mm | 0.065 deg, 2.7 mm | 0.2 deg, 5 mm |
+
 ## Still to be written
 
-- Both methods on every dataset, from the program: distance from the reference, halves, shift, scale, time needed.
+- More recordings through the program: the other TUM-VI sequences, rig 1 and 2, the simulated recipe of the collecting guide.
 - What each is better at, and for which recordings.
-- The rig's recordings, for agreement with themselves only; they have no truth.
+- The owner's new recordings.

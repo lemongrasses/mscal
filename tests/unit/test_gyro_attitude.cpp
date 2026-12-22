@@ -14,6 +14,7 @@
 
 #include "camera_imu/gyro_attitude.hpp"
 #include "camera_imu/rotation_offset.hpp"
+#include "mscal/algorithms/algorithm.hpp"
 
 namespace mscal::algorithms::camera_imu {
 namespace {
@@ -316,6 +317,100 @@ TEST(GyroAttitude, RefusesTooLittleData) {
   const auto o = calculate(x, d, {}, "a gap in every second");
   EXPECT_FALSE(o.lever.ok);
   if (o.turning.ok) EXPECT_GT(o.lever.gap_triples, 0u);
+}
+
+// ---- the method in the program: a candidate, with today's turning check deciding and its own measures as information
+
+model::Run recorded_run() {
+  model::Run run;
+  run.algorithm_id = "camera_imu.gyro_attitude";
+  run.algorithm_version = "1.0.0";
+  run.status = model::RunStatus::Succeeded;
+  run.result = {{"timeshift_cam_imu_s", -0.02}};
+  run.diagnostics = {
+      {"excitation_rad_s", {0.3, 0.4, 0.5}}, {"correlation_peak", 0.99}, {"residual_rms_rad_s", 0.01}, {"max_shift_s", 0.1},
+      {"segments", {{"rotation_diff_deg", 0.1}, {"timeshift_diff_ms", 0.1}, {"translation_diff_m", 0.002}}},
+      {"accel", {{"residual_rms_m_s", 0.01}, {"gravity_norm_m_s2", 9.80}, {"trajectory_scale", 1.001}, {"triples", 900}, {"triples_with_gap", 0}}},
+      {"imu_support", {{"pairs", 1000}, {"pairs_with_gap", 0}}},
+      {"intrinsics_area_of_use", {{"source", "validated"}, {"radius_px", 1000.0}, {"max_corner_radius_used_px", 900.0}, {"views_posed", 100},
+                                  {"views_posed_without_area", 100}}},
+      {"gyro_attitude", {{"stretches", 12}, {"pictures", 2000}, {"pictures_left_out", 3}, {"held_s", 118.0}, {"span_s", 120.0}, {"sigma_px", 0.6},
+                         {"median_difference_deg", 0.2}, {"excitation_rad_s", {0.31, 0.41, 0.51}}, {"stated_translation_std_m", {0.001, 0.002, 0.001}}}}};
+  return run;
+}
+std::vector<model::CheckResult> judge(const model::Run& run) {
+  model::Task task;
+  CancelToken never;
+  const ValidationContext ctx{run, fs::path(), task, model::ValidationMode::Acceptance, {}, {}, never};
+  return Registry::builtin().validator("camera_imu.gyro_attitude.checks")->validate(ctx).checks;
+}
+const model::CheckResult& named(const std::vector<model::CheckResult>& checks, const std::string& id) {
+  const auto it = std::find_if(checks.begin(), checks.end(), [&](const model::CheckResult& c) { return c.id == id; });
+  EXPECT_NE(it, checks.end()) << id;
+  static const model::CheckResult none;
+  return it == checks.end() ? none : *it;
+}
+
+TEST(GyroAttitudeChecks, ACandidateThatIsNotTheDefault) {
+  const auto algo = Registry::builtin().algorithm("camera_imu.gyro_attitude");
+  ASSERT_TRUE(algo);
+  EXPECT_FALSE(algo->info().caution.empty());
+  EXPECT_FALSE(algo->info().default_for_kind);
+  EXPECT_FALSE(algo->check_settings({{"target", {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}}}, {"refine", "ceres"}}).ok());
+}
+
+TEST(GyroAttitudeChecks, TodaysTurningCheckDecides) {
+  auto run = recorded_run();
+  EXPECT_EQ(model::compute_outcome(judge(run)), model::Outcome::Passed);
+  run.diagnostics["excitation_rad_s"] = {0.19, 0.4, 0.5};  // whatever the gyro's own measure says
+  const auto checks = judge(run);
+  EXPECT_EQ(named(checks, "rotational_excitation").status, model::CheckStatus::Failed);
+  EXPECT_EQ(named(checks, "rotational_excitation").check_class, model::CheckClass::Mandatory);
+  EXPECT_EQ(model::compute_outcome(checks), model::Outcome::Failed);
+}
+
+// Two checks that decide are kept from the standard method, with its class and limit.
+TEST(GyroAttitudeChecks, CameraAndImuMustShowTheSameMotion) {
+  const auto& own = Registry::builtin().algorithm("camera_imu.gyro_attitude")->info();
+  const auto& standard = Registry::builtin().algorithm("camera_imu.accel_lever_arm")->info();
+  for (const char* id : {"rotational_excitation", "correlation_peak", "residual_rms"}) {
+    const auto *a = find_check(own, id), *b = find_check(standard, id);
+    ASSERT_TRUE(a && b) << id;
+    EXPECT_EQ(a->check_class, b->check_class) << id;
+    EXPECT_EQ(a->default_threshold, b->default_threshold) << id;
+  }
+  auto run = recorded_run();
+  run.diagnostics["correlation_peak"] = 0.89;
+  EXPECT_EQ(model::compute_outcome(judge(run)), model::Outcome::Failed);
+  run = recorded_run();
+  run.diagnostics["residual_rms_rad_s"] = 0.051;
+  EXPECT_EQ(model::compute_outcome(judge(run)), model::Outcome::Failed);
+}
+
+TEST(GyroAttitudeChecks, HalvesThatDisagreeFail) {
+  auto run = recorded_run();
+  run.diagnostics["segments"]["translation_diff_m"] = 0.03;
+  EXPECT_EQ(model::compute_outcome(judge(run)), model::Outcome::Failed);
+}
+
+TEST(GyroAttitudeChecks, ItsOwnMeasuresAreInformationWithoutALimit) {
+  auto run = recorded_run();
+  const auto checks = judge(run);
+  for (const char* id : {"gyro_turning", "picture_gyro_difference", "pictures_with_imu", "stretches_held", "stated_translation_std", "focal_and_board"}) {
+    EXPECT_TRUE(model::is_information(named(checks, id))) << id;
+    EXPECT_FALSE(named(checks, id).reason.empty()) << id;
+  }
+  EXPECT_DOUBLE_EQ(named(checks, "gyro_turning").value.get<double>(), 0.31);
+  // A focal length is named only where the motion tells it from the size of the board.
+  EXPECT_TRUE(named(checks, "focal_and_board").value.is_null());
+  auto& size = run.diagnostics["gyro_attitude"]["focal_and_board"];
+  size = {{"focal_error", 0.011}, {"focal_stated_std", 0.001}, {"board_error", 0.0}, {"board_stated_std", 0.001}, {"correlation", 0.95}};
+  EXPECT_TRUE(named(judge(run), "focal_and_board").value.is_null());
+  size["correlation"] = 0.4;
+  const auto told = judge(run);
+  EXPECT_NEAR(named(told, "focal_and_board").value.get<double>(), 1.1, 1e-9);
+  EXPECT_NE(named(told, "focal_and_board").reason.find("Nothing was corrected"), std::string::npos);
+  EXPECT_EQ(model::compute_outcome(told), model::Outcome::Passed);  // said, and decides nothing
 }
 
 }  // namespace

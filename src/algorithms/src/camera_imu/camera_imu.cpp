@@ -258,6 +258,7 @@ void register_builtin(Registry& reg) {
   reg.add(std::make_shared<RotationAlgorithm>());
   reg.add(std::make_shared<RotationValidator>());
   register_full(reg);
+  register_gyro_attitude(reg);
 }
 
 }  // namespace mscal::algorithms::camera_imu

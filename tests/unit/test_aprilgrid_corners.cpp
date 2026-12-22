@@ -209,6 +209,9 @@ TEST_F(OldCorners, AWorkspaceFromBeforeSaysNothing) {
   EXPECT_TRUE(engine::corner_notes(engine_->store(), run, nullptr).empty());
   run.algorithm_version = "1.6.0";  // the same, calculated by this version
   EXPECT_EQ(engine::corner_notes(engine_->store(), run, nullptr).size(), 1u);
+  model::Run gyro = run;  // the second method has had the right corners from its first version on
+  gyro.algorithm_id = "camera_imu.gyro_attitude", gyro.algorithm_version = algorithms::Registry::builtin().algorithm(gyro.algorithm_id)->info().version;
+  EXPECT_EQ(engine::corner_notes(engine_->store(), gyro, nullptr).size(), 1u);
   v.validator_version = "1.4.0", v.data["validation_data"]["mode"] = "split";
   EXPECT_TRUE(engine::corner_notes(engine_->store(), engine_->store().run(up.id).value(), &v).empty());
 }

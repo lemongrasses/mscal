@@ -233,6 +233,9 @@ def euroc_camera_imu(binary):
             tr = sum(Rbs[i][k] * R[k][i] for i in range(3) for k in range(3))
             return math.degrees(math.acos(max(-1.0, min(1.0, (tr - 1) / 2))))
         refined_camera_imu(cli, os.path.join(base, "imu_april", "april_6x6.yaml"), euroc_angle, t_ref, "EuRoC", 20.0)
+        # Regression guards, 2026-12-23, measured 0.360 deg and 8.6 mm. Predicted before building: under 0.3 deg, missed; the camera
+        # calibration made here moves every method by 0.1 to 0.2 deg (docs/evidence/camera_imu_comparison.md). 0.5 deg as for the others.
+        gyro_attitude_camera_imu(cli, os.path.join(base, "imu_april", "april_6x6.yaml"), euroc_angle, t_ref, "EuRoC", 0.5, 10.0)
     finally:
         cli.cleanup()
 
@@ -282,6 +285,34 @@ def refined_camera_imu(cli, tgt, angle_from_ref, t_ref, label, guard_mm):
     # Guards (reference comparison): no worse than the linear result's guard.
     check(dt_mm < guard_mm, f"{label} refined translation {dt_mm:.1f} mm")
     check(angle < 0.5, f"{label} refined rotation {angle:.3f} deg")
+
+
+def gyro_attitude_camera_imu(cli, tgt, angle_from_ref, t_ref, label, guard_deg, guard_mm):
+    """camera_imu by its second method (turning from the gyro), next to the standard one. Dataset replay against a published
+    reference (a Kalibr batch estimate, not ground truth); the limits are regression guards, not acceptance limits."""
+    import math
+    cli("task", "create", "--kind", "camera_imu", "--algorithm", "camera_imu.gyro_attitude", "--sensor", "cam0", "--sensor", "imu0",
+        "--dataset", "latest", "--target", tgt)
+    cli("run", "latest")
+    run = cli.latest_run()
+    check(run["status"] == "succeeded", run["message"])
+    check(run["algorithm_id"] == "camera_imu.gyro_attitude", run["algorithm_id"])
+    angle = angle_from_ref(run["result"]["T_cam_imu"]["rotation"])
+    t = run["result"]["T_cam_imu"]["translation"]
+    dt_mm = 1000 * math.sqrt(sum((t[i] - t_ref[i]) ** 2 for i in range(3)))
+    shift_ms = run["result"]["timeshift_cam_imu_s"] * 1e3
+    d = run["diagnostics"]
+    seg, own = d["segments"], d["gyro_attitude"]
+    out = cli("validate", "latest")
+    print(f"{label} turning from the gyro: rotation {angle:.3f} deg, translation {dt_mm:.1f} mm, timeshift {shift_ms:.2f} ms; "
+          f"halves {seg['rotation_diff_deg']:.3f} deg / {seg['translation_diff_m'] * 1000:.1f} mm / {seg['timeshift_diff_ms']:.2f} ms; "
+          f"scale {d['accel']['trajectory_scale']:.4f}, corners as {own['sigma_px']:.2f} px, {own['stretches']} stretches; "
+          f"validation: {out.splitlines()[0].split(': ')[-1]}")
+    check(angle < guard_deg, f"{label} rotation {angle:.3f} deg")
+    check(dt_mm < guard_mm, f"{label} translation {dt_mm:.1f} mm")
+    check(abs(shift_ms) < 1.0, f"{label} time shift {shift_ms:.2f} ms")
+    # A candidate, whatever its checks say.
+    check(": passed" in out.splitlines()[0] and "not formally accepted" in out, out)
 
 
 def tum1024_camera_imu(binary):
@@ -370,6 +401,8 @@ def tum1024_camera_imu(binary):
             tr = sum(Rref[k][i] * R[k][i] for i in range(3) for k in range(3))
             return math.degrees(math.acos(max(-1.0, min(1.0, (tr - 1) / 2))))
         refined_camera_imu(cli, tgt, tum_angle, t_ref, "TUM-VI 1024", 5.0)
+        # Regression guards, 2026-12-23, measured 0.065 deg and 2.7 mm.
+        gyro_attitude_camera_imu(cli, tgt, tum_angle, t_ref, "TUM-VI 1024", 0.2, 5.0)
     finally:
         cli.cleanup()
 

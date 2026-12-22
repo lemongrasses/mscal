@@ -12,5 +12,6 @@ constexpr const char* kValidatorVersion = "1.2.0";  // 1.2: imu_support
 AlgorithmInfo make_info();
 void register_builtin(Registry& reg);  // camera_imu_rotation and camera_imu
 void register_full(Registry& reg);     // camera_imu (full extrinsic)
+void register_gyro_attitude(Registry& reg);  // camera_imu, a second method: the turning from the gyro (candidate)
 
 }  // namespace mscal::algorithms::camera_imu
