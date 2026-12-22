@@ -253,7 +253,7 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   // Without the camera's calibration there are no poses, and what the run will count of the turning is not known.
   const bool calibrated = s.intrinsics_adopted && !s.intrinsics_stale;
   const bool full = s.enough && std::all_of(v.bars.begin(), v.bars.end(), [](const CollectBar& b) { return b.ok; });
-  const bool wait = full && (s.camera_unsure || s.imu_unsure) && !said_enough;
+  const bool unsure = s.camera_unsure || s.imu_unsure, wait = full && unsure && !said_enough;
   v.enough = full && calibrated && !wait;
   const auto weakest = std::min_element(s.rate_rms.begin(), s.rate_rms.end());
   CollectTurns turns;
@@ -280,6 +280,8 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   else if (!full) tell(v, {Ask::SeeBoardMore});
   else if (!calibrated) tell(v, {Ask::CameraFirst});
   else if (wait) tell(v, {s.camera_unsure ? Ask::CameraClockChecked : Ask::ImuClockChecked});
+  // ENOUGH stays, but the page does not send the user on yet: if the clock did jump, the check after Stop times that stream by arrival.
+  else if (unsure) tell(v, {s.camera_unsure ? Ask::CameraClockCheckedStill : Ask::ImuClockCheckedStill});
   else tell(v, {Ask::PressCompute});
   if (s.frames_seen > 0) v.turns = turns;
   if (s.resting && s.pairs_looked_at > 0) v.notes.push_back("Keep turning until you press Stop: standing still lowers what has been measured.");

@@ -1481,9 +1481,22 @@ TEST(CollectVerdictTest, EnoughWhileAClockIsUnsure) {
   EXPECT_FALSE(judge_camera_imu(unsure, 70).enough);
   EXPECT_FALSE(judge_camera_imu(unsure, 30).enough);  // nor does what the session said before the time was full count
   EXPECT_EQ(judge_camera_imu(unsure, 30).next, "Good. Keep turning about every axis until the time is full.");
-  EXPECT_TRUE(judge_camera_imu(unsure, 70, true).enough);
   auto left = s;
   left.camera_clock.timed_by = "arrival";
+  // ENOUGH stays while the clock is suspected, and what to do changes: before, and after the clock is believed or left, it is "Press Compute.".
+  for (const CameraImuCaptureStatus* after : {&s, &left}) {
+    ClockWatch w;
+    bool said = false;
+    using Step = std::pair<const CameraImuCaptureStatus*, Ask>;
+    for (const auto& [status, ask] : {Step(&s, Ask::PressCompute), Step(&unsure, Ask::CameraClockCheckedStill), Step(after, Ask::PressCompute)}) {
+      auto now = judge_camera_imu(*status, 70, said);
+      w.watch(*status, said, now);
+      EXPECT_TRUE(now.enough);
+      EXPECT_EQ(static_cast<int>(now.ask.ask), static_cast<int>(ask)) << now.next;
+      EXPECT_EQ(now.notes, std::vector<std::string>{});
+      said = now.enough;
+    }
+  }
   ClockWatch watch;
   auto v = judge_camera_imu(s, 70);
   watch.watch(s, false, v);

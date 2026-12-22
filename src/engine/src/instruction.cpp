@@ -81,6 +81,8 @@ std::string sentence(const Instruction& i) {
     case Ask::ImuClockFailed: return "The IMU's clock failed, so ENOUGH is taken back. Keep turning until it returns, or stop and collect again.";
     case Ask::CameraClockChecked: return "Nearly there: keep turning while the camera's clock is checked.";
     case Ask::ImuClockChecked: return "Nearly there: keep turning while the IMU's clock is checked.";
+    case Ask::CameraClockCheckedStill: return "Keep turning about 10 s more while the camera's clock is checked, then press Compute.";
+    case Ask::ImuClockCheckedStill: return "Keep turning about 10 s more while the IMU's clock is checked, then press Compute.";
     case Ask::CameraFirst: return "Stop here and calibrate the camera first: only then can the turning be counted.";
   }
   return {};

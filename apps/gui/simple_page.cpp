@@ -489,6 +489,7 @@ void SimplePage::say(const QString& headline, Tone tone, const QString& hint, co
   notes_->setText(notes.join("\n\n"));
   notes_->setVisible(!notes.isEmpty());
   command_->hide();
+  asked_ = ask.ask;
   // The full sentence a picture stands for: also under Details. One that is open stays open while the sentence changes.
   QStringList behind = details;
   if (BoardPicture::draws(ask)) behind.prepend(hint);
@@ -504,7 +505,8 @@ void SimplePage::mark_next() {
   as(check_, check);
   const bool outdated = stage_ == Stage::InUse && (panel_->tone() == Tone::Attention || panel_->tone() == Tone::Failed);
   as(start_, !check && (outdated || stage_ == Stage::Idle || stage_ == Stage::Failed || (stage_ == Stage::Collected && !enough)));
-  as(compute_, enough);  // "Compute anyway" is not advised
+  // "Compute anyway" is not advised; nor is Compute while a clock is checked: it can be pressed, and the instruction says to wait.
+  as(compute_, enough && asked_ != engine::Ask::CameraClockCheckedStill && asked_ != engine::Ask::ImuClockCheckedStill);
   as(use_, true, use_->text() == "Use this result" ? "main" : "careful");
 }
 

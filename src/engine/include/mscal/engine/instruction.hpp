@@ -54,6 +54,8 @@ enum class Ask {
   ImuClockFailed,
   CameraClockChecked,  // ENOUGH waits for it: keep turning
   ImuClockChecked,
+  CameraClockCheckedStill,  // the same after ENOUGH was said, which stays
+  ImuClockCheckedStill,
   CameraFirst,
 };
 

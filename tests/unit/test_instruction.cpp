@@ -119,6 +119,15 @@ void camera_imu() {
   expect(but([](auto& o) { o.excitation[0] = 0.05; }), Ask::OneAxisAtATime, "Turn about one axis at a time: first one, then the next.");
   expect(but([](auto& o) { o.camera_unsure = true; }), Ask::CameraClockChecked, "Nearly there: keep turning while the camera's clock is checked.");
   expect(but([](auto& o) { o.imu_unsure = true; }), Ask::ImuClockChecked, "Nearly there: keep turning while the IMU's clock is checked.");
+  const auto after_enough = [&](bool camera, bool imu) {
+    auto o = s;
+    o.camera_unsure = camera, o.imu_unsure = imu;
+    return judge_camera_imu(o, 70, true);
+  };
+  expect(after_enough(true, false), Ask::CameraClockCheckedStill, "Keep turning about 10 s more while the camera's clock is checked, then press Compute.");
+  expect(after_enough(false, true), Ask::ImuClockCheckedStill, "Keep turning about 10 s more while the IMU's clock is checked, then press Compute.");
+  expect(after_enough(true, true), Ask::CameraClockCheckedStill, "Keep turning about 10 s more while the camera's clock is checked, then press Compute.");
+  expect(after_enough(false, false), Ask::PressCompute, "Press Compute.");
   for (const bool camera_fails : {true, false}) {
     auto ran = s;
     ran.camera_clock.timed_by = "ros_header", ran.imu_clock.timed_by = "own";
