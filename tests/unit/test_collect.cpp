@@ -821,6 +821,48 @@ TEST(LidarImuLive, TheRecordedStampsDoNotChangeTheVerdictOfAReplay) {
   fs::remove_all(base);
 }
 
+TEST(LidarImuLive, AnImuClockThatStandsStillIsSaidOfTheLidar) {
+  const fs::path base = fs::temp_directory_path() / ("mscal_li_still_" + new_id("t"));
+  const fs::path seq = lidar_imu_recording(base / "seq", 3);
+  RecordRequest rec;
+  rec.options.out_dir = base / "rec", rec.options.wait_when_full = true, rec.options.min_free_bytes = 1 << 20;
+  devices::ReplayOptions ro;
+  ro.speed = 0, ro.streams = {"lidar0", "imu0"};
+  ro.clocks["lidar0"] = {0, 0, 0, 0.012, 0.002}, ro.clocks["imu0"] = {0, 0, 0, 0.001, 0.0002};
+  ASSERT_TRUE(record(*devices::make_replay_device(seq, "auto", ro).value(), rec).ok());
+  const fs::path stamps = base / "rec" / "mav0" / "imu0" / "device_stamps.csv";
+  std::istringstream in(read_file(stamps).value());
+  std::ostringstream still;
+  for (std::string l; std::getline(in, l);) {
+    const auto a = l.find(','), b = a == std::string::npos ? a : l.find(',', a + 1);
+    still << (l.empty() || l[0] == '#' || b == std::string::npos ? l : l.substr(0, a + 1) + "315964782000000000" + l.substr(b)) << "\n";
+  }
+  std::ofstream(stamps) << still.str();
+  auto engine = Engine::create_workspace(base / "ws", "li", model::WorkspaceKind::Project).value();
+  CollectRequest r;
+  r.kind = CollectKind::LidarImu;
+  r.lidar_sensor = collect_sensor(*engine, model::SensorRole::Lidar).value();
+  r.imu_sensor = collect_sensor(*engine, model::SensorRole::Imu).value();
+  r.min_free_bytes = 1 << 20;
+  ro = {}, ro.speed = 0, ro.streams = {"lidar0", "imu0"}, ro.recorded_stamps = true;
+  auto c = Collector::start(*engine, devices::make_replay_device(base / "rec", "auto", ro).value(), r);
+  ASSERT_TRUE(c.ok()) << c.error().to_string();
+  CollectStatus s;
+  const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(120);
+  do {
+    s = c.value()->status();
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  } while (s.state != CollectState::Ready && s.state != CollectState::Failed && std::chrono::steady_clock::now() < end);
+  ASSERT_EQ(s.state, CollectState::Ready) << s.error;
+  std::string all;
+  for (const auto& w : s.warnings) all += w + "\n";
+  EXPECT_NE(all.find("timestamps stand still, so the time its data arrived is used. The time offset between LiDAR and IMU will be inexact."), std::string::npos) << all;
+  EXPECT_EQ(all.find("camera"), std::string::npos) << all;
+  c.value().reset();
+  engine.reset();
+  fs::remove_all(base);
+}
+
 TEST_F(CollectTest, IntrinsicsFromCollectingToAPassedValidation) {
   auto dev = std::make_unique<ScriptedDevice>();
   dev->images = board_images(45);
@@ -1416,6 +1458,7 @@ TEST_F(CollectTest, ALateSampleIsNotAMissingOne) {
     for (const auto& w : s.warnings) all += w + "\n";
     EXPECT_EQ(all.find("IMU data is missing") != std::string::npos, k.missing) << all;
     EXPECT_EQ(all.find("timestamps stand still") != std::string::npos, k.frozen) << all;
+    EXPECT_EQ(all.find("The time offset between camera and IMU will be inexact.") != std::string::npos, k.frozen) << all;
     if (k.gap_s > 0) {
       const auto at = all.find("about ");
       ASSERT_NE(at, std::string::npos) << all;

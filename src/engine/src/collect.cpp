@@ -1241,8 +1241,8 @@ struct Collector::Impl final : RecordObserver {
   std::vector<std::string> data_warnings() const {  // under mu
     std::vector<std::string> w;
     if (imu_device_stamps > 50 && imu_device_stuck * 2 > imu_device_stamps) {
-      w.push_back("The IMU's own timestamps stand still, so the time its data arrived is used. The time offset between camera and IMU "
-                  "will be inexact. A GNSS-timed IMU does this until it has satellite time.");
+      w.push_back(std::string("The IMU's own timestamps stand still, so the time its data arrived is used. The time offset between ") +
+                  (uses_lidar(req.kind) ? "LiDAR" : "camera") + " and IMU will be inexact. A GNSS-timed IMU does this until it has satellite time.");
     }
     const auto missing = [&](std::size_t lost, std::size_t got, const char* what) {
       if (lost == 0) return;
