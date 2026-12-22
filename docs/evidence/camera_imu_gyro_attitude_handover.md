@@ -135,7 +135,9 @@ second answer possible, 6 mm away, and small things decide between the two. Abou
 | EuRoC, as in step 3 / none left out | 6.0 / 6.0 mm | 1.7 / 1.7 mm | 0.3 (0.4) / 0.3 (0.4) mm |
 
 **So no triple is left out, only weighed down** (the program's rule; step 3 above is changed). The reason is the jump, not the distance from the reference. Tried where triples are really wrong
-(`e36_bad_triples.py`: "wrong" means that in 5 % of the pictures all corners are 10 to 30 px off in one direction). Middle of the cases, distance / halves in mm, then the largest move for 0.05 deg:
+(`e36_bad_triples.py`: "wrong" means that in 5 % of the pictures all corners are 10 to 30 px off in one direction). Middle of the cases, distance / halves in mm, then the largest move for 0.05 deg.
+**Do not compare today's 89 and 91 mm in the simulated rows with the 26 mm in `camera_imu_methods.md`:** the pictures here have a smooth error of 0.5 px, there 0.18 px, which gives the rig's turning error
+(read from the settings of the two scripts; the 26 mm were not run again).
 
 | | cases | leaving out | **weighing down** | all alike | today's method |
 |---|---|---|---|---|---|
@@ -156,9 +158,9 @@ second answer possible, 6 mm away, and small things decide between the two. Abou
 
 - Weighing down moves by 0.9 mm at most in all 32 cases (leaving out: 6.2). Its price: with wrong pictures **and** few of them its halves are worse than with leaving out (EuRoC, both: 14.2 against 9.5 mm).
 - Treating all alike is not robust: halves up to 27 mm with wrong pictures.
-- The simulated recipe here has a smooth error of 0.5 px in every picture; the 26 mm of today's method in `camera_imu_methods.md` belong to 0.18 px, which gives the rig's turning error. The 89 mm are not comparable with it.
 - On TUM-VI today's method stays nearer to the reference in every case but the noisy one, by about 1 to 2.5 mm. **No cause known for that rest.**
-- **Today's method** also has a hard limit (4 medians). It moves by 1.4 mm at most (TUM-VI, own intrinsics; usually 0.1 to 0.7): the same kind of step, far smaller.
+- **Today's method** also has a hard limit (4 medians). It moves by 1.4 mm at most (TUM-VI, own intrinsics; usually 0.1 to 0.7): the same kind of step, far smaller. Known, and decided 2026-12-23: no action.
+- Limits of this test: one kind of wrong picture, one share (5 %), 1 to 4 seeds or sessions per case.
 
 **It is not the half pixel** of separated corners (KI-18): taking it out turns TUM-VI's R_ci by 0.064 deg here and the lever arm goes from 4.8 to 5.0 mm. EuRoC's shift is
 about 0.4 ms from what is expected; not explained.
