@@ -117,6 +117,23 @@ What to do, in this order:
 3. **The six sides, 3 min.** Tells the accelerometer from the focal length.
 4. **The two boards.** Only this says what the right focal length is.
 
+### Two more things looked at (2026-12-22, from `aprilgrid_half_pixel.md` on the branch `work/half-pixel`)
+
+**The AprilGrid's corners cannot be the cause (calculated, not measured).** All corners off by half a pixel to one side move the board to the side, by the same angle
+everywhere; no distance along the view changes. If every tag were found too small by 0.5 px on each side, for want of refinement, the path along the view would change by
+0.10 to 0.17 % (from 1.7 to 2.9 m away). 1.2 % needs 5.9 to 3.4 px, where the corners fit within about 0.6 px. Corners that are not refined can add noise
+to the turning, and that is one of the reasons why today's method fails; how much was not measured.
+
+**The AprilGrid gives another focal length than the checkerboard, and the difference is large.** Stored results of this camera: checkerboard 2424 px (in use), AprilGrid
+2202 px (2026-12-16) and 2137 px (2026-12-11), so 9 to 12 % less. Today's camera + IMU pictures prefer 3.5 to 15 % less as well. Above that is called not credible because
+the board was hardly tilted. But it is the same direction each time, so chance alone is a poor explanation.
+
+- The IMU speaks against 2137 to 2202 px: by rig 3 the focal length in use is about 1.2 % too long, not 10.
+- Not explained. Candidates: too little tilt together with an AprilGrid whose middle is **high** (that makes fx too short; see the simulation below for the size with
+  enough tilt), or the corners themselves.
+- So a large difference between the two boards may well come out again. It is then **no** proof of a moved lens, and the AprilGrid's value is not to be adopted for it.
+  The ruler across the AprilGrid matters as much as the one across the checkerboard.
+
 ### What bends the focal length (Simulation)
 
 A full intrinsics fit on 18 pictures; 0.5 px of noise for the spread, 0.05 px for the effect of the bow. The board is bowed like a cylinder, its middle
