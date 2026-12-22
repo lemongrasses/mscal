@@ -196,6 +196,7 @@ Living documents change as work goes on; records describe finished work and are 
 | [evidence/imu_noise.md](evidence/imu_noise.md) | units, parity with MATLAB, TUM-VI result | evidence log |
 | [evidence/camera_imu_live.md](evidence/camera_imu_live.md) | the first live camera + IMU recording: why it failed; each stream timed by its own clock; how the AprilGrid is printed | evidence log |
 | [evidence/aprilgrid_print.md](evidence/aprilgrid_print.md) | how the program decides the way an AprilGrid is searched; seven recordings, a simulation | evidence log |
+| [evidence/two_boards.md](evidence/two_boards.md) | checkerboard and AprilGrid solved together; the AprilGrid is bent by 7 mm; blur and corner refinement (KI-22, KI-23) | evidence log |
 | [evidence/aprilgrid_half_pixel.md](evidence/aprilgrid_half_pixel.md) | KI-18: AprilGrid corners half a pixel off; cause, effect on results, proposed change | evidence log |
 | [evidence/alike_pictures.md](evidence/alike_pictures.md) | taking the best of alike pictures instead of the first: compared on seven recordings, not adopted | record |
 | [evidence/corner_reach.md](evidence/corner_reach.md) | intrinsics validator 1.3: one hold of the board counts once in `radial_coverage`; which stored results that changes | evidence log |

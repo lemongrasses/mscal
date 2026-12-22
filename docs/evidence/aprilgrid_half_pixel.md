@@ -54,7 +54,7 @@ Separated minus not separated, mean over all corners, px, x / y. This shows a *d
 | Rig 2026-12-11 19:24 | -0.44 / -0.44 px |
 
 On EuRoC the refinement finds the same corner wherever it starts. On the rig the corner follows its start almost fully, so the library's half pixel stays in (KI-22).
-The likely reason is small gaps plus blur, as in the simulation; gap and blur of the rig's pictures were not measured in pixels.
+The reason is the blur, 1.8 to 1.95 px on the rig against 0.7 px on EuRoC; the gaps are small on both (`two_boards.md`).
 
 ## Principal point
 
@@ -98,7 +98,7 @@ It cannot confirm the half pixel, and the half pixel does not explain it. The st
 | AprilGrid 12-16 (not separated) | 2201.6 | 934.0 | 594.0 |
 | AprilGrid 12-11 19:24 (separated) | 2137.0 | 906.4 | 637.3 |
 
-They differ by 10 to 38 px in the principal point and by 9 to 12 % in the focal length. Taking out 0.5 px changes none of the conclusions drawn then.
+(Most of it comes from a bent AprilGrid, found later: `two_boards.md`.) They differ by 10 to 38 px in the principal point and by 9 to 12 % in the focal length. Taking out 0.5 px changes none of the conclusions drawn then.
 
 ## Camera + IMU
 
@@ -136,6 +136,6 @@ length that is 0.075° about two axes, on the rig 0.012 to 0.013°. A note in th
 
 ## Not covered
 
-- EuRoC `cam_april` cam1: the principal point is not calculated yet. The difference of 10 px between the two ways on cam0 is not explained.
+- EuRoC `cam_april` cam1 (106 pictures) gives +1.5 / -4.3 px between the two ways, so it does not confirm the half pixel either. The difference of 10 px on cam0 is not explained.
 - One simulated board, seen without perspective or lens distortion worth naming; the half-size search used while collecting was not measured by itself.
 - TUM-VI is two cameras of one rig, so the 13 separated results are not 13 independent proofs.

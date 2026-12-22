@@ -17,14 +17,25 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
-## KI-22 On the rig's AprilGrid pictures the corners are in effect not refined — open, found 2026-12-22
+## KI-23 A bent board gives a wrong focal length, and no check sees it — open, found 2026-12-22
+
+- Seen: the rig's AprilGrid gives 2173 px, the checkerboard 2420 px. The AprilGrid is bent: its edges 7 mm (left, right) and 3 mm (top, bottom) behind the middle, as
+  far as pictures of three days tell. With that shape it gives 2383 to 2401 px. The ruler has not confirmed it yet.
+- Cause: every calculation takes the board as flat. In a simulation 4 mm cost 80 px of 2420.
+- Effect: intrinsics and distances from that board are wrong. The error shown stays under 1 px. The intrinsics in use come from the checkerboard. That one is
+  probably twisted by about 1 mm, worth 0.3 % of the focal length; the method is good to 1 to 2.5 mm.
+- Next: the ruler; a flat AprilGrid. Then a warning in the program when a board seems bent by more than 3 mm. `docs/evidence/two_boards.md`.
+
+## KI-22 On the rig's AprilGrid pictures the corners are in effect not refined — open, cause measured 2026-12-22
 
 - Seen: two rig recordings (2026-12-11 19:24 and 2026-12-16), searched *not separated*. Start the refinement half a pixel further left and up, and the
   corners end up about 0.44 px further left and up, on average. On EuRoC they end up in the same place (0.01 px).
-- Effect: the corners are only as good as the tag search leaves them. That bears on the rig's camera + IMU scale and on the focal length from the
-  AprilGrid, which is 9 to 12 % below the checkerboard's. How much of either comes from this is not known.
-- Cause: likely small gaps between tag and square plus blur; the simulation does the same there. Gap and blur of the rig's pictures are not measured.
-- Next: measure both in pixels, and say which board distance or print would make the refinement work. Numbers: `docs/evidence/aprilgrid_half_pixel.md`.
+- Cause: the rig's pictures are blurred by 1.8 to 1.95 px (EuRoC 0.7 px), and the refinement looks only 2 px around. The gaps are not the difference (0.7 and
+  0.5 px). The blur hardly depends on movement; probably focus.
+- Effect: the corners are only as good as the tag search leaves them. **Not** the cause of the AprilGrid's short focal length: that stays with well
+  refined corners, and comes from a bent board (KI-23).
+- Next: a window of 4 to 6 px makes it work on the rig. EuRoC and TUM-VI have to be calculated with it first; it changes results, so new algorithm versions, together with KI-18. Look at the focus of the
+  camera. Numbers: `docs/evidence/two_boards.md`.
 
 ## KI-21 While collecting, camera and IMU are timed by arrival, not by their own stamps — open, found 2026-12-22
 
