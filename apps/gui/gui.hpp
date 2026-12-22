@@ -483,6 +483,7 @@ class TaskPage : public Page {
  private:
   void load_task(const std::string& id);
   void new_task();
+  void choose_default_method();  // of the kind that is chosen; for a new task, never for one that has its method
   void save_task();
   void run_task();
   void mark_next();

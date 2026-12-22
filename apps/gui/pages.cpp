@@ -14,6 +14,7 @@
 #include <QPlainTextEdit>
 #include <QProgressBar>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSplitter>
 #include <QTableWidget>
 #include <QTabWidget>
@@ -522,6 +523,7 @@ void TaskPage::refresh() {
   }
   if (algorithm_->count() == 0) {
     for (const auto& a : engine_->registry().algorithms()) algorithm_->addItem(qs(a->info().title), qs(a->info().id));
+    choose_default_method();
   }
   if (draft_) {  // an unsaved new task stays in the form
     dataset_->setCurrentIndex(std::max(0, dataset_->findData(cur_ds)));
@@ -572,9 +574,18 @@ void TaskPage::mark_next() {
   set_role(run_btn_, !task_id_.empty() && !has_result && run_btn_->isEnabled() ? "main" : "");
 }
 
+void TaskPage::choose_default_method() {
+  const auto chosen = engine_->registry().algorithm(ss(algorithm_->currentData().toString()));
+  const auto def = chosen ? engine_->registry().default_for(chosen->info().kind) : nullptr;
+  if (!def) return;  // none is marked: nothing is guessed, the choice stays
+  const QSignalBlocker quiet(algorithm_);  // the caller builds the forms
+  algorithm_->setCurrentIndex(algorithm_->findData(qs(def->info().id)));
+}
+
 void TaskPage::new_task() {
   task_id_.clear();
   draft_ = true;
+  if (engine_) choose_default_method();
   tasks_->clearSelection();
   name_->setText("camera intrinsics");
   rebuild_forms(ss(algorithm_->currentData().toString()));

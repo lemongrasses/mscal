@@ -29,6 +29,7 @@
 #include "gui_test_util.hpp"
 #include "lidar_camera_scene.hpp"
 #include "lidar_imu_scene.hpp"
+#include "mscal/algorithms/algorithm.hpp"
 #include "mscal/core/ids.hpp"
 #include "synthetic.hpp"
 
@@ -956,6 +957,47 @@ TEST(GuiFlow, LidarCameraAdoptedWithCautionThenOutdatedByRecalibration) {
   EXPECT_EQ(next->text(), "Run again");
   EXPECT_EQ(status_row_label(w, "lidar_camera"), "Outdated — upstream result changed");
   w.close();
+  fs::remove_all(root);
+}
+
+// A made-up second method of a kind, to see which one a new task is given. It is never run.
+class OtherMethod final : public algorithms::Algorithm {
+ public:
+  OtherMethod() {
+    info_.id = "test.other_camera_imu", info_.version = "1.0.0", info_.kind = "camera_imu", info_.title = "Other method";
+    info_.sensors = {{model::SensorRole::Camera, "camera"}, {model::SensorRole::Imu, "imu"}};
+  }
+  const algorithms::AlgorithmInfo& info() const override { return info_; }
+  Status check_settings(const Json&) const override { return ok_status(); }
+  algorithms::RunOutput run(const algorithms::RunContext&) override { return {}; }
+
+ private:
+  algorithms::AlgorithmInfo info_;
+};
+
+// Last in this file: the method stays registered for what runs after it in the same process.
+TEST(GuiFlow, ANewTaskGetsTheDefaultMethodOfItsKind) {
+  ui_test::App app;
+  algorithms::Registry::builtin().add(std::make_shared<OtherMethod>());
+  const auto def = algorithms::Registry::builtin().default_for("camera_imu");
+  ASSERT_NE(def, nullptr);
+  const fs::path root = fs::temp_directory_path() / ("mscal_flow_default_" + new_id("t"));
+  {
+    MainWindow w;
+    w.show();
+    ASSERT_TRUE(w.open_or_create(QString::fromStdString(root.string())));
+    QWidget* tasks = open_tab(w, "Tasks");
+    QComboBox* method = nullptr;
+    for (auto* c : tasks->findChildren<QComboBox*>()) if (c->findData("test.other_camera_imu") >= 0) method = c;
+    ASSERT_NE(method, nullptr);
+    method->setCurrentIndex(method->findData("test.other_camera_imu"));  // as after a look at a task with this method
+    button(tasks, "New task")->click();
+    EXPECT_EQ(method->currentData().toString(), qs(def->info().id));
+    method->setCurrentIndex(method->findData("test.other_camera_imu"));  // the other one can still be chosen
+    tasks->findChild<QLineEdit*>("task_name")->setText("kept");
+    open_tab(w, "Workflow"), open_tab(w, "Tasks");
+    EXPECT_EQ(method->currentData().toString(), "test.other_camera_imu");
+  }
   fs::remove_all(root);
 }
 
