@@ -6,7 +6,9 @@
 #include <QLabel>
 #include <QPainter>
 #include <QPalette>
+#include <QProxyStyle>
 #include <QStyle>
+#include <QStyleOption>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -27,6 +29,7 @@ const char* const kAccentSoft = "#e3edfd";
 const char* const kHover = "#eef1f5";
 const char* const kOff = "#eceef1";
 const char* const kOffWords = "#6b717a";
+const char* const kOffTick = "#a3a9b1";
 struct Shade {
   const char *name, *ink, *soft;
 };
@@ -94,12 +97,27 @@ QString sheet() {
   return q;
 }
 
+// Fusion takes the tick of a locked box from the locked words, which are dark enough to be read: the box then looks as if it could be
+// changed. The tick is lighter here, on the grey ground of what is locked.
+class Style : public QProxyStyle {
+ public:
+  Style() : QProxyStyle("Fusion") {}
+  void drawPrimitive(PrimitiveElement e, const QStyleOption* o, QPainter* g, const QWidget* w) const override {
+    const auto* b = qstyleoption_cast<const QStyleOptionButton*>(o);
+    if (e != PE_IndicatorCheckBox || !b || (o->state & State_Enabled)) return QProxyStyle::drawPrimitive(e, o, g, w);
+    QStyleOptionButton locked(*b);
+    locked.palette.setColor(QPalette::Text, QColor(kOffTick));
+    locked.palette.setColor(QPalette::Base, QColor(kOff));
+    QProxyStyle::drawPrimitive(e, &locked, g, w);
+  }
+};
+
 }  // namespace
 
 void put_on_look() {
   if (qApp->property("mscal_look").toBool()) return;
   qApp->setProperty("mscal_look", true);
-  QApplication::setStyle("Fusion");
+  QApplication::setStyle(new Style);  // the application owns it
   // Ubuntu, where it is installed. Else what the desktop has, a little smaller: most others are wider.
   const bool ubuntu = QFontDatabase().hasFamily("Ubuntu");
   QFont f(ubuntu ? QString("Ubuntu") : QApplication::font().family());

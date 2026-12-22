@@ -10,6 +10,7 @@
 #include <map>
 #include <set>
 
+#include <QCheckBox>
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QListWidget>
@@ -420,6 +421,22 @@ TEST_F(GuiLook, ACandidateFromStartToUse) {
   ui_test::on_modal([&](QWidget* m) { keep("44_adopt", m), m->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click(); });
   b("simple_use")->click();
   advanced("62_candidate");
+}
+
+// The tick of a box that cannot be changed is clearly lighter than that of one that can.
+TEST_F(GuiLook, ALockedTickLooksLocked) {
+  window();
+  QCheckBox box(w_.get());
+  box.setChecked(true);
+  box.resize(40, 40);
+  const auto darkest = [&](bool enabled) {
+    box.setEnabled(enabled);
+    const QImage at = box.grab().toImage();
+    int dark = 255;
+    for (int y = 0; y < at.height(); ++y) for (int x = 0; x < at.width(); ++x) dark = std::min(dark, qGray(at.pixel(x, y)));
+    return dark;
+  };
+  EXPECT_GT(darkest(false), darkest(true) + 60);
 }
 
 TEST_F(GuiLook, Euroc) {
