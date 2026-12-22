@@ -1,10 +1,10 @@
 include(GoogleTest)
 
-# mscal_add_test(<name> SOURCES <files...> LIBS <targets...> [LABEL <label>])
+# mscal_add_test(<name> SOURCES <files...> LIBS <targets...> [LABEL <label>] [TIMING <Suite.Test>])
 # Label "timing": the test depends on real time (a source at its own rate, a killed process, a deadline).
-# scripts/ci_tests.sh runs those in a pass of their own, after the heavy tests.
+# scripts/ci_tests.sh runs those in a pass of their own, after the heavy tests. TIMING: only this test of the program.
 function(mscal_add_test name)
-  cmake_parse_arguments(T "" "LABEL" "SOURCES;LIBS;ENVIRONMENT;ENVIRONMENT_MODIFICATION" ${ARGN})
+  cmake_parse_arguments(T "" "LABEL;TIMING" "SOURCES;LIBS;ENVIRONMENT;ENVIRONMENT_MODIFICATION" ${ARGN})
   add_executable(${name} ${T_SOURCES})
   target_link_libraries(${name} PRIVATE ${T_LIBS} GTest::gtest_main)
   target_compile_definitions(${name} PRIVATE
@@ -21,9 +21,16 @@ function(mscal_add_test name)
     list(APPEND props ENVIRONMENT_MODIFICATION "${T_ENVIRONMENT_MODIFICATION}")
   endif()
   if(props)
-    gtest_discover_tests(${name} DISCOVERY_TIMEOUT 60 PROPERTIES ${props})
+    list(PREPEND props PROPERTIES)
+  endif()
+  if(T_TIMING)
+    gtest_discover_tests(${name} DISCOVERY_TIMEOUT 60 TEST_FILTER "-${T_TIMING}" ${props})
+    if(NOT props)
+      set(props PROPERTIES)
+    endif()
+    gtest_discover_tests(${name} DISCOVERY_TIMEOUT 60 TEST_LIST ${name}_TIMING_TESTS TEST_FILTER "${T_TIMING}" ${props} LABELS timing)
   else()
-    gtest_discover_tests(${name} DISCOVERY_TIMEOUT 60)
+    gtest_discover_tests(${name} DISCOVERY_TIMEOUT 60 ${props})
   endif()
 endfunction()
 

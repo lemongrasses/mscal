@@ -79,6 +79,9 @@ mscal task create --kind lidar_imu --sensor ouster --sensor imu0 --dataset lates
     same build, installed and smoke-tested (`scripts/package_check.sh`).
   - Tests that depend on real time (label `timing`) run in a pass of their own after the others (`scripts/ci_tests.sh`).
     A skipped test that `tests/expected_skips.txt` does not allow fails its job.
+    `CollectTest.APictureTheRunDropsSupportsNothing` runs there too: 203 s alone and 250 to 420 s beside others when emulated
+    (9 to 18 s on x86, 30 s on the Jetson), and it gives up after 300 s. By reading the test, not measured: its scripted camera
+    searches every picture itself and then waits for a multiple of that time. Making it cheaper is open.
   - The package needs a commit: with a modified tracked file the script stops at once, or use `--no-package` while
     developing. `--quick`, `--no-arm64`, `--native-arm64` (compiled under QEMU, slow: for milestones), `--no-ros2`,
     `--no-datasets` and `--act` are explained in the script.
