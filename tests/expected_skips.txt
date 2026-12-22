@@ -7,6 +7,7 @@ always DatasetFlow.EurocIntrinsicsCameraImuAndUnsuitableImuNoise
 always DatasetFlow.TumViStaticImuNoise
 always DatasetFlow.KittiLidarCameraFailedValidationIsExplained
 always DatasetFlow.HiltiLidarImuFailedValidationIsExplained
+always GuiLook.Euroc
 no-datasets CaptureTest.EurocCamApril
 no-datasets ImuCaptureDataset.TumViStaticRecordingIsLongEnough
 no-datasets CameraImuCaptureDataset.EurocImuAprilIsEnough
