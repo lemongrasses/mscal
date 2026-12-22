@@ -83,6 +83,16 @@ TEST(CameraImuCapture, WeakAxesAreNamedAndAllAxesAreEnough) {
   EXPECT_NE(hints.find("rotate more about y"), std::string::npos) << hints;
   EXPECT_EQ(hints.find("rotate more about z"), std::string::npos) << hints;
   EXPECT_NE(hints.find("Little translation"), std::string::npos) << hints;
+  // Each hint has the name of what it asks for beside it.
+  ASSERT_EQ(st.asks.size(), st.hints.size());
+  for (std::size_t i = 0; i < st.hints.size(); ++i) {
+    const auto says = [&](const char* words) { return st.hints[i].find(words) != std::string::npos; };
+    EXPECT_EQ(st.asks[i].ask == Ask::TurnMore, says("rotate more about")) << st.hints[i];
+    // Without a picture only what is known to have none; a new hint has to be entered here or named.
+    EXPECT_EQ(st.asks[i].ask == Ask::Other, says("No intrinsics adopted")) << st.hints[i];
+    EXPECT_EQ(st.asks[i].ask == Ask::MoveAlongAxes, says("Little translation")) << st.hints[i];
+    if (st.asks[i].ask == Ask::TurnMore) EXPECT_EQ(st.asks[i].axis, says("about x") ? 0 : 1) << st.hints[i];
+  }
   // Rotation about every axis, with translation: enough.
   const auto d2 = write_recording(*e, root / "all", [](double t) {
     // several cycles in 3 s at different frequencies: independent axes

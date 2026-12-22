@@ -50,6 +50,9 @@ std::string fmt(const char* f, double a, double b = 0) {
   return s;
 }
 
+// The name and the sentence together, so that they cannot drift apart.
+void tell(CollectVerdict& v, const Instruction& i) { v.ask = i, v.next = sentence(i); }
+
 CollectBar bar(std::string id, std::string label, double progress, bool ok, std::string text) {
   CollectBar b;
   b.id = std::move(id), b.label = std::move(label), b.text = std::move(text);
@@ -121,24 +124,23 @@ CollectVerdict judge_intrinsics(const CaptureCoverage& c, const RadialReach& r, 
     v.notes.push_back(fmt("The board's corners fit only to %.2f px (at most %.2f): check the board in Settings, keep it flat and hold it still.",
                           t.rms_px, limits.rms_px));
   }
-  const char* quarter[4] = {"top left", "top right", "bottom right", "bottom left"};
   const auto far = std::min_element(r.quarter_px.begin(), r.quarter_px.end()) - r.quarter_px.begin();
   CollectMap& m = v.map;
   m.width = r.width, m.height = r.height;
   m.centre_x = r.centre_x, m.centre_y = r.centre_y;
   m.reached_px = reach_px, m.needed_px = std::max(0.0, need);
   m.columns = r.columns, m.rows = r.rows, m.cells = r.cells;
-  std::string better;  // the position bar furthest from full
+  std::optional<Instruction> better;  // the position bar furthest from full
   std::optional<std::array<double, 2>> better_at;
   if (!v.bars[2].ok) {
-    better = "Bring the board closer, until it nearly fills the picture.";
+    better = Instruction{Ask::Closer};
   } else if (!v.bars[0].ok) {
     const bool left = c.x_min > 1 - c.x_max;
-    better = std::string("Move the board to the far ") + (left ? "left" : "right") + " of the picture.";
+    better = Instruction{Ask::ToSide, {}, left ? Side::Left : Side::Right};
     better_at = {(left ? 0.1 : 0.9) * r.width, 0.5 * r.height};
   } else if (!v.bars[1].ok) {
     const bool top = c.y_min > 1 - c.y_max;
-    better = std::string("Move the board to the ") + (top ? "top" : "bottom") + " of the picture.";
+    better = Instruction{Ask::ToSide, {}, top ? Side::Top : Side::Bottom};
     better_at = {0.5 * r.width, (top ? 0.1 : 0.9) * r.height};
   }
   // Towards that corner of the picture, on the circle to reach.
@@ -151,31 +153,31 @@ CollectVerdict judge_intrinsics(const CaptureCoverage& c, const RadialReach& r, 
   // Far enough out, but some corner was visited less than twice (KI-15): advice; only that all of the reach comes from one visit
   // decides, while collecting. The one visited least; of several the one visited longest ago, so that it is not the corner the
   // board is in.
-  std::string again;
+  std::optional<Instruction> again;
   std::size_t again_in = 0;
   const std::size_t visits = std::accumulate(r.visits.begin(), r.visits.end(), std::size_t{0});  // 0: not counted
   if (reached && (visits > 0 || once)) {
     for (std::size_t q = 1; q < 4; ++q) {
       if (std::tie(r.visits[q], r.last_visit_ns[q]) < std::tie(r.visits[again_in], r.last_visit_ns[again_in])) again_in = q;
     }
-    if (r.visits[again_in] == 0 && visits > 0) again = std::string("Bring the board right into the ") + quarter[again_in] + " corner too.";
-    else if (r.visits[again_in] == 1 || once) again = std::string("Bring the board into the ") + quarter[again_in] + " corner once more, tilted another way.";
+    if (r.visits[again_in] == 0 && visits > 0) again = Instruction{Ask::IntoCornerToo, static_cast<int>(again_in)};
+    else if (r.visits[again_in] == 1 || once) again = Instruction{Ask::CornerOnceMore, static_cast<int>(again_in)};
   }
-  const bool one_visit = !again.empty() && (once || r.support_visits == 1);  // all of the reach rests on it
-  if (c.accepted == 0) v.next = "Show the whole board to the camera and hold it still for a moment.";
-  else if (t.solved && !tilted) v.next = "Tilt the board more: turn its left side, then its top, 20 to 40 degrees away from you.";
+  const bool one_visit = again && (once || r.support_visits == 1);  // all of the reach rests on it
+  if (c.accepted == 0) tell(v, {Ask::ShowBoard});
+  else if (t.solved && !tilted) tell(v, {Ask::TiltMore});
   else if (c.accepted >= 8 && !reached) {
-    v.next = std::string("Bring the board right into the ") + quarter[far] + " corner of the picture.";
+    tell(v, {Ask::IntoCorner, static_cast<int>(far)});
     point_to(static_cast<std::size_t>(far));
-  } else if (!v.enough && one_visit) v.next = again, point_to(again_in);
-  else if (!v.enough && !better.empty()) v.next = better, m.go_to = better_at;
-  else if ((!covered || c.accepted < pictures) && !again.empty()) v.next = again, point_to(again_in);
-  else if (!covered || c.accepted < pictures || !t.solved) v.next = "Keep going: show the board in a few more places.";
-  else if (!fits) v.next = "The pictures do not fit together: check the board in Settings.";
-  else v.next = "Press Compute.";
+  } else if (!v.enough && one_visit) tell(v, *again), point_to(again_in);
+  else if (!v.enough && better) tell(v, *better), m.go_to = better_at;
+  else if ((!covered || c.accepted < pictures) && again) tell(v, *again), point_to(again_in);
+  else if (!covered || c.accepted < pictures || !t.solved) tell(v, {Ask::MorePlaces});
+  else if (!fits) tell(v, {Ask::CheckBoard});
+  else tell(v, {Ask::PressCompute});
   if (m.width == 0) m.go_to.reset();  // no picture yet
-  if (v.enough && (one_visit || better.empty()) && !again.empty()) better = again;
-  if (v.enough && !better.empty()) v.notes.push_back("For an even better result: " + better);
+  if (v.enough && (one_visit || !better) && again) better = again;
+  if (v.enough && better) v.notes.push_back("For an even better result: " + sentence(*better));
   return v;
 }
 
@@ -188,15 +190,13 @@ bool ask_for_another_pose(CollectVerdict& v, const CaptureFrame& f) {
   }
   if (far >= v.map.needed_px) {
     v.map.go_to.reset();  // the board is there
-    v.next = "Tilt the board differently here: a picture like this one is taken already.";
+    tell(v, {Ask::TiltHere});
     return true;
   }
   // Nearly there. Further away, asking for the corner says it all.
   const double short_px = v.map.needed_px - far;
   if (far <= 0 || short_px > std::min(v.map.width / 8.0, v.map.height / 6.0)) return false;
-  const char* quarter[4] = {"top left", "top right", "bottom right", "bottom left"};
-  v.next = std::string("Further into the ") + quarter[*v.corner] + " corner, by about " + fmt("%.0f", std::ceil(100 * short_px / v.map.width)) +
-           " % of the picture's width, and tilt the board another way: a picture like this one is taken already.";
+  tell(v, {Ask::FurtherInCorner, v.corner, {}, {}, RigTurn::Unknown, static_cast<int>(std::ceil(100 * short_px / v.map.width))});
   return true;
 }
 
@@ -208,23 +208,11 @@ CollectVerdict judge_intrinsics_live(const CaptureCoverage& coverage, const Radi
   auto v = judge_intrinsics(coverage, reach, trial, limits, kLiveMargin);
   if (v.enough && !(board_settled && judge_intrinsics(coverage, fitted, trial, limits, kLiveMargin).enough)) {
     v.enough = false;
-    v.next = "Nearly there: hold on while the newest pictures are checked.";
+    tell(v, {Ask::HoldOn});
     v.notes.clear();
   }
   return v;
 }
-
-namespace {
-const char* on_the_rig(RigTurn t) {
-  switch (t) {
-    case RigTurn::Nod: return ": nod it up and down";
-    case RigTurn::LeftRight: return ": turn it left and right";
-    case RigTurn::SidewaysTilt: return ": tilt it sideways";
-    case RigTurn::Unknown: break;
-  }
-  return "";
-}
-}  // namespace
 
 CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration_s) {
   CollectVerdict v;
@@ -263,26 +251,26 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   for (std::size_t a = 0; a < 3; ++a) turns.share[a] = v.bars[a].progress, turns.ok[a] = v.bars[a].ok;
   turns.turn = s.turn;
   turns.apart = v.bars[3].progress, turns.apart_ok = v.bars[3].ok;
-  if (s.frames_seen == 0) v.next = "Keep the board fixed and point the camera at it.";
-  else if (breaking) v.next = "The IMU's data keeps breaking off. Stop, check its cable and driver, close other programs and collect again.";
-  else if (visible < 0.5) v.next = "Keep the board in the middle of the picture while you turn the rig.";
+  if (s.frames_seen == 0) tell(v, {Ask::PointAtBoard});
+  else if (breaking) tell(v, {Ask::ImuBreaksOff});
+  else if (visible < 0.5) tell(v, {Ask::KeepBoardInMiddle});
   else if (*weakest < s.required_rad_s) {
-    v.next = std::string("Turn the rig back and forth ") + (s.fast_turns_lost ? "more slowly, and for longer, about the IMU's " : "more about the IMU's ") + axis[weakest - s.rate_rms.begin()] + " axis" + on_the_rig(s.turn[static_cast<std::size_t>(weakest - s.rate_rms.begin())]) + ".";
     turns.next = static_cast<int>(weakest - s.rate_rms.begin());
+    tell(v, {s.fast_turns_lost ? Ask::TurnSlower : Ask::TurnMore, {}, {}, turns.next, s.turn[static_cast<std::size_t>(turns.next)]});
   } else if (s.excitation[0] < s.required_rad_s) {
-    v.next = "Turn about one axis at a time: first one, then the next.";
+    tell(v, {Ask::OneAxisAtATime});
     turns.one_at_a_time = true;
   }
   else if (s.motions_differ() && s.correlation < CameraImuCaptureStatus::kBelongTogether) {
-    v.next = "The camera and the IMU do not show the same motion. Check that both are fixed to this rig, and that the right camera and the right IMU are chosen in Settings.";
+    tell(v, {Ask::NotTheSameMotion});
   } else if (s.motions_differ()) {
-    v.next = "The board's motion and the IMU's agree too little. Collect again: turn more slowly and keep the whole board in the picture.";
-  } else if (duration_s < kMinCameraImuSeconds) v.next = "Good. Keep turning about every axis until the time is full.";
-  else if (!full && s.overlap_s <= 0) v.next = "Camera and IMU times do not overlap.";
-  else if (!unbroken) v.next = "Keep going: the IMU's data broke off, more of it without a gap is needed.";
-  else if (!full) v.next = "Keep going: the board must be seen in more pictures.";
-  else if (!calibrated) v.next = "Stop here and calibrate the camera first: only then can the turning be counted.";
-  else v.next = "Press Compute.";
+    tell(v, {Ask::AgreeTooLittle});
+  } else if (duration_s < kMinCameraImuSeconds) tell(v, {Ask::KeepTurning});
+  else if (!full && s.overlap_s <= 0) tell(v, {Ask::TimesApart});
+  else if (!unbroken) tell(v, {Ask::MoreWithoutGaps});
+  else if (!full) tell(v, {Ask::SeeBoardMore});
+  else if (!calibrated) tell(v, {Ask::CameraFirst});
+  else tell(v, {Ask::PressCompute});
   if (s.frames_seen > 0) v.turns = turns;
   if (s.resting && s.pairs_looked_at > 0) v.notes.push_back("Keep turning until you press Stop: standing still lowers what has been measured.");
   if (!s.intrinsics_adopted) v.notes.push_back("Calibrate the camera first: this step needs its result.");
@@ -323,25 +311,25 @@ CollectVerdict judge_lidar_imu(const LidarImuCaptureStatus& s) {
   for (std::size_t a = 0; a < 3; ++a) turns.share[a] = v.bars[a].progress, turns.ok[a] = v.bars[a].ok;
   turns.apart = v.bars[3].progress, turns.apart_ok = v.bars[3].ok;
   const bool breaking = s.pairs + s.gap_pairs >= 20 && support < s.required_support;
-  if (s.scans == 0) v.next = "Point the LiDAR at walls and corners and start turning the rig.";
-  else if (!s.clocks_known) v.next = "The IMU or the scans have no times of their own: LiDAR and IMU cannot be matched.";
-  else if (s.pairs + s.gap_pairs > 0 && s.overlap_s <= 0) v.next = "LiDAR and IMU times do not overlap.";
-  else if (breaking) v.next = "The IMU's data keeps breaking off. Stop, check its cable and driver, close other programs and collect again.";
-  else if (s.pairs == 0) v.next = "Keep the rig moving: no scan has IMU data around it yet.";
+  if (s.scans == 0) tell(v, {Ask::PointAtWalls});
+  else if (!s.clocks_known) tell(v, {Ask::NoTimes});
+  else if (s.pairs + s.gap_pairs > 0 && s.overlap_s <= 0) tell(v, {Ask::LidarTimesApart});
+  else if (breaking) tell(v, {Ask::ImuBreaksOff});
+  else if (s.pairs == 0) tell(v, {Ask::KeepMoving});
   else if (*weakest < s.required_rad_s) {
-    v.next = std::string("Turn the rig back and forth faster about the IMU's ") + axis[weakest - s.rate_rms.begin()] + " axis.";
     turns.next = static_cast<int>(weakest - s.rate_rms.begin());
+    tell(v, {Ask::TurnFaster, {}, {}, turns.next});
   } else if (s.excitation[0] < s.required_rad_s) {
-    v.next = "Turn about one axis at a time: first one, then the next.";
+    tell(v, {Ask::OneAxisAtATime});
     turns.one_at_a_time = true;
   } else if (s.angular_acceleration[0] < s.required_rad_s2) {
-    v.next = "Change more often how fast and which way you turn: start and stop the turns.";
+    tell(v, {Ask::ChangeSpeed});
   } else if (s.pairs < s.required_pairs) {
-    v.next = "Good. Keep turning until there are enough scans.";
+    tell(v, {Ask::KeepTurningForScans});
   } else if (!v.enough) {
-    v.next = "Keep going: more scans with IMU data without a gap are needed.";
+    tell(v, {Ask::MoreScansWithoutGaps});
   } else {
-    v.next = "Press Compute.";
+    tell(v, {Ask::PressCompute});
   }
   if (s.scans > 0) v.turns = turns;
   v.notes.push_back("Whether the LiDAR can follow its scans (walls and corners in view) shows only after Compute.");

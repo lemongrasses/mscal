@@ -114,6 +114,15 @@ TEST_F(CollectTest, LiveSessionsMeasureWhatTheRecordingShows) {
   for (std::size_t i : {std::size_t{0}, all.size() / 2}) {
     EXPECT_EQ(serial.value()->frame(i).value().corners, replay.value()->camera().frame(i).value().corners);
   }
+  for (const char* threads : {"4", "6", "8"}) {  // the same corners, however many search
+    SCOPED_TRACE(threads);
+    ::setenv("MSCAL_CHECK_THREADS", threads, 1);
+    auto other = CaptureSession::open(*engine_, d.value().id, "cam0", kBoard);
+    const bool done = other.ok() && other.value()->preload(all).ok();
+    ::unsetenv("MSCAL_CHECK_THREADS");
+    ASSERT_TRUE(done);
+    for (std::size_t i : all) EXPECT_EQ(other.value()->frame(i).value().corners, replay.value()->camera().frame(i).value().corners);
+  }
   for (std::size_t i = 0; i < replay.value()->frame_count(); ++i) {
     ASSERT_TRUE(replay.value()->frame(i).ok());
     (void)replay.value()->camera().offer(i);
@@ -142,9 +151,11 @@ TEST_F(CollectTest, LiveSessionsMeasureWhatTheRecordingShows) {
   // The reach is measured about the trial fit's principal point when there is one, as the validator does.
   EXPECT_NEAR(ta.cx, 320, 2);
   EXPECT_DOUBLE_EQ(ca.radial_reach(&ta).centre_x, ta.cx);
+  // The lit area too, in the camera's own step: with the IMU nothing asks for it and it is not measured.
+  ASSERT_TRUE(serial.value()->preload(all).ok());
   TrialFit moved = ta;
   moved.cx = 300;
-  EXPECT_GT(ca.radial_reach(&moved).valid_image_px, ca.radial_reach().valid_image_px + 5);
+  EXPECT_GT(serial.value()->radial_reach(&moved).valid_image_px, serial.value()->radial_reach().valid_image_px + 5);
   EXPECT_DOUBLE_EQ(ca.radial_reach().centre_x, 320);
   // A session over a dataset takes no pushed frames, and frames of one size only.
   EXPECT_FALSE(cb.push(sample(images[0], 1)).ok());

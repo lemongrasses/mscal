@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
+#include <cstring>
 #include <limits>
 #include <random>
 
@@ -531,6 +532,35 @@ cv::Mat seen_board(double gap, double scale, double sigma, int tilt, std::vector
   }
   cv::perspectiveTransform(flat, *corners, H);
   return out;
+}
+
+// The pictures are searched on several threads; what they say must not depend on how many, nor on which is ready first.
+TEST(Print, TheEvidenceIsTheSameWithAnyNumberOfThreads) {
+  targets::AprilGrid open;
+  open.tag_rows = open.tag_cols = 3, open.tag_size_m = 0.096, open.tag_spacing = 60.0 / 96.0;
+  std::vector<cv::Mat> pictures;
+  for (int i = 0; i < 7; ++i) {
+    std::vector<cv::Point2f> corners;
+    pictures.push_back(i == 3 ? cv::Mat(200, 200, CV_8U, cv::Scalar(255)) : seen_board(0, i < 5 ? 1 : 0.3, 0.8, i % 4, &corners));  // one without a board
+  }
+  pictures.emplace_back();  // one that cannot be read
+  const auto picture = [&](std::size_t i) { return pictures[i]; };
+  PrintDetectors detectors;
+  const auto before = probe_prints(open, open_prints(open), pictures.size(), picture, {}, false, detectors).value();
+  ASSERT_GT(before.fit.size(), 8u);
+  for (int threads : {1, 4, 6, 8, 0}) {
+    SCOPED_TRACE(threads);
+    const auto e = probe_open_prints(open, pictures.size(), picture, {}, false, threads).value();
+    EXPECT_EQ(e.tags, before.tags);
+    ASSERT_EQ(e.fit.size(), before.fit.size());
+    EXPECT_EQ(std::memcmp(e.fit.data(), before.fit.data(), e.fit.size() * sizeof(e.fit[0])), 0);  // to the last bit, NaN too
+  }
+  EXPECT_EQ(probe_open_prints(open, 0, picture, {}, false, 4).value().tags.size(), open_prints(open).size());
+  CancelToken cancel;
+  cancel.request();
+  const auto stopped = probe_open_prints(open, pictures.size(), picture, cancel, false, 4);
+  ASSERT_FALSE(stopped.ok());
+  EXPECT_EQ(stopped.error().code, "run.cancelled");
 }
 
 // With a known answer: the way that is chosen is the one whose corners are nearer to where they really are, up to a shift of
