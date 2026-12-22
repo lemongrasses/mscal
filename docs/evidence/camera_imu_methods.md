@@ -128,11 +128,27 @@ to the turning, and that is one of the reasons why today's method fails; how muc
 2202 px (2026-12-16) and 2137 px (2026-12-11), so 9 to 12 % less. Today's camera + IMU pictures prefer 3.5 to 15 % less as well. Above that is called not credible because
 the board was hardly tilted. But it is the same direction each time, so chance alone is a poor explanation.
 
-- The IMU speaks against 2137 to 2202 px: by rig 3 the focal length in use is about 1.2 % too long, not 10.
-- Not explained. Candidates: too little tilt together with an AprilGrid whose middle is **high** (that makes fx too short; see the simulation below for the size with
-  enough tilt), or the corners themselves.
-- So a large difference between the two boards may well come out again. It is then **no** proof of a moved lens, and the AprilGrid's value is not to be adopted for it.
-  The ruler across the AprilGrid matters as much as the one across the checkerboard.
+**The cause, as far as the pictures tell: the AprilGrid is bent, its middle high** (Rig, replay). Focal length and the board's shape (a smooth bend across, along and twisted,
+and the size of the tags against their distance) fitted together on 24 to 30 pictures at a time, two sets each:
+
+| Recording | flat board: fx, corner error | free shape: fx, corner error | with tag size: fx, corner error | edges behind the middle, across / along |
+|---|---|---|---|---|
+| 2026-12-16 | 2294 px, 0.94 px | 2386 px, 0.58 px | **2403 px**, 0.39 to 0.42 px | 6.5 / 3.0 mm |
+| 2026-12-22, rig 3 | 2185 px, 0.68 px | 2400 px, 0.62 px | **2397 px**, 0.43 to 0.46 px | 6.7 to 7.0 / 2.0 to 2.3 mm |
+| EuRoC, control (published 458.7) | 459.1 px, 0.47 px | 462.2 px, 0.47 px | 462.3 px, 0.45 px | 1.1 / 0.8 mm |
+
+- **Tested on recordings that had no part in it:** the shape of 2026-12-16 lowers today's corner errors from 0.58 to 0.37 px (rig 3) and from 0.45 to 0.26 px (rig 1).
+- The simulation agrees: a middle that is high makes fx too short, by about 1 % for each mm; by 4 to 8 % for 5 mm, the more the less the board is tilted.
+- The boards were hardly tilted: half of the pictures below 8 deg, at most 1 % above 25 deg.
+- **So the 9 to 12 % are mostly explained.** What is left is 2397 to 2403 px against 2424 in use: **0.9 to 1.1 % less, the same way and size as the IMU's lead (1.2 %)**, from other data.
+  Two signs instead of one, still not a proof: on EuRoC the free shape moves fx by 0.8 %, so this way is not better than about 1 %.
+- **Camera + IMU with the bent shape** (taken from 2026-12-16): gyro attitude hardly moves, the camera stays at +5.6, +6.0, -1.2 cm (rig 3) and +5.6, +5.2, -1.7 (rig 1), halves 21 -> 22 and
+  5.0 -> 5.2 mm. The lead on rig 3 stays at +1.19 %, on rig 1 it goes from +0.94 to +0.69 +- 0.5 %. The bend is therefore not the cause of the lead. With 2395 px instead of 2424 the lead on
+  rig 3 is gone (+0.01 %), its scale is 0.999, and the camera is at +8.4 cm along the view. Today's method gains (halves 671 -> 373 and 218 -> 107 mm, scale 0.15 -> 0.26) and still fails.
+- The tags come out 0.6 to 1.0 % small against their distance. EuRoC shows 0.5 % too, so most of it is probably how corners are found, not the print.
+
+**What follows:** the AprilGrid is to be made flat before it is used for intrinsics, and until then none of its focal lengths is to be adopted. A ruler across its middle should show gaps of about
+6 mm at both sides; that is the check of all this. The board's shape as an unknown in the program would show such a board by itself: worth a place among the proposals.
 
 ### What bends the focal length (Simulation)
 
@@ -329,6 +345,7 @@ What it would take, and what would change for results that exist. Sizes are for 
 | **3. IMU timed by counting its samples** when its stamps stand still and none is lost | small, in the reading of the times | only those recordings |
 | **4. Joint fit after 1, with outlier protection** | middle | none unless chosen |
 | **5. "Enough" from the stated uncertainty of 1** | middle to large: must run while collecting | what the page asks for changes |
+| **7. The board's shape as a check in the intrinsics** (3 unknowns; say so when the board is bent) | small to middle | results with an AprilGrid that is bent would get a warning |
 | **6. Exposure kept for each picture** | small, in the recording; the driver has to offer it | none |
 
 **Checks for 1.** Halves (rotation, time, lever arm) and scale stay as they are. Turning would be measured from the gyro over the stretches tied down by
