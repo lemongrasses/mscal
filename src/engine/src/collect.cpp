@@ -440,6 +440,12 @@ CollectResult collect_result(CollectKind kind, const model::Run& run, const mode
           c.value.get<double>() + any_two - reached >= c.threshold.get<double>()) {
         a = "Bring the board into the corners of the picture more than once: the pictures that reach far enough are all from one moment.";
       }
+      if (kind == CollectKind::CameraImu && c.id == "correlation_peak" && c.status == model::CheckStatus::Failed && c.value.is_number()) {
+        CameraImuCaptureStatus s;  // as the page after Stop says it, when a clock failed
+        s.correlation = c.value.get<double>();
+        s.camera_clock = data::recorded_clock(run.diagnostics, "camera"), s.imu_clock = data::recorded_clock(run.diagnostics, "IMU");
+        if (const Instruction i = differing_motions(s); i.ask == Ask::AgreeTooLittleByArrival) a = sentence(i);
+      }
       if (!r.passed && !a.empty() && std::find(r.advice.begin(), r.advice.end(), a) == r.advice.end()) r.advice.push_back(a);
       r.details.push_back((c.title.empty() ? c.id : c.title) + (c.reason.empty() ? "" : ": " + c.reason));
     } else if (!p || !p->shown) {

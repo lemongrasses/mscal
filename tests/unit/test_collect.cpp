@@ -449,6 +449,31 @@ TEST(CollectResultTest, AFailedCheckIsSaidInPlainWords) {
   EXPECT_EQ(r.map.width, 0);
   EXPECT_EQ(turning->same_as, "");  // no bar of the recording measures it
 
+  // The two agree too little: a clock that failed is named as after Stop, else the advice is on how to turn. The words of `stream_times` are
+  // those of runs over the rig's recordings of 2026-12-22, made before this was read from them: 1 with the IMU's, 2 with the camera's clock.
+  const auto said = [&](const char* camera, const char* imu, double correlation) {
+    run.diagnostics = Json::object();
+    for (const auto& [sensor, reason] : {std::pair("camera", camera), std::pair("IMU", imu)}) {
+      Json j = {{"sensor", sensor}, {"timed_by", *reason ? "arrival" : "ros_header"}};
+      if (*reason) j["reason"] = reason;
+      run.diagnostics["stream_times"].push_back(j);
+    }
+    v.checks = {check("correlation_peak", S::Failed, correlation, 0.9, ">=", "")};
+    const auto shown = collect_result(CollectKind::CameraImu, run, v).advice;
+    return shown.size() == 1 ? shown[0] : std::string("not one advice");
+  };
+  const std::string little = ", which is less exact, and the board's motion and the IMU's agree too little. Collect again.";
+  const std::string today = collect_advice(CollectKind::CameraImu, check("correlation_peak", S::Failed, 0.8, 0.9, ">=", ""));
+  EXPECT_NE(today.find("turn more slowly"), std::string::npos) << today;
+  EXPECT_EQ(said("", "its ROS stamp stands still", 0.8), "The IMU was timed by arrival (its ROS stamp stands still)" + little);
+  EXPECT_EQ(said("its ROS stamp jumps", "", 0.8), "The camera was timed by arrival (its ROS stamp jumps)" + little);
+  EXPECT_EQ(said("", "", 0.8), today);
+  EXPECT_EQ(said("it has no times of its own", "as the setting asks", 0.8), today);
+  EXPECT_EQ(said("its clock does what no table knows", "", 0.8), today);
+  EXPECT_EQ(said("its ROS stamp jumps", "", 0.3), today);  // that low is another motion
+  run.diagnostics = Json::object();  // a run from before the streams' clocks were recorded
+  EXPECT_EQ(collect_result(CollectKind::CameraImu, run, v).advice, std::vector<std::string>{today});
+
   // Camera: the circles of the area of use, and the corners counted as while collecting.
   run.result = {{"width", 640}, {"height", 480}};
   v.data = {{"area_of_use", {{"radius_px", 400.0}, {"supported_radius_px", 250.0}, {"principal_point", {321.0, 239.0}}}}};

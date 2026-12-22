@@ -93,7 +93,7 @@ std::vector<double> device_times(const fs::path& stamps, const std::vector<std::
   }
   std::vector<double> host;
   for (const Row& r : rows) host.push_back(r[0]);
-  if (!clock_fault(host, out, false).empty()) return {};
+  if (clock_fault(host, out, false)) return {};
   return out;
 }
 

@@ -150,7 +150,7 @@ Result<Observations> observe(const RunContext& ctx, const Settings& s, bool with
   const auto timed = [&](const data::DatasetReader& reader, const std::string& dataset, const std::string& stream, const char* sensor) {
     data::StreamTimes t;
     if (s.own_times) t = reader.stream_times(stream);
-    else t.clock.timed_by = "arrival", t.clock.reason = "as the setting asks";
+    else data::time_by_arrival(t.clock, data::ByArrival::AsTheSettingAsks);
     Json j = data::to_json(t.clock);
     j.update({{"dataset_id", dataset}, {"stream", stream}, {"sensor", sensor}});
     diagnostics[kStreamTimesKey].push_back(std::move(j));

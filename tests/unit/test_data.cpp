@@ -396,6 +396,73 @@ TEST(StreamTimes, TheDevicesOwnClockWhereItRunsElseArrival) {
   }
 }
 
+// A record holds the words of the reason only: every one that can be written is written here by the code that times a stream, and read back.
+TEST(StreamTimes, WhetherAClockFailedIsReadBackFromItsReason) {
+  constexpr std::int64_t kStart = 1'600'000'000'000'000'000, kMs = 1'000'000;
+  const auto clock = [&](ByArrival why, bool ros) {
+    if (why == ByArrival::AsTheSettingAsks) {  // written by the run (test_camera_imu_area.cpp)
+      StreamClock c;
+      time_by_arrival(c, why, ros);
+      return c;
+    }
+    LiveStreamTimes live(ros);
+    const int n = why == ByArrival::TooFew ? 9 : why == ByArrival::TooLittleYet ? 20 : 1200;
+    const std::int64_t step = why == ByArrival::TooFew ? 2000 * kMs : 50 * kMs;
+    for (int k = 0; k < n; ++k) {
+      const std::int64_t even = 77'000'000'000 + k * step;
+      std::optional<std::int64_t> d = even;
+      switch (why) {
+        case ByArrival::NoStamps: d.reset(); break;
+        case ByArrival::SomeWithout: if (k == 7) d.reset(); break;
+        case ByArrival::StandsStill: d = 5; break;
+        case ByArrival::GoesBack: if (k == 600) d = even - step - kMs; break;
+        case ByArrival::RepeatsATime: if (k == 600) d = even - step; break;
+        case ByArrival::OffPace: d = 2 * even; break;
+        case ByArrival::Jumps: if (k >= 400) d = even + 200 * kMs; break;
+        case ByArrival::LessEven: d = even + k % 2 * 20 * kMs; break;
+        case ByArrival::TooLittleYet: case ByArrival::AsTheSettingAsks: case ByArrival::TooFew: break;
+      }
+      live.add(kStart + k * step, d);
+      if (k == 800) live.count();  // a jump is believed when it has been seen for 10 s
+    }
+    return live.count().clock;
+  };
+  const auto read = [](const StreamClock& c) {
+    auto j = to_json(c);
+    j["sensor"] = "IMU";
+    return recorded_clock({{"stream_times", nlohmann::json::array({{{"sensor", "camera"}, {"timed_by", "own"}}, j})}}, "IMU");
+  };
+  std::vector<ByArrival> seen;
+  for (const auto& r : arrival_reasons()) {
+    const bool written = std::find(seen.begin(), seen.end(), r.why) == seen.end();  // a further row holds words of old records
+    seen.push_back(r.why);
+    for (const bool ros : {false, true}) {
+      const std::string words = ros ? r.ros : r.own;
+      SCOPED_TRACE(words);
+      StreamClock c;
+      c.timed_by = "arrival", c.reason = words, c.failed = r.failed;
+      if (written) {
+        c = clock(r.why, ros);
+        EXPECT_EQ(c.timed_by, "arrival");
+        EXPECT_EQ(c.reason, words);
+        EXPECT_EQ(c.failed, r.failed);
+      }
+      EXPECT_EQ(read(c).reason, words);
+      EXPECT_EQ(read(c).failed, r.failed);
+    }
+  }
+  for (int i = 0; i <= static_cast<int>(ByArrival::LessEven); ++i) EXPECT_NE(std::find(seen.begin(), seen.end(), static_cast<ByArrival>(i)), seen.end()) << i;
+  // Never guessed: other words, none, no such stream, no list.
+  StreamClock other;
+  other.timed_by = "arrival";
+  for (const char* words : {"", "its clock jumps now and then", "its clock"}) {
+    other.reason = words;
+    EXPECT_FALSE(read(other).failed) << words;
+  }
+  EXPECT_EQ(recorded_clock({{"stream_times", nlohmann::json::array()}}, "IMU").timed_by, "recording");
+  EXPECT_FALSE(recorded_clock({}, "IMU").failed);
+}
+
 // The IMU's times after the change, with what is measured from them: an arrival that was held up is no gap any more.
 TEST(StreamTimes, AnImuHeldUpHasNoGapInItsOwnTimes) {
   TempDir dir;

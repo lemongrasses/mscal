@@ -147,7 +147,23 @@ class LiveStreamTimes {
   std::optional<std::int64_t> jump_since_;  // host time from which a jump was seen, or could have been
   StreamTimes times_;
 };
+// Why a stream is timed by arrival. The words for each stand in one table (arrival_reasons()), which writes them and reads them back: a
+// record holds only the words, and from them it is told whether the stream's clock failed.
+enum class ByArrival { NoStamps, SomeWithout, TooLittleYet, AsTheSettingAsks, TooFew, StandsStill, GoesBack, RepeatsATime, OffPace, Jumps, LessEven };
+struct ArrivalReason {
+  ByArrival why;
+  const char* own;  // of the device's stamps
+  const char* ros;  // of ROS header stamps
+  bool failed;      // StreamClock::failed
+};
+// The first row of a reason is what is written. When its words change, the old ones stay as a further row: old records have them.
+const std::vector<ArrivalReason>& arrival_reasons();
+void time_by_arrival(StreamClock& clock, ByArrival why, bool ros_stamps = false);
+
 nlohmann::json to_json(const StreamClock& clock);
+// Of one stream ("camera", "IMU") from a run's diagnostics: what times it, the reason and whether its clock failed. Words that are not in
+// the table, or none, are no failed clock. As a default StreamClock when the run does not say (older runs).
+StreamClock recorded_clock(const nlohmann::json& diagnostics, const std::string& sensor);
 // "by its own clock", "by arrival (its clock stands still)"; "" where there was no choice.
 std::string timed_by_text(const StreamClock& clock);
 // "Timed: camera by its own clock, IMU by arrival (its clock stands still)", from a run's diagnostics: "stream_times" is

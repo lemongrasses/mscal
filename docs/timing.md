@@ -67,6 +67,7 @@ Consequences:
   jump, and not less even than the arrivals. Otherwise the arrival times stay, and the reason is said. The ROS source keeps one
   stamp per message, the header's, so for it only the last two cases exist; the result then says "by its ROS stamp", because the
   driver does not say whose clock that is. The setting `stream_times` = `arrival` turns it off.
+  All reasons for arrival times stand in one table (`data::arrival_reasons()`), with whether each means that the clock failed: a run's record holds only the words.
   The line goes through the earliest arrivals (a sample can come late, not early), so such a stream counts from its *shortest*
   delay, and one on arrival times from its *usual* delay. The estimated offset is the difference of the two that apply;
   `diagnostics.stream_times` has each line and how late samples usually came, to convert it.
