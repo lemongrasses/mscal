@@ -9,6 +9,7 @@
 
 #include <opencv2/imgcodecs.hpp>
 
+#include "mscal/core/fs.hpp"
 #include "mscal/core/ids.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/timing.hpp"
@@ -242,6 +243,65 @@ TEST_F(EngineTest, OlderValidatorVersionIsANoticeNotAnInvalidation) {
   EXPECT_TRUE(slots[0].reasons.empty());  // still formally valid
   ASSERT_EQ(slots[0].notices.size(), 1u);
   EXPECT_NE(slots[0].notices[0].find("validate again"), std::string::npos) << slots[0].notices[0];
+}
+
+// Validator 1.3 (KI-15, synthetic): the only pictures far out are two of one hold. Validator 1.2 passed such a result; it stays in
+// use with its record as it is, the slot says that the checks have changed, and a new validation fails.
+TEST_F(EngineTest, AResultThatRestsOnOneHoldPassedBeforeAndIsNotTakenAway) {
+  const fs::path dir = root_ / "one_hold";
+  fs::create_directories(dir);
+  auto poses = testing::random_poses(35, 8 * 0.03, 5 * 0.03, 21);  // near the middle, then twice the same corner
+  for (const double from_the_edge : {1.0, 2.0}) {
+    std::vector<testing::Pose> p(1);
+    p[0].rvec = {0.45, -0.35, 0.1}, p[0].tvec = {-0.12, -0.07, 0.6};
+    testing::push_to_edges(p, 8 * 0.03, 5 * 0.03, cv::Matx33d(kFx, 0, kCx, 0, kFy, kCy, 0, 0, 1), {640, 480}, 1, 0.045, from_the_edge);
+    poses.push_back(p[0]);
+  }
+  for (std::size_t i = 0; i < poses.size(); ++i) {
+    char name[32];
+    std::snprintf(name, sizeof(name), "%019zu.png", 1000000000 + i * 500000000);
+    cv::imwrite((dir / name).string(), testing::render_checkerboard(cv::Matx33d(kFx, 0, kCx, 0, kFy, kCy, 0, 0, 1), poses[i], 6, 9, 0.03, {640, 480}));
+  }
+  DatasetImport imp;
+  imp.path = dir, imp.reader = "image_folder", imp.bindings["images"] = "cam0";
+  TaskSpec spec;
+  spec.kind = "camera_intrinsics", spec.sensors = {"cam0"}, spec.dataset_ids = {engine_->import_dataset(imp).value().id};
+  spec.settings["target"] = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+  spec.settings["max_detect_frames"] = 0;
+  spec.thresholds = {{"radial_coverage", 380}};  // 300 px and a cell; the two reach 306 px, the others 233
+  const auto run = run_task(engine_->create_task(spec).value().id);
+  ASSERT_EQ(run.status, RunStatus::Succeeded) << run.message;
+  const auto v = engine_->validate(run.id, ValidationMode::Acceptance).value();
+  EXPECT_EQ(v.validator_version, "1.3.0");
+  EXPECT_EQ(v.outcome, Outcome::Failed);
+  const Json& area = v.data["area_of_use"];
+  const double needed = area["radius_px"].get<double>() - 80;
+  EXPECT_LT(area["supported_radius_px"].get<double>(), needed);
+  EXPECT_GE(area["supported_radius_any_two_px"].get<double>(), needed);  // validator 1.2 passed
+  for (const auto& c : v.checks) {
+    if (c.id == "radial_coverage") EXPECT_NE(c.reason.find("they are one hold"), std::string::npos) << c.reason;
+    else if (c.check_class != model::CheckClass::Advisory) EXPECT_NE(c.status, model::CheckStatus::Failed) << c.id << ": " << c.reason;
+  }
+  // The record as validator 1.2 wrote it, sealed by it (test workspace only).
+  const fs::path file = root_ / "validations" / (v.id + ".json");
+  Json j = Json::parse(std::ifstream(file));
+  j["validator_version"] = "1.2.0", j["outcome"] = "passed";
+  for (auto& c : j["checks"]) if (c["id"] == "radial_coverage") c["status"] = "passed";
+  j["data"]["area_of_use"].erase("supported_radius_any_two_px");
+  j["content_sha256"] = store::WorkspaceStore::content_hash(j);
+  std::ofstream(file) << j.dump(2);
+  const std::string before = read_file(file).value();
+  const auto adopted = engine_->adopt(v.id, "tester");
+  ASSERT_TRUE(adopted.ok()) << adopted.error().to_string();
+  const auto again = engine_->validate(run.id, ValidationMode::Acceptance).value();
+  EXPECT_NE(again.id, v.id);
+  EXPECT_EQ(again.outcome, Outcome::Failed);
+  const auto slots = engine_->active_slots();
+  ASSERT_EQ(slots.size(), 1u);
+  EXPECT_EQ(slots[0].validation.id, v.id);
+  EXPECT_TRUE(slots[0].reasons.empty());
+  ASSERT_EQ(slots[0].notices.size(), 1u);
+  EXPECT_EQ(read_file(file).value(), before);
 }
 
 TEST_F(EngineTest, MandatoryChecksCannotBeDisabledAndUnknownChecksRejected) {

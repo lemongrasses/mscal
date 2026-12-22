@@ -78,7 +78,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   for that fit, and the page stands still meanwhile.
 - Next: a cheaper trial fit, for example one that starts from the last solution. Not tried.
 
-## KI-15 A corner is asked for, and its pictures are refused as not new — open, explained on the page since 2026-12-22
+## KI-15 A corner is asked for, and its pictures are refused as not new — explained on the page since 2026-12-22; the check counts holds since the same day
 
 - Seen: emulated ARM64, scripted boards: 319 of 324 px reached, "Bring the board right into the top left corner", and none of the
   far-out pictures shown was taken. The same rule on the rig recording of 2026-12-11 at 19:16 (every picture searched): still pictures
@@ -91,8 +91,11 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Also since then: a picture refused in the corner asked for that is not far enough out says how much further, and to tilt. Before, the
   page went on asking for that corner without saying why nothing was taken (seen in a test on a slow computer: 303 px, 307 reached
   in another corner, about 325 needed).
-- Open: whether reach should count, once for each visit to a corner. That changes which pictures calibrations are computed
-  from, so the question is with the owner (asked 2026-12-22). Until it is answered the hint is the only help.
+- `radial_coverage` counts one hold of the board once since validator 1.3 (2026-12-22), and ENOUGH needs two visits to the corners.
+  Before, two pictures of one moment could carry the outer part of the image alone: the rig's intrinsics of 162 pictures passed that way.
+  Results in use stay in use. What changed, for which results, and why: `docs/evidence/corner_reach.md`.
+- Limitation: a hold is told by pose and time. The same pose 2 s later, or another tilt at once, counts as a second look. The page asks
+  for more than that, the check does not.
 
 ## KI-14 IMU samples that arrived late were reported as missing — resolved 2026-12-22
 
@@ -289,7 +292,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   cases (4–8 px) sit at ≈ 1.51. Making it Required needs a principled threshold first (owner decision).
 - Fix (validator 1.2, `benchmark_plan.md` addendum 2): the result is validated over an **area of use** (the
   lit image radius measured from the calibration images, or a radius the task declares). Required
-  `radial_coverage`: corners of two frames + one grid cell must reach it; Required `distortion_monotonic`
+  `radial_coverage`: corners of two frames (since validator 1.3: of two separate holds, KI-15) + one grid cell must reach it; Required `distortion_monotonic`
   over all of it. Regression (`docs/evidence/validation_cycle2.md`): gross errors passing 3 → 0, false
   acceptance 118 → 13, false rejection 0; 88 good TUM-VI / EuRoC-k3 results are no longer validated for the
   whole image (they pass for a declared area of use).

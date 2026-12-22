@@ -45,7 +45,7 @@ Usable when the board was seen in many places and tilts. Not yet shown on the ri
 - **Accuracy** (public vs reference, benchmark of 2026-10-28; the results did not change since, only the checks):
   TUM-VI 1024 0.78–1.05 px model RMS; TUM-VI 512 (16 cameras) fx −1.1…+1.1 %, 0.7–4.4 px; EuRoC 1.7–4.0 px. **No run meets
   the benchmark's 1 px criterion.** The reference limits this: TUM's own 512 and 1024 results differ by 0.36–0.46 px RMS.
-- **Checks** (public vs reference; current: validator 1.2, cycle 2, 269 runs with a reference): 13 pass, all outside the
+- **Checks** (public vs reference; validator 1.2, cycle 2, 269 runs with a reference; 1.3 since 2026-12-22, see `evidence/corner_reach.md`): 13 pass, all outside the
   1 px criterion; 0 gross errors (> 10 px) pass, down from 128 in the benchmark and 3 in cycle 1. 88 results within 3 px of
   the reference that passed before are refused for the whole image, because no picture reached its edge; they can pass
   for a declared area of use.
@@ -196,6 +196,7 @@ Living documents change as work goes on; records describe finished work and are 
 | [evidence/imu_noise.md](evidence/imu_noise.md) | units, parity with MATLAB, TUM-VI result | evidence log |
 | [evidence/camera_imu_live.md](evidence/camera_imu_live.md) | the first live camera + IMU recording: why it failed; each stream timed by its own clock; how the AprilGrid is printed | evidence log |
 | [evidence/aprilgrid_print.md](evidence/aprilgrid_print.md) | how the program decides the way an AprilGrid is searched; seven recordings, a simulation | evidence log |
+| [evidence/corner_reach.md](evidence/corner_reach.md) | intrinsics validator 1.3: one hold of the board counts once in `radial_coverage`; which stored results that changes | evidence log |
 | [evidence/imu_loss.md](evidence/imu_loss.md) | lost IMU samples per kind; `imu_support`, `lever_arm_support` | evidence log |
 | [evidence/lidar_camera.md](evidence/lidar_camera.md) | detector, method, KITTI, KI-2 and KI-3 analyses | evidence log |
 | [evidence/lidar_imu.md](evidence/lidar_imu.md) | method, synthetic, Hilti, odometry scale (KI-4) | evidence log |

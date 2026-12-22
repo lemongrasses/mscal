@@ -192,7 +192,7 @@ TEST(CollectVerdictTest, EnoughIsSteadyWhileCollecting) {
   CaptureCoverage c;
   c.x = c.y = c.size = c.skew = 1, c.accepted = 30;
   RadialReach r;
-  r.width = 1920, r.height = 1200, r.centre_x = 955, r.centre_y = 578, r.covered = 0.8, r.cell_px = 200;
+  r.width = 1920, r.height = 1200, r.centre_x = 955, r.centre_y = 578, r.covered = 0.8, r.cell_px = 200, r.support_visits = 2;
   const TrialFit t{24, true, 8.0, 0.3};
   const auto at = [&](double supported, double spare, double needed) {
     r.supported_px = supported, r.spare_px = spare, r.area_px = needed + r.cell_px;
@@ -881,6 +881,7 @@ TEST(CollectVerdictTest, ACornerIsAskedForASecondTime) {
   const TrialFit t{10, true, 8.0, 0.3};
   const auto next = [&](std::array<std::size_t, 4> visits, std::array<std::int64_t, 4> last = {}) {
     r.visits = visits, r.last_visit_ns = last;
+    r.support_visits = visits[0] + visits[1] + visits[2] + visits[3];
     return judge_intrinsics(c, r, t);
   };
   auto v = next({2, 2, 1, 3});
@@ -918,6 +919,90 @@ TEST(CollectVerdictTest, ACornerIsAskedForASecondTime) {
   // Not while the corners are not reached: then the furthest from it is asked for, as before.
   r.state = RadialReach::State::Short, r.supported_px = 300;
   EXPECT_EQ(next({0, 0, 0, 1}).next, "Bring the board right into the top left corner of the picture.");
+}
+
+// While collecting, the corners have to be reached in two visits: three pictures of one visit see one mounting of the board, one
+// light, one bend of it. After Stop the check alone decides (validator 1.3 knows pictures, not visits).
+TEST(CollectVerdictTest, OneVisitIsNotEnoughWhileCollecting) {
+  CaptureCoverage c;
+  c.x = c.y = c.size = c.skew = 1, c.accepted = 30;
+  RadialReach r;
+  r.width = 640, r.height = 480, r.centre_x = 322, r.centre_y = 238;
+  r.state = RadialReach::State::Reached, r.area_px = 400, r.cell_px = 80, r.supported_px = 405, r.spare_px = 402, r.covered = 0.8;
+  r.quarter_px = {150, 140, 405, 145}, r.visits = {0, 0, 1, 0}, r.support_visits = 1;
+  const TrialFit t{24, true, 8.0, 0.3};
+  const auto reach = [](const CollectVerdict& v) { return *std::find_if(v.bars.begin(), v.bars.end(), [](const auto& b) { return b.id == "reach"; }); };
+  auto v = judge_intrinsics_live(c, r, r, t, {}, true, false);
+  EXPECT_FALSE(v.enough);
+  EXPECT_EQ(v.next, "Bring the board right into the top left corner too.");
+  EXPECT_TRUE(v.map.go_to.has_value());
+  EXPECT_FALSE(reach(v).ok);
+  EXPECT_LT(reach(v).progress, 1);
+  EXPECT_NE(reach(v).text.find(", 1 of 2 visits"), std::string::npos) << reach(v).text;
+  EXPECT_TRUE(judge_intrinsics(c, r, t).enough);
+  EXPECT_TRUE(judge_intrinsics_live(c, r, r, t, {}, true, true).enough);  // said once, it stays
+  // Every corner had its two visits, but the pictures of all but one are held out: it still says what to do.
+  r.visits = {2, 2, 2, 2}, r.last_visit_ns = {400, 300, 900, 500};
+  v = judge_intrinsics_live(c, r, r, t, {}, true, false);
+  EXPECT_FALSE(v.enough);
+  EXPECT_EQ(v.next, "Bring the board into the top right corner once more, tilted another way.");
+  // The second visit, once the trial fit has it too.
+  RadialReach now = r;
+  now.support_visits = 2;
+  EXPECT_NE(judge_intrinsics_live(c, now, r, t, {}, true, false).next.find("hold on"), std::string::npos);
+  v = judge_intrinsics_live(c, now, now, t, {}, true, false);
+  EXPECT_TRUE(v.enough);
+  EXPECT_TRUE(reach(v).ok);
+  EXPECT_EQ(reach(v).text.find("visits"), std::string::npos) << reach(v).text;
+}
+
+// The pictures the reach is made of, by visits: those with a visit to a corner in common are one. By the pictures' own times.
+TEST(CollectVerdictTest, TheVisitsTheReachIsMadeOf) {
+  const auto at = [](std::size_t direction, double tilt, double from_the_edge) {  // 0 bottom right, 1 top left
+    std::vector<mscal::testing::Pose> p(2);
+    for (auto& x : p) x.rvec = {0.45, tilt, 0.1}, x.tvec = {-0.12, -0.07, 0.6};
+    mscal::testing::push_to_edges(p, 8 * 0.03, 5 * 0.03, mscal::testing::kK, {640, 480}, 1, 0.045, from_the_edge);
+    return mscal::testing::render_checkerboard(mscal::testing::kK, p[direction], 6, 9, 0.03, {640, 480});
+  };
+  const cv::Mat first = at(0, -0.35, 1), second = at(0, 0.35, 1), third = at(0, 0, 1), opposite = at(1, 0, 1), middle = at(0, -0.35, 150);
+  const auto session = [&](const std::vector<std::pair<const cv::Mat*, double>>& pictures) {
+    auto s = CaptureSession::live(kBoard).value();
+    s->set_declared_area(360);  // so 280 px are far enough out
+    for (const auto& [m, seconds] : pictures) {
+      const auto f = s->push(sample(*m, static_cast<std::int64_t>(1e9 * seconds))).value();
+      EXPECT_TRUE(f.detected && s->accept(f.index).ok());
+    }
+    return s->radial_reach();
+  };
+  // Of the first five pictures the third is held out: a picture in the middle.
+  EXPECT_EQ(session({{&middle, 1}, {&first, 2}}).support_visits, 1u);
+  auto r = session({{&first, 1}, {&second, 1.5}, {&middle, 1.7}, {&third, 1.9}});  // three poses, one visit
+  EXPECT_EQ(r.support_visits, 1u);
+  EXPECT_GE(r.spare_px, 280);  // far enough out for ENOUGH but for that
+  EXPECT_EQ(session({{&first, 1}, {&second, 1.5}, {&middle, 1.7}, {&third, 5}}).support_visits, 2u);     // back later
+  EXPECT_EQ(session({{&first, 1}, {&second, 1.5}, {&middle, 1.7}, {&opposite, 2}}).support_visits, 2u);  // another corner
+  EXPECT_EQ(session({{&first, 1}, {&middle, 4}, {&opposite, 7}}).support_visits, 1u);  // the second one is held out ...
+  EXPECT_EQ(session({{&first, 1}, {&middle, 4}, {&opposite, 7}}).visits, (std::array<std::size_t, 4>{1, 0, 1, 0}));  // ... and still a visit
+  // What the page says of them, everything else being good: three poses in one visit are not ENOUGH, coming back makes them so.
+  CaptureCoverage c;
+  c.x = c.y = c.size = c.skew = 1, c.accepted = 30;
+  const TrialFit good{24, true, 8.0, 0.3};
+  const auto live = [&](RadialReach x) { return x.covered = 0.8, judge_intrinsics_live(c, x, x, good, {}, true, false).enough; };
+  const auto after_stop = [&](RadialReach x) { return x.covered = 0.8, judge_intrinsics(c, x, good).enough; };
+  EXPECT_FALSE(live(r));
+  EXPECT_TRUE(after_stop(r));
+  EXPECT_TRUE(live(session({{&first, 1}, {&second, 1.5}, {&middle, 1.7}, {&third, 5}})));
+  // One long hold: half a minute in the corner, a picture every second. For the check a look 3 s later is another one.
+  std::vector<std::pair<const cv::Mat*, double>> long_hold;
+  for (int i = 0; i < 30; ++i) long_hold.emplace_back(&first, 1 + i);
+  r = session(long_hold);
+  EXPECT_EQ(r.support_visits, 1u);
+  EXPECT_GE(r.spare_px, 280);
+  EXPECT_FALSE(live(r));
+  EXPECT_TRUE(after_stop(r));
+  // The same hold twice: the check does not count it either.
+  r = session({{&first, 1}, {&first, 1.5}, {&middle, 1.7}});
+  EXPECT_LT(r.supported_px, 280);
 }
 
 // A visit is a stretch of time in which the board is seen far out in a corner, however many pictures are taken in it.

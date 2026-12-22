@@ -391,7 +391,7 @@ void CaptureWindow::refresh_bars() {
   if (r.state == State::NoData) {
     bar_reach_->setValue(0);
     bar_reach_->setFormat("no data");
-    text = "Accept at least two frames to see how far the target reaches toward the image edge.";
+    text = "Accept at least two frames, not of the same hold of the target, to see how far the target reaches toward the image edge.";
   } else {
     bar_reach_->setValue(static_cast<int>(std::min(1.0, r.supported_px / std::max(1.0, r.area_px)) * 100));
     bar_reach_->setFormat(QString("%1 of %2 px").arg(r.supported_px, 0, 'f', 0).arg(r.area_px, 0, 'f', 0));

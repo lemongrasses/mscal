@@ -534,7 +534,9 @@ class ReprojectionValidator final : public Validator {
     const bool declared = thr.contains("radial_coverage") && thr["radial_coverage"].is_number() && thr["radial_coverage"].get<double>() > 0;
     const double use_px = declared ? std::min(thr["radial_coverage"].get<double>(), corner_px) : valid_px;
     const double cell_px = grid_cell_px(size);
-    const double supported_px = supported_radius_px(cam.cx, cam.cy, calib);
+    // Validator 1.3: by pictures from two separate holds of the board.
+    const Reach reach = reach_of(cam.cx, cam.cy, calib, size);
+    const double supported_px = reach.two_holds_px;
     {
       const CheckSpec c = spec("radial_coverage");
       model::CheckResult r;
@@ -544,7 +546,7 @@ class ReprojectionValidator final : public Validator {
       r.comparator = c.comparator;
       r.unit = c.unit;
       r.threshold = use_px;
-      char b[320];
+      char b[480];
       if (distinct_frames(calib) < 2) {
         r.status = model::CheckStatus::Skipped;
         r.reason = "fewer than two calibration frames";
@@ -553,10 +555,11 @@ class ReprojectionValidator final : public Validator {
         const bool ok = supported_px + cell_px >= use_px;
         r.status = ok ? model::CheckStatus::Passed : model::CheckStatus::Failed;
         std::snprintf(b, sizeof(b),
-                      "corners of two or more frames reach %.0f px from the principal point (+ one grid cell %.0f px = %.0f px); "
-                      "the area of use (%s) reaches %.0f px%s",
+                      "corners from separate holds of the board reach %.0f px from the principal point (+ one grid cell %.0f px = %.0f px); "
+                      "the area of use (%s) reaches %.0f px%s%s",
                       supported_px, cell_px, supported_px + cell_px, declared ? "declared by the task" : "valid image radius", use_px,
-                      ok ? "" : ": the distortion is not determined by the data in the outer part of the image");
+                      ok ? "" : ": the distortion is not determined by the data in the outer part of the image",
+                      !ok && reach.any_two_px + cell_px >= use_px ? " (two pictures reach far enough, but they are one hold)" : "");
         r.reason = b;
       }
       out.checks.push_back(r);
@@ -579,7 +582,7 @@ class ReprojectionValidator final : public Validator {
     };
     range_check("distortion_monotonic", std::min(use_norm, dr.corner_radius), "area of use");
     range_check("distortion_monotonic_corners", dr.corner_radius, "image corner radius");
-    if (calib.empty() || supported_px <= 0) push_skip("extrapolation_ratio", "fewer than two calibration frames");
+    if (calib.empty() || supported_px <= 0) push_skip("extrapolation_ratio", "fewer than two calibration frames from separate holds of the board");
     else push_numeric("extrapolation_ratio", use_px / supported_px);
 
     out.data = {{"calibration_views", calib.size()},
@@ -592,6 +595,7 @@ class ReprojectionValidator final : public Validator {
                   {"source", declared ? "declared by the task (radial_coverage threshold)" : "valid image radius"},
                   {"valid_image_radius_px", valid_px},
                   {"supported_radius_px", supported_px},
+                  {"supported_radius_any_two_px", reach.any_two_px},  // as validator 1.2 counted it
                   {"image_corner_radius_px", corner_px},
                   {"principal_point", {cam.cx, cam.cy}}}}};
     out.metrics = {{"rms_px", rms}};
@@ -941,7 +945,7 @@ AlgorithmInfo make_info() {
       {"independent_frames", "Distinct images among the calibration views (boards in one image are one frame)", CheckClass::Mandatory,
        10, ">=", "frames", true, true},
       {"pose_diversity", "Target tilt spread, weakest direction", CheckClass::Required, 5.0, ">=", "deg", true, true},
-      {"radial_coverage", "Data reaches the outer band of the area of use (radius supported by two frames + one grid cell)",
+      {"radial_coverage", "Data reaches the outer band of the area of use (radius supported by two separate holds of the board + one grid cell)",
        CheckClass::Required, Json(), ">=", "px", true, true},
       {"distortion_monotonic", "Distortion monotonic (model invertible) over the area of use", CheckClass::Required, Json(), "", "",
        false, true},

@@ -76,7 +76,7 @@ struct CollectBar {
 struct CollectMap {
   int width = 0, height = 0;  // 0: nothing to draw
   double centre_x = 0, centre_y = 0;
-  double reached_px = 0;  // two pictures reach this far from the centre (bar "reach"; three with a margin) ...
+  double reached_px = 0;  // two pictures reach this far from the centre (bar "reach"; three with a margin, and from two visits) ...
   double needed_px = 0;   // ... and have to reach this far; not the image corner: the check allows one cell less
   int columns = 0, rows = 0;  // the cells of bar "area", row by row
   std::vector<RadialReach::Cell> cells;
@@ -123,8 +123,9 @@ struct IntrinsicsMargin {
   double tilt = 1, covered = 1, rms = 1;  // times the limit
   double reach_cells = 0;                 // this part of the tolerated grid cell is not used up
   bool spare_picture = false;             // the reach holds without any one of the pictures
+  std::size_t visits = 0;                 // the pictures it is made of come from this many visits to the corners
 };
-inline constexpr IntrinsicsMargin kLiveMargin{5, 1.2, 1.1, 0.95, 0.05, true};
+inline constexpr IntrinsicsMargin kLiveMargin{5, 1.2, 1.1, 0.95, 0.05, true, 2};
 CollectVerdict judge_intrinsics(const CaptureCoverage& coverage, const RadialReach& reach, const TrialFit& trial,
                                 const IntrinsicsLimits& limits = {}, const IntrinsicsMargin& margin = {});
 // While collecting: ENOUGH is said once kLiveMargin is met, also by the pictures that are in the trial fit already

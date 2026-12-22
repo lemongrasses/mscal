@@ -132,8 +132,8 @@ Detected corners are drawn in green.
 **Radial reach toward the image edge** shows how far out from the image centre the kept frames
 reach, compared with the area the result will be validated for (the lit image, or an area you
 declare). It predicts the validation check `radial_coverage` and draws on the frame:
-- green circle: reached by the corners of at least two kept frames (frames that will be held back
-  for validation don't count);
+- green circle: reached by the corners of kept frames from at least two separate holds of the target (frames
+  that will be held back for validation don't count). Two frames less than two seconds apart that look alike are one hold;
 - dashed circle: edge of the area of use;
 - amber band: beyond the data but within one grid cell. `radial_coverage` still passes, but the
   distortion there is **extrapolated**, and errors of several pixels are possible (KI-7);

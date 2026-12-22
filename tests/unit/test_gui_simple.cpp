@@ -7,6 +7,7 @@
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
+#include <fstream>
 
 #include <sys/wait.h>
 #include <unistd.h>
@@ -247,6 +248,23 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   ASSERT_TRUE(open());
   EXPECT_EQ(headline(), "Calibrated");
   EXPECT_FALSE(page().findChild<CollectView*>()->turns().has_value());  // nothing being collected: no turning guide
+  EXPECT_EQ(text("simple_notes").find("older program"), std::string::npos) << text("simple_notes");
+  // Checked by an older program: said in one line, and nothing else changes. (The record as that program would have sealed it.)
+  w_.reset();
+  for (const auto& f : fs::directory_iterator(root_ / "ws" / "validations")) {
+    if (f.path().extension() != ".json") continue;
+    Json v = Json::parse(read_file(f.path()).value());
+    v["validator_version"] = "1.2.0";
+    v["content_sha256"] = store::WorkspaceStore::content_hash(v);
+    std::ofstream(f.path()) << v.dump(2);
+  }
+  w_ = std::make_unique<MainWindow>();
+  w_->resize(1280, 800);
+  w_->show_simple(true);
+  ASSERT_TRUE(open());
+  EXPECT_EQ(headline(), "Calibrated");
+  EXPECT_NE(text("simple_notes").find("Checked by an older program. It stays in use."), std::string::npos) << text("simple_notes");
+  shot("8_older_checks");
 }
 
 // The collecting program is killed in the middle: the page finds the recording when it opens, and it can be used.

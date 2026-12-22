@@ -34,46 +34,7 @@ constexpr std::int64_t kNeighbourNs = 500'000'000;  // choose(): movement is jud
 constexpr double kRange[4] = {0.7, 0.7, 0.4, 0.5};  // ROS camera_calibration param_ranges
 
 double l1(const BoardParams& a, const BoardParams& b) {
-  return std::abs(a.x - b.x) + std::abs(a.y - b.y) + std::abs(a.size - b.size) + std::abs(a.skew - b.skew);
-}
-
-// Outer corners of the detected grid from the board coordinates of the detected points.
-std::array<std::array<float, 2>, 4> outline(const targets::TargetConfig& t, const targets::Detection& d) {
-  double best[4] = {1e300, -1e300, -1e300, 1e300};  // min(x+y), max(x-y), max(x+y), min(x-y)
-  std::array<std::array<float, 2>, 4> out{};
-  for (std::size_t i = 0; i < d.ids.size(); ++i) {
-    const auto o = targets::object_point(t, d.ids[i]);
-    const double s = o[0] + o[1], m = o[0] - o[1];
-    const std::array<float, 2> p{static_cast<float>(d.image_points[i][0]), static_cast<float>(d.image_points[i][1])};
-    if (s < best[0]) best[0] = s, out[0] = p;
-    if (m > best[1]) best[1] = m, out[1] = p;
-    if (s > best[2]) best[2] = s, out[2] = p;
-    if (m < best[3]) best[3] = m, out[3] = p;
-  }
-  return out;
-}
-
-BoardParams params(const std::array<std::array<float, 2>, 4>& q, const std::vector<std::array<float, 2>>& pts, int w, int h) {
-  const auto sub = [](const std::array<float, 2>& a, const std::array<float, 2>& b) {
-    return std::array<double, 2>{static_cast<double>(a[0]) - b[0], static_cast<double>(a[1]) - b[1]};
-  };
-  // Area of the quadrilateral up-left, up-right, down-right, down-left (ROS _calculate_area).
-  const auto a = sub(q[1], q[0]), b = sub(q[2], q[1]), c = sub(q[3], q[2]);
-  const std::array<double, 2> p{b[0] + c[0], b[1] + c[1]}, r{a[0] + b[0], a[1] + b[1]};
-  const double area = std::abs(p[0] * r[1] - p[1] * r[0]) / 2.0;
-  // Skew: angle at up-right between up-left and down-right (ROS _calculate_skew).
-  const auto u = sub(q[0], q[1]), v = sub(q[2], q[1]);
-  const double ang = std::acos(std::clamp((u[0] * v[0] + u[1] * v[1]) / (std::hypot(u[0], u[1]) * std::hypot(v[0], v[1]) + 1e-12), -1.0, 1.0));
-  double mx = 0, my = 0;
-  for (const auto& pt : pts) mx += pt[0], my += pt[1];
-  mx /= static_cast<double>(pts.size()), my /= static_cast<double>(pts.size());
-  const double border = std::sqrt(area);
-  BoardParams bp;
-  bp.x = std::clamp((mx - border / 2) / (w - border), 0.0, 1.0);
-  bp.y = std::clamp((my - border / 2) / (h - border), 0.0, 1.0);
-  bp.size = std::sqrt(area / (static_cast<double>(w) * h));
-  bp.skew = std::min(1.0, 2.0 * std::abs(CV_PI / 2 - ang));
-  return bp;
+  return algorithms::camera_intrinsics::pose_distance({a.x, a.y, a.size, a.skew}, {b.x, b.y, b.size, b.skew});
 }
 
 }  // namespace
@@ -89,6 +50,7 @@ struct CaptureSession::Impl {
   int width = 0, height = 0;
   std::map<std::size_t, CaptureFrame> cache;
   std::map<std::size_t, std::vector<int>> ids;  // corner ids of the detected frames, as `corners`
+  std::map<std::size_t, algorithms::camera_intrinsics::BoardPose> poses;  // of those frames, as the validator will compute them
   std::vector<std::size_t> accepted;  // in acceptance order
   struct Choice {
     std::string status, reason;
@@ -226,8 +188,20 @@ struct CaptureSession::Impl {
     for (const auto& p : d.image_points) cf.corners.push_back({static_cast<float>(p[0]), static_cast<float>(p[1])});
     cf.detected = static_cast<int>(d.ids.size()) >= opt.min_corners;
     if (cf.detected) {
-      cf.outline = outline(target, d);
-      cf.params = params(cf.outline, cf.corners, gray.cols, gray.rows);
+      namespace ci = algorithms::camera_intrinsics;
+      std::vector<cv::Point2f> image;
+      std::vector<cv::Point3d> object, stored;  // a run keeps the board coordinates as floats: among equally far corners of a
+      for (std::size_t k = 0; k < d.ids.size(); ++k) {  // board seen in part, rounding can choose another one
+        const auto o = targets::object_point(target, d.ids[k]);
+        object.emplace_back(o[0], o[1], o[2]);
+        stored.emplace_back(cv::Point3f(static_cast<float>(o[0]), static_cast<float>(o[1]), static_cast<float>(o[2])));
+        image.emplace_back(cf.corners[k][0], cf.corners[k][1]);
+      }
+      const auto outline = ci::board_outline(object, image);
+      for (std::size_t k = 0; k < 4; ++k) cf.outline[k] = {outline[k].x, outline[k].y};
+      const auto p = ci::board_pose(outline, image, gray.size());
+      cf.params = {p.x, p.y, p.size, p.skew};
+      poses[index] = ci::board_pose(ci::board_outline(stored, image), image, gray.size());
       ids[index] = d.ids;
     }
     cache.emplace(index, std::move(cf));
@@ -672,7 +646,8 @@ const char* to_string(RadialReach::State s) {
 
 void CaptureSession::set_declared_area(double radius_px) { impl_->opt.declared_area_px = std::max(0.0, radius_px); }
 
-void CaptureSession::count_visits(RadialReach& r, const std::vector<std::size_t>& dropped) const {
+// `support`: the frames the reach is made of, in order of time.
+void CaptureSession::count_visits(RadialReach& r, const std::vector<std::size_t>& dropped, const std::vector<std::size_t>& support) const {
   constexpr std::int64_t kApartNs = 2'000'000'000;
   const auto& frames = impl_->cache;
   if (frames.size() < 2) return;
@@ -681,6 +656,7 @@ void CaptureSession::count_visits(RadialReach& r, const std::vector<std::size_t>
   for (const auto& [i, f] : frames) first = std::min(first, f.timestamp_ns), last = std::max(last, f.timestamp_ns);
   const std::int64_t apart = std::max(kApartNs, (last - first) / static_cast<std::int64_t>(frames.size() - 1) * 5 / 2);
   std::array<double, 4> need{};
+  const double enough = std::max(0.0, r.area_px - r.cell_px);
   for (std::size_t q = 0; q < 4; ++q) {
     const double dx = (q == 1 || q == 2 ? r.width : 0) - r.centre_x, dy = (q >= 2 ? r.height : 0) - r.centre_y;
     need[q] = std::min(r.area_px, std::hypot(dx, dy)) - r.cell_px;
@@ -688,25 +664,37 @@ void CaptureSession::count_visits(RadialReach& r, const std::vector<std::size_t>
   }
   std::array<std::int64_t, 4> seen{};     // there, last
   std::array<bool, 4> any{}, counted{};   // seen at all; a picture was taken in the present visit
+  std::array<std::size_t, 4> stay{}, common{};  // number of the present visit to each corner; those all pictures since the last
+                                                // support visit have in common, 0: none
   for (const auto& [i, f] : frames) {
     if (!f.detected) continue;
     std::array<bool, 4> there{};
+    bool supports = false;
     for (const auto& c : f.corners) {
       const double dx = c[0] - r.centre_x, dy = c[1] - r.centre_y;
       const std::size_t q = dy >= 0 ? (dx >= 0 ? 2 : 3) : (dx >= 0 ? 1 : 0);
       there[q] = there[q] || dx * dx + dy * dy >= need[q];
+      supports = supports || dx * dx + dy * dy >= enough * enough;
     }
     if (std::none_of(there.begin(), there.end(), [](bool b) { return b; })) continue;
     const auto among = [i = i](const std::vector<std::size_t>& v) { return std::find(v.begin(), v.end(), i) != v.end(); };
     const bool taken = among(impl_->accepted) && !among(dropped);
+    supports = supports && among(support);
     for (std::size_t q = 0; q < 4; ++q) {
       if (!there[q]) continue;
-      if (!any[q] || f.timestamp_ns - seen[q] > apart) counted[q] = false;
+      if (!any[q] || f.timestamp_ns - seen[q] > apart) counted[q] = false, ++stay[q];
       any[q] = true, seen[q] = f.timestamp_ns;
       if (!taken) continue;
       if (!counted[q]) counted[q] = true, ++r.visits[q];
       r.last_visit_ns[q] = f.timestamp_ns;
     }
+    if (!supports) continue;
+    // The same visit as long as one corner of the picture has the board in it all the time.
+    bool same = false;
+    for (std::size_t q = 0; q < 4; ++q) common[q] = there[q] && common[q] == stay[q] ? stay[q] : 0, same = same || common[q] > 0;
+    if (same) continue;
+    ++r.support_visits;
+    for (std::size_t q = 0; q < 4; ++q) common[q] = there[q] ? stay[q] : 0;
   }
 }
 
@@ -728,7 +716,8 @@ RadialReach CaptureSession::radial_reach(const TrialFit* trial, bool fitted_only
   r.area_px = r.declared ? std::min(impl_->opt.declared_area_px, r.corner_px) : r.valid_image_px;
   // Supported radius as the validator computes it: one view per accepted frame, over the calibration views only.
   std::vector<ci::View> views;
-  std::vector<double> radii;
+  std::vector<ci::FrameReach> reach;
+  std::vector<std::size_t> support;
   for (std::size_t i : impl_->calibration_frames()) {
     if (trial && trial->solved) {
       const auto among = [i](const std::vector<std::size_t>& v) { return std::find(v.begin(), v.end(), i) != v.end(); };
@@ -736,7 +725,8 @@ RadialReach CaptureSession::radial_reach(const TrialFit* trial, bool fitted_only
     }
     ci::View v;
     v.frame_index = static_cast<int>(i);
-    double& radius = radii.emplace_back(0);
+    support.push_back(i);
+    double& radius = reach.emplace_back(ci::FrameReach{0, impl_->cache.at(i).timestamp_ns, impl_->poses.at(i)}).radius_px;
     for (const auto& c : impl_->cache.at(i).corners) {
       radius = std::max(radius, std::hypot(c[0] - r.centre_x, c[1] - r.centre_y));
       v.image_points.emplace_back(c[0], c[1]);
@@ -746,15 +736,16 @@ RadialReach CaptureSession::radial_reach(const TrialFit* trial, bool fitted_only
     }
     views.push_back(std::move(v));
   }
-  r.supported_px = ci::supported_radius_px(r.centre_x, r.centre_y, views);
-  std::sort(radii.rbegin(), radii.rend());
-  r.spare_px = radii.size() >= 3 ? radii[2] : 0;
+  const auto reached = ci::reach_of(std::move(reach));
+  r.supported_px = reached.two_holds_px;
+  r.spare_px = reached.three_holds_px;
   r.covered = ci::coverage_fraction_within(views, size, r.centre_x, r.centre_y, r.valid_image_px);
   const auto grid = ci::coverage_cells(views, size, r.centre_x, r.centre_y, r.valid_image_px);
   r.columns = grid.columns, r.rows = grid.rows;
   for (const auto& cell : grid.cells) r.cells.push_back({cell.counted, cell.hit});
   if (r.supported_px <= 0) return r;  // NoData
-  if (!fitted_only) count_visits(r, trial && trial->solved ? trial->dropped : std::vector<std::size_t>());
+  count_visits(r, trial && trial->solved ? trial->dropped : std::vector<std::size_t>(), support);
+  if (fitted_only) r.visits = {}, r.last_visit_ns = {};
   r.extrapolated_px = std::max(0.0, r.area_px - r.supported_px);
   r.extrapolation_ratio = r.area_px / r.supported_px;
   r.state = r.supported_px >= r.area_px              ? RadialReach::State::Reached

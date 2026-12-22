@@ -10,13 +10,16 @@
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <random>
 #include <set>
 #include <thread>
 
 #include <opencv2/imgcodecs.hpp>
 
+#include "camera_intrinsics/camera_intrinsics.hpp"
 #include "mscal/core/ids.hpp"
 #include "mscal/engine/capture.hpp"
+#include "mscal/engine/collect.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/targets/target.hpp"
 #include "synthetic.hpp"
@@ -205,6 +208,63 @@ TEST_F(CaptureTest, RadialReachAgreesWithTheValidator) {
   v = validate("all", model::Json::object());
   EXPECT_NEAR(v.data["area_of_use"]["supported_radius_px"].get<double>(), r.supported_px, tol(v));
   EXPECT_EQ(radial(v).status == model::CheckStatus::Passed, r.state != RadialReach::State::Short) << radial(v).reason;
+}
+
+// The page measures the reach by the validator's own function (1.3, KI-15), and what it calls enough while collecting passes
+// radial_coverage: random selections of a recording, with pictures of one hold among them. No solving: the image centre is the
+// principal point, and the rest is given as good.
+TEST_F(CaptureTest, ThePageAsksForNoLessThanTheCheck) {
+  namespace ci = algorithms::camera_intrinsics;
+  EXPECT_EQ(ci::kAlikePose, CaptureOptions{}.min_novelty);
+  auto opened = CaptureSession::open(*engine_, dataset_, "", target_);
+  ASSERT_TRUE(opened.ok());
+  auto& s = *opened.value();
+  const auto target = targets::from_json(s.resolved_target()).value();
+  const cv::Size size(640, 480);
+  std::map<std::size_t, ci::View> views;
+  for (std::size_t i = 0; i < s.frame_count(); ++i) {
+    const auto f = s.frame(i).value();
+    if (!f.detected) continue;
+    ci::View& v = views[i];
+    v.frame_index = static_cast<int>(i), v.timestamp_ns = f.timestamp_ns;
+    ASSERT_EQ(f.corners.size(), 54u);  // the whole board: its corners in order
+    for (int k = 0; k < 54; ++k) {
+      const auto o = targets::object_point(target, k);
+      v.object_points.emplace_back(static_cast<float>(o[0]), static_cast<float>(o[1]), static_cast<float>(o[2]));
+      v.image_points.emplace_back(f.corners[static_cast<std::size_t>(k)][0], f.corners[static_cast<std::size_t>(k)][1]);
+    }
+  }
+  CaptureCoverage c;
+  c.x = c.y = c.size = c.skew = 1, c.accepted = 30;
+  const TrialFit good{24, true, 8.0, 0.3};
+  std::mt19937 rng(7);
+  int enough = 0, short_of = 0;
+  for (int n = 0; n < 300; ++n) {
+    for (const std::size_t i : s.accepted()) s.reject(i);
+    std::vector<ci::View> used;
+    std::size_t k = 0;
+    for (const auto& [i, v] : views) {
+      if (rng() % 3 == 0) continue;
+      ASSERT_TRUE(s.accept(i).ok());
+      if (k++ % 5 != 2) used.push_back(v);  // the others are held out
+    }
+    s.set_declared_area(static_cast<double>(250 + rng() % 200));
+    auto r = s.radial_reach();
+    const auto check = ci::reach_of(320, 240, used, size);
+    ASSERT_DOUBLE_EQ(r.supported_px, check.two_holds_px);
+    ASSERT_DOUBLE_EQ(r.spare_px, check.three_holds_px);
+    r.covered = 0.8;
+    const bool passes = check.two_holds_px + r.cell_px >= r.area_px;
+    if (judge_intrinsics_live(c, r, r, good, {}, true, false).enough) {
+      ++enough;
+      EXPECT_TRUE(passes);
+    }
+    EXPECT_EQ(judge_intrinsics(c, r, good).enough, passes);  // after Stop the check's own limits
+    short_of += passes ? 0 : 1;
+  }
+  std::printf("300 selections: %d enough while collecting, %d short of the check\n", enough, short_of);
+  EXPECT_GT(enough, 20);
+  EXPECT_GT(short_of, 20);
 }
 
 // Real data (when MSCAL_DATASETS is set): EuRoC cam_april (AprilGrid 6x6, 752 x 480). Every 5th frame

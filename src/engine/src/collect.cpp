@@ -105,8 +105,11 @@ CollectVerdict judge_intrinsics(const CaptureCoverage& c, const RadialReach& r, 
   // radial_coverage: the data plus one grid cell must reach the edge of the lit image (or the declared area).
   const double need = r.area_px - r.cell_px * (1 - margin.reach_cells), reach_px = margin.spare_picture ? r.spare_px : r.supported_px;
   const bool reached = (r.state == RadialReach::State::Reached || r.state == RadialReach::State::Tolerated) && reach_px >= need;
-  v.bars.push_back(bar("reach", "Corners", need > 0 ? reach_px / need : 0, reached,
-                       need > 0 ? fmt("%.0f of %.0f px", reach_px, need) : std::string("–")));
+  const bool visited = r.support_visits >= margin.visits;  // else all of the reach comes from one visit
+  const bool once = reached && !visited;  // the bar is then nearly full: far enough, not met
+  v.bars.push_back(bar("reach", "Corners", once ? 0.9 : need > 0 ? reach_px / need : 0, reached && visited,
+                       (need > 0 ? fmt("%.0f of %.0f px", reach_px, need) : std::string("–")) +
+                           (once ? ", " + std::to_string(r.support_visits) + " of " + std::to_string(margin.visits) + " visits" : "")));
   const bool covered = r.covered >= limits.covered;
   v.bars.push_back(bar("area", "Area", limits.covered > 0 ? r.covered / limits.covered : 1, covered,
                        fmt("%.0f of %.0f %%", std::floor(100 * r.covered), 100 * limits.covered)));
@@ -145,19 +148,20 @@ CollectVerdict judge_intrinsics(const CaptureCoverage& c, const RadialReach& r, 
     v.corner = static_cast<int>(q);
     m.go_to = {r.centre_x + k * dx, r.centre_y + k * dy};
   };
-  // Far enough out, but some corner was visited less than twice (KI-15): advice, it does not decide. The one visited least; of
-  // several the one visited longest ago, so that it is not the corner the board is in.
+  // Far enough out, but some corner was visited less than twice (KI-15): advice; only that all of the reach comes from one visit
+  // decides, while collecting. The one visited least; of several the one visited longest ago, so that it is not the corner the
+  // board is in.
   std::string again;
   std::size_t again_in = 0;
   const std::size_t visits = std::accumulate(r.visits.begin(), r.visits.end(), std::size_t{0});  // 0: not counted
-  if (reached && visits > 0) {
+  if (reached && (visits > 0 || once)) {
     for (std::size_t q = 1; q < 4; ++q) {
       if (std::tie(r.visits[q], r.last_visit_ns[q]) < std::tie(r.visits[again_in], r.last_visit_ns[again_in])) again_in = q;
     }
-    if (r.visits[again_in] == 0) again = std::string("Bring the board right into the ") + quarter[again_in] + " corner too.";
-    else if (r.visits[again_in] == 1) again = std::string("Bring the board into the ") + quarter[again_in] + " corner once more, tilted another way.";
+    if (r.visits[again_in] == 0 && visits > 0) again = std::string("Bring the board right into the ") + quarter[again_in] + " corner too.";
+    else if (r.visits[again_in] == 1 || once) again = std::string("Bring the board into the ") + quarter[again_in] + " corner once more, tilted another way.";
   }
-  const bool one_visit = !again.empty() && visits == 1;  // all of the reach rests on it
+  const bool one_visit = !again.empty() && (once || r.support_visits == 1);  // all of the reach rests on it
   if (c.accepted == 0) v.next = "Show the whole board to the camera and hold it still for a moment.";
   else if (t.solved && !tilted) v.next = "Tilt the board more: turn its left side, then its top, 20 to 40 degrees away from you.";
   else if (c.accepted >= 8 && !reached) {
@@ -416,13 +420,18 @@ CollectResult collect_result(CollectKind kind, const model::Run& run, const mode
   CollectResult r;
   r.passed = validation.outcome == model::Outcome::Passed;
   const Json area = validation.data.is_object() ? validation.data.value("area_of_use", Json::object()) : Json::object();
+  const double any_two = number_of(area, "supported_radius_any_two_px");
   const double reached = number_of(area, "supported_radius_px");
   for (const auto& c : validation.checks) {
     if (c.check_class == model::CheckClass::Advisory || !c.enabled) continue;
     const bool ok = c.status == model::CheckStatus::Passed;
     const PlainCheck* p = plain_check(c.id);
     if (!ok) {
-      const std::string a = collect_advice(kind, c);
+      std::string a = collect_advice(kind, c);
+      if (c.id == "radial_coverage" && c.value.is_number() && c.threshold.is_number() && any_two > reached &&
+          c.value.get<double>() + any_two - reached >= c.threshold.get<double>()) {
+        a = "Bring the board into the corners of the picture more than once: the pictures that reach far enough are all from one moment.";
+      }
       if (!r.passed && !a.empty() && std::find(r.advice.begin(), r.advice.end(), a) == r.advice.end()) r.advice.push_back(a);
       r.details.push_back((c.title.empty() ? c.id : c.title) + (c.reason.empty() ? "" : ": " + c.reason));
     } else if (!p || !p->shown) {
@@ -435,7 +444,7 @@ CollectResult collect_result(CollectKind kind, const model::Run& run, const mode
     } else if (c.value.is_number() && c.threshold.is_number() && (c.comparator == ">=" || c.comparator == "<=")) {
       const double k = p ? p->times : 1;
       double value = k * c.value.get<double>(), limit = k * c.threshold.get<double>();
-      // Said as while collecting: how far two pictures reach, against what that has to be.
+      // Said as while collecting: how far pictures from two holds reach, against what that has to be.
       if (c.id == "radial_coverage" && reached > 0) limit -= value - reached, value = reached;
       // Rounded away from the limit: one that failed never reads as if it had met it.
       const char* number = p && *p->number ? p->number : "%.3g";

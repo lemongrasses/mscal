@@ -429,17 +429,84 @@ double valid_image_radius(const cv::Mat& lit_max, double cx, double cy, cv::Size
 
 double grid_cell_px(cv::Size size) { return std::min(size.width / 8.0, size.height / 6.0); }
 
-double supported_radius_px(double cx, double cy, const std::vector<View>& views) {
-  std::map<int, double> per_frame;
-  for (const auto& v : views) {
-    double& r = per_frame[v.frame_index];
-    for (const auto& p : v.image_points) r = std::max(r, std::hypot(p.x - cx, p.y - cy));
+std::array<cv::Point2f, 4> board_outline(const std::vector<cv::Point3d>& object_points, const std::vector<cv::Point2f>& image_points) {
+  double best[4] = {1e300, -1e300, -1e300, 1e300};  // min(x+y), max(x-y), max(x+y), min(x-y)
+  std::array<cv::Point2f, 4> out{};
+  for (std::size_t i = 0; i < image_points.size(); ++i) {
+    const auto& o = object_points[i];
+    const double s = o.x + o.y, m = o.x - o.y;
+    const cv::Point2f& p = image_points[i];
+    if (s < best[0]) best[0] = s, out[0] = p;
+    if (m > best[1]) best[1] = m, out[1] = p;
+    if (s > best[2]) best[2] = s, out[2] = p;
+    if (m < best[3]) best[3] = m, out[3] = p;
   }
-  if (per_frame.size() < 2) return 0.0;
-  std::vector<double> r;
-  for (const auto& [frame, radius] : per_frame) r.push_back(radius);
-  std::sort(r.rbegin(), r.rend());
-  return r[1];
+  return out;
+}
+
+BoardPose board_pose(const std::array<cv::Point2f, 4>& q, const std::vector<cv::Point2f>& pts, cv::Size size) {
+  const auto sub = [](const cv::Point2f& a, const cv::Point2f& b) {
+    return std::array<double, 2>{static_cast<double>(a.x) - b.x, static_cast<double>(a.y) - b.y};
+  };
+  // Area of the quadrilateral up-left, up-right, down-right, down-left (ROS _calculate_area).
+  const auto a = sub(q[1], q[0]), b = sub(q[2], q[1]), c = sub(q[3], q[2]);
+  const std::array<double, 2> p{b[0] + c[0], b[1] + c[1]}, r{a[0] + b[0], a[1] + b[1]};
+  const double area = std::abs(p[0] * r[1] - p[1] * r[0]) / 2.0;
+  // Skew: angle at up-right between up-left and down-right (ROS _calculate_skew).
+  const auto u = sub(q[0], q[1]), v = sub(q[2], q[1]);
+  const double ang = std::acos(std::clamp((u[0] * v[0] + u[1] * v[1]) / (std::hypot(u[0], u[1]) * std::hypot(v[0], v[1]) + 1e-12), -1.0, 1.0));
+  double mx = 0, my = 0;
+  for (const auto& pt : pts) mx += pt.x, my += pt.y;
+  mx /= static_cast<double>(pts.size()), my /= static_cast<double>(pts.size());
+  const double border = std::sqrt(area);
+  BoardPose bp;
+  bp.x = std::clamp((mx - border / 2) / (size.width - border), 0.0, 1.0);
+  bp.y = std::clamp((my - border / 2) / (size.height - border), 0.0, 1.0);
+  bp.size = std::sqrt(area / (static_cast<double>(size.width) * size.height));
+  bp.skew = std::min(1.0, 2.0 * std::abs(CV_PI / 2 - ang));
+  return bp;
+}
+
+double pose_distance(const BoardPose& a, const BoardPose& b) {
+  return std::abs(a.x - b.x) + std::abs(a.y - b.y) + std::abs(a.size - b.size) + std::abs(a.skew - b.skew);
+}
+
+Reach reach_of(std::vector<FrameReach> f) {
+  std::stable_sort(f.begin(), f.end(), [](const FrameReach& a, const FrameReach& b) { return a.radius_px > b.radius_px; });
+  const auto one_hold = [](const FrameReach& a, const FrameReach& b) {
+    return pose_distance(a.pose, b.pose) <= kAlikePose && std::abs(a.timestamp_ns - b.timestamp_ns) <= kOneHoldNs;
+  };
+  Reach r;
+  if (f.size() >= 2) r.any_two_px = f[1].radius_px;
+  std::vector<FrameReach> held;
+  for (const auto& x : f) {
+    if (std::any_of(held.begin(), held.end(), [&](const FrameReach& h) { return one_hold(h, x); })) continue;
+    held.push_back(x);
+    if (held.size() == 2) r.two_holds_px = x.radius_px;
+    if (held.size() == 3) {
+      r.three_holds_px = x.radius_px;
+      break;
+    }
+  }
+  return r;
+}
+
+Reach reach_of(double cx, double cy, const std::vector<View>& views, cv::Size size) {
+  std::map<int, std::pair<double, const View*>> frames;  // several boards in one image are one frame
+  for (const auto& v : views) {
+    double radius = 0;
+    for (const auto& p : v.image_points) radius = std::max(radius, std::hypot(p.x - cx, p.y - cy));
+    auto& [furthest, by] = frames[v.frame_index];
+    if (!by || radius > furthest) furthest = radius, by = &v;
+  }
+  std::vector<FrameReach> f;
+  for (const auto& [index, x] : frames) {
+    const auto& [radius, v] = x;
+    if (v->image_points.empty() || v->object_points.size() != v->image_points.size()) continue;
+    const std::vector<cv::Point3d> object(v->object_points.begin(), v->object_points.end());
+    f.push_back({radius, v->timestamp_ns, board_pose(board_outline(object, v->image_points), v->image_points, size)});
+  }
+  return reach_of(std::move(f));
 }
 
 namespace {

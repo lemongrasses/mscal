@@ -84,17 +84,17 @@ struct CaptureCoverage {
 // far (the validator: up to 60 calibration images).
 struct RadialReach {
   enum class State {
-    NoData,     // fewer than two accepted frames
+    NoData,     // fewer than two accepted frames from separate holds of the board
     Reached,    // the data reaches the area of use: no extrapolation
     Tolerated,  // within one grid cell of it: radial_coverage passes, the band beyond the data is extrapolated
     Short       // more than one cell short: radial_coverage would fail
   };
   State state = State::NoData;
   double centre_x = 0, centre_y = 0;  // image centre (principal point estimate)
-  double supported_px = 0;            // reached by the corners of at least two accepted calibration frames
+  double supported_px = 0;            // reached by the corners of accepted calibration frames from two separate holds of the board
                                       // (the frames the run will hold out for validation, and those the trial
                                       // fit dropped as outliers, not counted)
-  double spare_px = 0;                // reached by at least three: what is left when any one of them is lost
+  double spare_px = 0;                // reached by three: what is left when any one of them is lost
   double cell_px = 0;                 // one coverage-grid cell (the tolerated band)
   double area_px = 0;                 // area of use: declared, else the lit image radius
   bool declared = false;
@@ -109,6 +109,9 @@ struct RadialReach {
   // the board has not been seen that far out there for 2 s. Zero with `fitted_only`: not counted.
   std::array<std::size_t, 4> visits{};
   std::array<std::int64_t, 4> last_visit_ns{};  // the last such picture taken; 0: none
+  // Separate visits, to one corner or to different ones, that the calibration pictures as far out as radial_coverage needs come from:
+  // pictures with a visit to a corner in common are one. Also with `fitted_only`.
+  std::size_t support_visits = 0;
   double covered = 0;  // coverage_fraction: share of the lit image's grid cells with a corner in them
   int width = 0, height = 0;  // image size; 0 before the first frame
   // Those cells, row by row: whether one counts (its centre is lit) and whether a corner was in it.
@@ -220,7 +223,7 @@ class CaptureSession {
   model::Json task_thresholds(const model::Json& base = model::Json::object()) const;
 
  private:
-  void count_visits(RadialReach& r, const std::vector<std::size_t>& dropped) const;
+  void count_visits(RadialReach& r, const std::vector<std::size_t>& dropped, const std::vector<std::size_t>& support) const;
   struct Impl;
   explicit CaptureSession(std::unique_ptr<Impl> impl);
   std::unique_ptr<Impl> impl_;

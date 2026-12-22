@@ -23,8 +23,8 @@ constexpr const char* kAlgorithmId = "camera_intrinsics.opencv";
 constexpr const char* kAlgorithmVersion = "1.2.0";  // 1.2: how an AprilGrid is printed is decided by how well its corners fit a flat board (KI-17)
 constexpr const char* kValidatorId = "camera_intrinsics.reprojection";
 // 1.1: independent frames, pose diversity, distortion range. 1.2 (KI-7): area of use (valid image radius),
-// radial coverage, distortion monotonic over the area of use.
-constexpr const char* kValidatorVersion = "1.2.0";
+// radial coverage, distortion monotonic over the area of use. 1.3 (KI-15): the reach counts one hold of the board once.
+constexpr const char* kValidatorVersion = "1.3.0";
 
 // Camera model as stored in Run results.
 //   pinhole-radtan: dist = [k1, k2, p1, p2]          (Kalibr "radtan", OpenCV with k3 = 0)
@@ -125,9 +125,34 @@ double valid_image_radius(const cv::Mat& lit_max, double cx, double cy, cv::Size
 double corner_radius_px(double cx, double cy, cv::Size size);
 // The coverage grid's cell size, min(W/8, H/6).
 double grid_cell_px(cv::Size size);
-// Second largest of the per-frame largest corner radii: reached by at least two independent frames
-// (0 with fewer than two frames).
-double supported_radius_px(double cx, double cy, const std::vector<View>& views);
+// Where a board is in the picture and how it is turned, as ROS camera_calibration measures it: position, size and skew, each in
+// [0, 1]. Used to tell whether a picture is new (the capture session) and whether two pictures are one hold (below).
+struct BoardPose {
+  double x = 0, y = 0, size = 0, skew = 0;
+};
+// Outer corners of the detected grid (up-left, up-right, down-right, down-left on the board), from the board coordinates.
+std::array<cv::Point2f, 4> board_outline(const std::vector<cv::Point3d>& object_points, const std::vector<cv::Point2f>& image_points);
+BoardPose board_pose(const std::array<cv::Point2f, 4>& outline, const std::vector<cv::Point2f>& image_points, cv::Size size);
+double pose_distance(const BoardPose& a, const BoardPose& b);  // sum of the four differences
+
+// Validator 1.3 (KI-15): two pictures of a board that was not moved in between see the same thing twice, with the same error of
+// the board or of the corner search in both. They are one hold when their poses are alike and they were taken shortly after each
+// other. Pictures without times (all the same, or counted) are one hold when alike.
+constexpr double kAlikePose = 0.2;                          // CaptureOptions::min_novelty: what the page calls the same
+constexpr std::int64_t kOneHoldNs = 2'000'000'000;
+struct FrameReach {
+  double radius_px = 0;           // the frame's furthest corner from the principal point
+  std::int64_t timestamp_ns = 0;
+  BoardPose pose;                 // of the board that corner is on
+};
+struct Reach {
+  double any_two_px = 0;    // reached by two frames, whichever they are (validator 1.2)
+  double two_holds_px = 0;  // the furthest frame outside the hold of the very furthest: radial_coverage
+  double three_holds_px = 0;  // the furthest one outside the holds of those two
+};
+// Frames in order of time; of equally far ones the earlier comes first. 0 where there is no such frame.
+Reach reach_of(std::vector<FrameReach> frames);
+Reach reach_of(double cx, double cy, const std::vector<View>& views, cv::Size size);
 // The cells coverage_fraction_within counts, row by row: `counted` when the cell's centre lies within valid_radius_px,
 // `hit` when a corner is in it (a corner beyond the image edge counts for the cell nearest to it).
 struct CoverageCells {

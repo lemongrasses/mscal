@@ -515,12 +515,17 @@ void SimplePage::show_idle() {
   }
   if (!s) return say("Not calibrated yet", Tone::Waiting, "Press “Start collecting”.");
   const QString when = qs(s->active.at).left(10);
+  // A newer program checks more, or otherwise. That changes nothing about what is in use.
+  QStringList newer;
+  if (!s->notices.empty()) {
+    newer << "Checked by an older program. It stays in use. To apply the newer checks: check it again (Advanced) or collect again.";
+  }
   if (s->reasons.empty() && engine::uses_lidar(kind_)) {  // the engine's own words for a candidate
-    say("Candidate in use", Tone::Candidate, qs(engine::describe_slot(*engine_, *s).label) + (when.isEmpty() ? QString() : ", since " + when) + ".");
+    say("Candidate in use", Tone::Candidate, qs(engine::describe_slot(*engine_, *s).label) + (when.isEmpty() ? QString() : ", since " + when) + ".", newer);
     return drawn();
   }
   if (s->reasons.empty()) {
-    say("Calibrated", Tone::Passed, "This result is in use" + (when.isEmpty() ? QString() : " since " + when) + ".");
+    say("Calibrated", Tone::Passed, "This result is in use" + (when.isEmpty() ? QString() : " since " + when) + ".", newer);
     return drawn();
   }
   QStringList why;

@@ -101,7 +101,7 @@ each reproduced:
 5. The current pictures were judged with an older trial fit.
 6. Compute pressed while collecting went on to calculate after Stop whatever the check said.
 
-What follows from them (`judge_intrinsics_live`; the validator and its limits are unchanged):
+What follows from them (`judge_intrinsics_live`; the validator and its limits did not change for it):
 
 - ENOUGH is *entered* with a margin (`kLiveMargin`): 5 pictures more than the limit, tilt x 1.2, area x 1.1, error x 0.95, and
   the reach met by the third-farthest picture with 0.05 of a grid cell to spare; also by the pictures that are in the trial
@@ -111,6 +111,10 @@ What follows from them (`judge_intrinsics_live`; the validator and its limits ar
   several corners the one visited longest ago is named, so that it is not the one the board is in. It is advice: while more
   pictures are needed anyway it is the sentence, with ENOUGH a note, and it never takes ENOUGH back. Tilt and a corner not reached
   come first. If all of the reach is one single visit, it comes before the advice on left/right, up/down and near.
+- Two visits before ENOUGH (2026-12-22, KI-15): the calibration pictures that reach far enough must come from two visits, to one corner
+  or to two. Pictures with a visit to a corner in common are one, however they are tilted. Else the bar "Corners" says "1 of 2 visits" and
+  the sentence asks for the other one. Like the rest of the margin it is asked for before ENOUGH is said, not after, and not after
+  Stop: then the check decides, which knows holds of the board (validator 1.3), not visits. `docs/evidence/corner_reach.md`.
 - The bars, the circles and the sentence show the limit that applies, so they never say "met" beside NOT ENOUGH.
 - The recording after Stop is judged by the plain limits, without the margin. Dropped pictures do not count in either.
 - When the answer about the print changes, the accepted pictures are searched again; those without the board then are given up.

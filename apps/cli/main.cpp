@@ -125,7 +125,7 @@ void print_validation(Engine& eng, const model::Validation& v) {
                 c.comparator.c_str(), val_str(c.threshold).c_str(),
                 (c.enabled ? c.reason : "(disabled) " + c.reason).c_str());
   }
-  if (v.data.contains("area_of_use")) {  // camera intrinsics (validator 1.2): where the result is validated
+  if (v.data.contains("area_of_use")) {  // camera intrinsics (validator 1.2 and later): where the result is validated
     const Json& a = v.data["area_of_use"];
     std::printf("area of use: r <= %.0f px of the principal point (%s); data supports %.0f px; valid image radius %.0f px\n",
                 a.value("radius_px", 0.0), a.value("source", std::string()).c_str(), a.value("supported_radius_px", 0.0),

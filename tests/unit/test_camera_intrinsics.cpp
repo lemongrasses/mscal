@@ -292,6 +292,71 @@ TEST(CameraIntrinsics, DistortionRangeFindsFoldingModels) {
 
 // Validator 1.2 measures (synthetic): the valid image radius follows a lit image circle, falls back to
 // the corners, and the supported radius needs two frames.
+// Validator 1.3 (KI-15): how far the data reaches is what two separate holds of the board reach.
+TEST(CameraIntrinsics, OneHoldOfTheBoardReachesOnce) {
+  constexpr std::int64_t s = 1'000'000'000;
+  const auto at = [](double radius, double seconds, double x, double skew = 0.1) {
+    return FrameReach{radius, static_cast<std::int64_t>(seconds * 1e9), {x, 0.5, 0.4, skew}};
+  };
+  const auto expect = [](const Reach& r, double any, double two, double three) {
+    EXPECT_DOUBLE_EQ(r.any_two_px, any);
+    EXPECT_DOUBLE_EQ(r.two_holds_px, two);
+    EXPECT_DOUBLE_EQ(r.three_holds_px, three);
+  };
+  expect(reach_of({}), 0, 0, 0);
+  expect(reach_of({at(300, 1, 0.9)}), 0, 0, 0);
+  // Three pictures of one hold and two from elsewhere.
+  const std::vector<FrameReach> held = {at(300, 1, 0.9), at(299, 1.5, 0.9), at(298, 2.9, 0.92), at(200, 10, 0.1), at(180, 20, 0.5)};
+  expect(reach_of(held), 299, 200, 180);
+  // The same pose later is a second look, and so is another tilt within the two seconds.
+  expect(reach_of({at(300, 1, 0.9), at(299, 1.5, 0.9), at(298, 4, 0.9), at(200, 10, 0.1)}), 299, 298, 200);
+  expect(reach_of({at(300, 1, 0.9), at(299, 1.5, 0.9, 0.35), at(200, 10, 0.1)}), 299, 299, 200);
+  // The limits themselves are still one hold; `kAlikePose` is what the page calls the same picture (CaptureTest).
+  expect(reach_of({at(300, 1, 0), at(299, 3, 0.2)}), 299, 0, 0);
+  expect(reach_of({at(300, 1, 0), at(299, 3.001, 0.2)}), 299, 299, 0);
+  expect(reach_of({at(300, 1, 0), at(299, 3, 0.201)}), 299, 299, 0);
+  // Without times (all 0, or counted) alike alone decides.
+  expect(reach_of({at(300, 0, 0.9), at(299, 0, 0.9), at(200, 0, 0.1)}), 299, 200, 0);
+  expect(reach_of({at(300, 1e-9, 0.9), at(299, 2e-9, 0.9), at(200, 3e-9, 0.1)}), 299, 200, 0);
+  // Of any set: never more than two pictures reach, and a third never more than two holds. Without what is alike, as before.
+  std::mt19937 rng(4);
+  std::uniform_real_distribution<double> u(0, 1);
+  for (int n = 0; n < 2000; ++n) {
+    std::vector<FrameReach> f;
+    double t = 0;
+    for (int k = static_cast<int>(12 * u(rng)); k >= 0; --k) f.push_back({400 * u(rng), static_cast<std::int64_t>((t += 1.5 * u(rng)) * s), {u(rng) / 2, u(rng) / 4, 0.4, 0.1}});
+    const auto r = reach_of(f);
+    EXPECT_LE(r.three_holds_px, r.two_holds_px);
+    EXPECT_LE(r.two_holds_px, r.any_two_px);
+    for (std::size_t k = 0; k < f.size(); ++k) f[k].pose.size = static_cast<double>(k);
+    const auto apart = reach_of(f);
+    EXPECT_DOUBLE_EQ(apart.two_holds_px, apart.any_two_px);
+    std::sort(f.begin(), f.end(), [](const auto& a, const auto& b) { return a.radius_px > b.radius_px; });
+    EXPECT_DOUBLE_EQ(apart.three_holds_px, f.size() >= 3 ? f[2].radius_px : 0);
+  }
+  // From views: several boards in one image are one picture, with the pose of the board that reaches furthest.
+  const auto view = [](int frame, double seconds, float x0, float y0, float step) {
+    View v;
+    v.frame_index = frame, v.timestamp_ns = static_cast<std::int64_t>(seconds * 1e9);
+    for (int row = 0; row < 3; ++row) for (int col = 0; col < 4; ++col) {
+      v.object_points.emplace_back(0.03F * static_cast<float>(col), 0.03F * static_cast<float>(row), 0.F);
+      v.image_points.emplace_back(x0 + step * static_cast<float>(col), y0 + step * static_cast<float>(row));
+    }
+    return v;
+  };
+  const cv::Size size(640, 480);
+  const auto far = [](const View& v) { return std::hypot(v.image_points.back().x - 320.0, v.image_points.back().y - 240.0); };
+  const View corner = view(0, 1, 420, 300, 60), again = view(1, 1.2, 418, 299, 60), other = view(2, 9, 300, 200, 60);
+  const View beside = view(0, 1, 250, 200, 20);  // a second board in frame 0
+  auto r = reach_of(320, 240, {corner, again, other, beside}, size);
+  EXPECT_DOUBLE_EQ(r.any_two_px, far(again));
+  EXPECT_DOUBLE_EQ(r.two_holds_px, far(other));
+  View later = again;
+  later.timestamp_ns += 3 * s;
+  EXPECT_DOUBLE_EQ(reach_of(320, 240, {corner, later, other, beside}, size).two_holds_px, far(again));
+  EXPECT_DOUBLE_EQ(reach_of(320, 240, {corner, beside}, size).any_two_px, 0.0);  // one picture
+}
+
 TEST(CameraIntrinsics, ValidImageRadiusFollowsTheLitArea) {
   const cv::Size size(512, 512);
   cv::Mat circle(size, CV_8UC1, cv::Scalar(3));  // dark outside the image circle (sensor noise level)
@@ -309,8 +374,6 @@ TEST(CameraIntrinsics, ValidImageRadiusFollowsTheLitArea) {
   a.image_points = {{256 + 300, 256}};
   b.image_points = {{256, 256 + 150}};
   c.image_points = {{256 - 220, 256}};  // a second board in frame 1
-  EXPECT_DOUBLE_EQ(supported_radius_px(256, 256, {a}), 0.0);
-  EXPECT_DOUBLE_EQ(supported_radius_px(256, 256, {a, b, c}), 220.0);  // second-largest per-frame maximum
   // Cells beyond the valid radius do not count: only the 4 central cells of an 8x6 grid lie within 70 px.
   EXPECT_DOUBLE_EQ(coverage_fraction_within({b}, {512, 512}, 256, 256, 70.0), 0.0);
   View centre;
