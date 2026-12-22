@@ -478,15 +478,17 @@ Reach reach_of(std::vector<FrameReach> f) {
   };
   Reach r;
   if (f.size() >= 2) r.any_two_px = f[1].radius_px;
-  std::vector<FrameReach> held;
+  for (std::size_t k = 1; k < f.size() && r.two_holds_px == 0; ++k) {
+    if (std::any_of(f.begin(), f.begin() + static_cast<std::ptrdiff_t>(k), [&](const FrameReach& further) { return !one_hold(further, f[k]); }))
+      r.two_holds_px = f[k].radius_px;
+  }
+  std::vector<FrameReach> apart;
   for (const auto& x : f) {
-    if (std::any_of(held.begin(), held.end(), [&](const FrameReach& h) { return one_hold(h, x); })) continue;
-    held.push_back(x);
-    if (held.size() == 2) r.two_holds_px = x.radius_px;
-    if (held.size() == 3) {
-      r.three_holds_px = x.radius_px;
-      break;
-    }
+    if (std::any_of(apart.begin(), apart.end(), [&](const FrameReach& a) { return one_hold(a, x); })) continue;
+    apart.push_back(x);
+    if (apart.size() < 3) continue;
+    r.three_holds_px = x.radius_px;
+    break;
   }
   return r;
 }

@@ -147,10 +147,12 @@ struct FrameReach {
 };
 struct Reach {
   double any_two_px = 0;    // reached by two frames, whichever they are (validator 1.2)
-  double two_holds_px = 0;  // the furthest frame outside the hold of the very furthest: radial_coverage
-  double three_holds_px = 0;  // the furthest one outside the holds of those two
+  double two_holds_px = 0;  // the largest radius that two frames reach which are not one hold: radial_coverage. One more frame never
+                            // makes it less.
+  double three_holds_px = 0;  // reached by three of which no two are one hold, taken from the furthest inwards; never more than
+                              // two_holds_px, as any two of the three are such a pair. One more frame can make it less.
 };
-// Frames in order of time; of equally far ones the earlier comes first. 0 where there is no such frame.
+// Frames in order of time; of equally far ones the earlier comes first. 0 where there are no such frames.
 Reach reach_of(std::vector<FrameReach> frames);
 Reach reach_of(double cx, double cy, const std::vector<View>& views, cv::Size size);
 // The cells coverage_fraction_within counts, row by row: `counted` when the cell's centre lies within valid_radius_px,

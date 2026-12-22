@@ -14,7 +14,7 @@ the same error of the corner search. The second does not confirm the first.
 
 - Two calibration pictures are **one hold** when their poses are alike (position, size and skew differ by 0.2 or less in sum, which is what
   the page calls "a picture like this one") **and** they were taken at most 2 s apart.
-- The reach is that of the furthest picture which is not in one hold with the very furthest.
+- The reach is the largest radius that two pictures reach which are not one hold. So one more picture never lowers it.
 - Pictures without real times are all "at the same time": alike alone decides. Several boards in one picture are one picture, with the
   pose of the board that reaches furthest.
 - The grid cell, the area of use, the limit and the class of the check are as before. `extrapolation_ratio` (advisory) uses the new reach.
@@ -74,6 +74,11 @@ Recordings searched picture by picture as while collecting (the rig's AprilGrid 
 | rig 2026-12-16, AprilGrid | never | never | |
 | TUM-VI 512 px, cameras 1 to 5 | never | never | |
 
+"Before" and "now" are judged in the same pass, over the same pictures. For `cam_april`, camera 0, a second pass gave 53.0 s for both, with
+55 pictures taken instead of 56. The first ran on a busy PC (load 60 to 90), the second and six repeats, three of them on one shared core,
+on a quieter one. Not explained. A guess: the decision how the board is printed runs beside the search, and lands on another picture when
+the PC is busy. The other three gave the same twice.
+
 No recording that reached ENOUGH before fails to now, and none is later. So on real recordings the two-visit rule has not yet decided anything; that
 it does is shown by synthetic tests only (`CollectVerdictTest.OneVisitIsNotEnoughWhileCollecting`, `TheVisitsTheReachIsMadeOf`).
 
@@ -81,6 +86,7 @@ it does is shown by synthetic tests only (`CollectVerdictTest.OneVisitIsNotEnoug
 
 - A hold is told by pose and time. The same pose 2 s later counts as a second look, and so does another tilt at once, though the board may
   bend in the same way in both.
-- With pictures that are not chosen by the page (every picture of a recording), one more picture between two far ones can join them
-  to one hold and lower the reach. Taking the furthest pair of separate holds would avoid that; on the 145 results both give the same.
+- Holds are told pair by pair. Two far pictures that differ enough are two looks, also when a third one lies between them and is alike to
+  both: a board moved slowly past 0.2 within 2 s counts twice. A stricter wording ("not in one hold with the very furthest") was tried first:
+  it gives the same on all 145 results, but there a picture added between two far ones could lower the reach.
 - The 2 s and the 0.2 are the page's own measures of "a new visit" and "a new picture". They were not fitted to accuracy.

@@ -253,6 +253,12 @@ TEST_F(CaptureTest, ThePageAsksForNoLessThanTheCheck) {
     const auto check = ci::reach_of(320, 240, used, size);
     ASSERT_DOUBLE_EQ(r.supported_px, check.two_holds_px);
     ASSERT_DOUBLE_EQ(r.spare_px, check.three_holds_px);
+    ASSERT_LE(r.spare_px, r.supported_px);
+    if (!used.empty()) {  // a picture added, as in "Review pictures", never lowers the reach
+      auto less = used;
+      less.erase(less.begin() + static_cast<std::ptrdiff_t>(rng() % less.size()));
+      ASSERT_LE(ci::reach_of(320, 240, less, size).two_holds_px, check.two_holds_px);
+    }
     r.covered = 0.8;
     const bool passes = check.two_holds_px + r.cell_px >= r.area_px;
     if (judge_intrinsics_live(c, r, r, good, {}, true, false).enough) {

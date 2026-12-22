@@ -315,10 +315,13 @@ TEST(CameraIntrinsics, OneHoldOfTheBoardReachesOnce) {
   expect(reach_of({at(300, 1, 0), at(299, 3, 0.2)}), 299, 0, 0);
   expect(reach_of({at(300, 1, 0), at(299, 3.001, 0.2)}), 299, 299, 0);
   expect(reach_of({at(300, 1, 0), at(299, 3, 0.201)}), 299, 299, 0);
+  // Two far looks from separate holds stay two, whatever lies between them: the one in the middle is one hold with both.
+  expect(reach_of({at(300, 1, 0), at(290, 2, 0.3), at(200, 10, 0.9)}), 290, 290, 200);
+  expect(reach_of({at(310, 1.5, 0.15), at(300, 1, 0), at(290, 2, 0.3), at(200, 10, 0.9)}), 300, 290, 0);  // (three are looked for from the furthest inwards)
   // Without times (all 0, or counted) alike alone decides.
   expect(reach_of({at(300, 0, 0.9), at(299, 0, 0.9), at(200, 0, 0.1)}), 299, 200, 0);
   expect(reach_of({at(300, 1e-9, 0.9), at(299, 2e-9, 0.9), at(200, 3e-9, 0.1)}), 299, 200, 0);
-  // Of any set: never more than two pictures reach, and a third never more than two holds. Without what is alike, as before.
+  // Of any set: never more than any two pictures reach, and three holds never more than two. Without what is alike, as before.
   std::mt19937 rng(4);
   std::uniform_real_distribution<double> u(0, 1);
   for (int n = 0; n < 2000; ++n) {
@@ -328,6 +331,11 @@ TEST(CameraIntrinsics, OneHoldOfTheBoardReachesOnce) {
     const auto r = reach_of(f);
     EXPECT_LE(r.three_holds_px, r.two_holds_px);
     EXPECT_LE(r.two_holds_px, r.any_two_px);
+    for (std::size_t k = 0; k < f.size(); ++k) {  // one picture less never reaches further: none makes it worse
+      auto less = f;
+      less.erase(less.begin() + static_cast<std::ptrdiff_t>(k));
+      EXPECT_LE(reach_of(less).two_holds_px, r.two_holds_px);
+    }
     for (std::size_t k = 0; k < f.size(); ++k) f[k].pose.size = static_cast<double>(k);
     const auto apart = reach_of(f);
     EXPECT_DOUBLE_EQ(apart.two_holds_px, apart.any_two_px);
