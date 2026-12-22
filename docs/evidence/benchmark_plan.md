@@ -509,3 +509,132 @@ loosened after a failed control:
   board tilts is called supported. The detection rate is reported beside the result; it has no limit.
 - It is read one way: **only "supported" counts**. "Excluded" or "undecided" is reported as no finding.
 - Everything else stays as in 7b, including the thresholds. No further change after this.
+
+## Addendum 8 (2026-12-22): LiDAR–IMU on a ground vehicle, fixed before any run
+
+Owner, 2026-12-22: download data, work on the vehicle case, refer to several open papers and different algorithms. This addendum changes no
+algorithm, validator or threshold. **Known when it was written:** the published tables of arXiv 2608.25135 and 2312.14035 and the
+calculation in `lidar_imu_vehicle_survey.md`. Not known: the content of the data (not downloaded) and any result of mscal on it.
+
+### Data
+
+- Zenodo 10.5281/zenodo.22098085 (CC BY 4.0), md5 `63a6281578a5ca74de7f10102b8e5ef9`: **every** bag in it with a LiDAR and an IMU.
+- Left out only for the data itself, decided and written down before any result is seen: unreadable bag, fewer than 50 scans, no overlap of
+  LiDAR and IMU, IMU without accelerometer.
+- Window: from 10 s before the vehicle first turns (mean |rate| over 1 s above 0.05 rad/s; else from the start), 120 s, or to the end if
+  shorter. The same window for every tool. The present mscal is also run on the whole bag.
+- Per bag, before running: name, type, unit, sign and range of the point-time field. The converter writes 0 for a field it does not know;
+  such a bag is not run until its times are read correctly. Also gaps, rates, and stamps that stand still.
+- Groups: one platform with one mounting. Flat and tilted sequences, and different recording days, are separate groups until it is shown
+  that nothing was remounted.
+
+### Tools
+
+| Tool | Settings |
+|---|---|
+| mscal `lidar_imu`, as on `main` 1935a33 | defaults |
+| GRIL-Calib | the authors' settings for the platform, else for the same LiDAR; played at normal speed |
+| licalib_tilted_ground | the authors' settings for the platform, only the window changed |
+
+One setting per platform, no tuning after a result. Whatever has to be changed to make a tool run is listed. As a check of the installation,
+licalib_tilted_ground is also run once with the authors' own window; if it does not come near their published value, its results are not used
+until the reason is known.
+
+Starts, for tools that take one: the published measured mounting (S0), and the same with +5° about each axis and +20 cm on each axis (S1), and
+with −5° and −20 cm (S2). On one sequence per platform the IMU height is also given 5 cm too large. GRIL-Calib is played three times on one
+sequence per platform with S0, to see what playing alone changes. It counts as refused when it has no result 60 s after the end of the bag. It
+stops by itself when it thinks it has enough, so the span it really used is recorded.
+
+licalib_tilted_ground needs, for tilted ground, gravity in the IMU frame from a flat recording. It gets the flat sequence the authors' settings
+name; else the first flat sequence by name of the same platform. It is listed as an input. If no flat sequence with the same mounting exists,
+the tilted run is done without that term and marked.
+
+Cap for each run: 2 hours and 24 GB of memory. More counts as failed, "too expensive", and is not repeated with a shorter window.
+
+### Quantities
+
+Everything is converted to `T_imu_lidar` (the LiDAR's pose in the IMU frame) and `t_imu = t_lidar + shift`. The **axis** is the one the vehicle
+turns about, in the IMU frame: the largest eigenvector of the second moment of the gyro rates (mean removed), pooled over all sequences of the
+group, pointing up by the accelerometer. One axis per group, the same for every tool. (Not the direction of gravity: on a slope the two differ,
+and with a vertical value metres off, 1° of difference would put centimetres into the horizontal part.)
+
+| Quantity | Definition |
+|---|---|
+| Tilt | difference of rotation, the part across the axis [deg] |
+| Yaw | difference of rotation, the part about the axis [deg] |
+| Horizontal lever arm | the part of the translation across the axis; differences as the length of the 2D vector [cm] |
+| Vertical lever arm | the part along the axis [cm] |
+| Time offset | `shift` [ms] |
+
+GRIL-Calib writes LiDAR to IMU, and a time that is subtracted from the IMU's stamps, so it should equal `shift`. Not taken on trust: for every
+tool one bag is run again with 20 ms added to the IMU stamps, and `shift` has to grow by 20 ms. The rotation's direction is checked against the
+measured mounting (Husky: the IMU's z axis points down). This settles the sign, not which moment of the sweep a tool means by a scan's time, which
+can shift the value by up to one sweep. **Time offsets are therefore compared only within a tool**, unless that moment is established for each.
+
+### How it is judged
+
+Limits are the ones `lidar_imu` already uses between halves: **1°, 3 cm, 5 ms**.
+
+First each sequence, for each tool and quantity: *refused* (or failed, or no value); *depends on the start* (S0, S1, S2 differ by more than the
+limit); else *determined*. Then the group, over its determined sequences, always with "n of N determined":
+
+| Word | Means |
+|---|---|
+| **Given** | It comes from an input (for both reference tools the vertical lever arm, from the heights). Never counted as accuracy |
+| **Not determined** | Fewer than three sequences are determined, or fewer than half of them |
+| **Not repeatable** | Two determined sequences of the group differ by more than the limit |
+| **Repeatable** | All determined sequences of the group agree within the limit |
+
+- If GRIL-Calib's three playbacks of one sequence already differ by more than the limit, the quantity is "not repeatable (playback)" for that
+  platform, and no dependence on the start is claimed from it.
+- Repeatable is not accurate. The difference from the measured mounting is shown and not judged; above 5° or 20 cm it is called a gross
+  disagreement and looked into.
+- Every value is listed. The largest difference between two sequences is given beside the standard deviation (n − 1), which says little for 3
+  to 7 sequences.
+- For mscal: excitation on each axis, which checks failed and at what value, **and** the numbers of the run, since a run can succeed where the
+  validation refuses it. mscal takes no start; its two halves are shown instead. A failed run is kept with its message.
+
+### Expected (written down to be proven wrong)
+
+1. mscal's validation refuses every flat sequence on `rotational_excitation`.
+2. Tilt is the best determined quantity in all tools; mscal's unvalidated runs also give a usable tilt, but a yaw angle that is not repeatable.
+3. mscal's vertical lever arm on flat ground is meaningless (metres off, or no solution).
+4. In the reference tools the vertical lever arm follows the given IMU height one to one.
+5. The horizontal lever arm is not repeatable within 3 cm for at least one reference tool. By the calculation in the survey, two 120 s drives
+   with 0.5 rad/s of turning already differ by about 3 cm from noise alone, so this would not by itself speak against a tool.
+
+M2DGR and the owner's drive UGV_20261007 are not part of this comparison. Adding either needs an amendment before it is run.
+
+### Amendment 8a (2026-12-22, before any run, no data on this PC yet)
+
+Found while reading the two tools' settings and source on the web. Limits, sequences and verdict words are unchanged.
+
+- **a. One setting per platform and ground type**, not one per platform. Reason: the authors have separate indoor and outdoor files for both
+  platforms.
+- **b. For GRIL-Calib, S1 and S2 move only the translation**, and no independence of the start is claimed for its rotation. Reason: it has no start
+  value for the rotation and always begins at identity.
+- **c. GRIL-Calib's S0 is the measured mounting, converted into its convention** (IMU position in the LiDAR frame, −Rᵀp). Reason: the authors' own
+  Husky value looks like −p without the rotation, about 0.96 m from that. **This S0 rests on our reading of the convention**, from the source and
+  not yet tested. The authors' own value is therefore run on one Husky sequence beside it, and both results are shown.
+- **d. For licalib_tilted_ground, S1 and S2 move the start and the prior on the translation together.** Reason: its settings hold a prior equal to
+  the start, which would otherwise hide a dependence on the start.
+- **e. Gravity from a flat recording follows the rule above** (first flat sequence by name), with the authors' value shown beside it. Reason: their
+  settings give a value but do not name the sequence it came from.
+
+The criteria are closed again. A further change needs the managing session's agreement first; after the first run there are no changes, only
+notes of what was found.
+
+### Amendment 8b (2026-12-22, before any run, no data on this PC yet)
+
+Written after the authors' per-sequence result files in the repository of licalib_tilted_ground had been seen. The reason for it comes from the
+settings and the source, not from those results. Limits, sequences and verdict words are unchanged.
+
+- **Additional run on the tilted Husky sequences**, licalib_tilted_ground: `flat_ground_assumption` false, and gravity in the IMU frame from the first
+  flat sequence (rule e), in m/s². Everything else as in the authors' settings, with the same starts. The authors' settings stay the **main run**.
+  The verdict rules apply to each of the two separately, and both are shown.
+  Reason: the authors' settings for these sequences have `flat_ground_assumption: true`. In the source the orientation term then expects the
+  ground normal along gravity and leaves the flat-ground gravity unused, so the tilted-ground term described in the paper does not run.
+- **Erratum to 8a (d):** licalib_tilted_ground has no prior on the translation. The value `Trans_prior` is read and printed, and used nowhere
+  else in the source, so the reason given there is wrong. The procedure is unchanged: S1 and S2 set both values.
+
+The file is closed until the first run, and after the first run for good.
