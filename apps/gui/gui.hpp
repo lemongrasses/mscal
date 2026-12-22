@@ -22,6 +22,7 @@
 #include "mscal/engine/imu_capture.hpp"
 #include "mscal/engine/lidar_camera_capture.hpp"
 #include "mscal/engine/lidar_imu_capture.hpp"
+#include "mscal/engine/sensor_pose.hpp"
 #include "mscal/engine/workflow.hpp"
 
 class QCheckBox;
@@ -603,6 +604,40 @@ class CollectView : public QWidget {
   QColor color_;
 };
 
+// Where one sensor sits relative to the other, in three views along the axes of the latter (docs/direction.md): engine::SensorPose as
+// it is. Distances are to scale, the same in every view; the sensors are symbols of a fixed size, and the picture says so.
+class PoseView : public QWidget {
+  Q_OBJECT
+ public:
+  explicit PoseView(QWidget* parent = nullptr);
+  void set_pose(const std::optional<engine::SensorPose>& pose);
+  const std::optional<engine::SensorPose>& pose() const { return pose_; }
+  QSize sizeHint() const override { return {760, 500}; }
+  // Where a point in the reference's axes [m] is drawn in view `side` of engine::kPoseSides. Also used by tests.
+  QPointF place(std::size_t side, const std::array<double, 3>& metres) const;
+  // What is written in a view (its title, the measures, the letters of the axes), where nothing lies on anything else.
+  struct Written {
+    QRectF at;
+    QString text;
+    QColor colour;
+    bool bold = false;
+  };
+  std::vector<Written> written(std::size_t side) const;
+
+ protected:
+  void paintEvent(QPaintEvent* e) override;
+
+ private:
+  QRectF cell(std::size_t side) const;  // the last one, side 3, holds the words
+  double left() const;                  // the margin of a view for what is written there
+  double scale() const;                 // pixels per metre
+  std::array<QPointF, 2> origins(std::size_t side) const;  // of the reference and of the sensor, as drawn
+  std::vector<QPolygonF> body(std::size_t side, const QPointF& at) const;  // the outline of the sensor's symbol
+  void draw_side(QPainter& g, std::size_t side) const;
+  void draw_words(QPainter& g, const QRectF& at) const;
+  std::optional<engine::SensorPose> pose_;
+};
+
 // The bars of a collection or of a result, as the engine gives them: how far, the limit, and whether it is met.
 class CollectBars : public QWidget {
   Q_OBJECT
@@ -671,6 +706,7 @@ class SimplePage : public Page {
   std::string task_to_review() const;      // "" when there is none
   // Both empty: nothing to show. `collected` empty while there is a result: not from a collection of this session.
   void show_bars(const std::vector<engine::CollectBar>& collected, const std::vector<engine::CollectBar>& result = {});
+  void show_pose(const std::optional<engine::SensorPose>& pose);  // in place of the picture; none: the picture
   void set_details(const QStringList& lines);  // behind "Details"; none: no button
   void say(const QString& headline, const QString& color, const QString& hint, const QStringList& notes = {});
   void show_idle();
@@ -696,6 +732,10 @@ class SimplePage : public Page {
 
   QPushButton *camera_, *camera_imu_, *lidar_imu_, *start_, *compute_, *use_, *save_, *review_, *check_, *leave_, *settings_btn_;
   CollectView* view_;
+  QStackedWidget* picture_;       // view_, or the drawing of the result
+  PoseView* pose_;
+  QLabel* pose_text_;
+  QPushButton* pose_switch_;      // to what the drawing covers, and back
   QLabel *headline_, *hint_, *notes_, *source_label_;
   QPlainTextEdit* command_;
   CollectBars *result_bars_, *bars_;

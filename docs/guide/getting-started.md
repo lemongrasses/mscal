@@ -214,6 +214,7 @@ calibration shows the same parts in the same place:
   check with the measured value, the limit and what to change; for a failed run, the message, what the
   run recorded, and a checklist for this calibration (e.g. the board's inner corners and square size);
 - the caution for LiDAR results;
+- for a result with two sensors, a drawing of where one sits relative to the other ([how to read it](collect.md));
 - the values, and **Quality** hints: ✔ good, ℹ information, ▲ worth improving, ✖ problem. Hints say
   what to change in the recording;
 - the plots for this kind of calibration, then tables, views and evidence images.

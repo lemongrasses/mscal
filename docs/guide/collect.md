@@ -24,6 +24,24 @@ it. Over the picture: green is covered by pictures, hatched is less sure because
 The bars of the recording are folded when all of them are met; press the line to open them. *Details* has the checks'
 exact words.
 
+**Where the sensors are.** After steps 2 and 3, and whenever their result is in use, the picture area shows where one sensor
+sits relative to the other and how it is turned:
+
+![The camera drawn in the IMU's axes](img/15_where_the_sensors_are.jpg)
+
+(The picture is of a made-up mounting, not of a real rig.) The views look at the IMU from three sides, along its own axes as its
+data has them, not "front" or "up" of your vehicle. The distances are to scale; the sensors' size is not. The camera is the pyramid, opening the way it looks, with a ▲ at the top of its picture; a LiDAR is a drum
+around its z axis. The sentence below says the same in words; *Details* has the numbers. Compare it with a ruler and your eyes:
+a camera drawn on the wrong side means something is wrong, whatever the checks say.
+
+- **In colour**: the result passed; "Passed, as a candidate" for a LiDAR.
+- **Dashed**: trust the distance less; the note says why.
+- **Grey**: the result did not pass or is out of date. It is not a calibration.
+
+The line under it (**Show the last picture** or **How to collect**) changes the picture area to the usual one, and back. For every
+kind of result with two sensors, LiDAR + camera too, the same drawing is under **Advanced… > History > Result**; `mscal status`,
+`mscal validate` and `mscal collect … --compute` say the same in words and numbers.
+
 **Review pictures…** (camera) shows which pictures the calibration uses, why others were left out, and what the last
 calculation did with each. Leave pictures out or use others, then press **Calculate again**: this makes a new calculation;
 the recording and the earlier result stay. It also works later, for the result in use.

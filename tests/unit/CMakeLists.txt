@@ -40,6 +40,11 @@ if(MSCAL_BUILD_GUI)
                  ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
   target_compile_definitions(test_gui_simple PRIVATE MSCAL_CLI="$<TARGET_FILE:mscal_cli>")
   add_dependencies(test_gui_simple mscal_cli)
+  mscal_add_test(test_gui_pose SOURCES test_gui_pose.cpp LIBS mscal_gui_lib
+                 ENVIRONMENT QT_QPA_PLATFORM=offscreen
+                 ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
+  target_compile_definitions(test_gui_pose PRIVATE MSCAL_CLI="$<TARGET_FILE:mscal_cli>")
+  add_dependencies(test_gui_pose mscal_cli)
   # Real-dataset GUI flows: skipped unless MSCAL_GUI_DATASET_FLOWS=1 (minutes each).
   mscal_add_test(test_gui_datasets SOURCES test_gui_datasets.cpp LIBS mscal_gui_lib mscal::targets
                  ENVIRONMENT QT_QPA_PLATFORM=offscreen)

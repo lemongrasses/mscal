@@ -382,6 +382,22 @@ void ResultView::set_evidence(engine::ResultEvidence ev) {
     lay->addWidget(c);
   }
 
+  if (ev_.pose) {  // where the sensors are; the numbers are below, in the summary and here in words
+    auto* drawing = new PoseView;
+    drawing->setObjectName("result_pose");
+    drawing->setFixedHeight(480);
+    drawing->setMaximumWidth(900);
+    drawing->set_pose(ev_.pose);
+    QStringList lines{qs(ev_.pose->sentence)};
+    if (!ev_.pose->note.empty()) lines << qs(ev_.pose->note);
+    for (const auto& n : ev_.pose->numbers) lines << "• " + qs(n);
+    auto* words = new QLabel(lines.join("\n"));
+    words->setObjectName("result_pose_text");
+    words->setWordWrap(true);
+    words->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    lay->addWidget(drawing), lay->addWidget(words);
+  }
+
   // Summary (left) and quality hints (right).
   auto* top = new QHBoxLayout;
   auto* sum = new QGridLayout;
