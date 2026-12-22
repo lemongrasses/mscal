@@ -5,12 +5,14 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <limits>
 #include <map>
 #include <mutex>
 #include <numeric>
 #include <set>
 #include <thread>
 
+#include <opencv2/calib3d.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
 
@@ -183,6 +185,7 @@ class CameraIntrinsicsAlgorithm final : public Algorithm {
     }
     const targets::TargetConfig target = resolved.value();
     if (!probe.is_null()) out.diagnostics["aprilgrid_border_probe"] = probe;
+    if (const Json print = targets::print_record(target); !print.is_null()) out.diagnostics[targets::kPrintKey] = print;
 
     // ---- frames: the task's explicit selection (e.g. accepted in the capture window), else evenly spread
     std::vector<std::size_t> picked;
@@ -680,25 +683,104 @@ Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target
   return resolve_target(target, frames.size(), [&](std::size_t i) { return data::read_gray(frames[i].path); }, cancel, progress, probe);
 }
 
+namespace {
+
+// A board has one border, whichever way its corners are searched, so both ways count for it together: the wrong border can read
+// as many tags as the right one where the black squares are separated (the owner's rig, 20 pictures: 120 and 119), but then next
+// to none where they are not (0 and 96).
+int board_border(const PrintCounts& tags) {
+  std::map<int, std::size_t> sum;
+  for (const auto& [print, n] : tags) sum[print.first] += n;
+  int best = 0;
+  for (const auto& [bits, n] : sum) if (best == 0 || n > sum[best]) best = bits;
+  return best;
+}
+
+}  // namespace
+
 std::vector<Print> open_prints(const targets::AprilGrid& grid, const PrintCounts* counts) {
-  const std::vector<int> borders = grid.tag_border_bits == 0 ? std::vector<int>{1, 2} : std::vector<int>{grid.tag_border_bits};
-  const std::vector<int> separations = grid.separate_corners < 0 ? std::vector<int>{0, 1} : std::vector<int>{grid.separate_corners};
-  const auto tags = [&](int bits, int sep) {
-    const auto it = counts->find({bits, sep});
-    return it == counts->end() ? std::size_t{0} : it->second;
-  };
+  std::vector<int> borders = grid.tag_border_bits == 0 ? std::vector<int>{1, 2} : std::vector<int>{grid.tag_border_bits};
+  if (counts && grid.tag_border_bits == 0) borders = {std::max(1, board_border(*counts))};
   std::vector<Print> out;
-  for (int sep : separations) {
-    if (counts && borders.size() == 2) out.emplace_back(tags(borders[1], sep) > tags(borders[0], sep) ? borders[1] : borders[0], sep);
-    else for (int bits : borders) out.emplace_back(bits, sep);
+  for (int sep : grid.separate_corners < 0 ? std::vector<int>{0, 1} : std::vector<int>{grid.separate_corners}) {
+    for (int bits : borders) out.emplace_back(bits, sep);
   }
   return out;
 }
 
-Result<PrintCounts> count_prints(const targets::AprilGrid& grid, const std::vector<Print>& prints, std::size_t count,
-                                 const std::function<cv::Mat(std::size_t)>& gray_image, const CancelToken& cancel, bool fast,
-                                 PrintDetectors& detectors) {
-  PrintCounts out;
+namespace {
+
+// PrintEvidence::fit of one picture.
+void fit_blocks(const targets::AprilGrid& grid, const targets::Detection& joined, const targets::Detection& separated,
+                std::vector<std::array<float, 2>>& out) {
+  using Corners = std::array<cv::Point2f, 4>;
+  const auto by_tag = [](const targets::Detection& d) {
+    std::map<int, Corners> tags;  // a detector gives whole tags only
+    for (std::size_t i = 0; i < d.ids.size(); ++i) {
+      tags[d.ids[i] / 4][static_cast<std::size_t>(d.ids[i] % 4)] = {static_cast<float>(d.image_points[i][0]), static_cast<float>(d.image_points[i][1])};
+    }
+    return tags;
+  };
+  const std::array<std::map<int, Corners>, 2> found = {by_tag(joined), by_tag(separated)};
+  const targets::TargetConfig board{grid};
+  for (int tag = 0; tag < grid.tag_rows * grid.tag_cols; ++tag) {
+    if (tag % grid.tag_cols == grid.tag_cols - 1 || tag / grid.tag_cols == grid.tag_rows - 1) continue;
+    const std::array<int, 4> block = {tag, tag + 1, tag + grid.tag_cols, tag + grid.tag_cols + 1};
+    std::vector<cv::Point2f> flat;
+    for (int t : block) {
+      for (int k = 0; k < 4; ++k) {
+        const auto p = targets::object_point(board, 4 * t + k);
+        flat.emplace_back(static_cast<float>(p[0] / grid.tag_size_m), static_cast<float>(p[1] / grid.tag_size_m));
+      }
+    }
+    std::array<float, 2> rms;
+    rms.fill(std::numeric_limits<float>::quiet_NaN());
+    for (std::size_t s = 0; s < 2; ++s) {
+      if (!std::all_of(block.begin(), block.end(), [&](int t) { return found[s].count(t) > 0; })) continue;
+      std::vector<cv::Point2f> seen, mapped;
+      for (int t : block) seen.insert(seen.end(), found[s].at(t).begin(), found[s].at(t).end());
+      const cv::Mat H = cv::findHomography(flat, seen);
+      if (H.empty()) continue;
+      cv::perspectiveTransform(flat, mapped, H);
+      double sum = 0;
+      for (std::size_t i = 0; i < seen.size(); ++i) sum += (mapped[i] - seen[i]).ddot(mapped[i] - seen[i]);
+      rms[s] = static_cast<float>(std::sqrt(sum / static_cast<double>(seen.size())));
+    }
+    if (std::isfinite(rms[0]) || std::isfinite(rms[1])) out.push_back(rms);
+  }
+}
+
+}  // namespace
+
+void PrintEvidence::add(const PrintEvidence& more) {
+  for (const auto& [print, n] : more.tags) tags[print] += n;
+  fit.insert(fit.end(), more.fit.begin(), more.fit.end());
+}
+
+PrintFit PrintEvidence::typical_fit() const {
+  PrintFit out;
+  std::array<std::vector<double>, 2> both, own;  // logarithms
+  for (const auto& f : fit) {
+    for (std::size_t s = 0; s < 2; ++s) {
+      if (!std::isfinite(f[s])) continue;
+      own[s].push_back(std::log(std::max(0.01, static_cast<double>(f[s]))));
+      if (std::isfinite(f[1 - s])) both[s].push_back(own[s].back());
+    }
+  }
+  out.found = {own[0].size(), own[1].size()};
+  out.same_blocks = both[0].size() >= kMinPrintBlocks;
+  const auto& used = out.same_blocks ? both : own;
+  for (std::size_t s = 0; s < 2; ++s) {
+    out.blocks[s] = used[s].size();
+    if (!used[s].empty()) out.px[s] = std::exp(std::accumulate(used[s].begin(), used[s].end(), 0.0) / static_cast<double>(used[s].size()));
+  }
+  return out;
+}
+
+Result<PrintEvidence> probe_prints(const targets::AprilGrid& grid, const std::vector<Print>& prints, std::size_t count,
+                                   const std::function<cv::Mat(std::size_t)>& gray_image, const CancelToken& cancel, bool fast,
+                                   PrintDetectors& detectors, const std::map<Print, targets::Detection>& known) {
+  PrintEvidence out;
   for (const Print& print : prints) {
     auto& detector = detectors[print];
     if (!detector) {
@@ -709,32 +791,48 @@ Result<PrintCounts> count_prints(const targets::AprilGrid& grid, const std::vect
       if (!d.ok()) return d.error();
       detector = std::move(d).value();
     }
-    std::size_t& tags = out[print];
-    for (std::size_t i = 0; i < count; ++i) {
+    out.tags[print] = 0;
+  }
+  for (std::size_t i = 0; i < count; ++i) {
+    std::map<Print, targets::Detection> found = known;
+    const cv::Mat gray = gray_image(i);
+    for (const Print& print : prints) {
       if (cancel.requested()) return make_error("run.cancelled", "cancelled");
-      const cv::Mat gray = gray_image(i);
-      if (!gray.empty()) tags += detector->detect(gray).ids.size() / 4;
+      if (!gray.empty()) found[print] = detectors.at(print)->detect(gray);
     }
+    std::array<const targets::Detection*, 2> best{};  // of each corner separation, the border that reads more tags
+    for (const auto& [print, d] : found) {
+      out.tags[print] += d.ids.size() / 4;
+      auto& b = best[print.second > 0 ? 1 : 0];
+      if (!b || d.ids.size() > b->ids.size()) b = &d;
+    }
+    if (best[0] && best[1]) fit_blocks(grid, *best[0], *best[1], out.fit);
   }
   return out;
 }
 
-targets::AprilGrid decide_print(targets::AprilGrid grid, const PrintCounts& counts) {
-  // Best (tags, border) per separation setting.
-  std::map<int, std::pair<std::size_t, int>> best_by_sep;
-  for (const auto& [print, tags] : counts) {
-    auto& best = best_by_sep[print.second];
-    if (tags > best.first || best.second == 0) best = {tags, print.first};
+targets::AprilGrid decide_print(targets::AprilGrid grid, const PrintEvidence& evidence) {
+  if (evidence.tags.empty()) return grid;
+  const int border = board_border(evidence.tags);
+  std::map<int, std::size_t> read;  // tags, for each corner separation
+  for (const auto& [print, tags] : evidence.tags) if (print.first == border) read[print.second] = tags;
+  int best_sep = read.begin()->first;
+  if (read.count(0) && read.count(1)) {
+    constexpr std::size_t kAlmostNone = 20;
+    const PrintFit fit = evidence.typical_fit();
+    const auto [few, many] = std::minmax(fit.found[0], fit.found[1]);
+    const std::size_t joined = read[0], separated = read[1];
+    if (many >= kMinPrintBlocks && kAlmostNone * few <= many) {
+      best_sep = fit.found[1] > fit.found[0] ? 1 : 0;
+    } else if (std::min(fit.blocks[0], fit.blocks[1]) >= kMinPrintBlocks) {
+      best_sep = fit.px[1] < fit.px[0] ? 1 : 0;
+    } else {  // hardly anything seen: the rule before KI-17
+      best_sep = separated >= 2 * std::max<std::size_t>(1, joined) ? 1 : 0;
+    }
   }
-  if (best_by_sep.empty()) return grid;
-  // Corner separation changes corner localisation (edge-fitted quad corners, no sub-pixel
-  // refinement), so use it only when it is needed: when it at least doubles the decoded tags
-  // (TUM-VI's print) rather than adding a few (EuRoC).
-  int best_sep = best_by_sep.begin()->first;
-  if (best_by_sep.count(0) && best_by_sep.count(1)) {
-    best_sep = best_by_sep[1].first >= 2 * std::max<std::size_t>(1, best_by_sep[0].first) ? 1 : 0;
-  }
-  grid.tag_border_bits = best_by_sep[best_sep].second;
+  grid.border_decided = grid.border_decided || grid.tag_border_bits == 0;
+  grid.corners_decided = grid.corners_decided || grid.separate_corners < 0;
+  grid.tag_border_bits = border;
   grid.separate_corners = best_sep;
   return grid;
 }
@@ -749,13 +847,14 @@ Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target
   progress({"probe", "probing AprilGrid tag border width and corner separation", -1});
   const auto sample = spread(count, 20);
   PrintDetectors detectors;
-  auto counts = count_prints(*grid, open_prints(*grid), sample.size(), [&](std::size_t k) { return gray_image(sample[k]); }, cancel, fast, detectors);
-  if (!counts.ok()) return counts.error();
-  const targets::AprilGrid out = decide_print(*grid, counts.value());
+  auto seen = probe_prints(*grid, open_prints(*grid), sample.size(), [&](std::size_t k) { return gray_image(sample[k]); }, cancel, fast, detectors);
+  if (!seen.ok()) return seen.error();
+  const targets::AprilGrid out = decide_print(*grid, seen.value());
   if (probe) {
     Json tags = Json::object();
-    for (const auto& [print, n] : counts.value()) tags["border" + std::to_string(print.first) + "_separate" + std::to_string(print.second)] = n;
-    *probe = {{"tags", tags}, {"chosen", {{"tag_border_bits", out.tag_border_bits}, {"separate_corners", out.separate_corners}}}};
+    for (const auto& [print, n] : seen.value().tags) tags["border" + std::to_string(print.first) + "_separate" + std::to_string(print.second)] = n;
+    const auto fit = seen.value().typical_fit();
+    *probe = {{"tags", tags}, {"fit_blocks", {{"separate0", fit.blocks[0]}, {"separate1", fit.blocks[1]}}}, {"fit_px", {{"separate0", fit.px[0]}, {"separate1", fit.px[1]}}}, {"chosen", {{"tag_border_bits", out.tag_border_bits}, {"separate_corners", out.separate_corners}}}};
   }
   return targets::TargetConfig{out};
 }

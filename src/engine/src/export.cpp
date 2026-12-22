@@ -14,6 +14,7 @@
 #include "mscal/engine/capture.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/workflow.hpp"
+#include "mscal/targets/target.hpp"
 
 namespace mscal::engine {
 namespace {
@@ -366,6 +367,7 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     if (const std::string t = data::stream_times_note(run.diagnostics); !t.empty()) {
       area += "# timeshift_cam_imu: " + t + "\n";
     }
+    if (const std::string print = targets::print_note(run.diagnostics); !print.empty()) area += "# " + print + "\n";
     MSCAL_TRY(write_file_atomic(res.dir / "camchain-imucam.yaml", camchain_yaml(intrinsics, run.result) + area));
     res.files.push_back(res.dir / "camchain-imucam.yaml");
   }
@@ -540,6 +542,9 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     }
     if (const std::string t = data::stream_times_note(run.diagnostics); !t.empty()) {
       h << "<tr><th>Clocks</th><td>" << esc(t) << "</td></tr>";
+    }
+    if (const std::string print = targets::print_note(run.diagnostics); !print.empty()) {
+      h << "<tr><th>Board</th><td>" << esc(print) << "</td></tr>";
     }
     for (const auto& i : inputs) {
       h << "<tr><th>Input " << esc(i["name"]) << "</th><td>";

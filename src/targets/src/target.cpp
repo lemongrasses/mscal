@@ -135,6 +135,15 @@ Result<TargetConfig> load_kalibr_yaml(const std::filesystem::path& path) {
     if (auto fam = first_of(root, {"tagFamily", "tag_family"}); fam && fam.IsScalar()) {
       a.tag_family = fam.as<std::string>();
     }
+    if (auto bits = first_of(root, {"tagBorderBits", "tag_border_bits"}); bits.IsDefined() && !bits.IsNull()) {
+      MSCAL_TRY(read_scalar(bits, "tagBorderBits", &a.tag_border_bits));
+    }
+    if (auto sep = first_of(root, {"separateCorners", "separate_corners"}); sep.IsDefined() && !sep.IsNull()) {
+      MSCAL_TRY(read_scalar(sep, "separateCorners", &a.separate_corners));
+      if (a.separate_corners < -1 || a.separate_corners > 1) {
+        return make_error("target.invalid", "separateCorners must be 0, 1 or -1 (the program decides)");
+      }
+    }
     out = a;
   } else if (type == "checkerboard") {
     Checkerboard c;
@@ -169,7 +178,7 @@ nlohmann::json to_json(const TargetConfig& t) {
                                          {"cols", c.cols}, {"square_size_m", c.square_size_m}};
                  },
                  [](const AprilGrid& a) {
-                   return nlohmann::json{{"type", "aprilgrid"},
+                   nlohmann::json j{{"type", "aprilgrid"},
                                          {"tag_rows", a.tag_rows},
                                          {"tag_cols", a.tag_cols},
                                          {"tag_size_m", a.tag_size_m},
@@ -183,6 +192,9 @@ nlohmann::json to_json(const TargetConfig& t) {
                                          {"decode_sharpening", a.decode_sharpening},
                                          {"quad_sigma", a.quad_sigma},
                                          {"max_hamming", a.max_hamming}};
+                   if (a.border_decided) j["print_decided"].push_back("tag_border_bits");
+                   if (a.corners_decided) j["print_decided"].push_back("separate_corners");
+                   return j;
                  },
                  [](const CheckerboardSet& s) {
                    return nlohmann::json{{"type", "checkerboard_set"},
@@ -214,6 +226,10 @@ Result<TargetConfig> from_json(const nlohmann::json& j) {
       a.decode_sharpening = j.value("decode_sharpening", 0.25);
       a.quad_sigma = j.value("quad_sigma", 0.0);
       a.max_hamming = j.value("max_hamming", 2);
+      for (const auto& field : j.value("print_decided", nlohmann::json::array())) {
+        if (field == "tag_border_bits") a.border_decided = a.tag_border_bits != 0;
+        if (field == "separate_corners") a.corners_decided = a.separate_corners >= 0;
+      }
       out = a;
     } else if (type == "checkerboard_set") {
       CheckerboardSet s;
@@ -228,6 +244,33 @@ Result<TargetConfig> from_json(const nlohmann::json& j) {
   } catch (const std::exception& e) {
     return make_error("target.invalid", std::string("invalid target settings: ") + e.what());
   }
+}
+
+nlohmann::json as_stated(nlohmann::json target) {
+  if (!target.is_object() || !target.contains("print_decided")) return target;
+  for (const auto& field : target["print_decided"]) {
+    if (field == "tag_border_bits") target[field.get<std::string>()] = 0;
+    if (field == "separate_corners") target[field.get<std::string>()] = -1;
+  }
+  target.erase("print_decided");
+  return target;
+}
+
+nlohmann::json print_record(const TargetConfig& t) {
+  const auto* a = std::get_if<AprilGrid>(&t);
+  if (!a) return nullptr;
+  return {{"tag_border_bits", a->tag_border_bits}, {"tag_border_bits_from", a->border_decided ? "decided" : "stated"},
+          {"separate_corners", a->separate_corners}, {"separate_corners_from", a->corners_decided ? "decided" : "stated"}};
+}
+
+std::string print_note(const nlohmann::json& diagnostics) {
+  if (!diagnostics.is_object() || !diagnostics.contains(kPrintKey) || !diagnostics[kPrintKey].is_object()) return {};
+  const auto& p = diagnostics[kPrintKey];
+  const auto from = [&](const char* key) { return p.value(key, std::string()) == "decided" ? std::string("decided by the program") : std::string("as stated"); };
+  const std::string corners = from("separate_corners_from"), border = from("tag_border_bits_from");
+  std::string s = p.value("separate_corners", 0) > 0 ? "Board search: black squares separated" : "Board search: black squares not separated";
+  if (corners != border) s += " (" + corners + ")";
+  return s + ", tag borders of " + std::to_string(p.value("tag_border_bits", 0)) + (p.value("tag_border_bits", 0) == 1 ? " bit (" : " bits (") + border + ")";
 }
 
 }  // namespace mscal::targets

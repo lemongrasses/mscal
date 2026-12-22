@@ -380,6 +380,8 @@ class PlaneAlgorithm final : public Algorithm {
       boards.push_back(std::move(b));
     }
     out.diagnostics["camera_frame"] = picked[best];
+    if (!probe.is_null()) out.diagnostics["aprilgrid_border_probe"] = probe;
+    if (const Json print = targets::print_record(target); !print.is_null()) out.diagnostics[targets::kPrintKey] = print;
     out.diagnostics["boards_detected"] = by_board.size();
     out.diagnostics["boards_rejected_reprojection"] = boards_rejected;
     if (!restrict) posed_without = boards.size();

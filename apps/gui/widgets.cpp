@@ -94,6 +94,16 @@ TargetEditor::TargetEditor(QWidget* parent) : QWidget(parent) {
   agf->addRow("Tag size [m]", ag_size_);
   agf->addRow("Tag spacing (ratio)", ag_spacing_);
   agf->addRow("Tag border bits", ag_border_);
+  ag_corners_ = new QComboBox;
+  ag_corners_->setObjectName("target_corners");
+  ag_corners_->addItem("the program decides", -1);
+  ag_corners_->addItem("separate them from the tags", 1);
+  ag_corners_->addItem("do not separate them", 0);
+  ag_corners_->setToolTip("The small black squares between the tags touch the tags' corners on most boards. In a picture where the tags are large,\n"
+                          "or not quite sharp, they run together: \"separate\" finds the corners better there. Small tags: \"do not separate\".\n"
+                          "The program compares both on the pictures. Choose one only when you know which is right for this board and camera:\n"
+                          "every result says which was used.");
+  agf->addRow("Small black squares", ag_corners_);
   auto* set = new QWidget;  // several boards of unknown size in one image (e.g. KITTI)
   auto* setf = new QFormLayout(set);
   set_square_ = dspin(0.001, 1.0, 4, 0.005);
@@ -129,6 +139,7 @@ void TargetEditor::set_value(const Json& j) {
     ag_size_->setValue(j.value("tag_size_m", 0.088));
     ag_spacing_->setValue(j.value("tag_spacing", 0.3));
     ag_border_->setValue(j.value("tag_border_bits", 0));
+    ag_corners_->setCurrentIndex(std::max(0, ag_corners_->findData(j.value("separate_corners", -1))));
   } else {
     type_->setCurrentIndex(0);
     cb_rows_->setValue(j.value("rows", 6));
@@ -145,13 +156,22 @@ Json TargetEditor::value() const {
   } else if (type_->currentIndex() == 1) {
     edited = {{"type", "aprilgrid"}, {"tag_rows", ag_rows_->value()}, {"tag_cols", ag_cols_->value()},
               {"tag_size_m", ag_size_->value()}, {"tag_spacing", ag_spacing_->value()},
-              {"tag_border_bits", ag_border_->value()}};
+              {"tag_border_bits", ag_border_->value()}, {"separate_corners", ag_corners_->currentData().toInt()}};
   } else {
     edited = {{"type", "checkerboard"}, {"rows", cb_rows_->value()}, {"cols", cb_cols_->value()},
               {"square_size_m", cb_square_->value()}};
   }
   if (loaded_.value("type", "") != edited["type"]) return edited;
   Json out = loaded_;  // keep fields this editor does not show
+  if (out.contains("print_decided")) {  // by the program; not any more what is changed here
+    Json still = Json::array();
+    for (const auto& field : out["print_decided"]) {
+      const auto key = field.get<std::string>();
+      if (edited.contains(key) && loaded_.contains(key) && edited[key] == loaded_[key]) still.push_back(field);
+    }
+    if (still.empty()) out.erase("print_decided");
+    else out["print_decided"] = still;
+  }
   out.update(edited);
   return out;
 }

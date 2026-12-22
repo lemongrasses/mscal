@@ -20,7 +20,7 @@
 namespace mscal::algorithms::camera_intrinsics {
 
 constexpr const char* kAlgorithmId = "camera_intrinsics.opencv";
-constexpr const char* kAlgorithmVersion = "1.1.0";
+constexpr const char* kAlgorithmVersion = "1.2.0";  // 1.2: how an AprilGrid is printed is decided by how well its corners fit a flat board (KI-17)
 constexpr const char* kValidatorId = "camera_intrinsics.reprojection";
 // 1.1: independent frames, pose diversity, distortion range. 1.2 (KI-7): area of use (valid image radius),
 // radial coverage, distortion monotonic over the area of use.
@@ -155,15 +155,37 @@ Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target
 // The parts of resolve_target(), for a caller that goes on counting. A print: (tag border bits, separate corners).
 using Print = std::pair<int, int>;
 using PrintCounts = std::map<Print, std::size_t>;  // tags read with each
-// The prints the grid leaves open; with `counts`, only the better border of each corner separation: the answer is one of
-// these two, and the other border counts no more.
+constexpr std::size_t kMinPrintBlocks = 4;
+struct PrintFit {
+  std::array<std::size_t, 2> found{};   // blocks of 2 x 2 tags, not separated and separated
+  // Their typical fit: the geometric mean, so that a block counts by how many times better one of the two is. A picture
+  // blurred by movement fits badly with both and says nothing; with the median it would count as much as a sharp one.
+  std::array<double, 2> px{};
+  std::array<std::size_t, 2> blocks{};  // what it is taken over
+  bool same_blocks = false;             // the blocks both find; else, as these are too few, each its own
+};
+// What pictures of the board say about how it is printed.
+struct PrintEvidence {
+  PrintCounts tags;
+  // How well the corners fit a flat board, not separated and separated: for each block of 2 x 2 neighbouring tags in a
+  // picture, the RMS distance [px] of its 16 corners from the best plane-to-picture mapping; NaN where one of them is not found.
+  std::vector<std::array<float, 2>> fit;
+  void add(const PrintEvidence& more);
+  PrintFit typical_fit() const;
+};
+// The prints the grid leaves open; with `counts`, only those with the border that read more tags in all.
 std::vector<Print> open_prints(const targets::AprilGrid& grid, const PrintCounts* counts = nullptr);
 // `detectors`: kept from call to call (the same grid and `fast`), as making one takes as long as a search with it.
+// `known`: for a single picture, what a print that is not among `prints` has found in it already.
 using PrintDetectors = std::map<Print, std::unique_ptr<targets::Detector>>;
-Result<PrintCounts> count_prints(const targets::AprilGrid& grid, const std::vector<Print>& prints, std::size_t count,
-                                 const std::function<cv::Mat(std::size_t)>& gray_image, const CancelToken& cancel, bool fast,
-                                 PrintDetectors& detectors);
-targets::AprilGrid decide_print(targets::AprilGrid grid, const PrintCounts& counts);
+Result<PrintEvidence> probe_prints(const targets::AprilGrid& grid, const std::vector<Print>& prints, std::size_t count,
+                                   const std::function<cv::Mat(std::size_t)>& gray_image, const CancelToken& cancel, bool fast,
+                                   PrintDetectors& detectors, const std::map<Print, targets::Detection>& known = {});
+// Fills in what the grid leaves open. Corners separated or not (owner, 2026-12-22; KI-17): the one whose corners fit a flat
+// board better. When one of the two finds almost none, there is nothing to compare: then the one that finds the board. Whole
+// blocks are counted for that, not tags: on TUM-VI at 512 px the wrong one reads as many tags, but never two beside each other.
+// The border: the one that read more tags, both ways of searching together.
+targets::AprilGrid decide_print(targets::AprilGrid grid, const PrintEvidence& evidence);
 struct DetectionBatch {
   std::vector<targets::Detection> detections;  // aligned with `picked`
   cv::Size image_size;

@@ -73,6 +73,7 @@ class TargetEditor : public QWidget {
   QComboBox* type_;
   QStackedWidget* stack_;
   QSpinBox *cb_rows_, *cb_cols_, *ag_rows_, *ag_cols_, *ag_border_, *set_min_corners_;
+  QComboBox* ag_corners_;  // separate_corners
   QDoubleSpinBox *cb_square_, *ag_size_, *ag_spacing_, *set_square_;
   // The target as loaded: fields without a widget (e.g. AprilGrid separate_corners) are kept on
   // save as long as the type is unchanged.

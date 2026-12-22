@@ -1,4 +1,8 @@
 #include <gtest/gtest.h>
+#include <unistd.h>
+
+#include <filesystem>
+#include <fstream>
 
 #include <map>
 #include <set>
@@ -42,6 +46,43 @@ TEST(Targets, LoadsKalibrYaml) {
   auto c = load_kalibr_yaml(kFixtures + "/target_configs/checkerboard_7x10.yaml");
   ASSERT_TRUE(c.ok()) << c.error().to_string();
   EXPECT_TRUE(std::holds_alternative<Checkerboard>(c.value()));
+}
+
+// How the board is printed can be stated in its file; what the program decided stays marked as such, and is not carried to a
+// new task as if it had been stated.
+TEST(Targets, APrintIsStatedOrDecidedAndSaysWhich) {
+  const auto file = std::filesystem::temp_directory_path() / ("mscal_print_" + std::to_string(::getpid()) + ".yaml");
+  const auto load = [&](const std::string& more) {
+    std::ofstream(file) << "target_type: 'aprilgrid'\ntagCols: 6\ntagRows: 6\ntagSize: 0.066\ntagSpacing: 0.3\n" << more;
+    return load_kalibr_yaml(file);
+  };
+  const auto plain = std::get<AprilGrid>(load("").value());
+  EXPECT_EQ(plain.tag_border_bits, 0);
+  EXPECT_EQ(plain.separate_corners, -1);
+  const auto stated = std::get<AprilGrid>(load("tagBorderBits: 2\nseparateCorners: 1\n").value());
+  EXPECT_EQ(stated.tag_border_bits, 2);
+  EXPECT_EQ(stated.separate_corners, 1);
+  EXPECT_FALSE(load("separateCorners: 7\n").ok());
+  EXPECT_FALSE(load("separateCorners: maybe\n").ok());
+  EXPECT_FALSE(load("tagBorderBits: 3\n").ok());
+  std::filesystem::remove(file);
+
+  const auto note = [](const TargetConfig& t) { return print_note({{kPrintKey, print_record(t)}}); };
+  EXPECT_FALSE(to_json(TargetConfig{stated}).contains("print_decided"));
+  EXPECT_EQ(note(TargetConfig{stated}), "Board search: black squares separated, tag borders of 2 bits (as stated)");
+  AprilGrid decided = stated;
+  decided.separate_corners = 0, decided.corners_decided = true;
+  EXPECT_EQ(note(TargetConfig{decided}),
+            "Board search: black squares not separated (decided by the program), tag borders of 2 bits (as stated)");
+  const auto j = to_json(TargetConfig{decided});
+  EXPECT_EQ(to_json(from_json(j).value()), j);
+  const auto open = std::get<AprilGrid>(from_json(as_stated(j)).value());
+  EXPECT_EQ(open.separate_corners, -1);
+  EXPECT_EQ(open.tag_border_bits, 2);
+  EXPECT_FALSE(open.corners_decided);
+  EXPECT_EQ(as_stated(to_json(TargetConfig{stated})), to_json(TargetConfig{stated}));
+  EXPECT_TRUE(print_record(TargetConfig{Checkerboard{6, 9, 0.03}}).is_null());
+  EXPECT_EQ(print_note(nlohmann::json::object()), "");  // a run of an earlier version says nothing
 }
 
 TEST(Targets, AprilGridObjectPointConvention) {

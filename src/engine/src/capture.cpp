@@ -124,10 +124,11 @@ struct CaptureSession::Impl {
   // the collection as the recording's check spreads its own: the first 20 of EuRoC cam_april say something else than the
   // whole. Counted beside the search; when the answer changes, the accepted pictures are searched again.
   std::optional<targets::AprilGrid> stated;
-  algorithms::camera_intrinsics::PrintCounts print_counts;
+  algorithms::camera_intrinsics::PrintEvidence print_evidence;
+  targets::Detection newest_found;  // in the last picture pushed, by the print in use
   std::size_t print_pictures = 0;  // counted, and showed the board
   std::int64_t print_last_ns = 0;
-  std::future<Result<algorithms::camera_intrinsics::PrintCounts>> print_probe;
+  std::future<Result<algorithms::camera_intrinsics::PrintEvidence>> print_probe;
   const std::shared_ptr<algorithms::camera_intrinsics::PrintDetectors> print_detectors =
       std::make_shared<algorithms::camera_intrinsics::PrintDetectors>();  // one count runs at a time
   std::map<std::size_t, cv::Mat> kept;  // the accepted pictures
@@ -154,20 +155,20 @@ struct CaptureSession::Impl {
     if (print_probe.valid() && print_probe.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
       auto r = print_probe.get();
       if (!r.ok()) return r.error();
-      for (const auto& [print, tags] : r.value()) print_counts[print] += tags, counted = counted || tags > 0;
+      for (const auto& [print, tags] : r.value().tags) counted = counted || tags > 0;
+      print_evidence.add(r.value());
       print_pictures += counted ? 1 : 0;
     }
     if (!print_probe.valid() && (print_last_ns == 0 || t - print_last_ns >= kPrintApartNs)) {
-      // Only what can still change the answer: the search itself has counted the print in use, and after a few pictures one
-      // border of each kind is out. Less often would not do: on the rig's board the two answers are close (1.7 of 2).
+      // Only what can still change the answer: the search itself has looked for the print in use, and after a few pictures one
+      // border of each kind is out.
       const auto& grid = std::get<targets::AprilGrid>(target);
       const ci::Print used{grid.tag_border_bits, grid.separate_corners};
-      auto prints = ci::open_prints(*stated, print_pictures >= kPrintPictures ? &print_counts : nullptr);
+      auto prints = ci::open_prints(*stated, print_pictures >= kPrintPictures ? &print_evidence.tags : nullptr);
       prints.erase(std::remove(prints.begin(), prints.end(), used), prints.end());
       print_last_ns = t;
-      print_probe = std::async(std::launch::async, [prints, used, d = print_detectors, tags = cache.rbegin()->second.corners.size() / 4, g = *stated, gray = newest, quick = fast] {
-        auto r = ci::count_prints(g, prints, 1, [&](std::size_t) { return gray; }, algorithms::CancelToken(), quick, *d);
-        if (r.ok()) r.value()[used] = tags;
+      print_probe = std::async(std::launch::async, [prints, used, d = print_detectors, found = newest_found, g = *stated, gray = newest, quick = fast] {
+        auto r = ci::probe_prints(g, prints, 1, [&](std::size_t) { return gray; }, algorithms::CancelToken(), quick, *d, {{used, found}});
         for (auto it = d->begin(); it != d->end();) {  // about 40 MiB each
           it = std::find(prints.begin(), prints.end(), it->first) == prints.end() ? d->erase(it) : std::next(it);
         }
@@ -175,7 +176,7 @@ struct CaptureSession::Impl {
       });
     }
     if (!counted) return ok_status();
-    const targets::TargetConfig now{ci::decide_print(*stated, print_counts)};
+    const targets::TargetConfig now{ci::decide_print(*stated, print_evidence)};
     if (targets::to_json(now) == target_json) return ok_status();
     auto det = targets::make_detector(now, fast);
     if (!det.ok()) return det.error();
@@ -215,6 +216,7 @@ struct CaptureSession::Impl {
     const auto d = det.detect(gray);
     std::unique_lock<std::mutex> lock;
     if (mu) lock = std::unique_lock<std::mutex>(*mu);
+    if (stated) newest_found = d;
     if (!lit.empty() && (lit_max.empty() || lit_max.size() == lit.size())) {
       if (lit_max.empty()) lit_max = lit;
       else cv::max(lit_max, lit, lit_max);
@@ -347,11 +349,11 @@ Result<CaptureFrame> CaptureSession::push(const devices::ImageSample& image, con
   if (const auto t = image.stamp.host_ns; !impl_->target_resolved && (impl_->print_last_ns == 0 || t - impl_->print_last_ns >= kPrintApartNs)) {
     namespace ci = algorithms::camera_intrinsics;
     impl_->print_last_ns = t;
-    auto counts = ci::count_prints(*impl_->stated, ci::open_prints(*impl_->stated), 1, [&](std::size_t) { return gray; },
-                                   algorithms::CancelToken(), impl_->fast, *impl_->print_detectors);
-    if (!counts.ok()) return counts.error();
-    const auto grid = ci::decide_print(*impl_->stated, counts.value());
-    if (4 * counts.value().at({grid.tag_border_bits, grid.separate_corners}) >= static_cast<std::size_t>(impl_->opt.min_corners)) {
+    auto seen = ci::probe_prints(*impl_->stated, ci::open_prints(*impl_->stated), 1, [&](std::size_t) { return gray; },
+                                 algorithms::CancelToken(), impl_->fast, *impl_->print_detectors);
+    if (!seen.ok()) return seen.error();
+    const auto grid = ci::decide_print(*impl_->stated, seen.value());
+    if (4 * seen.value().tags.at({grid.tag_border_bits, grid.separate_corners}) >= static_cast<std::size_t>(impl_->opt.min_corners)) {
       auto det = targets::make_detector(targets::TargetConfig{grid}, impl_->fast);
       if (!det.ok()) return det.error();
       impl_->target = grid;

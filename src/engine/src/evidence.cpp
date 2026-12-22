@@ -14,6 +14,7 @@
 #include "mscal/engine/capture.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/workflow.hpp"
+#include "mscal/targets/target.hpp"
 
 namespace mscal::engine {
 namespace {
@@ -813,6 +814,7 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
   else if (run.kind == "camera_imu" || run.kind == "camera_imu_rotation") camera_imu(c);
   else if (run.kind == "lidar_imu") lidar_imu(c);
   else if (run.kind == "lidar_camera") lidar_camera(c);
+  if (const std::string print = targets::print_note(run.diagnostics); !print.empty()) ev.summary.push_back({"Board search", print.substr(print.find(':') + 2)});
 
   // Checks that did not pass, with advice for this kind.
   if (val) {

@@ -1,4 +1,5 @@
 #include "mscal/engine/workflow.hpp"
+#include "mscal/targets/target.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -826,7 +827,7 @@ TaskSpec suggest_task(Engine& engine, const WorkflowStep& step) {
       best_score = score;
     }
   }
-  if (best) spec.settings["target"] = best->settings["target"];
+  if (best) spec.settings["target"] = targets::as_stated(best->settings["target"]);
   return spec;
 }
 

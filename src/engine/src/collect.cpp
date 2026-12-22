@@ -27,6 +27,7 @@
 #include "mscal/engine/recording.hpp"
 #include "mscal/engine/sensor_pose.hpp"
 #include "mscal/engine/timing.hpp"
+#include "mscal/targets/target.hpp"
 #include "sample_gray.hpp"
 
 namespace mscal::engine {
@@ -293,6 +294,7 @@ std::string collect_advice(CollectKind kind, const model::CheckResult& c) {
 std::vector<std::string> collect_result_notes(CollectKind kind, const model::Run& run, const model::Validation& validation) {
   std::vector<std::string> notes;
   if (const std::string by_hand = chosen_by_hand(run.settings); !by_hand.empty()) notes.push_back("Pictures chosen by hand: " + by_hand + ".");
+  if (const std::string p = targets::print_note(run.diagnostics); !p.empty()) notes.push_back(p + ".");
   if (const std::string t = data::stream_times_note(run.diagnostics); !t.empty()) notes.push_back(t + ".");
   if (const std::string n = position_note(to_string(kind), validation, true); !n.empty()) notes.push_back(n);
   return notes;

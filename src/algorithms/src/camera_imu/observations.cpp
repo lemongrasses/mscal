@@ -216,6 +216,7 @@ Result<Observations> observe(const RunContext& ctx, const Settings& s, bool with
   diagnostics["frames_posed"] = o.poses.size();
   diagnostics["poses_rejected_reprojection"] = o.rejected_poses;
   if (!o.probe.is_null()) diagnostics["aprilgrid_border_probe"] = o.probe;
+  if (const Json print = targets::print_record(o.target); !print.is_null()) diagnostics[targets::kPrintKey] = print;
   return o;
 }
 

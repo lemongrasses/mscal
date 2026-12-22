@@ -869,16 +869,11 @@ TEST_F(CollectTest, FrozenImuTimestampsAreReported) {
   }
 }
 
-// One picture whose tags run into each other makes the live view guess "corners must be separated"; the recording as a
-// whole says otherwise, and the calibration must follow the recording (it moved EuRoC's principal point by 9 px).
+// One picture with the board far away makes the live view guess "not separated"; the recording as a whole says otherwise, and
+// the calibration must follow the recording (a wrong guess moved EuRoC's principal point by 9 px).
 TEST_F(CollectTest, TheBoardIsDecidedFromTheRecordingNotFromOnePicture) {
   const cv::Mat tags = cv::imread(std::string(MSCAL_FIXTURES_DIR) + "/images/aprilgrid_synthetic/aprilgrid_3x3.png", cv::IMREAD_GRAYSCALE);
   ASSERT_FALSE(tags.empty());
-  cv::Mat joined = tags.clone();  // thin lines between the tags: gone once white is widened
-  for (int k : {120, 276, 432}) {
-    cv::line(joined, {60, k}, {492, k}, cv::Scalar(0), 1);
-    cv::line(joined, {k, 60}, {k, 492}, cv::Scalar(0), 1);
-  }
   const auto view = [](const cv::Mat& board, float x, float y, float size, float skew) {
     const std::vector<cv::Point2f> from = {{0, 0}, {551, 0}, {551, 551}, {0, 551}};
     const std::vector<cv::Point2f> to = {{x, y}, {x + size, y + skew}, {x + size, y + size - skew}, {x, y + size}};
@@ -887,28 +882,28 @@ TEST_F(CollectTest, TheBoardIsDecidedFromTheRecordingNotFromOnePicture) {
     return out;
   };
   auto dev = std::make_unique<ScriptedDevice>();
-  dev->images.push_back(joined);
+  dev->images.push_back(view(tags, 100, 100, 130, 0));  // tags of 23 px
   for (int i = 0; i < 12; ++i) {
     dev->images.push_back(view(tags, static_cast<float>(40 * (i % 4) * 2), static_cast<float>(30 * (i % 3) * 2), static_cast<float>(552 + 20 * (i % 5)),
                                static_cast<float>(10 * (i % 4))));
   }
-  dev->images.front() = view(joined, 0, 0, 552, 0);
   dev->repeats = 4;
   auto r = request(CollectKind::CameraIntrinsics);
   r.target = {{"type", "aprilgrid"}, {"tag_rows", 3}, {"tag_cols", 3}, {"tag_size_m", 0.096}, {"tag_spacing", 0.625}};
-  // The premise: that picture alone asks for separated corners.
+  // The premise: that picture alone is not to be separated.
   auto alone = CaptureSession::live(r.target);
   ASSERT_TRUE(alone.ok());
   ASSERT_TRUE(alone.value()->push(sample(dev->images.front(), 1)).ok());
-  ASSERT_EQ(alone.value()->resolved_target()["separate_corners"], 1);
+  ASSERT_EQ(alone.value()->resolved_target()["separate_corners"], 0);
   auto c = Collector::start(*engine_, std::move(dev), r);
   ASSERT_TRUE(c.ok()) << c.error().to_string();
   const auto s = wait(*c.value(), 300);
   ASSERT_EQ(s.state, CollectState::Ready) << s.error;
   const auto normal = CaptureSession::open(*engine_, s.dataset_id, "cam0", r.target);  // as every other way to a task
   ASSERT_TRUE(normal.ok());
-  EXPECT_EQ(normal.value()->resolved_target()["separate_corners"], 0);
+  EXPECT_EQ(normal.value()->resolved_target()["separate_corners"], 1);
   EXPECT_EQ(c.value()->task().value().settings["target"], normal.value()->resolved_target());
+  EXPECT_EQ(normal.value()->resolved_target()["print_decided"], Json::array({"tag_border_bits", "separate_corners"}));
 }
 
 // How the board is printed is guessed from one picture, then decided over the collection; what was taken with a wrong guess
@@ -916,11 +911,9 @@ TEST_F(CollectTest, TheBoardIsDecidedFromTheRecordingNotFromOnePicture) {
 TEST_F(CollectTest, TheLiveViewDoesNotKeepAWrongGuessOfTheBoard) {
   const cv::Mat tags = cv::imread(std::string(MSCAL_FIXTURES_DIR) + "/images/aprilgrid_synthetic/aprilgrid_3x3.png", cv::IMREAD_GRAYSCALE);
   ASSERT_FALSE(tags.empty());
-  cv::Mat joined = tags.clone();
-  for (int k : {120, 276, 432}) {
-    cv::line(joined, {60, k}, {492, k}, cv::Scalar(0), 1);
-    cv::line(joined, {k, 60}, {k, 492}, cv::Scalar(0), 1);
-  }
+  cv::Mat far(tags.size(), CV_8UC1, cv::Scalar(255)), small;  // tags of 20 px: found only when they are not separated
+  cv::resize(tags, small, {112, 112}, 0, 0, cv::INTER_AREA);
+  small.copyTo(far(cv::Rect(200, 200, 112, 112)));
   const Json board = {{"type", "aprilgrid"}, {"tag_rows", 3}, {"tag_cols", 3}, {"tag_size_m", 0.096}, {"tag_spacing", 0.625}};
   for (const std::size_t room : {8, 1}) {  // pictures that may be kept for it
     SCOPED_TRACE(room);
@@ -928,8 +921,8 @@ TEST_F(CollectTest, TheLiveViewDoesNotKeepAWrongGuessOfTheBoard) {
     options.kept_bytes = room * tags.total();
     auto s = CaptureSession::live(board, options).value();
     EXPECT_FALSE(s->board_settled());
-    ASSERT_TRUE(s->push(sample(joined, 1)).ok());
-    ASSERT_EQ(s->resolved_target()["separate_corners"], 1);
+    ASSERT_TRUE(s->push(sample(far, 1)).ok());
+    ASSERT_EQ(s->resolved_target()["separate_corners"], 0);
     ASSERT_TRUE(s->accept(0).ok());
     ASSERT_TRUE(s->push(sample(tags, 100'000'000)).ok());
     ASSERT_TRUE(s->accept(1).ok());  // the same board, found with either guess
@@ -941,7 +934,7 @@ TEST_F(CollectTest, TheLiveViewDoesNotKeepAWrongGuessOfTheBoard) {
       if (i > 2) std::this_thread::sleep_for(std::chrono::milliseconds(10));  // the decision runs beside the search
     }
     ASSERT_TRUE(s->board_settled());
-    EXPECT_EQ(s->resolved_target()["separate_corners"], 0);
+    EXPECT_EQ(s->resolved_target()["separate_corners"], 1);
     // Searched again: the first does not show the board that way. With room for one only the newest was kept.
     EXPECT_EQ(s->accepted(), (room == 1 ? std::vector<std::size_t>{2} : std::vector<std::size_t>{1, 2}));
     if (room > 1) EXPECT_FALSE(s->frame(0).value().detected);

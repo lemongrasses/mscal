@@ -92,7 +92,7 @@ stamp, runs at another pace, is less even than the arrivals; samples lost) and
 minimum of corners would mend the scale here, but it takes turning away, and it changes the method for every recording: it needs a
 study on the public data first.
 
-**How the AprilGrid is printed** (KI-17). Today's rule: separated corners when that print shows at least twice the tags. The proposal: the
+**How the AprilGrid is printed** (KI-17). *Built since, slightly changed: `aprilgrid_print.md` has the rule and newer numbers.* The rule then: separated corners when that print shows at least twice the tags. The proposal: the
 print whose corners fit a flat patch better (median in px, lower is better), and the number of tags only when one of the two finds
 almost none.
 

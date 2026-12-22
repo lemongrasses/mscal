@@ -17,16 +17,26 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
-## KI-17 How an AprilGrid is printed can be decided wrongly — open, found 2026-12-22
+## KI-18 Separated corners are all off by about half a pixel — open, found 2026-12-22
 
-- Seen: the rig recording of 2026-12-16. "Separated corners" is decided when that print shows at least twice the tags of the
-  other; here it was 696 against 494, so the other was taken. Calculated with separated corners the same recording gives a
-  correlation of 0.95 instead of 0.54. While collecting, the recording of 2026-12-11 19:24 is decided wrongly too.
+- Seen: a simulated AprilGrid with known corners. Searched with the black squares separated, all corners are shifted by about the same half
+  pixel in x and in y (0.70 px in all). Not separated they are not: there the corners are refined in the picture.
+- Cause: not proven. Likely the convention: AprilRobotics counts from the edge of the first pixel, OpenCV and the rest of mscal from its centre.
+- Effect, expected and not measured on a calibration: a principal point off by half a pixel in x and in y; the errors shown do not
+  tell, as every picture is shifted alike. At a focal length of 1000 px that is 0.03°. Results of a checkerboard are not affected.
+- Next: take the shift out, and compare the principal point of one camera from both boards.
+
+## KI-17 How an AprilGrid is printed could be decided wrongly — resolved 2026-12-22, except for very small tags
+
+- Seen: the rig recording of 2026-12-16. "Separated corners" was taken when it showed at least twice the tags; here it was 696 against
+  494, so the other was taken. Calculated with separated corners the same recording gives a correlation of 0.95 instead of 0.54.
 - Effect: board poses that are wrong by a little everywhere: the camera + IMU result fails. What was concluded in 2026-12 about
-  the rig's camera + IMU recordings was calculated with the wrong print.
-- Way round: state `separate_corners` in the target.
-- Proposed, not built (the owner's decision): decide by how well the corners fit a flat patch. That was
-  right on the four recordings where both prints could be compared; numbers in `docs/evidence/camera_imu_live.md`.
+  the rig's camera + IMU recordings was calculated with the wrong print. Those runs stay as they are.
+- Fix (owner, 2026-12-22): the way whose corners fit a flat board better, one rule for run, collecting and check; what is stated is never
+  decided; Settings has the choice; every new result says which was used. Right on the five rig and two EuRoC recordings.
+- Left: TUM-VI at 512 px. Hardly any tags are read, and 4 of 12 recordings are still decided wrongly: state the board there. An
+  overexposed board with small tags can be decided wrongly too (simulation).
+- Little evidence: two boards and two cameras. Numbers and limits: `docs/evidence/aprilgrid_print.md`.
 
 ## KI-16 "Nearly there" can take long, and closing a collection waits for the trial fit — open, measured 2026-12-22
 

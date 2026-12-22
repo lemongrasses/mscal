@@ -41,11 +41,14 @@ struct AprilGrid {
   // run by probing; a detector created with 0 tries 1 then 2 per image.
   int tag_border_bits = 0;
   int upsample = 1;  // detect on an image upsampled by this factor (1 = off)
-  // Shrink black regions by this many pixels before tag detection. On grids where the tag borders
-  // touch the corner squares (e.g. TUM-VI's print) all black merges into one region and
-  // AprilRobotics finds no quads. Corners are refined on the original image. 0 = off,
-  // -1 = auto (calibration runs probe 0 and 1 once per run; a bare detector treats it as 0).
+  // Shrink black regions by this many pixels before tag detection. On a print whose tags touch the corner squares all black
+  // can run into one region, in which AprilRobotics finds no tag (TUM-VI). It also changes how corners are found: at the
+  // crossing of the tag's edges, without the sub-pixel step on the image. So which value is better depends on the camera too,
+  // not on the board alone: on large tags 1, on small ones 0. 0 = off, -1 = auto (calibration runs compare 0 and 1 once per
+  // run, docs/evidence/aprilgrid_print.md; a bare detector treats it as 0).
   int separate_corners = -1;
+  // True when the program decided the field above from pictures (camera_intrinsics::resolve_target) and nobody stated it.
+  bool border_decided = false, corners_decided = false;
   // AprilRobotics detector tuning (defaults are the library's).
   double decode_sharpening = 0.25;
   double quad_sigma = 0.0;
@@ -73,10 +76,19 @@ int board_of(const TargetConfig& t, int point_id);
 constexpr int set_point_id(int board, int row, int col) { return (board << 16) | (row << 8) | col; }
 
 // Kalibr-style target YAML (target_type/targetType: aprilgrid | checkerboard).
+// Optional besides Kalibr's own fields, how an AprilGrid is printed: tagBorderBits (1 or 2) and separateCorners (0 or 1).
 Result<TargetConfig> load_kalibr_yaml(const std::filesystem::path& path);
 // JSON form stored in task settings: {"type": "aprilgrid", "tag_rows": 6, ...}.
 nlohmann::json to_json(const TargetConfig& t);
 Result<TargetConfig> from_json(const nlohmann::json& j);
+
+// How an AprilGrid is printed, as a run keeps it (diagnostics[kPrintKey]) and as it is said beside a result: two results of
+// the same board calculated with different prints may not look alike (KI-17). Null and empty for other boards.
+constexpr const char* kPrintKey = "board_print";
+nlohmann::json print_record(const TargetConfig& t);
+std::string print_note(const nlohmann::json& diagnostics);
+// The settings of a board without what the program decided: for a new task, which has other pictures to decide it from.
+nlohmann::json as_stated(nlohmann::json target);
 
 // Corners found in one image.
 struct Detection {

@@ -8,6 +8,9 @@
 #include <limits>
 #include <random>
 
+#include <opencv2/imgcodecs.hpp>
+#include <opencv2/imgproc.hpp>
+
 #include "camera_intrinsics/camera_intrinsics.hpp"
 #include "synthetic.hpp"
 
@@ -366,27 +369,149 @@ TEST(CameraIntrinsicsAreaOfUse, TheCellsAreThoseOfTheFraction) {
   EXPECT_DOUBLE_EQ(coverage_fraction_within({}, {640, 480}, 320, 240, 0), 0.0);  // no cell counts
 }
 
-// Counting on, only the better border of each corner separation can still be the answer. The counts are those of the rig's
-// board (2026-12-11) and of EuRoC cam_april's first pictures.
-TEST(Print, OnlyWhatCanChangeTheAnswerIsCountedOn) {
+// The numbers of real recordings (docs/evidence/aprilgrid_print.md): tags read not separated and separated, and the typical fit [px]
+// of the blocks both find. By the number of tags alone the rig's board was decided wrongly in three of four recordings.
+PrintEvidence evidence(std::size_t joined, std::size_t separated, std::size_t blocks, float fit_joined, float fit_separated) {
+  PrintEvidence e;
+  e.tags = {{{1, 0}, joined / 100}, {{1, 1}, separated / 2}, {{2, 0}, joined}, {{2, 1}, separated}};
+  e.fit.assign(blocks, {fit_joined, fit_separated});
+  return e;
+}
+
+TEST(Print, TheCornersThatFitAFlatBoardDecide) {
   targets::AprilGrid open;
-  open.tag_border_bits = 0, open.separate_corners = -1;
+  for (const auto& [e, separate] : {std::pair{evidence(494, 696, 292, 0.592F, 0.462F), 1},     // rig 2026-12-16
+                                    {evidence(481, 436, 228, 0.666F, 0.498F), 1},              // rig 2026-12-22, third
+                                    {evidence(171, 356, 62, 0.768F, 0.670F), 1},               // rig 2026-12-11
+                                    {evidence(243, 265, 39, 0.572F, 0.742F), 0},               // EuRoC cam_april
+                                    {evidence(55, 182, 7, 0.349F, 0.423F), 0},                 // its first pictures: over twice the tags
+                                    {evidence(0, 698, 0, 0, 0), 1}, {evidence(659, 0, 0, 0, 0), 0}, {evidence(0, 0, 0, 0, 0), 0}}) {
+    const auto g = decide_print(open, e);
+    EXPECT_EQ(g.separate_corners, separate) << e.tags.at({2, 0}) << " : " << e.tags.at({2, 1});
+    EXPECT_TRUE(g.corners_decided);
+    EXPECT_TRUE(g.border_decided);
+    if (e.tags.at({2, 0}) + e.tags.at({2, 1}) > 0) EXPECT_EQ(g.tag_border_bits, 2);
+  }
+  // One of them never sees two tags beside each other (TUM-VI, 512 px): the other, though it reads fewer.
+  auto lone = evidence(109, 127, 0, 0, 0);
+  lone.fit.assign(51, {std::numeric_limits<float>::quiet_NaN(), 0.54F});
+  EXPECT_EQ(decide_print(open, lone).separate_corners, 1);
+  // Pictures blurred by movement fit badly either way and do not outvote the sharp ones.
+  auto blurred = evidence(500, 500, 40, 0.60F, 0.20F);
+  blurred.fit.insert(blurred.fit.end(), 60, {1.50F, 1.60F});
+  EXPECT_EQ(decide_print(open, blurred).separate_corners, 1);
+  // The border is one for both: rig 2026-12-22, second. The wrong one reads a tag more, but only where they are separated.
+  auto close = evidence(96, 119, 49, 0.550F, 0.225F);
+  close.tags[{1, 0}] = 0, close.tags[{1, 1}] = 120;
+  EXPECT_EQ(decide_print(open, close).tag_border_bits, 2);
+  EXPECT_EQ(decide_print(open, close).separate_corners, 1);
+  EXPECT_EQ(open_prints(open, &close.tags), (std::vector<Print>{{2, 0}, {2, 1}}));
+  // Only what is open is decided.
+  open.separate_corners = 0;
+  EXPECT_EQ(open_prints(open), (std::vector<Print>{{1, 0}, {2, 0}}));
+  open.separate_corners = -1, open.tag_border_bits = 1;
+  EXPECT_EQ(open_prints(open), (std::vector<Print>{{1, 0}, {1, 1}}));
+}
+
+// Counting on, only the better border can still be the answer.
+TEST(Print, OnlyWhatCanChangeTheAnswerIsCountedOn) {
+  const targets::AprilGrid open;
   EXPECT_EQ(open_prints(open).size(), 4u);
-  for (const auto& [counts, separate] : {std::pair{PrintCounts{{{1, 0}, 52}, {{1, 1}, 6640}, {{2, 0}, 6558}, {{2, 1}, 11311}}, 0},
-                                         {PrintCounts{{{1, 0}, 0}, {{1, 1}, 125}, {{2, 0}, 35}, {{2, 1}, 170}}, 1}}) {
-    const auto left = open_prints(open, &counts);
+  for (const auto& e : {evidence(6558, 11311, 1458, 0.735F, 0.643F), evidence(1852, 1876, 264, 0.500F, 0.685F)}) {
+    const auto left = open_prints(open, &e.tags);
     EXPECT_EQ(left, (std::vector<Print>{{2, 0}, {2, 1}}));
-    PrintCounts only;
-    for (const auto& p : left) only[p] = counts.at(p);
-    for (const auto& c : {counts, only}) {
-      const auto g = decide_print(open, c);
-      EXPECT_EQ(g.tag_border_bits, 2);
-      EXPECT_EQ(g.separate_corners, separate);
+    PrintEvidence only = e;
+    std::erase_if(only.tags, [&](const auto& t) { return std::find(left.begin(), left.end(), t.first) == left.end(); });
+    const auto a = decide_print(open, e), b = decide_print(open, only);
+    EXPECT_EQ(a.tag_border_bits, b.tag_border_bits);
+    EXPECT_EQ(a.separate_corners, b.separate_corners);
+  }
+  targets::AprilGrid one;
+  one.tag_border_bits = 1;  // stated: not asked
+  const PrintCounts none;
+  EXPECT_EQ(open_prints(one, &none), (std::vector<Print>{{1, 0}, {1, 1}}));
+}
+
+// The fixture's board with the small black squares of a Kalibr print, `gap` px (of a tag of 96) from the tags' corners, seen by a
+// camera; `corners`: where the tags' corners really are in the picture.
+cv::Mat seen_board(double gap, double scale, double sigma, int tilt, std::vector<cv::Point2f>* corners) {
+  const cv::Mat tags = cv::imread(std::string(MSCAL_FIXTURES_DIR) + "/images/aprilgrid_synthetic/aprilgrid_3x3.png", cv::IMREAD_GRAYSCALE);
+  cv::Mat big;
+  cv::resize(tags, big, {}, 4, 4, cv::INTER_NEAREST);
+  for (int r = 0; r < 4; ++r) {
+    for (int c = 0; c < 4; ++c) {  // the tags are 60 px apart, the first begins at 72
+      const cv::Point at(cvRound(4 * (12 + 156 * c + gap)), cvRound(4 * (12 + 156 * r + gap)));
+      const int side = cvRound(4 * (60 - 2 * gap));
+      cv::rectangle(big, cv::Rect(at, cv::Size(side, side)) & cv::Rect({}, big.size()), cv::Scalar(0), cv::FILLED);
     }
   }
-  open.tag_border_bits = 1;  // stated: not asked
-  const PrintCounts none;
-  EXPECT_EQ(open_prints(open, &none), (std::vector<Print>{{1, 0}, {1, 1}}));
+  const auto w = static_cast<float>(big.cols), s = static_cast<float>(12 * tilt), f = static_cast<float>(scale);
+  const cv::Mat H = cv::getPerspectiveTransform(std::vector<cv::Point2f>{{0, 0}, {w, 0}, {w, w}, {0, w}},
+                                                std::vector<cv::Point2f>{{60 * f, (40 + s) * f}, {640 * f, 60 * f}, {(620 - s) * f, 650 * f}, {(50 + s) * f, 620 * f}});
+  // Drawn four times as large and averaged, as a sensor does.
+  const cv::Mat up = (cv::Mat_<double>(3, 3) << 4, 0, 1.5, 0, 4, 1.5, 0, 0, 1);
+  cv::Mat large, out;
+  cv::warpPerspective(big, large, up * H, {cvRound(2880 * scale), cvRound(2800 * scale)}, cv::INTER_LINEAR, cv::BORDER_CONSTANT, cv::Scalar(255));
+  cv::resize(large, out, {}, 0.25, 0.25, cv::INTER_AREA);
+  cv::GaussianBlur(out, out, {}, sigma);
+  std::vector<cv::Point2f> flat;
+  for (int k = 0; k < 36; ++k) {
+    flat.emplace_back(static_cast<float>(4 * (72 + 156 * (k % 3) + 96 * (k / 9 % 2)) - 0.5), static_cast<float>(4 * (72 + 156 * (k / 3 % 3) + 96 * (k / 18)) - 0.5));
+  }
+  cv::perspectiveTransform(flat, *corners, H);
+  return out;
+}
+
+// With a known answer: the way that is chosen is the one whose corners are nearer to where they really are, up to a shift of
+// the whole picture (KI-18), and each way is the better one somewhere. A stated one is taken as it is, right or wrong.
+TEST(Print, TheMoreAccurateWayIsChosenAndAStatedOneIsNotProbed) {
+  targets::AprilGrid open;
+  open.tag_rows = open.tag_cols = 3, open.tag_size_m = 0.096, open.tag_spacing = 60.0 / 96.0;
+  struct Case { double gap, scale, sigma; int separate; };
+  for (const auto& c : {Case{0, 1, 1.8, 1}, {0, 1, 0.5, 1}, {2, 1, 1.0, 1}, {0, 0.3, 0.8, 0}}) {
+    SCOPED_TRACE(std::to_string(c.gap) + " " + std::to_string(c.scale) + " " + std::to_string(c.sigma));
+    std::size_t looked = 0;
+    std::vector<cv::Point2f> corners;
+    const auto picture = [&](std::size_t i) { return ++looked, seen_board(c.gap, c.scale, c.sigma, static_cast<int>(i), &corners); };
+    Json probe;
+    const auto r = resolve_target(targets::TargetConfig{open}, 4, picture, {}, [](const Progress&) {}, &probe);
+    ASSERT_TRUE(r.ok());
+    const auto g = std::get<targets::AprilGrid>(r.value());
+    EXPECT_EQ(g.separate_corners, c.separate) << probe.dump();
+    EXPECT_TRUE(g.corners_decided);
+    EXPECT_GT(looked, 0u);
+
+    std::array<double, 2> error{};
+    std::array<std::size_t, 2> found{};
+    for (int way : {0, 1}) {
+      targets::AprilGrid s = open;
+      s.tag_border_bits = 1, s.separate_corners = way;
+      looked = 0, probe = nullptr;
+      const auto as_is = resolve_target(targets::TargetConfig{s}, 4, picture, {}, [](const Progress&) {}, &probe);
+      ASSERT_TRUE(as_is.ok());
+      EXPECT_EQ(targets::to_json(as_is.value()), targets::to_json(targets::TargetConfig{s}));
+      EXPECT_EQ(looked, 0u);
+      EXPECT_TRUE(probe.is_null());
+      auto detector = targets::make_detector(as_is.value()).value();
+      double sum = 0;
+      for (std::size_t i = 0; i < 4; ++i) {
+        const auto d = detector->detect(picture(i));
+        std::vector<cv::Point2d> off;
+        cv::Point2d mean;
+        for (const auto& p : d.image_points) {
+          const cv::Point2d q(p[0], p[1]);
+          const auto near = std::min_element(corners.begin(), corners.end(), [&](const auto& a, const auto& b) { return cv::norm(cv::Point2d(a) - q) < cv::norm(cv::Point2d(b) - q); });
+          off.push_back(q - cv::Point2d(*near)), mean += off.back();
+        }
+        for (const auto& o : off) sum += (o - mean / static_cast<double>(off.size())).ddot(o - mean / static_cast<double>(off.size()));
+        found[static_cast<std::size_t>(way)] += off.size();
+      }
+      error[static_cast<std::size_t>(way)] = std::sqrt(sum / static_cast<double>(std::max<std::size_t>(1, found[static_cast<std::size_t>(way)])));
+    }
+    const auto k = static_cast<std::size_t>(c.separate);
+    EXPECT_GT(found[k], 0u);
+    if (found[1 - k] > 0) EXPECT_LT(error[k], error[1 - k]);
+  }
 }
 
 }  // namespace

@@ -32,7 +32,8 @@ adapter cannot open the camera while its driver runs.
   its files; only that verdict lets a task be made. Calibration still reads recordings only (ADR-0007 §1).
 - How an AprilGrid is printed (border, separated corners) is guessed live from one picture, then decided by pictures from
   the whole collection, one every half second (see "Steady while collecting"): only the prints that can still be the
-  answer are counted, and at most 128 MiB of accepted pictures are kept to be searched again. The check of the recording is given
+  answer are counted, and at most 128 MiB of accepted pictures are kept to be searched again. What decides is how well the
+  corners fit a flat board (2026-12-22, KI-17, `docs/evidence/aprilgrid_print.md`); what the user stated is not decided. The check of the recording is given
   the board as the user stated it and decides from a sample of its own, as every run does.
 - What is missing is said (2026-12-17): pictures and IMU samples the middleware lost (`lost_transport`), a listener that
   ended by itself (recording state `stopped`), gaps in the pictures, samples that are not numbers. Missing IMU data is

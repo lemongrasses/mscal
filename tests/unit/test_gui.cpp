@@ -706,6 +706,23 @@ TEST(Gui, TargetEditorRoundTrips) {
   EXPECT_EQ(v["separate_corners"], 1);
   EXPECT_EQ(v["subpix_window"], 3);
   EXPECT_EQ(v["tag_border_bits"], 2);
+  // How the board is printed: shown, stated by choosing it, and only then no longer marked as the program's.
+  auto* corners = ed.findChild<QComboBox*>("target_corners");
+  ASSERT_NE(corners, nullptr);
+  EXPECT_EQ(corners->currentData().toInt(), 1);
+  Json decided = grid;
+  decided["print_decided"] = {"tag_border_bits", "separate_corners"};
+  ed.set_value(decided);
+  EXPECT_EQ(ed.value()["print_decided"], decided["print_decided"]);
+  corners->setCurrentIndex(corners->findData(0));
+  EXPECT_EQ(ed.value()["separate_corners"], 0);
+  EXPECT_EQ(ed.value()["print_decided"], Json::array({"tag_border_bits"}));
+  corners->setCurrentIndex(corners->findData(-1));
+  EXPECT_EQ(ed.value()["separate_corners"], -1);
+  Json unsaid = grid;
+  unsaid.erase("separate_corners");
+  ed.set_value(unsaid);
+  EXPECT_EQ(corners->currentData().toInt(), -1);
   // Changing the type starts from a clean target of that type.
   ed.findChild<QComboBox*>()->setCurrentIndex(0);
   const Json cb = ed.value();

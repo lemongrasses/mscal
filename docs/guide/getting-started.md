@@ -96,6 +96,8 @@ filled in: the calibration, the sensor, a recording that fits, and a name.
 
 Check the parts only you know:
 - **Target**: the board's rows, columns and square size; for an AprilGrid, click **Load Kalibr YAML…**.
+  **Small black squares** can stay at "the program decides"; choose only when you know which is right for this board and camera. In a
+  board file the same is `separateCorners: 1` (separate) or `0` (do not), and `tagBorderBits: 1` or `2`.
   If another task already uses the same recording or camera, its target is copied.
 - **Settings**: e.g. `pinhole-equi` for a wide-angle lens.
 - **Validation data**: by default 20 % of the frames are held back to check the result.
