@@ -638,3 +638,97 @@ settings and the source, not from those results. Limits, sequences and verdict w
   else in the source, so the reason given there is wrong. The procedure is unchanged: S1 and S2 set both values.
 
 The file is closed until the first run, and after the first run for good.
+
+## Addendum 9 (2026-12-23): AprilGrid corners (KI-18, KI-22) and bent boards (KI-23), fixed before any run
+
+The owner agreed to all three on 2026-12-23. They reach the program together, so versions move once; they are measured one after the other.
+
+### Steps
+
+| Step | What | Data |
+|---|---|---|
+| A0 | Today's program, twice | all |
+| A1 | KI-18 alone: 0.5 px (in the picture that was searched) out of every AprilGrid corner, before it is moved out or refined | all |
+| A2 | KI-22 on top of A1: the candidates below | development only |
+| A3 | A1 + the one chosen in A2 | all, once |
+| A4 | KI-23 on the corners of A3 | all |
+
+Data, variants and references are those of sections 1 to 3. **Development**: cam0 of EuRoC `cam_april` and `imu_april`, and of TUM-VI calib-cam1 and calib-imu1 at 512 and
+1024 px. **Hold-out**: the other AprilGrid sequences and cameras. They are not new: their results of today, and what half a pixel does to
+some of them by calculation, were seen (`aprilgrid_half_pixel.md`). They are held out from the choice in A2 only.
+**Control**: all checkerboards (EuRoC, KITTI, own), intrinsics and LiDAR–camera.
+
+The rig's AprilGrid is bent. Its recordings are shown for A1 to A3 and decide nothing.
+
+### Quantities
+
+Difference from the published values, for each run: model difference (RMS), fx [%], cx, cy [px]; camera–IMU rotation [deg], translation [mm], time
+offset [ms]. Spread: the smallest and largest value among today's default run and its five subsets (A0). For simulated boards: distance from the true corner.
+
+### Stop signs (then it is reported and nothing is adjusted)
+
+A1 is compared with A0, and A3 with A1, so the two causes are not mixed.
+
+1. **Intrinsics, each AprilGrid case.** The default run's model difference or |fx| difference is larger than the largest of the six runs of that case before the step;
+   or the median of the model difference over all cases is larger than before.
+2. **Principal point.** A1: over the cases with separated corners, |mean cx| or |mean cy| difference (signed mean, 512 px and 1024 px apart) is larger than before,
+   or the RMS over these cases of the cx or of the cy difference is: taking out a common error lowers it, so if the scatter grows, something else happened. The single
+   cases are listed and marked better or worse, not judged; more worse than better in |cx| or in |cy| at one size goes into the first line of the report. A3: |cx| or |cy| of a case is larger than the largest of its six runs in A1.
+3. **Camera–IMU at EuRoC and TUM-VI 1024 px.** With mscal's own intrinsics: a run is above the largest of its group (EuRoC; TUM-VI 1024 px) before the step, in rotation or translation.
+   With the published intrinsics, A1: the rotation does not move by what half a pixel makes at that focal length (0.106° at TUM-VI 1024 px) within 0.02°; A3: as with its own.
+   In every case: a run accurate before by section 2 is not any more. TUM-VI 512 px is shown and not judged: today it is 0.8 to 5° off.
+4. **A run that succeeds before the step fails after it.**
+5. **Control.** Any checkerboard result differs from A0 by more than the two A0 runs differ from each other. If those two are identical, it has to be identical.
+6. **Checks.** A check changes from Failed or Inconclusive to Passed while the result is not nearer to the published value. Every changed outcome is listed, in both directions.
+7. **The simulation before the change (x and y apart).** If the error of separated corners is not 0.5 px in x and in y (within 0.1 px, `upsample` 1), work stops before any code takes 0.5 px out.
+
+**These rules were shaped by calculations on the stored results of 2026-10-28, before any run**, and by the managing session's additions (the RMS and sign 7). The first draft judged |cx| and |cy| case by case. Half a pixel taken out
+by calculation would have broken that rule in 6 of the 19 cases with a published value, all at 512 px, although the mean and every model difference with separated corners get better or stay: within one recording the
+subsets differ less than the recordings differ from each other, so the rule punished taking out an error common to all. In the same way the
+rotation with the published intrinsics would have broken a limit of "the largest today" (0.083° against 0.070°).
+
+Weak spot, known now: at calib-cam2 and calib-cam8 (512 px) the subsets differ by up to 37 px in model difference, so sign 1 can hardly fire there. The median is meant for that.
+
+### What counts as better
+
+- **A1:** simulated corners within 0.1 px of the truth on average, in x and in y, separated and not, with and without `upsample`; x and y shown apart; and at TUM-VI 1024 px, |cx| and |cy|
+  difference (signed mean) smaller than today. EuRoC is not expected to show it.
+- **The simulation carries the proof**, as the published values leave a question in y (see Expected, 1). So its own pixel convention is checked: each simulated picture also holds a
+  checkerboard, drawn by the same code, and the checkerboard search has to find its corners within 0.1 px of the truth too, in x and in y.
+- **Shown, not judged:** for each EuRoC camera, the principal point from the checkerboard minus that from the AprilGrid, before and after. It depends on no published convention.
+- **A2 / A3:** simulated corners nearer to the truth on blurred pictures, and no stop sign.
+
+### How the window is chosen (A2)
+
+Candidates for the half-window: fixed 2 (today), 3, 4, 5, 6 px; and 1/20, 1/15, 1/10 of the tag's shortest side in the picture, never under 2 or over 6 px. Each for not separated
+corners only, then the best one also for separated corners.
+
+Simulated boards with known corners: tag sides of 25, 40, 60, 100 and 180 px, blur 0.7, 1.2, 1.8 and 2.5 px,
+gaps between the black squares of 0, 1, 2 and 4 px and of 0.3 tag sides, facing and tilted by 40°, separated and not, with noise.
+1. Out: a candidate with a stop sign against A1 on the development data, or worse than the 2 px window by more than 0.02 px (RMS) in any simulated case.
+2. Of the rest, the smallest RMS over all simulated cases. Within 0.02 px of each other: the smaller window.
+3. Separated corners are refined only if that passes 1 as well. (Measured once with 2 px, and worse: EuRoC 0.44 to 1.55 px, TUM-VI 1024 px 0.25 to 1.14 px.)
+4. If nothing but 2 px is left, KI-22 stays open and A3 is A1.
+
+A smaller reprojection error alone is no reason for a choice.
+
+### Bent boards (A4)
+
+- The value: how far the board's middle stands out of the plane of its corners [mm], along the rows and along the columns, with its own uncertainty.
+- The public boards are taken as flat. **Nobody measured that**, so a warning there is *called* a false alarm and may be a real bend.
+- Proposed limit 3 mm. Shown: the value of every default run and subset on every public board, and how many would warn at 2, 3, 4 and 5 mm, and how many stay silent.
+- The limit is fixed by the managing session after that, not by this file. Advisory in every case.
+
+### Expected (written down to be proven wrong; numbers marked c are calculated from the stored results)
+
+1. TUM-VI, separated corners: mean principal point +0.62 / +0.37 px becomes +0.12 / -0.13 px (c) at 1024 px, and +0.50 / +0.31 becomes 0.00 / -0.19 px (c) at 512 px. Focal lengths
+   and RMS do not move. RMS over the cases, cx / cy: 0.62 / 0.38 -> 0.12 / 0.16 px at 1024 px (2 cases), 0.57 / 0.36 -> 0.26 / 0.27 px at 512 px (11 cases) (c). Single cases at
+   512 px: cx 8 better and 3 worse, cy 6 better and 5 worse (c). **In y the step overshoots**: the published values alone do not say that it is half a pixel there. Median model difference over all cases 1.16 -> 1.03 px (c).
+2. Camera–IMU with mscal's own intrinsics: the rotation hardly moves, as the principal point takes the shift up.
+3. Camera–IMU with the published intrinsics, TUM-VI 1024 px: the rotation moves by 0.106° (c), and **does not get nearer** to the published value: 0.039 to 0.070° becomes
+   0.046 to 0.083° (c), four of eight runs better, four worse. So this does not speak for the half pixel. It only shows that the change arrives.
+4. EuRoC, not separated: under 0.5 px of change in A1, so checkerboard minus AprilGrid stays about where it is: +1.5 / -1.8 px (cam0) and -4.4 / -2.7 px (cam1) in the stored results.
+5. KI-22 gives nothing on EuRoC and TUM-VI (sharp pictures).
+6. No checkerboard changes.
+
+The stored results are older than today's way of deciding whether the corners are separated, so the groups may turn out a little different.
