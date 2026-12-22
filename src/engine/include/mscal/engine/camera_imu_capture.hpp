@@ -21,6 +21,7 @@
 #include <vector>
 
 #include "mscal/core/result.hpp"
+#include "mscal/data/dataset_reader.hpp"
 #include "mscal/engine/capture.hpp"
 #include "mscal/engine/instruction.hpp"
 #include "mscal/model/records.hpp"
@@ -65,6 +66,10 @@ struct CameraImuCaptureStatus {
   double accel_dynamic_rms = 0;     // RMS of |a| - median |a| while in view [m/s^2] (translation, information)
   double overlap_s = 0;             // time span where camera frames and IMU samples overlap
   bool clocks_known = true;         // the IMU format carries absolute times
+  // What times each stream, as counted last. `..._unsure`: while collecting its clock seems to have jumped, and a few seconds
+  // more tell whether it did (data::LiveStreamTimes): until then the numbers may still rest on a clock that is of no use.
+  data::StreamClock camera_clock, imu_clock;
+  bool camera_unsure = false, imu_unsure = false;
   bool enough = false;              // weakest direction and IMU gaps meet what the run asks, target in view in >= 20 frames
   // As the imu_support check counts, with the frame interval around each frame in view as the pair: an estimate, because
   // the run pairs consecutive posed frames and knows the time shift. Motion across an IMU gap counts towards no rate.
@@ -108,13 +113,18 @@ class CameraImuCaptureSession {
                                                                const model::Json& target, const model::Task* task = nullptr,
                                                                const CameraImuReviewOptions& options = {});
   // A session without a dataset (ADR-0008): camera frames and IMU samples are pushed as a live source delivers them,
-  // all on the host receive clock, and status() is computed by the same code as for a recording. `camera_sensor`:
+  // timed as the run will time the recording, and status() is computed by the same code as for a recording. `camera_sensor`:
   // the workspace sensor whose Active intrinsics give the area of use. Not thread-safe: push and status from one
   // thread (or under one lock).
   static Result<std::unique_ptr<CameraImuCaptureSession>> live(Engine& engine, const std::string& camera_sensor,
                                                                const model::Json& target, const model::Task* task = nullptr,
                                                                const CameraImuReviewOptions& options = {});
   void push_imu(const devices::ImuSample& sample);
+  // Every picture the camera delivers, in order and before a later one is pushed, also those that are not pushed: which time a
+  // stream goes by is told from all of its samples (data::LiveStreamTimes). push_frame() does it for its own picture.
+  void frame_arrived(const devices::Stamp& stamp);
+  // The streams' own times are ROS header stamps. Before the first sample.
+  void set_ros_stamps();
   // How many pictures the camera delivered, with those that are not pushed (0: not known, as if few had been looked at).
   void set_frames_arrived(std::size_t n);
   // The interval between the camera's frames [s], also when only some of them are pushed (default 0.05).
@@ -127,7 +137,8 @@ class CameraImuCaptureSession {
   // Detects frame `index` (cached) and adds the IMU samples around it when the target is in view.
   Result<CaptureFrame> frame(std::size_t index);
   // Indicators over the frames looked at so far.
-  // `count_again` false: the turning as it was counted last, which takes no time.
+  // `count_again` false: what goes by time (the turning, the IMU's gaps, fast turns) as it was counted last. While collecting a count
+  // goes over all samples again.
   CameraImuCaptureStatus status(bool count_again = true) const;
   // camera_imu task settings: the resolved target; other keys from `base`.
   model::Json task_settings(const model::Json& base = model::Json::object()) const;

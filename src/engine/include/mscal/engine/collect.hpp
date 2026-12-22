@@ -140,7 +140,19 @@ CollectVerdict judge_intrinsics_live(const CaptureCoverage& coverage, const Radi
 // further. True when it did.
 bool ask_for_another_pose(CollectVerdict& verdict, const CaptureFrame& refused);
 // `duration_s`: length of the recording so far.
-CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& status, double duration_s);
+// `said_enough`: it said ENOUGH before. While a clock is unsure it stays with that, but does not say it for the first time.
+CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& status, double duration_s, bool said_enough = false);
+// While collecting camera + IMU: when a stream's clock turns out to be of no use, all of it is timed by arrival from then on. If that takes
+// ENOUGH back, the reason is asked about instead of what the numbers alone would say ("not the same motion"), until ENOUGH is there again.
+class ClockWatch {
+ public:
+  // After each verdict. `said_enough`: before this one.
+  void watch(const CameraImuCaptureStatus& status, bool said_enough, CollectVerdict& verdict);
+
+ private:
+  bool camera_ran_ = false, imu_ran_ = false;
+  Ask why_ = Ask::Other;
+};
 // LiDAR + IMU (candidate only, KI-4): the indicators and limits of LidarImuCaptureSession, which are those of the run's
 // checks. Whether the LiDAR follows the scans shows only in the run, and the note says so.
 CollectVerdict judge_lidar_imu(const LidarImuCaptureStatus& status);
@@ -234,6 +246,7 @@ struct CollectStatus {
   bool moving_too_fast = false;  // intrinsics: the last frame with the board was skipped for that
   bool too_similar = false;      // intrinsics: in the corner asked for, but one like it is taken already (ask_for_another_pose)
   CollectVerdict verdict;       // live until state Ready, then that of the recording
+  std::vector<std::string> timed;     // camera + IMU: what times each stream, "Camera: timed by its own clock"; empty: nothing to choose
   std::vector<std::string> warnings;  // about the data itself (clock, drops, missing streams)
   double disk_left_s = -1;      // state Recording: until the disk is full, at the pace so far; -1: not known
   double check_progress = 0;    // state Checking

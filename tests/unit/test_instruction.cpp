@@ -117,6 +117,23 @@ void camera_imu() {
   expect(but([](auto& o) { o.enough = false; }), Ask::SeeBoardMore, "Keep going: the board must be seen in more pictures.");
   expect(but([](auto& o) { o.intrinsics_adopted = false; }), Ask::CameraFirst, "Stop here and calibrate the camera first: only then can the turning be counted.");
   expect(but([](auto& o) { o.excitation[0] = 0.05; }), Ask::OneAxisAtATime, "Turn about one axis at a time: first one, then the next.");
+  expect(but([](auto& o) { o.camera_unsure = true; }), Ask::CameraClockChecked, "Nearly there: keep turning while the camera's clock is checked.");
+  expect(but([](auto& o) { o.imu_unsure = true; }), Ask::ImuClockChecked, "Nearly there: keep turning while the IMU's clock is checked.");
+  for (const bool camera_fails : {true, false}) {
+    auto ran = s;
+    ran.camera_clock.timed_by = "ros_header", ran.imu_clock.timed_by = "own";
+    auto failed = ran;
+    (camera_fails ? failed.camera_clock : failed.imu_clock).timed_by = "arrival";
+    failed.as_the_run = true, failed.pairs_looked_at = 80, failed.correlation = 0.3;
+    ClockWatch watch;
+    auto v = judge_camera_imu(ran, 70);
+    watch.watch(ran, false, v);
+    EXPECT_TRUE(v.enough);
+    v = judge_camera_imu(failed, 70, true);
+    watch.watch(failed, true, v);
+    expect(v, camera_fails ? Ask::CameraClockFailed : Ask::ImuClockFailed,
+           std::string(camera_fails ? "The camera's" : "The IMU's") + " clock failed, so ENOUGH is taken back. Keep turning until it returns, or stop and collect again.");
+  }
   const auto differ = [](double correlation) { return [=](CameraImuCaptureStatus& o) { o.as_the_run = true, o.pairs_looked_at = 80, o.correlation = correlation; }; };
   expect(but(differ(0.3)), Ask::NotTheSameMotion,
          "The camera and the IMU do not show the same motion. Check that both are fixed to this rig, and that the right camera and the right IMU are chosen in Settings.");

@@ -71,6 +71,11 @@ Consequences:
   delay, and one on arrival times from its *usual* delay. The estimated offset is the difference of the two that apply;
   `diagnostics.stream_times` has each line and how late samples usually came, to convert it.
   LiDAR–IMU still uses the arrival times.
+- **While collecting** (KI-21) camera and IMU are timed by the same rule and line, over what has come so far, counted once a second of the data's time. Two things differ: before 10 s of
+  data a stream goes by arrival, and a jump counts only once it has been seen for 10 s, because the rule compares 10 s before with 10 s after and the newest samples have no "after" yet.
+  A step over 0.5 s + 1 % of the time so far (0.7 s after 20 s, 1.1 s after 60 s) counts at once: the clock no longer keeps the computer's pace. The 0.5 s leave room for samples that come
+  late, the 1 % for a clock that runs fast or slow; both are the run's own limits. A stream that left its stamps for such a step does not go back to them when, as more is allowed with time, the
+  step only looks like a jump; when the stamps are clean again (one late burst, no step), it does. Example, a step at 20 s: 0.3 and 0.65 s are suspected first, 0.75 s counts at once and for good. Tests: CollectTest.AClockThatJumpsWhileCollectingIsSuspectedAndThenLeft (0.3, 0.65, 0.75 s at 20 s).
 - **Calibration** then estimates the constant part of the camera–IMU (or LiDAR–IMU) offset, latency
   differences included. For a stream on arrival times the jitter stays in the data, and drift is caught by the halves check, not
   corrected.

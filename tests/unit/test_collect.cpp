@@ -1356,6 +1356,167 @@ TEST_F(CollectTest, ALateSampleIsNotAMissingOne) {
   }
 }
 
+// KI-21: samples that come late are timed by their own stamps while collecting too, as the check after Stop and the run time them.
+TEST_F(CollectTest, LiveTimesTheStreamsAsTheRecordingIsTimed) {
+  const auto images = board_images(30);
+  constexpr std::int64_t kMs = 1'000'000, kStart = 1'000'000'000, kDevice = 77'000'000'000;
+  const fs::path dir = base_ / "late";
+  ScriptedDevice desc;
+  desc.with_imu = true;
+  devices::RecordOptions ro;
+  ro.out_dir = dir, ro.wait_when_full = true, ro.min_free_bytes = 1 << 20;
+  auto rec = devices::Recorder::create(desc, ro);
+  ASSERT_TRUE(rec.ok()) << rec.error().to_string();
+  auto live = CameraImuCaptureSession::live(*engine_, cam_, kBoard).value(), by_arrival = CameraImuCaptureSession::live(*engine_, cam_, kBoard).value();
+  live->set_frame_interval(0.1), by_arrival->set_frame_interval(0.1);
+  // Every 1.5 s the computer is held up: what was made then comes up to 80 ms late, in order.
+  const auto late = [&](std::int64_t made) {
+    const std::int64_t phase = made % (1500 * kMs);
+    return phase > 200 * kMs ? std::max<std::int64_t>(0, 80 * kMs - (phase - 200 * kMs) * 8 / 100) : 0;
+  };
+  std::int64_t k = 0;
+  const auto imu_until = [&](std::int64_t made) {
+    for (; k * 5 * kMs <= made; ++k) {
+      const std::int64_t m = k * 5 * kMs;
+      auto s = imu_at(0, m, every_axis);  // it moves as it was made
+      s.stamp.host_ns = kStart + m + late(m);
+      s.stamp.device_ns = kDevice + m;
+      live->push_imu(s), rec.value()->imu(s);
+      s.stamp.device_ns.reset();
+      by_arrival->push_imu(s);
+    }
+  };
+  for (std::int64_t i = 1; i <= 150; ++i) {
+    const std::int64_t m = i * 100 * kMs;
+    imu_until(m);
+    auto s = sample(images[static_cast<std::size_t>(i) % images.size()], kStart + m + late(m) / 2);
+    s.stamp.device_ns = 3 * kDevice + m;
+    ASSERT_TRUE(live->push_frame(s).ok());
+    rec.value()->image(s);
+    s.stamp.device_ns.reset();
+    ASSERT_TRUE(by_arrival->push_frame(s).ok());
+    if (i == 50) {
+      EXPECT_FALSE(live->status().camera_clock.by_stamps());  // 5 s: too little to tell
+      EXPECT_EQ(live->status().camera_clock.reason, "too little has come to tell");
+    }
+  }
+  imu_until(15'500 * kMs);
+  ASSERT_TRUE(rec.value()->finish().ok());
+  DatasetImport imp;
+  imp.path = dir, imp.reader = "euroc_asl", imp.bindings = {{"cam0", cam_}, {"imu0", imu_}};
+  auto d = engine_->import_dataset(imp);
+  ASSERT_TRUE(d.ok()) << d.error().to_string();
+  auto replay = CameraImuCaptureSession::open(*engine_, d.value().id, "cam0", "imu0", kBoard).value();
+  for (std::size_t i = 0; i < replay->frame_count(); ++i) ASSERT_TRUE(replay->frame(i).ok());
+  const auto a = live->status(), b = replay->status(), c = by_arrival->status();
+  EXPECT_EQ(a.camera_clock.timed_by, "own");
+  EXPECT_EQ(a.imu_clock.timed_by, "own");
+  EXPECT_EQ(b.camera_clock.timed_by, "own");
+  EXPECT_EQ(b.imu_clock.timed_by, "own");
+  // The same line. The recorder writes the computer's date and time, so only the offset between the two streams can be compared.
+  EXPECT_EQ(a.camera_clock.host_ns - a.imu_clock.host_ns, b.camera_clock.host_ns - b.imu_clock.host_ns);
+  EXPECT_EQ(a.imu_clock.drift_ppm, b.imu_clock.drift_ppm);
+  EXPECT_EQ(a.frames_detected, b.frames_detected);
+  for (std::size_t i = 0; i < 3; ++i) EXPECT_NEAR(a.rate_rms[i], b.rate_rms[i], 1e-3) << i;
+  EXPECT_EQ(a.imu_pairs, b.imu_pairs);
+  EXPECT_EQ(a.imu_stretches, b.imu_stretches);
+  EXPECT_EQ(a.imu_pairs_with_gap + b.imu_pairs_with_gap + a.imu_stretches_with_gap + b.imu_stretches_with_gap, 0u);  // nothing was lost
+  EXPECT_FALSE(c.imu_clock.by_stamps());
+  EXPECT_EQ(c.imu_clock.reason, "it has no times of its own");
+  EXPECT_GT(c.imu_stretches_with_gap, 0u);  // by arrival it looks as if
+}
+
+// A clock that is set while collecting: for some seconds it is only suspected, then the stream goes by arrival, and stays so. A step over
+// 0.5 s and 1 % of the time so far (0.7 s after 20 s) loses the computer's pace: then at once.
+TEST_F(CollectTest, AClockThatJumpsWhileCollectingIsSuspectedAndThenLeft) {
+  constexpr std::int64_t kMs = 1'000'000, kStart = 1'000'000'000;
+  for (const auto& [of_camera, step_ms] : {std::pair(true, 300), std::pair(false, 300), std::pair(true, 650), std::pair(true, 750), std::pair(false, 750)}) {
+    SCOPED_TRACE(std::to_string(step_ms) + (of_camera ? " ms, camera" : " ms, IMU"));
+    const bool at_once = step_ms > 700;
+    auto live = CameraImuCaptureSession::live(*engine_, cam_, kBoard).value();
+    live->set_ros_stamps();
+    double suspected_at = -1, left_at = -1;
+    for (std::int64_t ms = 0; ms <= 60'000; ms += 5) {
+      const std::int64_t jump = ms >= 20'000 ? step_ms * kMs : 0, wobble = (ms / 5 * 7919 % 13) * kMs / 10;
+      auto s = imu_at(0, ms * kMs, every_axis);
+      s.stamp = {kStart + ms * kMs + wobble, ms * kMs + (of_camera ? 0 : jump)};
+      live->push_imu(s);
+      if (ms % 50 == 0) live->frame_arrived({kStart + ms * kMs + 2 * wobble, ms * kMs + (of_camera ? jump : 0)});  // no picture needs to be looked at
+      if (ms % 1000 != 0 || ms == 0) continue;
+      const auto now = live->status();
+      const double at = static_cast<double>(ms) * 1e-3;
+      const auto& clock = of_camera ? now.camera_clock : now.imu_clock;
+      const bool unsure = of_camera ? now.camera_unsure : now.imu_unsure;
+      EXPECT_FALSE(of_camera ? now.imu_unsure : now.camera_unsure) << at;
+      if (at >= 11) EXPECT_EQ((of_camera ? now.imu_clock : now.camera_clock).timed_by, "ros_header") << at;  // the other goes on
+      if (unsure && suspected_at < 0) suspected_at = at;
+      if (at >= 11 && !clock.by_stamps() && left_at < 0) left_at = at;
+      if (left_at >= 0) EXPECT_FALSE(clock.by_stamps()) << at;  // for good
+      if (left_at >= 0) EXPECT_FALSE(unsure) << at;
+      if (left_at == at) EXPECT_EQ(clock.reason, at_once ? "its ROS stamp does not keep the computer's pace" : "its ROS stamp jumps");
+    }
+    std::printf("  set by %d ms at 20 s: suspected at %.0f s, by arrival from %.0f s\n", step_ms, suspected_at, left_at);
+    if (at_once) {
+      EXPECT_EQ(suspected_at, -1);
+      EXPECT_EQ(left_at, 20);
+      continue;
+    }
+    EXPECT_GE(suspected_at, 20);
+    EXPECT_LE(suspected_at, 32);
+    EXPECT_GE(left_at, suspected_at + 9);
+    EXPECT_LE(left_at, suspected_at + 12);
+  }
+}
+
+// ENOUGH does not come for the first time while a clock is only suspected, and is not taken back when it still holds by arrival.
+TEST(CollectVerdictTest, EnoughWhileAClockIsUnsure) {
+  CameraImuCaptureStatus s;
+  s.rate_rms = {0.5, 0.5, 0.5}, s.excitation = {0.4, 0.4, 0.5};
+  s.imu_pairs = 90, s.imu_support = 1, s.overlap_s = 70, s.intrinsics_adopted = true, s.accel_dynamic_rms = 1, s.enough = true;
+  s.frames_seen = 100, s.frames_detected = s.frames_in_area = 90;
+  s.camera_clock.timed_by = s.imu_clock.timed_by = "own";
+  EXPECT_TRUE(judge_camera_imu(s, 70).enough);
+  auto unsure = s;
+  unsure.camera_unsure = true;
+  EXPECT_FALSE(judge_camera_imu(unsure, 70).enough);
+  EXPECT_FALSE(judge_camera_imu(unsure, 30).enough);  // nor does what the session said before the time was full count
+  EXPECT_EQ(judge_camera_imu(unsure, 30).next, "Good. Keep turning about every axis until the time is full.");
+  EXPECT_TRUE(judge_camera_imu(unsure, 70, true).enough);
+  auto left = s;
+  left.camera_clock.timed_by = "arrival";
+  ClockWatch watch;
+  auto v = judge_camera_imu(s, 70);
+  watch.watch(s, false, v);
+  v = judge_camera_imu(left, 70, true);
+  watch.watch(left, true, v);
+  EXPECT_TRUE(v.enough);
+  EXPECT_EQ(v.next, "Press Compute.");
+  // What takes it back later is something else, and is said as what it is.
+  auto turned_less = left;
+  turned_less.rate_rms[1] = turned_less.excitation[0] = 0.1, turned_less.enough = false;
+  v = judge_camera_imu(turned_less, 70, true);
+  watch.watch(turned_less, true, v);
+  EXPECT_FALSE(v.enough);
+  EXPECT_EQ(v.next.find("clock"), std::string::npos) << v.next;
+  // Taken back by the clock: that is said until ENOUGH is there again.
+  ClockWatch other;
+  v = judge_camera_imu(s, 70);
+  other.watch(s, false, v);
+  v = judge_camera_imu(turned_less, 70, true);
+  other.watch(turned_less, true, v);
+  EXPECT_EQ(static_cast<int>(v.ask.ask), static_cast<int>(Ask::CameraClockFailed));
+  v = judge_camera_imu(turned_less, 71);
+  other.watch(turned_less, false, v);
+  EXPECT_EQ(static_cast<int>(v.ask.ask), static_cast<int>(Ask::CameraClockFailed));
+  v = judge_camera_imu(left, 72);
+  other.watch(left, false, v);
+  EXPECT_TRUE(v.enough);
+  EXPECT_EQ(v.next, "Press Compute.");
+  v = judge_camera_imu(turned_less, 73, true);
+  other.watch(turned_less, true, v);
+  EXPECT_EQ(v.next.find("clock"), std::string::npos) << v.next;
+}
+
 TEST_F(CollectTest, TheLiveMeasureSkipsSamplesThatAreNotNumbers) {
   auto live = CameraImuCaptureSession::live(*engine_, cam_, kBoard);
   ASSERT_TRUE(live.ok());

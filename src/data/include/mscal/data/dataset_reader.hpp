@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -121,7 +122,32 @@ struct StreamTimes {
   // The time column (axis -1), and what is measured from it: intervals and gaps. What was lost stays as it was read.
   void apply(ImuColumns& imu) const;
 };
+// The same while the samples still come (KI-21): the rule and the line of a recording, over what has come so far, so that at
+// the end it is what the recording's reader says. Two things differ while it goes on: arrival until there are kLeast_s of data,
+// and a jump counts only when it has been seen for kLeast_s. The rule compares what came before a jump with what came after, and
+// of the newest samples the "after" is still missing: it then sees jumps that are none.
+class LiveStreamTimes {
+ public:
+  static constexpr double kLeast_s = 10;
+  explicit LiveStreamTimes(bool ros_stamps = false) : ros_(ros_stamps) {}
+  // Every sample that comes, in order, also one nobody looks at. As the Recorder, one that is not later than the last is left out.
+  void add(std::int64_t host_ns, const std::optional<std::int64_t>& device_ns);
+  // Fits again. Takes about 1 ms for some minutes of an IMU, so not for every sample. Depends only on the samples and on after which
+  // of them it was called.
+  const StreamTimes& count();
+  const StreamTimes& times() const { return times_; }  // as counted last
+  bool jump_suspected() const { return jump_since_ && times_.clock.by_stamps(); }
+
+ private:
+  bool ros_;
+  std::vector<std::int64_t> host_, device_;
+  std::size_t without_ = 0;
+  std::optional<std::int64_t> jump_since_;  // host time from which a jump was seen, or could have been
+  StreamTimes times_;
+};
 nlohmann::json to_json(const StreamClock& clock);
+// "by its own clock", "by arrival (its clock stands still)"; "" where there was no choice.
+std::string timed_by_text(const StreamClock& clock);
 // "Timed: camera by its own clock, IMU by arrival (its clock stands still)", from a run's diagnostics: "stream_times" is
 // a list of the above, each with its "sensor". "" when there is none (older runs) or no stream had a choice.
 std::string stream_times_note(const nlohmann::json& diagnostics);

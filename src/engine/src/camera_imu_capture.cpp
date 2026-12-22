@@ -4,7 +4,6 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
-#include <deque>
 #include <map>
 #include <optional>
 #include <set>
@@ -47,7 +46,7 @@ std::array<RigTurn, 3> name_turns(const cv::Matx33d& R_cam_imu, const cv::Vec3d&
 
 struct CameraImuCaptureSession::Impl {
   std::unique_ptr<CaptureSession> camera;
-  std::vector<std::int64_t> imu_t;  // absolute ns
+  std::vector<std::int64_t> imu_t;  // absolute ns, as the run times them; live: as counted last
   std::vector<std::array<double, 3>> gyro, accel;
   std::unique_ptr<algorithms::camera_imu::GyroSeries> rate;  // seconds after the first IMU sample
   bool clocks_known = true;
@@ -57,7 +56,8 @@ struct CameraImuCaptureSession::Impl {
   std::int64_t stretch_ns = 1'000'000'000;  // two windows of the lever-arm fit
   double frame_dt_ns = 5e7;
   std::set<std::size_t> seen;
-  data::StreamTimes camera_times;  // a recording: as the run times it. Live: arrival, the only times there are yet
+  data::StreamClock imu_by;        // what times the IMU
+  data::StreamTimes camera_times;  // as the run times it; live: from what has come so far
   // Second moment of the mean angular rate over one frame interval around each frame in view (as the
   // camera_imu algorithms average the gyro between consecutive poses), and the accelerometer dynamics over
   // the samples around those frames.
@@ -74,7 +74,7 @@ struct CameraImuCaptureSession::Impl {
   // the gyro, by the run's own functions. Needs the intrinsics; without them the turning around the frames in view stands.
   std::optional<algorithms::camera_intrinsics::CameraModel> lens;
   double max_view_rms_px = 3.0, max_gap_factor = 1.6, max_shift_s = 0.1;
-  std::map<std::int64_t, cv::Matx33d> poses;  // by the picture's time
+  std::map<std::int64_t, cv::Matx33d> poses;  // by the picture's time; live: by its arrival
   model::Json posed_target;                   // the board as it was then
   double pair_dt_s = 0;                       // the usual interval between the camera's pictures
   struct Counted {
@@ -101,27 +101,20 @@ struct CameraImuCaptureSession::Impl {
 
   std::size_t arrived = 0;  // live: pictures that came, also those nobody looked at
 
-  // Solved again when there are more poses.
+  // Solved again when there are more poses; live: always, as the times of all of them move with the clock's line.
   const Counted& count_pairs() const {
     namespace cx = algorithms::camera_imu;
-    if (counted.poses == poses.size() || imu_t.size() < 2) return counted;
+    if ((!live && counted.poses == poses.size()) || imu_t.size() < 2) return counted;
     const bool named = counted.turn != std::array<RigTurn, 3>{};
     counted = {};
     counted.poses = poses.size();
     const auto seconds = [&](std::int64_t ns) { return static_cast<double>(ns - imu_t.front()) * 1e-9; };
     std::vector<double> t;
     std::vector<cv::Matx33d> R;
-    for (const auto& [at, r] : poses) t.push_back(seconds(at)), R.push_back(r);
+    for (const auto& [at, r] : poses) t.push_back(seconds(live ? camera_times.at(at) : at)), R.push_back(r);
     const auto rates = cx::camera_rates(t, R, max_gap_factor * (pair_dt_s > 0 ? pair_dt_s : frame_dt_ns * 1e-9));
     counted.pairs = rates.size();
-    std::unique_ptr<cx::GyroSeries> all;
-    if (live) {
-      std::vector<double> ts;
-      std::vector<cv::Vec3d> w;
-      for (std::size_t i = 0; i < imu_t.size(); ++i) ts.push_back(seconds(imu_t[i])), w.emplace_back(gyro[i][0], gyro[i][1], gyro[i][2]);
-      all = std::make_unique<cx::GyroSeries>(std::move(ts), std::move(w));
-    }
-    const cx::GyroSeries& series = live ? *all : *rate;
+    const cx::GyroSeries& series = *rate;
     const auto shift = cx::estimate_shift(rates, series, max_shift_s);
     if (!shift.ok) return counted;
     counted.correlation = shift.peak;
@@ -152,8 +145,8 @@ struct CameraImuCaptureSession::Impl {
       double mean = 0, spread = 0;
       for (const double x : e) mean += x / static_cast<double>(kParts);
       for (const double x : e) spread += (x - mean) * (x - mean);
-      const double looked = arrived == 0 ? 0 : std::min(1.0, static_cast<double>(seen.size()) / static_cast<double>(arrived));
-      const double error = std::sqrt(static_cast<double>(kParts - 1) / static_cast<double>(kParts) * spread * (1 - looked));
+      const double share = arrived == 0 ? 0 : std::min(1.0, static_cast<double>(seen.size()) / static_cast<double>(arrived));
+      const double error = std::sqrt(static_cast<double>(kParts - 1) / static_cast<double>(kParts) * spread * (1 - share));
       sure = rot.excitation[0] > 0 ? std::max(0.0, 1 - std::max(kLiveErrors * error / rot.excitation[0], kLiveLeast)) : 0;
     }
     for (std::size_t i = 0; i < 3; ++i) {
@@ -165,18 +158,59 @@ struct CameraImuCaptureSession::Impl {
   // What became of the pictures taken in fast turning, and whether the rig turns now (that one live only).
   std::size_t fast = 0, fast_lost = 0;
   bool resting() const {
-    if (imu_t.empty() || imu_t.back() - imu_t.front() < 2'000'000'000) return false;
+    const auto& t = imu_arrived;
+    if (t.empty() || t.back() - t.front() < 2'000'000'000) return false;
     double sum = 0, count = 0;
-    for (std::size_t i = imu_t.size(); i-- > 0 && imu_t.back() - imu_t[i] <= 2'000'000'000;) {
+    for (std::size_t i = t.size(); i-- > 0 && t.back() - t[i] <= 2'000'000'000;) {
       sum += gyro[i][0] * gyro[i][0] + gyro[i][1] * gyro[i][1] + gyro[i][2] * gyro[i][2], count += 1;
     }
     return std::sqrt(sum / count) < kAtRest;
   }
 
-  // Live only: frames in view whose motion waits for the IMU samples after them.
+  // Live only. What came is kept by its arrival, and all that depends on a time is counted anew from that (KI-21): the line from a
+  // stream's own clock to the computer's moves a little while more comes, and a clock can turn out to be of no use.
   bool live = false;
-  std::deque<std::int64_t> pending;
+  data::LiveStreamTimes camera_clock, imu_clock;
+  std::vector<std::int64_t> imu_arrived;
+  struct Looked {
+    std::int64_t arrived = 0;
+    bool detected = false, in_area = false;
+  };
+  std::vector<Looked> looked;
   std::vector<double> norms;
+
+  void set_rate() {
+    std::vector<double> ts(imu_t.size());
+    std::vector<cv::Vec3d> w(imu_t.size());
+    for (std::size_t i = 0; i < imu_t.size(); ++i) {
+      ts[i] = static_cast<double>(imu_t[i] - imu_t[0]) * 1e-9;
+      w[i] = {gyro[i][0], gyro[i][1], gyro[i][2]};
+    }
+    rate = std::make_unique<algorithms::camera_imu::GyroSeries>(std::move(ts), std::move(w));
+  }
+
+  // Times everything as the run would, had the recording ended here, and counts what a recording adds up picture by picture.
+  void time_live() {
+    if (imu_arrived.size() < 2) return;
+    camera_times = camera_clock.count();
+    const auto& own = imu_clock.count();
+    imu_by = own.clock;
+    imu_t.clear();
+    for (const auto t : imu_arrived) imu_t.push_back(own.at(t));
+    set_rate();
+    auto v = norms;  // |a| at rest is mostly gravity: the median, as for a recording
+    std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
+    gravity = v[v.size() / 2];
+    support = {}, stretches = {};
+    M = cv::Matx33d::zeros(), n = acc_n = acc_dyn2 = 0;
+    used_samples.clear();
+    fast = fast_lost = 0;
+    for (const auto& x : looked) {
+      const std::int64_t t = camera_times.at(x.arrived);
+      count_fast(t, x.detected);
+      if (x.in_area) add_motion(t);
+    }
+  }
 
   std::int64_t half_ns() const { return static_cast<std::int64_t>(frame_dt_ns / 2); }
 
@@ -186,29 +220,12 @@ struct CameraImuCaptureSession::Impl {
     const std::int64_t half = half_ns();
     auto lo = std::lower_bound(imu_t.begin(), imu_t.end(), t - half);
     if (t - half >= imu_t.front() && t + half <= imu_t.back()) {
-      const algorithms::camera_imu::GyroSeries* series = rate.get();
-      std::int64_t origin = imu_t.front();
-      std::unique_ptr<algorithms::camera_imu::GyroSeries> window;
-      if (!series) {  // live: the samples around this frame only (the mean needs no others)
-        const auto from = std::lower_bound(imu_t.begin(), lo, t - stretch_ns), hi = std::upper_bound(imu_t.begin(), imu_t.end(), t + half);
-        const auto a = static_cast<std::size_t>(from - imu_t.begin()) - (from == imu_t.begin() ? 0 : 1);
-        const auto b = std::min(imu_t.size() - 1, static_cast<std::size_t>(hi - imu_t.begin()));
-        std::vector<double> ts;
-        std::vector<cv::Vec3d> w;
-        origin = imu_t[a];
-        for (std::size_t i = a; i <= b; ++i) {
-          ts.push_back(static_cast<double>(imu_t[i] - origin) * 1e-9);
-          w.emplace_back(gyro[i][0], gyro[i][1], gyro[i][2]);
-        }
-        window = std::make_unique<algorithms::camera_imu::GyroSeries>(std::move(ts), std::move(w));
-        series = window.get();
-      }
       // Converted as the sample times are, so that an end that falls on the last sample is still inside.
-      const auto at = [&](std::int64_t ns) { return static_cast<double>(ns - origin) * 1e-9; };
+      const auto at = [&](std::int64_t ns) { return static_cast<double>(ns - imu_t.front()) * 1e-9; };
       const double t0 = at(t - half), t1 = at(t + half);
-      stretches.add(*series, at(t - stretch_ns), at(t));
-      if (!support.add(*series, t0, t1)) return;  // a straight line across a gap is not motion; the run leaves it out
-      const cv::Vec3d w = series->mean(t0, t1);
+      stretches.add(*rate, at(t - stretch_ns), at(t));
+      if (!support.add(*rate, t0, t1)) return;  // a straight line across a gap is not motion; the run leaves it out
+      const cv::Vec3d w = rate->mean(t0, t1);
       M += w * w.t();
       n += 1;
     }
@@ -223,15 +240,19 @@ struct CameraImuCaptureSession::Impl {
     }
   }
 
+  void count_fast(std::int64_t t, bool found) {
+    if (imu_t.empty()) return;
+    const auto near = std::lower_bound(imu_t.begin(), imu_t.end() - 1, t);
+    const auto& w = gyro[static_cast<std::size_t>(near - imu_t.begin())];
+    const bool quick = std::hypot(w[0], w[1], w[2]) > kFastTurn;
+    fast += quick ? 1 : 0, fast_lost += quick && !found ? 1 : 0;
+  }
+
   // Counts a frame that was looked at (once).
   void look(const CaptureFrame& f) {
     if (!seen.insert(f.index).second) return;
-    if (!imu_t.empty()) {
-      const auto near = std::lower_bound(imu_t.begin(), imu_t.end() - 1, camera_times.at(f.timestamp_ns));
-      const auto& w = gyro[static_cast<std::size_t>(near - imu_t.begin())];
-      const bool quick = std::hypot(w[0], w[1], w[2]) > kFastTurn;
-      fast += quick ? 1 : 0, fast_lost += quick && !f.detected ? 1 : 0;
-    }
+    if (live) looked.push_back({f.timestamp_ns, f.detected, false});
+    else count_fast(camera_times.at(f.timestamp_ns), f.detected);
     if (!f.detected) return;
     ++detected;
     // As the run: a view is posed only with >= 12 corners inside the intrinsics' area of use.
@@ -245,9 +266,13 @@ struct CameraImuCaptureSession::Impl {
       corners_in += f.corners.size();
     }
     ++in_area;
+    if (live) {
+      looked.back().in_area = true;
+      add_pose(f, f.timestamp_ns);
+      return;
+    }
     add_pose(f, camera_times.at(f.timestamp_ns));
-    if (live) pending.push_back(f.timestamp_ns);
-    else add_motion(camera_times.at(f.timestamp_ns));
+    add_motion(camera_times.at(f.timestamp_ns));
   }
 
   void bind_threshold(Engine& engine, const model::Task* task) {
@@ -349,7 +374,9 @@ Result<std::unique_ptr<CameraImuCaptureSession>> CameraImuCaptureSession::open(E
   if (!cols.ok()) return cols.error();
   if (!task || task->settings.value("stream_times", std::string("auto")) == "auto") {
     impl->camera_times = reader.value()->stream_times(impl->camera->stream());
-    reader.value()->stream_times(imu_stream).apply(cols.value());
+    const auto own = reader.value()->stream_times(imu_stream);
+    own.apply(cols.value());
+    impl->imu_by = own.clock;
   }
   const auto& c = cols.value();
   if (c.count < 10) return make_error("capture.input", "IMU stream '" + imu_stream + "' has too few samples");
@@ -361,15 +388,7 @@ Result<std::unique_ptr<CameraImuCaptureSession>> CameraImuCaptureSession::open(E
     impl->accel.push_back({c.columns[4][i], c.columns[5][i], c.columns[6][i]});
     if (i % 10 == 0) norms.push_back(std::sqrt(c.columns[4][i] * c.columns[4][i] + c.columns[5][i] * c.columns[5][i] + c.columns[6][i] * c.columns[6][i]));
   }
-  {
-    std::vector<double> ts(c.count);
-    std::vector<cv::Vec3d> w(c.count);
-    for (std::size_t i = 0; i < c.count; ++i) {
-      ts[i] = static_cast<double>(impl->imu_t[i] - impl->imu_t[0]) * 1e-9;
-      w[i] = {impl->gyro[i][0], impl->gyro[i][1], impl->gyro[i][2]};
-    }
-    impl->rate = std::make_unique<algorithms::camera_imu::GyroSeries>(std::move(ts), std::move(w));
-  }
+  impl->set_rate();
   std::nth_element(norms.begin(), norms.begin() + static_cast<std::ptrdiff_t>(norms.size() / 2), norms.end());
   impl->gravity = norms[norms.size() / 2];
   if (impl->camera->frame_count() > 1) {
@@ -429,53 +448,52 @@ void CameraImuCaptureSession::set_frame_interval(double seconds) {
 
 void CameraImuCaptureSession::set_frames_arrived(std::size_t n) { impl_->arrived = n; }
 
+void CameraImuCaptureSession::frame_arrived(const devices::Stamp& s) {
+  if (impl_->live) impl_->camera_clock.add(s.host_ns, s.device_ns);
+}
+
+void CameraImuCaptureSession::set_ros_stamps() { impl_->camera_clock = impl_->imu_clock = data::LiveStreamTimes(true); }
+
 void CameraImuCaptureSession::push_imu(const devices::ImuSample& s) {
   if (!impl_->live) return;
   const auto finite = [](const std::array<double, 3>& v) { return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]); };
+  impl_->imu_clock.add(s.stamp.host_ns, s.stamp.device_ns);  // also of one that is of no use: the recording has its times
   if (!finite(s.gyro) || !finite(s.accel)) return;  // one would spoil every mean after it; readers leave them out too
-  if (!impl_->imu_t.empty() && s.stamp.host_ns <= impl_->imu_t.back()) return;  // the Recorder drops and counts it
-  impl_->imu_t.push_back(s.stamp.host_ns);
+  if (!impl_->imu_arrived.empty() && s.stamp.host_ns <= impl_->imu_arrived.back()) return;  // the Recorder drops and counts it
+  impl_->imu_arrived.push_back(s.stamp.host_ns);
   impl_->gyro.push_back(s.gyro);
   impl_->accel.push_back(s.accel);
-  if (impl_->imu_t.size() % 10 == 1) {  // |a| at rest is mostly gravity: the median, as for a recording
-    impl_->norms.push_back(std::sqrt(s.accel[0] * s.accel[0] + s.accel[1] * s.accel[1] + s.accel[2] * s.accel[2]));
-    auto v = impl_->norms;
-    std::nth_element(v.begin(), v.begin() + static_cast<std::ptrdiff_t>(v.size() / 2), v.end());
-    impl_->gravity = v[v.size() / 2];
-  }
-  while (!impl_->pending.empty() && impl_->pending.front() + impl_->half_ns() <= s.stamp.host_ns) {
-    impl_->add_motion(impl_->pending.front());
-    impl_->pending.pop_front();
-  }
+  if (impl_->imu_arrived.size() % 10 == 1) impl_->norms.push_back(std::sqrt(s.accel[0] * s.accel[0] + s.accel[1] * s.accel[1] + s.accel[2] * s.accel[2]));
 }
 
 Result<CaptureFrame> CameraImuCaptureSession::push_frame(const devices::ImageSample& image, const std::string& stated) {
+  frame_arrived(image.stamp);  // for a caller that passes on only what it wants looked at; else it is known already
   auto f = impl_->camera->push(image, stated);
   if (!f.ok()) return f.error();
   if (impl_->area_source == "declared" && impl_->area_cx == 0) {  // the image size is known from the first frame on
     impl_->area_cx = impl_->camera->width() / 2.0, impl_->area_cy = impl_->camera->height() / 2.0;
   }
   impl_->look(f.value());
-  // The IMU may already be past this frame (detection takes time).
-  while (!impl_->pending.empty() && !impl_->imu_t.empty() && impl_->pending.front() + impl_->half_ns() <= impl_->imu_t.back()) {
-    impl_->add_motion(impl_->pending.front());
-    impl_->pending.pop_front();
-  }
   return f;
 }
 
 CameraImuCaptureStatus CameraImuCaptureSession::status(bool count_again) const {
+  if (impl_->live && count_again) impl_->time_live();
   CameraImuCaptureStatus st;
   st.frames_seen = impl_->seen.size();
   st.frames_detected = impl_->detected;
   st.required_rad_s = impl_->required;
   st.clocks_known = impl_->clocks_known;
+  st.camera_clock = impl_->camera_times.clock, st.imu_clock = impl_->imu_by;
+  st.camera_unsure = impl_->live && impl_->camera_clock.jump_suspected(), st.imu_unsure = impl_->live && impl_->imu_clock.jump_suspected();
   // Overlap of the camera and IMU time spans.
-  if (impl_->camera->frame_count() > 0 && !impl_->imu_t.empty()) {
+  const auto& imu = impl_->live ? impl_->imu_arrived : impl_->imu_t;  // live: of all that came, not only up to the last count
+  const auto when = [&](const CaptureFrame& f) { return impl_->live ? f.timestamp_ns : impl_->camera_times.at(f.timestamp_ns); };
+  if (impl_->camera->frame_count() > 0 && !imu.empty()) {
     auto first = impl_->camera->frame(0), last = impl_->camera->frame(impl_->camera->frame_count() - 1);
     if (first.ok() && last.ok()) {
-      const double lo = static_cast<double>(std::max(impl_->camera_times.at(first.value().timestamp_ns), impl_->imu_t.front()));
-      const double hi = static_cast<double>(std::min(impl_->camera_times.at(last.value().timestamp_ns), impl_->imu_t.back()));
+      const double lo = static_cast<double>(std::max(when(first.value()), imu.front()));
+      const double hi = static_cast<double>(std::min(when(last.value()), imu.back()));
       st.overlap_s = std::max(0.0, (hi - lo) * 1e-9);
     }
   }

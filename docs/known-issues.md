@@ -83,8 +83,8 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - What it takes: fit the line on what has come so far, and time the pictures again when the line moves. A sensor whose stamps stand still (the IMU in
   recording 1) or jump (the camera in recording 2) stays on arrival anyway.
 - Not a full cure: recording 3 passes the run's 0.9 and would still be below it in 7 to 23 % of the moments while collecting.
-- Design, what can go wrong and how to test it: last section of `docs/evidence/camera_imu_live.md`. Not built.
-- Next: a candidate for the next version; the owner wants the sensors' own stamps first.
+- Design, what can go wrong and how to test it: last section of `docs/evidence/camera_imu_live.md`.
+- Built 2026-12-23 for the next version, for camera + IMU: rule and tests in `docs/timing.md`. Open until recordings have been replayed with it. LiDAR + IMU still counts by arrival.
 
 ## KI-20 The scale of the camera's path comes out far too small when poses are noisy — open, found 2026-12-22
 

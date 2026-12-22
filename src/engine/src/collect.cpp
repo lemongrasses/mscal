@@ -214,7 +214,15 @@ CollectVerdict judge_intrinsics_live(const CaptureCoverage& coverage, const Radi
   return v;
 }
 
-CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration_s) {
+static std::vector<std::string> timed_lines(const CameraImuCaptureStatus& s) {
+  std::vector<std::string> out;
+  for (const auto& [name, clock] : {std::pair("Camera", &s.camera_clock), std::pair("IMU", &s.imu_clock)}) {
+    if (const std::string how = data::timed_by_text(*clock); !how.empty()) out.push_back(std::string(name) + ": timed " + how);
+  }
+  return out;
+}
+
+CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration_s, bool said_enough) {
   CollectVerdict v;
   const char* axis[3] = {"x", "y", "z"};
   for (std::size_t a = 0; a < 3; ++a) {
@@ -245,7 +253,8 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   // Without the camera's calibration there are no poses, and what the run will count of the turning is not known.
   const bool calibrated = s.intrinsics_adopted && !s.intrinsics_stale;
   const bool full = s.enough && std::all_of(v.bars.begin(), v.bars.end(), [](const CollectBar& b) { return b.ok; });
-  v.enough = full && calibrated;
+  const bool wait = full && (s.camera_unsure || s.imu_unsure) && !said_enough;
+  v.enough = full && calibrated && !wait;
   const auto weakest = std::min_element(s.rate_rms.begin(), s.rate_rms.end());
   CollectTurns turns;
   for (std::size_t a = 0; a < 3; ++a) turns.share[a] = v.bars[a].progress, turns.ok[a] = v.bars[a].ok;
@@ -270,6 +279,7 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   else if (!unbroken) tell(v, {Ask::MoreWithoutGaps});
   else if (!full) tell(v, {Ask::SeeBoardMore});
   else if (!calibrated) tell(v, {Ask::CameraFirst});
+  else if (wait) tell(v, {s.camera_unsure ? Ask::CameraClockChecked : Ask::ImuClockChecked});
   else tell(v, {Ask::PressCompute});
   if (s.frames_seen > 0) v.turns = turns;
   if (s.resting && s.pairs_looked_at > 0) v.notes.push_back("Keep turning until you press Stop: standing still lowers what has been measured.");
@@ -283,6 +293,14 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
     v.notes.push_back("The rig was turned but hardly moved: the rotation can be solved, the distance between camera and IMU only poorly.");
   }
   return v;
+}
+
+void ClockWatch::watch(const CameraImuCaptureStatus& s, bool said_enough, CollectVerdict& v) {
+  const bool camera_failed = camera_ran_ && !s.camera_clock.by_stamps(), imu_failed = imu_ran_ && !s.imu_clock.by_stamps();
+  camera_ran_ = s.camera_clock.by_stamps(), imu_ran_ = s.imu_clock.by_stamps();
+  if (v.enough) why_ = Ask::Other;
+  else if (said_enough && (camera_failed || imu_failed)) why_ = camera_failed ? Ask::CameraClockFailed : Ask::ImuClockFailed;
+  if (why_ != Ask::Other) tell(v, {why_});
 }
 
 CollectVerdict judge_lidar_imu(const LidarImuCaptureStatus& s) {
@@ -593,6 +611,7 @@ struct Collector::Impl final : RecordObserver {
   std::optional<devices::CloudSample> newest_cloud;
   std::deque<std::int64_t> scan_queue;  // times of the scans not analysed yet
   std::deque<devices::ImuSample> imu_queue;
+  std::vector<devices::Stamp> picture_stamps;  // camera-IMU: of every picture, also those nobody looks at
   std::chrono::steady_clock::time_point began;
   std::int64_t image_first = 0, image_last = 0, imu_first = 0, imu_last = 0, lidar_first = 0, lidar_last = 0;
   std::chrono::steady_clock::time_point image_at, imu_at, lidar_at;  // when the newest one arrived
@@ -607,6 +626,7 @@ struct Collector::Impl final : RecordObserver {
   IntrinsicsLimits limits;
   TrialFit trial;
   bool said_enough = false;
+  ClockWatch clocks;
   std::future<TrialFit> trial_run;
   std::size_t trial_of = 0;  // number of pictures it was started with
   Json trial_board;          // the board as it was then
@@ -654,6 +674,7 @@ struct Collector::Impl final : RecordObserver {
       if (++st.camera_frames == 1) image_first = s.stamp.host_ns;
       image_last = s.stamp.host_ns;
       image_at = std::chrono::steady_clock::now();
+      if (rig) picture_stamps.push_back(s.stamp);
       if (std::exchange(wants_follower, false)) follower = s;
       newest = s;  // an older frame nobody looked at yet is skipped
     }
@@ -794,11 +815,13 @@ struct Collector::Impl final : RecordObserver {
   void analyse() {
     if (scans) return analyse_scans();
     bool second = false;  // of two neighbours
-    std::chrono::steady_clock::time_point counted_at;
+    std::optional<std::int64_t> counted_at;  // by the pictures' time, not the clock on the wall: the same for a recording played fast or slow
     for (;;) {
       std::optional<devices::ImageSample> s;
       std::deque<devices::ImuSample> samples;
+      std::vector<devices::Stamp> stamps;
       std::size_t arrived = 0;
+      std::vector<std::string> timed;
       double interval = 0;
       {
         std::unique_lock<std::mutex> lock(mu);
@@ -811,6 +834,7 @@ struct Collector::Impl final : RecordObserver {
         wants_follower = second;
         arrived = st.camera_frames;
         samples.swap(imu_queue);
+        stamps.swap(picture_stamps);
         if (st.camera_frames > 1) interval = static_cast<double>(image_last - image_first) * 1e-9 / static_cast<double>(st.camera_frames - 1);
       }
       Result<CaptureFrame> f = make_error("collect", "no frame");
@@ -818,6 +842,7 @@ struct Collector::Impl final : RecordObserver {
       CollectVerdict v;
       if (rig) {
         for (const auto& x : samples) rig->push_imu(x);
+        for (const auto& x : stamps) rig->frame_arrived(x);
         rig->set_frame_interval(interval);
         rig->set_frames_arrived(arrived);
         f = rig->push_frame(*s, stated_format);
@@ -826,10 +851,13 @@ struct Collector::Impl final : RecordObserver {
           std::lock_guard<std::mutex> lock(mu);
           seconds = static_cast<double>(image_last - image_first) * 1e-9;
         }
-        const auto now = std::chrono::steady_clock::now();
-        const bool again = now - counted_at >= std::chrono::seconds(1);
+        const std::int64_t now = s->stamp.host_ns;
+        const bool again = !counted_at || now - *counted_at >= 1'000'000'000;
         if (again) counted_at = now;
-        v = judge_camera_imu(rig->status(again), seconds);
+        const auto now_measured = rig->status(again);
+        v = judge_camera_imu(now_measured, seconds, said_enough);
+        clocks.watch(now_measured, said_enough, v);
+        timed = timed_lines(now_measured);
       } else {
         f = camera->push(*s, stated_format);
         if (f.ok() && f.value().detected) {
@@ -861,6 +889,7 @@ struct Collector::Impl final : RecordObserver {
       st.moving_too_fast = too_fast;
       st.too_similar = too_similar;
       said_enough = v.enough;
+      st.timed = std::move(timed);
       show_live(std::move(v));
     }
   }
@@ -877,6 +906,7 @@ struct Collector::Impl final : RecordObserver {
 
   // ---- RecordObserver, on the controller thread
   Status opened(const devices::Device& d) override {
+    if (rig && d.identity().adapter == "ros2") rig->set_ros_stamps();
     for (const auto& s : d.streams()) {
       if (s.kind == "images" && camera_stream.empty()) camera_stream = s.name, stated_format = s.pixel_format;
       if (s.kind == "imu" && imu_stream.empty()) imu_stream = s.name;
@@ -1170,7 +1200,12 @@ struct Collector::Impl final : RecordObserver {
       if (!looked || abandon) return;
       const auto first = s.value()->frame(0), last = s.value()->frame(n - 1);
       if (!last.ok()) return fail(last.error().message);
-      v = judge_camera_imu(s.value()->status(), static_cast<double>(last.value().timestamp_ns - first.value().timestamp_ns) * 1e-9 * (1 + 1.0 / static_cast<double>(std::max<std::size_t>(1, n))));
+      const auto measured = s.value()->status();
+      {
+        std::lock_guard<std::mutex> lock(mu);
+        st.timed = timed_lines(measured);
+      }
+      v = judge_camera_imu(measured, static_cast<double>(last.value().timestamp_ns - first.value().timestamp_ns) * 1e-9 * (1 + 1.0 / static_cast<double>(std::max<std::size_t>(1, n))));
       settings = s.value()->task_settings();
     } else {
       auto s = CaptureSession::open(engine, id, camera_stream, req.target);
