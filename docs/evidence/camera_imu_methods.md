@@ -147,6 +147,9 @@ and the size of the tags against their distance) fitted together on 24 to 30 pic
   rig 3 is gone (+0.01 %), its scale is 0.999, and the camera is at +8.4 cm along the view. Today's method gains (halves 671 -> 373 and 218 -> 107 mm, scale 0.15 -> 0.26) and still fails.
 - The tags come out 0.6 to 1.0 % small against their distance. EuRoC shows 0.5 % too, so most of it is probably how corners are found, not the print.
 
+- **Second opinion** (`docs/evidence/two_boards.md` on main, another session, the pictures of 2026-12-11): 6.7 mm across and 2.6 mm along, the three days within 1 mm. Its control:
+  boards of EuRoC come out up to 2.5 mm bent. So only the bend **across** is well supported; 2 to 3 mm along is within what this way may invent.
+
 **What follows:** the AprilGrid is to be made flat before it is used for intrinsics, and until then none of its focal lengths is to be adopted. A ruler across its middle should show gaps of about
 6 mm at both sides; that is the check of all this. The board's shape as an unknown in the program would show such a board by itself: worth a place among the proposals.
 
@@ -175,6 +178,8 @@ further from the camera than its edges. A middle that is nearer gives the same w
 2. **The rig stands still on a table, the board moves,** the same for both. Marks on the floor at 1.5 m and 2.5 m (nearer, the checkerboard does not fit). At each mark 9 holds of
    a second: straight, then tilted by about 35 deg to the left, right, up, down and the four diagonals. The board goes to the middle and towards each corner in turn,
    **always whole in the picture**. Hold it at its edges, and do not press on it.
+   More holds at 2.5 m may be added, but the tilted ones at 1.5 m stay: with 2.5 m alone the noise in fx is 2.5 to 4 times as large and a bend does about 1.7 times the harm (Simulation,
+   near = 1.2 m). The rig's pictures are blurred a little more when near (2.3 against 2.0 px); that is expected to cost less than the near pictures bring.
 3. **Each board by itself,** as a calibration of its own. Lens and exposure are not touched in between.
 4. **The AprilGrid a second time.** What two runs of one board differ by is what a difference between the boards has to exceed. Expected
    0.1 to 0.2 %; clearly more than that between the boards means that one of them is not flat, or the lens moved.
