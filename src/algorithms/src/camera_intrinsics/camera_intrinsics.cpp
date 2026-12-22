@@ -680,24 +680,40 @@ Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target
   return resolve_target(target, frames.size(), [&](std::size_t i) { return data::read_gray(frames[i].path); }, cancel, progress, probe);
 }
 
-Result<PrintCounts> count_prints(const targets::AprilGrid& grid, std::size_t count, const std::function<cv::Mat(std::size_t)>& gray_image,
-                                 const CancelToken& cancel, bool fast) {
+std::vector<Print> open_prints(const targets::AprilGrid& grid, const PrintCounts* counts) {
   const std::vector<int> borders = grid.tag_border_bits == 0 ? std::vector<int>{1, 2} : std::vector<int>{grid.tag_border_bits};
   const std::vector<int> separations = grid.separate_corners < 0 ? std::vector<int>{0, 1} : std::vector<int>{grid.separate_corners};
+  const auto tags = [&](int bits, int sep) {
+    const auto it = counts->find({bits, sep});
+    return it == counts->end() ? std::size_t{0} : it->second;
+  };
+  std::vector<Print> out;
+  for (int sep : separations) {
+    if (counts && borders.size() == 2) out.emplace_back(tags(borders[1], sep) > tags(borders[0], sep) ? borders[1] : borders[0], sep);
+    else for (int bits : borders) out.emplace_back(bits, sep);
+  }
+  return out;
+}
+
+Result<PrintCounts> count_prints(const targets::AprilGrid& grid, const std::vector<Print>& prints, std::size_t count,
+                                 const std::function<cv::Mat(std::size_t)>& gray_image, const CancelToken& cancel, bool fast,
+                                 PrintDetectors& detectors) {
   PrintCounts out;
-  for (int bits : borders) {
-    for (int sep : separations) {
+  for (const Print& print : prints) {
+    auto& detector = detectors[print];
+    if (!detector) {
       targets::AprilGrid g = grid;
-      g.tag_border_bits = bits;
-      g.separate_corners = sep;
+      g.tag_border_bits = print.first;
+      g.separate_corners = print.second;
       auto d = targets::make_detector(targets::TargetConfig{g}, fast);
       if (!d.ok()) return d.error();
-      std::size_t& tags = out[{bits, sep}];
-      for (std::size_t i = 0; i < count; ++i) {
-        if (cancel.requested()) return make_error("run.cancelled", "cancelled");
-        const cv::Mat gray = gray_image(i);
-        if (!gray.empty()) tags += d.value()->detect(gray).ids.size() / 4;
-      }
+      detector = std::move(d).value();
+    }
+    std::size_t& tags = out[print];
+    for (std::size_t i = 0; i < count; ++i) {
+      if (cancel.requested()) return make_error("run.cancelled", "cancelled");
+      const cv::Mat gray = gray_image(i);
+      if (!gray.empty()) tags += detector->detect(gray).ids.size() / 4;
     }
   }
   return out;
@@ -732,7 +748,8 @@ Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target
   // by decoding a few frames with each candidate and keeping the best.
   progress({"probe", "probing AprilGrid tag border width and corner separation", -1});
   const auto sample = spread(count, 20);
-  auto counts = count_prints(*grid, sample.size(), [&](std::size_t k) { return gray_image(sample[k]); }, cancel, fast);
+  PrintDetectors detectors;
+  auto counts = count_prints(*grid, open_prints(*grid), sample.size(), [&](std::size_t k) { return gray_image(sample[k]); }, cancel, fast, detectors);
   if (!counts.ok()) return counts.error();
   const targets::AprilGrid out = decide_print(*grid, counts.value());
   if (probe) {

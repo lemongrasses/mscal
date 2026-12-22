@@ -888,22 +888,30 @@ TEST_F(CollectTest, TheLiveViewDoesNotKeepAWrongGuessOfTheBoard) {
     cv::line(joined, {k, 60}, {k, 492}, cv::Scalar(0), 1);
   }
   const Json board = {{"type", "aprilgrid"}, {"tag_rows", 3}, {"tag_cols", 3}, {"tag_size_m", 0.096}, {"tag_spacing", 0.625}};
-  auto s = CaptureSession::live(board).value();
-  EXPECT_FALSE(s->board_settled());
-  ASSERT_TRUE(s->push(sample(joined, 1)).ok());
-  ASSERT_EQ(s->resolved_target()["separate_corners"], 1);
-  ASSERT_TRUE(s->accept(0).ok());
-  ASSERT_TRUE(s->push(sample(tags, 100'000'000)).ok());
-  ASSERT_TRUE(s->accept(1).ok());  // the same board, found with either guess
-  std::int64_t t = 100'000'000;
-  for (int i = 0; i < 2000 && !s->board_settled(); ++i) {
-    ASSERT_TRUE(s->push(sample(tags, t += 200'000'000)).ok());
-    if (i > 2) std::this_thread::sleep_for(std::chrono::milliseconds(10));  // the decision runs beside the search
+  for (const std::size_t room : {8, 1}) {  // pictures that may be kept for it
+    SCOPED_TRACE(room);
+    CaptureOptions options;
+    options.kept_bytes = room * tags.total();
+    auto s = CaptureSession::live(board, options).value();
+    EXPECT_FALSE(s->board_settled());
+    ASSERT_TRUE(s->push(sample(joined, 1)).ok());
+    ASSERT_EQ(s->resolved_target()["separate_corners"], 1);
+    ASSERT_TRUE(s->accept(0).ok());
+    ASSERT_TRUE(s->push(sample(tags, 100'000'000)).ok());
+    ASSERT_TRUE(s->accept(1).ok());  // the same board, found with either guess
+    ASSERT_TRUE(s->push(sample(tags, 200'000'000)).ok());
+    ASSERT_TRUE(s->accept(2).ok());
+    std::int64_t t = 200'000'000;
+    for (int i = 0; i < 2000 && !s->board_settled(); ++i) {
+      ASSERT_TRUE(s->push(sample(tags, t += 200'000'000)).ok());
+      if (i > 2) std::this_thread::sleep_for(std::chrono::milliseconds(10));  // the decision runs beside the search
+    }
+    ASSERT_TRUE(s->board_settled());
+    EXPECT_EQ(s->resolved_target()["separate_corners"], 0);
+    // Searched again: the first does not show the board that way. With room for one only the newest was kept.
+    EXPECT_EQ(s->accepted(), (room == 1 ? std::vector<std::size_t>{2} : std::vector<std::size_t>{1, 2}));
+    if (room > 1) EXPECT_FALSE(s->frame(0).value().detected);
   }
-  ASSERT_TRUE(s->board_settled());
-  EXPECT_EQ(s->resolved_target()["separate_corners"], 0);
-  EXPECT_EQ(s->accepted(), std::vector<std::size_t>{1});  // searched again: the first does not show the board that way
-  EXPECT_FALSE(s->frame(0).value().detected);
   // A board that is stated in full, or that has no such question, is settled from the start.
   EXPECT_TRUE(CaptureSession::live(kBoard).value()->board_settled());
 }

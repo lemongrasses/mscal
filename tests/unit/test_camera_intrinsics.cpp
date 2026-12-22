@@ -366,5 +366,28 @@ TEST(CameraIntrinsicsAreaOfUse, TheCellsAreThoseOfTheFraction) {
   EXPECT_DOUBLE_EQ(coverage_fraction_within({}, {640, 480}, 320, 240, 0), 0.0);  // no cell counts
 }
 
+// Counting on, only the better border of each corner separation can still be the answer. The counts are those of the rig's
+// board (2026-12-11) and of EuRoC cam_april's first pictures.
+TEST(Print, OnlyWhatCanChangeTheAnswerIsCountedOn) {
+  targets::AprilGrid open;
+  open.tag_border_bits = 0, open.separate_corners = -1;
+  EXPECT_EQ(open_prints(open).size(), 4u);
+  for (const auto& [counts, separate] : {std::pair{PrintCounts{{{1, 0}, 52}, {{1, 1}, 6640}, {{2, 0}, 6558}, {{2, 1}, 11311}}, 0},
+                                         {PrintCounts{{{1, 0}, 0}, {{1, 1}, 125}, {{2, 0}, 35}, {{2, 1}, 170}}, 1}}) {
+    const auto left = open_prints(open, &counts);
+    EXPECT_EQ(left, (std::vector<Print>{{2, 0}, {2, 1}}));
+    PrintCounts only;
+    for (const auto& p : left) only[p] = counts.at(p);
+    for (const auto& c : {counts, only}) {
+      const auto g = decide_print(open, c);
+      EXPECT_EQ(g.tag_border_bits, 2);
+      EXPECT_EQ(g.separate_corners, separate);
+    }
+  }
+  open.tag_border_bits = 1;  // stated: not asked
+  const PrintCounts none;
+  EXPECT_EQ(open_prints(open, &none), (std::vector<Print>{{1, 0}, {1, 1}}));
+}
+
 }  // namespace
 }  // namespace mscal::algorithms::camera_intrinsics

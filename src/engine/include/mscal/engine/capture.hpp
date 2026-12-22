@@ -130,6 +130,9 @@ struct CaptureOptions {
   double min_novelty = 0.2;
   int min_corners = 12;
   double declared_area_px = 0;  // area of use declared for the task (radial_coverage threshold); 0 = lit image
+  // live(), while the print of an AprilGrid is not stated: the accepted pictures kept to be searched again if the answer
+  // changes. The oldest go first; without its picture a frame is then not accepted any more.
+  std::size_t kept_bytes = 128u << 20;
 };
 
 // What was decided by hand in a task's or run's settings["selection"], in words ("2 left out, 1 added"); "" when nothing.

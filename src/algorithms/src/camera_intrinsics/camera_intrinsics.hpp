@@ -6,6 +6,7 @@
 #include <array>
 #include <functional>
 #include <map>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -151,11 +152,17 @@ Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target
 Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target, std::size_t count,
                                              const std::function<cv::Mat(std::size_t)>& gray_image,
                                              const CancelToken& cancel, const ProgressFn& progress, Json* probe, bool fast = false);
-// The two halves of resolve_target(), for a caller that goes on counting: tags read with each (border bits, separate
-// corners) the grid leaves open, and the print that counts like these decide.
-using PrintCounts = std::map<std::pair<int, int>, std::size_t>;
-Result<PrintCounts> count_prints(const targets::AprilGrid& grid, std::size_t count, const std::function<cv::Mat(std::size_t)>& gray_image,
-                                 const CancelToken& cancel, bool fast = false);
+// The parts of resolve_target(), for a caller that goes on counting. A print: (tag border bits, separate corners).
+using Print = std::pair<int, int>;
+using PrintCounts = std::map<Print, std::size_t>;  // tags read with each
+// The prints the grid leaves open; with `counts`, only the better border of each corner separation: the answer is one of
+// these two, and the other border counts no more.
+std::vector<Print> open_prints(const targets::AprilGrid& grid, const PrintCounts* counts = nullptr);
+// `detectors`: kept from call to call (the same grid and `fast`), as making one takes as long as a search with it.
+using PrintDetectors = std::map<Print, std::unique_ptr<targets::Detector>>;
+Result<PrintCounts> count_prints(const targets::AprilGrid& grid, const std::vector<Print>& prints, std::size_t count,
+                                 const std::function<cv::Mat(std::size_t)>& gray_image, const CancelToken& cancel, bool fast,
+                                 PrintDetectors& detectors);
 targets::AprilGrid decide_print(targets::AprilGrid grid, const PrintCounts& counts);
 struct DetectionBatch {
   std::vector<targets::Detection> detections;  // aligned with `picked`
