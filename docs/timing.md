@@ -40,6 +40,7 @@ Consequences:
   `docs/evidence/imu_loss.md`.
 - **Receive times in bursts are not gaps:** on the rig's recording of 2026-12-16 the IMU intervals run from 0.1 to 46 ms
   around a 10 ms mean with nothing missing. "Over 3 times the mean" is therefore not used to say that data is lost.
+  Since 2026-12-22 the device's own stamps say it, when that clock runs; the receive times otherwise.
 
 ## Clock domains a recording can contain
 

@@ -819,6 +819,37 @@ TEST_F(CollectTest, MissingDataIsSaid) {
   EXPECT_EQ(Json::parse(read_file(s.folder / "capture.json").value())["state"], "complete");
 }
 
+// Late is not lost: the device's own stamps tell. Without them (they stand still) the receive times are all there is.
+TEST_F(CollectTest, ALateSampleIsNotAMissingOne) {
+  struct Case {
+    const char* what;
+    bool frozen;
+    double gap_s;
+    bool missing;
+  };
+  for (const Case& k : {Case{"late, its own clock runs", false, 0, false}, {"late, its own clock stands still", true, 0, true},
+                        {"late, and 0.45 s are really lost", false, 0.45, true}}) {
+    SCOPED_TRACE(k.what);
+    auto dev = std::make_unique<ScriptedDevice>();
+    dev->images = board_images(45), dev->repeats = 2, dev->with_imu = true;
+    dev->imu_late = true, dev->imu_stamps_frozen = k.frozen, dev->imu_gap_s = k.gap_s;
+    auto c = Collector::start(*engine_, std::move(dev), request(CollectKind::CameraImu));
+    ASSERT_TRUE(c.ok()) << c.error().to_string();
+    const auto s = wait(*c.value());
+    ASSERT_EQ(s.state, CollectState::Ready) << s.error;
+    std::string all;
+    for (const auto& w : s.warnings) all += w + "\n";
+    EXPECT_EQ(all.find("IMU data is missing") != std::string::npos, k.missing) << all;
+    EXPECT_EQ(all.find("timestamps stand still") != std::string::npos, k.frozen) << all;
+    if (k.gap_s > 0) {
+      const auto at = all.find("about ");
+      ASSERT_NE(at, std::string::npos) << all;
+      EXPECT_NEAR(std::atof(all.c_str() + at + 6), k.gap_s * 200, 2) << all;
+      EXPECT_NE(all.find("1 IMU gaps over 50 ms, the longest 0.4"), std::string::npos) << all;  // not the late stretches as well
+    }
+  }
+}
+
 TEST_F(CollectTest, TheLiveMeasureSkipsSamplesThatAreNotNumbers) {
   auto live = CameraImuCaptureSession::live(*engine_, cam_, kBoard);
   ASSERT_TRUE(live.ok());

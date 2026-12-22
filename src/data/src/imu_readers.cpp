@@ -9,10 +9,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <fstream>
 #include <mutex>
 #include <regex>
 #include <sstream>
+#include <unordered_map>
 
 #include "mscal/core/parse.hpp"
 
@@ -26,7 +28,7 @@ using Row = std::array<double, 7>;
 // the absolute origin of ns timestamps (~1.6e18) keeps every digit (a double scale of 1e-9 was ~100 ns off).
 // `unusable`: rows after the header that are not a sample, as build_columns takes them.
 Result<std::vector<Row>> parse_rows(const fs::path& csv, long double ns_per_unit, std::vector<std::size_t>* unusable,
-                                    std::int64_t* origin_ns = nullptr) {
+                                    std::int64_t* origin_ns = nullptr, std::vector<std::int64_t>* times_ns = nullptr) {
   std::ifstream in(csv);
   if (!in) return make_error("data.not_found", "cannot read '" + csv.string() + "'");
   std::vector<Row> rows;
@@ -54,13 +56,87 @@ Result<std::vector<Row>> parse_rows(const fs::path& csv, long double ns_per_unit
     rows[i][0] = static_cast<double>((raw_t[i] - raw_t.front()) * ns_per_unit / 1e9L);
   }
   if (origin_ns) *origin_ns = static_cast<std::int64_t>(std::llround(raw_t.front() * ns_per_unit));
+  if (times_ns) {
+    for (const long double t : raw_t) times_ns->push_back(static_cast<std::int64_t>(std::llround(t * ns_per_unit)));
+  }
   return rows;
 }
 
 ImuColumns from_rows(const std::vector<Row>& rows, const std::vector<std::size_t>& unusable, const std::vector<int>& axes,
-                     double a, double b) {
+                     double a, double b, const std::vector<double>& device = {}) {
+  std::function<double(std::size_t)> device_t;
+  if (!device.empty()) device_t = [&](std::size_t i) { return device[i]; };
   return build_columns(rows.size(), [&](std::size_t i, int c) { return rows[i][static_cast<std::size_t>(c)]; },
-                       axes, a, b, unusable);
+                       axes, a, b, unusable, device_t);
+}
+
+double quantile(std::vector<double>& v, double q) {
+  const auto at = v.begin() + static_cast<std::ptrdiff_t>(q * static_cast<double>(v.size()));
+  std::nth_element(v.begin(), at, v.end());
+  return *at;
+}
+
+// Whether the device's clock can say what was lost: it runs, at the pace of the host's, and does not step. The rig's IMU
+// repeats one stamp until it has satellite time, and its time jumps when it gets it: neither is a loss.
+bool clock_runs(const std::vector<Row>& rows, const std::vector<double>& device) {
+  const std::size_t n = device.size();
+  if (n < 10) return false;
+  std::vector<double> dt;
+  for (std::size_t i = 1; i < n; ++i) {
+    if (!(device[i] > device[i - 1])) return false;
+    dt.push_back(device[i] - device[i - 1]);
+  }
+  const double host_span = rows.back()[0] - rows.front()[0];
+  if (std::abs(device.back() - device.front() - host_span) > 0.5 + 0.01 * host_span) return false;
+  const double usual = quantile(dt, 0.5);
+  // How late a sample came is known but for a constant. Where the host saw the pause too, samples were lost. Where it did
+  // not, they were lost among samples that came late together, or the clock stepped: then the least late samples after
+  // it differ from those before by the step. Long enough to outlast a queue that empties, short enough for the drift.
+  constexpr double kAround = 10.0, kDrift = 0.002;
+  const auto late = [&](std::size_t i) { return rows[i][0] - device[i]; };
+  std::vector<double> before(n), after(n);
+  std::deque<std::size_t> least;  // candidates for the least late sample within kAround, the least late first
+  const auto slide = [&](std::size_t i, std::vector<double>& out) {
+    while (!least.empty() && late(least.back()) >= late(i)) least.pop_back();
+    least.push_back(i);
+    while (std::abs(device[least.front()] - device[i]) > kAround) least.pop_front();
+    out[i] = late(least.front());
+  };
+  for (std::size_t i = 0; i < n; ++i) slide(i, before);
+  least.clear();
+  for (std::size_t i = n; i-- > 0;) slide(i, after);
+  for (std::size_t i = 0; i + 1 < n; ++i) {
+    const double lost = device[i + 1] - device[i] - usual;
+    if (!(lost > 0.5 * usual) || late(i) - late(i + 1) <= 0.5 * lost) continue;
+    const double moved = before[i] - after[i + 1];
+    if (moved > std::max(0.5 * lost, kDrift) && moved < 1.5 * lost + kDrift) return false;  // by more: a queue that empties
+  }
+  return true;
+}
+
+// The device's own time of each row [s after the first], from the device_stamps.csv of an mscal recording; empty when
+// there is none for some row or its clock cannot be used.
+std::vector<double> device_times(const fs::path& stamps, const std::vector<std::int64_t>& written, const std::vector<Row>& rows) {
+  std::ifstream in(stamps);
+  if (!in) return {};
+  std::unordered_map<std::int64_t, std::int64_t> device;  // by the time in data.csv: rows without a usable sample are not in `rows`
+  std::string line;
+  while (std::getline(in, line)) {
+    const auto a = line.find(','), b = a == std::string::npos ? a : line.find(',', a + 1);
+    if (line.empty() || line[0] == '#' || b == std::string::npos) continue;
+    const auto w = parse_int64(line.substr(0, a)), d = parse_int64(line.substr(a + 1, b - a - 1));
+    if (w && d) device.emplace(*w, *d);
+  }
+  std::vector<double> out;
+  std::int64_t first = 0;
+  for (const std::int64_t t : written) {
+    const auto it = device.find(t);
+    if (it == device.end()) return {};
+    if (out.empty()) first = it->second;
+    out.push_back(static_cast<double>(it->second - first) * 1e-9);
+  }
+  if (!clock_runs(rows, out)) return {};
+  return out;
 }
 
 // ---------------------------------------------------------------- TUM-VI .npy
@@ -217,17 +293,14 @@ class ImuCsvReader final : public DatasetReader {
   std::vector<std::size_t> unusable_;
 };
 
-double quantile(std::vector<double>& v, double q) {
-  const auto at = v.begin() + static_cast<std::ptrdiff_t>(q * static_cast<double>(v.size()));
-  std::nth_element(v.begin(), at, v.end());
-  return *at;
-}
-
-// nominal_dt_s, loss_interval_s, missing_samples and long_gaps of `out` (count, times and unusable_rows set).
-// `row(i)`: the sample's place among all rows, the unusable ones included.
-void measure_loss(const std::function<double(std::size_t)>& t, const std::function<std::size_t(std::size_t)>& row, ImuColumns& out) {
-  if (!(out.dt_mean_s > 0)) return;
+// nominal_dt_s, loss_interval_s, missing_samples and lost_gaps of `out` (count and unusable_rows set). `t(i)`: the
+// sample's time, on the clock that tells what was lost. `row(i)`: its place among all rows, the unusable ones included.
+// `lost(i)`: samples are missing between i and i + 1.
+void measure_loss(const std::function<double(std::size_t)>& t, const std::function<std::size_t(std::size_t)>& row, ImuColumns& out,
+                  const std::function<void(std::size_t)>& lost = {}) {
   const std::size_t intervals = out.count - 1;
+  const double mean = (t(intervals) - t(0)) / static_cast<double>(intervals);
+  if (!(mean > 0)) return;
   const std::size_t step = intervals / 1000000 + 1;  // recordings reach 80 million rows: an even sample of them
   std::vector<double> dt;
   for (std::size_t i = 0; i < intervals; i += step) dt.push_back((t(i + 1) - t(i)) / static_cast<double>(row(i + 1) - row(i)));
@@ -282,14 +355,14 @@ void measure_loss(const std::function<double(std::size_t)>& t, const std::functi
       gap = false;
       i = j;
     }
-    const double rate = means.empty() ? out.dt_mean_s : quantile(means, 0.5);
+    const double rate = means.empty() ? mean : quantile(means, 0.5);
     if (2 * with_gap <= means.size()) return rate;
     const double between = between_gaps();
     return between > 0 ? std::min(rate, between) : rate;
   };
   if (!regular) {
     nominal = by_rate();
-  } else if (out.dt_mean_s > 3 * nominal) {
+  } else if (mean > 3 * nominal) {
     // Two thirds lost, or samples handed over in bursts: then the short interval is the transport's, it is the same
     // in every second, and intervals of two or three samples, which random loss would leave, hardly occur.
     const double rate = by_rate();
@@ -304,7 +377,8 @@ void measure_loss(const std::function<double(std::size_t)>& t, const std::functi
   std::size_t counted = 0;  // samples before this one are accounted for
   for (std::size_t i = 0; i < intervals; ++i) {
     const double d = t(i + 1) - t(i);
-    if (d > kImuGapS) ++out.long_gaps;
+    if (d > kImuGapS) ++out.lost_gaps, out.lost_gap_max_s = std::max(out.lost_gap_max_s, d);
+    if (d > out.loss_interval_s && lost) lost(i);
     if (d <= out.loss_interval_s || i < counted) continue;
     if (regular) {
       missing += std::round(d / nominal) - 1;
@@ -327,7 +401,7 @@ void measure_loss(const std::function<double(std::size_t)>& t, const std::functi
 
 ImuColumns build_columns(std::size_t n, const std::function<double(std::size_t, int)>& get,
                          const std::vector<int>& axes, double t_start_s, double t_end_s,
-                         const std::vector<std::size_t>& unusable) {
+                         const std::vector<std::size_t>& unusable, const std::function<double(std::size_t)>& device_t) {
   ImuColumns out;
   out.axes = axes;
   // Sample range [i0, i1) by time (timestamps are expected to increase; checked below).
@@ -361,15 +435,22 @@ ImuColumns build_columns(std::size_t n, const std::function<double(std::size_t, 
     const double dt = t - prev;
     if (!(dt > 0)) ++out.non_increasing;
     if (dt > 3 * out.dt_mean_s) ++out.gaps;
+    if (dt > kImuGapS) ++out.long_gaps;
     out.dt_max_s = std::max(out.dt_max_s, dt);
     worst = std::max(worst, std::abs(dt - out.dt_mean_s));
     prev = t;
   }
   out.dt_max_dev_ratio = out.dt_mean_s > 0 ? worst / out.dt_mean_s : 0;
-  measure_loss([&](std::size_t i) { return get(i0 + i, 0); },
-               [&](std::size_t i) {
-                 return unusable.empty() ? i : i + static_cast<std::size_t>(std::upper_bound(unusable.begin(), unusable.end(), i0 + i) - unusable.begin());
-               }, out);
+  const auto row = [&](std::size_t i) {
+    return unusable.empty() ? i : i + static_cast<std::size_t>(std::upper_bound(unusable.begin(), unusable.end(), i0 + i) - unusable.begin());
+  };
+  out.device_clock = static_cast<bool>(device_t);
+  if (out.device_clock) {
+    measure_loss([&](std::size_t i) { return device_t(i0 + i); }, row, out,
+                 [&](std::size_t i) { out.lost_between.emplace_back(get(i0 + i, 0), get(i0 + i + 1, 0)); });
+  } else {
+    measure_loss([&](std::size_t i) { return get(i0 + i, 0); }, row, out);
+  }
   out.columns.resize(axes.size());
   for (std::size_t k = 0; k < axes.size(); ++k) {
     auto& col = out.columns[k];
@@ -383,9 +464,10 @@ ImuColumns build_columns(std::size_t n, const std::function<double(std::size_t, 
 Result<ImuColumns> read_asl_imu_csv(const fs::path& csv, const std::vector<int>& axes, double a, double b) {
   std::int64_t origin = 0;
   std::vector<std::size_t> unusable;
-  auto rows = parse_rows(csv, 1.0L, &unusable, &origin);
+  std::vector<std::int64_t> written;
+  auto rows = parse_rows(csv, 1.0L, &unusable, &origin, &written);
   if (!rows.ok()) return rows.error();
-  ImuColumns out = from_rows(rows.value(), unusable, axes, a, b);
+  ImuColumns out = from_rows(rows.value(), unusable, axes, a, b, device_times(csv.parent_path() / "device_stamps.csv", written, rows.value()));
   out.origin_ns = origin;
   return out;
 }
@@ -410,8 +492,8 @@ std::string ImuColumns::loss_note() const {
                   100 * missing_ratio());
     add();
   }
-  if (long_gaps) {
-    std::snprintf(b, sizeof(b), "%zu IMU gaps over %.0f ms, the longest %.2f s", long_gaps, kImuGapS * 1e3, dt_max_s);
+  if (lost_gaps) {
+    std::snprintf(b, sizeof(b), "%zu IMU gaps over %.0f ms, the longest %.2f s", lost_gaps, kImuGapS * 1e3, lost_gap_max_s);
     add();
   }
   return s;

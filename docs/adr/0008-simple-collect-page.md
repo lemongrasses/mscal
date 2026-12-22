@@ -34,7 +34,9 @@ adapter cannot open the camera while its driver runs.
   of the recording is given the board as the user stated it and decides from a sample of pictures, as every run does.
 - What is missing is said (2026-12-17): pictures and IMU samples the middleware lost (`lost_transport`), a listener that
   ended by itself (recording state `stopped`), gaps in the pictures, samples that are not numbers. Missing IMU data is
-  the reader's own sentence (`StreamTiming::loss_note`): samples that arrive late in a burst are not missing.
+  the reader's own sentence (`StreamTiming::loss_note`): samples that arrive late are not missing. What was lost is read
+  from the device's own stamps (`device_stamps.csv`) when its clock runs, at the host's pace and without a step; otherwise
+  from the receive times, as before (2026-12-22). The gaps that decide stay those of the times the calibration uses.
 - One loss changes ENOUGH: motion across an IMU gap does not count, and at least the share of the motion that the check
   `imu_support` asks for has to be without one. The page counts with the check's own `PairSupport`, but over the frame
   interval around each picture it looked at, so near the limit the run can decide otherwise.

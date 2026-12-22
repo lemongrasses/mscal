@@ -200,6 +200,78 @@ TEST(ImuRows, MissingSamplesAreEstimated) {
   }
 }
 
+// A recording on host receive time keeps the device's stamps beside it. A sample that came late is there; one that never
+// came is not. The patterns are the two that receive times alone still get wrong (docs/evidence/imu_loss.md, "Still
+// wrong"), at a rate and with pauses none of the limits was chosen on.
+TEST(ImuRows, TheDevicesOwnClockTellsLateFromLost) {
+  constexpr std::int64_t kStep = 8'000'000;  // 125 Hz
+  constexpr int kN = 5000;                   // 40 s
+  std::mt19937 rng(5);
+  std::vector<double> u(kN);
+  for (auto& v : u) v = std::uniform_real_distribution<double>(0, 1)(rng);
+  struct Case {
+    const char* name;
+    std::function<bool(int)> keep;
+    std::function<double(int)> late_ms;
+    std::function<std::int64_t(int)> stamp;  // the device's, of sample k
+    bool device_clock;
+    std::size_t missing;
+  };
+  const auto all = [](int) { return true; };
+  const auto uneven = [&](int k) { return 3 * u[static_cast<std::size_t>(k)]; };
+  // Every 3 s the samples wait 0.4 s and are then handed over a little faster than they are made.
+  const auto held_back = [&](int k) { return std::max(0.0, 400 - 2.0 * (k % 375)) + uneven(k); };
+  const auto runs = [](int k) { return 77'000'000'000 + k * (kStep + 160); };  // 20 ppm off the host's
+  const auto half = [](int k) { return k % 125 < 62; };                        // half of every second is lost
+  const auto some = [&](int k) { return k == 0 || u[static_cast<std::size_t>(k)] > 0.02; };
+  const std::size_t few = static_cast<std::size_t>(std::count_if(u.begin() + 1, u.end() - 1, [](double v) { return v <= 0.02; }));
+  const auto frozen = [](int) { return std::int64_t{315964782000000000}; };
+  const auto gets_time = [&](int k) { return k < 2000 ? runs(k) : runs(k) + 1'000'000'000; };  // the clock is set, 1 s on
+  const auto starts_late = [&](int k) { return k < 2000 ? frozen(k) : runs(k) + frozen(k); };
+  const std::vector<Case> cases{{"late", all, held_back, runs, true, 0},
+                                {"lost, uneven", half, uneven, runs, true, 63 * 39},
+                                {"lost one by one and late", some, held_back, runs, true, few},
+                                {"frozen, complete", all, uneven, frozen, false, 0},
+                                {"frozen, lost", [](int k) { return k < 1000 || k >= 1250; }, uneven, frozen, false, 250},
+                                {"a step of the clock", all, uneven, gets_time, false, 0},
+                                {"satellite time in the middle", all, uneven, starts_late, false, 0}};
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.name);
+    TempDir dir;
+    std::string csv = "#timestamp [ns],wx,wy,wz,ax,ay,az\n", stamps = "#written [ns] (data.csv),device [ns] (empty: none reported),host receive [ns] (steady clock)\n";
+    std::int64_t last = 0;
+    std::size_t kept = 0;
+    for (int k = 0; k < kN; ++k) {
+      if (!c.keep(k)) continue;
+      ++kept;
+      const std::int64_t t = std::max(last + 1000, 1'600'000'000'000'000'000 + k * kStep + static_cast<std::int64_t>(1e6 * c.late_ms(k)));
+      last = t;
+      csv += std::to_string(t) + ",0.1,0.2,0.3,0,0,9.81\n";
+      stamps += std::to_string(t) + "," + std::to_string(c.stamp(k)) + "," + std::to_string(t - 1'500'000'000'000'000'000) + "\n";
+    }
+    write_text(dir.path() / "mav0" / "imu0" / "data.csv", csv);
+    write_text(dir.path() / "mav0" / "imu0" / "device_stamps.csv", stamps);
+    const auto m = open_reader("euroc_asl", dir.path()).value()->read_imu("imu0", {0}).value();
+    EXPECT_EQ(m.count, kept);
+    EXPECT_EQ(m.device_clock, c.device_clock);
+    if (c.device_clock) EXPECT_EQ(m.missing_samples, c.missing) << m.loss_note();
+    else EXPECT_NEAR(static_cast<double>(m.missing_samples), static_cast<double>(c.missing), 2) << m.loss_note();
+    EXPECT_EQ(m.loss_note().empty(), c.missing == 0) << m.loss_note();
+    if (c.late_ms(0) > 300) {  // the times the calibrations use are not mended: the motion across the pause is left out as before
+      EXPECT_GE(m.long_gaps, 13u);
+      EXPECT_EQ(m.lost_gaps, 0u);
+    }
+    // Without the stamps, what is read today is read again.
+    fs::remove(dir.path() / "mav0" / "imu0" / "device_stamps.csv");
+    const auto host = open_reader("euroc_asl", dir.path()).value()->read_imu("imu0", {0}).value();
+    EXPECT_FALSE(host.device_clock);
+    EXPECT_EQ(host.long_gaps, m.long_gaps);
+    EXPECT_EQ(host.dt_max_s, m.dt_max_s);
+    EXPECT_EQ(host.columns, m.columns);
+    if (std::string(c.name) == "late") EXPECT_GT(host.missing_samples, 50u) << "the pattern no longer shows the mistake";
+  }
+}
+
 // The .npy reader leaves out a row that is not finite as the CSV readers do: one NaN would reach every sum.
 TEST(ImuRows, NpyRowsThatAreNotFiniteAreLeftOut) {
   TempDir dir;

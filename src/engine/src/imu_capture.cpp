@@ -68,14 +68,15 @@ Result<std::unique_ptr<ImuCaptureSession>> ImuCaptureSession::open(Engine& engin
     impl->jitter_limit = thr("rate_jitter", 0.2);
     impl->gravity_limit = thr("static_gravity_deviation", 0.3);
   }
-  // The timing of the whole stream: an interval over loss_interval_s lost samples (KI-11).
+  // The timing of the whole stream: an interval over loss_interval_s lost samples (KI-11), unless the device's own clock
+  // says where: then a long interval may only be late.
   auto whole = reader.value()->read_imu(impl->stream, {});
   if (!whole.ok()) return whole.error();
-  const double end_s = whole.value().t_last_s, loss_s = whole.value().loss_interval_s;
+  const double end_s = whole.value().t_last_s, loss_s = whole.value().device_clock ? 0 : whole.value().loss_interval_s;
   impl->loss_note = whole.value().loss_note();
   // 1 s windows over the whole recording, chunk by chunk.
   std::vector<double> norms_sample;  // |a| of a subsample, for the median
-  std::vector<std::pair<double, double>> lost;  // intervals with missing samples
+  std::vector<std::pair<double, double>> lost = whole.value().lost_between;  // intervals with missing samples
   double prev = -1;
   std::size_t samples = 0;
   for (double t = 0; t <= end_s; t += kChunkS) {

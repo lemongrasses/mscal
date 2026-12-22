@@ -33,6 +33,24 @@ is a model: no recording of this rig with real loss exists yet.
 - **A gap** is an interval over 50 ms (`data::kImuGapS`). A pair of frames or scans with a gap between them is left out
   of the solution; before, the motion was interpolated through it. `imu_support` is the share of pairs that remain.
 
+## Late or lost: the device's own stamps (added 2026-12-22)
+
+On receive times a held-up computer looks like a loss. A recording of mscal keeps the device's stamps beside them
+(`device_stamps.csv`), and these now say what was lost, if the clock increases throughout, keeps the host's pace (0.5 s + 1 %) and
+does not step. Recorded data: the rig's camera + IMU recording of 2026-12-16 with evenly renumbered stamps, replayed at real speed
+beside the test suite. The last two rows are copies of the first with rows removed by a script.
+
+| Recording | Rows removed | Reported before | Reported now |
+|---|---|---|---|
+| replay 1, 9139 of 9139 rows there | 0 | 234 | none |
+| replay 2, 9139 of 9139 rows there | 0 | 215 | none |
+| replay 1, one gap of 1.2 s | 120 | 351 | 120 |
+| replay 1, one gap of 0.6 s and 37 single rows | 97 | 331 | 97 |
+
+Synthetic tests: late, lost, both, a clock that stands still, steps, or gets its satellite time in the middle
+(`ImuRows.TheDevicesOwnClockTellsLateFromLost`, `CollectTest.ALateSampleIsNotAMissingOne`,
+`ImuCapture.LateSamplesDoNotBreakTheSegmentAtRest`). With a clock that stands still the old estimate, and its false alarm, remain.
+
 ## Camera–IMU: the share of samples decides nothing, the gaps do
 
 `rep G/P`: a gap of G s every P s. `one G@S`: one gap of G s from S s. "Other checks": every Mandatory and Required check

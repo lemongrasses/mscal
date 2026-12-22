@@ -17,6 +17,18 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-14 IMU samples that arrived late were reported as missing — resolved 2026-12-22
+
+- Seen: 2026-12-22, a rig recording replayed at real speed on a busy PC. All 9139 rows were there, 10.0 ms apart by the
+  device's stamps, and "about 234 of 9373 IMU samples are missing" was said (215 in a second replay).
+- Cause: the estimate looked at the host's receive times only, and a held-up computer spreads those like a loss.
+- Fix: the device's own stamps, which every recording keeps, say what was lost, when its clock runs (increasing, at the
+  host's pace, no step). Otherwise the receive times, as before: the rig's IMU without satellite time is such a case.
+- Not changed: the gaps that `imu_support` and the lever arm look at. They are those of the times used for calculating.
+- `device_stamps.csv` is not in a dataset's fingerprint: adding it would make every recording imported so far read as changed.
+  An edit of that file alone is therefore not noticed; it can change this message, not a calibration.
+- Evidence: `docs/evidence/imu_loss.md`.
+
 ## KI-12 Short IMU gaps about once a second can leave a lever arm slightly off that passes — open, shown since 2026-12-17
 
 - Seen: 2026-12-17, EuRoC `imu_april` with gaps made by a script. Of 117 damaged copies that passed every check, 10 were out of the

@@ -69,6 +69,7 @@ class ScriptedDevice final : public devices::Device {
   std::optional<std::size_t> lost_images;  // reported as lost before mscal
   double imu_gap_s = 0;           // the IMU is silent this long in the middle of the recording
   bool imu_bursts = false;        // complete, but 8 samples arrive at once every 40 ms
+  bool imu_late = false;          // complete, but the computer is held up every 1.5 s: up to 80 ms late, caught up within 1 s
   std::size_t imu_bad = 0;        // the first IMU samples have a value that is not a number
   std::size_t images_twice = 0;   // the first images arrive again with the same time: the recorder drops the second
   std::size_t stamps_stop_after = 0;  // images; from then on the time stands still and the recorder drops them. 0: never
@@ -101,6 +102,10 @@ class ScriptedDevice final : public devices::Device {
             auto s = imu_at(t0, last_imu, every_axis);
             if (silent_from && last_imu >= silent_from && last_imu < silent_from + static_cast<std::int64_t>(imu_gap_s * 1e9)) continue;
             if (imu_bursts) s.stamp.host_ns = last_imu / 40'000'000 * 40'000'000 + last_imu % 40'000'000 / 50;
+            if (imu_late) {
+              const std::int64_t phase = (last_imu - t0) % 1'500'000'000;
+              if (phase > 200'000'000) s.stamp.host_ns += std::max<std::int64_t>(0, 80'000'000 - (phase - 200'000'000) * 8 / 100);
+            }
             if (imu_bad > 0) --imu_bad, s.gyro[1] = std::nan("");
             s.stamp.device_ns = imu_stamps_frozen ? 315964782000000000 : last_imu;
             sink.imu(s);

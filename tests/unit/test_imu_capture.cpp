@@ -135,6 +135,42 @@ TEST_F(ImuCapture, MissingSamplesBreakTheSegmentAtRest) {
   EXPECT_NEAR(early.longest_start_s, 101, 1.5);
 }
 
+// At rest for 300 s with the computer held up for 0.2 s every 10 s: whole by the IMU's own clock, broken by the receive
+// times alone. Where samples are really lost, the segment ends with either.
+TEST_F(ImuCapture, LateSamplesDoNotBreakTheSegmentAtRest) {
+  for (const auto& [own_clock, lost] : {std::pair{true, false}, {false, false}, {true, true}}) {
+    SCOPED_TRACE(std::string(own_clock ? "own clock" : "receive times") + (lost ? ", lost" : ""));
+    const std::string name = std::string("late") + (own_clock ? "1" : "0") + (lost ? "1" : "0");
+    const fs::path m = root_ / name / "mav0" / "imu0";
+    fs::create_directories(m);
+    {
+      std::ofstream f(m / "data.csv"), d(m / "device_stamps.csv");
+      f << "#timestamp [ns],wx,wy,wz,ax,ay,az\n";
+      d << "#written [ns],device [ns],host steady [ns]\n";
+      std::mt19937 rng(8);
+      std::normal_distribution<double> gn(0, 0.002), an(0, 0.01);
+      for (int k = 0; k < 15000; ++k) {
+        const long long own = 1000000000LL + k * 20000000LL;
+        if (lost && k >= 5000 && k < 5100) continue;  // 2 s from 100 s
+        const int phase = k % 500;                    // held up for 0.2 s, then caught up over the next second
+        const long long late = phase >= 100 ? std::max(0LL, 200000000LL - (phase - 100) * 4000000LL) : 0;
+        f << own + late << "," << gn(rng) << "," << gn(rng) << "," << gn(rng) << "," << an(rng) << "," << an(rng) << "," << 9.81 + an(rng) << "\n";
+        d << own + late << "," << own - 777000000LL << "," << own + late << "\n";
+      }
+    }
+    if (!own_clock) fs::remove(m / "device_stamps.csv");
+    DatasetImport imp;
+    imp.path = root_ / name;
+    imp.reader = "euroc_asl";
+    imp.bindings["imu0"] = imu_;
+    const auto s = ImuCaptureSession::open(*engine_, engine_->import_dataset(imp).value().id, "");
+    ASSERT_TRUE(s.ok()) << s.error().to_string();
+    const auto st = s.value()->status();
+    if (own_clock) EXPECT_NEAR(st.longest_still_s, lost ? 198 : 300, 3);
+    else EXPECT_LT(st.longest_still_s, 30);
+  }
+}
+
 TEST(ImuCaptureDataset, TumViStaticRecordingIsLongEnough) {
   const char* root = std::getenv("MSCAL_DATASETS");
   const fs::path npy = fs::path(root ? root : "") / "tum_vi" / "raw" / "imu_static" / "dataset-calib-imu-static2.npy";

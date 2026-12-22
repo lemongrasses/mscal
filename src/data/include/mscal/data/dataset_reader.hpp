@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <nlohmann/json.hpp>
@@ -73,11 +74,18 @@ struct ImuColumns {
   // the rate without leaving a gap, so `nominal_dt_s` is the interval the sensor sampled at, as far as the
   // data shows it: the unusable rows count as samples, and a stream whose intervals are not multiples of one
   // interval (host receive times arrive in bursts) is judged by its rate over 1 s.
+  // A recording on host receive time also keeps the device's own stamps (device_stamps.csv). When those run
+  // (`device_clock`), they say what was lost: a sample that came late is there. The times above, and what is
+  // decided by them (gaps between frames, jitter), stay those of the data, which the calibrations use.
   std::size_t unusable_rows = 0;
   double nominal_dt_s = 0;
-  double loss_interval_s = 0;       // an interval over this lost samples
+  double loss_interval_s = 0;       // an interval over this lost samples (of the device clock, if that was used)
   std::size_t missing_samples = 0;  // estimated from such intervals; includes the unusable rows
-  std::size_t long_gaps = 0;        // intervals over kImuGapS
+  std::size_t long_gaps = 0;        // intervals over kImuGapS, in the data's times
+  std::size_t lost_gaps = 0;        // those in which samples were lost: the same without a device clock
+  double lost_gap_max_s = 0;        // the longest of them
+  bool device_clock = false;
+  std::vector<std::pair<double, double>> lost_between;  // device clock only: the data's times around each loss
   double missing_ratio() const {
     const double n = static_cast<double>(count + missing_samples);
     return n > 0 ? static_cast<double>(missing_samples) / n : 0.0;
