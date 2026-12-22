@@ -1005,7 +1005,7 @@ int main(int argc, char** argv) {
   // recording itself; --compute runs and validates the calibration. Adopting stays a separate, explicit command.
   auto* collect = app.add_subcommand("collect", "Record for one calibration and say whether the data is enough");
   std::string co_kind, co_replay, co_target, co_check;
-  bool co_mock = false, co_ros2 = false, co_compute = false;
+  bool co_mock = false, co_ros2 = false, co_compute = false, co_anyway = false;
   mscal::engine::RosSource co_ros;
   double co_duration = 600, co_min_free_mb = 2048, co_max_speed = mscal::engine::CollectRequest{}.max_board_speed;
   collect->add_option("what", co_kind, "camera | camera-imu | lidar-imu (recordings only; its result is a candidate)")
@@ -1022,7 +1022,8 @@ int main(int argc, char** argv) {
   collect->add_option("--max-board-speed", co_max_speed, "Camera: take a picture only when the board moves slower [image widths / s]; 0 = any")
       ->capture_default_str();
   collect->add_option("--min-free-mb", co_min_free_mb, "Stop cleanly below this much free space [MiB]")->capture_default_str();
-  collect->add_flag("--compute", co_compute, "Then run and validate the calibration");
+  collect->add_flag("--compute", co_compute, "Then run and validate the calibration, when the recording is enough");
+  collect->add_flag("--compute-anyway", co_anyway, "The same also when the recording is not enough");
   collect->callback([&] {
     namespace en = mscal::engine;
     auto eng = open_or_die(workspace_dir(ws_opt), &rc);
@@ -1044,6 +1045,7 @@ int main(int argc, char** argv) {
       if (!t.ok()) { rc = fail(t.error()); return; }
       req.target = t.value();
     }
+    co_compute = co_compute || co_anyway;
     if (co_mock && en::uses_lidar(req.kind)) {
       rc = fail("--mock has no LiDAR: give --replay DATASET");
       return;
@@ -1128,6 +1130,10 @@ int main(int argc, char** argv) {
     print(st);
     if (!st.verdict.enough) rc = 3;
     if (!co_compute) return;
+    if (!st.verdict.enough && !co_anyway) {
+      std::cout << "not computed: the recording is not enough. To compute anyway: mscal collect ... --check '" << st.folder.string() << "' --compute-anyway\n";
+      return;
+    }
     auto spec = c.value()->task();
     if (!spec.ok()) { rc = fail(spec.error()); return; }
     auto made = eng->create_task(spec.value());

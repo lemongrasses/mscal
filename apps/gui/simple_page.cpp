@@ -620,7 +620,8 @@ void SimplePage::poll() {
     view_->settle(s.verdict.map);
     compute_->setText(s.verdict.enough ? "Compute" : "Compute anyway");
     emit changed();  // the recording is in the workspace's datasets now
-    if (std::exchange(compute_next_, false)) compute();
+    // Not by itself when the recording as a whole is not enough: the page says so, and "Compute anyway" is a step of the user's.
+    if (std::exchange(compute_next_, false) && s.verdict.enough) compute();
   }
 }
 

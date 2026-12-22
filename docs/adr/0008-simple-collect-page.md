@@ -84,6 +84,7 @@ each reproduced:
    "separated corners", the whole recording does not: 44 pictures live where the recording gave 13.
 4. A picture that the run drops as an outlier still counted for reach and area.
 5. The current pictures were judged with an older trial fit.
+6. Compute pressed while collecting went on to calculate after Stop whatever the check said.
 
 What follows from them (`judge_intrinsics_live`; the validator and its limits are unchanged):
 
@@ -93,10 +94,12 @@ What follows from them (`judge_intrinsics_live`; the validator and its limits ar
 - The bars, the circles and the sentence show the limit that applies, so they never say "met" beside NOT ENOUGH.
 - The recording after Stop is judged by the plain limits, without the margin. Dropped pictures do not count in either.
 - When the answer about the print changes, the accepted pictures are searched again; those without the board then are given up.
+- After Stop, a recording that is not enough is not calculated by itself. The page says so and offers *Compute anyway*;
+  `mscal collect --compute` stops with exit code 3, and `--compute-anyway` goes on.
 
 The margin was chosen by simulating live sessions over two recordings (six each) and is a compromise: larger ones (0.1 of a
 cell, 25 or 30 pictures) were as often right and said ENOUGH later or not at all. It makes a refusal after ENOUGH unlikely, not
-impossible. Camera + IMU and LiDAR + IMU have no such margin.
+impossible. Camera + IMU and LiDAR + IMU have no such margin; the sentence and the stop before calculating apply to them too.
 
 ## Which pictures a calibration uses
 

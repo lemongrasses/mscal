@@ -354,7 +354,7 @@ TEST_F(GuiSimple, ThePageTheReviewAndTheProgramAgree) {
     const std::string cli = std::string("'") + MSCAL_CLI + "' ";
     ASSERT_EQ(std::system((cli + "init '" + ws + "' > /dev/null").c_str()), 0);
     const int rc = std::system((cli + "-w '" + ws + "' collect camera --check '" + made.front().string() + "' --target '" + kBoard.dump() +
-                                "' --compute > '" + log + "' 2>&1").c_str());
+                                "' --compute-anyway > '" + log + "' 2>&1").c_str());
     const std::string said = read_file(log).value();
     EXPECT_EQ(WEXITSTATUS(rc), verdict == "ENOUGH" && passed ? 0 : 3) << said;
     EXPECT_NE(said.find("\n" + verdict + " - "), std::string::npos) << said;
@@ -689,6 +689,56 @@ TEST(CollectViewLegend, TheBoxesKeepTheirOwnColourBesideABadge) {
         else EXPECT_EQ(fill, 200) << "box " << i;
       }
     }
+  }
+}
+
+// ENOUGH while collecting, Compute pressed, and the recording as a whole is not enough: said, and not calculated as if it
+// were. The clock of the source is set back in the middle, so most of what the live view saw is not in the recording.
+TEST_F(GuiSimple, ComputeWaitsForTheRecordingToBeEnough) {
+  open_with_board();
+  source([](ScriptedDevice& d) {
+    d.images = board_images_with_margin();
+    d.repeats = 4;
+    d.finite = false;
+    d.clock_back_after = 40;
+  });
+  b("simple_start")->click();
+  ASSERT_TRUE(wait_until([&] { return b("simple_compute")->isEnabled(); }, kHang)) << headline() << text("simple_hint");
+  EXPECT_EQ(headline(), "ENOUGH");
+  b("simple_compute")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, kHang));
+  EXPECT_EQ(page().stage(), Stage::Collected);
+  EXPECT_EQ(headline(), "NOT ENOUGH");
+  EXPECT_NE(text("simple_notes").find("looked like enough"), std::string::npos) << text("simple_notes");
+  EXPECT_FALSE(ui_test::wait_until([&] { return page().stage() != Stage::Collected; }, 500));
+  EXPECT_TRUE(b("simple_start")->isEnabled());
+  ASSERT_TRUE(b("simple_compute")->isEnabled());
+  EXPECT_EQ(b("simple_compute")->text(), "Compute anyway");
+  shot("7a_not_enough_after_all");
+  b("simple_compute")->click();  // the user's own step
+  EXPECT_EQ(page().stage(), Stage::Computing);
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, kHang));
+}
+
+// The same in text: --compute does not go on to calculate from a recording that is not enough; --compute-anyway does.
+TEST_F(GuiSimple, TheProgramComputesOnlyWhatIsEnoughUnlessAsked) {
+  ScriptedDevice dev;
+  dev.images = board_images(14), dev.repeats = 3;
+  engine::RecordRequest rec;
+  rec.options.out_dir = root_ / "recording";
+  rec.options.min_free_bytes = 1 << 20;
+  ASSERT_TRUE(engine::record(dev, rec).ok());
+  for (const bool anyway : {false, true}) {
+    SCOPED_TRACE(anyway);
+    const std::string ws = (root_ / (anyway ? "anyway" : "compute")).string(), log = ws + ".log", cli = std::string("'") + MSCAL_CLI + "' ";
+    ASSERT_EQ(std::system((cli + "init '" + ws + "' > /dev/null").c_str()), 0);
+    const int rc = std::system((cli + "-w '" + ws + "' collect camera --check '" + rec.options.out_dir.string() + "' --target '" + kBoard.dump() +
+                                (anyway ? "' --compute-anyway > '" : "' --compute > '") + log + "' 2>&1").c_str());
+    const std::string said = read_file(log).value();
+    EXPECT_EQ(WEXITSTATUS(rc), 3) << said;
+    EXPECT_NE(said.find("\nNOT ENOUGH - "), std::string::npos) << said;
+    EXPECT_EQ(said.find("not computed: ") == std::string::npos, anyway) << said;
+    EXPECT_EQ(Engine::open_workspace(ws).value()->store().tasks().size(), anyway ? 1u : 0u) << said;
   }
 }
 

@@ -36,7 +36,7 @@ sensors, a recording. **Advanced…** has everything else (LiDAR + camera, IMU n
 | Live sensors are off | The owner has not allowed mscal to listen on this computer; the page shows the command |
 | Nothing arrives on … | The sensor's driver is not running, or runs on another ROS domain (Settings) |
 | The board is not recognised | The board in Settings is not the one in view |
-| NOT ENOUGH | The bars show what is missing. **Compute anyway** is possible; the result's checks decide. |
+| NOT ENOUGH | The bars show what is missing. **Compute anyway** is possible; the result's checks decide. After Stop nothing is calculated by itself from such a recording |
 | Nearly there: hold on … | The newest pictures are being checked. Keep the board in view for a few seconds |
 | The IMU's own timestamps stand still | The IMU has no satellite time. The rotation can be found; the time offset will be inexact |
 | … were lost between the driver and mscal | The computer or the network was too busy for every picture to arrive. A few do little harm; with many, close other programs and collect again |
@@ -57,6 +57,7 @@ sensors, a recording. **Advanced…** has everything else (LiDAR + camera, IMU n
 "Enough" is a prediction from the same limits the result is checked against later. For the camera step the page asks for a
 little more than the limits while collecting, so that ENOUGH still holds after Stop. Only the result's own checks decide.
 The same in a terminal: `mscal collect camera --ros2 --target board.yaml --compute`, and for LiDAR + IMU
-`mscal collect lidar-imu --replay FOLDER --compute` (no board). With `--check FOLDER` instead of `--ros2`
+`mscal collect lidar-imu --replay FOLDER --compute` (no board). `--compute` calculates only when the recording is enough;
+`--compute-anyway` does in any case. With `--check FOLDER` instead of `--ros2`
 it judges a recording made before. If that recording was cut off, its files are repaired first: entries that are not complete
 are removed, and the program says how many. If you want to keep the original as it is, check a copy.
