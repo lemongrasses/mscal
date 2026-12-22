@@ -35,12 +35,23 @@ inline std::vector<cv::Mat> board_images(int n) {
 }
 
 // board_images(45) reaches the limit with two pictures only (the third falls 2 px short), which is enough for a recording
-// and not while collecting (kLiveMargin). Here five poses in the middle are others, of which one more reaches far out; in
-// the middle, because the source falls silent after the last one and the trial fit takes a moment to have them.
+// and not while collecting (kLiveMargin). Here five poses in the middle are others, of which one more reaches far out.
+// Only just: a slow computer leaves out pictures, so a test that waits for ENOUGH also sets ScriptedDevice::go_on.
 inline std::vector<cv::Mat> board_images_with_margin() {
   auto out = board_images(65);
   std::move(out.begin() + 60, out.end(), out.begin() + 15);
   out.resize(45);
+  return out;
+}
+
+// Four boards in the corners that reach further out than ENOUGH needs while collecting (349 px and more, 325 needed), each
+// different enough from every pose of board_images_with_margin() and from each other to be taken (novelty 0.27 and more).
+// At most one of four is held out from the fit, and three are needed.
+inline std::vector<cv::Mat> far_board_images() {
+  auto poses = random_poses(400, 8 * 0.03, 5 * 0.03, 22);
+  push_to_edges(poses, 8 * 0.03, 5 * 0.03, kK, {640, 480}, 1);
+  std::vector<cv::Mat> out;
+  for (const std::size_t i : {25, 35, 139, 176}) out.push_back(render_checkerboard(kK, poses[i], 6, 9, 0.03, {640, 480}));
   return out;
 }
 
@@ -85,6 +96,10 @@ class ScriptedDevice final : public devices::Device {
   std::size_t stamps_stop_after = 0;  // images; from then on the time stands still and the recorder drops them. 0: never
   std::size_t clock_back_after = 0;   // images; then the time is set back by an hour and runs on: the recorder drops them. 0: never
   int repeats = 1;                // every image is sent this many times (the board held still)
+  // After the last image: far_board_images() round and round, as long as this says so. As a person does who is told that a
+  // corner is missing; which pictures the live view searched, and how long its fit takes, depends on the computer.
+  std::function<bool()> go_on;
+  std::atomic<std::size_t>* count = nullptr;  // of the images sent, for the test
   std::chrono::milliseconds pause{30};  // at least; see hold()
 
   devices::DeviceIdentity identity() const override { return {"test", "", "scripted", "", "", "simulated"}; }
@@ -103,7 +118,7 @@ class ScriptedDevice final : public devices::Device {
       std::int64_t silent_from = 0;
       std::size_t sent = 0, images_sent = 0;
       std::int64_t image_time = 0;
-      for (const auto& img : images) {
+      const auto send = [&](const cv::Mat& img) {
         if (++sent == images.size() / 2) silent_from = now();
         const auto gap = hold(img);
         for (int r = 0; r < repeats && !stop_; ++r) {
@@ -124,10 +139,14 @@ class ScriptedDevice final : public devices::Device {
           if (stamps_stop_after == 0 || images_sent < stamps_stop_after) image_time = t;
           if (clock_back_after > 0 && images_sent >= clock_back_after) image_time = t - 3'600'000'000'000;
           ++images_sent;
+          if (count) ++*count;
           sink.image(sample(img, image_time));
           if (images_twice > 0) --images_twice, sink.image(sample(img, image_time));
         }
-      }
+      };
+      for (const auto& img : images) send(img);
+      const auto more = go_on ? far_board_images() : std::vector<cv::Mat>();
+      for (std::size_t i = 0; go_on && !stop_ && go_on(); ++i) send(more[i % more.size()]);
       done_ = true;
     });
     return ok_status();

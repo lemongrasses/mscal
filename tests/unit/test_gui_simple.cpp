@@ -120,6 +120,7 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
     d.images = board_images_with_margin();
     d.repeats = 4;
     d.finite = false;
+    d.go_on = [] { return true; };  // until Stop or Compute
   });
   // The first time it asks which board.
   on_modal([&](QWidget* m) {
@@ -700,6 +701,7 @@ TEST_F(GuiSimple, ComputeWaitsForTheRecordingToBeEnough) {
     d.images = board_images_with_margin();
     d.repeats = 4;
     d.finite = false;
+    d.go_on = [] { return true; };  // until Stop or Compute
     d.clock_back_after = 40;
   });
   b("simple_start")->click();

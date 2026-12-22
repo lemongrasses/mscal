@@ -771,11 +771,16 @@ TEST_F(CollectTest, TheRecordingDecidesAgainstTheLiveView) {
   dev->images = board_images_with_margin();
   dev->repeats = 2;
   dev->stamps_stop_after = 10;
+  // The camera goes on until the live view has said ENOUGH, however long its fit takes here; if it never does, this fails.
+  std::atomic<bool> live{false};
+  std::atomic<std::size_t> sent{0};
+  dev->count = &sent;
+  const auto hang = std::chrono::steady_clock::now() + std::chrono::seconds(300);
+  dev->go_on = [&live, hang] { return !live && std::chrono::steady_clock::now() < hang; };
   auto r = request(CollectKind::CameraIntrinsics);
   r.max_board_speed = 0;  // movement cannot be judged with the time standing still
   auto c = Collector::start(*engine_, std::move(dev), r);
   ASSERT_TRUE(c.ok()) << c.error().to_string();
-  bool live = false;
   CollectStatus s;
   do {
     s = c.value()->status();
@@ -788,7 +793,9 @@ TEST_F(CollectTest, TheRecordingDecidesAgainstTheLiveView) {
   ASSERT_FALSE(s.verdict.notes.empty());
   EXPECT_NE(s.verdict.notes.front().find("looked like enough"), std::string::npos) << s.verdict.notes.front();
   ASSERT_FALSE(s.warnings.empty());
-  EXPECT_NE(s.warnings.front().find("80 of 90 pictures could not be written"), std::string::npos) << s.warnings.front();
+  ASSERT_GE(sent, 90u);
+  const std::string lost = std::to_string(sent - 10) + " of " + std::to_string(sent) + " pictures could not be written";
+  EXPECT_EQ(s.warnings.front().rfind(lost, 0), 0u) << s.warnings.front();
 }
 
 TEST_F(CollectTest, TheDiskFillingUpIsSaidBeforeItStopsTheRecording) {
