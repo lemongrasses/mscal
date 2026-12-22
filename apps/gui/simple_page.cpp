@@ -826,7 +826,7 @@ void SimplePage::poll_compute() {
   if (run_) {
     if (!run_->finished()) {
       const auto p = run_->progress();
-      say("Computing…", Tone::Busy, p.fraction < 0 ? qs(p.message) : QString("%1 %").arg(static_cast<int>(100 * p.fraction)), {qs(p.message)});
+      say("Computing…", Tone::Busy, p.fraction < 0 ? qs(p.message) : QString("%1 %").arg(static_cast<int>(100 * p.fraction)), {breakable(qs(p.message))});
       return;
     }
     auto r = run_->wait();

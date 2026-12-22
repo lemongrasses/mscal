@@ -363,11 +363,14 @@ TEST_F(GuiLook, NotEnoughAndFailed) {
   const QString said = hint->text();
   // The longest ones of the engine, whatever step they belong to: in the band they take no more room than three lines of a short one.
   auto* panel = page().findChild<StatePanel*>();
+  panel->show_picture(false);  // these have none
   const int line = QFontMetrics(hint->font()).lineSpacing();
   char which = 'a';
   for (const char* text : {"Further into the top left corner, by about 4 % of the picture's width, and tilt the board another way: a picture like this one is taken already.",
                            "The camera and the IMU do not show the same motion. Check that both are fixed to this rig, and that the right camera and the right IMU are chosen in Settings.",
-                           "The board's motion and the IMU's agree too little. Collect again: turn more slowly and keep the whole board in the picture."}) {
+                           "The board's motion and the IMU's agree too little. Collect again: turn more slowly and keep the whole board in the picture.",
+                           // One word that is wider than the panel: the name of a recording, as it is said while computing.
+                           "opening dataset 20261223_024414_camera_intrinsics_second_try_with_the_large_board"}) {
     panel->set_hint(text);
     look(std::string("24_long_hint_") + which++);
     if (w_->width() >= 1280) EXPECT_LE(hint->height(), 3.4 * line) << text;

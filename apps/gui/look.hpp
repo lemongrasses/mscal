@@ -48,6 +48,10 @@ class StateSign : public QWidget {
   Tone tone_ = Tone::Waiting;
 };
 
+// A name such as 20261223_024414_camera_intrinsics may go on to the next line at a "_": as one word it can be wider than the
+// panel, and then all of the panel is laid out wrong. For what is read, not for what is copied: the marks would go with it.
+QString breakable(const QString& text);
+
 // A panel that is as high as what it holds. On top a band in the colour of the state: its sign, the headline, what to do.
 // Where there is room the state and the bars are larger: who turns the rig stands two metres from the screen.
 class StatePanel : public QFrame {

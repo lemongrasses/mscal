@@ -291,8 +291,19 @@ void StatePanel::set_room(int height) {
   if (picture_) show_picture(drawn_);
 }
 
+QString breakable(const QString& text) {
+  QString out;
+  int since = 0;  // letters since the last place where a line may end
+  for (int i = 0; i < text.size(); ++i) {
+    out += text[i];
+    since = text[i].isSpace() ? 0 : since + 1;
+    if (text[i] == '_' && since >= 8) out += QChar(0x200b), since = 0;
+  }
+  return out;
+}
+
 void StatePanel::set_hint(const QString& text) {
-  hint_->setText(text);
+  hint_->setText(breakable(text));
   fit();
 }
 
