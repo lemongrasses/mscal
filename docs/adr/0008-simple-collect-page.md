@@ -263,5 +263,12 @@ candidate until the next version's rig check, which measures it.
 - `MSCAL_CHECK_THREADS=N` (1 to 64) sets both numbers. It is for tests, not for users.
 - Most of the memory is the tag detectors' tables, 36.5 MB each, one for each of the 4 prints in each thread. The threads could share them; left out, as it would save memory only in the first seconds.
 
+**Open: camera + IMU timed by the sensors' own stamps while collecting (KI-21).** For the next version's rig check:
+
+- The time of the count, once a second, on the Jetson: not measured. It grows with the length of the recording: on the PC 38 ms after 120 s and up to 87 ms after 306 s (with other
+  work beside it), when every picture is looked at. To look at: a long recording, and whether pictures are left out or the page stutters towards its end.
+- ENOUGH on the sensors' own stamps has not been seen with a real recording: the rig's three turn too little for it. To look at: a recording that turns enough, what Details says times
+  each stream, whether ENOUGH comes and stays, and whether the check after Stop agrees.
+
 **Not done yet:** a recording from the live sensors through mscal (it needs the owner's policy file and somebody to move
 the board), and any camera-IMU result from the rig.
