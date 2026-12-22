@@ -142,7 +142,7 @@ class RotationAlgorithm final : public Algorithm {
     std::snprintf(msg, sizeof(msg), "rotation and time shift (%.2f ms) from %zu frame pairs; translation not estimated",
                   shift.shift_s * 1e3, rot.pairs);
     out.message = msg;
-    out.message += loss_suffix(obs.imu_columns);
+    out.message += times_suffix(out.diagnostics) + loss_suffix(obs.imu_columns);
     return out;
   }
 
@@ -236,6 +236,7 @@ AlgorithmInfo make_info() {
       {"max_view_rms_px", "number", 3.0, {}, true, "Discard poses whose reprojection RMS exceeds this"},
       {"max_gap_factor", "number", 1.6, {}, true, "Skip frame pairs further apart than factor x frame interval"},
       {"threads", "int", 0, {}, true, "Detection threads (0 = automatic)"},
+      stream_times_setting_spec(),
       area_setting_spec(),
   };
   info.validator_id = kValidatorId;

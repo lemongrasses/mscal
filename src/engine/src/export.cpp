@@ -10,6 +10,7 @@
 #include "mscal/core/fs.hpp"
 #include "mscal/core/time.hpp"
 #include "mscal/core/version.hpp"
+#include "mscal/data/dataset_reader.hpp"
 #include "mscal/engine/capture.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/workflow.hpp"
@@ -362,6 +363,9 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
                          a.value("radius_px", 0.0), src.c_str());
       area = b;
     }
+    if (const std::string t = data::stream_times_note(run.diagnostics); !t.empty()) {
+      area += "# timeshift_cam_imu: " + t + "\n";
+    }
     MSCAL_TRY(write_file_atomic(res.dir / "camchain-imucam.yaml", camchain_yaml(intrinsics, run.result) + area));
     res.files.push_back(res.dir / "camchain-imucam.yaml");
   }
@@ -533,6 +537,9 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     for (const auto& d : datasets) {
       h << "<tr><th>Dataset</th><td>" << esc(d["name"]) << " — <code>" << esc(d["path"]) << "</code><br>fingerprint <code>"
         << esc(d["fingerprint"]) << "</code></td></tr>";
+    }
+    if (const std::string t = data::stream_times_note(run.diagnostics); !t.empty()) {
+      h << "<tr><th>Clocks</th><td>" << esc(t) << "</td></tr>";
     }
     for (const auto& i : inputs) {
       h << "<tr><th>Input " << esc(i["name"]) << "</th><td>";

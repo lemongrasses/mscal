@@ -28,6 +28,7 @@ struct CameraImuCaptureSession::Impl {
   std::int64_t stretch_ns = 1'000'000'000;  // two windows of the lever-arm fit
   double frame_dt_ns = 5e7;
   std::set<std::size_t> seen;
+  data::StreamTimes camera_times;  // a recording: as the run times it. Live: arrival, the only times there are yet
   // Second moment of the mean angular rate over one frame interval around each frame in view (as the
   // camera_imu algorithms average the gyro between consecutive poses), and the accelerometer dynamics over
   // the samples around those frames.
@@ -106,7 +107,7 @@ struct CameraImuCaptureSession::Impl {
     }
     ++in_area;
     if (live) pending.push_back(f.timestamp_ns);
-    else add_motion(f.timestamp_ns);
+    else add_motion(camera_times.at(f.timestamp_ns));
   }
 
   void bind_threshold(Engine& engine, const model::Task* task) {
@@ -184,6 +185,10 @@ Result<std::unique_ptr<CameraImuCaptureSession>> CameraImuCaptureSession::open(E
   if (!reader.ok()) return reader.error();
   auto cols = reader.value()->read_imu(imu_stream, {-1, 0, 1, 2, 3, 4, 5});
   if (!cols.ok()) return cols.error();
+  if (!task || task->settings.value("stream_times", std::string("auto")) == "auto") {
+    impl->camera_times = reader.value()->stream_times(impl->camera->stream());
+    reader.value()->stream_times(imu_stream).apply(cols.value());
+  }
   const auto& c = cols.value();
   if (c.count < 10) return make_error("capture.input", "IMU stream '" + imu_stream + "' has too few samples");
   impl->clocks_known = c.origin_ns != 0;
@@ -294,8 +299,8 @@ CameraImuCaptureStatus CameraImuCaptureSession::status() const {
   if (impl_->camera->frame_count() > 0 && !impl_->imu_t.empty()) {
     auto first = impl_->camera->frame(0), last = impl_->camera->frame(impl_->camera->frame_count() - 1);
     if (first.ok() && last.ok()) {
-      const double lo = static_cast<double>(std::max(first.value().timestamp_ns, impl_->imu_t.front()));
-      const double hi = static_cast<double>(std::min(last.value().timestamp_ns, impl_->imu_t.back()));
+      const double lo = static_cast<double>(std::max(impl_->camera_times.at(first.value().timestamp_ns), impl_->imu_t.front()));
+      const double hi = static_cast<double>(std::min(impl_->camera_times.at(last.value().timestamp_ns), impl_->imu_t.back()));
       st.overlap_s = std::max(0.0, (hi - lo) * 1e-9);
     }
   }

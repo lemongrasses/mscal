@@ -243,6 +243,7 @@ class Engine {
   // Checks that a parameter set fits `input` of `algo` for the task sensors; returns its id.
   Result<std::string> check_input_source(const algorithms::Algorithm& algo, const std::vector<std::string>& sensors,
                                          const std::string& input, const std::string& parameter_set) const;
+  std::vector<std::string> changed_device_stamps(const model::Run& run, const std::string& dataset_id) const;
   Result<model::Validation> validate_locked(const model::Run& run, const model::Task& task,
                                             model::ValidationMode mode);
   Result<ExportResult> export_impl(const model::Run& run, const model::Validation* validation,

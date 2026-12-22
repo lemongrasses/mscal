@@ -194,6 +194,7 @@ Living documents change as work goes on; records describe finished work and are 
 | [evidence/camera_intrinsics.md](evidence/camera_intrinsics.md) | method and first real-data results (2026-10-22) | evidence log |
 | [evidence/camera_imu.md](evidence/camera_imu.md) | conventions, method, first results, Ceres option | evidence log |
 | [evidence/imu_noise.md](evidence/imu_noise.md) | units, parity with MATLAB, TUM-VI result | evidence log |
+| [evidence/camera_imu_live.md](evidence/camera_imu_live.md) | the first live camera + IMU recording: why it failed; each stream timed by its own clock; how the AprilGrid is printed | evidence log |
 | [evidence/imu_loss.md](evidence/imu_loss.md) | lost IMU samples per kind; `imu_support`, `lever_arm_support` | evidence log |
 | [evidence/lidar_camera.md](evidence/lidar_camera.md) | detector, method, KITTI, KI-2 and KI-3 analyses | evidence log |
 | [evidence/lidar_imu.md](evidence/lidar_imu.md) | method, synthetic, Hilti, odometry scale (KI-4) | evidence log |

@@ -16,6 +16,7 @@
 #include "mscal/core/parse.hpp"
 #include "mscal/core/time.hpp"
 #include "imu_readers.hpp"
+#include "stream_times.hpp"
 #include "mscal/data/pixel_format.hpp"
 
 namespace mscal::data {
@@ -83,6 +84,7 @@ class EurocAslReader final : public DatasetReader {
                   {"clock_domain", m["time_base"].value("clock_domain", "unknown")},
                   {"data_csv", m["time_base"].value("data_csv", "")},
                   {"device_clocks", clocks},
+                  {"adapter", m.value("device", nlohmann::json::object()).value("adapter", "")},
                   {"source", "capture.json"}};
         }
       } catch (const std::exception&) {
@@ -112,6 +114,13 @@ class EurocAslReader final : public DatasetReader {
       }
     }
     return make_error("data.stream", "no IMU stream '" + stream + "'");
+  }
+
+  StreamTimes stream_times(const std::string& stream) const override {
+    // Recorded on the devices' own time already, or not by mscal: the data's times are the ones to use.
+    const auto base = time_base();
+    if (base.value("data_csv", "") != "host_receive") return {};
+    return detail::recorded_stream_times(root_, mav0_ / stream, base.value("adapter", "") == "ros2");
   }
 
   std::vector<fs::path> files() const override {

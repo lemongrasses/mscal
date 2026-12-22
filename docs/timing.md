@@ -23,7 +23,8 @@ up to 1 s). It never assumes that two streams are synchronised and never changes
 | LiDAR–camera | one camera frame + merged scans of a static scene | none while the scene and rig are static | — | — |
 
 Consequences:
-- **Drift** between two free-running clocks is not modelled. A relative drift of D ppm over a recording
+- **Drift** between two free-running clocks is not modelled in the calculation. Since camera_imu 1.4 it is taken out before, for a
+  stream timed by its own clock (setup B below). Otherwise a relative drift of D ppm over a recording
   of L s moves the offset by about D·L/2 between the halves: 50 ppm over 120 s is 3 ms, inside the 5 ms
   check; 100 ppm over 120 s (6 ms) fails it. Longer recordings need either a common clock or a drift
   correction.
@@ -60,8 +61,19 @@ Consequences:
   kept beside it in `<stream>/device_stamps.csv`, and `capture.json` names each stream's device clock
   ("unknown" until confirmed). Recording on the devices' own timestamps is refused unless every stream
   declares the same known clock (a replayed dataset qualifies; the simulated camera + IMU rig does not).
+- **Which clock times a stream** (camera–IMU since camera_imu 1.4 and camera_imu_rotation 1.3, 2026-12-22; owner's decision: a sensor's own
+  stamp, else the ROS header stamp, else arrival). `data::StreamTimes` maps the stamps in `device_stamps.csv` to the host's
+  time by a line, one for each stream, when that clock can be used: a stamp for every sample, always increasing, at the host's pace, without a
+  jump, and not less even than the arrivals. Otherwise the arrival times stay, and the reason is said. The ROS source keeps one
+  stamp per message, the header's, so for it only the last two cases exist; the result then says "by its ROS stamp", because the
+  driver does not say whose clock that is. The setting `stream_times` = `arrival` turns it off.
+  The line goes through the earliest arrivals (a sample can come late, not early), so such a stream counts from its *shortest*
+  delay, and one on arrival times from its *usual* delay. The estimated offset is the difference of the two that apply;
+  `diagnostics.stream_times` has each line and how late samples usually came, to convert it.
+  LiDAR–IMU still uses the arrival times.
 - **Calibration** then estimates the constant part of the camera–IMU (or LiDAR–IMU) offset, latency
-  differences included. Jitter stays in the data; drift is caught by the halves check, not corrected.
+  differences included. For a stream on arrival times the jitter stays in the data, and drift is caught by the halves check, not
+  corrected.
 - **Imported recordings:** the dataset record keeps the reader's time base (`capture.json` for mscal
   recordings, "unknown" for plain ASL folders).
 - **rosbag2 conversion** (`scripts/convert/rosbag2_camera_imu.py`) uses each message's `header.stamp`. What
@@ -107,7 +119,7 @@ refuses backwards steps and warns about large offsets). Automatic exposure moves
 | Setup | Time base for calibration | What remains to estimate | Needs |
 |---|---|---|---|
 | A. Free-running, host receive times (works today) | host receive | constant latency difference | short recordings (drift), stable load; IMU noise not reliable |
-| B. Free-running, device timestamps mapped to the host (offset + drift fitted per device) | host, mapped | residual constant offset | device stamps in the recording (kept today) and a mapping step (not implemented) |
+| B. Free-running, device timestamps mapped to the host (offset + drift fitted per device) | host, mapped | residual constant offset | device stamps in the recording and a clock that runs; done for camera–IMU, 2026-12-22 |
 | C. Hardware trigger | trigger source clock | trigger-to-exposure delay | the trigger source, edge, and recorded trigger times |
 | D. PTP | PTP | small residual | PTP-capable camera (USB3 cameras have none), grandmaster, hardware timestamping on the Jetson |
 | E. GNSS time + PPS | GNSS / UTC | small residual | GNSS fix during calibration (often absent indoors), PPS wired to the devices |

@@ -272,6 +272,162 @@ TEST(ImuRows, TheDevicesOwnClockTellsLateFromLost) {
   }
 }
 
+// When the samples of an mscal recording were made (StreamTimes), against a known answer: a simulated clock 30 ppm fast,
+// arrivals that are late in the ways a busy computer makes them. A clock that cannot say is named, and the arrivals stay.
+TEST(StreamTimes, TheDevicesOwnClockWhereItRunsElseArrival) {
+  constexpr int kN = 4000;  // 200 s at 20 Hz
+  constexpr std::int64_t kStart = 1'600'000'000'000'000'000, kStep = 50'000'000;
+  std::mt19937 rng(11);
+  std::vector<double> u(kN), tail(kN);
+  for (auto& v : u) v = std::uniform_real_distribution<double>(0, 1)(rng);
+  for (auto& v : tail) v = std::exponential_distribution<double>(1 / 15.0)(rng);
+  const auto at = [](const std::vector<double>& v, int k) { return v[static_cast<std::size_t>(k)]; };
+  const auto late_ms = [&](int k) { return 40 + 3 * at(u, k) + (k % 1300 > 900 ? at(tail, k) : 0); };  // busy now and then
+  const auto runs = [](int k) { return std::int64_t{77'000'000'000} + k * (kStep + 1500); };
+  const auto jump = [&](std::int64_t by) { return [=](int k) { return runs(k) + (k < 2000 ? 0 : by); }; };
+  struct Case {
+    const char* name;
+    std::function<std::int64_t(int)> stamp;  // -1: none
+    std::function<bool(int)> keep;
+    const char* reason;  // "" when the clock is used
+    bool busy = true;    // the computer, now and then
+  };
+  const auto all = [](int) { return true; };
+  const std::vector<Case> cases{
+      {"runs", runs, all, ""},
+      {"samples lost", runs, [](int k) { return k < 1000 || k > 1040; }, ""},
+      {"counts whole milliseconds", [&](int k) { return runs(k) / 1'000'000 * 1'000'000; }, all, ""},
+      {"stands still", [](int) { return std::int64_t{315964782000000000}; }, all, "its clock stands still"},
+      {"starts in the middle", [&](int k) { return k < 1500 ? runs(1500) : runs(k); }, all, "its clock repeats a time"},
+      {"is set by 1 s", jump(1'000'000'000), all, "its clock does not keep the computer's pace|its clock jumps"},
+      {"says 1970 at first", [&](int k) { return runs(k) + (k < 600 ? 0 : 1'797'000'000'000'000'000); }, all, "its clock does not keep the computer's pace"},
+      {"is set by 0.2 s", jump(200'000'000), all, "its clock jumps"},
+      {"is set by 20 ms", jump(20'000'000), all, "its clock jumps"},
+      {"is set back by 20 ms", jump(-20'000'000), all, "its clock jumps"},
+      {"is set back by 0.2 s", jump(-200'000'000), all, "its clock goes back"},
+      {"one stamp missing", [&](int k) { return k == 7 ? -1 : runs(k); }, all, "some samples have no time of its own"},
+      {"no stamps", [](int) { return std::int64_t{-1}; }, all, "it has no times of its own"},
+      {"twice as fast", [&](int k) { return 2 * runs(k); }, all, "its clock does not keep the computer's pace"},
+      {"less even than the arrival", [&](int k) { return runs(k) + static_cast<std::int64_t>(2.4e7 * at(u, kN - 1 - k)); }, all, "its clock is less even than the arrival", false},
+  };
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.name);
+    TempDir dir;
+    const fs::path cam = dir.path() / "mav0" / "cam0";
+    std::string csv = "#timestamp [ns],filename\n", stamps = "#written [ns] (data.csv),device [ns] (empty: none reported),host receive [ns] (steady clock)\n";
+    std::vector<std::int64_t> written, made;
+    std::int64_t last = 0;
+    for (int k = 0; k < kN; ++k) {
+      if (!c.keep(k)) continue;
+      const std::int64_t t = std::max(last + 100'000, kStart + k * kStep + static_cast<std::int64_t>(1e6 * (c.busy ? late_ms(k) : 40 + 3 * at(u, k))));
+      last = t;
+      written.push_back(t), made.push_back(kStart + k * kStep);
+      csv += std::to_string(t) + ",a.png\n";
+      const std::int64_t d = c.stamp(k);
+      stamps += std::to_string(t) + "," + (d < 0 ? "" : std::to_string(d)) + ",0\n";
+    }
+    write_text(cam / "data" / "a.png", "");
+    write_text(cam / "data.csv", csv);
+    write_text(cam / "device_stamps.csv", stamps);
+    // Not on host receive time, or not said: the times the data came with.
+    EXPECT_EQ(open_reader("euroc_asl", dir.path()).value()->stream_times("cam0").clock.timed_by, "recording");
+    write_text(dir.path() / "capture.json", R"({"schema":"mscal.capture/4","time_base":{"data_csv":"host_receive"}})");
+    const auto reader = open_reader("euroc_asl", dir.path());
+    ASSERT_TRUE(reader.ok()) << reader.error().to_string();
+    const auto t = reader.value()->stream_times("cam0");
+    EXPECT_EQ(t.clock.file, "mav0/cam0/device_stamps.csv");
+    EXPECT_EQ(t.clock.sha256.size(), 64u);
+    if (*c.reason) {
+      EXPECT_EQ(t.clock.timed_by, "arrival");
+      EXPECT_NE(("|" + std::string(c.reason) + "|").find("|" + t.clock.reason + "|"), std::string::npos) << t.clock.reason;
+      EXPECT_EQ(t.at(written[5]), written[5]);
+      continue;
+    }
+    ASSERT_EQ(t.clock.timed_by, "own") << t.clock.reason;
+    double mean = 0, mean_arrival = 0, worst = 0, worst_arrival = 0;
+    for (std::size_t i = 0; i < made.size(); ++i) {
+      mean += static_cast<double>(t.at(written[i]) - made[i]) * 1e-6 / static_cast<double>(made.size());
+      mean_arrival += static_cast<double>(written[i] - made[i]) * 1e-6 / static_cast<double>(made.size());
+    }
+    for (std::size_t i = 0; i < made.size(); ++i) {
+      worst = std::max(worst, std::abs(static_cast<double>(t.at(written[i]) - made[i]) * 1e-6 - mean));
+      worst_arrival = std::max(worst_arrival, std::abs(static_cast<double>(written[i] - made[i]) * 1e-6 - mean_arrival));
+    }
+    std::printf("  %s: drift %.2f +- %.2f ppm (true 30), worst time %.2f ms (arrival %.2f ms), constant %.1f ms\n", c.name, t.clock.drift_ppm,
+                t.clock.drift_std_ppm, worst, worst_arrival, mean);
+    EXPECT_NEAR(t.clock.drift_ppm, 30, 5);
+    EXPECT_LT(worst, std::string(c.name) == "counts whole milliseconds" ? 1.5 : 0.7);
+    EXPECT_GT(worst_arrival, 20);
+    EXPECT_NEAR(mean, 40, 1);  // as the earliest arrive
+  }
+}
+
+// The IMU's times after the change, with what is measured from them: an arrival that was held up is no gap any more.
+TEST(StreamTimes, AnImuHeldUpHasNoGapInItsOwnTimes) {
+  TempDir dir;
+  std::string csv = "#timestamp [ns],wx,wy,wz,ax,ay,az\n", stamps = "#written,device,host\n";
+  std::int64_t last = 0;
+  for (int k = 0; k < 4000; ++k) {
+    const std::int64_t made = 1'600'000'000'000'000'000 + k * 10'000'000LL;
+    const std::int64_t t = std::max(last + 1000, made + static_cast<std::int64_t>(1e6 * std::max(0.0, 300.0 - 9.0 * (k % 1000))));
+    last = t;
+    csv += std::to_string(t) + "," + std::to_string(k) + ",0,0,0,0,9.81\n";
+    if (k == 50) csv += std::to_string(t + 10) + ",nan,0,0,0,0,9.81\n", stamps += std::to_string(t + 10) + ",5500000,0\n";
+    stamps += std::to_string(t) + "," + std::to_string(5'000'000'000 + k * 10'000'000LL) + ",0\n";
+  }
+  // A row without a usable sample keeps its place in the stamps too.
+  const auto bad = stamps.find(",5500000,");
+  stamps.replace(bad, 9, "," + std::to_string(5'000'000'000 + 50 * 10'000'000LL + 10) + ",");
+  {  // in the order of data.csv
+    const auto b = stamps.rfind('\n', bad) + 1, e = stamps.find('\n', b) + 1, n = stamps.find('\n', e) + 1;
+    stamps = stamps.substr(0, b) + stamps.substr(e, n - e) + stamps.substr(b, e - b) + stamps.substr(n);
+  }
+  write_text(dir.path() / "mav0" / "imu0" / "data.csv", csv);
+  write_text(dir.path() / "mav0" / "imu0" / "device_stamps.csv", stamps);
+  write_text(dir.path() / "capture.json", R"({"schema":"mscal.capture/4","time_base":{"data_csv":"host_receive"}})");
+  const auto reader = open_reader("euroc_asl", dir.path());
+  ASSERT_TRUE(reader.ok()) << reader.error().to_string();
+  const auto before = reader.value()->read_imu("imu0", {0, -1}).value();
+  EXPECT_GE(before.long_gaps, 3u);
+  auto after = before;
+  const auto t = reader.value()->stream_times("imu0");
+  ASSERT_EQ(t.clock.timed_by, "own") << t.clock.reason;
+  t.apply(after);
+  EXPECT_EQ(after.long_gaps, 0u);
+  EXPECT_NEAR(after.dt_max_s, 0.010, 1e-4);
+  EXPECT_NEAR(after.dt_mean_s, 0.010, 1e-5);
+  EXPECT_EQ(after.missing_samples, before.missing_samples);
+  EXPECT_EQ(after.columns[0], before.columns[0]);
+  EXPECT_NEAR(after.columns[1][3000], 30.0, 0.002);
+  EXPECT_EQ(after.columns[1][0], 0.0);
+}
+
+TEST(StreamTimes, TheNoteNamesTheClockOfEachStream) {
+  using nlohmann::json;
+  const auto note = [](const json& list) { return stream_times_note({{"stream_times", list}}); };
+  EXPECT_EQ(stream_times_note(json()), "");  // a run from before
+  EXPECT_EQ(stream_times_note(json::object()), "");
+  EXPECT_EQ(note(json::array({{{"sensor", "camera"}, {"timed_by", "recording"}}})), "");
+  EXPECT_EQ(note(json::array({{{"sensor", "camera"}, {"timed_by", "own"}}, {{"sensor", "IMU"}, {"timed_by", "arrival"}, {"reason", "its clock stands still"}}})),
+            "Timed: camera by its own clock, IMU by arrival (its clock stands still)");
+  // Stamps a ROS driver gave are not called the device's: it does not say whose clock they are from.
+  TempDir dir;
+  std::string csv = "#t,f\n", stamps = "#w,d,h\n";
+  for (int k = 0; k < 200; ++k) {
+    csv += std::to_string(1'600'000'000'000'000'000 + k * 50'000'000LL + k % 7 * 1'000'000) + ",a.png\n";
+    stamps += std::to_string(1'600'000'000'000'000'000 + k * 50'000'000LL + k % 7 * 1'000'000) + "," + std::to_string(5 + k * 50'000'000LL) + ",0\n";
+  }
+  write_text(dir.path() / "mav0" / "cam0" / "data" / "a.png", "");
+  write_text(dir.path() / "mav0" / "cam0" / "data.csv", csv);
+  write_text(dir.path() / "mav0" / "cam0" / "device_stamps.csv", stamps);
+  write_text(dir.path() / "capture.json", R"({"schema":"mscal.capture/4","device":{"adapter":"ros2"},"time_base":{"data_csv":"host_receive"}})");
+  auto e = to_json(open_reader("euroc_asl", dir.path()).value()->stream_times("cam0").clock);
+  EXPECT_EQ(e["timed_by"], "ros_header") << e.dump();
+  EXPECT_TRUE(e.contains("drift_ppm"));
+  e["sensor"] = "camera";
+  EXPECT_EQ(note(json::array({e})), "Timed: camera by its ROS stamp");
+}
+
 // The .npy reader leaves out a row that is not finite as the CSV readers do: one NaN would reach every sum.
 TEST(ImuRows, NpyRowsThatAreNotFiniteAreLeftOut) {
   TempDir dir;

@@ -17,6 +17,17 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-17 How an AprilGrid is printed can be decided wrongly — open, found 2026-12-22
+
+- Seen: the rig recording of 2026-12-16. "Separated corners" is decided when that print shows at least twice the tags of the
+  other; here it was 696 against 494, so the other was taken. Calculated with separated corners the same recording gives a
+  correlation of 0.95 instead of 0.54. While collecting, the recording of 2026-12-11 19:24 is decided wrongly too.
+- Effect: board poses that are wrong by a little everywhere: the camera + IMU result fails. What was concluded in 2026-12 about
+  the rig's camera + IMU recordings was calculated with the wrong print.
+- Way round: state `separate_corners` in the target.
+- Proposed, not built (the owner's decision): decide by how well the corners fit a flat patch. That was
+  right on the four recordings where both prints could be compared; numbers in `docs/evidence/camera_imu_live.md`.
+
 ## KI-16 "Nearly there" can take long, and closing a collection waits for the trial fit — open, measured 2026-12-22
 
 - Seen: camera step, EuRoC `cam_april` replayed in real time. "Nearly there: hold on" stood for 9 and 11 s on the PC and about
@@ -49,8 +60,13 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Fix: the device's own stamps, which every recording keeps, say what was lost, when its clock runs (increasing, at the
   host's pace, no step). Otherwise the receive times, as before: the rig's IMU without satellite time is such a case.
 - Not changed: the gaps that `imu_support` and the lever arm look at. They are those of the times used for calculating.
-- `device_stamps.csv` is not in a dataset's fingerprint: adding it would make every recording imported so far read as changed.
-  An edit of that file alone is therefore not noticed; it can change this message, not a calibration.
+- **What covers `device_stamps.csv`.** It is not in a dataset's fingerprint: adding it would make every recording imported so far
+  read as changed. Since camera_imu 1.4 (later the same day) it decides when samples were made, so the run keeps the file's
+  sha256 (`diagnostics.stream_times`) and a validation compares it: an edit after the run makes the result incompatible, as any
+  other changed data does. An edit between the import and the run is **not** noticed; the run then records the edited file.
+  Proposed, not built: a fingerprint that includes the file, for recordings imported from then on.
+- IMU noise still uses the arrival times, and `rate_jitter` refuses them when they are uneven. It takes hours of standing still, where
+  a line through a drifting clock would put the clock's own noise into the result; that has not been looked at.
 - Evidence: `docs/evidence/imu_loss.md`.
 
 ## KI-13 ENOUGH was not steady at the limit, and could be refused after Stop — resolved for the camera step 2026-12-22

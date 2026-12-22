@@ -10,6 +10,7 @@
 
 #include "camera_intrinsics/camera_intrinsics.hpp"  // camera model, views, projection (private)
 #include "mscal/core/fs.hpp"
+#include "mscal/data/dataset_reader.hpp"
 #include "mscal/engine/capture.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/workflow.hpp"
@@ -540,6 +541,9 @@ void motion_common(Ctx& c, const char* T_key, const char* shift_key, const char*
     for (const auto& x : v) s += (s.empty() ? "" : ", ") + (x.is_number() ? fmt_g(x.get<double>()) : x.dump());
     return s;
   };
+  if (const std::string t = data::stream_times_note(d); !t.empty()) {
+    c.ev.summary.push_back({"Timed", t.substr(t.find(' ') + 1)});
+  }
   if (r.contains("gyro_bias_rad_s")) c.ev.summary.push_back({"Gyro bias", vec_g(r["gyro_bias_rad_s"]) + " rad/s"});
   if (r.contains("accel_bias_m_s2")) c.ev.summary.push_back({"Accel bias", vec_g(r["accel_bias_m_s2"]) + " m/s²"});
   if (r.contains("refinement")) c.ev.summary.push_back({"Refinement", r["refinement"].get<std::string>()});

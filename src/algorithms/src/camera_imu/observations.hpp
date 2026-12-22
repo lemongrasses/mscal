@@ -28,6 +28,7 @@ struct Settings {
   double max_view_rms_px = 3.0;
   double window_s = 0.5;  // camera_imu only: pose spacing of the pre-integration triples
   bool refine_ceres = false;  // camera_imu only: refine = ceres (nonlinear batch refinement)
+  bool own_times = true;      // stream_times = auto: each stream by its own clock where that runs; arrival: never
   double intrinsics_area_px = 0;  // declared area of use of the intrinsics [px]; 0 = none declared
 };
 
@@ -40,6 +41,10 @@ using area::kAreaKey;
 using area::push_area_checks;
 // The area applied to a run from its intrinsics binding and settings.
 AreaOfUse area_of_use(const model::InputBinding& intrinsics, const camera_intrinsics::CameraModel& cam, const Settings& s);
+
+// Which clock timed the camera and the IMU (data::StreamClock with dataset_id, stream, sensor), in the diagnostics.
+constexpr const char* kStreamTimesKey = "stream_times";
+algorithms::SettingSpec stream_times_setting_spec();
 
 // `algorithm` names the caller in messages.
 Result<Settings> parse_settings(const Json& j, const std::string& algorithm);
@@ -59,9 +64,12 @@ struct Observations {
   std::vector<cv::Vec3d> gyro_w;
 };
 
-// Fills diagnostics (frames, frames_posed, poses_rejected_reprojection) into `diagnostics`.
+// Fills diagnostics (stream_times, frames, frames_posed, poses_rejected_reprojection) into `diagnostics`.
 // Errors carry the message for a failed run; "run.cancelled" when cancelled.
 Result<Observations> observe(const RunContext& ctx, const Settings& s, bool with_accel, Json& diagnostics);
+
+// "; timed: ..." for a run's message; "" when there was nothing to choose.
+std::string times_suffix(const Json& diagnostics);
 
 Json mat_json(const cv::Matx33d& R);
 

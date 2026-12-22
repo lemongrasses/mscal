@@ -631,6 +631,23 @@ Result<model::Validation> Engine::validate(const std::string& run_id, model::Val
   return validate_locked(r.value(), t.value(), mode);
 }
 
+// The device stamps a run timed its streams by are not in the dataset's fingerprint (KI-14); the run keeps their
+// checksum itself. Those of `dataset_id` that are not the same any more.
+std::vector<std::string> Engine::changed_device_stamps(const model::Run& run, const std::string& dataset_id) const {
+  std::vector<std::string> changed;
+  const Json list = run.diagnostics.is_object() ? run.diagnostics.value("stream_times", Json::array()) : Json::array();
+  if (!list.is_array()) return changed;
+  auto d = store_->dataset(dataset_id);
+  if (!d.ok()) return changed;
+  for (const auto& e : list) {
+    if (!e.is_object() || e.value("dataset_id", std::string()) != dataset_id || !e.contains("sha256")) continue;
+    const std::string file = e.value("file", std::string());
+    const auto now = file_sha256(store_->resolve_dataset_path(d.value()) / file);
+    if (!now.ok() || now.value() != e.value("sha256", std::string())) changed.push_back(file);
+  }
+  return changed;
+}
+
 Result<model::Validation> Engine::validate_locked(const model::Run& run, const model::Task& task,
                                                   model::ValidationMode mode) {
   auto algo = registry_->algorithm(run.algorithm_id);
@@ -666,6 +683,12 @@ Result<model::Validation> Engine::validate_locked(const model::Run& run, const m
     source.push_back({{"dataset_id", rd.dataset_id}, {"fingerprint_at_run", rd.fingerprint},
                       {"state", !exists ? "missing (not verifiable)" : same ? "unchanged" : "CHANGED"}});
     source_changed = source_changed || (exists && !same);
+    if (!exists) continue;
+    if (const auto stamps = changed_device_stamps(run, rd.dataset_id); !stamps.empty()) {
+      source.back()["state"] = "CHANGED";
+      source.back()["changed_device_stamps"] = stamps;
+      source_changed = true;
+    }
   }
   std::vector<std::string> source_ids;
   for (const auto& rd : run.datasets) source_ids.push_back(rd.dataset_id);
@@ -756,6 +779,8 @@ std::vector<SlotIssue> Engine::run_issues(const model::Run& run, bool verify_dat
         add(SlotIssue::DatasetMissing, "dataset missing: " + d.dataset_id);
       } else if (chk.value().current.manifest_sha256 != d.fingerprint) {
         add(SlotIssue::DatasetChanged, "dataset changed: " + d.dataset_id);
+      } else if (const auto stamps = changed_device_stamps(run, d.dataset_id); !stamps.empty()) {
+        add(SlotIssue::DatasetChanged, "dataset changed: " + d.dataset_id + " (" + stamps.front() + ")");
       }
     }
   }

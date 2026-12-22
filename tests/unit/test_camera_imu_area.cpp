@@ -11,12 +11,15 @@
 #include <cmath>
 #include <cstdio>
 #include <fstream>
+#include <random>
 
 #include <opencv2/calib3d.hpp>
 #include <opencv2/imgcodecs.hpp>
 
+#include "mscal/core/fs.hpp"
 #include "mscal/core/ids.hpp"
 #include "mscal/engine/camera_imu_capture.hpp"
+#include "mscal/engine/collect.hpp"
 #include "mscal/engine/engine.hpp"
 #include "synthetic.hpp"
 
@@ -270,6 +273,119 @@ TEST_F(CameraImuAreaTest, ValidatedAreaExcludesCornersBeyondItAndKeepsTheAnswer)
   EXPECT_EQ(narrow.status, model::RunStatus::Failed);
   EXPECT_NE(narrow.message.find("area of use"), std::string::npos) << narrow.message;
   EXPECT_EQ(narrow.diagnostics["intrinsics_area_of_use"]["source"], "validated, narrowed by the task");
+}
+
+// The rig recording as mscal records it: data.csv on arrival, which a busy computer makes late, and each device's own
+// stamps beside it. Timed by those, the known answer comes back; the page, the export and the validation say and keep it.
+TEST_F(CameraImuAreaTest, EachStreamIsTimedByItsOwnClockWhereThatRuns) {
+  const std::string ext = external_intrinsics();
+  const fs::path rec = root_ / "recorded", from = root_ / "rig" / "mav0";
+  std::mt19937 rng(3);
+  std::exponential_distribution<double> tail(1 / 12.0);
+  // `held`: the least a sample needs to arrive [ms]; `drift`: of its clock.
+  double usual_ms = 0;  // how late the samples of the last stream came on average
+  const auto recorded = [&](const char* stream, double held, double drift, bool frozen) {
+    double sum = 0, n = 0;
+    fs::create_directories(rec / "mav0" / stream);
+    std::ifstream in(from / stream / "data.csv");
+    std::ofstream out(rec / "mav0" / stream / "data.csv"), own(rec / "mav0" / stream / "device_stamps.csv");
+    std::string line;
+    long long last = 0;
+    while (std::getline(in, line)) {
+      if (line[0] == '#') {
+        out << line << "\n";
+        continue;
+      }
+      const auto comma = line.find(',');
+      const long long made = std::stoll(line.substr(0, comma));
+      const bool busy = made / 1'000'000'000LL % 3 == 0;
+      const long long t = std::max(last + 50'000, made + static_cast<long long>(1e6 * (held + (busy ? tail(rng) : 0.0))));
+      last = t;
+      sum += static_cast<double>(t - made) * 1e-6, n += 1;
+      out << t << line.substr(comma) << "\n";
+      own << t << "," << (frozen ? 5 : 900'000'000'000LL + static_cast<long long>(static_cast<double>(made) * (1 + drift))) << "," << t << "\n";
+    }
+    usual_ms = sum / n;
+  };
+  recorded("cam0", 30, 40e-6, false);
+  fs::copy(from / "cam0" / "data", rec / "mav0" / "cam0" / "data");
+  std::ofstream(rec / "capture.json") << R"({"schema":"mscal.capture/4","state":"complete","time_base":{"data_csv":"host_receive"}})";
+  const auto import = [&] {
+    DatasetImport d;
+    d.path = rec, d.reader = "euroc_asl", d.bindings = {{"cam0", cam_}, {"imu0", imu_}};
+    auto r = engine_->import_dataset(d);
+    EXPECT_TRUE(r.ok()) << r.error().to_string();
+    rig_ = r.value().id;
+  };
+  const auto answer = [&](const model::Run& run) {
+    const auto& T = run.result["T_cam_imu"];
+    cv::Matx33d R;
+    for (int i = 0; i < 3; ++i) {
+      for (int j = 0; j < 3; ++j) R(i, j) = T["rotation"][i][j].get<double>();
+    }
+    const cv::Vec3d t(T["translation"][0].get<double>(), T["translation"][1].get<double>(), T["translation"][2].get<double>());
+    const std::array<double, 4> a{rotation_deg(rod(kRciVec), R), cv::norm(t - kTci) * 1e3, run.result["timeshift_cam_imu_s"].get<double>() * 1e3,
+                                  run.diagnostics["correlation_peak"].get<double>()};
+    std::printf("  %s\n  rotation %.3f deg, translation %.1f mm, time shift %.2f ms, correlation %.4f\n", run.message.c_str(), a[0], a[1], a[2], a[3]);
+    return a;
+  };
+
+  recorded("imu0", 5, -20e-6, false);
+  import();
+  const auto run = run_camera_imu(Json::object(), ext);
+  ASSERT_EQ(run.status, model::RunStatus::Succeeded) << run.message;
+  const auto own = answer(run);
+  EXPECT_LT(own[0], 0.5);
+  EXPECT_LT(own[1], 20.0);
+  EXPECT_NEAR(own[2], 5.0 - 30.0, 2.0);  // what the two need to arrive, at the least
+  const auto by_arrival = run_camera_imu({{"stream_times", "arrival"}}, ext);
+  ASSERT_EQ(by_arrival.status, model::RunStatus::Succeeded) << by_arrival.message;
+  EXPECT_LT(answer(by_arrival)[3], own[3]);
+  const Json times = run.diagnostics["stream_times"];
+  ASSERT_EQ(times.size(), 2u);
+  EXPECT_EQ(times[0]["timed_by"], "own");
+  EXPECT_EQ(times[1]["timed_by"], "own");
+  EXPECT_NEAR(times[0]["drift_ppm"].get<double>(), 40, 40);  // 12 s say little about it
+  EXPECT_NE(run.message.find("timed: camera by its own clock, IMU by its own clock"), std::string::npos) << run.message;
+
+  // The review after Stop looks at the motion at the same times.
+  EXPECT_TRUE(review({{{"intrinsics", ext}}, 0.0}).enough);
+
+  // Validated as it is; an edit of the stamps alone, which the fingerprint does not cover, is noticed.
+  auto v = engine_->validate(run.id, model::ValidationMode::Acceptance).value();
+  EXPECT_EQ(v.compatibility, "compatible");
+  EXPECT_EQ(v.data["source_datasets"][0]["state"], "unchanged");
+  EXPECT_TRUE(engine_->run_issues(run, true).empty());
+  const auto notes = collect_result_notes(CollectKind::CameraImu, run, v);
+  ASSERT_FALSE(notes.empty());
+  EXPECT_EQ(notes[0], "Timed: camera by its own clock, IMU by its own clock.");
+  ExportOptions eo;
+  eo.out_dir = root_ / "export";
+  const auto ex = engine_->export_run(run.id, v.id, eo);
+  ASSERT_TRUE(ex.ok()) << ex.error().to_string();
+  for (const char* f : {"report.html", "camchain-imucam.yaml"}) {
+    EXPECT_NE(read_file(eo.out_dir / f).value().find("camera by its own clock, IMU by its own clock"), std::string::npos) << f;
+  }
+  const fs::path stamps = rec / "mav0" / "cam0" / "device_stamps.csv";
+  const auto kept = read_file(stamps).value();
+  std::ofstream(stamps, std::ios::app) << "1,2,3\n";
+  v = engine_->validate(run.id, model::ValidationMode::Acceptance).value();
+  EXPECT_NE(v.compatibility, "compatible");
+  EXPECT_EQ(v.data["source_datasets"][0]["state"], "CHANGED");
+  EXPECT_EQ(v.data["source_datasets"][0]["changed_device_stamps"], Json::array({"mav0/cam0/device_stamps.csv"}));
+  EXPECT_FALSE(engine_->preview_adopt(v.id).value().allowed);
+  EXPECT_FALSE(engine_->run_issues(run, true).empty());
+  ASSERT_TRUE(write_file_atomic(stamps, kept).ok());
+  EXPECT_EQ(engine_->validate(run.id, model::ValidationMode::Acceptance).value().compatibility, "compatible");
+
+  // The rig's IMU without satellite time: its clock stands still, so it stays on arrival, and that is said.
+  recorded("imu0", 5, 0, true);
+  import();
+  const auto mixed = run_camera_imu(Json::object(), ext);
+  ASSERT_EQ(mixed.status, model::RunStatus::Succeeded) << mixed.message;
+  std::printf("  IMU samples late by %.2f ms on average\n", usual_ms);
+  EXPECT_NEAR(answer(mixed)[2], usual_ms - 30.0, 2.0);  // from the camera's shortest delay to the IMU's usual one
+  EXPECT_NE(mixed.message.find("camera by its own clock, IMU by arrival (its clock stands still)"), std::string::npos) << mixed.message;
 }
 
 TEST_F(CameraImuAreaTest, ExternalIntrinsicsAreNeverFormallyValidatedEvenWithADeclaredArea) {

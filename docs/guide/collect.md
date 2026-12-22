@@ -43,6 +43,7 @@ sensors, a recording. **Advanced…** has everything else (LiDAR + camera, IMU n
 | … were lost between the driver and mscal | The computer or the network was too busy for every picture to arrive. A few do little harm; with many, close other programs and collect again |
 | The recording stopped early | The connection to a sensor ended by itself; what came before it is judged |
 | The pictures have gaps | Data is missing in the middle: collect again if the result does not pass |
+| Timed: camera by its own clock, IMU by arrival … | Beside a camera + IMU result: which clock said when each picture and sample was made. The stamps of the sensor or its ROS driver are more even than the arrival at the computer. In brackets is why it could not be used |
 | IMU data is missing | The sentence says how much and the longest gap. Samples that only arrived late are not counted, as long as the IMU's own clock runs. A few missing samples do little harm; if the result does not pass, check the IMU's cable and driver |
 | The IMU's data keeps breaking off | The IMU's data has gaps so often that too little of the motion is left to calculate with. Stop, check the cable and driver, close other programs, collect again |
 | … pictures could not be written in time | The disk or computer was too slow for every picture. It does no harm to the camera step if the result passes |

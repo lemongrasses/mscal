@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -76,7 +77,7 @@ struct ImuColumns {
   // interval (host receive times arrive in bursts) is judged by its rate over 1 s.
   // A recording on host receive time also keeps the device's own stamps (device_stamps.csv). When those run
   // (`device_clock`), they say what was lost: a sample that came late is there. The times above, and what is
-  // decided by them (gaps between frames, jitter), stay those of the data, which the calibrations use.
+  // decided by them (gaps between frames, jitter), stay those of the data; StreamTimes::apply changes them.
   std::size_t unusable_rows = 0;
   double nominal_dt_s = 0;
   double loss_interval_s = 0;       // an interval over this lost samples (of the device clock, if that was used)
@@ -97,6 +98,34 @@ struct ImuColumns {
   nlohmann::json extra = nlohmann::json::object();  // e.g. temperature range
 };
 
+// The clock that says when the samples of a stream were made. data.csv of an mscal recording holds when they arrived at
+// the computer, and a busy computer makes that late by up to tens of milliseconds. Each device's own stamps (its counter,
+// or the ROS header stamp) are kept beside it. Where that clock runs, a line maps it to the computer's time.
+struct StreamClock {
+  // "own": the device's stamps. "ros_header": the stamps the ROS driver put on its messages; whether they are the
+  // device's or the computer's, the driver does not say. "arrival". "recording": the times the data came with, no choice.
+  std::string timed_by = "recording";
+  std::string reason;                  // "arrival": why not its own, e.g. "its clock stands still"
+  std::string file, sha256;            // the device stamps read (relative to the dataset), whether used or not
+  bool by_stamps() const { return timed_by == "own" || timed_by == "ros_header"; }
+  // by_stamps() only: time = host_ns + (stamp - device_ns) / (1 + drift).
+  double drift_ppm = 0, drift_std_ppm = 0;  // the device's clock against the computer's; standard deviation
+  std::int64_t device_ns = 0, host_ns = 0;
+  double late_median_ms = 0, late_p99_ms = 0;  // how much later than on the line the samples arrived
+};
+struct StreamTimes {
+  StreamClock clock;
+  std::unordered_map<std::int64_t, std::int64_t> times;  // by the time in data.csv; empty when that is the time to use
+  std::int64_t at(std::int64_t written_ns) const;
+  void apply(std::vector<ImageFrame>& frames) const;
+  // The time column (axis -1), and what is measured from it: intervals and gaps. What was lost stays as it was read.
+  void apply(ImuColumns& imu) const;
+};
+nlohmann::json to_json(const StreamClock& clock);
+// "Timed: camera by its own clock, IMU by arrival (its clock stands still)", from a run's diagnostics: "stream_times" is
+// a list of the above, each with its "sensor". "" when there is none (older runs) or no stream had a choice.
+std::string stream_times_note(const nlohmann::json& diagnostics);
+
 class DatasetReader {
  public:
   virtual ~DatasetReader() = default;
@@ -114,6 +143,12 @@ class DatasetReader {
   virtual Result<std::vector<CloudFrame>> cloud_frames(const std::string& stream) const {
     (void)stream;
     return make_error("data.stream", reader_id() + " provides no LiDAR streams");
+  }
+  // When the samples of a stream were made. The readings above keep the times of the data; a calculation that compares
+  // two sensors' times applies this to both.
+  virtual StreamTimes stream_times(const std::string& stream) const {
+    (void)stream;
+    return {};
   }
   // Every file this reader consumes (for fingerprinting), absolute paths.
   virtual std::vector<fs::path> files() const = 0;

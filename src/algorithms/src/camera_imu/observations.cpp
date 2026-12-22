@@ -28,6 +28,9 @@ Result<Settings> parse_settings(const Json& j, const std::string& algorithm) {
     s.max_view_rms_px = j.value("max_view_rms_px", 3.0);
     s.window_s = j.value("window_s", 0.5);
     s.intrinsics_area_px = j.value("intrinsics_area_px", 0.0);
+    const std::string times = j.value("stream_times", std::string("auto"));
+    if (times != "auto" && times != "arrival") return make_error("settings.invalid", "stream_times must be auto or arrival");
+    s.own_times = times == "auto";
     const std::string refine = j.value("refine", std::string("none"));
     if (refine != "none" && refine != "ceres") return make_error("settings.invalid", "refine must be none or ceres");
     s.refine_ceres = refine == "ceres";
@@ -38,6 +41,18 @@ Result<Settings> parse_settings(const Json& j, const std::string& algorithm) {
   if (!(s.window_s >= 0.1 && s.window_s <= 5.0)) return make_error("settings.invalid", "window_s must be in [0.1, 5]");
   if (!(s.intrinsics_area_px >= 0)) return make_error("settings.invalid", "intrinsics_area_px must be >= 0");
   return s;
+}
+
+SettingSpec stream_times_setting_spec() {
+  return {"stream_times", "enum", "auto", {"auto", "arrival"}, true,
+          "Which clock times the camera and the IMU of an mscal recording. auto: each by its own, where that clock runs; "
+          "arrival: when the samples reached the computer"};
+}
+
+std::string times_suffix(const Json& diagnostics) {
+  std::string n = data::stream_times_note(diagnostics);
+  if (!n.empty()) n[0] = 't';
+  return n.empty() ? n : "; " + n;
 }
 
 Json mat_json(const cv::Matx33d& R) {
@@ -79,18 +94,30 @@ Result<Observations> observe(const RunContext& ctx, const Settings& s, bool with
   if (!cam_reader.ok()) return cam_reader.error();
   auto frames_r = cam_reader.value()->image_frames(o.cam_stream);
   if (!frames_r.ok()) return frames_r.error();
-  const auto& frames = frames_r.value();
+  auto frames = std::move(frames_r).value();
   if (frames.size() < 20 || frames.front().timestamp_ns == 0) {
     return make_error("run.input", "camera stream needs >= 20 frames with absolute timestamps");
   }
 
-  // IMU on its own clock: axis -1 requests the time column.
+  const auto timed = [&](const data::DatasetReader& reader, const std::string& dataset, const std::string& stream, const char* sensor) {
+    data::StreamTimes t;
+    if (s.own_times) t = reader.stream_times(stream);
+    else t.clock.timed_by = "arrival", t.clock.reason = "as the setting asks";
+    Json j = data::to_json(t.clock);
+    j.update({{"dataset_id", dataset}, {"stream", stream}, {"sensor", sensor}});
+    diagnostics[kStreamTimesKey].push_back(std::move(j));
+    return t;
+  };
+  timed(*cam_reader.value(), o.cam_dataset, o.cam_stream, "camera").apply(frames);
+
+  // IMU times: axis -1 requests the time column.
   ctx.progress({"read", with_accel ? "reading gyroscope and accelerometer" : "reading gyroscope", -1});
   auto imu_reader = data::open_reader(imu_ds->record.reader, imu_ds->path);
   if (!imu_reader.ok()) return imu_reader.error();
   const std::vector<int> axes = with_accel ? std::vector<int>{-1, 0, 1, 2, 3, 4, 5} : std::vector<int>{-1, 0, 1, 2};
   auto g = imu_reader.value()->read_imu(o.imu_stream, axes);
   if (!g.ok()) return g.error();
+  timed(*imu_reader.value(), o.imu_dataset, o.imu_stream, "IMU").apply(g.value());
   const auto& gc = g.value();
   MSCAL_TRY(check_imu(gc, "the camera"));
   for (std::size_t i = 0; i < gc.count; ++i) {

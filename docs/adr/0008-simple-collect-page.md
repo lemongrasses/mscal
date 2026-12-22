@@ -39,6 +39,10 @@ adapter cannot open the camera while its driver runs.
   the reader's own sentence (`StreamTiming::loss_note`): samples that arrive late are not missing. What was lost is read
   from the device's own stamps (`device_stamps.csv`) when its clock runs, at the host's pace and without a step; otherwise
   from the receive times, as before (2026-12-22). The gaps that decide stay those of the times the calibration uses.
+- Which times those are (2026-12-22): camera + IMU times each stream by its own clock when that runs (`docs/timing.md`), in the check after Stop
+  as in the run, and the result says which. While collecting, the page counts by arrival: a line through a clock needs some of
+  the recording first. That can say more turning than the run then finds (rig, 2026-12-22, the run both ways: 0.114 by arrival,
+  0.107 rad/s by the stamps); the check after Stop decides.
 - One loss changes ENOUGH: motion across an IMU gap does not count, and at least the share of the motion that the check
   `imu_support` asks for has to be without one. The page counts with the check's own `PairSupport`, but over the frame
   interval around each picture it looked at, so near the limit the run can decide otherwise.

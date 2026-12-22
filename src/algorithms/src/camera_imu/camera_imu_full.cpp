@@ -18,7 +18,7 @@ namespace {
 using model::CheckClass;
 
 constexpr const char* kFullAlgorithmId = "camera_imu.accel_lever_arm";
-constexpr const char* kFullAlgorithmVersion = "1.3.1";  // 1.3.1: a half without a time shift does not count as agreeing; 1.3: the motion across an IMU gap is left out instead of interpolated
+constexpr const char* kFullAlgorithmVersion = "1.4.0";  // 1.4: each stream timed by its own clock where that runs; 1.3.1: a half without a time shift does not count as agreeing; 1.3: the motion across an IMU gap is left out instead of interpolated
 constexpr const char* kFullValidatorId = "camera_imu.checks";
 constexpr const char* kFullValidatorVersion = "1.5.0";  // 1.5: lever_arm_support (Advisory); 1.4: imu_support
 constexpr double kGravity = 9.81;
@@ -55,6 +55,7 @@ AlgorithmInfo make_full_info() {
       {"refine", "enum", "none", {"none", "ceres"}, true,
        "none: the linear solution; ceres: nonlinear batch refinement from it (target-corner reprojection and IMU "
        "pre-integration, Ceres), the halves refined as well"},
+      stream_times_setting_spec(),
       area_setting_spec(),
   };
   info.validator_id = kFullValidatorId;
@@ -240,7 +241,7 @@ class FullAlgorithm final : public Algorithm {
                   s.refine_ceres ? " (refined)" : "", shift_out * 1e3, cv::norm(t_out) * 1e3, max_std(lever.cov_t) * 1e3,
                   lever.inliers);
     out.message = msg;
-    out.message += loss_suffix(obs.imu_columns);
+    out.message += times_suffix(out.diagnostics) + loss_suffix(obs.imu_columns);
     return out;
   }
 

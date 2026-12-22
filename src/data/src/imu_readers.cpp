@@ -9,7 +9,6 @@
 #include <cmath>
 #include <cstdio>
 #include <cstring>
-#include <deque>
 #include <fstream>
 #include <mutex>
 #include <regex>
@@ -17,6 +16,7 @@
 #include <unordered_map>
 
 #include "mscal/core/parse.hpp"
+#include "stream_times.hpp"
 
 namespace mscal::data::detail {
 namespace {
@@ -70,50 +70,6 @@ ImuColumns from_rows(const std::vector<Row>& rows, const std::vector<std::size_t
                        axes, a, b, unusable, device_t);
 }
 
-double quantile(std::vector<double>& v, double q) {
-  const auto at = v.begin() + static_cast<std::ptrdiff_t>(q * static_cast<double>(v.size()));
-  std::nth_element(v.begin(), at, v.end());
-  return *at;
-}
-
-// Whether the device's clock can say what was lost: it runs, at the pace of the host's, and does not step. The rig's IMU
-// repeats one stamp until it has satellite time, and its time jumps when it gets it: neither is a loss.
-bool clock_runs(const std::vector<Row>& rows, const std::vector<double>& device) {
-  const std::size_t n = device.size();
-  if (n < 10) return false;
-  std::vector<double> dt;
-  for (std::size_t i = 1; i < n; ++i) {
-    if (!(device[i] > device[i - 1])) return false;
-    dt.push_back(device[i] - device[i - 1]);
-  }
-  const double host_span = rows.back()[0] - rows.front()[0];
-  if (std::abs(device.back() - device.front() - host_span) > 0.5 + 0.01 * host_span) return false;
-  const double usual = quantile(dt, 0.5);
-  // How late a sample came is known but for a constant. Where the host saw the pause too, samples were lost. Where it did
-  // not, they were lost among samples that came late together, or the clock stepped: then the least late samples after
-  // it differ from those before by the step. Long enough to outlast a queue that empties, short enough for the drift.
-  constexpr double kAround = 10.0, kDrift = 0.002;
-  const auto late = [&](std::size_t i) { return rows[i][0] - device[i]; };
-  std::vector<double> before(n), after(n);
-  std::deque<std::size_t> least;  // candidates for the least late sample within kAround, the least late first
-  const auto slide = [&](std::size_t i, std::vector<double>& out) {
-    while (!least.empty() && late(least.back()) >= late(i)) least.pop_back();
-    least.push_back(i);
-    while (std::abs(device[least.front()] - device[i]) > kAround) least.pop_front();
-    out[i] = late(least.front());
-  };
-  for (std::size_t i = 0; i < n; ++i) slide(i, before);
-  least.clear();
-  for (std::size_t i = n; i-- > 0;) slide(i, after);
-  for (std::size_t i = 0; i + 1 < n; ++i) {
-    const double lost = device[i + 1] - device[i] - usual;
-    if (!(lost > 0.5 * usual) || late(i) - late(i + 1) <= 0.5 * lost) continue;
-    const double moved = before[i] - after[i + 1];
-    if (moved > std::max(0.5 * lost, kDrift) && moved < 1.5 * lost + kDrift) return false;  // by more: a queue that empties
-  }
-  return true;
-}
-
 // The device's own time of each row [s after the first], from the device_stamps.csv of an mscal recording; empty when
 // there is none for some row or its clock cannot be used.
 std::vector<double> device_times(const fs::path& stamps, const std::vector<std::int64_t>& written, const std::vector<Row>& rows) {
@@ -135,7 +91,9 @@ std::vector<double> device_times(const fs::path& stamps, const std::vector<std::
     if (out.empty()) first = it->second;
     out.push_back(static_cast<double>(it->second - first) * 1e-9);
   }
-  if (!clock_runs(rows, out)) return {};
+  std::vector<double> host;
+  for (const Row& r : rows) host.push_back(r[0]);
+  if (!clock_fault(host, out, false).empty()) return {};
   return out;
 }
 

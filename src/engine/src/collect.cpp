@@ -18,6 +18,7 @@
 #include <opencv2/imgproc.hpp>
 
 #include "mscal/core/fs.hpp"
+#include "mscal/data/dataset_reader.hpp"
 #include "mscal/devices/gates.hpp"
 #include "mscal/devices/recording_check.hpp"
 #include "mscal/devices/ros2_device.hpp"
@@ -291,6 +292,7 @@ std::string collect_advice(CollectKind kind, const model::CheckResult& c) {
 std::vector<std::string> collect_result_notes(CollectKind kind, const model::Run& run, const model::Validation& validation) {
   std::vector<std::string> notes;
   if (const std::string by_hand = chosen_by_hand(run.settings); !by_hand.empty()) notes.push_back("Pictures chosen by hand: " + by_hand + ".");
+  if (const std::string t = data::stream_times_note(run.diagnostics); !t.empty()) notes.push_back(t + ".");
   for (const auto& c : validation.checks) {
     if (kind != CollectKind::CameraImu || c.id != "lever_arm_support" || c.status != model::CheckStatus::Failed || c.reason.empty()) continue;
     notes.push_back("About the distance between camera and IMU: " + c.reason + ".");
