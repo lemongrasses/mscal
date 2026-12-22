@@ -103,6 +103,7 @@ struct CollectVerdict {
   CollectMap map;
   std::optional<CollectTurns> turns;  // camera + IMU and LiDAR + IMU
   std::string next;                // the one thing to do now, in plain words
+  std::optional<int> corner;       // intrinsics: `next` asks for this one, as RadialReach::quarter_px counts them
   std::vector<std::string> notes;  // what will limit the result even when the bars are full
 };
 
@@ -130,6 +131,9 @@ CollectVerdict judge_intrinsics(const CaptureCoverage& coverage, const RadialRea
 // limits themselves are met: a limit that moved a little takes nothing back, a fit that got worse does.
 CollectVerdict judge_intrinsics_live(const CaptureCoverage& coverage, const RadialReach& reach, const RadialReach& fitted,
                                      const TrialFit& trial, const IntrinsicsLimits& limits, bool board_settled, bool said);
+// A picture held still but not taken, as it is too like one taken before: when it reaches further out than the verdict's reach
+// in the very corner that is asked for, `next` says what to change instead of asking for that corner again. True when it did.
+bool ask_for_another_pose(CollectVerdict& verdict, const CaptureFrame& refused);
 // `duration_s`: length of the recording so far.
 CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& status, double duration_s);
 // LiDAR + IMU (candidate only, KI-4): the indicators and limits of LidarImuCaptureSession, which are those of the run's
@@ -223,6 +227,7 @@ struct CollectStatus {
   std::size_t taken = 0;
   double camera_hz = 0, imu_hz = 0, lidar_hz = 0;
   bool moving_too_fast = false;  // intrinsics: the last frame with the board was skipped for that
+  bool too_similar = false;      // intrinsics: it reaches far out, but one like it is taken already (ask_for_another_pose)
   CollectVerdict verdict;       // live until state Ready, then that of the recording
   std::vector<std::string> warnings;  // about the data itself (clock, drops, missing streams)
   double disk_left_s = -1;      // state Recording: until the disk is full, at the pace so far; -1: not known

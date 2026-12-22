@@ -96,9 +96,10 @@ class ScriptedDevice final : public devices::Device {
   std::size_t stamps_stop_after = 0;  // images; from then on the time stands still and the recorder drops them. 0: never
   std::size_t clock_back_after = 0;   // images; then the time is set back by an hour and runs on: the recorder drops them. 0: never
   int repeats = 1;                // every image is sent this many times (the board held still)
-  // After the last image: far_board_images() round and round, as long as this says so. As a person does who is told that a
+  // After the last image: `more` (far_board_images() when empty) round and round, as long as this says so. As a person does who is told that a
   // corner is missing; which pictures the live view searched, and how long its fit takes, depends on the computer.
   std::function<bool()> go_on;
+  std::vector<cv::Mat> more;
   std::atomic<std::size_t>* count = nullptr;  // of the images sent, for the test
   std::chrono::milliseconds pause{30};  // at least; see hold()
 
@@ -145,7 +146,7 @@ class ScriptedDevice final : public devices::Device {
         }
       };
       for (const auto& img : images) send(img);
-      const auto more = go_on ? far_board_images() : std::vector<cv::Mat>();
+      if (go_on && more.empty()) more = far_board_images();
       for (std::size_t i = 0; go_on && !stop_ && go_on(); ++i) send(more[i % more.size()]);
       done_ = true;
     });

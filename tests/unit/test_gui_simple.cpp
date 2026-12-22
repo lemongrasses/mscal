@@ -744,5 +744,32 @@ TEST_F(GuiSimple, TheProgramComputesOnlyWhatIsEnoughUnlessAsked) {
   }
 }
 
+// Each corner was taken from a little further in, and the board comes back in the same pose, now far enough out: it is refused
+// as not new, and the page says what to change.
+TEST_F(GuiSimple, ACornerShownTheSameWayAgainIsExplained) {
+  open_with_board();
+  source([](ScriptedDevice& d) {
+    d.images = board_images(20);
+    for (const int far_out : {16, 2, 0}) d.images.erase(d.images.begin() + far_out);
+    const auto in_the_corners = [](double from_the_edge) {
+      std::vector<mscal::testing::Pose> p(4);
+      for (auto& x : p) x.rvec = {0.45, -0.35, 0.1}, x.tvec = {-0.12, -0.07, 0.6};
+      mscal::testing::push_to_edges(p, 8 * 0.03, 5 * 0.03, mscal::testing::kK, {640, 480}, 1, 0.045, from_the_edge);
+      std::vector<cv::Mat> out;
+      for (const auto& x : p) out.push_back(mscal::testing::render_checkerboard(mscal::testing::kK, x, 6, 9, 0.03, {640, 480}));
+      return out;
+    };
+    for (auto& img : in_the_corners(40)) d.images.push_back(img);
+    d.more = in_the_corners(4);
+    d.repeats = 4;
+    d.finite = false;
+    d.go_on = [] { return true; };
+  });
+  b("simple_start")->click();
+  ASSERT_TRUE(wait_until([&] { return text("simple_hint").rfind("Tilt the board differently here", 0) == 0; }, kHang)) << text("simple_hint");
+  EXPECT_EQ(headline(), "NOT ENOUGH YET");
+  shot("4a_tilt_differently");
+}
+
 }  // namespace
 }  // namespace mscal::gui

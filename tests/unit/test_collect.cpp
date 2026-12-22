@@ -765,6 +765,33 @@ TEST(CollectVerdictTest, NotesOfAResultDecideNothing) {
   }
 }
 
+// A picture that reaches far out and is held still, but is like one taken before, is not taken: asking for the corner again
+// would lead nowhere.
+TEST(CollectVerdictTest, ARefusedPictureInACornerSaysWhatToChange) {
+  CollectVerdict v;
+  v.corner = 0;
+  v.map.go_to = {{30, 30}};
+  v.next = "Bring the board right into the top left corner of the picture.";
+  v.map.centre_x = 320, v.map.centre_y = 240, v.map.reached_px = 300;
+  const std::string corner = v.next;
+  CaptureFrame f;
+  f.detected = true;
+  f.corners = {{320, 240}, {320, 10}};  // 230 px: nearer than what is reached
+  EXPECT_FALSE(ask_for_another_pose(v, f));
+  EXPECT_EQ(v.next, corner);
+  f.corners.push_back({20, 40});  // 361 px, top left
+  for (const std::optional<int> asked : {std::optional<int>(3), std::optional<int>()}) {  // another corner, or something else
+    CollectVerdict other = v;
+    other.corner = asked;
+    EXPECT_FALSE(ask_for_another_pose(other, f));
+    EXPECT_EQ(other.next, corner);
+    EXPECT_TRUE(other.map.go_to.has_value());
+  }
+  ASSERT_TRUE(ask_for_another_pose(v, f));
+  EXPECT_EQ(v.next.rfind("Tilt the board differently here", 0), 0u) << v.next;
+  EXPECT_FALSE(v.map.go_to.has_value());  // it is there
+}
+
 // The live view saw pictures that never reached the disk: the recording decides, and the page says that it changed.
 TEST_F(CollectTest, TheRecordingDecidesAgainstTheLiveView) {
   auto dev = std::make_unique<ScriptedDevice>();

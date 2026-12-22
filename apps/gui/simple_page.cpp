@@ -600,8 +600,8 @@ void SimplePage::poll() {
   engine::CollectPreview p;
   if (collector_->preview(p, shown_)) {
     shown_ = p.serial;
-    QString badge = p.taken ? "✓ taken" : !p.detected ? "no board" : s.moving_too_fast ? "hold still" : "board found";
-    QColor color(p.taken || (p.detected && !s.moving_too_fast) ? kGreen : kAmber);
+    QString badge = p.taken ? "✓ taken" : !p.detected ? "no board" : s.moving_too_fast ? "hold still" : s.too_similar ? "tilt differently" : "board found";
+    QColor color(p.taken || (p.detected && !s.moving_too_fast && !s.too_similar) ? kGreen : kAmber);
     if (engine::uses_lidar(kind_)) badge = "newest scan, from above", color = QColor(kGray);
     view_->set_preview(std::move(p), badge, color);
   }

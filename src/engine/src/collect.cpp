@@ -133,6 +133,7 @@ CollectVerdict judge_intrinsics(const CaptureCoverage& c, const RadialReach& r, 
   if (c.accepted == 0) v.next = "Show the whole board to the camera and hold it still for a moment.";
   else if (t.solved && !tilted) v.next = "Tilt the board more: turn its left side, then its top, 20 to 40 degrees away from you.";
   else if (c.accepted >= 8 && !reached) {
+    v.corner = static_cast<int>(far);
     v.next = std::string("Bring the board right into the ") + quarter[far] + " corner of the picture.";
     // On the circle to reach, towards that corner of the picture.
     const double dx = (far == 1 || far == 2 ? r.width : 0) - r.centre_x, dy = (far >= 2 ? r.height : 0) - r.centre_y;
@@ -145,6 +146,19 @@ CollectVerdict judge_intrinsics(const CaptureCoverage& c, const RadialReach& r, 
   if (m.width == 0) m.go_to.reset();  // no picture yet
   if (v.enough && !better.empty()) v.notes.push_back("For an even better result: " + better);
   return v;
+}
+
+bool ask_for_another_pose(CollectVerdict& v, const CaptureFrame& f) {
+  if (v.enough || !v.corner || !f.detected) return false;
+  double far = 0;
+  for (const auto& c : f.corners) {
+    const double dx = c[0] - v.map.centre_x, dy = c[1] - v.map.centre_y;
+    if ((dy >= 0 ? (dx >= 0 ? 2 : 3) : (dx >= 0 ? 1 : 0)) == *v.corner) far = std::max(far, std::hypot(dx, dy));
+  }
+  if (far <= v.map.reached_px) return false;
+  v.map.go_to.reset();  // the board is there
+  v.next = "Tilt the board differently here: a picture like this one is taken already.";
+  return true;
 }
 
 CollectVerdict judge_intrinsics_live(const CaptureCoverage& coverage, const RadialReach& reach, const RadialReach& fitted,
@@ -728,7 +742,7 @@ struct Collector::Impl final : RecordObserver {
         if (st.camera_frames > 1) interval = static_cast<double>(image_last - image_first) * 1e-9 / static_cast<double>(st.camera_frames - 1);
       }
       Result<CaptureFrame> f = make_error("collect", "no frame");
-      bool taken = false, too_fast = false;
+      bool taken = false, too_fast = false, like_another = false, too_similar = false;
       CollectVerdict v;
       if (rig) {
         for (const auto& x : samples) rig->push_imu(x);
@@ -747,6 +761,8 @@ struct Collector::Impl final : RecordObserver {
           if (f.value().novelty > CaptureOptions{}.min_novelty) {
             too_fast = !still;
             if (still && camera->accept(f.value().index).ok()) taken = true;
+          } else {
+            like_another = still;
           }
         }
         update_trial();
@@ -754,6 +770,7 @@ struct Collector::Impl final : RecordObserver {
                                   camera->board_settled(), said_enough);
         awaited = !v.enough && judge_intrinsics(camera->coverage(), camera->radial_reach(&trial), trial, limits, kLiveMargin).enough;
         if (awaited) trial_next = std::min(trial_next, std::chrono::steady_clock::now());
+        if (like_another) too_similar = ask_for_another_pose(v, f.value());
       }
       if (!f.ok()) {
         std::lock_guard<std::mutex> lock(mu);
@@ -766,6 +783,7 @@ struct Collector::Impl final : RecordObserver {
       st.with_target += f.value().detected ? 1 : 0;
       if (camera) st.taken = camera->accepted().size();
       st.moving_too_fast = too_fast;
+      st.too_similar = too_similar;
       said_enough = v.enough;
       show_live(std::move(v));
     }

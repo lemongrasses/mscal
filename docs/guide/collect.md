@@ -37,6 +37,7 @@ sensors, a recording. **Advanced…** has everything else (LiDAR + camera, IMU n
 | Nothing arrives on … | The sensor's driver is not running, or runs on another ROS domain (Settings) |
 | The board is not recognised | The board in Settings is not the one in view |
 | NOT ENOUGH | The bars show what is missing. **Compute anyway** is possible; the result's checks decide. After Stop nothing is calculated by itself from such a recording |
+| Tilt the board differently here … | The board reaches the corner, but this picture is too like an earlier one to be taken. Tilt it another way or change the distance, then hold still |
 | Nearly there: hold on … | The newest pictures are being checked. Keep the board in view for a few seconds |
 | The IMU's own timestamps stand still | The IMU has no satellite time. The rotation can be found; the time offset will be inexact |
 | … were lost between the driver and mscal | The computer or the network was too busy for every picture to arrive. A few do little harm; with many, close other programs and collect again |
