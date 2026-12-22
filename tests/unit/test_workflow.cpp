@@ -12,6 +12,7 @@
 
 #include "mscal/core/ids.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/evidence.hpp"
 #include "mscal/engine/workflow.hpp"
 #include "synthetic.hpp"
 
@@ -324,6 +325,7 @@ class WorkflowStatesTest : public WorkflowTest {
     model::Validation v;
     v.run_id = r.id;
     v.mode = ValidationMode::Acceptance;
+    v.task_id = r.task_id;      // as the program writes it
     v.acceptance_revision = 1;  // a new task's revision
     v.compatibility = "compatible";
     v.outcome = outcome;
@@ -722,6 +724,186 @@ TEST_F(TwoMethodsTest, LimitsOfOneMethodDoNotJudgeTheResultOfAnother) {
   EXPECT_EQ(judged(), before);  // the adopted result is the other method's
   ASSERT_TRUE(engine_->apply_acceptance(second.id, {{"second_only", 2.0}}, {}).ok());
   EXPECT_EQ(judged(), before + 1);  // its own method's task judges it again, as before
+}
+
+// KI-27: two tasks for the same sensors and the same method, limits applied in both, equal revision numbers.
+// The run of the first is adopted. What the second task's limits say must not reach it.
+class TwoTasksTest : public TwoMethodsTest {
+ protected:
+  void SetUp() override {
+    TwoMethodsTest::SetUp();
+    one_ = intrinsics_task();
+    two_ = intrinsics_task();
+    run_ = run(one_.id);
+    ASSERT_EQ(run_.status, RunStatus::Succeeded) << run_.message;
+    const auto v = engine_->validate(run_.id, ValidationMode::Acceptance).value();
+    ASSERT_EQ(v.outcome, Outcome::Passed);
+    ASSERT_TRUE(engine_->adopt(v.id, "t").ok());
+  }
+  void apply(const model::Task& task, double rms_px) {
+    const auto t = engine_->apply_acceptance(task.id, {{"rms_px", rms_px}}, {});
+    ASSERT_TRUE(t.ok()) << t.error().to_string();
+    ASSERT_EQ(t.value().acceptance.revision, 2);  // equal in both tasks: without that the case is another one
+  }
+  // The record an old program left: this run, judged by the second task's limits.
+  std::string old_judgement_of_the_second_task(Outcome expected) {
+    const auto other = run(two_.id);
+    EXPECT_EQ(other.status, RunStatus::Succeeded) << other.message;
+    auto v = engine_->validate(other.id, ValidationMode::Acceptance).value();
+    EXPECT_EQ(v.outcome, expected);
+    EXPECT_EQ(v.task_id, two_.id);
+    EXPECT_EQ(v.acceptance_revision, 2);
+    v.id.clear();
+    v.created_at.clear();
+    v.run_id = run_.id;
+    return engine_->store().add_validation(v).value().id;
+  }
+  std::string own_judgement() {
+    std::string id;
+    for (const auto& v : engine_->store().validations()) {
+      if (v.run_id == run_.id && v.task_id == one_.id) id = v.id;
+    }
+    return id;
+  }
+  // A result of a third task takes the place of the run.
+  void replace() {
+    const auto r = run(intrinsics_task().id);
+    const auto v = engine_->validate(r.id, ValidationMode::Acceptance).value();
+    ASSERT_TRUE(engine_->adopt(v.id, "t").ok());
+  }
+  std::string old_judgement_after(double rms_px, Outcome expected) {
+    apply(two_, rms_px);
+    return old_judgement_of_the_second_task(expected);
+  }
+  int judgements_of_the_run() {
+    int n = 0;
+    for (const auto& v : engine_->store().validations()) n += v.run_id == run_.id ? 1 : 0;
+    return n;
+  }
+  // Every record on disk, byte for byte.
+  std::map<std::string, std::string> records() {
+    std::map<std::string, std::string> out;
+    for (const char* dir : {"validations", "runs", "tasks", "active"}) {
+      for (const auto& f : fs::recursive_directory_iterator(root_ / dir)) {
+        if (!f.is_regular_file()) continue;
+        std::ifstream in(f.path(), std::ios::binary);
+        out[f.path().string()] = std::string(std::istreambuf_iterator<char>(in), {});
+      }
+    }
+    return out;
+  }
+  // The standing of the adopted result, in every place that gives it or uses it.
+  void expect_valid(bool valid, const std::string& when) {
+    SCOPED_TRACE(when);
+    const auto slots = engine_->active_slots();
+    ASSERT_EQ(slots.size(), 1u);
+    EXPECT_EQ(slots[0].reasons.empty(), valid) << (slots[0].reasons.empty() ? "" : slots[0].reasons.front());
+    const std::string label = valid ? "Adopted" : "Outdated — acceptance settings changed";
+    EXPECT_EQ(find(plan_workflow(*engine_), slots[0].slot_key)->label, label);
+    EXPECT_EQ(describe_run(*engine_, run_).label, label);
+    EXPECT_EQ(result_evidence(*engine_, run_.id).value().validation_id, own_judgement());  // the checks shown beside it
+    ExportOptions o;
+    for (const bool by_run : {false, true}) {
+      o.out_dir = root_ / "exports" / new_id("t");
+      const auto x = by_run ? engine_->export_run(run_.id, slots[0].validation.id, o) : engine_->export_slot(slots[0].slot_key, o);
+      ASSERT_TRUE(x.ok()) << x.error().to_string();
+      EXPECT_EQ(x.value().formal, valid);
+      std::ifstream in(o.out_dir / "calibration.json");
+      const auto doc = model::Json::parse(in);
+      EXPECT_EQ(doc["status"], valid ? "formal" : "diagnostic");
+      EXPECT_EQ(doc["state"], label);
+    }
+    // A run that needs these intrinsics takes them only when they are valid.
+    const auto needs = camera_imu_task(kSecond).value();
+    ASSERT_TRUE(engine_->set_task_input_source(needs.id, "intrinsics", "").ok());
+    const auto started = engine_->start_run(needs.id);
+    EXPECT_EQ(started.ok(), valid);
+    if (started.ok()) {
+      const auto r = started.value()->wait().value();
+      ASSERT_EQ(r.inputs.size(), 1u);
+      EXPECT_EQ(r.inputs[0].run_id, run_.id);
+    } else {
+      EXPECT_EQ(started.error().code, "run.missing_input");
+    }
+  }
+
+  static constexpr double kLoose = 1.0, kStrict = 1e-9;
+  model::Task one_, two_;
+  model::Run run_;
+};
+
+TEST_F(TwoTasksTest, StrictLimitsOfAnotherTaskDoNotTakeAGoodResultAway) {
+  apply(one_, kLoose);
+  expect_valid(true, "own limits");
+  const int before = judgements_of_the_run();
+  apply(two_, kStrict);
+  EXPECT_EQ(judgements_of_the_run(), before);
+  expect_valid(true, "after the other task's strict limits");
+}
+
+TEST_F(TwoTasksTest, LooseLimitsOfAnotherTaskDoNotMakeAFailedResultValid) {
+  apply(one_, kStrict);
+  expect_valid(false, "own limits");
+  const int before = judgements_of_the_run();
+  apply(two_, kLoose);
+  EXPECT_EQ(judgements_of_the_run(), before);
+  expect_valid(false, "after the other task's loose limits");
+}
+
+TEST_F(TwoTasksTest, AnOldWorkspaceWithSuchAJudgementReadsRight) {
+  for (const bool good : {true, false}) {
+    if (!good) {
+      TearDown();
+      SetUp();
+      if (HasFatalFailure()) return;
+    }
+    apply(one_, good ? kLoose : kStrict);
+    apply(two_, good ? kStrict : kLoose);
+    old_judgement_of_the_second_task(good ? Outcome::Failed : Outcome::Passed);
+    engine_.reset();
+    const auto before = records();
+    engine_ = Engine::open_workspace(root_).value();
+    engine_->active_slots();
+    plan_workflow(*engine_);
+    EXPECT_EQ(records(), before);  // reading it changes nothing
+    expect_valid(good, good ? "good result, judged as failed by the other" : "failed result, judged as passed by the other");
+  }
+}
+
+TEST_F(TwoTasksTest, AReplacedResultIsNotAdoptedAgainThroughTheOtherTasksJudgement) {
+  apply(one_, kStrict);
+  const auto others = old_judgement_after(kLoose, Outcome::Passed);
+  replace();
+  const auto p = engine_->preview_adopt(others).value();
+  EXPECT_FALSE(p.allowed);
+  ASSERT_EQ(p.blockers.size(), 1u);  // nothing else stands in the way
+  EXPECT_NE(p.blockers[0].find("another task"), std::string::npos) << p.blockers[0];
+  EXPECT_FALSE(engine_->adopt(others, "t").ok());
+  EXPECT_FALSE(engine_->preview_adopt(own_judgement()).value().allowed);  // failed
+  EXPECT_EQ(describe_run(*engine_, run_).label, "Validation failed");
+}
+
+TEST_F(TwoTasksTest, AReplacedResultIsAdoptedAgainThroughItsOwnJudgement) {
+  apply(one_, kLoose);
+  old_judgement_after(kStrict, Outcome::Failed);
+  replace();
+  EXPECT_EQ(describe_run(*engine_, run_).label, "Validated — ready to adopt");
+  const auto a = engine_->adopt(own_judgement(), "t");
+  ASSERT_TRUE(a.ok()) << a.error().to_string();
+  expect_valid(true, "adopted again");
+}
+
+TEST_F(TwoTasksTest, AResultAnOldProgramAdoptedThroughTheOtherTasksJudgementIsNotValid) {
+  apply(one_, kStrict);
+  const auto others = old_judgement_after(kLoose, Outcome::Passed);
+  replace();
+  model::AdoptionEvent e;
+  e.type = "adopt";
+  e.slot_key = key("camera_intrinsics", {"cam0"});
+  e.run_id = run_.id;
+  e.validation_id = others;
+  ASSERT_TRUE(engine_->store().append_event(e).ok());
+  expect_valid(false, "adopted by an old program");
 }
 
 TEST(Workflow, EmptyWorkspaceAsksForSensors) {

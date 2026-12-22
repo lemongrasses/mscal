@@ -35,7 +35,7 @@ struct TaskSpec {
   std::string name;
   std::string kind;
   std::vector<std::string> sensors;
-  std::string algorithm_id;           // empty: the only algorithm for `kind`
+  std::string algorithm_id;           // empty: the default algorithm of `kind`
   Json settings = Json::object();     // merged over the algorithm defaults
   std::vector<std::string> dataset_ids;
   model::ValidationDataSpec validation_data;
@@ -168,6 +168,16 @@ struct ExportResult {
   std::vector<fs::path> files;
 };
 
+// Whose limits a judgement of a run was made with. Only those of the run's own task count: an acceptance revision
+// counts the changes of one task's limits, and up to 0.1.0 another task's limits could judge a run too (KI-27).
+bool judged_by_own_task(const model::Validation& v, const model::Run& run);
+
+// The judgement of `run` that counts: the newest of this mode made for the run's own task; with `revision`, only
+// one made at that acceptance revision. Null when there is none. Points into `validations`.
+const model::Validation* judgement_of(const std::vector<model::Validation>& validations, const model::Run& run,
+                                      model::ValidationMode mode = model::ValidationMode::Acceptance,
+                                      std::optional<int> revision = std::nullopt);
+
 class Engine {
  public:
   static Result<std::unique_ptr<Engine>> create_workspace(const fs::path& root, const std::string& name,
@@ -200,8 +210,8 @@ class Engine {
   Result<model::Task> set_task_input_source(const std::string& task_id, const std::string& input,
                                             const std::string& parameter_set_id);
   Result<model::Task> update_task_settings(const std::string& task_id, const Json& patch);
-  // Formally applies new acceptance settings: bumps the acceptance revision and re-evaluates
-  // the Active result of the task's slot with a new Acceptance validation (no solver).
+  // Formally applies new acceptance settings: bumps the acceptance revision and re-evaluates the Active
+  // result of the task's slot with a new Acceptance validation (no solver), when a run of this task made it.
   Result<model::Task> apply_acceptance(const std::string& task_id, const Json& thresholds,
                                        const std::vector<std::string>& enabled_optional_checks);
 

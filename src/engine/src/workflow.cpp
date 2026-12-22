@@ -255,12 +255,10 @@ SlotLabel describe_run(Engine& engine, const model::Run& run) {
     return {StepPhase::Outdated, "Outdated — upstream result changed", l.caution};
   }
   const auto validations = engine.store().validations();  // kept alive: `acc` points into it
-  const model::Validation* acc = nullptr;
-  for (const auto& v : validations) {
-    if (v.run_id == run.id && v.mode == model::ValidationMode::Acceptance) acc = &v;
-  }
   auto task = engine.store().task(run.task_id);
-  if (!acc || (task.ok() && acc->acceptance_revision != task.value().acceptance.revision)) {
+  const auto* acc = judgement_of(validations, run, model::ValidationMode::Acceptance,
+                                 task.ok() ? std::optional<int>(task.value().acceptance.revision) : std::nullopt);
+  if (!acc) {
     return {StepPhase::NotValidated, "Not validated", l.caution};
   }
   if (acc->outcome == model::Outcome::Passed) {
@@ -436,13 +434,10 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
     return order_of(a.step.sensors) < order_of(b.step.sensors);
   });
 
-  // Newest acceptance validation of a run, if any.
-  auto acceptance_of = [&](const model::Run& run) -> const model::Validation* {
-    const model::Validation* acc = nullptr;
-    for (const auto& v : validations) {
-      if (v.run_id == run.id && v.mode == model::ValidationMode::Acceptance) acc = &v;
-    }
-    return acc;
+  // The acceptance validation of a run that counts under its task's present settings, if any.
+  auto acceptance_of = [&](const model::Run& run, const model::Task* task) {
+    return judgement_of(validations, run, model::ValidationMode::Acceptance,
+                        task ? std::optional<int>(task->acceptance.revision) : std::nullopt);
   };
   // Progress of a run that is not (yet) the Active one.
   auto progress = [&](const model::Run& run, const model::Task* task) {
@@ -479,13 +474,12 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
     std::size_t exploratory = 0;
     for (const auto& v : validations) exploratory += v.run_id == run.id && v.mode == model::ValidationMode::Exploratory ? 1 : 0;
     if (exploratory) p.details.push_back(std::to_string(exploratory) + " exploratory validation(s); they cannot be adopted.");
-    const auto* acc = acceptance_of(run);
-    const int revision = task ? task->acceptance.revision : 0;
-    if (!acc || (task && acc->acceptance_revision != revision)) {
+    const auto* acc = acceptance_of(run, task);
+    if (!acc) {
       p.state = StepState::NeedsValidation;
       p.action = StepAction::Validate;
       p.summary = "The last run succeeded (" + run.message + "); validate it.";
-      if (acc) p.details.push_back("Acceptance settings changed since its last validation.");
+      if (judgement_of(validations, run)) p.details.push_back("Acceptance settings changed since its last validation.");
       return p;
     }
     p.validation_id = acc->id;
@@ -590,9 +584,8 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
       for (auto it = slot_runs.rbegin(); it != slot_runs.rend(); ++it) {
         const model::Run* r = *it;
         if (r == newest || r->status != model::RunStatus::Succeeded) continue;
-        const auto* acc = acceptance_of(*r);
-        const auto* t = find_task(r->task_id);
-        if (!acc || acc->outcome != model::Outcome::Passed || (t && acc->acceptance_revision != t->acceptance.revision)) continue;
+        const auto* acc = acceptance_of(*r, find_task(r->task_id));
+        if (!acc || acc->outcome != model::Outcome::Passed) continue;
         const auto issues = engine.run_issues(*r, false);
         if (std::find(issues.begin(), issues.end(), SlotIssue::StaleUpstream) != issues.end()) continue;
         if (active.count(s.slot_key) && active[s.slot_key]->active.run_id == r->id) continue;

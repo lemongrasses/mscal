@@ -434,7 +434,7 @@ Result<model::Task> Engine::apply_acceptance(const std::string& task_id, const J
   const std::string key = model::slot_key(task.kind, task.sensors);
   for (const auto& s : active_slots()) {
     if (s.slot_key != key) continue;
-    if (s.run.algorithm_id != task.algorithm_id) continue;  // another method's result has its own checks and limits
+    if (s.run.task_id != task.id) continue;  // another task's result has its own limits (KI-27)
     auto v = validate_locked(s.run, task, model::ValidationMode::Acceptance);
     if (!v.ok()) return v.error();
   }
@@ -790,6 +790,17 @@ std::vector<SlotIssue> Engine::run_issues(const model::Run& run, bool verify_dat
   return issues;
 }
 
+bool judged_by_own_task(const model::Validation& v, const model::Run& run) { return v.run_id == run.id && v.task_id == run.task_id; }
+
+const model::Validation* judgement_of(const std::vector<model::Validation>& validations, const model::Run& run,
+                                      model::ValidationMode mode, std::optional<int> revision) {
+  const model::Validation* newest = nullptr;
+  for (const auto& v : validations) {
+    if (judged_by_own_task(v, run) && v.mode == mode && (!revision || v.acceptance_revision == *revision)) newest = &v;
+  }
+  return newest;
+}
+
 std::vector<SlotStatus> Engine::active_slots(bool verify_datasets) {
   std::map<std::string, model::AdoptionEvent> latest;
   for (const auto& e : store_->events()) {
@@ -812,16 +823,11 @@ std::vector<SlotStatus> Engine::active_slots(bool verify_datasets) {
     s.validation = v.value();
     s.task_id = s.run.task_id;
     auto t = store_->task(s.run.task_id);
-    if (t.ok() && t.value().acceptance.revision > s.validation.acceptance_revision) {
-      // Formally applied newer acceptance settings: use the newest acceptance validation.
-      const model::Validation* newest = nullptr;
+    if (t.ok() && (t.value().acceptance.revision > s.validation.acceptance_revision || !judged_by_own_task(s.validation, s.run))) {
+      // Formally applied newer acceptance settings, or adopted through another task's judgement (possible up to
+      // 0.1.0, KI-27): use the newest acceptance validation that counts.
       const auto all = store_->validations();
-      for (const auto& x : all) {
-        if (x.run_id == s.run.id && x.mode == model::ValidationMode::Acceptance &&
-            x.acceptance_revision == t.value().acceptance.revision) {
-          newest = &x;
-        }
-      }
+      const auto* newest = judgement_of(all, s.run, model::ValidationMode::Acceptance, t.value().acceptance.revision);
       if (!newest) {
         s.reasons.push_back("invalid: not re-evaluated under acceptance revision " +
                             std::to_string(t.value().acceptance.revision));
@@ -896,6 +902,7 @@ Result<AdoptPreview> Engine::preview_adopt_impl(const std::string& validation_id
   if (run.status != RunStatus::Succeeded) p.blockers.push_back("run status is " + model::to_string(run.status));
   if (val.mode != model::ValidationMode::Acceptance) p.blockers.push_back("validation is exploratory, not acceptance");
   if (val.outcome != model::Outcome::Passed) p.blockers.push_back("validation outcome is " + model::to_string(val.outcome));
+  if (!judged_by_own_task(val, run)) p.blockers.push_back("validation used the limits of another task (" + val.task_id + ")");
   if (val.acceptance_revision != t.value().acceptance.revision) {
     p.blockers.push_back("validation used acceptance revision " + std::to_string(val.acceptance_revision) +
                          "; current is " + std::to_string(t.value().acceptance.revision));

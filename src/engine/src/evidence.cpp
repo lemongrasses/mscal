@@ -764,11 +764,8 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
   if (algo) ev.caution = algo->info().caution;
 
   const auto all = engine.store().validations();
-  const model::Validation* val = nullptr;
-  for (const auto& v : all) {
-    if (v.run_id != run.id) continue;
-    if (!val || v.mode == model::ValidationMode::Acceptance || val->mode != model::ValidationMode::Acceptance) val = &v;
-  }
+  const auto* val = judgement_of(all, run);
+  if (!val) val = judgement_of(all, run, model::ValidationMode::Exploratory);
   if (val) {
     ev.validation_id = val->id;
     ev.validation_outcome = model::to_string(val->outcome);

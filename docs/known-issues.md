@@ -28,6 +28,25 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   read. A JPEG that was cut off comes back with a part of the picture.
 - Fix: all three searches turn the exception into an error that names the file. Tests: `Print.APictureThatThrowsIsAnErrorNotTheEndOfTheProgram` and the one of the same name in `CaptureTest`.
 
+## KI-27 The limits of one task could judge the adopted result of another — in 0.1.0 (4922a9b), fixed in the next version
+
+- Needs all of this: two tasks for the same sensors and the same method, limits applied in both ("Apply acceptance settings" on the Task page, or `mscal task
+  acceptance`), and as many times in one as in the other. The simple page cannot change limits.
+- Effect, on the adopted result of the first task:
+  - The second task's stricter limits: a good result is shown as "Outdated — acceptance settings changed".
+  - The second task's looser limits: **a result that fails its own limits is shown as "Adopted"**.
+  - Such a result, once replaced by another, could be adopted again through the second task's judgement.
+- Cause: applying limits judged the adopted result whichever task it came from, and the state was read from the newest judgement with the same revision number,
+  whichever task that was made for.
+- Is a workspace concerned? Compare `task_id` in each file of `validations/` with `task_id` in `runs/<its run_id>/run.json`. Different, and the
+  `acceptance_revision` equal to that of the run's own task (`tasks/<id>.json`): concerned.
+- Until then: apply the first task's own limits once more. Its result is judged again and shown right, as long as the numbers stay different.
+- Fixed: limits judge only a result of their own task, and only such judgements count, for the state, the shown checks and adoption. Nothing stored is changed; an
+  old workspace reads right as it is.
+- Evidence: synthetic tests (`TwoTasksTest`: they fail on the old engine): state, step label, checks shown, adoption, export, input check of a new run. `mscal status`,
+  the test for a concerned workspace and the way out: tried with the program before the fix, on a synthetic workspace. The Status page takes the same state: from
+  reading.
+
 ## KI-23 A bent board gives a wrong focal length, and no check sees it — open, found 2026-12-22
 
 - Seen: the rig's AprilGrid gives 2173 px, the checkerboard 2420 px. The AprilGrid is bent: its edges 7 mm (left, right) and 3 mm (top, bottom) behind the middle, as
