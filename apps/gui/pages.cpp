@@ -849,8 +849,8 @@ void TaskPage::apply_acceptance() {
     if (spec && spec->check_class == model::CheckClass::Optional && en && en->isChecked()) optional.push_back(id);
   }
   if (QMessageBox::question(this, "Apply acceptance settings",
-                            "Formally apply these acceptance settings? The Active result of this task's slot is "
-                            "re-evaluated (no re-solve) and may become invalid.") != QMessageBox::Yes) {
+                            "Formally apply these acceptance settings? If the Active result comes from this task, it is re-evaluated "
+                            "(no re-solve) and may become invalid. A result of another task is not affected.") != QMessageBox::Yes) {
     return;
   }
   auto t = engine_->apply_acceptance(task_id_, thresholds, optional);

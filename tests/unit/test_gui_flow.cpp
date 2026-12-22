@@ -495,7 +495,13 @@ TEST(GuiFlow, StricterAcceptanceMakesTheAdoptedResultOutdated) {
   for (int r = 0; r < acc->rowCount(); ++r) {
     if (acc->item(r, 0)->text() == "Reprojection RMS (calibration views)") qobject_cast<QDoubleSpinBox*>(acc->cellWidget(r, 2))->setValue(0.0001);
   }
-  on_modal([](QWidget* m) { qobject_cast<QMessageBox*>(m)->button(QMessageBox::Yes)->click(); });
+  on_modal([](QWidget* m) {
+    auto* q = qobject_cast<QMessageBox*>(m);
+    // It says whose result can change: that of this task, never that of another.
+    EXPECT_TRUE(q->text().contains("If the Active result comes from this task") && q->text().contains("may become invalid") && q->text().contains("A result of another task is not affected"))
+        << q->text().toStdString();
+    q->button(QMessageBox::Yes)->click();
+  });
   button(tasks, "Apply acceptance settings (formal)")->click();
   auto* wf = qobject_cast<WorkflowPage*>(open_tab(w, "Workflow"));
   const auto* s = step_of(wf, "camera_intrinsics");
