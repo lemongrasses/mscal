@@ -732,3 +732,28 @@ A smaller reprojection error alone is no reason for a choice.
 6. No checkerboard changes.
 
 The stored results are older than today's way of deciding whether the corners are separated, so the groups may turn out a little different.
+
+### Amendment 9a (2026-12-23): "no refinement" is a candidate too
+
+**Added after the simulated boards were seen**, and before any real recording was calculated with it. Stop signs, data and the rule of choice are unchanged.
+
+- **What was seen** (300 kinds of pictures, 6 of each; today's library, the change applied outside it). Before the change the corners are off by +0.500 / +0.501 px (x / y) separated and
+  +0.496 / +0.497 px not separated and not refined; the checkerboard in the same pictures by 0.000 / 0.000. So sign 7 does not fire.
+  With the half pixel out, not separated corners are 0.086 px (RMS) from the truth without refinement, and 0.538 px with today's window of 2 px.
+- **Why:** the library fits lines to the tag's edges, over their whole length. The refinement looks at a small window around the corner, and across a gap between the black squares that window holds two
+  corners. Larger windows hold more of both, and are worse in the simulation wherever there is a gap.
+- **The candidate:** no refinement of not separated corners (`subpix_window` 0). Separated corners are not refined today, so then both are treated alike.
+- **Against it:** the simulation is ideal (straight edges, even blur, no lens distortion, no ink that ran). EuRoC and TUM-VI decide. If it breaks a stop sign there, it is out like any other candidate.
+- **The 2 px window stays the one all are compared with** (rule 1), after the half pixel is out.
+
+What it would change for stored tasks, if it wins:
+
+- Every run stores `subpix_window` in its resolved target, and so do tasks made by the page. A stored 2 goes on meaning 2: such a task, run again, gets corners without the half pixel but still refined with 2 px. It
+  cannot be told whether somebody chose the 2 or only got the default, so it is not changed silently. Only targets made after the change get 0.
+- An old record without the field goes on meaning 2.
+- A run says in its resolved target what it used, so two runs of different age can be told apart.
+- With an AprilGrid whose print is not stated, the program compares both ways of finding corners by how flat the board comes out. Other corners can turn that decision round. Every recording in which it does is listed.
+
+The page searches large pictures at half size. There +0.056 / +0.058 px stay on average with the half pixel out (measured, simulated boards, separated), inside the 0.1 px. Where
+they come from is *read in the library's code, not measured*: the half-size picture takes every second pixel, so the first guess of an edge lies half a pixel too far right and
+down; the search along the edge then takes a weighted mean over 3 px to either side of that guess, and an edge blurred wider than that keeps a little of it.
