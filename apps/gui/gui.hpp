@@ -795,7 +795,9 @@ class SimplePage : public Page {
   void show_bars(const std::vector<engine::CollectBar>& collected, const std::vector<engine::CollectBar>& result = {});
   void show_pose(const std::optional<engine::SensorPose>& pose);  // in place of the picture; none: the picture
   void set_details(const QStringList& lines);  // behind "Details"; none: no button
-  void say(const QString& headline, Tone tone, const QString& hint, const QStringList& notes = {}, const engine::Instruction& ask = {});
+  // `details`: lines for behind "Details", below the sentence a picture stands for.
+  void say(const QString& headline, Tone tone, const QString& hint, const QStringList& notes = {}, const engine::Instruction& ask = {},
+           const QStringList& details = {});
   bool eventFilter(QObject* o, QEvent* e) override;
   void fit_side();   // type and columns by the room there is
   void mark_next();  // the one step to take next, of the buttons as they are now

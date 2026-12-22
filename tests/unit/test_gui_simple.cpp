@@ -29,6 +29,7 @@
 #include "look.hpp"
 #include "gui_test_util.hpp"
 #include "lidar_imu_scene.hpp"
+#include "pose_scene.hpp"
 #include "mscal/core/fs.hpp"
 #include "mscal/core/ids.hpp"
 #include "mscal/devices/sources.hpp"
@@ -966,6 +967,52 @@ class GuiSimpleCorner : public GuiSimple {
 };
 TEST_F(GuiSimpleCorner, ShownTheSameWayAgainFarEnoughOut) { comes_back(4, "Tilt the board differently here", "4a_tilt_differently"); }
 TEST_F(GuiSimpleCorner, ShownTheSameWayAgainNotFarEnoughOut) { comes_back(28, "Further into the ", "4b_further"); }
+
+// KI-21: what times each stream is under Details while collecting and after the check. Once opened it stays open while the numbers change.
+TEST_F(GuiSimple, DetailsSayWhatTimesTheCameraAndTheImu) {
+  {
+    auto e = Engine::create_workspace(root_ / "ws", "ws", model::WorkspaceKind::Project).value();
+    CollectSettings s;
+    s.target = kBoard;
+    ASSERT_TRUE(s.save(*e).ok());
+    // Step 2 needs a camera calibration in use.
+    model::Run r;
+    r.id = new_id("run"), r.kind = "camera_intrinsics", r.algorithm_id = "camera_intrinsics.opencv", r.status = model::RunStatus::Succeeded;
+    r.sensors = {engine::collect_sensor(*e, model::SensorRole::Camera).value()};
+    ASSERT_TRUE(e->store().begin_run(r).ok());
+    ASSERT_TRUE(e->store().seal_run(r).ok());
+    auto v = mscal::testing::pose_validation(model::Outcome::Passed);
+    v.run_id = r.id;
+    const auto added = e->store().add_validation(v);
+    ASSERT_TRUE(added.ok());
+    model::AdoptionEvent ev;
+    ev.type = "adopt", ev.slot_key = model::slot_key(r.kind, r.sensors), ev.run_id = r.id, ev.validation_id = added.value().id;
+    ASSERT_TRUE(e->store().append_event(ev).ok());
+  }
+  ASSERT_TRUE(open());
+  b("simple_camera_imu")->click();
+  source([](ScriptedDevice& d) {
+    d.images = board_images(40), d.with_imu = true, d.finite = false;
+    d.go_on = [] { return true; };  // until Stop
+  });
+  const auto says_both = [&] {
+    const std::string t = text("simple_details_text");
+    return t.find("• Camera: timed by arrival (it has no times of its own)") != std::string::npos && t.find("• IMU: timed by ") != std::string::npos;
+  };
+  b("simple_start")->click();
+  ASSERT_TRUE(wait_until([&] { return says_both(); }, kHang)) << headline() << text("simple_hint");
+  EXPECT_FALSE(b("simple_details")->isChecked());
+  EXPECT_FALSE(page().findChild<QLabel*>("simple_details_text")->isVisible());
+  b("simple_details")->click();
+  const std::string then = text("simple_notes");
+  ASSERT_TRUE(wait_until([&] { return text("simple_notes") != then; }, kHang));  // the seconds go on
+  EXPECT_TRUE(b("simple_details")->isChecked());
+  EXPECT_TRUE(says_both()) << text("simple_details_text");
+  shot("ci_1_timed");
+  b("simple_start")->click();  // Stop
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Collected; }, kHang)) << headline() << text("simple_hint");
+  EXPECT_TRUE(says_both()) << text("simple_details_text");
+}
 
 }  // namespace
 }  // namespace mscal::gui

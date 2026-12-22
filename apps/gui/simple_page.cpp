@@ -435,7 +435,8 @@ void SimplePage::choose(CollectKind kind) {
   refresh();
 }
 
-void SimplePage::say(const QString& headline, Tone tone, const QString& hint, const QStringList& notes, const engine::Instruction& ask) {
+void SimplePage::say(const QString& headline, Tone tone, const QString& hint, const QStringList& notes, const engine::Instruction& ask,
+                     const QStringList& details) {
   headline_->setText(headline);
   panel_->set_tone(tone);
   panel_->set_hint(hint);
@@ -446,9 +447,10 @@ void SimplePage::say(const QString& headline, Tone tone, const QString& hint, co
   notes_->setVisible(!notes.isEmpty());
   command_->hide();
   // The full sentence a picture stands for: also under Details. One that is open stays open while the sentence changes.
-  const bool drawn = BoardPicture::draws(ask);
-  if (drawn && details_btn_->isChecked()) details_->setText(hint);
-  else if (!drawn || details_->text() != hint || details_btn_->isHidden()) set_details(drawn ? QStringList{hint} : QStringList{});
+  QStringList behind = details;
+  if (BoardPicture::draws(ask)) behind.prepend(hint);
+  if (!behind.isEmpty() && details_btn_->isChecked()) details_->setText(behind.join("\n"));
+  else if (behind.isEmpty() || details_->text() != behind.join("\n") || details_btn_->isHidden()) set_details(behind);
   mark_next();
 }
 
@@ -774,9 +776,11 @@ void SimplePage::show_status(const engine::CollectStatus& s) {
     if (s.verdict.enough && !was_enough_) QApplication::beep();  // the user may stand away from the screen
     was_enough_ = s.verdict.enough;
   }
-  if (s.verdict.enough) say("ENOUGH", Tone::Enough, qs(s.verdict.next), notes, s.verdict.ask);
-  else if (s.state == CollectState::Ready) say("NOT ENOUGH", Tone::Attention, qs(s.verdict.next), notes, s.verdict.ask);
-  else say("NOT ENOUGH YET", Tone::Open, qs(s.verdict.next), notes, s.verdict.ask);
+  QStringList timed;
+  for (const auto& t : s.timed) timed << "• " + qs(t);
+  if (s.verdict.enough) say("ENOUGH", Tone::Enough, qs(s.verdict.next), notes, s.verdict.ask, timed);
+  else if (s.state == CollectState::Ready) say("NOT ENOUGH", Tone::Attention, qs(s.verdict.next), notes, s.verdict.ask, timed);
+  else say("NOT ENOUGH YET", Tone::Open, qs(s.verdict.next), notes, s.verdict.ask, timed);
 }
 
 void SimplePage::compute() {
