@@ -39,7 +39,7 @@ namespace {
 constexpr std::size_t kMinPictures = 15;      // min_views 10 after every 5th is held out, with a margin
 constexpr double kMinCameraImuSeconds = 60;   // ADR-0006, the journey: 60 s of rotation about every axis
 // camera-IMU: the judgement of a recording looks at about this many pictures, in neighbouring pairs, and then at all of them
-// unless the turning is far too little (docs/evidence/camera_imu_live.md).
+// unless the turning is far too little (docs/evidence/camera_imu_live.md) or the camera is not calibrated: never enough then.
 constexpr std::size_t kFirstLookFrames = 240;
 constexpr int kPreviewWidth = 960;
 constexpr double kDiskWarningSeconds = 120;
@@ -1155,8 +1155,7 @@ struct Collector::Impl final : RecordObserver {
       };
       bool looked = look(used, 0);
       if (looked) {
-        const auto sample = s.value()->status();
-        if (!sample.as_the_run || !sample.far_too_little()) looked = look(rest, used.size());
+        if (s.value()->status().others_can_decide()) looked = look(rest, used.size());
       }
       if (wrong) return fail(wrong->message);
       if (!looked || abandon) return;

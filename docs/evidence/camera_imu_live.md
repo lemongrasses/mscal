@@ -121,7 +121,8 @@ pose, without the gyro's bias and without the pairs that disagree with the gyro.
 
 **After Stop** every picture is looked at, and the number is the run's: 0.122 / 0.283 / 0.459 on recording 3, 1637 pairs, 1215 kept, in both; the
 same on recordings 1 and on EuRoC (0.476). On the PC this takes 39, 81 and 7 s. Only when a first look at about 240 pictures gives less than
-1/2.5 of the limit does it stop there: such a sample came out between 0.48 and 1.79 of the whole (rig and EuRoC, 60 choices of the pictures each). `mscal review camera-imu
+1/2.5 of the limit does it stop there: such a sample came out between 0.48 and 1.79 of the whole (rig and EuRoC, 60 choices of the pictures each). It stops there
+too when the camera has no calibration in force: that is never ENOUGH. `mscal review camera-imu
 --every N` does the same: from a sample it can say "enough" or far too little, and looks at every picture before it says "not enough" otherwise.
 
 The pairs of such a sample lie at uneven distances (`neighbouring_pairs`). At even ones a rig that swings in step with them seems to stand still: a synthetic bag turned at 0.5 Hz and looked at once a

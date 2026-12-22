@@ -48,6 +48,8 @@ struct CameraImuCaptureStatus {
   static constexpr std::size_t kMinPairs = 50;  // the run needs as many
   // A sample of the pairs that says so little needs no look at the others; above it, only all of them can say "not enough".
   bool far_too_little() const { return excitation[0] < required_rad_s / 2.5; }
+  // After Stop, from such a sample: whether the other pictures can still make it ENOUGH. Without intrinsics that are in force they cannot.
+  bool others_can_decide() const { return as_the_run && !intrinsics_stale && !far_too_little(); }
   // While collecting: which turn each IMU axis is, only when how the IMU lies against the camera is sure enough (kSureDeg) and the
   // camera is upright; Unknown otherwise. It names a turn and decides nothing.
   std::array<RigTurn, 3> turn{};

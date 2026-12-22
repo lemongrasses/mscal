@@ -482,6 +482,19 @@ TEST(CollectVerdictTest, CameraImuNamesTheWeakAxis) {
   EXPECT_FALSE(judge_camera_imu(s, 70).enough);  // board mostly out of view
 }
 
+// After Stop the rest of the pictures is looked at only when it can change the answer.
+TEST(CollectVerdictTest, TheOtherPicturesAreLookedAtOnlyWhenTheyCanDecide) {
+  CameraImuCaptureStatus s;
+  s.required_rad_s = 0.2, s.excitation = {0.15, 0.4, 0.5};
+  EXPECT_FALSE(s.others_can_decide());  // no intrinsics: never enough, however much it turned
+  s.as_the_run = true;
+  EXPECT_TRUE(s.others_can_decide());
+  s.intrinsics_stale = true;
+  EXPECT_FALSE(s.others_can_decide());
+  s.intrinsics_stale = false, s.excitation[0] = 0.07;
+  EXPECT_FALSE(s.others_can_decide());  // far too little
+}
+
 // Screen 3 (docs/direction.md): the drawing of the turns is the bars that decide, and asks for the axis the words ask for.
 TEST(CollectVerdictTest, TheTurnsAreTheBarsThatDecide) {
   CameraImuCaptureStatus s;
