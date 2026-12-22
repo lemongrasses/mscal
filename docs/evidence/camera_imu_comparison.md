@@ -69,7 +69,7 @@ Points 1 to 3 are from the Python reference (`research/camera_imu/e36_bad_triple
    | rig 3 | 43 of 1678 | moves by 0.032 deg, 1.0 mm, 0.007 ms; halves 17.8 -> 17.9 mm (limit 20); no verdict changes. Which is nearer to the truth is not known |
 
    Tested in simulation, truth known, with the Python reference (`research/camera_imu/e37_six_sigma.py`, seeds 1 to 3, 120 s; the clean recordings are already 0.08 to 0.19 deg and 1.8 to 3.3 mm off,
-   as every picture has an error of its own). Whether the rule stays is not decided here.
+   as every picture has an error of its own). The decision is below the tables.
 
    *Grossly wrong pictures.* The board taken for one turned by 90 deg, distance from the truth for seeds 1 / 2 / 3:
 
@@ -90,6 +90,9 @@ Points 1 to 3 are from the Python reference (`research/camera_imu/e36_bad_triple
    | 2 to 4 pictures cross together | 0.005 to 0.009 deg, 0.08 to 0.19 mm | at most 0.00003 deg, 0.0006 mm |
 
    So the rule does make the result jump, by far less than the error the result has anyway. Not tried: many pictures crossing at exactly the same moment, and short recordings, where one picture weighs more.
+
+   **Decided 2026-12-23 by the managing session: the rule stays.** Its jump (at most 0.009 deg and 0.19 mm in this simulation) is far below the error that is there anyway, and with 5 and 15 % wrong
+   pictures the lever arm was nearer with it in six of six cases. This is unlike KI-31, where a third of the pictures goes by a tiny difference and a verdict turns. What was not tried stays open.
 
 ## What the tests of "gyro attitude" were predicted to give, and gave (synthetic and dataset replay, 2026-12-23)
 
