@@ -17,6 +17,30 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-16 "Nearly there" can take long, and closing a collection waits for the trial fit — open, measured 2026-12-22
+
+- Seen: camera step, EuRoC `cam_april` replayed in real time. "Nearly there: hold on" stood for 9 and 11 s on the PC and about
+  16 s on the rig's Jetson (one run). With only the fit slowed five times it stood for 114 s, ten times: not over after 164 s.
+- Cause: ENOUGH waits for a trial fit that has the newest pictures, so for the rest of the running fit and usually one more. A
+  fit takes about 0.8 s with 20 pictures, 3 to 5 s with 40, 7 s with 55 (PC).
+- Effect: ENOUGH comes late, not wrongly. Stop is always possible, and the check of the recording decides: six replays stopped
+  before the page had said ENOUGH were all enough.
+- Also, from reading the code and not measured: a collection that is closed, or replaced by a new one, while a fit runs waits
+  for that fit, and the page stands still meanwhile.
+- Next: a cheaper trial fit, for example one that starts from the last solution. Not tried.
+
+## KI-15 A corner is asked for, and its pictures are refused as not new — open, explained on the page since 2026-12-22
+
+- Seen: emulated ARM64, scripted boards: 319 of 324 px reached, "Bring the board right into the top left corner", and none of the
+  far-out pictures shown was taken. The same rule on the rig recording of 2026-12-11 at 19:16 (every picture searched): still pictures
+  reaching 994 to 1036 px were refused, and the reach stayed at 921 of 944 px.
+- Cause: a picture is taken when position, size and tilt differ enough from those taken before (`min_novelty`). How far out it
+  reaches does not count, nor that the earlier one like it is held out of the fit. The choice after Stop has the same rule.
+- Effect: ENOUGH comes late or not at all. A slow computer meets it more often, as it leaves out pictures.
+- Shown: the page and `mscal collect` then say to tilt the board differently. Which pictures are taken has not changed.
+- Open: whether reach should count, once for each visit to a corner. That changes which pictures calibrations are computed
+  from, so the question is with the owner (asked 2026-12-22). Until it is answered the hint is the only help.
+
 ## KI-14 IMU samples that arrived late were reported as missing — resolved 2026-12-22
 
 - Seen: 2026-12-22, a rig recording replayed at real speed on a busy PC. All 9139 rows were there, 10.0 ms apart by the

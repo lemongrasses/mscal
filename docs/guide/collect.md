@@ -38,7 +38,7 @@ sensors, a recording. **Advanced…** has everything else (LiDAR + camera, IMU n
 | The board is not recognised | The board in Settings is not the one in view |
 | NOT ENOUGH | The bars show what is missing. **Compute anyway** is possible; the result's checks decide. After Stop nothing is calculated by itself from such a recording |
 | Tilt the board differently here … | The board reaches the corner, but this picture is too like an earlier one to be taken. Tilt it another way or change the distance, then hold still |
-| Nearly there: hold on … | The newest pictures are being checked. Keep the board in view for a few seconds |
+| Nearly there: hold on … | The newest pictures are being checked: about 10 s on a fast PC and about 16 s on the Jetson in one test recording; longer on a slower computer or with many pictures. You need not wait for it: after **Stop** the whole recording is checked, and that check decides |
 | The IMU's own timestamps stand still | The IMU has no satellite time. The rotation can be found; the time offset will be inexact |
 | … were lost between the driver and mscal | The computer or the network was too busy for every picture to arrive. A few do little harm; with many, close other programs and collect again |
 | The recording stopped early | The connection to a sensor ended by itself; what came before it is judged |
