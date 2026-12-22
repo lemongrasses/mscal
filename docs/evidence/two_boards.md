@@ -197,14 +197,15 @@ Measured on the pictures: edges next to each tag corner (6426 and 8292 of them o
 - at **2.5 m** the same 9, more if there is time. If time is short, the extra ones at 2.5 m go first; **the near tilted ones stay**. Tilt matters most: of the AprilGrid pictures
   of 12-11 one was over 20°, by 0.1°.
 
-Why the near ones stay: a **simulation of the camera + IMU research session**, not made or checked here (`camera_imu_methods.md` on its branch; 18 pictures, tilt 35°, near = 1.2 m):
+Why the near ones stay: a **simulation of the camera + IMU research session**, not made or checked here (branch `work/camimu-method`, commits 7447b09 and 749306a, not on main;
+18 pictures, tilt 35°, the whole checkerboard in the picture; these numbers replace earlier ones of the same evening):
 
-| | Near and far | 2.5 m only |
+| | 1.5 m and 2.5 m | 2.5 m only |
 |---|---|---|
-| Noise of the focal length, AprilGrid / checkerboard | 0.05 / 0.10 % | 0.15 to 0.22 / 0.26 % |
-| Focal length wrong by a bend of 2 mm, AprilGrid / checkerboard | 1.2 / 1.4 % | 2.0 / 2.6 % |
+| Noise of the focal length, AprilGrid / checkerboard | 0.10 / 0.13 % | 0.20 / 0.26 % |
+| Focal length wrong by a bend of 2 mm, AprilGrid / checkerboard | 1.3 / 1.6 % | 2.0 / 2.5 % |
 
-A mix with most pictures at 2.5 m was not simulated. That the near pictures bring more than their 0.3 px of extra blur costs is that session's judgement, not measured.
+So 2.5 m only gives about twice the noise and 1.5 to 1.6 times the harm from a bend. A mix with most pictures at 2.5 m was not simulated. That the near pictures bring more than their 0.3 px of extra blur costs is that session's judgement, not measured.
 
 ## What a product feature would need
 
