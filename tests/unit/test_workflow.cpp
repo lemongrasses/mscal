@@ -686,6 +686,30 @@ TEST_F(TwoMethodsTest, TheWorkflowSuggestsTheDefault) {
   EXPECT_EQ(suggest_task(*engine_, *find(plan, slot())).algorithm_id, kTodays);
 }
 
+TEST_F(TwoMethodsTest, AStepIsACandidateWhenTheMethodOfItsRunIs) {
+  const std::string caution = SecondMethod(kSecond).info().caution;
+  auto step = [&] { return *find(plan_workflow(*engine_), slot()); };
+  ASSERT_TRUE(camera_imu_task().ok());
+  EXPECT_EQ(step().caution, "");  // today's method has none
+
+  const auto second = camera_imu_task(kSecond).value();
+  const auto r = run(second.id);
+  ASSERT_EQ(r.status, RunStatus::Succeeded) << r.message;
+  const auto v = engine_->validate(r.id, ValidationMode::Acceptance).value();
+  ASSERT_EQ(v.outcome, Outcome::Passed);
+  auto s = step();
+  EXPECT_EQ(s.state, StepState::ReadyToAdopt);
+  EXPECT_EQ(s.caution, caution);
+  EXPECT_NE(s.label.find("candidate"), std::string::npos) << s.label;
+  EXPECT_EQ(s.label, describe_run(*engine_, r).label);  // one wording everywhere
+
+  ASSERT_TRUE(engine_->adopt(v.id, "t").ok());
+  s = step();
+  EXPECT_EQ(s.state, StepState::Active);
+  EXPECT_EQ(s.caution, caution);
+  EXPECT_NE(s.label.find("candidate"), std::string::npos) << s.label;
+}
+
 TEST(Workflow, EmptyWorkspaceAsksForSensors) {
   const auto root = fs::temp_directory_path() / ("mscal_workflow_empty_" + new_id("t"));
   auto e = Engine::create_workspace(root, "empty", model::WorkspaceKind::Project).value();

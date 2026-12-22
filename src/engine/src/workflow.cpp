@@ -541,6 +541,15 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
     }
     const model::Task* task = newest ? find_task(newest->task_id) : (ts.empty() ? nullptr : ts.back());
     if (task) s.task_id = task->id;
+    // What the step says is about the result it shows, which a method other than the kind's default may have made.
+    auto method_of = [&](const std::string& algorithm_id) {
+      const auto a = engine.registry().algorithm(algorithm_id);
+      return a && a->info().kind == s.kind ? a : nullptr;
+    };
+    if (task) {
+      if (const auto a = method_of(task->algorithm_id)) c.info = &a->info();
+    }
+    if (const auto a = method_of(newest ? newest->algorithm_id : task ? task->algorithm_id : "")) s.caution = a->info().caution;
     if (ts.size() > 1) s.details.push_back(std::to_string(ts.size()) + " tasks for this calibration; the newest run decides the state.");
 
     // Recordings: suitable ones, and the bound ones that cannot serve with the reason.
@@ -596,6 +605,7 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
       const SlotStatus& a = *it->second;
       const auto label = describe_slot(engine, a);
       s.label = label.label;
+      if (method_of(a.run.algorithm_id)) s.caution = label.caution;
       s.run_id = a.active.run_id;
       s.validation_id = a.active.validation_id;
       if (!a.task_id.empty()) s.task_id = a.task_id;
