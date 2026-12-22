@@ -710,6 +710,20 @@ TEST_F(TwoMethodsTest, AStepIsACandidateWhenTheMethodOfItsRunIs) {
   EXPECT_NE(s.label.find("candidate"), std::string::npos) << s.label;
 }
 
+TEST_F(TwoMethodsTest, LimitsOfOneMethodDoNotJudgeTheResultOfAnother) {
+  const auto todays = camera_imu_task().value();
+  const auto second = camera_imu_task(kSecond).value();
+  const auto r = run(second.id);
+  ASSERT_EQ(r.status, RunStatus::Succeeded) << r.message;
+  ASSERT_TRUE(engine_->adopt(engine_->validate(r.id, ValidationMode::Acceptance).value().id, "t").ok());
+  auto judged = [&] { return engine_->store().validations().size(); };
+  const auto before = judged();
+  ASSERT_TRUE(engine_->apply_acceptance(todays.id, model::Json::object(), {}).ok());
+  EXPECT_EQ(judged(), before);  // the adopted result is the other method's
+  ASSERT_TRUE(engine_->apply_acceptance(second.id, {{"second_only", 2.0}}, {}).ok());
+  EXPECT_EQ(judged(), before + 1);  // its own method's task judges it again, as before
+}
+
 TEST(Workflow, EmptyWorkspaceAsksForSensors) {
   const auto root = fs::temp_directory_path() / ("mscal_workflow_empty_" + new_id("t"));
   auto e = Engine::create_workspace(root, "empty", model::WorkspaceKind::Project).value();

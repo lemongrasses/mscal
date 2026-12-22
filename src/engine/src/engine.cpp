@@ -434,6 +434,7 @@ Result<model::Task> Engine::apply_acceptance(const std::string& task_id, const J
   const std::string key = model::slot_key(task.kind, task.sensors);
   for (const auto& s : active_slots()) {
     if (s.slot_key != key) continue;
+    if (s.run.algorithm_id != task.algorithm_id) continue;  // another method's result has its own checks and limits
     auto v = validate_locked(s.run, task, model::ValidationMode::Acceptance);
     if (!v.ok()) return v.error();
   }
