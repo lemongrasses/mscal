@@ -576,6 +576,7 @@ Result<std::unique_ptr<devices::Device>> replay_source(const fs::path& dataset, 
   if (!ds.ok()) return ds.error();
   devices::ReplayOptions ro;
   ro.speed = 1;
+  ro.recorded_stamps = true;
   const auto take = [&](const char* of) {
     for (const auto& s : ds.value().streams) {
       if (s.kind == of) return ro.streams.push_back(s.name), true;

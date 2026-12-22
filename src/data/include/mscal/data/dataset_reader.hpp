@@ -178,6 +178,12 @@ class DatasetReader {
     (void)stream;
     return {};
   }
+  // The stamps the devices gave the samples of a stream, by the time in the data; nullopt for a sample that came without one. No map:
+  // not a recording by mscal on host receive time, or one without them. They are as recorded: whether that clock runs is stream_times().
+  virtual std::optional<std::unordered_map<std::int64_t, std::optional<std::int64_t>>> device_stamps(const std::string& stream) const {
+    (void)stream;
+    return std::nullopt;
+  }
   // Every file this reader consumes (for fingerprinting), absolute paths.
   virtual std::vector<fs::path> files() const = 0;
   // Clock information for the dataset record (unit, domain or "unknown").

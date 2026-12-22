@@ -33,6 +33,10 @@ struct ReplayOptions {
   // emitted in host receive order, like a live rig whose devices each have their own clock and transport delay.
   std::map<std::string, MockClock> clocks;
   std::uint32_t seed = 1;
+  // A stream that an mscal recording keeps the device's stamps of (device_stamps.csv) comes with those, and by the times it arrived at then:
+  // host time = start + time in the recording, whatever the speed. So late and early samples are the recording's, not made new. A stream
+  // without them, and every other dataset, is played as without this. Not together with `clocks`.
+  bool recorded_stamps = false;
 };
 
 // Plays the dataset at `path` read by `reader` ("auto", "euroc_asl", "kitti_raw", ...) in timestamp

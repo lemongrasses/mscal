@@ -308,6 +308,62 @@ TEST_F(Devices, ARecordingFeedsTheExistingReviewSession) {
   EXPECT_FALSE(st.enough);  // a moving rig is not an IMU noise recording
 }
 
+// KI-28: what the devices stamped, and how late each sample came, is played again as it was recorded.
+TEST_F(Devices, AReplayHandsOnTheRecordedStampsWhereThereAreAny) {
+  auto mock = devices::make_mock_device(devices::mock_camera_imu_rig(3));
+  engine::RecordRequest req;
+  req.options.out_dir = base_ / "first";
+  req.options.wait_when_full = true;
+  ASSERT_TRUE(engine::record(*mock, req).ok());
+  const auto stamps_of = [&](const char* rec, const char* stream) { return csv_rows(base_ / rec / "mav0" / stream / "device_stamps.csv"); };
+  {  // one sample that the device gave no stamp
+    const fs::path f = base_ / "first" / "mav0" / "cam0" / "device_stamps.csv";
+    std::istringstream in(slurp(f));
+    std::ofstream out(base_ / "edited.csv");
+    std::size_t row = 0;
+    for (std::string l; std::getline(in, l);) {
+      const auto a = l.find(','), b = l.find(',', a + 1);
+      out << (!l.empty() && l[0] != '#' && ++row == 5 ? l.substr(0, a + 1) + l.substr(b) : l) << "\n";
+    }
+    out.close();
+    fs::rename(base_ / "edited.csv", f);
+  }
+  const auto replayed = [&](const char* from, const char* to, bool recorded, double speed) {
+    devices::ReplayOptions ro;
+    ro.recorded_stamps = recorded, ro.speed = speed;
+    auto dev = devices::make_replay_device(base_ / from, "euroc_asl", ro);
+    ASSERT_TRUE(dev.ok()) << dev.error().to_string();
+    req.options.out_dir = base_ / to;
+    ASSERT_TRUE(engine::record(*dev.value(), req).ok());
+  };
+  replayed("first", "again", true, 0);
+  replayed("first", "slower", true, 2);
+  for (const char* to : {"again", "slower"}) {
+    for (const char* s : {"cam0", "imu0"}) {
+      SCOPED_TRACE(std::string(to) + " " + s);
+      const auto a = stamps_of("first", s), b = stamps_of(to, s);
+      ASSERT_EQ(a.size(), b.size());
+      ASSERT_GT(a.size(), 10u);
+      for (std::size_t i = 0; i < a.size(); ++i) {
+        ASSERT_EQ(a[i][1], b[i][1]) << i;  // the stamp, also the one that is missing
+        ASSERT_EQ(std::stoll(a[i][0]) - std::stoll(a[0][0]), std::stoll(b[i][0]) - std::stoll(b[0][0])) << i;  // and when it arrived
+      }
+    }
+    EXPECT_EQ(stamps_of(to, "cam0")[4][1], "");
+    // Camera and IMU are as far apart as they were.
+    const auto apart = [&](const char* rec) { return std::stoll(stamps_of(rec, "cam0")[0][0]) - std::stoll(stamps_of(rec, "imu0")[0][0]); };
+    EXPECT_EQ(apart("first"), apart(to));
+  }
+  replayed("first", "plain", false, 0);  // not asked for: the times in the data are the stamps, as before
+  EXPECT_EQ(stamps_of("plain", "imu0")[7][1], csv_rows(base_ / "first" / "mav0" / "imu0" / "data.csv")[7][0]);
+  write_asl(base_ / "src");  // a dataset that has none
+  replayed("src", "none", true, 0);
+  EXPECT_EQ(stamps_of("none", "imu0")[7][1], csv_rows(base_ / "src" / "mav0" / "imu0" / "data.csv")[7][0]);
+  devices::ReplayOptions ro;
+  ro.recorded_stamps = true, ro.clocks["imu0"] = {};
+  EXPECT_FALSE(devices::make_replay_device(base_ / "first", "euroc_asl", ro).ok());
+}
+
 TEST_F(Devices, RecordStopsAtItsDurationForARealTimeSource) {
   write_asl(base_ / "src");
   devices::ReplayOptions ro;

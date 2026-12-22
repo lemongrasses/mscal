@@ -50,13 +50,14 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Fix: one rule in the engine (`usable_as_input`) for the page, for judging the recording and for starting the run. The page says "Camera first" and Start is off. A calibration that was only
   checked by an older program is still taken. Tests: `GuiLook.CameraFirstAlsoWhenItsCalibrationIsOutOfDate`, `GuiLook.ACameraCheckedByAnOlderProgramIsStillTaken`.
 
-## KI-28 A replay does not hand on the stamps a recording was made with — open, found 2026-12-23
+## KI-28 A replay did not hand on the stamps a recording was made with — in 0.1.0, resolved for the next version
 
-- Seen: `mscal collect --replay` and the page's "Recording" source give each sample the time it arrived at in the recording as its device stamp. The recording's
-  `device_stamps.csv` is not read, so a stream looks as if its clock always ran well.
-- Effect: a replay cannot show what the sensors' own stamps do while collecting (KI-21), nor how a clock that jumps or stands still is treated. Runs and the check of the
-  original recording are not affected: they read the file.
-- Next: hand on the recorded stamps where there are any. Not built.
+- Seen: `mscal collect --replay` and the page's "Recording" source gave each sample the time it arrived at in the recording as its device stamp, so every clock looked as if it ran well.
+- Fix: both hand on the stamps in `device_stamps.csv`, and each sample comes as late as it came when it was recorded. A sample without a stamp comes without one. Datasets that
+  have none are played as before. `mscal record --replay` is unchanged.
+- The other two steps: the camera's own step does not read the stamps; it judges "held still" by the arrival times, which are now exactly those recorded. For LiDAR + IMU the IMU's stamps
+  decide only what is said about lost samples and about a clock that stands still, as for the original recording; the matching goes by arrival as before.
+- Differs from live: the delays are the recording's, not new ones; samples lost before the recording stay lost; ROS header stamps are called "its own clock" in a replay.
 
 ## KI-24 A picture that OpenCV refuses ended the program in the search — resolved 2026-12-23
 

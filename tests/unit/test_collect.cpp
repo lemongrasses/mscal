@@ -774,6 +774,53 @@ TEST(LidarImuLive, FromAReplayToATask) {
   fs::remove_all(base);
 }
 
+// KI-28: LiDAR + IMU is matched by arrival (KI-21 left it so). A replay with the recorded stamps gives the same verdict as one without.
+TEST(LidarImuLive, TheRecordedStampsDoNotChangeTheVerdictOfAReplay) {
+  const fs::path base = fs::temp_directory_path() / ("mscal_li_stamps_" + new_id("t"));
+  const fs::path seq = lidar_imu_recording(base / "seq", 8);
+  devices::ReplayOptions rig;  // each sensor with its own clock and delay
+  rig.speed = 0, rig.streams = {"lidar0", "imu0"};
+  rig.clocks["lidar0"] = {50, 20, 0, 0.012, 0.002};
+  rig.clocks["imu0"] = {900, -30, 0, 0.001, 0.0002};
+  RecordRequest rec;
+  rec.options.out_dir = base / "rec", rec.options.wait_when_full = true, rec.options.min_free_bytes = 1 << 20;
+  ASSERT_TRUE(record(*devices::make_replay_device(seq, "auto", rig).value(), rec).ok());
+  auto engine = Engine::create_workspace(base / "ws", "li", model::WorkspaceKind::Project).value();
+  CollectRequest r;
+  r.kind = CollectKind::LidarImu;
+  r.lidar_sensor = collect_sensor(*engine, model::SensorRole::Lidar).value();
+  r.imu_sensor = collect_sensor(*engine, model::SensorRole::Imu).value();
+  r.min_free_bytes = 1 << 20;
+  std::vector<CollectStatus> got;
+  for (const bool stamps : {false, true}) {
+    devices::ReplayOptions ro;
+    ro.speed = 1, ro.streams = {"lidar0", "imu0"}, ro.recorded_stamps = stamps;
+    auto c = Collector::start(*engine, devices::make_replay_device(base / "rec", "auto", ro).value(), r);
+    ASSERT_TRUE(c.ok()) << c.error().to_string();
+    CollectStatus s;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(120);
+    do {
+      s = c.value()->status();
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    } while (s.state != CollectState::Ready && s.state != CollectState::Failed && std::chrono::steady_clock::now() < end);
+    ASSERT_EQ(s.state, CollectState::Ready) << s.error;
+    std::printf("  %s:", stamps ? "recorded stamps" : "without");
+    for (const auto& b : s.verdict.bars) std::printf(" %s %.4f (%s)", b.id.c_str(), b.progress, b.text.c_str());
+    std::printf("; %zu scans, %zu IMU samples, %s\n", s.lidar_scans, s.imu_samples, s.verdict.next.c_str());
+    got.push_back(s);
+  }
+  EXPECT_EQ(got[0].lidar_scans, got[1].lidar_scans);
+  EXPECT_EQ(got[0].imu_samples, got[1].imu_samples);
+  EXPECT_EQ(got[0].verdict.enough, got[1].verdict.enough);
+  EXPECT_EQ(got[0].verdict.next, got[1].verdict.next);
+  EXPECT_EQ(got[0].warnings, got[1].warnings);
+  ASSERT_EQ(got[0].verdict.bars.size(), got[1].verdict.bars.size());
+  // Without them each sample is timed when it is handed on, which the computer does a little late; with them exactly as recorded.
+  for (std::size_t i = 0; i < got[0].verdict.bars.size(); ++i) EXPECT_NEAR(got[0].verdict.bars[i].progress, got[1].verdict.bars[i].progress, 0.02) << got[0].verdict.bars[i].id;
+  engine.reset();
+  fs::remove_all(base);
+}
+
 TEST_F(CollectTest, IntrinsicsFromCollectingToAPassedValidation) {
   auto dev = std::make_unique<ScriptedDevice>();
   dev->images = board_images(45);

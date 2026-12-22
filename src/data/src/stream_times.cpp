@@ -181,6 +181,16 @@ bool time_by_stamps(const std::vector<std::int64_t>& written, const std::vector<
 
 }  // namespace
 
+std::unordered_map<std::int64_t, std::optional<std::int64_t>> parse_device_stamps(std::string_view text) {
+  std::unordered_map<std::int64_t, std::optional<std::int64_t>> out;
+  each_line(text, [&](std::string_view line) {
+    const auto a = line.find(','), b = a == std::string_view::npos ? a : line.find(',', a + 1);
+    if (b == std::string_view::npos) return;
+    if (const auto w = parse_int64(line.substr(0, a))) out.emplace(*w, parse_int64(line.substr(a + 1, b - a - 1)));
+  });
+  return out;
+}
+
 StreamTimes recorded_stream_times(const fs::path& root, const fs::path& stream_dir, bool ros_stamps) {
   StreamTimes out;
   StreamClock& c = out.clock;
@@ -192,13 +202,7 @@ StreamTimes recorded_stream_times(const fs::path& root, const fs::path& stream_d
   }
   c.file = (stream_dir / "device_stamps.csv").lexically_relative(root).generic_string();
   c.sha256 = sha256_hex(text.value());
-  std::unordered_map<std::int64_t, std::int64_t> device;
-  each_line(text.value(), [&](std::string_view line) {
-    const auto a = line.find(','), b = a == std::string_view::npos ? a : line.find(',', a + 1);
-    if (b == std::string_view::npos) return;
-    const auto w = parse_int64(line.substr(0, a)), d = parse_int64(line.substr(a + 1, b - a - 1));
-    if (w && d) device.emplace(*w, *d);
-  });
+  const auto device = parse_device_stamps(text.value());
   const auto data = read_file(stream_dir / "data.csv");
   std::vector<std::int64_t> written, own;
   std::size_t without = 0;
@@ -207,8 +211,8 @@ StreamTimes recorded_stream_times(const fs::path& root, const fs::path& stream_d
       const auto w = parse_int64(line.substr(0, line.find(',')));
       if (!w) return;
       const auto it = device.find(*w);
-      if (it == device.end()) ++without;
-      else written.push_back(*w), own.push_back(it->second);
+      if (it == device.end() || !it->second) ++without;
+      else written.push_back(*w), own.push_back(*it->second);
     });
   }
   time_by_stamps(written, own, without, ros_stamps, false, out);

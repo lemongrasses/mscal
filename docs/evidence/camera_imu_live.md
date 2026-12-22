@@ -305,7 +305,7 @@ written before.
 
 ### Replays of the built version
 
-Evidence type: recorded data replayed on the PC, not the rig and not the Jetson. `mscal collect --replay` cannot show this (KI-28), so a test program handed on each sample with the
+Evidence type: recorded data replayed on the PC, not the rig and not the Jetson. `mscal collect --replay` could not show this then (KI-28), so a test program handed on each sample with the
 arrival time and the stamp it was recorded with. "Before" and "after" looked at exactly the same pictures: every one, or one in three (as when one search takes 150 ms).
 
 **The page's correlation**, once a second from 60 s on: middle value, and how often below the run's 0.9.

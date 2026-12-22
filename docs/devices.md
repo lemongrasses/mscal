@@ -14,7 +14,7 @@ core -> model -> store -> data/targets -> devices -> algorithms -> engine -> app
 
 | Source | What it is | Hardware |
 |---|---|---|
-| `make_replay_device(path, reader)` | plays a recorded dataset (any reader: ASL, KITTI, ...) in timestamp order | none |
+| `make_replay_device(path, reader)` | plays a recorded dataset (any reader: ASL, KITTI, ...) in timestamp order. `recorded_stamps` (the page's "Recording" source and `mscal collect --replay`): an mscal recording comes with the stamps its devices gave and as late as it came then | none |
 | `make_mock_device(options)` | simulated rig: camera, IMU, LiDAR with their own clocks (offset, drift, jitter, latency, drops) | none |
 | ROS 2 recordings | surveyed (`scripts/convert/rosbag2_survey.py`), converted offline to ASL per window (`scripts/convert/rosbag2_camera_imu.py`), then replayed or imported; flow in `docs/guide/rig-recording.md` | none |
 | `open_hardware("ros2", selector, policy)` | camera and IMU topics of running ROS 2 drivers, listening only | **disabled** until the owner's policy file (see gates) |
