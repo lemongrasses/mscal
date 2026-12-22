@@ -13,9 +13,9 @@
 #include <thread>
 #include <unistd.h>
 
+#include "build_info.hpp"
 #include "mscal/core/fs.hpp"
 #include "mscal/core/parse.hpp"
-#include "mscal/core/version.hpp"
 #include "mscal/data/pixel_format.hpp"
 #include "mscal/devices/gates.hpp"
 #include "mscal/devices/sources.hpp"
@@ -191,7 +191,7 @@ bool parse_kv(const std::string& kv, std::string* k, Json* v) {
 
 int main(int argc, char** argv) {
   CLI::App app{"mscal: multi-sensor calibration workbench"};
-  app.set_version_flag("--version", std::string("mscal ") + mscal::kVersion);
+  app.set_version_flag("--version", mscal::version_line("mscal"));
   app.require_subcommand(1);
   std::string ws_opt;
   app.add_option("-w,--workspace", ws_opt, "Workspace directory (default: $MSCAL_WORKSPACE or .)");

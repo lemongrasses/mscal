@@ -6,8 +6,8 @@
 #   2. package it with CPack inside the Jetson-like ARM64 image (emulated), so dpkg-shlibdeps names that
 #      image's packages (NVIDIA's OpenCV 4.8.0);
 #   3. install the package in a fresh Jetson-like container without network (the dependencies must already be
-#      there, as on the Jetson) and smoke-test it: version, hardware gates closed (no device is enumerated or
-#      opened), a simulated recording checked and imported, an external parameter file imported, the GUI's
+#      there, as on the Jetson) and smoke-test it: version and commit of every program, hardware gates closed (no
+#      device is enumerated or opened), a simulated recording checked and imported, an external parameter file imported, the GUI's
 #      libraries resolved, the converters' --help.
 # Never touches a device; the package contains no hardware policy and no native adapter (MSCAL_WITH_PYLON
 # off); the ROS 2 listener (MSCAL_WITH_ROS2) is in it, behind the closed gate.
@@ -41,6 +41,10 @@ trap 'exit 130' INT TERM
 limits=(--init --cpus "${MSCAL_DOCKER_CPUS:-16}" --memory "${MSCAL_DOCKER_MEMORY:-32g}" --pids-limit "${MSCAL_DOCKER_PIDS:-4096}")
 mounts=(-v "$SRC:/src:ro" -v "$VOLUME:/src/build")
 
+# What every installed program must call itself: the commit packed here (apps/build_info).
+says="($(git -C "$ROOT" rev-parse --short HEAD)"
+if [ "$WORKTREE" = 1 ] && [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]; then says+=", modified)"; else says+=")"; fi
+
 t0=$SECONDS
 step=build
 source=()
@@ -72,7 +76,10 @@ if [ "$step" = smoke ]; then
       dpkg -s mscal | grep -E "^(Version|Architecture|Depends):"
       dpkg -s mscal | grep -E "^Depends:.*libopencv \(>= 4\.8\.0\)"
       dpkg -L mscal | grep -c . 
-      mscal --version
+      version="$(dpkg-query -W -f "\${Version}" mscal)"
+      for p in mscal mscal-gui mscal-bench-recording; do
+        test "$(env -u QT_QPA_PLATFORM $p --version)" = "$p $version $1"
+      done
       export HOME=/tmp/home && mkdir -p $HOME
       mscal devices | tee /tmp/devices.txt
       test ! -e $HOME/.config/mscal/hardware.json
@@ -99,7 +106,7 @@ if [ "$step" = smoke ]; then
       test -s /tmp/bench.json && test ! -e /tmp/bench && test ! -e $HOME/.config/mscal
       apt-get remove -y mscal
       test ! -e /usr/bin/mscal && test ! -e /usr/bin/mscal-bench-recording
-      echo "smoke: OK"' "$deb" > "$OUT/smoke.log" 2>&1 && smoke_rc=0
+      echo "smoke: OK"' "$deb" "$says" > "$OUT/smoke.log" 2>&1 && smoke_rc=0
 fi
 {
   echo "package check (ARM64): $what"

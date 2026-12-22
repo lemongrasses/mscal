@@ -69,6 +69,9 @@ else
 fi
 mkdir -p "$SRC" "$stage/build"
 rsync -lr --checksum --delete "$stage/" "$SRC/"
+# The snapshot has no .git: the programs are told which commit they are (apps/build_info).
+commit="$rev"
+[ "$WORKTREE" = 0 ] || [ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ] || commit="$rev, modified"
 
 docker build -q --platform linux/arm64 -t mscal-jetson-like "$ROOT/docker/jetson-like" > /dev/null
 docker build -q -t mscal-cross-arm64 "$ROOT/docker/cross-arm64" > /dev/null
@@ -79,9 +82,9 @@ trap 'exit 130' INT TERM
 limits=(--init --cpus "${MSCAL_DOCKER_CPUS:-16}" --memory "${MSCAL_DOCKER_MEMORY:-32g}" --pids-limit "${MSCAL_DOCKER_PIDS:-4096}")
 mounts=(-v "$SRC:/src:ro" -v "$VOLUME:/src/build")
 
-options=()
+options=("-DMSCAL_BUILD_COMMIT='$commit'")
 # NVIDIA's libopencv is not found by dpkg-shlibdeps (cmake/Packaging.cmake).
-[ "$PRESET" = package ] && options=("-DMSCAL_DEB_EXTRA_DEPENDS='libopencv (>= 4.8.0)'")
+[ "$PRESET" = package ] && options+=("-DMSCAL_DEB_EXTRA_DEPENDS='libopencv (>= 4.8.0)'")
 
 t0=$SECONDS
 build_rc=0

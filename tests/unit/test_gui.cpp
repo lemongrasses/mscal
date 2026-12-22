@@ -11,6 +11,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenuBar>
+#include <QMessageBox>
 #include <QProgressBar>
 #include <QSpinBox>
 #include <QFileDialog>
@@ -23,6 +25,7 @@
 
 #include <opencv2/imgcodecs.hpp>
 
+#include "build_info.hpp"
 #include "gui.hpp"
 #include "look.hpp"
 #include "gui_test_util.hpp"
@@ -114,6 +117,26 @@ TEST(Gui, RunAndValidateThroughWidgets) {
   w.close();
   if (!std::getenv("MSCAL_KEEP_TEST_DIR")) fs::remove_all(root);
   else std::printf("kept %s\n", root.c_str());
+}
+
+TEST(Gui, AboutSaysWhichBuildItIs) {
+  int argc = 1;
+  char name[] = "test_gui";
+  char* argv[] = {name, nullptr};
+  QApplication app(argc, argv);
+  MainWindow w;
+  QAction* about = nullptr;
+  for (auto* a : w.menuBar()->findChildren<QAction*>()) {
+    if (a->text() == "About") about = a;
+  }
+  ASSERT_NE(about, nullptr);
+  QString said;
+  on_modal([&](QWidget* m) {
+    if (auto* box = qobject_cast<QMessageBox*>(m)) said = box->text();
+    m->close();
+  });
+  about->trigger();
+  EXPECT_EQ(said.section('\n', 0, 0).toStdString(), version_line("mscal"));
 }
 
 // The Workflow page lists the rig's steps and its Next button leads through one calibration:

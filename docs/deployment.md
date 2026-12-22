@@ -50,7 +50,7 @@ on the Jetson) and smoke-tests it.
 
 ## Smoke test (what `package_check.sh` runs after installing)
 
-`mscal --version`; `mscal devices` (gates closed, no policy file created); a simulated recording
+`--version` of the three programs (version and commit, as `mscal 0.1.0 (4922a9b)`); `mscal devices` (gates closed, no policy file created); a simulated recording
 (`mscal record --mock`), `record check`, import, `dataset timing` (device clocks); a DSO `camera.txt` imported as
 external intrinsics; every library of `mscal` and `mscal-gui` resolved (`ldd`), `mscal` on NVIDIA's OpenCV
 4.8 (`libopencv_core.so.408`); a converter's `--help`; `apt-get remove` leaves nothing in `/usr/bin`.
@@ -67,6 +67,10 @@ sudo apt install ./mscal_0.1.0_arm64.deb     # dependencies from the Jetson's ow
 mscal --version && mscal devices             # gates closed until the owner enables hardware
 sudo apt remove mscal                        # workspaces and recordings are the user's files: not removed
 ```
+
+`mscal --version`, `mscal-gui --version` and `mscal-bench-recording --version` name the commit they were built from, and say
+"modified" when the source was not that commit exactly; Help > About in the GUI shows the same line. A build from a source
+archive says "unknown commit". Packages up to 4922a9b print the version only.
 
 Workspaces, recordings and `~/.config/mscal/` are never part of the package and are left alone by removal.
 

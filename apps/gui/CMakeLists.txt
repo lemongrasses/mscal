@@ -5,7 +5,7 @@ add_library(mscal_gui_lib STATIC main_window.cpp pages.cpp widgets.cpp capture_w
   result_view.cpp look.cpp look.hpp gui.hpp)
 target_include_directories(mscal_gui_lib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mscal_gui_lib PUBLIC
-  mscal::engine mscal::devices Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Concurrent)
+  mscal_build_info mscal::engine mscal::devices Qt${QT_VERSION_MAJOR}::Widgets Qt${QT_VERSION_MAJOR}::Concurrent)
 mscal_set_warnings(mscal_gui_lib)
 
 add_executable(mscal_gui main.cpp)
