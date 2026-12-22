@@ -20,11 +20,14 @@
 namespace mscal::algorithms::camera_intrinsics {
 
 constexpr const char* kAlgorithmId = "camera_intrinsics.opencv";
-constexpr const char* kAlgorithmVersion = "1.2.0";  // 1.2: how an AprilGrid is printed is decided by how well its corners fit a flat board (KI-17)
+// 1.3: AprilGrid corners without the half pixel they were off by (KI-18). 1.2: how an AprilGrid is printed is decided by how well
+// its corners fit a flat board (KI-17).
+constexpr const char* kAlgorithmVersion = "1.3.0";
 constexpr const char* kValidatorId = "camera_intrinsics.reprojection";
 // 1.1: independent frames, pose diversity, distortion range. 1.2 (KI-7): area of use (valid image radius),
 // radial coverage, distortion monotonic over the area of use. 1.3 (KI-15): the reach counts one hold of the board once.
-constexpr const char* kValidatorVersion = "1.3.0";
+// 1.4 (KI-18): the pictures of an independent recording are searched without the half pixel of AprilGrid corners.
+constexpr const char* kValidatorVersion = "1.4.0";
 
 // Camera model as stored in Run results.
 //   pinhole-radtan: dist = [k1, k2, p1, p2]          (Kalibr "radtan", OpenCV with k3 = 0)
@@ -46,6 +49,11 @@ struct CameraModel {
   Json to_json() const;
   static Result<CameraModel> from_json(const Json& j);
 };
+
+// Whether a record's version is older than major.minor (false when it cannot be read).
+bool before(const std::string& version, int major, int minor);
+// Whether this is a camera calibration from AprilGrid corners that were up to half a pixel off (KI-18, before 1.3).
+bool from_shifted_corners(const model::Run& run);
 
 // One target observation used by the solver/validator.
 struct View {

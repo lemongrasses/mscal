@@ -812,6 +812,7 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
   else if (run.kind == "lidar_imu") lidar_imu(c);
   else if (run.kind == "lidar_camera") lidar_camera(c);
   if (const std::string print = targets::print_note(run.diagnostics); !print.empty()) ev.summary.push_back({"Board search", print.substr(print.find(':') + 2)});
+  for (const auto& n : corner_notes(engine.store(), run, val)) ev.summary.push_back({"Note", n});
 
   // Checks that did not pass, with advice for this kind.
   if (val) {
@@ -846,6 +847,28 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
   std::stable_sort(ev.hints.begin(), ev.hints.end(),
                    [](const QualityHint& a, const QualityHint& b) { return static_cast<int>(a.level) > static_cast<int>(b.level); });
   return ev;
+}
+
+std::vector<std::string> corner_notes(const store::WorkspaceStore& store, const model::Run& run, const model::Validation* validation) {
+  namespace ci = algorithms::camera_intrinsics;
+  std::vector<std::string> out;
+  // The first versions with the corners where they are.
+  const std::map<std::string, int> corrected = {{"camera_imu_rotation.gyro_alignment", 5}, {"camera_imu.accel_lever_arm", 6}, {"lidar_camera.target_planes", 7}};
+  if (const auto it = corrected.find(run.algorithm_id); it != corrected.end() && !run.algorithm_version.empty() && !ci::before(run.algorithm_version, 1, it->second)) {
+    for (const auto& in : run.inputs) {
+      if (in.source != "active") continue;
+      const auto up = store.run(in.run_id);
+      if (up.ok() && ci::from_shifted_corners(up.value())) {
+        out.push_back("The camera calibration used was calculated with AprilGrid corners up to half a pixel off (KI-18). Calibrate the camera again, then this.");
+      }
+    }
+  }
+  if (validation && ci::from_shifted_corners(run) && validation->validator_id == ci::kValidatorId && !ci::before(validation->validator_version, 1, 4) &&
+      validation->data.is_object() && validation->data.value("validation_data", Json::object()).value("mode", std::string()) == "dataset") {
+    out.push_back("This result was calculated with AprilGrid corners up to half a pixel off (KI-18); the recording it is checked with is searched "
+                  "without that error. Calibrate the camera again.");
+  }
+  return out;
 }
 
 }  // namespace mscal::engine

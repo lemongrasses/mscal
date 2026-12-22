@@ -17,6 +17,11 @@
 namespace mscal::engine {
 
 class Engine;
+}  // namespace mscal::engine
+namespace mscal::store {
+class WorkspaceStore;
+}
+namespace mscal::engine {
 
 struct PlotSeries {
   enum class Style { Line, Points, Bars };
@@ -105,5 +110,10 @@ struct CheckAdvice {
 CheckAdvice check_advice(const std::string& kind, const std::string& check_id);
 
 Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id);
+
+// AprilGrid corners were up to half a pixel off before camera_intrinsics 1.3 (KI-18). Whole sentences where old and new corners meet:
+// a camera calibration from the old ones used by a run with the new ones, or checked with a recording searched the new way. Worked
+// out from the versions in the records each time; nothing is stored.
+std::vector<std::string> corner_notes(const store::WorkspaceStore& store, const model::Run& run, const model::Validation* validation);
 
 }  // namespace mscal::engine

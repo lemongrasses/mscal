@@ -550,6 +550,7 @@ void SimplePage::show_idle() {
   if (!s->notices.empty()) {
     newer << "Checked by an older program. It stays in use. To apply the newer checks: check it again (Advanced) or collect again.";
   }
+  for (const auto& n : engine::corner_notes(engine_->store(), s->run, &s->validation)) newer << qs(n);
   if (s->reasons.empty() && engine::uses_lidar(kind_)) {  // the engine's own words for a candidate
     say("Candidate in use", Tone::Candidate, qs(engine::describe_slot(*engine_, *s).label) + (when.isEmpty() ? QString() : ", since " + when) + ".", newer);
     hint_->setToolTip(qs(s->active.at));  // as it is stored
@@ -875,6 +876,7 @@ void SimplePage::poll_compute() {
   view_->set_turns(std::nullopt);
   QStringList notes, advice, details;
   for (const auto& n : result.notes) notes << qs(n);
+  for (const auto& n : engine::corner_notes(engine_->store(), run.value(), &val)) notes << qs(n);
   for (const auto& a : result.advice) advice << qs(a);
   for (const auto& d : result.details) details << "• " + qs(d);
   if (!run.value().message.empty()) details << "• " + qs(run.value().message);

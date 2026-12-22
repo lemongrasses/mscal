@@ -21,6 +21,7 @@
 #include "mscal/devices/sources.hpp"
 #include "mscal/devices/recording_check.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/evidence.hpp"
 #include "mscal/engine/collect.hpp"
 #include "mscal/engine/sensor_pose.hpp"
 #include "mscal/engine/recording.hpp"
@@ -1185,6 +1186,7 @@ int main(int argc, char** argv) {
     const auto pose = en::sensor_pose(*eng, done.value(), &val.value());
     print_pose(pose);
     for (const auto& n : result.notes) std::cout << "  note: " << n << "\n";
+    for (const auto& n : en::corner_notes(eng->store(), done.value(), &val.value())) std::cout << "  note: " << n << "\n";
     if (pose && !pose->note.empty() && std::find(result.notes.begin(), result.notes.end(), pose->note) == result.notes.end()) {
       std::cout << "  note: " << pose->note << "\n";
     }

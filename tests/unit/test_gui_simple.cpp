@@ -270,6 +270,42 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   shot("8_older_checks");
 }
 
+// A camera + IMU result in use says when the camera calibration it rests on has the old AprilGrid corners (KI-18), and only then.
+TEST_F(GuiSimple, AResultOnOldAprilGridCornersSaysSo) {
+  for (const char* version : {"1.2.0", "1.3.0"}) {
+    const fs::path ws = root_ / version;
+    {
+      auto e = Engine::create_workspace(ws, "ws", model::WorkspaceKind::Project).value();
+      const auto cam = e->add_sensor("camera", model::SensorRole::Camera).value().id, imu = e->add_sensor("imu", model::SensorRole::Imu).value().id;
+      const auto in_use = [&](model::Run r) {  // written by hand: what is tested is what the page says of the records
+        r.id = new_id("run"), r.status = model::RunStatus::Succeeded;
+        EXPECT_TRUE(e->store().begin_run(r).ok());
+        model::Validation v;
+        v.run_id = e->store().seal_run(r).value().id, v.mode = model::ValidationMode::Acceptance, v.outcome = model::Outcome::Passed;
+        v = e->store().add_validation(v).value();
+        model::AdoptionEvent ev;
+        ev.type = "adopt", ev.slot_key = model::slot_key(r.kind, r.sensors), ev.run_id = r.id, ev.validation_id = v.id;
+        EXPECT_TRUE(e->store().append_event(ev).ok());
+        model::InputBinding b;
+        b.name = "intrinsics", b.source = "active", b.slot_key = ev.slot_key, b.run_id = r.id, b.validation_id = v.id;
+        return b;
+      };
+      model::Run camera;
+      camera.kind = "camera_intrinsics", camera.algorithm_id = "camera_intrinsics.opencv", camera.algorithm_version = version, camera.sensors = {cam};
+      camera.selection["resolved_target"] = {{"type", "aprilgrid"}};
+      model::Run both;
+      both.kind = "camera_imu", both.algorithm_id = "camera_imu.accel_lever_arm", both.algorithm_version = "1.6.0", both.sensors = {cam, imu};
+      both.inputs = {in_use(camera)};
+      in_use(both);
+    }
+    ASSERT_TRUE(open(version));
+    page().choose(CollectKind::CameraImu);
+    EXPECT_EQ(headline(), "Calibrated") << text("simple_hint");
+    const bool said = text("simple_notes").find("half a pixel off (KI-18)") != std::string::npos;
+    EXPECT_EQ(said, std::string(version) == "1.2.0") << version << ": " << text("simple_notes");
+  }
+}
+
 // The collecting program is killed in the middle: the page finds the recording when it opens, and it can be used.
 TEST_F(GuiSimple, AKilledCollectionIsOfferedAndCanBeUsed) {
   ScriptedDevice dev;
