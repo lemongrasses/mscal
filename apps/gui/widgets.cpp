@@ -21,6 +21,7 @@
 #include <set>
 
 #include "gui.hpp"
+#include "look.hpp"
 #include "mscal/data/pixel_format.hpp"
 
 namespace mscal::gui {
@@ -531,6 +532,7 @@ AdoptDialog::AdoptDialog(const engine::AdoptPreview& p, QWidget* parent) : QDial
   auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
   box->button(QDialogButtonBox::Ok)->setText("Adopt");
   box->button(QDialogButtonBox::Ok)->setEnabled(p.allowed);
+  if (p.allowed) set_role(box->button(QDialogButtonBox::Ok), p.caution.empty() ? "main" : "careful");
   lay->addWidget(box);
   connect(box, &QDialogButtonBox::accepted, this, &QDialog::accept);
   connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);

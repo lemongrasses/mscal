@@ -174,6 +174,10 @@ TEST(Gui, WorkflowPageLeadsThroughACalibration) {
   EXPECT_EQ(name_field(), "cam0 camera intrinsics");
   QPushButton* create = button(tasks, "Create task");
   ASSERT_NE(create, nullptr);
+  // One main button at a time, and it is the next step: create, run, then none here.
+  const auto role = [](QPushButton* b) { return b->property("role").toString(); };
+  EXPECT_EQ(role(create), "main");
+  EXPECT_NE(role(button(tasks, "Run")), "main");
   create->click();
 
   // Run: Open task, then Run there.
@@ -183,8 +187,11 @@ TEST(Gui, WorkflowPageLeadsThroughACalibration) {
   next->click();
   QPushButton* run = button(tasks, "Run");
   ASSERT_NE(run, nullptr);
+  EXPECT_EQ(role(run), "main");
+  EXPECT_NE(role(create), "main");
   run->click();
   ASSERT_TRUE(wait_until([&] { return run->isEnabled(); }, 60000)) << "run did not finish";
+  EXPECT_NE(role(run), "main");
 
   // Validate: done from the Next button (History page, acceptance validation).
   open_tab(w, "Workflow");
@@ -202,6 +209,7 @@ TEST(Gui, WorkflowPageLeadsThroughACalibration) {
   bool dialog_seen = false;
   on_modal([&](QWidget* m) {
     dialog_seen = qobject_cast<AdoptDialog*>(m) != nullptr;
+    EXPECT_EQ(role(button(m, "Adopt")), "main");
     qobject_cast<QDialog*>(m)->accept();
   });
   next->click();

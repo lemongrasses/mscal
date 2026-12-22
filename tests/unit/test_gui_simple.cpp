@@ -613,6 +613,9 @@ TEST_F(GuiSimple, LidarImuIsACandidateFromStartToUse) {
   bool cautioned = false;
   on_modal([&](QWidget* m) {  // the adoption says the accuracy is not accepted
     cautioned = m->findChild<QLabel*>("adopt_caution") != nullptr;
+    for (auto* b : m->findChildren<QPushButton*>()) {
+      if (b->text() == "Adopt") EXPECT_EQ(b->property("role").toString(), "careful");
+    }
     m->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
   });
   b("simple_use")->click();

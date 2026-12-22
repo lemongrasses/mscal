@@ -177,7 +177,8 @@ CaptureWindow::CaptureWindow(Engine& engine, std::unique_ptr<engine::CaptureSess
     hint_->setText(hint);
     hint_->setObjectName("review_hint");
     hint_->setMinimumHeight(hint_->fontMetrics().lineSpacing() * (session_->lost_on_opening() > 0 ? 8 : 6));  // word-wrapped
-    reach_label_->hide();  // the long text: a tooltip of its bar
+    reach_label_->hide();  // the long text: a tooltip of its bar, and the sign beside it
+    reach_row->insertWidget(0, bar_reach_, 1);
     acc->setText("Use this picture"), rej->setText("Leave out");
     calibrate_->setText("Calculate again");
     if (auto t = engine_.store().task(session_->based_on()); t.ok()) {

@@ -480,6 +480,7 @@ class TaskPage : public Page {
   void new_task();
   void save_task();
   void run_task();
+  void mark_next();
   void apply_acceptance();
   void poll_run();
   void rebuild_forms(const std::string& algorithm_id);

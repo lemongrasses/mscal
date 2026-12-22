@@ -553,6 +553,17 @@ void TaskPage::load_task(const std::string& id) {
   vdataset_->setCurrentIndex(std::max(0, vdataset_->findData(qs(task.validation_data.dataset_id))));
   fill_acceptance(&task);
   save_->setText("Save task");
+  mark_next();
+}
+
+// Blue is the next step only: create what is not a task yet, then run what has no result yet.
+void TaskPage::mark_next() {
+  bool has_result = false;
+  if (engine_ && !task_id_.empty()) {
+    for (const auto& r : engine_->store().runs()) has_result |= r.task_id == task_id_ && r.status == model::RunStatus::Succeeded;
+  }
+  set_role(save_, draft_ && save_->isEnabled() ? "main" : "");
+  set_role(run_btn_, !task_id_.empty() && !has_result && run_btn_->isEnabled() ? "main" : "");
 }
 
 void TaskPage::new_task() {
@@ -564,6 +575,7 @@ void TaskPage::new_task() {
   rebuild_sensor_slots(ss(algorithm_->currentData().toString()), {});
   fill_acceptance(nullptr);
   save_->setText("Create task");
+  mark_next();
 }
 
 void TaskPage::prefill(const engine::TaskSpec& spec) {
@@ -588,6 +600,7 @@ void TaskPage::prefill(const engine::TaskSpec& spec) {
   vmode_->setCurrentText("holdout");
   fill_acceptance(nullptr);
   save_->setText("Create task");
+  mark_next();
   run_state_->setText("New task suggested by the workflow: check the target and settings, then Create task.");
 }
 
@@ -852,6 +865,7 @@ void TaskPage::run_task() {
   cancel_->setEnabled(true);
   save_->setEnabled(false);
   run_btn_->setEnabled(false);
+  mark_next();
   poll_.start();
 }
 
@@ -877,6 +891,7 @@ void TaskPage::poll_run() {
   progress_->setValue(1);
   auto r = run_->wait();
   run_.reset();
+  mark_next();
   if (!r.ok()) return show_error(this, r.error());
   const auto& run = r.value();
   run_state_->setText(QString("<span style='color:%1'><b>%2</b></span> — %3")
