@@ -5,6 +5,7 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QPainter>
+#include <QPainterPath>
 #include <QPalette>
 #include <QProxyStyle>
 #include <QStyle>
@@ -148,54 +149,93 @@ void set_role(QWidget* w, const QString& value, const char* name) {
   w->update();
 }
 
-class StatePanel::Sign : public QWidget {
- public:
-  explicit Sign(QWidget* parent) : QWidget(parent) { setFixedSize(40, 40); }  // drawn on 40 x 40, whatever its size
-  Tone tone = Tone::Waiting;
-
- protected:
-  void paintEvent(QPaintEvent*) override {
-    QPainter g(this);
-    g.setRenderHint(QPainter::Antialiasing);
-    g.scale(width() / 40.0, height() / 40.0);
-    const QColor ink(shade(tone).ink), on(shade(tone).soft);
-    const QPointF c(20, 20);
-    const auto stroke = [&](const QColor& k, double w) { g.setPen(QPen(k, w, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)), g.setBrush(Qt::NoBrush); };
-    const auto check = [&](const QColor& k) { stroke(k, 3.6), g.drawPolyline(QPolygonF(QVector<QPointF>{{12.5, 20.5}, {18, 26}, {28, 14.5}})); };
-    const auto fill = [&] { g.setPen(Qt::NoPen), g.setBrush(ink); };
-    switch (tone) {
-      case Tone::Waiting: stroke(ink, 3), g.drawEllipse(c, 15, 15); break;
-      case Tone::Busy:
-        stroke(ink, 3), g.drawEllipse(c, 15, 15), fill();
-        for (const double x : {13.0, 20.0, 27.0}) g.drawEllipse(QPointF(x, 20), 2.2, 2.2);
-        break;
-      case Tone::Open: stroke(ink, 4), g.drawArc(QRectF(5, 5, 30, 30), 200 * 16, -250 * 16); break;
-      case Tone::Enough: stroke(ink, 3), g.drawEllipse(c, 15, 15), check(ink); break;
-      case Tone::Passed: fill(), g.drawEllipse(c, 17, 17), check(on); break;
-      case Tone::Candidate: {
-        QPen p(ink, 3, Qt::CustomDashLine, Qt::FlatCap);
-        p.setDashPattern({2.2, 1.5});
-        g.setPen(p), g.setBrush(Qt::NoBrush), g.drawEllipse(c, 16, 16), check(ink);
-        break;
-      }
-      case Tone::Attention:
-        g.setPen(QPen(ink, 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)), g.setBrush(ink);
-        g.drawPolygon(QPolygonF(QVector<QPointF>{{20, 5.5}, {36, 33.5}, {4, 33.5}}));
-        stroke(on, 3.4), g.drawLine(QPointF(20, 15), QPointF(20, 23.5)), g.drawPoint(QPointF(20, 29));
-        break;
-      case Tone::Failed: {
-        fill();
-        QPolygonF p;
-        for (int i = 0; i < 8; ++i) p << c + 18 * QPointF(std::cos((i + 0.5) * M_PI / 4), std::sin((i + 0.5) * M_PI / 4));
-        g.drawPolygon(p);
-        stroke(on, 3.6), g.drawLine(QPointF(14, 14), QPointF(26, 26)), g.drawLine(QPointF(26, 14), QPointF(14, 26));
-        break;
-      }
+// Drawn on 40 x 40, whatever its size.
+void StateSign::paintEvent(QPaintEvent*) {
+  QPainter g(this);
+  g.setRenderHint(QPainter::Antialiasing);
+  g.scale(width() / 40.0, height() / 40.0);
+  const QColor ink(shade(tone_).ink), on(shade(tone_).soft);
+  const QPointF c(20, 20);
+  const auto stroke = [&](const QColor& k, double w) { g.setPen(QPen(k, w, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)), g.setBrush(Qt::NoBrush); };
+  const auto check = [&](const QColor& k) { stroke(k, 3.6), g.drawPolyline(QPolygonF(QVector<QPointF>{{12.5, 20.5}, {18, 26}, {28, 14.5}})); };
+  const auto fill = [&] { g.setPen(Qt::NoPen), g.setBrush(ink); };
+  switch (tone_) {
+    case Tone::Waiting: stroke(ink, 3), g.drawEllipse(c, 15, 15); break;
+    case Tone::Busy:
+      stroke(ink, 3), g.drawEllipse(c, 15, 15), fill();
+      for (const double x : {13.0, 20.0, 27.0}) g.drawEllipse(QPointF(x, 20), 2.2, 2.2);
+      break;
+    case Tone::Open: stroke(ink, 4), g.drawArc(QRectF(5, 5, 30, 30), 200 * 16, -250 * 16); break;
+    case Tone::Enough: stroke(ink, 3), g.drawEllipse(c, 15, 15), check(ink); break;
+    case Tone::Passed: fill(), g.drawEllipse(c, 17, 17), check(on); break;
+    case Tone::Candidate: {
+      QPen p(ink, 3, Qt::CustomDashLine, Qt::FlatCap);
+      p.setDashPattern({2.2, 1.5});
+      g.setPen(p), g.setBrush(Qt::NoBrush), g.drawEllipse(c, 16, 16), check(ink);
+      break;
+    }
+    case Tone::Attention:
+      g.setPen(QPen(ink, 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)), g.setBrush(ink);
+      g.drawPolygon(QPolygonF(QVector<QPointF>{{20, 5.5}, {36, 33.5}, {4, 33.5}}));
+      stroke(on, 3.4), g.drawLine(QPointF(20, 15), QPointF(20, 23.5)), g.drawPoint(QPointF(20, 29));
+      break;
+    case Tone::Failed: {
+      fill();
+      QPolygonF p;
+      for (int i = 0; i < 8; ++i) p << c + 18 * QPointF(std::cos((i + 0.5) * M_PI / 4), std::sin((i + 0.5) * M_PI / 4));
+      g.drawPolygon(p);
+      stroke(on, 3.6), g.drawLine(QPointF(14, 14), QPointF(26, 26)), g.drawLine(QPointF(26, 14), QPointF(14, 26));
+      break;
     }
   }
-};
+}
 
-StatePanel::StatePanel(QLabel* headline, QLabel* hint, QWidget* parent) : QFrame(parent), headline_(headline), hint_(hint), band_(new QFrame), sign_(new Sign(band_)) {
+Bar::Bar(int top, QWidget* parent) : QProgressBar(parent) {
+  setRange(0, top), setValue(0);
+  setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+}
+
+QSize Bar::sizeHint() const { return {160, fontMetrics().height() + 6}; }
+
+void Bar::paintEvent(QPaintEvent*) {
+  QPainter g(this);
+  g.setRenderHint(QPainter::Antialiasing);
+  const BarInk ink;
+  const QRectF all = QRectF(rect()).adjusted(0, 1, 0, -1);
+  const double part = std::clamp((value() - minimum()) / static_cast<double>(std::max(1, maximum() - minimum())), 0.0, 1.0);
+  const QRectF done(all.left(), all.top(), all.width() * part, all.height()), left(done.right(), all.top(), all.width() - done.width(), all.height());
+  const bool met = state_ == State::Met || state_ == State::Caution;
+  QPainterPath round;
+  round.addRoundedRect(all, 4, 4);
+  g.save();
+  g.setClipPath(round);
+  g.fillRect(all, ink.track);
+  g.fillRect(done, met ? ink.met : state_ == State::Open ? ink.open : ink.advisory.lighter(115));  // lighter: words stand on it
+  if (state_ == State::Caution) {
+    g.setClipRect(left, Qt::IntersectClip);
+    g.setPen(QPen(ink.open, 2.5));
+    for (double x = left.left() - all.height(); x < left.right(); x += 7) g.drawLine(QPointF(x, all.bottom()), QPointF(x + all.height(), all.top()));
+  }
+  g.restore();
+  g.setPen(QPen(ink.edge, 1)), g.setBrush(Qt::NoBrush);
+  g.drawRoundedRect(all.adjusted(0.5, 0.5, -0.5, -0.5), 4, 4);
+  if (limit_at_ > 0 && limit_at_ < 1) g.fillRect(QRectF(all.width() * limit_at_ - 1.5, 0, 3, height()), ink.limit);
+  // White is read on the green only; so the words change colour where the green ends.
+  const auto words = [&](const QRectF& where, const QColor& c) {
+    g.save();
+    g.setClipRect(where), g.setPen(c), g.drawText(all, Qt::AlignCenter, text());
+    g.restore();
+  };
+  words(done, met ? QColor(Qt::white) : ink.limit), words(left, ink.limit);
+}
+
+void Bar::show_need(double value, double need, const QString& text) {
+  setValue(static_cast<int>(minimum() + std::clamp(need > 0 ? value / need : 0.0, 0.0, 1.0) * (maximum() - minimum())));
+  setFormat(text);
+  show_state(value >= need ? State::Met : State::Open);
+}
+
+StatePanel::StatePanel(QLabel* headline, QLabel* hint, QWidget* parent) : QFrame(parent), headline_(headline), hint_(hint), band_(new QFrame), sign_(new StateSign(40, band_)) {
   setObjectName("state_panel"), band_->setObjectName("state_band");
   auto* all = new QVBoxLayout(this);
   all->setContentsMargins(16, 16, 16, 16);
@@ -237,10 +277,9 @@ void StatePanel::set_hint(const QString& text) {
 
 void StatePanel::set_tone(Tone t) {
   if (t == tone_) return;
-  tone_ = sign_->tone = t;
+  tone_ = t, sign_->set_tone(t);
   set_role(band_, shade(t).name, "shade"), set_role(headline_, shade(t).name, "shade");
   fit();  // the style sheet may have taken the type back
-  sign_->update();
 }
 
 }  // namespace mscal::gui

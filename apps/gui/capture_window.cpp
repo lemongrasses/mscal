@@ -12,7 +12,6 @@
 #include <QLineEdit>
 #include <QPainter>
 #include <QPixmap>
-#include <QProgressBar>
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QPainterPath>
@@ -26,13 +25,6 @@
 namespace mscal::gui {
 
 namespace {
-QProgressBar* bar() {
-  auto* b = new QProgressBar;
-  b->setRange(0, 100);
-  b->setTextVisible(true);
-  return b;
-}
-
 // Why a picture is used or not, and what the last calculation did with it.
 QString state_text(const engine::CaptureFrame& f) {
   if (f.status == "used") {
@@ -87,7 +79,7 @@ CaptureWindow::CaptureWindow(Engine& engine, std::unique_ptr<engine::CaptureSess
   } else {
     show_ = nullptr;
   }
-  bar_x_ = bar(), bar_y_ = bar(), bar_size_ = bar(), bar_skew_ = bar();
+  bar_x_ = new Bar(100), bar_y_ = new Bar(100), bar_size_ = new Bar(100), bar_skew_ = new Bar(100);
   form->addRow("X", bar_x_);
   form->addRow("Y", bar_y_);
   form->addRow("Size", bar_size_);
@@ -97,15 +89,18 @@ CaptureWindow::CaptureWindow(Engine& engine, std::unique_ptr<engine::CaptureSess
   right->addWidget(accepted_label_);
   // Radial reach (KI-7, validator 1.2 radial_coverage): how far toward the image edge the data reaches.
   right->addWidget(new QLabel("<b>Radial reach toward the image edge</b>"));
-  bar_reach_ = bar();
+  bar_reach_ = new Bar(100);
   bar_reach_->setObjectName("radial_reach");
   right->addWidget(bar_reach_);
   reach_label_ = new QLabel;
   reach_label_->setObjectName("radial_reach_text");
   reach_label_->setWordWrap(true);
+  auto* reach_row = new QHBoxLayout;
+  reach_sign_ = new StateSign(28);
   reach_label_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
-  reach_label_->setMinimumHeight(reach_label_->fontMetrics().lineSpacing() * 8 + 6);  // word-wrapped: no height-for-width
-  right->addWidget(reach_label_);
+  reach_label_->setMinimumHeight(reach_label_->fontMetrics().lineSpacing() * 10 + 6);  // word-wrapped: no height-for-width
+  reach_row->addWidget(reach_sign_, 0, Qt::AlignTop), reach_row->addWidget(reach_label_, 1);
+  right->addLayout(reach_row);
   area_ = new QSpinBox;
   area_->setObjectName("area_of_use");
   area_->setRange(0, static_cast<int>(std::ceil(std::hypot(session_->width(), session_->height()) / 2.0)));
@@ -368,10 +363,14 @@ void CaptureWindow::reject_current() {
 
 void CaptureWindow::refresh_bars() {
   const auto c = session_->coverage();
-  bar_x_->setValue(static_cast<int>(c.x * 100));
-  bar_y_->setValue(static_cast<int>(c.y * 100));
-  bar_size_->setValue(static_cast<int>(c.size * 100));
-  bar_skew_->setValue(static_cast<int>(c.skew * 100));
+  const auto show = [](Bar* b, double part) {  // each by itself is advice: Calibrate asks for ten pictures
+    b->setValue(static_cast<int>(part * 100));
+    b->show_state(part >= 1 ? Bar::State::Met : Bar::State::Advisory);
+  };
+  show(bar_x_, c.x);
+  show(bar_y_, c.y);
+  show(bar_size_, c.size);
+  show(bar_skew_, c.skew);
   accepted_label_->setText(QString("%1 frames accepted%2").arg(c.accepted).arg(c.good_enough ? " — coverage good" : ""));
   if (reviewing()) {
     QString text = QString("%1 pictures used").arg(c.accepted);
@@ -388,7 +387,10 @@ void CaptureWindow::refresh_bars() {
   const QString area = r.declared ? QString("the declared area of use (r ≤ %1 px)").arg(r.area_px, 0, 'f', 0)
                                   : QString("the lit image (r ≤ %1 px)").arg(r.area_px, 0, 'f', 0);
   const QString estimate = "<br><small><i>Estimate before calibration (radii from the image centre).</i></small>";
-  QString colour, text;
+  // The sign tells the three apart without colour. The mark is where the check's limit is: one grid cell short of the edge.
+  Tone tone = Tone::Waiting;
+  Bar::State state = Bar::State::Open;
+  QString text;
   if (r.state == State::NoData) {
     bar_reach_->setValue(0);
     bar_reach_->setFormat("no data");
@@ -397,22 +399,23 @@ void CaptureWindow::refresh_bars() {
     bar_reach_->setValue(static_cast<int>(std::min(1.0, r.supported_px / std::max(1.0, r.area_px)) * 100));
     bar_reach_->setFormat(QString("%1 of %2 px").arg(r.supported_px, 0, 'f', 0).arg(r.area_px, 0, 'f', 0));
     if (r.state == State::Reached) {
-      colour = "#3c9";
+      tone = Tone::Enough, state = Bar::State::Met;
       text = QString("The data reaches the edge of %1: no extrapolation.").arg(area);
     } else if (r.state == State::Tolerated) {
-      colour = "#e6a817";
+      tone = Tone::Attention, state = Bar::State::Caution;
       text = QString("<b>radial_coverage will pass</b> (one %1 px grid cell is tolerated), <b>but the outer %2 px of %3 "
                      "are extrapolated</b>: errors of several px are possible there (KI-7). Views nearer the edges and "
                      "corners shrink the band.")
                  .arg(r.cell_px, 0, 'f', 0).arg(r.extrapolated_px, 0, 'f', 0).arg(area);
     } else {
-      colour = "#d44";
+      tone = Tone::Open;  // nothing has failed yet
       text = QString("<b>radial_coverage will fail</b>: the outer %1 px of %2 are not determined by the data. Move the "
                      "target nearer the edges and corners, or declare a smaller area of use (validated only within it).")
                  .arg(r.extrapolated_px, 0, 'f', 0).arg(area);
     }
   }
-  bar_reach_->setStyleSheet(colour.isEmpty() ? "" : "QProgressBar::chunk { background: " + colour + "; }");
+  bar_reach_->show_state(state, r.state == State::NoData || r.area_px <= 0 ? 1 : (r.area_px - r.cell_px) / r.area_px);
+  reach_sign_->set_tone(tone);
   reach_label_->setText(text + estimate);
   if (reviewing()) bar_reach_->setToolTip(text + estimate);
   calibrate_->setEnabled(c.accepted >= 10);

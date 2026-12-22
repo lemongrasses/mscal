@@ -7,7 +7,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPainter>
-#include <QProgressBar>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -50,13 +49,11 @@ CameraImuCaptureWindow::CameraImuCaptureWindow(Engine& engine, std::unique_ptr<e
   auto* grid = new QGridLayout;
   const QString names[4] = {"x", "y", "z", "Weakest"};
   for (int i = 0; i < 4; ++i) {
-    bars_[i] = new QProgressBar;
-    bars_[i]->setRange(0, 1000);
+    bars_[i] = new Bar;
     grid->addWidget(new QLabel(names[i]), i, 0);
     grid->addWidget(bars_[i], i, 1);
   }
-  visible_ = new QProgressBar;
-  visible_->setRange(0, 1000);
+  visible_ = new Bar;
   grid->addWidget(new QLabel("Target in view"), 4, 0);
   grid->addWidget(visible_, 4, 1);
   right->addLayout(grid);
@@ -146,10 +143,8 @@ void CameraImuCaptureWindow::show_frame(std::size_t index) {
     image_->setText(qs(f.error().to_string()));
   }
   const auto st = session_->status();
-  auto set = [&](QProgressBar* b, double v, double need) {
-    b->setValue(static_cast<int>(std::clamp(v / need, 0.0, 1.0) * 1000));
-    b->setFormat(QString("%1 rad/s (needs %2)").arg(v, 0, 'f', 2).arg(need, 0, 'f', 2));
-    b->setStyleSheet(v >= need ? "QProgressBar::chunk{background:#188038}" : "QProgressBar::chunk{background:#1a73e8}");
+  auto set = [&](Bar* b, double v, double need) {
+    b->show_need(v, need, QString("%1 rad/s (needs %2)").arg(v, 0, 'f', 2).arg(need, 0, 'f', 2));
   };
   for (int a = 0; a < 3; ++a) set(bars_[a], st.rate_rms[static_cast<std::size_t>(a)], st.required_rad_s);
   set(bars_[3], st.excitation[0], st.required_rad_s);

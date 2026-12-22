@@ -8,7 +8,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPainter>
-#include <QProgressBar>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -82,17 +81,14 @@ LidarImuCaptureWindow::LidarImuCaptureWindow(Engine& engine, std::unique_ptr<eng
   auto* grid = new QGridLayout;
   const QString names[4] = {"x", "y", "z", "Weakest"};
   for (int i = 0; i < 4; ++i) {
-    bars_[i] = new QProgressBar;
-    bars_[i]->setRange(0, 1000);
+    bars_[i] = new Bar;
     grid->addWidget(new QLabel(names[i]), i, 0);
     grid->addWidget(bars_[i], i, 1);
   }
-  angular_ = new QProgressBar;
-  angular_->setRange(0, 1000);
+  angular_ = new Bar;
   grid->addWidget(new QLabel("Angular acceleration"), 4, 0);
   grid->addWidget(angular_, 4, 1);
-  pairs_ = new QProgressBar;
-  pairs_->setRange(0, 1000);
+  pairs_ = new Bar;
   grid->addWidget(new QLabel("Scan pairs"), 5, 0);
   grid->addWidget(pairs_, 5, 1);
   right->addLayout(grid);
@@ -173,17 +169,14 @@ void LidarImuCaptureWindow::show_scan(std::size_t index) {
   } else {
     view_->setText(qs(s.error().to_string()));
   }
-  auto set = [](QProgressBar* b, double v, double need, const QString& unit) {
-    b->setValue(static_cast<int>(std::clamp(need > 0 ? v / need : 0.0, 0.0, 1.0) * 1000));
-    b->setFormat(QString("%1 %2 (needs %3)").arg(v, 0, 'f', 2).arg(unit).arg(need, 0, 'f', 2));
-    b->setStyleSheet(v >= need ? "QProgressBar::chunk{background:#188038}" : "QProgressBar::chunk{background:#1a73e8}");
+  auto set = [](Bar* b, double v, double need, const QString& unit) {
+    b->show_need(v, need, QString("%1 %2 (needs %3)").arg(v, 0, 'f', 2).arg(unit).arg(need, 0, 'f', 2));
   };
   for (int a = 0; a < 3; ++a) set(bars_[a], st.rate_rms[static_cast<std::size_t>(a)], st.required_rad_s, "rad/s");
   set(bars_[3], st.excitation[0], st.required_rad_s, "rad/s");
   set(angular_, st.angular_acceleration[0], st.required_rad_s2, "rad/s²");
-  pairs_->setValue(static_cast<int>(std::clamp(static_cast<double>(st.pairs) / static_cast<double>(st.required_pairs), 0.0, 1.0) * 1000));
-  pairs_->setFormat(QString("%1 (needs %2 registered)").arg(st.pairs).arg(st.required_pairs));
-  pairs_->setStyleSheet(st.pairs >= st.required_pairs ? "QProgressBar::chunk{background:#188038}" : "QProgressBar::chunk{background:#1a73e8}");
+  pairs_->show_need(static_cast<double>(st.pairs), static_cast<double>(st.required_pairs),
+                    QString("%1 (needs %2 registered)").arg(st.pairs).arg(st.required_pairs));
   summary_->setText(QString("%1 Hz scans · %2 s recorded · LiDAR/IMU overlap %3 s%4")
                         .arg(st.scan_rate_hz, 0, 'f', 1)
                         .arg(st.length_s, 0, 'f', 1)

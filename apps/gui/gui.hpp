@@ -48,7 +48,9 @@ class QTreeWidget;
 
 namespace mscal::gui {
 
-class StatePanel;  // look.hpp
+class Bar;  // look.hpp, as are the next two
+class StatePanel;
+class StateSign;
 enum class Tone;
 
 using engine::Engine;
@@ -249,7 +251,8 @@ class CaptureWindow : public QDialog {
   std::size_t current_ = 0;
   QLabel *image_, *frame_label_, *accepted_label_, *hint_, *reach_label_;
   QSlider* slider_;
-  QProgressBar *bar_x_, *bar_y_, *bar_size_, *bar_skew_, *bar_reach_;
+  Bar *bar_x_, *bar_y_, *bar_size_, *bar_skew_, *bar_reach_;
+  StateSign* reach_sign_;
   QSpinBox* area_;
   QCheckBox* auto_;
   QPushButton *play_, *calibrate_;
@@ -280,7 +283,7 @@ class ImuCaptureWindow : public QDialog {
   Json thresholds_;
   double position_ = 0;
   PlotWidget *gyro_plot_, *accel_plot_;
-  QProgressBar *bar_length_, *bar_rest_, *bar_timing_;
+  Bar *bar_length_, *bar_rest_, *bar_timing_;
   QLabel *summary_, *hints_;
   QSlider* slider_;
   QPushButton *play_, *calibrate_;
@@ -314,8 +317,8 @@ class CameraImuCaptureWindow : public QDialog {
   std::map<std::string, std::string> inputs_;
   std::size_t current_ = 0;
   QLabel *image_, *frame_label_, *summary_, *hints_;
-  QProgressBar* bars_[4];
-  QProgressBar* visible_;
+  Bar* bars_[4];
+  Bar* visible_;
   QSlider* slider_;
   QPushButton *play_, *calibrate_;
   QLineEdit* name_;
@@ -346,8 +349,8 @@ class LidarImuCaptureWindow : public QDialog {
   Json base_, thresholds_;
   std::size_t current_ = 0;
   QLabel *view_, *scan_label_, *summary_, *hints_;
-  QProgressBar* bars_[4];
-  QProgressBar *angular_, *pairs_;
+  Bar* bars_[4];
+  Bar *angular_, *pairs_;
   QSlider* slider_;
   QPushButton *play_, *calibrate_;
   QLineEdit* name_;
@@ -382,7 +385,7 @@ class LidarCameraCaptureWindow : public QDialog {
   std::map<std::string, std::string> inputs_;
   std::size_t current_ = 0;
   QLabel *image_, *frame_label_, *summary_, *hints_;
-  QProgressBar *boards_, *diversity_, *searched_;
+  Bar *boards_, *diversity_, *searched_;
   QSlider* slider_;
   QPushButton *play_, *calibrate_;
   QLineEdit* name_;

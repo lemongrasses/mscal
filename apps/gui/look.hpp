@@ -5,6 +5,7 @@
 
 #include <QColor>
 #include <QFrame>
+#include <QProgressBar>
 #include <QString>
 
 #include <vector>
@@ -34,6 +35,19 @@ enum class Tone {
   Failed,     // an octagon with a cross
 };
 
+// The sign of a state by itself, for beside a sentence.
+class StateSign : public QWidget {
+ public:
+  explicit StateSign(int size, QWidget* parent = nullptr) : QWidget(parent) { setFixedSize(size, size); }
+  void set_tone(Tone t) { tone_ = t, update(); }
+
+ protected:
+  void paintEvent(QPaintEvent*) override;
+
+ private:
+  Tone tone_ = Tone::Waiting;
+};
+
 // A panel that is as high as what it holds. On top a band in the colour of the state: its sign, the headline, what to do.
 // Where there is room the state and the bars are larger: who turns the rig stands two metres from the screen.
 class StatePanel : public QFrame {
@@ -49,12 +63,11 @@ class StatePanel : public QFrame {
   bool large() const { return large_; }
 
  private:
-  class Sign;
   void fit();
   QLabel *headline_, *hint_;
   std::vector<QWidget*> larger_;
   QFrame* band_;
-  Sign* sign_;
+  StateSign* sign_;
   Tone tone_ = Tone::Waiting;
   bool large_ = false;
 };
@@ -62,6 +75,31 @@ class StatePanel : public QFrame {
 // The colours of a bar: its empty part and outline, how far it is, and the mark at its limit.
 struct BarInk {
   QColor track{"#f1f3f5"}, edge{"#7f8791"}, met{"#188038"}, open{"#d97a00"}, advisory{"#7f8791"}, limit{"#1f2328"};
+};
+
+// A bar with its value written on it, in the same meaning as on the simple page.
+class Bar : public QProgressBar {
+ public:
+  enum class State {
+    Advisory,  // nothing depends on it by itself
+    Open,      // required, not met yet
+    Met,
+    Caution,  // met, but what is missing to the end is a weakness: that part is hatched
+  };
+  explicit Bar(int top = 1000, QWidget* parent = nullptr);
+  void show_state(State s, double limit_at = 1) { state_ = s, limit_at_ = limit_at, update(); }  // the limit is marked where it is not the end
+  void show_need(double value, double need, const QString& text);  // a required one: how far it is, and met or not
+  State state() const { return state_; }
+  double limit_at() const { return limit_at_; }
+  QSize sizeHint() const override;
+  QSize minimumSizeHint() const override { return {60, sizeHint().height()}; }
+
+ protected:
+  void paintEvent(QPaintEvent*) override;
+
+ private:
+  State state_ = State::Advisory;
+  double limit_at_ = 1;
 };
 
 }  // namespace mscal::gui
