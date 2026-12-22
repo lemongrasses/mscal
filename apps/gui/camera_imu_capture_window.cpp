@@ -9,6 +9,7 @@
 #include <QPainter>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QScrollArea>
 #include <QSlider>
 #include <QVBoxLayout>
 
@@ -26,7 +27,7 @@ CameraImuCaptureWindow::CameraImuCaptureWindow(Engine& engine, std::unique_ptr<e
     : QDialog(parent), engine_(engine), session_(std::move(session)), sensors_(std::move(sensors)), base_(std::move(base)),
       thresholds_(std::move(thresholds)), inputs_(std::move(inputs)) {
   setWindowTitle("Camera–IMU — review the recording");
-  resize(1300, 760);
+  resize(1300, 860);
   auto* lay = new QHBoxLayout(this);
   auto* left = new QVBoxLayout;
   image_ = new QLabel;
@@ -57,6 +58,12 @@ CameraImuCaptureWindow::CameraImuCaptureWindow(Engine& engine, std::unique_ptr<e
   grid->addWidget(new QLabel("Target in view"), 4, 0);
   grid->addWidget(visible_, 4, 1);
   right->addLayout(grid);
+  turns_ = new CollectView;
+  turns_->setObjectName("camera_imu_turns");
+  turns_->show_turns_only();
+  turns_->setMinimumSize(0, 0), turns_->setFixedHeight(CollectView::turns_height());
+  turns_->hide();
+  right->addWidget(turns_);
   summary_ = new QLabel;
   summary_->setWordWrap(true);
   summary_->setTextFormat(Qt::RichText);
@@ -65,7 +72,14 @@ CameraImuCaptureWindow::CameraImuCaptureWindow(Engine& engine, std::unique_ptr<e
   hints_->setObjectName("camera_imu_hints");
   hints_->setWordWrap(true);
   hints_->setTextFormat(Qt::RichText);
-  right->addWidget(hints_);
+  hints_->setAlignment(Qt::AlignTop | Qt::AlignLeft);
+  auto* scroll = new QScrollArea;  // in a low window the last hints are scrolled to, not cut off
+  scroll->setObjectName("camera_imu_hints_scroll");
+  scroll->setFrameShape(QFrame::NoFrame);
+  scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+  scroll->setWidgetResizable(true);
+  scroll->setWidget(hints_);
+  right->addWidget(scroll, 1);
   auto* preflight = new QLabel("Preflight guidance: a full bar means the recording meets what that check needs as input, "
                                "not that the calibration will pass or is accurate.");
   preflight->setObjectName("preflight_note");
@@ -79,7 +93,6 @@ CameraImuCaptureWindow::CameraImuCaptureWindow(Engine& engine, std::unique_ptr<e
   row->addWidget(play_);
   row->addWidget(step);
   right->addLayout(row);
-  right->addStretch(1);
   auto* name_row = new QHBoxLayout;
   name_row->addWidget(new QLabel("Task name"));
   name_ = new QLineEdit("camera-IMU (reviewed)");
@@ -168,8 +181,18 @@ void CameraImuCaptureWindow::show_frame(std::size_t index) {
                         .arg(st.accel_dynamic_rms, 0, 'f', 2)
                         .arg(st.overlap_s, 0, 'f', 1)
                         .arg(area.toHtmlEscaped()));
-  QString h;
-  for (const auto& line : st.hints) h += "• " + qs(line).toHtmlEscaped() + "<br>";
+  // Turning that is missing is drawn, with the axis the engine asks for; its numbers stand in the bars above, its words behind the picture.
+  const auto turns = engine::judge_camera_imu(st, st.overlap_s).turns;
+  const bool drawn = turns && (turns->next >= 0 || turns->one_at_a_time);
+  QString h, behind;
+  for (std::size_t i = 0; i < st.hints.size(); ++i) {
+    const auto ask = i < st.asks.size() ? st.asks[i].ask : engine::Ask::Other;
+    const bool turning = ask == engine::Ask::TurnMore || ask == engine::Ask::OneAxisAtATime;
+    if (drawn && turning) behind += (behind.isEmpty() ? "" : "\n") + qs(st.hints[i]);
+    else h += "• " + qs(st.hints[i]).toHtmlEscaped() + "<br>";
+  }
+  if (drawn) turns_->set_turns(turns);
+  turns_->setToolTip(behind), turns_->setVisible(drawn);
   hints_->setText(h);
   calibrate_->setEnabled(st.enough);
   set_role(calibrate_, calibrate_->isEnabled() ? "main" : "");

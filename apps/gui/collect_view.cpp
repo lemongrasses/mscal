@@ -47,13 +47,21 @@ double turns_width(const QFont& f, const engine::CollectTurns& t) {
 
 // ================================================================ view
 
-CollectView::CollectView(QWidget* parent) : QWidget(parent), device_(new TurnPicture(this)) {
-  device_->hide();
+CollectView::CollectView(QWidget* parent) : QWidget(parent), device_(new TurnPicture(this)), tour_(new BoardPicture(this)) {
+  device_->hide(), tour_->hide();
   setMinimumSize(360, 240);
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 }
 
+int CollectView::turns_height() { return static_cast<int>(kTurnsHeight) + 8; }
+
+void CollectView::show_tour(const QString& words) {
+  tour_->show_tour(words), tour_->setToolTip(text_);
+  tour_->setGeometry(rect()), tour_->show();
+}
+
 void CollectView::set_text(const QString& text) {
+  tour_->hide();
   text_ = text;
   image_ = {};
   map_ = {};
@@ -73,6 +81,7 @@ void CollectView::set_preview(engine::CollectPreview p, const QString& badge, co
   p_ = std::move(p);
   image_ = QImage(p_.gray.data(), p_.width, p_.height, p_.width, QImage::Format_Grayscale8).copy();
   badge_ = badge, color_ = color;
+  tour_->hide();
   place_device();
   update();
 }
@@ -92,6 +101,7 @@ void CollectView::set_turns(const std::optional<engine::CollectTurns>& t) {
 
 void CollectView::resizeEvent(QResizeEvent* e) {
   QWidget::resizeEvent(e);
+  tour_->setGeometry(rect());
   place_device();
 }
 
@@ -108,13 +118,14 @@ QRectF CollectView::picture_at() const {
 }
 
 QRectF CollectView::turns_at() const {
+  if (turns_only_) return {4, 4, width() - 8.0, kTurnsHeight};
   const QRectF at = picture_at();
   const double w = std::min(width() - 8.0, std::max(at.width(), turns_width(font(), *turns_)));
   return {std::clamp(at.left(), 4.0, width() - 4.0 - w), at.bottom() + 8, w, kTurnsHeight};
 }
 
 void CollectView::place_device() {
-  const bool shown = asked_for(turns_) != engine::RigTurn::Unknown && !picture_at().isEmpty();
+  const bool shown = asked_for(turns_) != engine::RigTurn::Unknown && (turns_only_ || !picture_at().isEmpty());
   if (shown) {
     const QRectF panel = turns_at();
     device_->setGeometry(QRectF(panel.right() - TurnPicture::width_for(font()) - 6, panel.top() + 3, TurnPicture::width_for(font()), panel.height() - 6).toRect());
@@ -265,6 +276,10 @@ void CollectView::paintEvent(QPaintEvent*) {
   g.setRenderHint(QPainter::SmoothPixmapTransform);
   QFont f = font();
   const bool mapped = map_.width > 0 && map_.height > 0;
+  if (turns_only_) {
+    if (turns_) draw_turns(g, turns_at());
+    return;
+  }
   if (image_.isNull() && !mapped) {
     f.setPointSizeF(f.pointSizeF() * 1.4);
     g.setFont(f);

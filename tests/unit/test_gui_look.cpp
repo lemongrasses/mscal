@@ -130,6 +130,18 @@ class GuiLook : public ::testing::Test {
     for (auto* x : panel->findChildren<QLabel*>()) {
       if (x->isVisible() && x->wordWrap()) EXPECT_GE(x->height(), x->heightForWidth(x->width())) << x->text().toStdString() << " is cut off";
     }
+    // One thing moves at a time, and what is written below it is whole.
+    int moving = page().findChild<TurnPicture*>()->moving() ? 1 : 0;
+    for (auto* x : page().findChildren<BoardPicture*>()) {
+      EXPECT_EQ(x->moving(), x->isVisible());
+      if (!x->isVisible()) continue;
+      ++moving;
+      EXPECT_TRUE(x->words_fit());
+      if (const auto* side = page().findChild<QScrollArea*>("simple_scroll"); side->isAncestorOf(x)) {
+        EXPECT_LE(x->mapTo(side->widget(), QPoint(0, x->height())).y(), side->viewport()->height()) << "one has to scroll to what is to be done";
+      }
+    }
+    EXPECT_LE(moving, 1);
     int next = 0;
     for (auto* x : page().findChildren<QPushButton*>()) {
       if (!x->isVisible()) continue;
@@ -338,6 +350,13 @@ TEST_F(GuiLook, NotEnoughAndFailed) {
   ASSERT_TRUE(collected("20"));
   EXPECT_EQ(headline(), "NOT ENOUGH");
   look("20_not_enough");
+  {  // the picture of what to do, in the smallest window too
+    const QSize was = w_->size();
+    w_->resize(1016, 436), look("28_not_enough_small");
+    EXPECT_FALSE(page().findChild<BoardPicture*>("simple_hint_picture")->isVisible());  // no room: in words
+    EXPECT_TRUE(page().findChild<QLabel*>("simple_hint")->isVisible());
+    w_->resize(was), look("29_not_enough_again");
+  }
   auto* hint = page().findChild<QLabel*>("simple_hint");
   const QString said = hint->text();
   // The longest ones of the engine, whatever step they belong to: in the band they take no more room than three lines of a short one.

@@ -625,7 +625,16 @@ TEST(GuiFlow, CameraImuRecordingReviewCreatesTheTask) {
     auto* win = qobject_cast<CameraImuCaptureWindow*>(m);
     ASSERT_NE(win, nullptr);
     disabled_at_start = !button(m, "Calibrate")->isEnabled();
+    // Turning that is missing is drawn; its words stand behind the drawing, not beside the bars as well.
+    const auto* turns = m->findChild<CollectView*>("camera_imu_turns");
+    const auto* hints = m->findChild<QLabel*>("camera_imu_hints");
+    ASSERT_TRUE(turns && hints);
+    EXPECT_FALSE(turns->isHidden());
+    EXPECT_TRUE(turns->toolTip().contains("rotate more about x")) << turns->toolTip().toStdString();
+    EXPECT_FALSE(hints->text().contains("rotate more about")) << hints->text().toStdString();
+    EXPECT_TRUE(hints->text().contains("external intrinsics")) << hints->text().toStdString();  // no picture for this: said
     for (std::size_t i = 0; i < win->session().frame_count(); ++i) win->show_frame(i);
+    EXPECT_TRUE(turns->isHidden());  // every axis turned: nothing is asked for
     enabled_after = button(m, "Calibrate")->isEnabled();
     weakest = m->findChildren<QProgressBar*>()[3]->text();
     qobject_cast<QDialog*>(m)->reject();  // the new task is checked below through Calibrate in a second pass

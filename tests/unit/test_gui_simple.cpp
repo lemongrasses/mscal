@@ -20,11 +20,13 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPlainTextEdit>
+#include <QPainter>
 #include <QPushButton>
 #include <QSpinBox>
 
 #include "collect_scene.hpp"
 #include "gui.hpp"
+#include "look.hpp"
 #include "gui_test_util.hpp"
 #include "lidar_imu_scene.hpp"
 #include "mscal/core/fs.hpp"
@@ -654,6 +656,75 @@ TEST_F(GuiSimple, SettingsAreKept) {
   EXPECT_EQ(s.ros.camera_topic, "/my/camera");
   EXPECT_EQ(s.target["type"], "checkerboard");
   EXPECT_TRUE(s.live);
+}
+
+// The small picture of what to do with the board: another one for each instruction, it moves only while it is seen, and what has no
+// picture keeps its words (docs/direction.md, rules 2 and 3).
+TEST(BoardPictures, EachInstructionHasItsOwnAndTheOthersKeepTheirWords) {
+  using engine::Ask;
+  ui_test::App app;
+  put_on_look();
+  BoardPicture picture;
+  picture.resize(318, 220);  // as in the narrowest panel, in its type
+  QFont type = QApplication::font();
+  type.setPointSizeF(type.pointSizeF() * 1.4);
+  picture.setFont(type);
+  picture.show();
+  const auto at = [&](double phase) {
+    picture.show_at(phase);
+    return picture.grab().toImage();
+  };
+  const auto shot = [&](const char* name) {  // the movement in four pictures side by side
+    const char* dir = std::getenv("MSCAL_GUI_SHOTS");
+    if (!dir || !*dir) return;
+    QImage all(4 * picture.width() + 24, picture.height(), QImage::Format_RGB32);
+    all.fill(Qt::white);
+    QPainter g(&all);
+    for (int i = 0; i < 4; ++i) g.drawImage(i * (picture.width() + 8), 0, at(0.12 + i * 0.25));
+    g.end();
+    EXPECT_TRUE(all.save(QString("%1/board_%2.png").arg(dir, name)));
+  };
+  std::vector<QImage> seen;
+  const auto check = [&](const engine::Instruction& i, const char* name) {
+    ASSERT_TRUE(BoardPicture::draws(i)) << name;
+    EXPECT_FALSE(BoardPicture::caption(i).isEmpty()) << name;
+    picture.show_instruction(i);
+    EXPECT_TRUE(picture.moving());
+    EXPECT_TRUE(picture.words_fit()) << name;
+    const QImage end = at(0.99);
+    EXPECT_NE(end, at(0.3)) << name << " does not move";
+    for (const auto& other : seen) EXPECT_NE(end, other) << name;
+    seen.push_back(end);
+    shot(name);
+  };
+  check({Ask::TiltMore}, "tilt");
+  check({Ask::TiltHere}, "tilt_here");
+  const char* corner[4] = {"top_left", "top_right", "bottom_right", "bottom_left"};
+  for (int q = 0; q < 4; ++q) check({Ask::IntoCorner, q}, corner[q]);
+  check({Ask::CornerOnceMore, 1}, "once_more");
+  check({Ask::FurtherInCorner, 1, {}, {}, engine::RigTurn::Unknown, 6}, "further");
+  for (int a = 0; a <= static_cast<int>(Ask::CameraFirst); ++a) {
+    const engine::Instruction i{static_cast<Ask>(a)};
+    EXPECT_EQ(BoardPicture::draws(i), !BoardPicture::caption(i).isEmpty()) << a;
+  }
+  EXPECT_FALSE(BoardPicture::draws({Ask::Other}));
+  picture.resize(900, 600);
+  picture.show_tour("Show the board like this.");
+  shot("tour");
+  picture.hide();
+  EXPECT_FALSE(picture.moving());  // costs nothing when nobody sees it
+
+  // On the panel: the picture stands for the words, which stay behind it; without a picture the words are there.
+  auto *headline = new QLabel("NOT ENOUGH YET"), *hint = new QLabel;
+  StatePanel panel(headline, hint);
+  auto* small = new BoardPicture;
+  panel.set_picture(small);
+  panel.show();
+  panel.set_hint("Tilt the board more"), panel.show_picture(true);
+  EXPECT_TRUE(small->isVisible() && small->moving() && !hint->isVisible());
+  EXPECT_EQ(small->toolTip(), "Tilt the board more");
+  panel.set_hint("A sentence that was added later"), panel.show_picture(BoardPicture::draws({}));
+  EXPECT_TRUE(hint->isVisible() && !small->isVisible() && !small->moving());
 }
 
 // What a sign of the legend looks like is what is drawn (docs/direction.md, rule 5): the badge beside it does not colour it.

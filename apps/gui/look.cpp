@@ -268,6 +268,27 @@ void StatePanel::fit() {
   }
   const int s = wide ? 56 : 40;
   if (sign_->width() != s) sign_->setFixedSize(s, s);
+  if (picture_) picture_->setFixedHeight(wide ? 330 : 220), size(picture_, wide ? 1.8 : 1.4, false);
+}
+
+void StatePanel::set_picture(QWidget* w) {
+  picture_ = w;
+  static_cast<QVBoxLayout*>(band_->layout())->insertWidget(1, w);
+  w->hide();
+  fit();
+}
+
+// The words stay where they are, and are what one gets by pointing at the picture.
+void StatePanel::show_picture(bool on) {
+  drawn_ = on;
+  const bool seen = on && picture_->maximumHeight() + (large_ ? 130 : 100) <= room_;  // with the headline above it
+  picture_->setToolTip(hint_->text());
+  picture_->setVisible(seen), hint_->setVisible(!seen);
+}
+
+void StatePanel::set_room(int height) {
+  room_ = height;
+  if (picture_) show_picture(drawn_);
 }
 
 void StatePanel::set_hint(const QString& text) {
