@@ -82,8 +82,8 @@ QString sheet() {
     QGroupBox::title { subcontrol-origin: margin; left: 2px; padding: 0 0 4px 0; color: @quiet; }
     QWidget[ground="panel"] { background: @panel; }
     QGroupBox[role="closed"] { border-color: @panel; padding: 0; }
-    QTableView::item { padding: 2px; }
-    QHeaderView::section { background: @hover; color: @words; border: none; border-right: 1px solid @line; border-bottom: 1px solid @line; padding: 4px 3px; }
+    QTableView::item { border: none; padding: 2px 5px; }
+    QHeaderView::section { background: @hover; color: @words; border: none; border-right: 1px solid @line; border-bottom: 1px solid @line; padding: 4px 6px; }
     QLabel[quiet="yes"] { color: @quiet; }
 
     QScrollArea#simple_scroll, QWidget#simple_side { background: transparent; border: none; }
