@@ -277,6 +277,7 @@ void CollectView::paintEvent(QPaintEvent*) {
     const auto patch = [&](const QRectF& r, const QColor& c, bool hatched) {
       g.fillRect(r, c);
       if (hatched) g.fillRect(r, QBrush(QColor(255, 255, 255, 170), Qt::BDiagPattern));
+      g.setBrush(Qt::NoBrush);  // the outline only: the brush may still be the badge's
       g.setPen(QPen(QColor("#9aa0a6"), 1)), g.drawRect(r);
     };
     const bool result = map_.area_px > 0;

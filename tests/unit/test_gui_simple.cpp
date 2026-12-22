@@ -633,5 +633,63 @@ TEST_F(GuiSimple, SettingsAreKept) {
   EXPECT_TRUE(s.live);
 }
 
+// What a sign of the legend looks like is what is drawn (docs/direction.md, rule 5): the badge beside it does not colour it.
+TEST(CollectViewLegend, TheBoxesKeepTheirOwnColourBesideABadge) {
+  ui_test::App app;
+  engine::CollectMap collecting;
+  collecting.width = 1200, collecting.height = 480;
+  collecting.centre_x = 600, collecting.centre_y = 240;
+  collecting.reached_px = 150, collecting.needed_px = 220;
+  collecting.columns = 8, collecting.rows = 6, collecting.cells.resize(48);
+  engine::CollectMap result = collecting;
+  result.needed_px = 0, result.area_px = 300;  // smaller than the corners' distance: all three areas are there
+  struct Case {
+    const char* name;
+    const engine::CollectMap& map;
+    std::vector<std::pair<QColor, bool>> boxes;  // the fill, and whether it is hatched; from the left
+  };
+  const std::vector<Case> cases{{"collecting", collecting, {{QColor("#5f6368"), true}}},
+                                {"result", result, {{QColor("#4f8a60"), false}, {QColor("#8a6f45"), true}, {QColor("#202124"), false}}}};
+  for (const auto& c : cases) {
+    // None, then the page's three colours of a badge and one that is drawn nowhere else.
+    for (const char* colour : {"", "#188038", "#b06000", "#5f6368", "#ff00ff"}) {
+      SCOPED_TRACE(std::string(c.name) + ", badge " + colour);
+      CollectView view;
+      view.resize(1200, 520);  // the picture at its own size, and 40 below it for the legend
+      engine::CollectPreview p;
+      p.width = 1200, p.height = 480;
+      p.gray.assign(1200 * 480, 128);
+      view.set_preview(p, *colour ? "taken" : "", QColor(colour));
+      view.set_map(c.map);
+      const QImage all = view.grab().toImage();
+      if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) {
+        all.save(QString("%1/legend_%2_%3.png").arg(dir, c.name, *colour ? QString(colour).mid(1) : "none"));
+      }
+      // The boxes, by their left edge: nothing else in the legend is 16 high without a break. Every one has to be found.
+      std::vector<int> found;
+      for (int x = 0; x + 26 < all.width(); ++x) {
+        int high = 0;
+        for (int y = 492; y < 508; ++y) high += all.pixelColor(x, y) != QColor("#202124");
+        if (high == 16 && (found.empty() || x > found.back() + 30)) found.push_back(x);
+        if (*colour && x > 1100) break;  // the badge
+      }
+      ASSERT_EQ(found.size(), c.boxes.size());
+      for (std::size_t i = 0; i < found.size(); ++i) {
+        int fill = 0, lighter = 0;
+        for (int x = found[i] + 4; x < found[i] + 24; ++x) {
+          for (int y = 495; y < 505; ++y) {
+            const QColor at = all.pixelColor(x, y);
+            if (at == c.boxes[i].first) ++fill;
+            else if (at.lightness() > c.boxes[i].first.lightness() + 20) ++lighter;
+          }
+        }
+        EXPECT_GT(fill, 200 / 3) << "box " << i;  // of 200
+        if (c.boxes[i].second) EXPECT_GT(lighter, 10) << "box " << i;  // the hatching
+        else EXPECT_EQ(fill, 200) << "box " << i;
+      }
+    }
+  }
+}
+
 }  // namespace
 }  // namespace mscal::gui
