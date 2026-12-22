@@ -84,9 +84,30 @@ gets one more unknown for that. Positive: the focal length in use is too long.
   Each states 0.05 to 0.08 %. The stated uncertainty is too small by several times.
 - The pictures of the camera + IMU recordings alone cannot tell: they prefer +3.5 to +15 %, which is not credible. Their boards are hardly tilted, mostly under 15 deg.
 
-**The lens was not refocused or changed since 2026-12-11** (owner's statement, 2026-12-22), so a moved lens is not the explanation as far as is known. That leaves,
-besides the three causes above, what can make the focal length itself wrong: a checkerboard that is not flat, and the spread of the calibration. The value in use, 2424 px,
-is the upper end of that spread. Its lower end would explain 0.5 % of the 1.2, not all.
+**The lens is locked and was not refocused or changed since 2026-12-11** (owner's statement, 2026-12-22). The pictures agree: at the same distance the edges of the
+AprilGrid's tags are equally wide on all days (Rig, sharpest 5 %; middle in brackets). A moved lens is unlikely, not impossible: how much blur 1.2 % would give
+depends on the aperture, which is not known here.
+
+| tag in the picture | 2026-12-11 | 2026-12-16 | 2026-12-22, rig 3 |
+|---|---|---|---|
+| 110 to 140 px, about 1.3 m | 5.2 px (6.3) | 5.4 px (6.3) | none |
+| 75 to 90 px, about 1.9 m | none | 4.6 px (5.2) | 4.5 px (4.9) |
+
+That leaves, besides the three causes above, what can make the focal length itself wrong: a checkerboard that is not flat, and the spread of the calibration. The value
+in use, 2424 px, is the upper end of that spread. Its lower end would explain 0.5 % of the 1.2, not all.
+
+**Which rig results depend on the intrinsics of 2026-12-11?** All calculated again with a focal length 1.2 % shorter (gyro attitude; rig 1 by counting):
+
+| | as used | 1.2 % shorter |
+|---|---|---|
+| Rig 1: halves, scale, gravity | 5.0 mm, 1.000, 9.774 | 4.6 mm, 0.999, 9.774 |
+| Rig 3: halves, scale, gravity | 20.9 mm, 0.987, 9.774 | 20.7 mm, 0.998, 9.773 |
+| Rig 1 against rig 3 | 10.7 mm, 0.35 deg | 11.1 mm, 0.37 deg |
+| Today's method: scale, turning, rig 1 / rig 3 | 0.15 / 0.15, 0.107 / 0.119 | 0.15 / 0.15, 0.106 / 0.122 |
+| **Camera along the view**, rig 1 / rig 3 | **+5.6 / +5.7 cm** | **+7.9 / +8.4 cm** |
+
+So the comparison of the methods and why the recordings fail do not depend on it; nor do the time shift (same to 0.01 ms) and the rotation (0.02 to 0.06 deg). The
+camera's place along the view does, and with it the agreement with the tape measure there. Public data and simulation do not use these intrinsics' correctness.
 
 What to do, in this order:
 
