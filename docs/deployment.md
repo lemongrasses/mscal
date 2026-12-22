@@ -6,7 +6,13 @@ the same day); only the package `mscal` was added, the GUI opens on its display,
 
 ## The package
 
-`mscal_<version>_<arch>.deb` (CPack, `cmake/Packaging.cmake`):
+`mscal_<version>_<arch>.deb` (CPack, `cmake/Packaging.cmake`). The version is the project's with the commit the programs were built
+from: `0.1.0+20261222.1450.4922a9b` is version 0.1.0, commit 4922a9b, made on 2026-12-22 at 14:50 UTC (the commit's time, not the
+build's), with `.modified` behind it when the source was not that commit exactly. A build from a source archive has the plain
+version. A package of a later commit counts as newer, and `0.2.0~rc1` as newer than all of them. Packages up to
+4922a9b, also the one on the Jetson today, are a plain `0.1.0`.
+
+Contents:
 
 | Path | What |
 |---|---|
@@ -63,10 +69,23 @@ libyaml-cpp0.7 (>= 0.7.0)`.
 ## Installing (the owner, on the device)
 
 ```
-sudo apt install ./mscal_0.1.0_arm64.deb     # dependencies from the Jetson's own repositories
+sudo apt install ./mscal_0.1.0+20261222.1450.4922a9b_arm64.deb   # the name of your file; dependencies from the Jetson's own repositories
 mscal --version && mscal devices             # gates closed until the owner enables hardware
 sudo apt remove mscal                        # workspaces and recordings are the user's files: not removed
 ```
+
+A newer package is installed with the same command, also over a plain `0.1.0`; apt lists `mscal` as upgraded. The same package
+once more needs `sudo apt install --reinstall ./<file>`: without it apt says "already the newest version" and changes nothing.
+
+Back to an older package, also to a plain `0.1.0`: the same command with the older file.
+
+```
+sudo apt install ./<older file>.deb
+```
+
+apt says "The following packages will be DOWNGRADED: mscal" and asks "Do you want to continue? [Y/n]"; answer `y`. With `-y` it stops
+with "Packages were downgraded and -y was used without --allow-downgrades"; then add `--allow-downgrades`.
+(Tried 2026-12-23 with empty test packages in the Jetson-like image, not on the device.)
 
 `mscal --version`, `mscal-gui --version` and `mscal-bench-recording --version` name the commit they were built from, and say
 "modified" when the source was not that commit exactly; Help > About in the GUI shows the same line. A build from a source
@@ -83,4 +102,4 @@ The order of checks from the development PC to the first session with sensors is
 - Writer throughput on the Jetson: not measured. `mscal-bench-recording` is in the package for it; run it on the device
   before relying on 20 Hz recording of a large or colour camera (`docs/release-candidate.md`, B4).
 - A package with the pylon adapter needs the pylon SDK at build time and the owner's decision to enable hardware.
-- Versioning: the package version is the project version (0.1.0); release numbering is not decided.
+- Versioning: the package version is the project version (0.1.0) with the commit; release numbering is not decided.

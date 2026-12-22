@@ -44,6 +44,8 @@ mounts=(-v "$SRC:/src:ro" -v "$VOLUME:/src/build")
 # What every installed program must call itself: the commit packed here (apps/build_info).
 says="($(git -C "$ROOT" rev-parse --short HEAD)"
 if [ "$WORKTREE" = 1 ] && [ -n "$(git -C "$ROOT" status --porcelain --untracked-files=no)" ]; then says+=", modified)"; else says+=")"; fi
+# And the package, after the project's version (cmake/PackageVersion.cmake).
+names="+$(TZ=UTC0 git -C "$ROOT" show -s --format=%cd --date=format-local:%Y%m%d.%H%M HEAD).$(sed 's/[()]//g; s/, /./' <<< "$says")"
 
 t0=$SECONDS
 step=build
@@ -77,8 +79,9 @@ if [ "$step" = smoke ]; then
       dpkg -s mscal | grep -E "^Depends:.*libopencv \(>= 4\.8\.0\)"
       dpkg -L mscal | grep -c . 
       version="$(dpkg-query -W -f "\${Version}" mscal)"
+      test "$version" = "${version%%+*}$2"
       for p in mscal mscal-gui mscal-bench-recording; do
-        test "$(env -u QT_QPA_PLATFORM $p --version)" = "$p $version $1"
+        test "$(env -u QT_QPA_PLATFORM $p --version)" = "$p ${version%%+*} $1"
       done
       export HOME=/tmp/home && mkdir -p $HOME
       mscal devices | tee /tmp/devices.txt
@@ -106,7 +109,7 @@ if [ "$step" = smoke ]; then
       test -s /tmp/bench.json && test ! -e /tmp/bench && test ! -e $HOME/.config/mscal
       apt-get remove -y mscal
       test ! -e /usr/bin/mscal && test ! -e /usr/bin/mscal-bench-recording
-      echo "smoke: OK"' "$deb" "$says" > "$OUT/smoke.log" 2>&1 && smoke_rc=0
+      echo "smoke: OK"' "$deb" "$says" "$names" > "$OUT/smoke.log" 2>&1 && smoke_rc=0
 fi
 {
   echo "package check (ARM64): $what"

@@ -24,7 +24,9 @@ install(FILES docs/deployment.md docs/devices.md docs/timing.md docs/interchange
 
 set(CPACK_PACKAGE_NAME mscal)
 set(CPACK_PACKAGE_VENDOR "mscal")
-set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
+set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})  # and the commit, added when packing:
+set(CPACK_PROJECT_CONFIG_FILE ${CMAKE_CURRENT_SOURCE_DIR}/cmake/PackageVersion.cmake)
+set(CPACK_MSCAL_PACKAGE_COMMIT ${CMAKE_BINARY_DIR}/apps/build_info/package_commit.txt)
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "${PROJECT_DESCRIPTION}")
 set(CPACK_PACKAGE_INSTALL_DIRECTORY mscal)
 set(CPACK_RESOURCE_FILE_LICENSE ${CMAKE_CURRENT_SOURCE_DIR}/LICENSE)

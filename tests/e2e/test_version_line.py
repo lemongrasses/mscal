@@ -1,5 +1,5 @@
 """--version of every installed program names the version and the commit it was built from, the same for all of them,
-without a display; and cmake/BuildCommit.cmake names the right commit.
+without a display; and cmake/BuildCommit.cmake names the right commit, for the programs and for the package.
 
 usage: test_version_line.py <cmake> <BuildCommit.cmake> <program>...
 """
@@ -30,10 +30,16 @@ def programs():
     check(len(said) == 1, said)
 
 
-def commit(source, out, given="", git=GIT or ""):
-    subprocess.run([CMAKE, f"-DSOURCE={source}", f"-DGIVEN={given}", f"-DGIT={git}", f"-DOUT={out}", "-P", SCRIPT], check=True)
+def commit(source, out, given="", given_time="", git=GIT or ""):
+    subprocess.run([CMAKE, f"-DSOURCE={source}", f"-DGIVEN={given}", f"-DGIVEN_TIME={given_time}", f"-DGIT={git}", f"-DOUT={out}",
+                    f"-DOUT_PACKAGE={out}.package", "-P", SCRIPT], check=True)
     with open(out) as f:
         return re.search(r'return "(.*)";', f.read())[1]
+
+
+def package(out):
+    with open(out + ".package") as f:
+        return f.read()
 
 
 def script(root):
@@ -41,8 +47,10 @@ def script(root):
     repo = os.path.join(root, "repo")
     inside = os.path.join(repo, "unpacked")
     os.makedirs(inside)
-    check(commit(repo, out, given="4922a9b, modified") == "4922a9b, modified", "a given commit")
+    check(commit(repo, out, given="4922a9b, modified", given_time="20261222.1450") == "4922a9b, modified", "a given commit")
+    check(package(out) == "+20261222.1450.4922a9b.modified", package(out))
     check(commit(repo, out, git="") == "unknown commit", "without git")
+    check(package(out) == "", package(out))
     if not GIT:
         print("no git here: its cases are not checked")
         return
@@ -50,7 +58,7 @@ def script(root):
 
     def run(*args):
         return subprocess.run([GIT, "-C", repo, "-c", "user.name=test", "-c", "user.email=test@invalid", "-c", "commit.gpgsign=false", *args],
-                              check=True, capture_output=True, text=True).stdout.strip()
+                              check=True, capture_output=True, text=True, env=dict(os.environ, GIT_COMMITTER_DATE="2026-12-23T01:30:00+08:00")).stdout.strip()
 
     with open(os.path.join(repo, "a"), "w") as f:
         f.write("1\n")
@@ -59,6 +67,7 @@ def script(root):
     run("commit", "-q", "-m", "a")
     head = run("rev-parse", "--short", "HEAD")
     check(commit(repo, out) == head, "a clean tree")
+    check(package(out) == "+20261222.1730." + head, "the commit's time in UTC: " + package(out))
     os.utime(out, (1, 1))
     check(commit(repo, out) == head and os.stat(out).st_mtime == 1, "written again without a change: everything would be linked again")
     with open(os.path.join(repo, "new"), "w") as f:
@@ -68,6 +77,7 @@ def script(root):
     with open(os.path.join(repo, "a"), "a") as f:
         f.write("2\n")
     check(commit(repo, out) == head + ", modified", "a changed file")
+    check(package(out) == f"+20261222.1730.{head}.modified", package(out))
 
 
 def main():
