@@ -169,6 +169,8 @@ class GuiLook : public ::testing::Test {
     EXPECT_LE(scroll->widget()->minimumSizeHint().width(), scroll->viewport()->width()) << "the words are cut off at the right";
   }
   void keep(const std::string& name, QWidget* what) {
+    // What a page has replaced goes away when the program's event loop turns; a test has none, and it would be drawn over the new.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     for (auto* x : what->findChildren<QPushButton*>()) {
       const QString role = x->property("role").toString();
       if (x->isVisible() && (role == "main" || role == "careful")) EXPECT_TRUE(x->isEnabled()) << name << ": " << x->text().toStdString();
