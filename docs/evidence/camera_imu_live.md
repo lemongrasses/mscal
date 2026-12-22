@@ -156,6 +156,33 @@ Not covered:
 - **When nothing matches** the page can still say ENOUGH: see KI-19.
 - LiDAR + IMU has no pictures; its turning is counted as before.
 
+## Which turn it is on the rig
+
+The page names the turn it asks for (nod, left and right, sideways tilt) and shows a small moving camera (ADR-0008). The rotation between the IMU
+and the camera comes out of the count above; it is used for the name only, not for the verdict and not for the result. While collecting, a turn is
+named when all of these hold (`count_pairs`, `name_turns`):
+
+- at least 50 pairs of neighbouring pictures, and at least 0.05 rad/s about a second axis: one axis alone does not fix the rotation;
+- the rotation is known to 5 deg, from leaving out an eighth of the pairs at a time. Once named it stays until that is worse than 10 deg;
+- the IMU's axis lies within 25 deg of one of the camera's axes, and the camera within 35 deg of upright by the mean of the accelerometer.
+
+The limits are chosen, not derived. Dataset replays through the page's engine, in real time, on the PC under load, IMU axes x / y / z:
+
+| Recording | first named | named | |
+|---|---|---|---|
+| Rig 1 | 6 s | tilt / nod / left and right | stays |
+| Rig 2 | 58 s | the same | gone from 60 to 69 s, then stays to the end (306 s). With one limit of 5 deg instead of two it went 7 times |
+| Rig 3 | 20 to 60 s | the same | stays. Six replays: which pictures the live check gets to differs, and with it the second |
+| EuRoC `imu_april` | 4 s | nod / tilt / left and right | stays; the IMU is mounted differently |
+
+No replay ever showed another name in between, and the rig's are what its owner says. In a synthetic test the names go when the pictures stop belonging to the IMU's motion.
+
+**Limit:** leaving pairs out shows how much they disagree, not whether all of them are wrong together. In that test, once most pairs did not belong,
+the error came out small again and one axis got a name. Such a recording has no usable result either (KI-19).
+
+**What the moving picture costs** (PC under load, window drawn off-screen, page thread, share of one core): no camera pictures 0.4 to 0.5 % without it and
+2.0 to 2.1 % with it; five camera pictures a second 6.9 to 7.1 % and 8.7 to 9.7 %. Not measured on the Jetson.
+
 ## How to turn the rig (worked out, not tried on the rig)
 
 Synthetic: a rig held by hand is moved by a program (speed +-25 %, 0.8 deg and 2 cm of unsteadiness, 3 % of the time at rest), pictures are lost by turning speed as in the

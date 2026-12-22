@@ -28,6 +28,9 @@ namespace mscal::engine {
 
 class Engine;
 
+// What a turn about one of the IMU's axes is for somebody who holds the rig and looks where the camera looks.
+enum class RigTurn { Unknown, Nod, LeftRight, SidewaysTilt };
+
 struct CameraImuCaptureStatus {
   std::size_t frames_seen = 0;      // frames looked at so far
   std::size_t frames_detected = 0;  // of which with the target
@@ -45,6 +48,10 @@ struct CameraImuCaptureStatus {
   static constexpr std::size_t kMinPairs = 50;  // the run needs as many
   // A sample of the pairs that says so little needs no look at the others; above it, only all of them can say "not enough".
   bool far_too_little() const { return excitation[0] < required_rad_s / 2.5; }
+  // While collecting: which turn each IMU axis is, only when how the IMU lies against the camera is sure enough (kSureDeg) and the
+  // camera is upright; Unknown otherwise. It names a turn and decides nothing.
+  std::array<RigTurn, 3> turn{};
+  double turn_error_deg = -1;    // of that rotation, from leaving out an eighth of the pairs at a time; -1: no estimate
   double accel_dynamic_rms = 0;     // RMS of |a| - median |a| while in view [m/s^2] (translation, information)
   double overlap_s = 0;             // time span where camera frames and IMU samples overlap
   bool clocks_known = true;         // the IMU format carries absolute times

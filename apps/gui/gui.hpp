@@ -575,6 +575,31 @@ class CollectSettingsDialog : public QDialog {
   QCheckBox* localhost_;
 };
 
+// The turn that is asked for, seen from the front of the rig and a little from above: a camera that tilts to and fro, one arrow, the
+// turn's name and the IMU's axis. A widget of its own, so that its movement repaints nothing else; it moves only while it can be seen.
+class TurnPicture : public QWidget {
+  Q_OBJECT
+ public:
+  explicit TurnPicture(QWidget* parent = nullptr);
+  void set_turn(engine::RigTurn turn, int axis);
+  engine::RigTurn turn() const { return turn_; }
+  bool moving() const { return timer_.isActive(); }
+  void show_at(double phase);  // [0, 1) of one movement to and fro. Also used by tests.
+  static QString name(engine::RigTurn turn);
+  static int width_for(const QFont& f);  // enough for every name, so that nothing moves when the turn changes
+
+ protected:
+  void paintEvent(QPaintEvent* e) override;
+  void showEvent(QShowEvent* e) override;
+  void hideEvent(QHideEvent* e) override;
+
+ private:
+  engine::RigTurn turn_ = engine::RigTurn::Unknown;
+  int axis_ = 0;
+  double phase_ = 0;
+  QTimer timer_;
+};
+
 // The newest picture with the board's corners, or a text while there is none. Over it, for the camera, the map of the
 // places covered (docs/direction.md): drawn from the verdict as it is, nothing is decided here.
 class CollectView : public QWidget {
@@ -588,18 +613,25 @@ class CollectView : public QWidget {
   const engine::CollectMap& map() const { return map_; }
   void set_turns(const std::optional<engine::CollectTurns>& t);  // none: not drawn
   const std::optional<engine::CollectTurns>& turns() const { return turns_; }
+  const TurnPicture& turn_picture() const { return *device_; }
   bool has_picture() const { return !image_.isNull(); }
   QSize sizeHint() const override { return {760, 500}; }
 
  protected:
   void paintEvent(QPaintEvent* e) override;
+  void resizeEvent(QResizeEvent* e) override;
 
  private:
   void draw_map(QPainter& g, const QRectF& at) const;
   void draw_turns(QPainter& g, const QRectF& panel) const;
+  QRectF picture_at() const;  // where the picture is drawn
+  QRectF turns_at() const;    // and the turning guide under it
+  double legend() const;
+  void place_device();        // the moving picture of the turn, at the right end of the guide
   engine::CollectPreview p_;
   engine::CollectMap map_;
   std::optional<engine::CollectTurns> turns_;
+  TurnPicture* device_;
   QImage image_;
   QString text_, badge_;
   QColor color_;

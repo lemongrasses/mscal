@@ -95,6 +95,7 @@ struct CollectTurns {
   bool apart_ok = false;
   int next = -1;        // the axis `next` asks for; -1: none
   bool one_at_a_time = false;  // `next` asks to turn about one axis at a time
+  std::array<RigTurn, 3> turn{};  // what a turn about x, y, z is on the rig, when that is known (camera + IMU, collecting)
 };
 
 struct CollectVerdict {

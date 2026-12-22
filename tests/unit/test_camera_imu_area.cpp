@@ -313,6 +313,56 @@ TEST_F(CameraImuAreaTest, ValidatedAreaExcludesCornersBeyondItAndKeepsTheAnswer)
   EXPECT_GE(part.pairs_looked_at, 40u);
   EXPECT_LT(part.excitation[0], st.excitation[0]);
   EXPECT_GT(part.excitation[0], 0.5 * st.excitation[0]);
+  // Which turn each IMU axis is on the rig, from the same pictures: the nearest of the camera's axes (x nod, y left and right, z tilt).
+  const cv::Matx33d R_ci = rod(kRciVec);
+  std::printf("  rotation known to %.2f deg\n", part.turn_error_deg);
+  EXPECT_GE(part.turn_error_deg, 0);
+  for (int a = 0; a < 3; ++a) {
+    RigTurn expected = RigTurn::Unknown;
+    for (int c = 0; c < 3; ++c) if (std::abs(R_ci(c, a)) > std::cos(25 * M_PI / 180)) expected = std::array{RigTurn::Nod, RigTurn::LeftRight, RigTurn::SidewaysTilt}[static_cast<std::size_t>(c)];
+    EXPECT_EQ(part.turn[static_cast<std::size_t>(a)], part.pairs_looked_at >= CameraImuCaptureStatus::kMinPairs ? expected : RigTurn::Unknown) << a;
+  }
+  // The names go when what comes later makes the rotation unsure: here the pictures no longer belong to the IMU's motion.
+  {
+    const auto reader = data::open_reader("euroc_asl", root_ / "rig").value();
+    const auto frames = reader->image_frames("cam0").value();
+    const auto imu = reader->read_imu("imu0", {-1, 0, 1, 2, 3, 4, 5}).value();
+    auto opened = CameraImuCaptureSession::live(*engine_, cam_, {{"type", "checkerboard"}, {"rows", kRows}, {"cols", kCols}, {"square_size_m", kSquare}});
+    ASSERT_TRUE(opened.ok()) << opened.error().message;
+    auto& s = *opened.value();
+    s.set_frame_interval(static_cast<double>(frames[1].timestamp_ns - frames[0].timestamp_ns) * 1e-9);
+    const std::int64_t length = frames.back().timestamp_ns - frames.front().timestamp_ns + frames[1].timestamp_ns - frames[0].timestamp_ns;
+    bool named = false, gone = false;
+    double sure = -1, unsure = -1;
+    for (int round = 0; round < 4 && !gone; ++round) {  // the recording again and again, from the second time on with the pictures of another moment
+      std::size_t k = 0;
+      for (std::size_t i = 0; i < frames.size() && !gone; ++i) {
+        const std::int64_t t = frames[i].timestamp_ns + round * length;
+        for (; k < imu.count && imu.origin_ns + std::llround(imu.columns[0][k] * 1e9) + round * length <= t; ++k) {
+          devices::ImuSample x;
+          x.stream = "imu0", x.stamp.host_ns = imu.origin_ns + std::llround(imu.columns[0][k] * 1e9) + round * length;
+          for (std::size_t a = 0; a < 3; ++a) x.gyro[a] = imu.columns[1 + a][k], x.accel[a] = imu.columns[4 + a][k];
+          s.push_imu(x);
+        }
+        s.set_frames_arrived(static_cast<std::size_t>(round) * frames.size() + i + 1);
+        const cv::Mat g = data::read_gray(frames[round == 0 ? i : (i + frames.size() / 3) % frames.size()].path);
+        devices::ImageSample x;
+        x.stream = "cam0", x.stamp.host_ns = t, x.encoding = "mono8", x.width = g.cols, x.height = g.rows;
+        x.data.assign(g.data, g.data + g.total());
+        ASSERT_TRUE(s.push_frame(x).ok());
+        if ((i + 1) % 20 != 0) continue;
+        const auto now = s.status();  // once a second, as the page asks
+        const bool any = now.turn != std::array<RigTurn, 3>{};
+        if (round == 0) named = any, sure = now.turn_error_deg;
+        else if (!any && !gone) gone = true, unsure = now.turn_error_deg;
+      }
+    }
+    std::printf("  names: rotation known to %.2f deg; after pictures that do not belong %.2f deg\n", sure, unsure);
+    EXPECT_TRUE(named);
+    EXPECT_LE(sure, 5);
+    EXPECT_TRUE(gone);
+    EXPECT_GT(unsure, 10);
+  }
   const auto broken = live(false);
   std::printf("  a stretch not followed: %zu of %zu pairs kept; all followed: %zu of %zu\n", broken.pairs_kept, broken.pairs_looked_at, part.pairs_kept, part.pairs_looked_at);
   EXPECT_LE(part.pairs_looked_at - part.pairs_kept, 3u);

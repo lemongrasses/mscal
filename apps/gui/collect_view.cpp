@@ -19,7 +19,12 @@ namespace mscal::gui {
 
 namespace {
 const QString kTurnsTitle = "Turning about the IMU's axes";
-constexpr double kTurnsHeight = 104;  // the turning guide, under the picture: it must not hide the board
+constexpr double kTurnsHeight = 120;  // the turning guide, under the picture: it must not hide the board
+
+// The turn that is asked for, when it is known what it is on the rig.
+engine::RigTurn asked_for(const std::optional<engine::CollectTurns>& t) {
+  return t && t->next >= 0 ? t->turn[static_cast<std::size_t>(t->next)] : engine::RigTurn::Unknown;
+}
 
 QString turns_foot(const engine::CollectTurns& t, QColor& ink) {
   const char* names[3] = {"x", "y", "z"};
@@ -34,13 +39,15 @@ double turns_width(const QFont& f, const engine::CollectTurns& t) {
   QFont bold = f;
   bold.setBold(true);
   QColor ink;
-  return 1.9 * kTurnsHeight + std::max(QFontMetricsF(f).horizontalAdvance(kTurnsTitle), QFontMetricsF(bold).horizontalAdvance(turns_foot(t, ink))) + 24;
+  return 1.9 * kTurnsHeight + std::max(QFontMetricsF(f).horizontalAdvance(kTurnsTitle), QFontMetricsF(bold).horizontalAdvance(turns_foot(t, ink))) + 24 +
+         (asked_for(t) == engine::RigTurn::Unknown ? 0 : TurnPicture::width_for(f));
 }
 }  // namespace
 
 // ================================================================ view
 
-CollectView::CollectView(QWidget* parent) : QWidget(parent) {
+CollectView::CollectView(QWidget* parent) : QWidget(parent), device_(new TurnPicture(this)) {
+  device_->hide();
   setMinimumSize(360, 240);
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 }
@@ -51,11 +58,13 @@ void CollectView::set_text(const QString& text) {
   map_ = {};
   turns_.reset();
   badge_.clear();
+  place_device();
   update();
 }
 
 void CollectView::set_map(const engine::CollectMap& m) {
   map_ = m;
+  place_device();
   update();
 }
 
@@ -63,6 +72,7 @@ void CollectView::set_preview(engine::CollectPreview p, const QString& badge, co
   p_ = std::move(p);
   image_ = QImage(p_.gray.data(), p_.width, p_.height, p_.width, QImage::Format_Grayscale8).copy();
   badge_ = badge, color_ = color;
+  place_device();
   update();
 }
 
@@ -74,7 +84,41 @@ void CollectView::settle(const engine::CollectMap& m) {
 
 void CollectView::set_turns(const std::optional<engine::CollectTurns>& t) {
   turns_ = t;
+  device_->set_turn(asked_for(turns_), turns_ ? turns_->next : 0);
+  place_device();
   update();
+}
+
+void CollectView::resizeEvent(QResizeEvent* e) {
+  QWidget::resizeEvent(e);
+  place_device();
+}
+
+double CollectView::legend() const {
+  return map_.width > 0 || !badge_.isEmpty() ? 40 : 0;
+}
+
+QRectF CollectView::picture_at() const {
+  const double W = image_.isNull() ? map_.width : p_.width, H = image_.isNull() ? map_.height : p_.height;
+  if (W <= 0 || H <= 0) return {};
+  const double strip = turns_ ? kTurnsHeight + 8 : 0;
+  const double k = std::min(width() / W, (height() - legend() - strip) / H);
+  return {(width() - k * W) / 2, (height() - legend() - strip - k * H) / 2, k * W, k * H};
+}
+
+QRectF CollectView::turns_at() const {
+  const QRectF at = picture_at();
+  const double w = std::min(width() - 8.0, std::max(at.width(), turns_width(font(), *turns_)));
+  return {std::clamp(at.left(), 4.0, width() - 4.0 - w), at.bottom() + 8, w, kTurnsHeight};
+}
+
+void CollectView::place_device() {
+  const bool shown = asked_for(turns_) != engine::RigTurn::Unknown && !picture_at().isEmpty();
+  if (shown) {
+    const QRectF panel = turns_at();
+    device_->setGeometry(QRectF(panel.right() - TurnPicture::width_for(font()) - 6, panel.top() + 3, TurnPicture::width_for(font()), panel.height() - 6).toRect());
+  }
+  device_->setVisible(shown);
 }
 
 // The IMU's three axes, drawn as a box seen from above at an angle, each with a ring that fills as the turning about it
@@ -139,10 +183,10 @@ void CollectView::draw_turns(QPainter& g, const QRectF& panel) const {
                                 : QRectF(tip_at.x() - tw / 2, tip_at.y() - th, tw, th);
     g.drawText(box, Qt::AlignCenter, text);
   }
-  const QRectF words(panel.left() + 1.9 * h, panel.top() + 8, panel.right() - panel.left() - 1.9 * h - 12, h - 16);
+  const QRectF words(panel.left() + 1.9 * h, panel.top() + 8, panel.width() - 1.9 * h - 12 - (device_->isHidden() ? 0 : device_->width()), h - 16);
   g.setFont(f);
   g.setPen(QColor("#bdc1c6"));
-  g.drawText(words, Qt::AlignTop | Qt::AlignLeft, kTurnsTitle);
+  if (g.fontMetrics().horizontalAdvance(kTurnsTitle) <= words.width()) g.drawText(words, Qt::AlignTop | Qt::AlignLeft, kTurnsTitle);  // else a narrow window: not half of it
   QFont ff = f;
   ff.setBold(true);
   g.setFont(ff);
@@ -227,14 +271,12 @@ void CollectView::paintEvent(QPaintEvent*) {
     g.drawText(rect().adjusted(40, 20, -40, -20), Qt::AlignCenter | Qt::TextWordWrap, text_);
     return;
   }
-  const double W = image_.isNull() ? map_.width : p_.width, H = image_.isNull() ? map_.height : p_.height;
   // A line below the picture says what is drawn, and what was seen in it: over the picture it would hide a place.
-  const double legend = mapped || !badge_.isEmpty() ? 40 : 0;
+  const double legend = this->legend();
   g.setFont(f);
-  const double strip = turns_ ? kTurnsHeight + 8 : 0;
-  const double k = std::min(width() / W, (height() - legend - strip) / H);
-  const QRectF at((width() - k * W) / 2, (height() - legend - strip - k * H) / 2, k * W, k * H);
-  const double below = at.bottom() + strip;  // where the line under the picture begins
+  const QRectF at = picture_at();
+  const double k = at.width() / (image_.isNull() ? map_.width : p_.width);
+  const double below = turns_ ? turns_at().bottom() : at.bottom();  // where the line under the picture begins
   if (image_.isNull()) g.fillRect(at, QColor("#5f6368"));
   else g.drawImage(at, image_);
   if (mapped) draw_map(g, at);
@@ -257,10 +299,7 @@ void CollectView::paintEvent(QPaintEvent*) {
     g.setPen(Qt::white);
     g.drawText(badge, Qt::AlignCenter, badge_);
   }
-  if (turns_) {
-    const double w = std::min(width() - 8.0, std::max(at.width(), turns_width(f, *turns_)));
-    draw_turns(g, QRectF(std::clamp(at.left(), 4.0, width() - 4.0 - w), at.bottom() + 8, w, kTurnsHeight));
-  }
+  if (turns_) draw_turns(g, turns_at());
   if (mapped) {
     g.setFont(f);
     const double y = below + legend / 2;

@@ -164,8 +164,14 @@ The engine measures and the page draws; `mscal collect` says the same in text.
   (the same `progress`, so a full ring is a met bar), green when met. The axis the sentence asks for is the only strong
   orange: thicker, with ⟲⟳, and the words beside it say the same ("turn back and forth about y", or "one axis at a time"
   when every axis is fast enough only together); other axes not yet met are a pale orange (core session's review,
-  2026-12-18). The axes are the IMU's, not the camera's: its frame is what the check measures and the only one known
-  before a result. No drawing before the camera has seen anything, none on the camera step, and none once Compute is
+  2026-12-18). The axes are the IMU's, not the camera's: its frame is what the check measures.
+  At the right end a small moving camera shows what the asked-for turn is on the rig (`TurnPicture`, 2026-12-22, the owner's choice): nod, left and
+  right, or sideways tilt, one arrow, the name and the IMU's axis; the sentence says the same. The engine names it (`CollectTurns::turn`) from the
+  rotation between IMU and camera that the count finds anyway, only when it is sure enough (known to 5 deg, 50 pairs, two axes turned about, the camera
+  upright; rules and replays in `docs/evidence/camera_imu_live.md`). Otherwise there are the rings alone, as with LiDAR + IMU and after Stop. If the
+  estimate changes, the name changes with it; if it becomes less sure than 10 deg the picture goes. It decides nothing. It is a widget of its own:
+  only its own place is painted again, 12 times a second, and only while it is seen.
+  No drawing before the camera has seen anything, none on the camera step, and none once Compute is
   pressed: a result gives its own advice, which can differ from the recording's.
 - **LiDAR + IMU, collecting** (2026-12-18; owner: a candidate step, after the drawn screens). The newest scan from above
   (480 x 480, the scale from the 90th percentile of its ranges, a cross at the LiDAR), and under it the same turning guide

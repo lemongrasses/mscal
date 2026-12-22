@@ -501,6 +501,11 @@ TEST(CollectVerdictTest, TheTurnsAreTheBarsThatDecide) {
   EXPECT_EQ(v.turns->next, 1);  // y, as the words say
   EXPECT_NE(v.next.find("y axis"), std::string::npos) << v.next;
   EXPECT_FALSE(v.turns->one_at_a_time);
+  EXPECT_NE(v.next.find("y axis."), std::string::npos) << v.next;  // how the IMU lies is not known: no more is said
+  s.turn = {RigTurn::SidewaysTilt, RigTurn::Nod, RigTurn::LeftRight};
+  v = judge_camera_imu(s, 70);
+  EXPECT_NE(v.next.find("y axis: nod it up and down."), std::string::npos) << v.next;
+  EXPECT_EQ(v.turns->turn, s.turn);
   // Every axis fast enough, but always together: one at a time, and no single axis asked for.
   s.rate_rms = {0.5, 0.5, 0.5};
   v = judge_camera_imu(s, 70);

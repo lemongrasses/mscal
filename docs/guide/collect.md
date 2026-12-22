@@ -11,8 +11,11 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
 2. When it says **ENOUGH** (it beeps once), press **Compute**. If the result **Passed**, press **Use this result**.
 3. **2 Camera + IMU.** Fix the board, point the camera at it, press **Start collecting**, and turn the rig back and forth
    about every axis for two minutes with the board in view ([how to turn it](#how-to-turn-the-rig-in-step-2)). Keep turning until you press
-   **Stop**. Then **Compute** as before. Set a short, fixed exposure in the camera's driver first. Under the picture, a ring around each of the IMU's axes fills as you turn about it fast
-   enough; the axis to turn about now is bright orange, with ⟲⟳ beside it. A ring is full when its bar is.
+   **Stop**. Then **Compute** as before. Set a short, fixed exposure in the camera's driver first. Under the picture, a ring around each of the IMU's axes fills as you turn about it
+   enough; the axis to turn about now is bright orange, with ⟲⟳ beside it. A ring is full when its bar is. After you have turned about two axes, a
+   small moving camera at the right shows what that turn is on your rig: **nod up and down** (the lens goes up and down), **turn left and
+   right** (it goes from side to side) or **tilt sideways** (the rig rolls about the way the camera looks). It shows which way, not how fast or
+   how far. No moving camera while an axis is orange: mscal cannot tell yet which turn that is. The axis is still asked for.
 4. **3 LiDAR + IMU** (from a recording for now: choose it in **Settings…**). Record where walls and corners are around the
    LiDAR, turning the rig back and forth about every axis and starting and stopping the turns, for half a minute or more.
    The picture shows the newest scan from above, with the same rings as step 2. Its result is a **candidate**: it can pass

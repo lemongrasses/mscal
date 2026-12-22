@@ -25,6 +25,23 @@ namespace {
 constexpr double kLiveErrors = 2.0, kLiveLeast = 0.15;
 constexpr double kAtRest = 0.05;  // rad/s; the rig held in the hand turns more
 constexpr double kFastTurn = 0.52;  // rad/s, 30 deg/s: from there on the rig's camera lost the board more and more often
+// A turn is named when the rotation between IMU and camera is known to kSureDeg, after turning about two axes at least (after one,
+// the rotation about it is open), when the IMU axis lies within kNamedDeg of one of the camera's, and the camera within
+// kUprightDeg of upright (else "up and down" is not what the user sees). Once named it stays until the rotation is less sure than
+// kUnsureDeg, so that the picture does not come and go.
+constexpr double kSureDeg = 5, kUnsureDeg = 10, kNamedDeg = 25, kUprightDeg = 35, kTwoAxes = 0.05;  // the last in rad/s
+
+std::array<RigTurn, 3> name_turns(const cv::Matx33d& R_cam_imu, const cv::Vec3d& up_imu) {
+  std::array<RigTurn, 3> out{};
+  const auto within = [](double cosine, double deg) { return cosine >= std::cos(deg * M_PI / 180); };
+  const cv::Vec3d up = R_cam_imu * up_imu;  // the picture's upwards is -y
+  if (cv::norm(up) < 1e-6 || !within(-up[1] / cv::norm(up), kUprightDeg)) return out;
+  constexpr RigTurn kOf[3] = {RigTurn::Nod, RigTurn::LeftRight, RigTurn::SidewaysTilt};  // about the camera's x, y, z
+  for (int a = 0; a < 3; ++a) {
+    for (int c = 0; c < 3; ++c) if (within(std::abs(R_cam_imu(c, a)), kNamedDeg)) out[static_cast<std::size_t>(a)] = kOf[c];
+  }
+  return out;
+}
 }  // namespace
 
 struct CameraImuCaptureSession::Impl {
@@ -62,6 +79,8 @@ struct CameraImuCaptureSession::Impl {
   struct Counted {
     std::size_t poses = 0, pairs = 0, kept = 0;
     std::array<double, 3> rate_rms{}, excitation{};
+    std::array<RigTurn, 3> turn{};
+    double turn_error_deg = -1;
   };
   mutable Counted counted;
 
@@ -84,6 +103,7 @@ struct CameraImuCaptureSession::Impl {
   const Counted& count_pairs() const {
     namespace cx = algorithms::camera_imu;
     if (counted.poses == poses.size() || imu_t.size() < 2) return counted;
+    const bool named = counted.turn != std::array<RigTurn, 3>{};
     counted = {};
     counted.poses = poses.size();
     const auto seconds = [&](std::int64_t ns) { return static_cast<double>(ns - imu_t.front()) * 1e-9; };
@@ -111,11 +131,20 @@ struct CameraImuCaptureSession::Impl {
     if (live) {
       constexpr std::size_t kParts = 8;
       std::vector<double> e;
+      double turned2 = 0;
       for (std::size_t part = 0; part < kParts; ++part) {
         std::vector<cx::CameraRate> others;
         for (std::size_t i = 0; i < rates.size(); ++i) if (i % kParts != part) others.push_back(rates[i]);
         const auto r = cx::estimate_rotation(others, series, shift.shift_s);
         e.push_back(r.ok ? r.excitation[0] : 0);
+        const double off = r.ok ? cx::rotation_angle_deg(rot.R_cam_imu, r.R_cam_imu) : 180;
+        turned2 += off * off;
+      }
+      counted.turn_error_deg = std::sqrt(static_cast<double>(kParts - 1) / static_cast<double>(kParts) * turned2);
+      if (counted.turn_error_deg <= (named ? kUnsureDeg : kSureDeg) && counted.pairs >= CameraImuCaptureStatus::kMinPairs && rot.excitation[1] >= kTwoAxes) {
+        cv::Vec3d up(0, 0, 0);  // at rest an accelerometer shows upwards; turned to and fro, it does so in the mean
+        for (const auto& a : accel) up += cv::Vec3d(a[0], a[1], a[2]);
+        counted.turn = name_turns(rot.R_cam_imu, up);
       }
       double mean = 0, spread = 0;
       for (const double x : e) mean += x / static_cast<double>(kParts);
@@ -449,6 +478,7 @@ CameraImuCaptureStatus CameraImuCaptureSession::status(bool count_again) const {
     const auto& c = count_again ? impl_->count_pairs() : impl_->counted;
     st.pairs_looked_at = c.pairs, st.pairs_kept = c.kept;
     st.rate_rms = c.rate_rms, st.excitation = c.excitation;
+    st.turn = c.turn, st.turn_error_deg = c.turn_error_deg;
   } else if (impl_->n > 0) {
     const cv::Matx33d M = impl_->M * (1.0 / impl_->n);
     for (int a = 0; a < 3; ++a) st.rate_rms[static_cast<std::size_t>(a)] = std::sqrt(std::max(0.0, M(a, a)));

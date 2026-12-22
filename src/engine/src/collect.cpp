@@ -210,6 +210,18 @@ CollectVerdict judge_intrinsics_live(const CaptureCoverage& coverage, const Radi
   return v;
 }
 
+namespace {
+const char* on_the_rig(RigTurn t) {
+  switch (t) {
+    case RigTurn::Nod: return ": nod it up and down";
+    case RigTurn::LeftRight: return ": turn it left and right";
+    case RigTurn::SidewaysTilt: return ": tilt it sideways";
+    case RigTurn::Unknown: break;
+  }
+  return "";
+}
+}  // namespace
+
 CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration_s) {
   CollectVerdict v;
   const char* axis[3] = {"x", "y", "z"};
@@ -241,12 +253,13 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   const auto weakest = std::min_element(s.rate_rms.begin(), s.rate_rms.end());
   CollectTurns turns;
   for (std::size_t a = 0; a < 3; ++a) turns.share[a] = v.bars[a].progress, turns.ok[a] = v.bars[a].ok;
+  turns.turn = s.turn;
   turns.apart = v.bars[3].progress, turns.apart_ok = v.bars[3].ok;
   if (s.frames_seen == 0) v.next = "Keep the board fixed and point the camera at it.";
   else if (breaking) v.next = "The IMU's data keeps breaking off. Stop, check its cable and driver, close other programs and collect again.";
   else if (visible < 0.5) v.next = "Keep the board in the middle of the picture while you turn the rig.";
   else if (*weakest < s.required_rad_s) {
-    v.next = std::string("Turn the rig back and forth ") + (s.fast_turns_lost ? "more slowly, and for longer, about the IMU's " : "more about the IMU's ") + axis[weakest - s.rate_rms.begin()] + " axis.";
+    v.next = std::string("Turn the rig back and forth ") + (s.fast_turns_lost ? "more slowly, and for longer, about the IMU's " : "more about the IMU's ") + axis[weakest - s.rate_rms.begin()] + " axis" + on_the_rig(s.turn[static_cast<std::size_t>(weakest - s.rate_rms.begin())]) + ".";
     turns.next = static_cast<int>(weakest - s.rate_rms.begin());
   } else if (s.excitation[0] < s.required_rad_s) {
     v.next = "Turn about one axis at a time: first one, then the next.";

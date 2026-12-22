@@ -636,6 +636,65 @@ TEST_F(GuiSimple, SettingsAreKept) {
 }
 
 // What a sign of the legend looks like is what is drawn (docs/direction.md, rule 5): the badge beside it does not colour it.
+// The moving picture is there only when the engine names the turn it asks for, and then draws that one.
+TEST(CollectViewTurns, TheTurnAskedForIsShownWhenItIsKnown) {
+  using engine::RigTurn;
+  ui_test::App app;
+  CollectView view;
+  view.resize(960, 760);
+  engine::CollectPreview p;
+  p.width = 960, p.height = 600;
+  p.gray.assign(960 * 600, 128);
+  view.set_preview(p, "board found", QColor("#188038"));
+  view.show();
+  engine::CollectTurns t;
+  t.share = {1, 0.4, 0.7}, t.ok = {true, false, false}, t.next = 1;
+  const auto shot = [&](const char* name) {
+    QApplication::processEvents();
+    const QImage all = view.grab().toImage();
+    if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) all.save(QString("%1/turn_%2.png").arg(dir, name));
+    return all;
+  };
+  view.set_turns(t);  // not known how the IMU lies: as before
+  EXPECT_FALSE(view.turn_picture().isVisible());
+  EXPECT_FALSE(view.turn_picture().moving());
+  const QImage plain = shot("unknown");
+  t.turn = {RigTurn::SidewaysTilt, RigTurn::Nod, RigTurn::LeftRight};
+  std::vector<QImage> seen;
+  for (int next = 0; next < 3; ++next) {
+    t.next = next, t.ok = {next != 0, next != 1, next != 2};
+    view.set_turns(t);
+    EXPECT_TRUE(view.turn_picture().isVisible());
+    EXPECT_TRUE(view.turn_picture().moving());
+    EXPECT_EQ(view.turn_picture().turn(), t.turn[static_cast<std::size_t>(next)]);
+    const QRect at = view.turn_picture().geometry();
+    EXPECT_TRUE(view.rect().contains(at));
+    EXPECT_GT(at.top(), 600);  // under the picture: the board stays in view
+    auto& device = const_cast<TurnPicture&>(view.turn_picture());
+    device.show_at(0.25);
+    const QImage one = device.grab().toImage();
+    shot(next == 0 ? "x_a" : next == 1 ? "y_a" : "z_a");
+    device.show_at(0.75);
+    EXPECT_NE(one, device.grab().toImage());  // it moves
+    shot(next == 0 ? "x_b" : next == 1 ? "y_b" : "z_b");
+    for (const auto& other : seen) EXPECT_NE(one, other);
+    seen.push_back(one);
+  }
+  t.next = -1, t.one_at_a_time = true;  // no single turn is asked for
+  view.set_turns(t);
+  EXPECT_FALSE(view.turn_picture().isVisible());
+  EXPECT_FALSE(view.turn_picture().moving());
+  t.next = 0;
+  view.set_turns(t);
+  EXPECT_TRUE(view.turn_picture().moving());
+  view.hide();
+  EXPECT_FALSE(view.turn_picture().moving());  // costs nothing when nobody sees it
+  view.show();
+  view.set_text("stopped");
+  EXPECT_FALSE(view.turn_picture().moving());
+  EXPECT_FALSE(plain.isNull());
+}
+
 TEST(CollectViewLegend, TheBoxesKeepTheirOwnColourBesideABadge) {
   ui_test::App app;
   engine::CollectMap collecting;
