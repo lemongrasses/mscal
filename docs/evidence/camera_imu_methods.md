@@ -276,6 +276,8 @@ pass and left the lever arm wrong.
 
 ## "Gyro attitude"
 
+How to build it, should that be decided: [`camera_imu_gyro_attitude_handover.md`](camera_imu_gyro_attitude_handover.md).
+
 1. The gyro is integrated over stretches of 10 s. Every picture's rotation is compared with it, weighed by its own uncertainty: one
    R_cam_imu, one bias, one time shift, one free attitude per stretch. A swing whose pictures are lost still counts by the pictures before and after.
 2. With that attitude held, the camera's place is solved again from the corners: 3 unknowns instead of 6.
