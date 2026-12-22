@@ -17,6 +17,14 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-28 A replay does not hand on the stamps a recording was made with — open, found 2026-12-23
+
+- Seen: `mscal collect --replay` and the page's "Recording" source give each sample the time it arrived at in the recording as its device stamp. The recording's
+  `device_stamps.csv` is not read, so a stream looks as if its clock always ran well.
+- Effect: a replay cannot show what the sensors' own stamps do while collecting (KI-21), nor how a clock that jumps or stands still is treated. Runs and the check of the
+  original recording are not affected: they read the file.
+- Next: hand on the recorded stamps where there are any. Not built.
+
 ## KI-24 A picture that OpenCV refuses ended the program in the search — resolved 2026-12-23
 
 - Seen: by reading, and with a synthetic file: a PNG whose header claims 40000 x 40000 makes `cv::imread` (4.5.4) throw. The pictures are searched on several threads, and an exception that
@@ -75,7 +83,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Next: a window of 4 to 6 px makes it work on the rig. EuRoC and TUM-VI have to be calculated with it first; it changes results, so new algorithm versions, together with KI-18. Until then add
   pictures at 2.5 m to the near tilted ones, not instead of them; whether 2.5 m is sharp enough is not known. Numbers: `docs/evidence/two_boards.md`.
 
-## KI-21 While collecting, camera and IMU are timed by arrival, not by their own stamps — open, found 2026-12-22
+## KI-21 While collecting, camera and IMU are timed by arrival, not by their own stamps — in 0.1.0, built for the next version 2026-12-23, open until seen on the rig
 
 - Seen: the live count takes the time each sample arrived. The run takes the sensors' own stamps where they run, by a line fitted through all of them
   (docs/timing.md). The stamps do reach the page with every sample; the live count does not use them.
@@ -84,7 +92,9 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   recording 1) or jump (the camera in recording 2) stays on arrival anyway.
 - Not a full cure: recording 3 passes the run's 0.9 and would still be below it in 7 to 23 % of the moments while collecting.
 - Design, what can go wrong and how to test it: last section of `docs/evidence/camera_imu_live.md`.
-- Built 2026-12-23 for the next version, for camera + IMU: rule and tests in `docs/timing.md`. Open until recordings have been replayed with it. LiDAR + IMU still counts by arrival.
+- Built 2026-12-23 for the next version, for camera + IMU: rule and tests in `docs/timing.md`. LiDAR + IMU still counts by arrival.
+- Replayed on the PC: recording 3 now shows 0.913 where the run has 0.917 (0.855 before), when every picture is looked at. No stream went back and forth.
+- Left: none of the rig's recordings turns enough for ENOUGH, so ENOUGH on the sensors' own stamps has been seen in tests and half simulated data only. CPU on the Jetson: not measured.
 
 ## KI-20 The scale of the camera's path comes out far too small when poses are noisy — open, found 2026-12-22
 
