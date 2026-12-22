@@ -148,6 +148,9 @@ def lever(D, fit, p, C, window=0.5, weight="cov", scale=None, sel=None, same_seg
     if scale == "focal":  # a focal length wrong by e stretches the distance along the view by e: the place moves by -Rtc z depth e
         z = -Rtc[:, :, 2] * np.array([float(np.mean(((D.X[i] - q) @ T)[:, 2])) for i, q, T in zip(I, p, Rtc)])[:, None]
         A = np.concatenate([A, -((z[ic] - z[ib]) / D2_ - (z[ib] - z[ia]) / D1_)[..., None]], 2)
+    if scale == "both":  # focal length and the size of every distance (a board printed larger or smaller) together
+        z = -Rtc[:, :, 2] * np.array([float(np.mean(((D.X[i] - q) @ T)[:, 2])) for i, q, T in zip(I, p, Rtc)])[:, None]
+        A = np.concatenate([A, -((z[ic] - z[ib]) / D2_ - (z[ib] - z[ia]) / D1_)[..., None], -dp[..., None]], 2)   # dp measured = (1 + s) dp true
     if scale == "axes":  # the accelerometer's scale along each IMU axis, instead of the focal length
         Fq = np.einsum("nij,nj->ni", M, D.a); cols = []
         for j in range(3):
@@ -170,6 +173,7 @@ def lever(D, fit, p, C, window=0.5, weight="cov", scale=None, sel=None, same_seg
     if scale == "imu": kk = x[9]; x = np.r_[x[:9], kk]; out["scale"] = 1 / kk if kk else np.nan
     if scale == "camera": out["scale"] = x[9]
     if scale == "focal": out["focal"] = x[9]; out["focal_std"] = np.sqrt(max(cov[9, 9], cb[9, 9])); out["depth"] = np.percentile(np.linalg.norm(z, axis=1), [5, 95])
+    if scale == "both": c2 = cb[9:11, 9:11]; out["both"] = x[9:11]; out["both_std"] = np.sqrt(np.maximum(np.diag(cov), np.diag(cb)))[9:11]; out["both_corr"] = c2[0, 1] / np.sqrt(c2[0, 0] * c2[1, 1])
     if scale == "axes": out["axes"] = x[9:12]; out["axes_std"] = np.sqrt(np.maximum(np.diag(cov), np.diag(cb)))[9:12]
     out.update(t_ci=x[:3], g=x[3:6], gravity=float(np.linalg.norm(x[3:6])), accel_bias=x[6:9], std=np.sqrt(np.maximum(np.diag(cov), np.diag(cb)))[:3], std_plain=np.sqrt(np.diag(cov))[:3])
     return out

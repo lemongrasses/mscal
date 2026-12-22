@@ -14,7 +14,7 @@ def make(d, seed, losses="rig1", partial=0.5, noise_px=0.0):
             if g.random() > np.sqrt(k): continue
         X = np.array(p["X"]); sel = np.ones(len(X), bool)
         if g.random() < partial:
-            ax = g.integers(2); v = X[:, ax]; lo, hi = v.min(), v.max(); c = g.uniform(.25, .7); 
+            ax = g.integers(2); v = X[:, ax]; lo, hi = v.min(), v.max(); c = g.uniform(.25, .7);
             sel = v <= lo + c * (hi - lo) if g.random() < .5 else v >= hi - c * (hi - lo)
             if sel.sum() < 12: continue
         px = np.array(p["px"])[sel]; px = px + g.normal(0, noise_px, px.shape) if noise_px else px

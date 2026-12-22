@@ -26,7 +26,7 @@ worse; on the rig, agreement of the halves (each calculated entirely on its own)
 | Search settings for blurred pictures | 40 lost pictures each of rig 1 and 3, then all of rig 3 | Rig 3: 26 of 40 found when corners are not separated; rig 1: 15 of 40 at half size | **Does not help the result**: the 136 added pictures are off by 1.4 deg (usual: 0.3), halves 21 -> 22 mm |
 | Leaving out or weighing down blurred pictures, by gyro x exposure | Rig 1 and 3, EuRoC (exposure assumed: 15, 2.5 and 5 ms) | weighed down: halves on rig 3 21 -> 24 mm, on rig 1 5 -> 8. Over 4 px left out: rig 3 20 mm, rig 1 34 mm | **Does not help** |
 | **The recipe of `docs/guide/collect.md`**, both methods | Simulation, 6 sessions | today 26 mm from the truth, gyro attitude 1.8 mm (worst 3) | **Recipe and new method fit together**, see below |
-| **Focal length as one more unknown** | Simulation; Rig (a lead) | 1 % put in: lever arm 24 mm off -> 2.5 mm; found +1.05 % | **Helps, with a push only**, see below |
+| **Focal length and board size as two more unknowns** | Simulation; Rig (a lead) | either or both wrong by 1 %: lever arm up to 27 mm off -> 2.4 mm | **Helps, but only with a push forward and one to the side.** Focal length alone can make it worse, see below |
 | The least error the integrated gyro is given (0.02 deg, 2 mm/s) | chosen on 6 simulated sessions, then Public and Rig | Simulation: worst 4.9 -> 2.6 mm. EuRoC 0.185 -> 0.162 deg, TUM-VI 3.6 -> 4.8 mm, halves on rig 3 21 -> 17, on rig 1 5.0 -> 5.4 mm | small; needed in principle. The tables below are without it |
 | Stated uncertainty as the measure of "enough" | windows of Rig 1 and Public | see below | promising, needs a margin of about 3 |
 | Weighing each place by its uncertainty | Rig 3, Public | halves on rig 3 20 -> 21 mm, on TUM-VI 8 -> 6 mm | hardly matters |
@@ -50,7 +50,9 @@ recording 3's halves are at 21 mm with one method and 17 mm with the other, at a
 - **Even times.** The joint fit breaks on arrival times (rig 2: 49 cm). Stamps that run and do not jump, for camera and IMU.
 - **The focal length.** 0.5 % moves the camera by 11 mm, and no check of today sees it. Nothing that is
   checked today shows it (simulation: 24 mm off, halves at 3 mm, scale 0.99). What shows it: below.
-- **A push towards the board and away.** Without it neither the distance nor the focal length can be told (simulation: 37 mm off).
+- **A push towards the board and away, and one to the side.** Without the first neither distance nor focal length can be told; without the second a wrong
+  focal length and a wrong board size look the same (simulation).
+- **The board's true size.** A ruler gives it.
 - **Flat boards.** See "What bends the focal length".
 - **Exposure of each picture.** Not kept today; a stamp at the start of an exposure that changes moves the time. Not measured here how much.
 - **Turning.** All three recordings stay below 0.20 rad/s. Whether that limit fits the new method is a question for the discussion.
@@ -70,41 +72,50 @@ gets one more unknown for that. Positive: the focal length in use is too long.
 
 - All 18 variants on the rig (best clocks, windows of 0.25 to 1 s, from 12 or 100 corners) are positive, +0.35 to +1.93 %. If true, the camera is at
   about +8 cm along the view and not +5.7. The tape measure (+7 +-2) allows both.
-- **Another cause looks the same:** the view runs along the IMU's x axis, so an accelerometer scale off by 1 % on x does too. Its fit gives -0.3 +- 1.4 % on rig 3: open.
+- **Three causes look alike**, and each has its own remedy:
+  1. the focal length;
+  2. the accelerometer's scale on x, because the view runs along the IMU's x axis. Its fit gives -0.3 +- 1.4 % on rig 3: open;
+  3. **the AprilGrid printed smaller than stated.** That stretches all distances, but with movement mostly along the view it looks the same.
+- Focal length and board size together, window 0.5 s: rig 3 focal +1.15 +- 0.17 %, size +0.23 +- 0.40 % (correlation -0.29, it also moved to the side); rig 1 +1.00 +- 0.55 %,
+  size +0.06 +- 0.37 %. This speaks for 1 or 2 rather than 3, but weakly: the stated uncertainties are known to be too small (below). With the least error for the gyro the focal value goes to +1.34 and +2.02 %: the size of the lead is not firm.
+- **So no result is to be corrected by it yet.** If the board is the cause, correcting the focal length makes a good result wrong by 24 mm (simulation).
 - The control fails on TUM-VI, so the test needs enough movement along the view.
 - The intrinsics themselves: from one checkerboard recording of 2026-12-11, different choices of pictures give fx from 2412 to 2424 px, a spread of 0.5 %.
   Each states 0.05 to 0.08 %. The stated uncertainty is too small by several times.
 - The pictures of the camera + IMU recordings alone cannot tell: they prefer +3.5 to +15 %, which is not credible. Their boards are hardly tilted, mostly under 15 deg.
 
-What would show or exclude it: the next two sections, and whether the lens was refocused or touched since 2026-12-11. That alone can change
+What would show or exclude it, **first the ruler**: the AprilGrid from the outer edge of the first tag to that of the last is 6 x 66 + 5 x 20 = 496 mm, both ways.
+1.2 % is 6 mm. Then the next sections, and whether the lens was refocused or touched since 2026-12-11. That alone can change
 the focal length by this much; from then on it stays untouched.
 
 ### What bends the focal length (Simulation)
 
-A full intrinsics fit on 18 pictures, 0.3 to 0.5 px of noise, the board bowed like a cylinder, its middle further from the camera than its edges.
-A middle that is nearer gives the same with the other sign.
+A full intrinsics fit on 18 pictures; 0.5 px of noise for the spread, 0.05 px for the effect of the bow. The board is bowed like a cylinder, its middle
+further from the camera than its edges. A middle that is nearer gives the same with the other sign. Every picture shows the whole checkerboard, as our search needs that.
 
 | board | pictures | fx spread by noise | bow 0.5 mm | bow 2 mm |
 |---|---|---|---|---|
-| Checkerboard 9x8, 60 mm | 1.2 and 2.5 m, tilt 35 deg | 0.10 % | +0.35 % | +1.40 % |
-| | 1.2 and 2.5 m, tilt 10 deg | 0.33 % | +0.37 % | +1.56 % |
-| | 2.5 m only, tilt 35 deg | 0.26 % | +0.64 % | +2.58 % |
-| AprilGrid 6x6, 66 mm | 1.2 and 2.5 m, tilt 35 deg | 0.05 % | +0.29 % | +1.20 % |
-| | 1.2 and 2.5 m, tilt 10 deg | 0.25 % | +0.31 % | +1.29 % |
+| Checkerboard 9x8, 60 mm | 1.5 and 2.5 m, tilt 35 deg | 0.13 % | +0.39 % | +1.56 % |
+| | 1.5 and 2.5 m, tilt 10 deg | 0.49 % | +0.48 % | +1.91 % |
+| | 1.8 and 3 m, tilt 35 deg | 0.19 % | | +1.93 % |
+| AprilGrid 6x6, 66 mm | 1.5 and 2.5 m, tilt 35 deg | 0.10 % | +0.33 % | +1.32 % |
+| | 1.5 and 2.5 m, tilt 10 deg | 0.10 % | +0.37 % | +1.51 % |
+| | 1.8 and 3 m, tilt 35 deg | 0.12 % | | +1.54 % |
 
 - **A checkerboard whose middle is hollow by less than 2 mm would explain the whole lead.** The rig's intrinsics come from that board.
 - More tilt lowers the noise, not the effect of a bow. Only a flat board, or a second one that is bent differently, shows it.
-- A board printed a little too large or small everywhere does **not** change fx. It changes all distances alike, so the lever arm's scale.
+- A board printed a little too large or small everywhere does **not** change fx, so comparing two boards does not show it. It changes all distances in camera + IMU: cause 3 above.
 
 ### Two boards, compared fairly
 
-1. **Flat first.** A straight ruler across the board, both diagonals and the middle. A gap over 0.5 mm: fix the board to something flat first. Note the
-   gap, and whether the middle is hollow or high. Measure the pattern's full width and height too.
-2. **The same marks for both.** Two marks on the floor, 1.2 m and 2.5 m from the board. At each: straight, then tilted by about 35 deg to the left, right, up,
-   down and the four diagonals. The board goes to the middle and to each corner of the picture in turn. Still for a second each time: 18 holds.
+1. **Ruler first.** Across both diagonals and the middle: a gap over 0.5 mm, and the board is fixed to something stiff first. Note the gap, and whether the middle is
+   hollow or high. Measure the pattern: 496 mm for the AprilGrid; 480 x 420 mm from the first to the last inner corner of the checkerboard.
+2. **The rig stands still on a table, the board moves,** the same for both. Marks on the floor at 1.5 m and 2.5 m (nearer, the checkerboard does not fit). At each mark 9 holds of
+   a second: straight, then tilted by about 35 deg to the left, right, up, down and the four diagonals. The board goes to the middle and towards each corner in turn,
+   **always whole in the picture**. Hold it at its edges, and do not press on it.
 3. **Each board by itself,** as a calibration of its own. Lens and exposure are not touched in between.
 4. **The AprilGrid a second time.** What two runs of one board differ by is what a difference between the boards has to exceed. Expected
-   0.1 to 0.2 %; 0.3 % and more between the boards means one of them is not flat, or the lens moved.
+   0.1 to 0.2 %; clearly more than that between the boards means that one of them is not flat, or the lens moved.
 
 ### The rig at rest on six sides
 
@@ -137,11 +148,30 @@ a smooth error of its own that gives the turning error of the rig (0.28 deg). Tr
 | +-50 cm, 0.25 Hz | rig 1 | 1 % too long | 68 mm (105) | 24 mm (25) | 3 mm, 0.99 | +1.07 % (+0.87 to +1.21) | 4.3 mm (7) |
 | none | rig 3 | 1 % too long | 68 mm (77) | 24 mm (26) | 3 mm, 0.97 | +2.43 % (+1.61 to +2.97) | 37 mm (51) |
 
-- **The recipe's own push is enough.** Moving by 1 m, asked for here earlier, brings nothing more: what counts is how sharply the direction changes.
+- **Moving by 1 m**, asked for here earlier, brings nothing more than the recipe's push: what counts is how sharply the direction changes.
 - **A wrong focal length passes unseen.** 24 mm off, with halves of 3 mm and a scale of 0.99.
-- The unknown must not be used without a push: it then makes the result worse. Its stated uncertainty tells: 1.6 % there, 0.15 % with a push.
+- Without a push the unknown makes the result worse. Its stated uncertainty tells: 1.6 % there, 0.15 % with a push.
+
+**But a board of the wrong size gives the same picture.** Sessions of their own, four each (the first row five), push +-20 cm. "Board -1 %": 1 % smaller than stated.
+
+| push to the side | losses of | wrong | gyro attitude | with focal length | with focal length and size | found: focal, size | correlation |
+|---|---|---|---|---|---|---|---|
+| none | rig 3 | board -1 % | 1.4 mm (2) | **24 mm (24)** | 12 mm (29) | +0.04 +-1.23, +0.98 +-1.23 % | -1.00 |
+| +-10 cm | rig 3 | board -1 % | 1.9 mm (3) | 23 mm (25) | 2.2 mm (6) | +0.06 +-0.26, +0.93 +-0.20 % | -0.90 |
+| +-20 cm | rig 3 | board -1 % | 1.9 mm (3) | 21 mm (23) | **2.4 mm (3)** | -0.01 +-0.19, +0.95 +-0.11 % | -0.72 |
+| +-20 cm | rig 3 | focal +1 % | 24 mm (24) | 1.9 mm (2) | **2.4 mm (3)** | +0.98 +-0.19, -0.05 +-0.11 % | -0.72 |
+| +-20 cm | rig 3 | both | 27 mm (27) | 21 mm (23) | **2.4 mm (3)** | +0.97 +-0.19, +0.95 +-0.11 % | -0.72 |
+| +-20 cm | rig 3 | nothing | 1.6 mm (2) | 1.9 mm (2) | 2.4 mm (3) | -0.01 +-0.19, -0.05 +-0.11 % | -0.72 |
+| +-20 cm | rig 1 | focal +1 % | 24 mm (24) | 2.5 mm (4) | 2.5 mm (4) | +0.94 +-0.20, -0.02 +-0.12 % | -0.66 |
+
+- **The recipe should get a push to the side as well**, 20 cm each way, during the tilting and at another pace than the one forward. Both unknowns are then
+  always fitted together, never the focal length alone.
+- A board of the wrong size by 1 % does little harm to the lever arm by itself. The scale is then 0.99, which passes.
+- An accelerometer scale on x still looks like the focal length. Only the six sides tell those two apart.
+
 - Today's time shift came out 2 to 4 ms wrong in the three sessions looked at, that of gyro attitude within 0.1 ms.
-- **Limits.** No rolling shutter, no uneven times, no lost IMU data, no bent board, no scale error of the accelerometer. It says that the method can do it, **not
+- **Limits.** The picture errors are independent from one picture to the next; on the rig they are not, and that flatters gyro attitude. The least error for the gyro
+  was chosen on sessions of the same kind, partly the same ones (1 to 5). No rolling shutter, no uneven times, no lost IMU data, no bent board, no scale error of the accelerometer. It says that the method can do it, **not
   that the rig will reach 2 mm**. Nobody has tried the recipe on the rig.
 
 Found with it: the method gave the integrated gyro no error of its own. On perfect data it was then off by up to 0.09 deg and 3 mm. Coning (the axis
@@ -244,7 +274,7 @@ What it would take, and what would change for results that exist. Sizes are for 
 | | To build | Existing results |
 |---|---|---|
 | **1. Gyro attitude as a method of its own** | middle: one estimator beside today's, a new version of `camera_imu`, checks of its own, tests on synthetic and public data | none changes by itself; recordings can be calculated again. The rig's three move by centimetres |
-| **2. Focal length as an advisory check** | small once 1 is there: say it when it is off by more than its uncertainty, and only when there was a push | results that pass today may get a warning |
+| **2. Focal length and board size as an advisory check**, never a correction | small once 1 is there: say it when one is off by more than its uncertainty, and only when the movement tells them apart | results that pass today may get a warning |
 | **3. IMU timed by counting its samples** when its stamps stand still and none is lost | small, in the reading of the times | only those recordings |
 | **4. Joint fit after 1, with outlier protection** | middle | none unless chosen |
 | **5. "Enough" from the stated uncertainty of 1** | middle to large: must run while collecting | what the page asks for changes |
@@ -258,7 +288,7 @@ are not proposed here**: they need the recordings of the recipe first.
 Here: rank correlation 0.75 with the true error on rig 1, against 0.58 for the weakest turning. Stated values need a factor of about 3.
 
 **Motion guidance.** What is published agrees with the recipe: turning about at least two axes, changing speed (Yang et al.), all axes excited, short
-exposure (Kalibr). The recipe adds the push, which none of those asks for in these words, and which decides both distance and focal length here.
+exposure (Kalibr). The recipe adds the push, which none of those asks for in these words, and which decides distance, focal length and, with one to the side, board size here.
 Choi et al. go further and work out the next motion; that is worth it only if the recipe fails in people's hands.
 
 ## Intrinsics: read and proposed only, nothing tried except the bow above
