@@ -22,14 +22,12 @@
 
 #include "mscal/core/result.hpp"
 #include "mscal/engine/capture.hpp"
+#include "mscal/engine/instruction.hpp"
 #include "mscal/model/records.hpp"
 
 namespace mscal::engine {
 
 class Engine;
-
-// What a turn about one of the IMU's axes is for somebody who holds the rig and looks where the camera looks.
-enum class RigTurn { Unknown, Nod, LeftRight, SidewaysTilt };
 
 struct CameraImuCaptureStatus {
   std::size_t frames_seen = 0;      // frames looked at so far
@@ -78,6 +76,7 @@ struct CameraImuCaptureStatus {
   std::size_t imu_stretches = 0, imu_stretches_with_gap = 0;
   bool stretches_enough = true;     // no gap at all, or >= 20 stretches without one (the run needs 20)
   std::vector<std::string> hints;
+  std::vector<Instruction> asks;  // of each hint, what it asks for; Ask::Other: words only
   // Area of use of the intrinsics the run will bind ("validated", "validated, narrowed by the task",
   // "declared", "none"); frames_in_area: frames with the target keeping >= 12 corners inside it (the frames the
   // run poses); with source "none" every frame with the target.

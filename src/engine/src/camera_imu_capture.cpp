@@ -8,6 +8,7 @@
 #include <map>
 #include <optional>
 #include <set>
+#include <utility>
 
 #include <opencv2/core.hpp>
 
@@ -512,15 +513,17 @@ CameraImuCaptureStatus CameraImuCaptureSession::status(bool count_again) const {
   st.enough = st.excitation[0] >= st.required_rad_s && (!st.as_the_run || st.pairs_looked_at >= CameraImuCaptureStatus::kMinPairs) && st.imu_support >= st.required_support && st.stretches_enough && st.frames_in_area >= 20 && st.overlap_s > 0 && !st.motions_differ();
   // What to do, in the user's terms.
   char b[320];
+  const Instruction words_only;  // no picture: said on purpose, a hint without either does not compile
+  const auto hint = [&](std::string text, const Instruction& ask) { st.hints.push_back(std::move(text)), st.asks.push_back(ask); };
   if (st.frames_seen == 0) {
-    st.hints.push_back("Play the recording: the target and the rotation are measured frame by frame.");
+    hint("Play the recording: the target and the rotation are measured frame by frame.", words_only);
     return st;
   }
-  if (!st.clocks_known) st.hints.push_back("The IMU file has no absolute times: camera and IMU cannot be matched in time.");
-  else if (st.overlap_s <= 0) st.hints.push_back("Camera and IMU timestamps do not overlap: they are on different clocks or from different recordings.");
+  if (!st.clocks_known) hint("The IMU file has no absolute times: camera and IMU cannot be matched in time.", words_only);
+  else if (st.overlap_s <= 0) hint("Camera and IMU timestamps do not overlap: they are on different clocks or from different recordings.", {Ask::TimesApart});
   // Area of use of the intrinsics: frames the run will not pose, and whether the result can be formal.
   if (st.area_source == "none" || st.area_source == "declared") {
-    st.hints.push_back(st.intrinsics_external
+    hint(st.intrinsics_external
                            ? "The task binds external intrinsics: they have no validated area of use, so the camera-IMU result will "
                              "be Inconclusive (never formally validated). Calibrate, validate and adopt the intrinsics with mscal."
                        : !st.intrinsics_adopted
@@ -530,64 +533,65 @@ CameraImuCaptureStatus CameraImuCaptureSession::status(bool count_again) const {
                            ? "The adopted intrinsics are no longer valid (see the status): calibrate or validate them again; "
                              "until then their area of use is not counted and the camera-IMU result will not be formal."
                            : "The adopted intrinsics carry no validated area of use (validated before validator 1.2): validate them "
-                             "again, or the camera-IMU result will be Inconclusive.");
+                             "again, or the camera-IMU result will be Inconclusive.",
+         words_only);
   }
   if (st.area_source != "none" && st.frames_detected > st.frames_in_area) {
     std::snprintf(b, sizeof(b), "%zu of %zu frames with the target keep fewer than 12 corners inside the intrinsics' area of use "
                   "(r <= %.0f px) and will not be used: keep the target nearer the image centre.",
                   st.frames_detected - st.frames_in_area, st.frames_detected, st.area_radius_px);
-    st.hints.push_back(b);
+    hint(b, words_only);
   }
   if (st.imu_pairs_with_gap > 0) {
     std::snprintf(b, sizeof(b), "The IMU data has gaps in %.0f %% of the motion (at most %.0f %%): check the IMU's connection and driver.",
                   100 * (1 - st.imu_support), 100 * (1 - st.required_support));
-    st.hints.push_back(b);
+    hint(b, words_only);
   }
   if (!st.stretches_enough) {
     std::snprintf(b, sizeof(b), "The IMU data has gaps so often that only %zu frames follow %.1f s without one (at least 20): check the IMU's connection and driver.",
                   st.imu_stretches - st.imu_stretches_with_gap, static_cast<double>(impl_->stretch_ns) * 1e-9);
-    st.hints.push_back(b);
+    hint(b, words_only);
   }
   const double visible = static_cast<double>(st.frames_detected) / static_cast<double>(st.frames_seen);
   if (visible < 0.5) {
     std::snprintf(b, sizeof(b), "The target is in view in %.0f %% of the frames: keep it in view (and sharp) while moving.", visible * 100);
-    st.hints.push_back(b);
+    hint(b, {Ask::KeepBoardInMiddle});
   }
   if (st.motions_differ()) {
     std::snprintf(b, sizeof(b), st.correlation < CameraImuCaptureStatus::kBelongTogether
                                     ? "Camera and IMU do not show the same motion (correlation %.2f, needs %.2f): are both on the same rig, and are these the right two streams?"
                                     : "The target's motion and the IMU's agree too little (correlation %.2f, needs %.2f): turn more slowly, with the whole target in view.",
                   st.correlation, st.least_correlation());
-    st.hints.push_back(b);
+    hint(b, {st.correlation < CameraImuCaptureStatus::kBelongTogether ? Ask::NotTheSameMotion : Ask::AgreeTooLittle});
   }
   if (st.as_the_run && !impl_->live && st.pairs_looked_at < CameraImuCaptureStatus::kMinPairs) {
     std::snprintf(b, sizeof(b), "The rotation is counted between neighbouring frames, and %zu such pairs were looked at (at least %zu): play the "
                   "recording instead of jumping through it.", st.pairs_looked_at, CameraImuCaptureStatus::kMinPairs);
-    st.hints.push_back(b);
+    hint(b, words_only);
   }
   const char* axis[3] = {"x", "y", "z"};
   for (int a = 0; a < 3; ++a) {
     if (st.rate_rms[static_cast<std::size_t>(a)] < st.required_rad_s) {
       std::snprintf(b, sizeof(b), "Rotation about the IMU %s axis is %.2f rad/s (needs %.2f): rotate more about %s.", axis[a],
                     st.rate_rms[static_cast<std::size_t>(a)], st.required_rad_s, axis[a]);
-      st.hints.push_back(b);
+      hint(b, {Ask::TurnMore, {}, {}, a, st.turn[static_cast<std::size_t>(a)]});
     }
   }
   if (st.excitation[0] >= st.required_rad_s) {
     std::snprintf(b, sizeof(b), "The weakest rotation direction has %.2f rad/s: meets the %.2f of the excitation check.", st.excitation[0],
                   st.required_rad_s);
-    st.hints.push_back(b);
+    hint(b, words_only);
     if (st.excitation[0] < 1.15 * st.required_rad_s) {
-      st.hints.push_back("Close to the check: the run leaves out frame pairs whose camera rotation disagrees with the gyro and "
-                         "may measure less. More rotation in the weakest direction gives a margin.");
+      hint("Close to the check: the run leaves out frame pairs whose camera rotation disagrees with the gyro and "
+                         "may measure less. More rotation in the weakest direction gives a margin.", words_only);
     }
   } else if (st.rate_rms[0] >= st.required_rad_s && st.rate_rms[1] >= st.required_rad_s && st.rate_rms[2] >= st.required_rad_s) {
     std::snprintf(b, sizeof(b), "Every axis rotates, but always together (weakest direction %.2f rad/s): rotate about each axis separately too.",
                   st.excitation[0]);
-    st.hints.push_back(b);
+    hint(b, {Ask::OneAxisAtATime});
   }
   if (st.accel_dynamic_rms < 0.2) {
-    st.hints.push_back("Little translation (accelerometer barely changes): move the rig along every axis too, for the lever arm.");
+    hint("Little translation (accelerometer barely changes): move the rig along every axis too, for the lever arm.", {Ask::MoveAlongAxes});
   }
   return st;
 }

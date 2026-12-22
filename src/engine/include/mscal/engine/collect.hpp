@@ -29,6 +29,7 @@
 #include "mscal/engine/camera_imu_capture.hpp"
 #include "mscal/engine/capture.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/instruction.hpp"
 #include "mscal/engine/lidar_imu_capture.hpp"
 
 namespace mscal::engine {
@@ -103,7 +104,8 @@ struct CollectVerdict {
   std::vector<CollectBar> bars;
   CollectMap map;
   std::optional<CollectTurns> turns;  // camera + IMU and LiDAR + IMU
-  std::string next;                // the one thing to do now, in plain words
+  std::string next;                // the one thing to do now, in plain words: sentence(ask) ...
+  Instruction ask;                 // ... of this. Ask::Other: `next` has words of its own
   std::optional<int> corner;       // intrinsics: `next` asks for this one, as RadialReach::quarter_px counts them
   std::vector<std::string> notes;  // what will limit the result even when the bars are full
 };

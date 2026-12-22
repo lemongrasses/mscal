@@ -1,0 +1,85 @@
+#include "mscal/engine/instruction.hpp"
+
+namespace mscal::engine {
+namespace {
+
+std::string corner_of(const Instruction& i) {
+  const char* corner[4] = {"top left", "top right", "bottom right", "bottom left"};
+  return corner[i.corner.value_or(0) & 3];
+}
+
+std::string axis_of(const Instruction& i) {
+  const char* axis[3] = {"x", "y", "z"};
+  return std::string(axis[i.axis.value_or(0) % 3]) + " axis";
+}
+
+std::string side_of(const Instruction& i) {
+  switch (i.side.value_or(Side::Left)) {
+    case Side::Left: return "far left";
+    case Side::Right: return "far right";
+    case Side::Top: return "top";
+    case Side::Bottom: return "bottom";
+  }
+  return {};
+}
+
+const char* on_the_rig(RigTurn t) {
+  switch (t) {
+    case RigTurn::Nod: return ": nod it up and down";
+    case RigTurn::LeftRight: return ": turn it left and right";
+    case RigTurn::SidewaysTilt: return ": tilt it sideways";
+    case RigTurn::Unknown: break;
+  }
+  return "";
+}
+
+}  // namespace
+
+// Without a default: a new name without its sentence is a compile error (-Wswitch).
+std::string sentence(const Instruction& i) {
+  switch (i.ask) {
+    case Ask::Other:
+    case Ask::MoveAlongAxes: return {};
+    case Ask::PressCompute: return "Press Compute.";
+    case Ask::ShowBoard: return "Show the whole board to the camera and hold it still for a moment.";
+    case Ask::TiltMore: return "Tilt the board more: turn its left side, then its top, 20 to 40 degrees away from you.";
+    case Ask::IntoCorner: return "Bring the board right into the " + corner_of(i) + " corner of the picture.";
+    case Ask::IntoCornerToo: return "Bring the board right into the " + corner_of(i) + " corner too.";
+    case Ask::CornerOnceMore: return "Bring the board into the " + corner_of(i) + " corner once more, tilted another way.";
+    case Ask::FurtherInCorner:
+      return "Further into the " + corner_of(i) + " corner, by about " + std::to_string(i.percent) +
+             " % of the picture's width, and tilt the board another way: a picture like this one is taken already.";
+    case Ask::TiltHere: return "Tilt the board differently here: a picture like this one is taken already.";
+    case Ask::Closer: return "Bring the board closer, until it nearly fills the picture.";
+    case Ask::ToSide: return "Move the board to the " + side_of(i) + " of the picture.";
+    case Ask::MorePlaces: return "Keep going: show the board in a few more places.";
+    case Ask::HoldOn: return "Nearly there: hold on while the newest pictures are checked.";
+    case Ask::CheckBoard: return "The pictures do not fit together: check the board in Settings.";
+    case Ask::PointAtBoard: return "Keep the board fixed and point the camera at it.";
+    case Ask::PointAtWalls: return "Point the LiDAR at walls and corners and start turning the rig.";
+    case Ask::KeepBoardInMiddle: return "Keep the board in the middle of the picture while you turn the rig.";
+    case Ask::TurnMore: return "Turn the rig back and forth more about the IMU's " + axis_of(i) + on_the_rig(i.turn) + ".";
+    case Ask::TurnSlower: return "Turn the rig back and forth more slowly, and for longer, about the IMU's " + axis_of(i) + on_the_rig(i.turn) + ".";
+    case Ask::TurnFaster: return "Turn the rig back and forth faster about the IMU's " + axis_of(i) + ".";
+    case Ask::OneAxisAtATime: return "Turn about one axis at a time: first one, then the next.";
+    case Ask::ChangeSpeed: return "Change more often how fast and which way you turn: start and stop the turns.";
+    case Ask::KeepTurning: return "Good. Keep turning about every axis until the time is full.";
+    case Ask::KeepTurningForScans: return "Good. Keep turning until there are enough scans.";
+    case Ask::KeepMoving: return "Keep the rig moving: no scan has IMU data around it yet.";
+    case Ask::SeeBoardMore: return "Keep going: the board must be seen in more pictures.";
+    case Ask::MoreWithoutGaps: return "Keep going: the IMU's data broke off, more of it without a gap is needed.";
+    case Ask::MoreScansWithoutGaps: return "Keep going: more scans with IMU data without a gap are needed.";
+    case Ask::ImuBreaksOff: return "The IMU's data keeps breaking off. Stop, check its cable and driver, close other programs and collect again.";
+    case Ask::NotTheSameMotion:
+      return "The camera and the IMU do not show the same motion. Check that both are fixed to this rig, and that the right camera and the right IMU are chosen in Settings.";
+    case Ask::AgreeTooLittle:
+      return "The board's motion and the IMU's agree too little. Collect again: turn more slowly and keep the whole board in the picture.";
+    case Ask::TimesApart: return "Camera and IMU times do not overlap.";
+    case Ask::LidarTimesApart: return "LiDAR and IMU times do not overlap.";
+    case Ask::NoTimes: return "The IMU or the scans have no times of their own: LiDAR and IMU cannot be matched.";
+    case Ask::CameraFirst: return "Stop here and calibrate the camera first: only then can the turning be counted.";
+  }
+  return {};
+}
+
+}  // namespace mscal::engine
