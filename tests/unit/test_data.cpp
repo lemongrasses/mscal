@@ -354,6 +354,8 @@ TEST(StreamTimes, TheDevicesOwnClockWhereItRunsElseArrival) {
     const auto& same = live.count();
     EXPECT_EQ(same.clock.timed_by, t.clock.timed_by);
     EXPECT_EQ(same.clock.reason, t.clock.reason);
+    EXPECT_EQ(same.clock.failed, t.clock.failed);
+    EXPECT_EQ(t.clock.failed, std::string(c.reason).find("its clock") == 0);  // not when a stamp is missing, or all are
     EXPECT_EQ(same.clock.drift_ppm, t.clock.drift_ppm);
     EXPECT_EQ(same.clock.host_ns, t.clock.host_ns);
     EXPECT_EQ(same.times, t.times);

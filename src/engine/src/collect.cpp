@@ -270,11 +270,8 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
     tell(v, {Ask::OneAxisAtATime});
     turns.one_at_a_time = true;
   }
-  else if (s.motions_differ() && s.correlation < CameraImuCaptureStatus::kBelongTogether) {
-    tell(v, {Ask::NotTheSameMotion});
-  } else if (s.motions_differ()) {
-    tell(v, {Ask::AgreeTooLittle});
-  } else if (duration_s < kMinCameraImuSeconds) tell(v, {Ask::KeepTurning});
+  else if (s.motions_differ()) tell(v, differing_motions(s));
+  else if (duration_s < kMinCameraImuSeconds) tell(v, {Ask::KeepTurning});
   else if (!full && s.overlap_s <= 0) tell(v, {Ask::TimesApart});
   else if (!unbroken) tell(v, {Ask::MoreWithoutGaps});
   else if (!full) tell(v, {Ask::SeeBoardMore});
@@ -287,7 +284,10 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   if (s.resting && s.pairs_looked_at > 0) v.notes.push_back("Keep turning until you press Stop: standing still lowers what has been measured.");
   if (!s.intrinsics_adopted) v.notes.push_back("Calibrate the camera first: this step needs its result.");
   else if (s.intrinsics_stale) v.notes.push_back("The camera calibration in use is out of date: calibrate the camera again first.");
-  if (v.enough && s.agree_only_partly()) {
+  if (v.enough && s.agree_only_partly() && s.clock_failed()) {
+    v.notes.push_back(by_arrival(s.camera_clock.failure(), s.imu_clock.failure(), true) + ", and the board's motion and the IMU's agree only partly so far (" +
+                      fmt("%.2f; the result needs %.2f", s.correlation, s.required_correlation) + "). The check after Stop decides.");
+  } else if (v.enough && s.agree_only_partly()) {
     v.notes.push_back("The board's motion and the IMU's agree only partly so far (" + fmt("%.2f; the result needs %.2f", s.correlation, s.required_correlation) +
                       "). Turn more slowly and keep the whole board in the picture. The check after Stop decides.");
   }

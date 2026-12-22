@@ -47,6 +47,7 @@ enum class Ask {
   ImuBreaksOff,
   NotTheSameMotion,
   AgreeTooLittle,
+  AgreeTooLittleByArrival,  // the same when a sensor's clock failed: that is named, not how the rig was turned
   TimesApart,
   LidarTimesApart,
   NoTimes,
@@ -68,10 +69,14 @@ struct Instruction {
   std::optional<int> axis{};  // of the IMU: 0 x, 1 y, 2 z
   RigTurn turn = RigTurn::Unknown;
   int percent = 0;
+  std::string camera_clock{}, imu_clock{};  // why the stream is timed by arrival (data::StreamClock::reason); "": its clock did not fail
 };
 
 // The one sentence for it, as the page and `mscal collect` say it. "" for Other, and for MoveAlongAxes, which so far is only a hint
 // beside a recording and has its own words there.
 std::string sentence(const Instruction& i);
+
+// "The camera <is> timed by arrival<now> (its clock jumps)", or of both. At least one reason is given.
+std::string by_arrival(const std::string& camera_clock, const std::string& imu_clock, bool collecting);
 
 }  // namespace mscal::engine

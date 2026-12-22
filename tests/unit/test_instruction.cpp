@@ -148,6 +148,22 @@ void camera_imu() {
          "The camera and the IMU do not show the same motion. Check that both are fixed to this rig, and that the right camera and the right IMU are chosen in Settings.");
   expect(but(differ(0.7)), Ask::AgreeTooLittle,
          "The board's motion and the IMU's agree too little. Collect again: turn more slowly and keep the whole board in the picture.");
+  // A clock that failed is named instead. Below 0.5 it is still another motion: a clock alone does not do that.
+  const auto fails = [&](const char* camera, const char* imu, double correlation) {
+    return but([&](auto& o) {
+      differ(correlation)(o);
+      if (*camera) o.camera_clock.timed_by = "arrival", o.camera_clock.failed = true, o.camera_clock.reason = camera;
+      if (*imu) o.imu_clock.timed_by = "arrival", o.imu_clock.failed = true, o.imu_clock.reason = imu;
+    });
+  };
+  const std::string little = ", which is less exact, and the board's motion and the IMU's agree too little. Collect again.";
+  expect(fails("its clock jumps", "", 0.8), Ask::AgreeTooLittleByArrival, "The camera was timed by arrival (its clock jumps)" + little);
+  expect(fails("", "its ROS stamp stands still", 0.8), Ask::AgreeTooLittleByArrival, "The IMU was timed by arrival (its ROS stamp stands still)" + little);
+  expect(fails("its clock jumps", "its clock stands still", 0.8), Ask::AgreeTooLittleByArrival,
+         "The camera (its clock jumps) and the IMU (its clock stands still) were timed by arrival" + little);
+  expect(fails("its clock jumps", "", 0.3), Ask::NotTheSameMotion,
+         "The camera and the IMU do not show the same motion. Check that both are fixed to this rig, and that the right camera and the right IMU are chosen in Settings.");
+  expect(fails("its clock jumps", "", 0.92), Ask::PressCompute, "Press Compute.");
 
   const char* axis[3] = {"x", "y", "z"};
   const std::pair<RigTurn, const char*> turns[4] = {{RigTurn::Unknown, ""}, {RigTurn::Nod, ": nod it up and down"},

@@ -574,6 +574,28 @@ TEST(CollectVerdictTest, CameraAndImuMustShowTheSameMotion) {
     EXPECT_EQ(v.next.find("Settings"), std::string::npos);
   }
   EXPECT_TRUE(at(0.92, false).enough);
+  // A clock that failed: it is named, and while collecting all below the check's limit is said, because the check times that stream by arrival too.
+  s.camera_clock.timed_by = "arrival", s.camera_clock.failed = true, s.camera_clock.reason = "its clock jumps";
+  for (const auto& [c, number] : {std::pair(0.7, "0.70"), std::pair(0.85, "0.85")}) {
+    const auto v = at(c, true);
+    EXPECT_TRUE(v.enough);
+    EXPECT_EQ(v.next, "Press Compute.");
+    EXPECT_EQ(v.notes, std::vector<std::string>{std::string("The camera is timed by arrival now (its clock jumps), and the board's motion and the IMU's agree only partly so far (") +
+                                                number + "; the result needs 0.90). The check after Stop decides."});
+    EXPECT_NE(at(c, false).next.find("The camera was timed by arrival (its clock jumps)"), std::string::npos) << at(c, false).next;
+    EXPECT_FALSE(at(c, false).enough);
+  }
+  EXPECT_TRUE(at(0.92, true).notes.empty());
+  EXPECT_TRUE(at(0.92, false).enough);
+  // Refused for something else: today's advice.
+  s.frames_in_area = 30;
+  EXPECT_EQ(at(0.85, false).next, "Keep the board in the middle of the picture while you turn the rig.");
+  s.frames_in_area = 90;
+  // By arrival because it has no stamps is no failed clock: as without.
+  s.camera_clock.failed = false, s.camera_clock.reason = "it has no times of its own";
+  EXPECT_TRUE(at(0.85, true).notes.empty());
+  EXPECT_NE(at(0.85, false).next.find("turn more slowly"), std::string::npos);
+  s.camera_clock = {};
   // With little turning the number says nothing: the turning is asked for.
   s.excitation[0] = 0.05, s.rate_rms[1] = 0.05;
   EXPECT_FALSE(has_bar(at(0.1, true)));

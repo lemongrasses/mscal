@@ -108,6 +108,8 @@ struct StreamClock {
   std::string timed_by = "recording";
   std::string reason;                  // "arrival": why not its own, e.g. "its clock stands still"
   std::string file, sha256;            // the device stamps read (relative to the dataset), whether used or not
+  bool failed = false;                 // "arrival": there are stamps for every sample, and that clock cannot be used
+  std::string failure() const { return failed ? reason : std::string(); }
   bool by_stamps() const { return timed_by == "own" || timed_by == "ros_header"; }
   // by_stamps() only: time = host_ns + (stamp - device_ns) / (1 + drift).
   double drift_ppm = 0, drift_std_ppm = 0;  // the device's clock against the computer's; standard deviation

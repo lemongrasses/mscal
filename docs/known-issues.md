@@ -150,6 +150,10 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Closed: the page, `mscal collect` and `mscal review camera-imu` judge the correlation too, once the turning is enough: from 0.5 while collecting, with the
   run's own limit after Stop and in the review. 0.5 rests on four recordings (`docs/evidence/camera_imu_live.md`).
 - Open: between 0.5 and 0.9 ENOUGH can be taken back after Stop. Below 0.8 it carries a note; between 0.8 and 0.9 it says nothing. KI-21 narrows this.
+- Observed 2026-12-23 (half simulated, one run, build 95b38ca): EuRoC with the rig's delays, the camera's clock set forward by 0.3 s at 65 s, after ENOUGH. The page stayed at ENOUGH, "Press
+  Compute." without a note until the end at 72 s. The check then timed the camera by arrival and refused: 0.80 of 0.9, with the advice to turn more slowly, which was not the cause.
+- Narrowed for the next version: while the clock is checked the page asks for about 10 s more. Once a clock has failed, the note names it and shows for all below what the result needs, and the
+  advice after Stop and in the review of a recording names it too. Not changed: ENOUGH is still said from 0.5, so such a recording is still refused after Stop.
 - Open, wording: with that note the page still says "Press Compute." under ENOUGH, above a note that the check after Stop will probably refuse it. Two messages that pull apart; look at it with KI-21.
 
 ## KI-18 AprilGrid corners were off by half a pixel — in 0.1.0, corrected for the next version 2026-12-23

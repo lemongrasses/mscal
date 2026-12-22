@@ -477,6 +477,14 @@ Result<CaptureFrame> CameraImuCaptureSession::push_frame(const devices::ImageSam
   return f;
 }
 
+Instruction differing_motions(const CameraImuCaptureStatus& s) {
+  if (s.correlation < CameraImuCaptureStatus::kBelongTogether) return {Ask::NotTheSameMotion};
+  if (!s.clock_failed()) return {Ask::AgreeTooLittle};
+  Instruction i{Ask::AgreeTooLittleByArrival};
+  i.camera_clock = s.camera_clock.failure(), i.imu_clock = s.imu_clock.failure();
+  return i;
+}
+
 CameraImuCaptureStatus CameraImuCaptureSession::status(bool count_again) const {
   if (impl_->live && count_again) impl_->time_live();
   CameraImuCaptureStatus st;
@@ -576,11 +584,14 @@ CameraImuCaptureStatus CameraImuCaptureSession::status(bool count_again) const {
     hint(b, {Ask::KeepBoardInMiddle});
   }
   if (st.motions_differ()) {
-    std::snprintf(b, sizeof(b), st.correlation < CameraImuCaptureStatus::kBelongTogether
+    const Instruction ask = differing_motions(st);
+    std::snprintf(b, sizeof(b), ask.ask == Ask::NotTheSameMotion
                                     ? "Camera and IMU do not show the same motion (correlation %.2f, needs %.2f): are both on the same rig, and are these the right two streams?"
+                                : ask.ask == Ask::AgreeTooLittleByArrival
+                                    ? "(Correlation %.2f, needs %.2f.)"
                                     : "The target's motion and the IMU's agree too little (correlation %.2f, needs %.2f): turn more slowly, with the whole target in view.",
                   st.correlation, st.least_correlation());
-    hint(b, {st.correlation < CameraImuCaptureStatus::kBelongTogether ? Ask::NotTheSameMotion : Ask::AgreeTooLittle});
+    hint(ask.ask == Ask::AgreeTooLittleByArrival ? sentence(ask) + " " + b : std::string(b), ask);
   }
   if (st.as_the_run && !impl_->live && st.pairs_looked_at < CameraImuCaptureStatus::kMinPairs) {
     std::snprintf(b, sizeof(b), "The rotation is counted between neighbouring frames, and %zu such pairs were looked at (at least %zu): play the "

@@ -159,7 +159,7 @@ bool time_by_stamps(const std::vector<std::int64_t>& written, const std::vector<
   if (fault.empty() && unevenness(dev) > std::max(unevenness(host), 0.1 * quantile(steps, 0.5))) fault = "is less even than the arrival";
   if (fault.empty() && !jumps) fault = fault_of(true);
   if (!fault.empty()) {
-    c.reason = (ros_stamps ? "its ROS stamp " : "its clock ") + fault;
+    c.reason = (ros_stamps ? "its ROS stamp " : "its clock ") + fault, c.failed = true;
     return jumps;
   }
   const Line l = earliest_line(host, dev);
