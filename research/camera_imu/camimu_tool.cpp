@@ -133,6 +133,15 @@ int solve(char** argv) {
                    {"pairs", rot.pairs}, {"inliers", rot.inliers}, {"residual_rad_s", rot.residual_rms}, {"excitation", vec(rot.excitation)},
                    {"gyro_bias", vec(rot.gyro_bias)}, {"accel_bias", vec(lever.accel_bias)}, {"gravity", cv::norm(lever.gravity_t)},
                    {"scale", sc.scale}, {"triples", lever.triples}, {"ok", lever.ok}};
+  if (opt.contains("turns_deg")) {  // the lever arm with R_ci turned a little (camera axes), all else kept
+    for (const auto& v : opt["turns_deg"]) {
+      cv::Matx33d R;
+      cv::Rodrigues(vec(v) * (CV_PI / 180), R);
+      const auto l = estimate_lever_arm(poses, imu, R * rot.R_cam_imu, rot.gyro_bias, shift.shift_s, lp);
+      out["turned"].push_back({{"t_ci", vec(l.t_ci)}, {"inliers", l.inliers}, {"ok", l.ok}});
+    }
+    out["linear"]["triples_kept"] = lever.inliers;
+  }
   if (opt.value("refine", false) && lever.ok) {
     ViRefineInput in;
     in.cam = cam, in.poses = poses, in.views = views, in.imu = imu;

@@ -76,7 +76,7 @@ Unknown: t = t_ci, g (gravity on the board, free in length), ba. The velocities 
 
     C_p,a / D1²  +  C_p,b (1/D1 + 1/D2)²  +  C_p,c / D2²  +  (2 mm/s / 0.5 px)² I
 
-Whiten; robust with m = |residual|: weight min(1, 1.5 median / m), 0 over 5 medians, 15 rounds.
+Whiten; robust with m = |residual|: weight min(1, 1.5 median / m), until it settles. **No triple is left out** (section 4 C says why; the reference `gyroatt.py` still does, over 5 medians).
 
 **Scale check:** the same with one more unknown k on the measured path (right side A, k times the bracket on the left).
 **Focal length and board size, together, never one alone:** two more unknowns, e_f with column from -R_tc(:,3) times the mean depth of the corners, e_s from p itself, differenced like p.
@@ -134,8 +134,31 @@ second answer possible, 6 mm away, and small things decide between the two. Abou
 | TUM-VI, all triples alike | 3.3 mm | 2.5 mm | 0.2 (0.3) mm |
 | EuRoC, as in step 3 / none left out | 6.0 / 6.0 mm | 1.7 / 1.7 mm | 0.3 (0.4) / 0.3 (0.4) mm |
 
-**Proposal: leave no triple out, only weigh it down.** The reason is the jump, not the distance from the reference. Not tried yet where triples are really wrong: the simulated recipe, degraded public data (D) and the
-rig; decide after that. Still 0.6 mm further than today's method on TUM-VI, which is less than the halves tell apart.
+**So no triple is left out, only weighed down** (the program's rule; step 3 above is changed). The reason is the jump, not the distance from the reference. Tried where triples are really wrong
+(`e36_bad_triples.py`: "wrong" means that in 5 % of the pictures all corners are 10 to 30 px off in one direction). Middle of the cases, distance / halves in mm, then the largest move for 0.05 deg:
+
+| | cases | leaving out | **weighing down** | all alike | today's method |
+|---|---|---|---|---|---|
+| TUM-VI untouched | 2 intrinsics | 4.5 / 8.5, 6.2 | **3.1 / 4.7, 0.5** | 2.9 / 2.5, 0.3 | 2.0 / 6.3, 1.4 |
+| TUM-VI wrong | 3 seeds | 4.5 / 7.8, 5.0 | **3.4 / 4.9, 0.4** | 1.9 / 8.2, 0.3 | 0.9 / 6.5, 0.6 |
+| TUM-VI, rig 1's losses | 3 seeds | 4.6 / 3.6, 4.6 | **4.2 / 2.5, 0.9** | 4.0 / 3.5, 0.4 | 3.2 / 8.9, 1.0 |
+| TUM-VI, both | 1 | 4.4 / 4.7, 1.1 | **4.4 / 3.2, 0.8** | 6.4 / 10.6, 0.4 | 3.6 / 14.0, 0.4 |
+| TUM-VI, 4 px noise | 2 seeds | 2.3 / 5.2, 0.4 | **2.3 / 5.1, 0.4** | 2.3 / 4.2, 0.3 | 4.5 / 34.8, 0.1 |
+| EuRoC untouched | 2 intrinsics | 7.6 / 1.9, 0.4 | **7.6 / 1.9, 0.4** | 8.0 / 2.2, 0.4 | 9.2 / 8.6, 0.2 |
+| EuRoC wrong | 3 seeds | 5.9 / 2.6, 0.6 | **5.8 / 3.2, 0.4** | 5.7 / 7.5, 0.4 | 9.5 / 9.5, 0.2 |
+| EuRoC, rig 1's losses | 3 seeds | 6.0 / 4.7, 0.6 | **6.0 / 5.0, 0.6** | 6.0 / 5.7, 0.6 | 10.8 / 29.2, 1.3 |
+| EuRoC, both | 1 | 6.0 / 9.5, 1.2 | **5.3 / 14.2, 0.4** | 9.0 / 27.4, 0.5 | 12.1 / 37.8, 0.5 |
+| EuRoC, 4 px noise | 2 seeds | 6.7 / 4.6, 0.4 | **6.7 / 4.6, 0.4** | 6.7 / 4.6, 0.4 | 12.6 / 54.9, 0.1 |
+| Simulated recipe | 4 sessions | 1.9 / 4.4, 0.5 | **1.9 / 4.4, 0.5** | 1.9 / 4.5, 0.5 | 88.9 / 43.0, 0.3 |
+| Simulated recipe, wrong | 4 sessions | 2.0 / 5.2, 0.5 | **1.9 / 5.0, 0.5** | 3.1 / 6.9, 0.5 | 90.7 / 43.0, 0.3 |
+| Rig 1 counted (no truth) | 1 | - / 5.4, 0.5 | **- / 5.4, 0.5** | - / 5.4, 0.5 | - / 218, 1.2 |
+| Rig 3 (no truth) | 1 | - / 16.5, 0.7 | **- / 17.0, 0.7** | - / 18.1, 0.7 | - / 666, 0.5 |
+
+- Weighing down moves by 0.9 mm at most in all 32 cases (leaving out: 6.2). Its price: with wrong pictures **and** few of them its halves are worse than with leaving out (EuRoC, both: 14.2 against 9.5 mm).
+- Treating all alike is not robust: halves up to 27 mm with wrong pictures.
+- The simulated recipe here has a smooth error of 0.5 px in every picture; the 26 mm of today's method in `camera_imu_methods.md` belong to 0.18 px, which gives the rig's turning error. The 89 mm are not comparable with it.
+- On TUM-VI today's method stays nearer to the reference in every case but the noisy one, by about 1 to 2.5 mm. **No cause known for that rest.**
+- **Today's method** also has a hard limit (4 medians). It moves by 1.4 mm at most (TUM-VI, own intrinsics; usually 0.1 to 0.7): the same kind of step, far smaller.
 
 **It is not the half pixel** of separated corners (KI-18): taking it out turns TUM-VI's R_ci by 0.064 deg here and the lever arm goes from 4.8 to 5.0 mm. EuRoC's shift is
 about 0.4 ms from what is expected; not explained.
@@ -199,7 +222,7 @@ them while "pictures against gyro" has no limit. Making them advisory is a decis
 
 ## 8. Open before or while building
 
-- TUM-VI worse by 1.9 mm: cause found (section 4 C); the rule without leaving out has still to be tried on simulated, degraded and rig data.
+- TUM-VI worse by 1.9 mm: mostly the rule that left triples out, now changed (section 4 C). The rest, 0.6 mm with the published intrinsics and 1.5 mm with our own, has no known cause.
 - EuRoC's shift, 0.4 ms.
 - The stated uncertainty, 2 to 3 times too small.
 - The effect of corners not refined, and of the half pixel (KI-18), on the weights of step 1.
