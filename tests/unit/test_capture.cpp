@@ -396,6 +396,29 @@ TEST_F(SelectionTest, TheChoiceDependsOnTheRecordingOnly) {
   EXPECT_EQ(s->accepted().front(), 0u);
 }
 
+// The search goes on after its first round, with the neighbours of what was taken: the share done may not stand at 100 %.
+TEST_F(SelectionTest, TheShareDoneGoesOnThroughEveryRound) {
+  auto s = CaptureSession::open(*engine_, sweep_, "", target_).value();
+  ChooseRule rule;
+  rule.max_considered = 100;
+  ChooseProgress progress;
+  std::map<std::size_t, double> end;  // the share at the end of each round, by its total
+  double last = 0;
+  ASSERT_TRUE(s->choose(rule, [&](std::size_t done, std::size_t total) {
+                 const double now = progress.at(done, total);
+                 EXPECT_GE(now, last);
+                 EXPECT_LT(now, 1);
+                 return end[total] = last = now, true;
+               }).ok());
+  ASSERT_GE(end.size(), 2u) << "one round only: the test shows nothing";
+  double before = 0;
+  for (const auto& [total, share] : end) {
+    EXPECT_GT(share, before + 1e-3) << total;
+    before = share;
+  }
+  EXPECT_NEAR(end.begin()->second, 0.8, 1e-9);
+}
+
 TEST_F(SelectionTest, ASelectionIsReopenedAndChangedWithoutTouchingWhatItCameFrom) {
   auto s = CaptureSession::open(*engine_, sweep_, "", target_).value();
   ASSERT_TRUE(s->choose({}).ok());

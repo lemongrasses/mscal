@@ -1073,9 +1073,9 @@ struct Collector::Impl final : RecordObserver {
       if (!s.ok()) return fail(s.error().message);
       ChooseRule rule;
       rule.max_board_speed = req.max_board_speed;
-      const Status chosen = s.value()->choose(rule, [this](std::size_t done, std::size_t total) {
+      const Status chosen = s.value()->choose(rule, [this, share = ChooseProgress()](std::size_t done, std::size_t total) mutable {
         std::lock_guard<std::mutex> lock(mu);
-        st.check_progress = std::max(st.check_progress, static_cast<double>(done) / static_cast<double>(std::max<std::size_t>(1, total)));
+        st.check_progress = share.at(done, total);
         return !abandon;
       });
       if (abandon) return;

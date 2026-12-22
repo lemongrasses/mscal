@@ -447,6 +447,18 @@ bool CaptureSession::held_still(const CaptureFrame& before, const CaptureFrame& 
   return 0.5 * (d[1] + d[2]) <= max_speed * std::min(dt, 0.3) * width;
 }
 
+double ChooseProgress::at(std::size_t done, std::size_t total) {
+  if (total > total_) {
+    before_ = total_, total_ = total;
+    from_ = to_, to_ = before_ == 0 ? 0.8 : (1 + from_) / 2;
+  }
+  if (total_ > before_ && done > before_) {
+    const double share = static_cast<double>(done - before_) / static_cast<double>(total_ - before_);
+    shown_ = std::max(shown_, from_ + (to_ - from_) * std::min(1.0, share));
+  }
+  return shown_;
+}
+
 Status CaptureSession::choose(const ChooseRule& rule, const std::function<bool(std::size_t, std::size_t)>& on_done) {
   auto& s = *impl_;
   if (s.dataset_id.empty()) return make_error("capture.state", "frames are chosen from a recording");

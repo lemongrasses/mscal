@@ -59,6 +59,17 @@ struct ChooseRule {
   double max_board_speed = 0.15;
 };
 
+// One share done, 0 to below 1, from what choose() reports. How many rounds it takes is not known beforehand: the first
+// fills 80 %, each further one half of what is left, so that it neither stands at the end nor goes back.
+class ChooseProgress {
+ public:
+  double at(std::size_t done, std::size_t total);
+
+ private:
+  std::size_t before_ = 0, total_ = 0;  // frames of the earlier rounds, and with this one's
+  double from_ = 0, to_ = 0, shown_ = 0;
+};
+
 struct CaptureCoverage {
   double x = 0, y = 0, size = 0, skew = 0;  // progress in [0, 1]
   double x_min = 0, x_max = 0, y_min = 0, y_max = 0;  // range of the board position over the accepted frames
@@ -165,7 +176,8 @@ class CaptureSession {
   // Chooses the frames of a recording, replacing what was accepted: in order of time, each considered frame that shows
   // the board, is new (min_novelty) and in which the board is held still. It depends on the recording and the rule
   // only, never on the computer's speed or the number of threads. Outliers are left to the run, which drops them
-  // itself. `on_done(done, total)`: frames searched; returning false stops.
+  // itself. `on_done(done, total)`: frames searched; returning false stops. The neighbours of frames taken are searched in
+  // further rounds, and `total` grows with each: see ChooseProgress.
   Status choose(const ChooseRule& rule, const std::function<bool(std::size_t, std::size_t)>& on_done = {});
   // Manual decisions (accept needs a detected frame). offer() does not take back a frame rejected by hand.
   Status accept(std::size_t index);
