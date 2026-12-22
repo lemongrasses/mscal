@@ -162,14 +162,18 @@ further from the camera than its edges. A middle that is nearer gives the same w
 |---|---|---|---|---|
 | Checkerboard 9x8, 60 mm | 1.5 and 2.5 m, tilt 35 deg | 0.13 % | +0.39 % | +1.56 % |
 | | 1.5 and 2.5 m, tilt 10 deg | 0.49 % | +0.48 % | +1.91 % |
+| | 2.5 m only, tilt 35 deg | 0.26 % | | +2.52 % |
 | | 1.8 and 3 m, tilt 35 deg | 0.19 % | | +1.93 % |
 | AprilGrid 6x6, 66 mm | 1.5 and 2.5 m, tilt 35 deg | 0.10 % | +0.33 % | +1.32 % |
 | | 1.5 and 2.5 m, tilt 10 deg | 0.10 % | +0.37 % | +1.51 % |
+| | 2.5 m only, tilt 35 deg | 0.20 % | | +1.98 % |
 | | 1.8 and 3 m, tilt 35 deg | 0.12 % | | +1.54 % |
 
 - **A checkerboard whose middle is hollow by less than 2 mm would explain the whole lead.** The rig's intrinsics come from that board.
 - More tilt lowers the noise, not the effect of a bow. Only a flat board, or a second one that is bent differently, shows it.
 - A board printed a little too large or small everywhere does **not** change fx, so comparing two boards does not show it. It changes all distances in camera + IMU: cause 3 above.
+
+The script is `research/camera_imu/e21_two_boards.py`, called with the board, the bend in mm and the two distances (2.5 2.5 for one distance only).
 
 ### Two boards, compared fairly
 
@@ -178,8 +182,8 @@ further from the camera than its edges. A middle that is nearer gives the same w
 2. **The rig stands still on a table, the board moves,** the same for both. Marks on the floor at 1.5 m and 2.5 m (nearer, the checkerboard does not fit). At each mark 9 holds of
    a second: straight, then tilted by about 35 deg to the left, right, up, down and the four diagonals. The board goes to the middle and towards each corner in turn,
    **always whole in the picture**. Hold it at its edges, and do not press on it.
-   More holds at 2.5 m may be added, but the tilted ones at 1.5 m stay: with 2.5 m alone the noise in fx is 2.5 to 4 times as large and a bend does about 1.7 times the harm (Simulation,
-   near = 1.2 m). The rig's pictures are blurred a little more when near (2.3 against 2.0 px); that is expected to cost less than the near pictures bring.
+   More holds at 2.5 m may be added, but the tilted ones at 1.5 m stay: with 2.5 m alone the noise in fx is about twice as large and a bend does 1.5 to 1.6 times the harm
+   (table above). The rig's pictures are blurred a little more when near (2.3 against 2.0 px); that is expected to cost less than the near pictures bring.
 3. **Each board by itself,** as a calibration of its own. Lens and exposure are not touched in between.
 4. **The AprilGrid a second time.** What two runs of one board differ by is what a difference between the boards has to exceed. Expected
    0.1 to 0.2 %; clearly more than that between the boards means that one of them is not flat, or the lens moved.
