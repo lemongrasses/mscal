@@ -292,16 +292,14 @@ TEST_F(CollectTest, LimitsAreTheValidatorsDefaults) {
   EXPECT_EQ(l.covered, algorithms::find_check(algo->info(), "coverage_fraction")->default_threshold.get<double>());
 }
 
-// The reach after Stop is the one the validation finds: a picture the run drops as an outlier reaches nothing. EuRoC
-// cam_april, 2026-12-22: the recording was judged with it, and the result failed at 444 of 453 px.
-TEST_F(CollectTest, APictureTheRunDropsSupportsNothing) {
+// board_images(45) of which the three that reach furthest are bent: their corners do not fit a flat board, and a fit drops them.
+static std::vector<cv::Mat> three_furthest_bent() {
   auto images = board_images(45);
   const auto far = [](const CaptureFrame& f) {
     double r = 0;
     for (const auto& c : f.corners) r = std::max(r, std::hypot(c[0] - 320.0, c[1] - 240.0));
     return r;
   };
-  // The three pictures that reach furthest are bent: their corners do not fit a flat board.
   auto probe = CaptureSession::live(kBoard).value();
   std::vector<std::pair<double, std::size_t>> reach;
   for (std::size_t i = 0; i < images.size(); ++i) reach.emplace_back(far(probe->push(sample(images[i], static_cast<std::int64_t>(i + 1) * 100'000'000)).value()), i);
@@ -315,9 +313,28 @@ TEST_F(CollectTest, APictureTheRunDropsSupportsNothing) {
     cv::remap(img, bent, mx, my, cv::INTER_LINEAR, cv::BORDER_REPLICATE);
     img = bent;
   }
-  auto dev = std::make_unique<ScriptedDevice>();
-  dev->images = images, dev->repeats = 3;
-  auto c = Collector::start(*engine_, std::move(dev), request(CollectKind::CameraIntrinsics)).value();
+  return images;
+}
+
+// The reach after Stop is the one the validation finds: a picture the run drops as an outlier reaches nothing. EuRoC
+// cam_april, 2026-12-22: the recording was judged with it, and the result failed at 444 of 453 px.
+TEST_F(CollectTest, APictureTheRunDropsSupportsNothing) {
+  const auto images = three_furthest_bent();
+  // Written as a recording and judged: the same check as after Stop, without the live view and its trial fits.
+  // Every picture is there three times, 50 ms apart (the board held still).
+  ScriptedDevice desc;
+  devices::RecordOptions ro;
+  ro.out_dir = base_ / "rec", ro.wait_when_full = true, ro.min_free_bytes = 1 << 20;
+  auto rec = devices::Recorder::create(desc, ro);
+  ASSERT_TRUE(rec.ok()) << rec.error().to_string();
+  std::int64_t t = 1'000'000'000;
+  for (const auto& img : images) {
+    for (int k = 0; k < 3; ++k) rec.value()->image(sample(img, t += 50'000'000));
+  }
+  ASSERT_TRUE(rec.value()->finish().ok());
+  auto req = request(CollectKind::CameraIntrinsics);
+  req.out_dir = ro.out_dir;
+  auto c = Collector::judge(*engine_, req).value();
   const auto s = wait(*c, 300);
   ASSERT_EQ(s.state, CollectState::Ready) << s.error;
   auto task = engine_->create_task(c->task().value());
@@ -334,6 +351,36 @@ TEST_F(CollectTest, APictureTheRunDropsSupportsNothing) {
     const auto bar = std::find_if(s.verdict.bars.begin(), s.verdict.bars.end(), [](const auto& b) { return b.id == "reach"; });
     EXPECT_EQ(bar->ok, check.status == model::CheckStatus::Passed);
   }
+}
+
+// While collecting too: the page may ask for more than the check after Stop, never less. So a picture the fit drops does not count
+// towards the live reach either. One fit, no recording.
+TEST_F(CollectTest, APictureTheFitDropsSupportsNothingWhileCollecting) {
+  auto live = CaptureSession::live(kBoard).value();
+  std::int64_t t = 0;
+  for (const auto& img : three_furthest_bent()) {  // 3 s apart: each is a hold of its own
+    const auto f = live->push(sample(img, t += 3'000'000'000));
+    ASSERT_TRUE(f.ok()) << f.error().to_string();
+    if (f.value().detected) ASSERT_TRUE(live->accept(f.value().index).ok());
+  }
+  const TrialFit fit = live->trial_job()();
+  ASSERT_TRUE(fit.solved);
+  ASSERT_GE(fit.dropped.size(), 2u) << "fewer than two were dropped: the test shows nothing";
+  const auto reach = live->radial_reach(&fit);
+  std::vector<double> far;  // of each picture in the fit
+  for (const std::size_t i : fit.used) {
+    double r = 0;
+    const auto f = live->frame(i);
+    ASSERT_TRUE(f.ok()) << f.error().to_string();
+    for (const auto& c : f.value().corners) r = std::max(r, std::hypot(c[0] - fit.cx, c[1] - fit.cy));
+    far.push_back(r);
+  }
+  std::sort(far.rbegin(), far.rend());
+  EXPECT_NEAR(reach.supported_px, far.at(1), 1e-6);  // two of them reach it
+  TrialFit all = fit;  // the same, had it dropped none
+  all.used.insert(all.used.end(), fit.dropped.begin(), fit.dropped.end());
+  all.dropped.clear();
+  EXPECT_LT(reach.supported_px, live->radial_reach(&all).supported_px);
 }
 
 // This test only reads whether the gates are open; it neither opens them nor a topic.
