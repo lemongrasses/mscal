@@ -1,7 +1,7 @@
 """Simulation: the recipe of docs/guide/collect.md (circle 10 s, tilt 7 s with a push), today's solve against "gyro attitude" on the same corners,
 and whether a focal length wrong on purpose is found. The motion follows camimu-live's motion4.py; here the CORNERS are made from the true motion (that one
 puts noise on the finished pose), half of the boards are seen in part, and each picture gets a smooth error of its own, set so that the turning
-error is the rig's (about 0.3 deg). No rolling shutter, no uneven times, no losses of IMU. usage: e22_recipe.py <push m> <push Hz> <losses> <focal error %> <seeds> [jobs] [seconds] [smooth px] [board larger than stated, %] [first seed] [push to the side as well, m]"""
+error is the rig's (about 0.3 deg). No rolling shutter, no uneven times, no losses of IMU. usage: e22_recipe.py <push m> <push Hz> <losses> <focal error %> <seeds> [jobs] [seconds] [smooth px] [board larger than stated, %] [first seed] [push to the side as well, m] [accelerometer scale error on x, %]"""
 import sys, os
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 from lab import *
@@ -10,7 +10,7 @@ from scipy.ndimage import gaussian_filter1d as gf
 ga.ROT_FLOOR, ga.LEVER_FLOOR = .02, .002  # chosen in e24_floor.py
 push, hz, losses, ferr, seeds = float(sys.argv[1]), float(sys.argv[2]), sys.argv[3], float(sys.argv[4]) / 100, int(sys.argv[5])
 jobs = int(sys.argv[6]) if len(sys.argv) > 6 else 2; T = float(sys.argv[7]) if len(sys.argv) > 7 else 120; smooth_px = float(sys.argv[8]) if len(sys.argv) > 8 else .5
-size = 1 + float(sys.argv[9]) / 100 if len(sys.argv) > 9 else 1.0; side = float(sys.argv[11]) if len(sys.argv) > 11 else 0.0; first = int(sys.argv[10]) if len(sys.argv) > 10 else 0
+size = 1 + float(sys.argv[9]) / 100 if len(sys.argv) > 9 else 1.0; side = float(sys.argv[11]) if len(sys.argv) > 11 else 0.0; ACX = 1 + float(sys.argv[12]) / 100 if len(sys.argv) > 12 else 1.0; first = int(sys.argv[10]) if len(sys.argv) > 10 else 0
 R3 = load("rig3"); CAM = R3["camera"]; K = CAM["intrinsics"]; DI = CAM["distortion"]["coefficients"]
 pitch = .066 * 1.30303; X = np.array([(c * pitch + a, r * pitch + b, 0) for r in range(6) for c in range(6) for a, b in ((0, 0), (.066, 0), (.066, .066), (0, .066))]); MID = (X.max(0) + X.min(0)) / 2
 RCI = np.array([[.0106, .9998, -.0184], [.0117, .0183, .9998], [.9999, -.0108, -.0115]]); U, _, Vt = np.linalg.svd(RCI); RCI = U @ Vt; CI = np.array([.07, .05, -.03]); TCI = -RCI @ CI; DIST = 2.5; SHIFT = -.020
@@ -29,6 +29,7 @@ def session(seed):
     om = np.zeros((n, 3)); om[1:-1] = (Rw[:-2].inv() * Rw[2:]).as_rotvec() / (2 * dt); om = om @ RCI
     s = np.arange(1 / dt, (T + 3) / dt, .01 / dt).astype(int); gy = om[s] + .001 * g.standard_normal((len(s), 3)) + [.001, -.001, .001]
     ac = np.einsum("nji,nj->ni", Mi[s], acc[s] - [0, 9.79, 0]) + .01 * g.standard_normal((len(s), 3)) + [.02, -.01, .02]
+    ac[:, 0] *= ACX
     q = np.arange(1.2 / dt, (T + 1.2) / dt, .05 / dt).astype(int); W = np.degrees(np.linalg.norm(om[q], axis=1)); u = np.repeat(g.random(len(q) // 3 + 1), 3)[:len(q)]
     kp = np.array([np.sqrt(degrade.KEEP[losses][min(int(v // 5), 9)]) for v in W]); P = []; off = np.array([0, 0, DIST]) - MID; Km = np.array([[K["fx"], 0, K["cx"]], [0, K["fy"], K["cy"]], [0, 0, 1.]])
     for a in np.where(u < kp)[0]:
@@ -51,6 +52,6 @@ if __name__ == "__main__":
     from multiprocessing import Pool
     with Pool(jobs) as po: Q = np.array(po.map(session, range(first, first + seeds), chunksize=1), float)
     m = np.nanmedian(Q, 0); x = np.nanmax(Q, 0)
-    print(f"push +-{push*100:.0f} cm {hz} Hz, to the side +-{side*100:.0f} cm, losses {losses}, f {ferr*100:+.0f} %, board {(size-1)*100:+.0f} %, sessions {first} to {first+seeds-1}: kept {m[0]:.0%}, turning error {m[1]:.2f} deg, excitation {m[2]:.3f}\n"
+    print(f"push +-{push*100:.0f} cm {hz} Hz, to the side +-{side*100:.0f} cm, losses {losses}, f {ferr*100:+.0f} %, board {(size-1)*100:+.0f} %, accelerometer x {(ACX-1)*100:+.1f} %, sessions {first} to {first+seeds-1}: kept {m[0]:.0%}, turning error {m[1]:.2f} deg, excitation {m[2]:.3f}\n"
           f"   today: {m[3]:.2f} deg {m[4]:.1f} mm (worst {x[4]:.0f}), halves {m[5]:.0f} (worst {x[5]:.0f}), scale {m[6]:.3f} | gyro att.: {m[7]:.2f} deg {m[8]:.1f} mm (worst {x[8]:.0f}), halves {m[9]:.0f} (worst {x[9]:.0f}), scale {m[10]:.3f}\n"
           f"   focal found {m[11]:+.2f} % (spread {Q[:,11].std():.2f}, from {Q[:,11].min():+.2f} to {Q[:,11].max():+.2f}), stated +-{m[12]:.2f}; lever arm then {m[13]:.1f} mm (worst {x[13]:.0f})\n   focal and size together: focal {m[14]:+.2f} +-{m[16]:.2f}, size {m[15]:+.2f} +-{m[17]:.2f} %, correlation {m[18]:+.2f}; lever arm {m[19]:.1f} mm (worst {x[19]:.0f})", flush=True)

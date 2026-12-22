@@ -84,9 +84,17 @@ gets one more unknown for that. Positive: the focal length in use is too long.
   Each states 0.05 to 0.08 %. The stated uncertainty is too small by several times.
 - The pictures of the camera + IMU recordings alone cannot tell: they prefer +3.5 to +15 %, which is not credible. Their boards are hardly tilted, mostly under 15 deg.
 
-What would show or exclude it, **first the ruler**: the AprilGrid from the outer edge of the first tag to that of the last is 6 x 66 + 5 x 20 = 496 mm, both ways.
-1.2 % is 6 mm. Then the next sections, and whether the lens was refocused or touched since 2026-12-11. That alone can change
-the focal length by this much; from then on it stays untouched.
+**The lens was not refocused or changed since 2026-12-11** (owner's statement, 2026-12-22), so a moved lens is not the explanation as far as is known. That leaves,
+besides the three causes above, what can make the focal length itself wrong: a checkerboard that is not flat, and the spread of the calibration. The value in use, 2424 px,
+is the upper end of that spread. Its lower end would explain 0.5 % of the 1.2, not all.
+
+What to do, in this order:
+
+1. **Ruler, a few minutes, no recording.** The AprilGrid from the outer edge of the first tag to that of the last is 6 x 66 + 5 x 20 = 496 mm, both ways; 1.2 % is 6 mm.
+   The checkerboard: is its middle hollow?
+2. **Step 2 by the recipe, with the push to the side.** Tells the board's size from the other two.
+3. **The six sides, 3 min.** Tells the accelerometer from the focal length.
+4. **The two boards.** Only this says what the right focal length is.
 
 ### What bends the focal length (Simulation)
 
@@ -129,7 +137,11 @@ Settles whether the accelerometer's scale is the cause instead.
 - **How long is needed.** For the noise 1 s would do (measured at rest on the rig: 0.003 m/s2 for each sample). The rest is for settling and to see that nothing moves.
 - **How good (Simulation).** The scale of x to 0.02 % usually, 0.1 % with a drift of 10 mm/s2 and axes 0.5 deg off. 0.3 % is needed. Up and down alone
   would not do: with 10 deg of lean 1 time in 20 it is off by 1 %.
-- **Its own check.** Six equations for six unknowns leave none over. The repeated first side shows the drift: within 0.01 m/s2, or it is done again.
+- **Its own check.** Six equations for six unknowns leave none over. The repeated first side shows the drift: with the scales and zero errors of the six, its length must be
+  g within 0.01 m/s2, or it is done again. The readings themselves may differ, as the rig leans a little differently.
+- **The command:** `python3 research/camera_imu/six_sides.py RECORDING`. It finds the sides by itself, reads only the IMU's file, writes nothing, and says USABLE or
+  NOT USABLE and why. Tried on simulated recordings in the page's format: a scale of -1.2 % found within 0.02 % usually, 0.04 % at most, in 20 of 20;
+  a missing side, no repeat, 4 s for each side and a strong drift are refused. Rig 3 is refused too, as it should be. Not tried on a real recording of six sides.
 - **The IMU's stamps do not matter here,** and neither does GPS time or a lost sample: only means over 10 s are used. The time of arrival is enough.
 
 ## The recipe in the simulation
@@ -167,7 +179,8 @@ a smooth error of its own that gives the turning error of the rig (0.28 deg). Tr
 - **The recipe should get a push to the side as well**, 20 cm each way, during the tilting and at another pace than the one forward. Both unknowns are then
   always fitted together, never the focal length alone.
 - A board of the wrong size by 1 % does little harm to the lever arm by itself. The scale is then 0.99, which passes.
-- An accelerometer scale on x still looks like the focal length. Only the six sides tell those two apart.
+- An accelerometer scale on x still looks like the focal length. Reading 1.2 % too little, it gives focal +1.14 +- 0.20 % and size -0.02 %; the lever arm is 2.6 mm (4) off
+  without the unknowns and 30 mm (32) with them. Only the six sides tell those two apart, so the six sides come before any correction.
 
 - Today's time shift came out 2 to 4 ms wrong in the three sessions looked at, that of gyro attitude within 0.1 ms.
 - **Limits.** The picture errors are independent from one picture to the next; on the rig they are not, and that flatters gyro attitude. The least error for the gyro
