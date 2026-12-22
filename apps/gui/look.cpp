@@ -79,6 +79,7 @@ QString sheet() {
 
     QGroupBox { background: @panel; border: 1px solid @line; border-radius: 8px; margin-top: 24px; padding: 4px; }
     QGroupBox::title { subcontrol-origin: margin; left: 2px; padding: 0 0 4px 0; color: @quiet; }
+    QWidget[ground="panel"] { background: @panel; }
     QGroupBox[role="closed"] { border-color: @panel; padding: 0; }
     QTableView::item { padding: 2px; }
     QHeaderView::section { background: @hover; color: @words; border: none; border-right: 1px solid @line; border-bottom: 1px solid @line; padding: 4px 3px; }

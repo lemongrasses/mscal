@@ -125,7 +125,8 @@ WorkflowPage::WorkflowPage(QWidget* parent) : Page(parent) {
   auto* left = new QWidget;
   auto* ll = new QVBoxLayout(left);
   ll->setContentsMargins(0, 0, 0, 0);
-  ll->addWidget(new QLabel("<b>Sensors</b>"));
+  auto* sensors_title = new QLabel("<b>Sensors</b>");
+  ll->addWidget(sensors_title);
   sensors_ = new QListWidget;
   sensors_->setObjectName("sensors");
   sensors_->setWordWrap(true);
@@ -149,6 +150,7 @@ WorkflowPage::WorkflowPage(QWidget* parent) : Page(parent) {
   auto* check_btn = new QPushButton("Check data");
   check_btn->setToolTip("Re-check the dataset fingerprints (reads the files)");
   top->addWidget(check_btn);
+  sensors_title->setMinimumHeight(check_btn->sizeHint().height());  // both titles, and what is below them, on one line
   rl->addLayout(top);
   steps_ = new QTreeWidget;
   steps_->setObjectName("steps");
@@ -357,6 +359,7 @@ void WorkflowPage::rebuild() {
   QStringList notes;
   for (const auto& n : plan_.notes) notes << "• " + qs(n).toHtmlEscaped();
   notes_->setText(notes.isEmpty() ? QString() : "<span style='color:#5f6368'>" + notes.join("<br>") + "</span>");
+  notes_->setVisible(!notes.isEmpty());  // an empty line would lift the button above it off the row of the others
 }
 
 void WorkflowPage::show_step(int index) {

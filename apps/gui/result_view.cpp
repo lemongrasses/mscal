@@ -18,6 +18,7 @@
 #include <limits>
 
 #include "gui.hpp"
+#include "look.hpp"
 
 namespace mscal::gui {
 namespace {
@@ -327,6 +328,7 @@ void ResultView::show_message(const QString& text) {
   ev_ = {};
   auto* l = new QLabel(text);
   l->setAlignment(Qt::AlignCenter);
+  set_role(l, "panel", "ground");
   scroll_->setWidget(l);
 }
 
@@ -515,6 +517,7 @@ void ResultView::set_evidence(engine::ResultEvidence ev) {
     lay->addWidget(ml);
   }
   lay->addStretch(1);
+  set_role(content, "panel", "ground");  // the plots are white: one ground for all
   scroll_->setWidget(content);
 }
 
