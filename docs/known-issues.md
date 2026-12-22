@@ -29,6 +29,13 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   An edit of that file alone is therefore not noticed; it can change this message, not a calibration.
 - Evidence: `docs/evidence/imu_loss.md`.
 
+## KI-13 ENOUGH was not steady at the limit, and could be refused after Stop — resolved for the camera step 2026-12-22
+
+- Seen: a rig recording of 2026-12-11 switched between ENOUGH and NOT ENOUGH; EuRoC `cam_april` stopped at the first ENOUGH
+  was refused by the check of the recording. Compute then calculated anyway, and the result failed.
+- Causes, fix and limits of the fix: `docs/adr/0008`, "Steady while collecting".
+- Left: camera + IMU and LiDAR + IMU enter ENOUGH at the limit itself, without a margin.
+
 ## KI-12 Short IMU gaps about once a second can leave a lever arm slightly off that passes — open, shown since 2026-12-17
 
 - Seen: 2026-12-17, EuRoC `imu_april` with gaps made by a script. Of 117 damaged copies that passed every check, 10 were out of the

@@ -76,7 +76,7 @@ struct CollectBar {
 struct CollectMap {
   int width = 0, height = 0;  // 0: nothing to draw
   double centre_x = 0, centre_y = 0;
-  double reached_px = 0;  // two pictures reach this far from the centre (bar "reach") ...
+  double reached_px = 0;  // two pictures reach this far from the centre (bar "reach"; three with a margin) ...
   double needed_px = 0;   // ... and have to reach this far; not the image corner: the check allows one cell less
   int columns = 0, rows = 0;  // the cells of bar "area", row by row
   std::vector<RadialReach::Cell> cells;
@@ -113,8 +113,23 @@ struct IntrinsicsLimits {
   double tilt_deg = 5.0, rms_px = 1.0, covered = 0.4;  // the checks' defaults; limits_of() reads them from the validator
 };
 IntrinsicsLimits limits_of(const Engine& engine);
+// How far beyond the limits. The recording as a whole is judged by the limits themselves. While collecting, more is
+// asked for: after Stop other pictures are chosen and other ones held out, and the principal point, which the reach is
+// measured from, still moves by some pixels with every trial fit. Sizes: docs/adr/0008, "Steady while collecting".
+struct IntrinsicsMargin {
+  std::size_t pictures = 0;
+  double tilt = 1, covered = 1, rms = 1;  // times the limit
+  double reach_cells = 0;                 // this part of the tolerated grid cell is not used up
+  bool spare_picture = false;             // the reach holds without any one of the pictures
+};
+inline constexpr IntrinsicsMargin kLiveMargin{5, 1.2, 1.1, 0.95, 0.05, true};
 CollectVerdict judge_intrinsics(const CaptureCoverage& coverage, const RadialReach& reach, const TrialFit& trial,
-                                const IntrinsicsLimits& limits = {});
+                                const IntrinsicsLimits& limits = {}, const IntrinsicsMargin& margin = {});
+// While collecting: ENOUGH is said once kLiveMargin is met, also by the pictures that are in the trial fit already
+// (`fitted`: radial_reach(&trial, true)), and with the board's print settled. Said once (`said`), it stays as long as the
+// limits themselves are met: a limit that moved a little takes nothing back, a fit that got worse does.
+CollectVerdict judge_intrinsics_live(const CaptureCoverage& coverage, const RadialReach& reach, const RadialReach& fitted,
+                                     const TrialFit& trial, const IntrinsicsLimits& limits, bool board_settled, bool said);
 // `duration_s`: length of the recording so far.
 CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& status, double duration_s);
 // LiDAR + IMU (candidate only, KI-4): the indicators and limits of LidarImuCaptureSession, which are those of the run's

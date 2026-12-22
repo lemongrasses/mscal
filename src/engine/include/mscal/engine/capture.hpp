@@ -81,7 +81,9 @@ struct RadialReach {
   State state = State::NoData;
   double centre_x = 0, centre_y = 0;  // image centre (principal point estimate)
   double supported_px = 0;            // reached by the corners of at least two accepted calibration frames
-                                      // (the frames the run will hold out for validation not counted)
+                                      // (the frames the run will hold out for validation, and those the trial
+                                      // fit dropped as outliers, not counted)
+  double spare_px = 0;                // reached by at least three: what is left when any one of them is lost
   double cell_px = 0;                 // one coverage-grid cell (the tolerated band)
   double area_px = 0;                 // area of use: declared, else the lit image radius
   bool declared = false;
@@ -110,6 +112,7 @@ struct TrialFit {
   double tilt_deg = 0;     // the pose_diversity measure: tilt spread in the weakest direction
   double rms_px = 0;
   double cx = 0, cy = 0;   // principal point
+  std::vector<std::size_t> used, dropped;  // its frames, and those it left out as outliers, as the run will
 };
 
 struct CaptureOptions {
@@ -130,7 +133,7 @@ class CaptureSession {
                                                       CaptureOptions options = {});
   // A session without a dataset: its frames are those passed to push(), in order. Everything below (novelty,
   // acceptance, coverage, reach) is the same code as for a recording. An AprilGrid whose border width is not
-  // stated is probed on the pushed frames until one shows the target.
+  // stated is probed on the pushed frames until one shows the target; see board_settled().
   static Result<std::unique_ptr<CaptureSession>> live(const model::Json& target, CaptureOptions options = {});
   // The selection of a camera_intrinsics task, to look at or to change: its recording with its frames accepted and the
   // statuses it keeps. The task is only read; task_settings() is for a new one, which names this one (`based_on`).
@@ -169,7 +172,12 @@ class CaptureSession {
   void reject(std::size_t index);
 
   CaptureCoverage coverage() const;
-  RadialReach radial_reach(const TrialFit* trial = nullptr) const;
+  // `fitted_only`: of the frames the trial fit used, without those accepted after it began.
+  RadialReach radial_reach(const TrialFit* trial = nullptr, bool fitted_only = false) const;
+  // live(): how an AprilGrid is printed is guessed from the first picture that shows it, then decided by pictures from the
+  // whole collection, as a recording's is. False while they are few. When the answer changes (resolved_target()), the
+  // accepted frames are searched again, and those without the board are not accepted any more.
+  bool board_settled() const;
   // The trial calibration of the frames accepted now. The job holds copies: it may run on another thread while
   // the session goes on (it takes from a fraction of a second to a few seconds).
   std::function<TrialFit()> trial_job() const;

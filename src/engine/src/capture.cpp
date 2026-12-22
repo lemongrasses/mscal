@@ -5,6 +5,8 @@
 #include <optional>
 #include <mutex>
 #include <functional>
+#include <chrono>
+#include <future>
 #include <atomic>
 #include <cmath>
 #include <map>
@@ -25,6 +27,8 @@ namespace {
 
 using model::Json;
 constexpr int kFastWidth = 1400;  // live images from this width on are searched at half size
+constexpr std::size_t kPrintPictures = 8;  // live: how the board is printed counts as decided from this many pictures of it, ...
+constexpr std::int64_t kPrintApartNs = 500'000'000;  // ... which are this far apart at least
 constexpr std::int64_t kNeighbourNs = 500'000'000;  // choose(): movement is judged between pictures this close
 constexpr double kRange[4] = {0.7, 0.7, 0.4, 0.5};  // ROS camera_calibration param_ranges
 
@@ -116,6 +120,53 @@ struct CaptureSession::Impl {
   double valid_x = 0, valid_y = 0;    // centre it was computed about
   bool fast = false;                  // live only: large images are searched at half size
   bool target_resolved = true;        // live only: false until a frame showed how the AprilGrid is printed
+  // Live only, when the print is not stated. It is guessed from one picture and decided by all looked at since, spread over
+  // the collection as the recording's check spreads its own: the first 20 of EuRoC cam_april say something else than the
+  // whole. Counted beside the search; when the answer changes, the accepted pictures are searched again.
+  std::optional<targets::AprilGrid> stated;
+  algorithms::camera_intrinsics::PrintCounts print_counts;
+  std::size_t print_pictures = 0;  // counted, and showed the board
+  std::int64_t print_last_ns = 0;
+  std::future<Result<algorithms::camera_intrinsics::PrintCounts>> print_probe;
+  std::map<std::size_t, cv::Mat> kept;  // the accepted pictures
+  cv::Mat newest;                       // the last one pushed
+
+  Status decide_print(std::int64_t t) {
+    namespace ci = algorithms::camera_intrinsics;
+    if (!stated || !target_resolved) return ok_status();
+    bool counted = false;
+    if (print_probe.valid() && print_probe.wait_for(std::chrono::seconds(0)) == std::future_status::ready) {
+      auto r = print_probe.get();
+      if (!r.ok()) return r.error();
+      for (const auto& [print, tags] : r.value()) print_counts[print] += tags, counted = counted || tags > 0;
+      print_pictures += counted ? 1 : 0;
+    }
+    if (!print_probe.valid() && (print_last_ns == 0 || t - print_last_ns >= kPrintApartNs)) {
+      print_last_ns = t;
+      print_probe = std::async(std::launch::async, [grid = *stated, gray = newest, quick = fast] {
+        return ci::count_prints(grid, 1, [&](std::size_t) { return gray; }, algorithms::CancelToken(), quick);
+      });
+    }
+    if (!counted) return ok_status();
+    const targets::TargetConfig now{ci::decide_print(*stated, print_counts)};
+    if (targets::to_json(now) == target_json) return ok_status();
+    auto det = targets::make_detector(now, fast);
+    if (!det.ok()) return det.error();
+    target = now;
+    target_json = targets::to_json(target);
+    detector = std::move(det).value();
+    const auto before = std::exchange(accepted, {});
+    for (const std::size_t i : before) {
+      const auto t_i = cache.at(i).timestamp_ns;
+      const auto picture = kept.find(i);
+      if (picture == kept.end()) { choices.erase(i); continue; }  // accepted later than it was pushed
+      cache.erase(i), ids.erase(i);
+      analyse(i, t_i, picture->second, "", "", *detector);
+      if (cache.at(i).detected) accepted.push_back(i);
+      else choices.erase(i), kept.erase(i);
+    }
+    return ok_status();
+  }
 
   double novelty(const BoardParams& p) const {
     double best = 1e9;
@@ -240,6 +291,7 @@ Result<std::unique_ptr<CaptureSession>> CaptureSession::live(const Json& target,
   impl->target_json = targets::to_json(impl->target);
   const auto* grid = std::get_if<targets::AprilGrid>(&impl->target);
   impl->target_resolved = !grid || (grid->tag_border_bits != 0 && grid->separate_corners >= 0);
+  if (!impl->target_resolved) impl->stated = *grid;
   auto det = targets::make_detector(impl->target);
   if (!det.ok()) return det.error();
   impl->detector = std::move(det).value();
@@ -284,8 +336,12 @@ Result<CaptureFrame> CaptureSession::push(const devices::ImageSample& image, con
   f.timestamp_ns = image.stamp.host_ns;
   impl_->frames.push_back(f);
   impl_->analyse(index, f.timestamp_ns, gray, "", "", *impl_->detector);
+  impl_->newest = gray;
+  if (auto st = impl_->decide_print(f.timestamp_ns); !st.ok()) return st.error();
   return frame(index);
 }
+
+bool CaptureSession::board_settled() const { return !impl_->stated || impl_->print_pictures >= kPrintPictures; }
 
 std::size_t CaptureSession::frame_count() const { return impl_->frames.size(); }
 int CaptureSession::width() const { return impl_->width; }
@@ -369,6 +425,7 @@ Status CaptureSession::accept(std::size_t index) {
   if (f.value().accepted) return ok_status();
   impl_->accepted.push_back(index);
   impl_->choices[index] = {"used", "by_hand"};
+  if (impl_->stated && index + 1 == impl_->frames.size()) impl_->kept[index] = impl_->newest;
   return ok_status();
 }
 
@@ -564,7 +621,7 @@ const char* to_string(RadialReach::State s) {
 
 void CaptureSession::set_declared_area(double radius_px) { impl_->opt.declared_area_px = std::max(0.0, radius_px); }
 
-RadialReach CaptureSession::radial_reach(const TrialFit* trial) const {
+RadialReach CaptureSession::radial_reach(const TrialFit* trial, bool fitted_only) const {
   namespace ci = algorithms::camera_intrinsics;
   RadialReach r;
   const cv::Size size(impl_->width, impl_->height);
@@ -582,10 +639,17 @@ RadialReach CaptureSession::radial_reach(const TrialFit* trial) const {
   r.area_px = r.declared ? std::min(impl_->opt.declared_area_px, r.corner_px) : r.valid_image_px;
   // Supported radius as the validator computes it: one view per accepted frame, over the calibration views only.
   std::vector<ci::View> views;
+  std::vector<double> radii;
   for (std::size_t i : impl_->calibration_frames()) {
+    if (trial && trial->solved) {
+      const auto among = [i](const std::vector<std::size_t>& v) { return std::find(v.begin(), v.end(), i) != v.end(); };
+      if (among(trial->dropped) || (fitted_only && !among(trial->used))) continue;
+    }
     ci::View v;
     v.frame_index = static_cast<int>(i);
+    double& radius = radii.emplace_back(0);
     for (const auto& c : impl_->cache.at(i).corners) {
+      radius = std::max(radius, std::hypot(c[0] - r.centre_x, c[1] - r.centre_y));
       v.image_points.emplace_back(c[0], c[1]);
       const bool right = c[0] >= r.centre_x, down = c[1] >= r.centre_y;
       auto& q = r.quarter_px[down ? (right ? 2 : 3) : (right ? 1 : 0)];
@@ -594,6 +658,8 @@ RadialReach CaptureSession::radial_reach(const TrialFit* trial) const {
     views.push_back(std::move(v));
   }
   r.supported_px = ci::supported_radius_px(r.centre_x, r.centre_y, views);
+  std::sort(radii.rbegin(), radii.rend());
+  r.spare_px = radii.size() >= 3 ? radii[2] : 0;
   r.covered = ci::coverage_fraction_within(views, size, r.centre_x, r.centre_y, r.valid_image_px);
   const auto grid = ci::coverage_cells(views, size, r.centre_x, r.centre_y, r.valid_image_px);
   r.columns = grid.columns, r.rows = grid.rows;
@@ -622,7 +688,7 @@ std::function<TrialFit()> CaptureSession::trial_job() const {
     }
     views.push_back(std::move(v));
   }
-  return [views = std::move(views), size = cv::Size(impl_->width, impl_->height)]() mutable {
+  return [views = std::move(views), given = impl_->calibration_frames(), size = cv::Size(impl_->width, impl_->height)]() mutable {
     TrialFit t;
     if (views.size() < 8) return t;
     t.views = views.size();
@@ -640,6 +706,10 @@ std::function<TrialFit()> CaptureSession::trial_job() const {
     posed(views);
     if (views.size() < 6) return t;
     t.views = views.size();
+    for (const std::size_t i : given) {
+      if (std::none_of(views.begin(), views.end(), [&](const ci::View& v) { return v.frame_index == static_cast<int>(i); })) t.dropped.push_back(i);
+      else t.used.push_back(i);
+    }
     t.solved = true;
     t.tilt_deg = ci::tilt_spread_deg(views);
     t.rms_px = ci::rms_error(sr.camera, views, nullptr);

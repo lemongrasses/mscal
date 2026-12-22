@@ -5,7 +5,9 @@
 
 #include <array>
 #include <functional>
+#include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <opencv2/core.hpp>
@@ -149,6 +151,12 @@ Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target
 Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target, std::size_t count,
                                              const std::function<cv::Mat(std::size_t)>& gray_image,
                                              const CancelToken& cancel, const ProgressFn& progress, Json* probe, bool fast = false);
+// The two halves of resolve_target(), for a caller that goes on counting: tags read with each (border bits, separate
+// corners) the grid leaves open, and the print that counts like these decide.
+using PrintCounts = std::map<std::pair<int, int>, std::size_t>;
+Result<PrintCounts> count_prints(const targets::AprilGrid& grid, std::size_t count, const std::function<cv::Mat(std::size_t)>& gray_image,
+                                 const CancelToken& cancel, bool fast = false);
+targets::AprilGrid decide_print(targets::AprilGrid grid, const PrintCounts& counts);
 struct DetectionBatch {
   std::vector<targets::Detection> detections;  // aligned with `picked`
   cv::Size image_size;

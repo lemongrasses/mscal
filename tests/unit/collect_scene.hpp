@@ -34,6 +34,16 @@ inline std::vector<cv::Mat> board_images(int n) {
   return out;
 }
 
+// board_images(45) reaches the limit with two pictures only (the third falls 2 px short), which is enough for a recording
+// and not while collecting (kLiveMargin). Here five poses in the middle are others, of which one more reaches far out; in
+// the middle, because the source falls silent after the last one and the trial fit takes a moment to have them.
+inline std::vector<cv::Mat> board_images_with_margin() {
+  auto out = board_images(65);
+  std::move(out.begin() + 60, out.end(), out.begin() + 15);
+  out.resize(45);
+  return out;
+}
+
 inline ImageSample sample(const cv::Mat& img, std::int64_t t) {
   ImageSample s;
   s.stream = "cam0";
@@ -110,7 +120,8 @@ class ScriptedDevice final : public devices::Device {
             s.stamp.device_ns = imu_stamps_frozen ? 315964782000000000 : last_imu;
             sink.imu(s);
           }
-          if (stamps_stop_after == 0 || images_sent++ < stamps_stop_after) image_time = t;
+          if (stamps_stop_after == 0 || images_sent < stamps_stop_after) image_time = t;
+          ++images_sent;
           sink.image(sample(img, image_time));
           if (images_twice > 0) --images_twice, sink.image(sample(img, image_time));
         }

@@ -81,8 +81,11 @@ IntrinsicsLimits limits_of(const Engine& engine) {
   return l;
 }
 
-CollectVerdict judge_intrinsics(const CaptureCoverage& c, const RadialReach& r, const TrialFit& t, const IntrinsicsLimits& limits) {
+CollectVerdict judge_intrinsics(const CaptureCoverage& c, const RadialReach& r, const TrialFit& t, const IntrinsicsLimits& at,
+                                const IntrinsicsMargin& margin) {
   CollectVerdict v;
+  const IntrinsicsLimits limits{at.tilt_deg * margin.tilt, at.rms_px * margin.rms, at.covered * margin.covered};
+  const std::size_t pictures = kMinPictures + margin.pictures;
   const auto percent = [](double p) { return fmt("%.0f %%", std::floor(100 * p)); };
   v.bars.push_back(bar("x", "Left – right", c.x, c.x >= 1, percent(c.x)));
   v.bars.push_back(bar("y", "Up – down", c.y, c.y >= 1, percent(c.y)));
@@ -92,19 +95,19 @@ CollectVerdict judge_intrinsics(const CaptureCoverage& c, const RadialReach& r, 
   v.bars.push_back(bar("tilt", "Tilt", t.tilt_deg / limits.tilt_deg, tilted,
                        t.solved ? fmt("%.1f of %.1f°", t.tilt_deg, limits.tilt_deg) : std::string("after a few pictures")));
   // radial_coverage: the data plus one grid cell must reach the edge of the lit image (or the declared area).
-  const bool reached = r.state == RadialReach::State::Reached || r.state == RadialReach::State::Tolerated;
-  const double need = r.area_px - r.cell_px;
-  v.bars.push_back(bar("reach", "Corners", need > 0 ? r.supported_px / need : 0, reached,
-                       need > 0 ? fmt("%.0f of %.0f px", r.supported_px, need) : std::string("–")));
+  const double need = r.area_px - r.cell_px * (1 - margin.reach_cells), reach_px = margin.spare_picture ? r.spare_px : r.supported_px;
+  const bool reached = (r.state == RadialReach::State::Reached || r.state == RadialReach::State::Tolerated) && reach_px >= need;
+  v.bars.push_back(bar("reach", "Corners", need > 0 ? reach_px / need : 0, reached,
+                       need > 0 ? fmt("%.0f of %.0f px", reach_px, need) : std::string("–")));
   const bool covered = r.covered >= limits.covered;
   v.bars.push_back(bar("area", "Area", limits.covered > 0 ? r.covered / limits.covered : 1, covered,
                        fmt("%.0f of %.0f %%", std::floor(100 * r.covered), 100 * limits.covered)));
-  v.bars.push_back(bar("count", "Pictures taken", static_cast<double>(c.accepted) / kMinPictures, c.accepted >= kMinPictures,
-                       std::to_string(c.accepted) + " of " + std::to_string(kMinPictures)));
+  v.bars.push_back(bar("count", "Pictures taken", static_cast<double>(c.accepted) / static_cast<double>(pictures), c.accepted >= pictures,
+                       std::to_string(c.accepted) + " of " + std::to_string(pictures)));
   const bool fits = t.solved && t.rms_px <= limits.rms_px;
   v.enough = fits && covered && std::all_of(v.bars.begin(), v.bars.end(), [](const CollectBar& b) { return b.ok || !b.required; });
   if (t.solved && !fits) {
-    v.notes.push_back(fmt("The board's corners fit only to %.1f px (at most %.1f): check the board in Settings, keep it flat and hold it still.",
+    v.notes.push_back(fmt("The board's corners fit only to %.2f px (at most %.2f): check the board in Settings, keep it flat and hold it still.",
                           t.rms_px, limits.rms_px));
   }
   const char* quarter[4] = {"top left", "top right", "bottom right", "bottom left"};
@@ -112,7 +115,7 @@ CollectVerdict judge_intrinsics(const CaptureCoverage& c, const RadialReach& r, 
   CollectMap& m = v.map;
   m.width = r.width, m.height = r.height;
   m.centre_x = r.centre_x, m.centre_y = r.centre_y;
-  m.reached_px = r.supported_px, m.needed_px = std::max(0.0, need);
+  m.reached_px = reach_px, m.needed_px = std::max(0.0, need);
   m.columns = r.columns, m.rows = r.rows, m.cells = r.cells;
   std::string better;  // the position bar furthest from full
   std::optional<std::array<double, 2>> better_at;
@@ -136,11 +139,25 @@ CollectVerdict judge_intrinsics(const CaptureCoverage& c, const RadialReach& r, 
     const double k = std::min(1.0, m.needed_px / std::max(1.0, std::hypot(dx, dy)));
     m.go_to = {r.centre_x + k * dx, r.centre_y + k * dy};
   } else if (!v.enough && !better.empty()) v.next = better, m.go_to = better_at;
-  else if (!covered || c.accepted < kMinPictures || !t.solved) v.next = "Keep going: show the board in a few more places.";
+  else if (!covered || c.accepted < pictures || !t.solved) v.next = "Keep going: show the board in a few more places.";
   else if (!fits) v.next = "The pictures do not fit together: check the board in Settings.";
   else v.next = "Press Compute.";
   if (m.width == 0) m.go_to.reset();  // no picture yet
   if (v.enough && !better.empty()) v.notes.push_back("For an even better result: " + better);
+  return v;
+}
+
+CollectVerdict judge_intrinsics_live(const CaptureCoverage& coverage, const RadialReach& reach, const RadialReach& fitted,
+                                     const TrialFit& trial, const IntrinsicsLimits& limits, bool board_settled, bool said) {
+  if (said) {
+    if (auto v = judge_intrinsics(coverage, reach, trial, limits); v.enough) return v;
+  }
+  auto v = judge_intrinsics(coverage, reach, trial, limits, kLiveMargin);
+  if (v.enough && !(board_settled && judge_intrinsics(coverage, fitted, trial, limits, kLiveMargin).enough)) {
+    v.enough = false;
+    v.next = "Nearly there: hold on while the newest pictures are checked.";
+    v.notes.clear();
+  }
   return v;
 }
 
@@ -505,23 +522,35 @@ struct Collector::Impl final : RecordObserver {
   std::optional<std::int64_t> imu_device_last;
   std::size_t imu_device_stamps = 0, imu_device_stuck = 0;
   std::string analysis_error;
+  bool looked_enough = false;  // ENOUGH was shown while collecting
   std::size_t adopted_width = 0, adopted_height = 0;  // image size of the Active intrinsics (camera-IMU)
 
   // Analysis thread only.
   std::optional<CaptureFrame> last_with_board;
   IntrinsicsLimits limits;
   TrialFit trial;
+  bool said_enough = false;
   std::future<TrialFit> trial_run;
   std::size_t trial_of = 0;  // number of pictures it was started with
+  Json trial_board;          // the board as it was then
+  bool trial_stale = false;  // it changed since the running one was started
+  bool awaited = false;      // the newest pictures are enough, once they are in the fit
   std::chrono::steady_clock::time_point trial_next;
 
-  // Keeps a trial calibration of the pictures taken so far up to date, one at a time and at most half of the time.
+  // Keeps a trial calibration of the pictures taken so far up to date, one at a time and at most half of the time; without
+  // the pauses while ENOUGH waits for it.
   void update_trial() {
     const auto now = std::chrono::steady_clock::now();
+    if (camera->resolved_target() != trial_board) {  // the corners are others now
+      trial_board = camera->resolved_target();
+      trial = {}, trial_of = 0;
+      trial_stale = trial_run.valid();
+    }
     if (trial_run.valid()) {
       if (trial_run.wait_for(std::chrono::seconds(0)) != std::future_status::ready) return;
-      trial = trial_run.get();
-      trial_next = now + (now - trial_next);  // as long a pause as it took
+      auto done = trial_run.get();
+      if (!std::exchange(trial_stale, false)) trial = std::move(done);
+      trial_next = awaited ? now : now + (now - trial_next);  // as long a pause as it took, unless ENOUGH waits for it
     }
     const std::size_t n = camera->accepted().size();
     if (n < 8 || n == trial_of || now < trial_next) return;
@@ -644,6 +673,23 @@ struct Collector::Impl final : RecordObserver {
     shown = std::move(p);
   }
 
+  void show_live(CollectVerdict v) {  // under mu
+    if (st.state != CollectState::Recording) return;
+    looked_enough = looked_enough || v.enough;
+    st.verdict = std::move(v);
+  }
+  // The verdict on the whole recording, for every kind: it decides, and when it takes back what was said, it says so first.
+  void decide(CollectVerdict v, const std::string& dataset) {
+    std::lock_guard<std::mutex> lock(mu);
+    if (looked_enough && !v.enough) {
+      v.notes.insert(v.notes.begin(), "While collecting it looked like enough; the check of the whole recording says it is not yet.");
+    }
+    st.verdict = std::move(v);
+    st.dataset_id = dataset;
+    st.check_progress = 1;
+    st.state = CollectState::Ready;
+  }
+
   void analyse_scans() {
     for (;;) {
       std::optional<devices::CloudSample> c;
@@ -663,7 +709,7 @@ struct Collector::Impl final : RecordObserver {
       show_cloud(*c);
       std::lock_guard<std::mutex> lock(mu);
       ++st.analysed;
-      if (st.state == CollectState::Recording) st.verdict = std::move(v);
+      show_live(std::move(v));
     }
   }
 
@@ -704,7 +750,10 @@ struct Collector::Impl final : RecordObserver {
           }
         }
         update_trial();
-        v = judge_intrinsics(camera->coverage(), camera->radial_reach(&trial), trial, limits);
+        v = judge_intrinsics_live(camera->coverage(), camera->radial_reach(&trial), camera->radial_reach(&trial, true), trial, limits,
+                                  camera->board_settled(), said_enough);
+        awaited = !v.enough && judge_intrinsics(camera->coverage(), camera->radial_reach(&trial), trial, limits, kLiveMargin).enough;
+        if (awaited) trial_next = std::min(trial_next, std::chrono::steady_clock::now());
       }
       if (!f.ok()) {
         std::lock_guard<std::mutex> lock(mu);
@@ -715,9 +764,10 @@ struct Collector::Impl final : RecordObserver {
       std::lock_guard<std::mutex> lock(mu);
       ++st.analysed;
       st.with_target += f.value().detected ? 1 : 0;
-      st.taken += taken ? 1 : 0;
+      if (camera) st.taken = camera->accepted().size();
       st.moving_too_fast = too_fast;
-      if (st.state == CollectState::Recording) st.verdict = std::move(v);
+      said_enough = v.enough;
+      show_live(std::move(v));
     }
   }
 
@@ -963,15 +1013,8 @@ struct Collector::Impl final : RecordObserver {
     auto s = LidarImuCaptureSession::open(engine, id, lidar_stream, imu_stream);
     if (!s.ok()) return fail(s.error().message);
     CollectVerdict v = judge_lidar_imu(s.value()->status(s.value()->scan_count() - 1));
-    std::lock_guard<std::mutex> lock(mu);
-    if (st.verdict.enough && !v.enough) {
-      v.notes.insert(v.notes.begin(), "While collecting it looked like enough; the check of the whole recording says it is not yet.");
-    }
     settings = Json::object();  // the kind's defaults, as a new task in the Advanced view
-    st.verdict = std::move(v);
-    st.dataset_id = id;
-    st.check_progress = 1;
-    st.state = CollectState::Ready;
+    decide(std::move(v), id);
   }
 
   // The recording as it is on the disk decides.
@@ -1047,16 +1090,9 @@ struct Collector::Impl final : RecordObserver {
       const TrialFit fit = s.value()->trial_job()();
       v = judge_intrinsics(s.value()->coverage(), s.value()->radial_reach(&fit), fit, limits);
       std::lock_guard<std::mutex> lock(mu);
-      if (st.verdict.enough && !v.enough) {
-        v.notes.push_back("While collecting it looked like enough; the check of the whole recording says it is not yet.");
-      }
       st.taken = s.value()->accepted().size();
     }
-    std::lock_guard<std::mutex> lock(mu);
-    st.verdict = std::move(v);
-    st.dataset_id = id;
-    st.check_progress = 1;
-    st.state = CollectState::Ready;
+    decide(std::move(v), id);
   }
   Json settings = Json::object();  // of the task; set before state Ready
 

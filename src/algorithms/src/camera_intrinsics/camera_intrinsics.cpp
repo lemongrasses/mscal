@@ -680,39 +680,37 @@ Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target
   return resolve_target(target, frames.size(), [&](std::size_t i) { return data::read_gray(frames[i].path); }, cancel, progress, probe);
 }
 
-Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target, std::size_t count,
-                                             const std::function<cv::Mat(std::size_t)>& gray_image,
-                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe, bool fast) {
-  targets::TargetConfig out = target;
-  auto* grid = std::get_if<targets::AprilGrid>(&out);
-  if (!grid || (grid->tag_border_bits != 0 && grid->separate_corners >= 0)) return out;
-  // A physical board has one tag border width and one print style: decide both once per run
-  // by decoding a few frames with each candidate and keeping the best.
-  progress({"probe", "probing AprilGrid tag border width and corner separation", -1});
-  const std::vector<int> borders = grid->tag_border_bits == 0 ? std::vector<int>{1, 2} : std::vector<int>{grid->tag_border_bits};
-  const std::vector<int> separations = grid->separate_corners < 0 ? std::vector<int>{0, 1} : std::vector<int>{grid->separate_corners};
-  // Best (tags, border) per separation setting.
-  std::map<int, std::pair<std::size_t, int>> best_by_sep;
-  Json counts = Json::object();
-  const auto sample = spread(count, 20);
+Result<PrintCounts> count_prints(const targets::AprilGrid& grid, std::size_t count, const std::function<cv::Mat(std::size_t)>& gray_image,
+                                 const CancelToken& cancel, bool fast) {
+  const std::vector<int> borders = grid.tag_border_bits == 0 ? std::vector<int>{1, 2} : std::vector<int>{grid.tag_border_bits};
+  const std::vector<int> separations = grid.separate_corners < 0 ? std::vector<int>{0, 1} : std::vector<int>{grid.separate_corners};
+  PrintCounts out;
   for (int bits : borders) {
     for (int sep : separations) {
-      targets::AprilGrid g = *grid;
+      targets::AprilGrid g = grid;
       g.tag_border_bits = bits;
       g.separate_corners = sep;
       auto d = targets::make_detector(targets::TargetConfig{g}, fast);
       if (!d.ok()) return d.error();
-      std::size_t tags = 0;
-      for (std::size_t i : sample) {
+      std::size_t& tags = out[{bits, sep}];
+      for (std::size_t i = 0; i < count; ++i) {
         if (cancel.requested()) return make_error("run.cancelled", "cancelled");
         const cv::Mat gray = gray_image(i);
         if (!gray.empty()) tags += d.value()->detect(gray).ids.size() / 4;
       }
-      counts["border" + std::to_string(bits) + "_separate" + std::to_string(sep)] = tags;
-      auto& best = best_by_sep[sep];
-      if (tags > best.first || best.second == 0) best = {tags, bits};
     }
   }
+  return out;
+}
+
+targets::AprilGrid decide_print(targets::AprilGrid grid, const PrintCounts& counts) {
+  // Best (tags, border) per separation setting.
+  std::map<int, std::pair<std::size_t, int>> best_by_sep;
+  for (const auto& [print, tags] : counts) {
+    auto& best = best_by_sep[print.second];
+    if (tags > best.first || best.second == 0) best = {tags, print.first};
+  }
+  if (best_by_sep.empty()) return grid;
   // Corner separation changes corner localisation (edge-fitted quad corners, no sub-pixel
   // refinement), so use it only when it is needed: when it at least doubles the decoded tags
   // (TUM-VI's print) rather than adding a few (EuRoC).
@@ -720,11 +718,29 @@ Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target
   if (best_by_sep.count(0) && best_by_sep.count(1)) {
     best_sep = best_by_sep[1].first >= 2 * std::max<std::size_t>(1, best_by_sep[0].first) ? 1 : 0;
   }
-  const int best_border = best_by_sep[best_sep].second;
-  grid->tag_border_bits = best_border;
-  grid->separate_corners = best_sep;
-  if (probe) *probe = {{"tags", counts}, {"chosen", {{"tag_border_bits", best_border}, {"separate_corners", best_sep}}}};
-  return out;
+  grid.tag_border_bits = best_by_sep[best_sep].second;
+  grid.separate_corners = best_sep;
+  return grid;
+}
+
+Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target, std::size_t count,
+                                             const std::function<cv::Mat(std::size_t)>& gray_image,
+                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe, bool fast) {
+  const auto* grid = std::get_if<targets::AprilGrid>(&target);
+  if (!grid || (grid->tag_border_bits != 0 && grid->separate_corners >= 0)) return target;
+  // A physical board has one tag border width and one print style: decide both once per run
+  // by decoding a few frames with each candidate and keeping the best.
+  progress({"probe", "probing AprilGrid tag border width and corner separation", -1});
+  const auto sample = spread(count, 20);
+  auto counts = count_prints(*grid, sample.size(), [&](std::size_t k) { return gray_image(sample[k]); }, cancel, fast);
+  if (!counts.ok()) return counts.error();
+  const targets::AprilGrid out = decide_print(*grid, counts.value());
+  if (probe) {
+    Json tags = Json::object();
+    for (const auto& [print, n] : counts.value()) tags["border" + std::to_string(print.first) + "_separate" + std::to_string(print.second)] = n;
+    *probe = {{"tags", tags}, {"chosen", {{"tag_border_bits", out.tag_border_bits}, {"separate_corners", out.separate_corners}}}};
+  }
+  return targets::TargetConfig{out};
 }
 
 Result<DetectionBatch> detect_frames(const std::vector<data::ImageFrame>& frames, const std::vector<std::size_t>& picked,

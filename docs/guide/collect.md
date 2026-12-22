@@ -36,7 +36,8 @@ sensors, a recording. **Advanced…** has everything else (LiDAR + camera, IMU n
 | Live sensors are off | The owner has not allowed mscal to listen on this computer; the page shows the command |
 | Nothing arrives on … | The sensor's driver is not running, or runs on another ROS domain (Settings) |
 | The board is not recognised | The board in Settings is not the one in view |
-| NOT ENOUGH | The bars show what is missing. **Compute anyway** is possible; the result's checks decide |
+| NOT ENOUGH | The bars show what is missing. **Compute anyway** is possible; the result's checks decide. |
+| Nearly there: hold on … | The newest pictures are being checked. Keep the board in view for a few seconds |
 | The IMU's own timestamps stand still | The IMU has no satellite time. The rotation can be found; the time offset will be inexact |
 | … were lost between the driver and mscal | The computer or the network was too busy for every picture to arrive. A few do little harm; with many, close other programs and collect again |
 | The recording stopped early | The connection to a sensor ended by itself; what came before it is judged |
@@ -53,7 +54,8 @@ sensors, a recording. **Advanced…** has everything else (LiDAR + camera, IMU n
 | Which sensor? | This folder has several cameras or IMUs; use a folder of its own for each |
 | Did not pass | What to do differently; ✗ marks the numbers that missed their limit |
 
-"Enough" is a prediction from the same limits the result is checked against later. Only the result's own checks decide.
+"Enough" is a prediction from the same limits the result is checked against later. For the camera step the page asks for a
+little more than the limits while collecting, so that ENOUGH still holds after Stop. Only the result's own checks decide.
 The same in a terminal: `mscal collect camera --ros2 --target board.yaml --compute`, and for LiDAR + IMU
 `mscal collect lidar-imu --replay FOLDER --compute` (no board). With `--check FOLDER` instead of `--ros2`
 it judges a recording made before. If that recording was cut off, its files are repaired first: entries that are not complete

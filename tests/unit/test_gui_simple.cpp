@@ -37,6 +37,7 @@ namespace {
 namespace fs = std::filesystem;
 using engine::CollectKind;
 using mscal::testing::board_images;
+using mscal::testing::board_images_with_margin;
 using mscal::testing::kBoard;
 using mscal::testing::ScriptedDevice;
 using ui_test::on_modal;
@@ -116,7 +117,7 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   shot("2_step2_locked");
   b("simple_camera")->click();
   source([](ScriptedDevice& d) {
-    d.images = board_images(45);
+    d.images = board_images_with_margin();
     d.repeats = 4;
     d.finite = false;
   });

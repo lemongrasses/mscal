@@ -30,8 +30,9 @@ adapter cannot open the camera while its driver runs.
 - `engine::Collector` looks on while `engine::record` records (`RecordObserver`) and feeds the same capture sessions as the review windows
   (`CaptureSession::live`, `CameraImuCaptureSession::live`). After Stop the recording is imported and judged again from
   its files; only that verdict lets a task be made. Calibration still reads recordings only (ADR-0007 §1).
-- How an AprilGrid is printed (border, separated corners) is guessed live from one picture, for drawing only. The check
-  of the recording is given the board as the user stated it and decides from a sample of pictures, as every run does.
+- How an AprilGrid is printed (border, separated corners) is guessed live from one picture, then decided by pictures from
+  the whole collection, one every half second at most (see "Steady while collecting"). The check of the recording is given
+  the board as the user stated it and decides from a sample of its own, as every run does.
 - What is missing is said (2026-12-17): pictures and IMU samples the middleware lost (`lost_transport`), a listener that
   ended by itself (recording state `stopped`), gaps in the pictures, samples that are not numbers. Missing IMU data is
   the reader's own sentence (`StreamTiming::loss_note`): samples that arrive late are not missing. What was lost is read
@@ -52,8 +53,7 @@ adapter cannot open the camera while its driver runs.
   free space, warns when the disk will be full within two minutes, and the recording ends by itself before it is.
 - The check looks at 600 pictures spread over the recording, at least two a second. Looking at more finds a few more
   places and takes longer. It is a fixed number: searching on until it is enough would pass a recording at the limit by
-  luck. The live view can look at more pictures on a fast computer, and say ENOUGH where the check then does not; the
-  page says so and the check decides.
+  luck. The check decides, also where the live view said ENOUGH; the page then says so.
 - Large live pictures (from 1400 px width) are searched at half size and their corners refined at full size, so that
   the page keeps up on the Jetson. The check of the recording and the run search at full size, as before.
 - The listener subscribes as rosbag2 does: reliable when every publisher offers it, else best effort (2026-12-17; before,
@@ -71,6 +71,32 @@ adapter cannot open the camera while its driver runs.
   a camera-IMU result (owner, 2026-12-17: less than half lost is not enough by itself).
 - The page's choices are in the workspace's settings under `collect`; no workspace record schema changed. The recording's
   manifest did (`mscal.capture/4`, `docs/devices.md`).
+
+## Steady while collecting
+
+2026-12-22. ENOUGH came and went at the limit, and could be said of data that the check after Stop then refused. The causes,
+each reproduced:
+
+1. The reach needed is measured from the principal point, which moves with every trial fit (rig: 946 to 965 px with the
+   board's reach unchanged).
+2. The reach rests on two pictures. After Stop other pictures are chosen and other ones held out, so one of them can go.
+3. The live view could search for another print of the AprilGrid than the check. The first 20 pictures of `cam_april` say
+   "separated corners", the whole recording does not: 44 pictures live where the recording gave 13.
+4. A picture that the run drops as an outlier still counted for reach and area.
+5. The current pictures were judged with an older trial fit.
+
+What follows from them (`judge_intrinsics_live`; the validator and its limits are unchanged):
+
+- ENOUGH is *entered* with a margin (`kLiveMargin`): 5 pictures more than the limit, tilt x 1.2, area x 1.1, error x 0.95, and
+  the reach met by the third-farthest picture with 0.05 of a grid cell to spare; also by the pictures that are in the trial
+  fit already, and with the print decided. It *stays* as long as the limits themselves are met.
+- The bars, the circles and the sentence show the limit that applies, so they never say "met" beside NOT ENOUGH.
+- The recording after Stop is judged by the plain limits, without the margin. Dropped pictures do not count in either.
+- When the answer about the print changes, the accepted pictures are searched again; those without the board then are given up.
+
+The margin was chosen by simulating live sessions over two recordings (six each) and is a compromise: larger ones (0.1 of a
+cell, 25 or 30 pictures) were as often right and said ENOUGH later or not at all. It makes a refusal after ENOUGH unlikely, not
+impossible. Camera + IMU and LiDAR + IMU have no such margin.
 
 ## Which pictures a calibration uses
 
@@ -161,6 +187,11 @@ The engine measures and the page draws; `mscal collect` says the same in text.
 | `mscal collect camera --replay` on the rig's Jetson, 12 s of a rig recording at 20 Hz beside the running drivers | real computer, recorded data | about 5 searches per second, 1.4 cores, no dropped sample reported |
 | The page's complete flows (`test_gui_simple`) | synthetic, real widgets | passed |
 | Three rig recordings and EuRoC `cam_april` played through the page with the map and the new result (2026-12-18) | recorded data | verdicts as before: the rig's three NOT ENOUGH and failed, EuRoC ENOUGH and passed; the pictures were looked at. Nobody has used it on the rig yet |
+| EuRoC `cam_april` in real time, stopped at the first ENOUGH or 5 s later, PC idle (4) and busy (3; 14 cores kept at work) (2026-12-22) | recorded data | ENOUGH at 57 to 67 s; the check of the recording agreed and the validation passed, 7 of 7. With the print decided by the first 8 pictures: ENOUGH at 36 and 44 s, refused both times |
+| `cam_april` beside the test suite and a build, while ENOUGH still waited for the pause after each trial fit, 3 times (2026-12-22) | recorded data | 2 of 3 reached their end (72 s) without ENOUGH, though the recording was enough and passed; hence no pause then. Not repeated under the same load: the row above had another |
+| `cam_checkerboard` (EuRoC), which was not used to choose the margin, stopped at ENOUGH, 3 times (2026-12-22) | recorded data | ENOUGH at 47 s, agreed, passed, 3 of 3 |
+| Rig recording of 2026-12-11 at 19:16 to its end, 3 times: before, and twice after (2026-12-22) | recorded data | never ENOUGH while collecting; NOT ENOUGH after Stop (930 of 948 px). Before, it was calculated anyway and failed; now it is not calculated |
+| Six simulated live sessions each over the stored corners of three recordings, stopped at ENOUGH, 2, 5 and 10 s later (2026-12-22) | recorded data, simulated timing | refused after Stop, before: `cam_april` 3, 1, 1, 0 of 6, `cam_checkerboard` 3, 2, 0, 0, the rig's 1 of the 1 that said ENOUGH; with the margin 0 for the first two, and the rig's never said ENOUGH. Another rig recording never did under any rule; a third was not simulated. ENOUGH comes later: median 61 instead of 53 s, and 64 instead of 39 s |
 | `coverage_fraction` before and after the cells got their own function, 500 random sets of corners, also on and beyond the image edge | synthetic | equal |
 | EuRoC `imu_april` and the rig's camera-IMU recording of 2026-12-16 played through the page with the turning guide (2026-12-18) | recorded data | EuRoC: every ring full and green, ENOUGH, passed; rig: every ring short, z then y asked for as in the sentence, NOT ENOUGH and failed, as before; no guide on either result. All eight pictures were looked at |
 | A synthetic 30 s LiDAR + IMU recording (32 beams) through the page, replayed with simulated arrival times (`test_gui_simple`, 2026-12-18) | synthetic, real widgets | ENOUGH; passed as a candidate; used as a candidate, with the caution shown; "Candidate in use", also with live sensors set; never "Calibrated". About 50 s, 273 s with ASan |

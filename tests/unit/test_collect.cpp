@@ -186,6 +186,58 @@ TEST(CollectVerdictTest, IntrinsicsNeedWhatTheValidatorChecks) {
   EXPECT_FALSE(judge_intrinsics({}, {}, {}).enough);
 }
 
+// ENOUGH while collecting has to outlast what still moves: seen on a rig recording of 2026-12-11, where the principal
+// point of the trial fits took the reach needed from 946 to 952 px, and other pictures after Stop reached 17 px less far.
+TEST(CollectVerdictTest, EnoughIsSteadyWhileCollecting) {
+  CaptureCoverage c;
+  c.x = c.y = c.size = c.skew = 1, c.accepted = 30;
+  RadialReach r;
+  r.width = 1920, r.height = 1200, r.centre_x = 955, r.centre_y = 578, r.covered = 0.8, r.cell_px = 200;
+  const TrialFit t{24, true, 8.0, 0.3};
+  const auto at = [&](double supported, double spare, double needed) {
+    r.supported_px = supported, r.spare_px = spare, r.area_px = needed + r.cell_px;
+    r.state = supported >= needed ? RadialReach::State::Tolerated : RadialReach::State::Short;
+    return r;
+  };
+  const auto live = [&](const RadialReach& now, bool said, bool settled = true) { return judge_intrinsics_live(c, now, now, t, {}, settled, said); };
+  // As it was: the limits alone are just met, by two pictures.
+  EXPECT_TRUE(judge_intrinsics(c, at(947, 940, 946), t).enough);
+  auto v = live(at(947, 940, 946), false);
+  EXPECT_FALSE(v.enough);
+  EXPECT_NE(v.next.find("corner of the picture"), std::string::npos) << v.next;
+  EXPECT_LT(v.map.reached_px, v.map.needed_px);  // the circles say the same as the words
+  // Two pictures far out are not enough, whatever the third falls short by; three with a margin are.
+  EXPECT_FALSE(live(at(1100, 940, 946), false).enough);
+  EXPECT_FALSE(live(at(1100, 950, 946), false).enough);
+  v = live(at(975, 962, 946), false);
+  EXPECT_TRUE(v.enough);
+  EXPECT_EQ(v.next, "Press Compute.");
+  EXPECT_GE(v.map.reached_px, v.map.needed_px);
+  // Said, it stays while the needed reach moves and one of the pictures is lost; not when the data no longer meets it.
+  EXPECT_TRUE(live(at(975, 962, 965), true).enough);
+  EXPECT_FALSE(live(at(975, 962, 965), false).enough);
+  EXPECT_FALSE(live(at(960, 955, 965), true).enough);
+  // The other limits have a margin too.
+  at(1100, 1000, 946);
+  for (const auto& [tilt, rms, pictures] : {std::tuple{5.5, 0.3, 30}, {8.0, 0.98, 30}, {8.0, 0.3, 17}}) {
+    c.accepted = static_cast<std::size_t>(pictures);
+    const TrialFit near{24, true, tilt, rms};
+    EXPECT_TRUE(judge_intrinsics(c, r, near).enough);
+    v = judge_intrinsics_live(c, r, r, near, {}, true, false);
+    EXPECT_FALSE(v.enough) << tilt << " " << rms << " " << pictures;
+    EXPECT_NE(v.next, "Press Compute.");
+    EXPECT_TRUE(judge_intrinsics_live(c, r, r, near, {}, true, true).enough);
+  }
+  c.accepted = 30;
+  // The newest pictures are not in the trial fit yet, or how the board is printed is not decided: a moment more.
+  RadialReach before = r;
+  before.spare_px = 900;
+  v = judge_intrinsics_live(c, r, before, t, {}, true, false);
+  EXPECT_FALSE(v.enough);
+  EXPECT_NE(v.next.find("hold on"), std::string::npos) << v.next;
+  EXPECT_FALSE(live(r, false, false).enough);
+}
+
 // The map is drawn with the numbers the bars are judged by (docs/direction.md, rule 5).
 TEST(CollectVerdictTest, TheMapShowsTheRuleThatDecides) {
   CaptureCoverage c;
@@ -227,6 +279,50 @@ TEST_F(CollectTest, LimitsAreTheValidatorsDefaults) {
   EXPECT_EQ(l.tilt_deg, algorithms::find_check(algo->info(), "pose_diversity")->default_threshold.get<double>());
   EXPECT_EQ(l.rms_px, algorithms::find_check(algo->info(), "rms_px")->default_threshold.get<double>());
   EXPECT_EQ(l.covered, algorithms::find_check(algo->info(), "coverage_fraction")->default_threshold.get<double>());
+}
+
+// The reach after Stop is the one the validation finds: a picture the run drops as an outlier reaches nothing. EuRoC
+// cam_april, 2026-12-22: the recording was judged with it, and the result failed at 444 of 453 px.
+TEST_F(CollectTest, APictureTheRunDropsSupportsNothing) {
+  auto images = board_images(45);
+  const auto far = [](const CaptureFrame& f) {
+    double r = 0;
+    for (const auto& c : f.corners) r = std::max(r, std::hypot(c[0] - 320.0, c[1] - 240.0));
+    return r;
+  };
+  // The three pictures that reach furthest are bent: their corners do not fit a flat board.
+  auto probe = CaptureSession::live(kBoard).value();
+  std::vector<std::pair<double, std::size_t>> reach;
+  for (std::size_t i = 0; i < images.size(); ++i) reach.emplace_back(far(probe->push(sample(images[i], static_cast<std::int64_t>(i + 1) * 100'000'000)).value()), i);
+  std::sort(reach.rbegin(), reach.rend());
+  for (int k = 0; k < 3; ++k) {
+    cv::Mat& img = images[reach[static_cast<std::size_t>(k)].second];
+    cv::Mat mx(img.size(), CV_32F), my(img.size(), CV_32F), bent;
+    for (int y = 0; y < img.rows; ++y) {
+      for (int x = 0; x < img.cols; ++x) mx.at<float>(y, x) = static_cast<float>(x), my.at<float>(y, x) = static_cast<float>(y + 5 * std::sin(x / 25.0));
+    }
+    cv::remap(img, bent, mx, my, cv::INTER_LINEAR, cv::BORDER_REPLICATE);
+    img = bent;
+  }
+  auto dev = std::make_unique<ScriptedDevice>();
+  dev->images = images, dev->repeats = 3;
+  auto c = Collector::start(*engine_, std::move(dev), request(CollectKind::CameraIntrinsics)).value();
+  const auto s = wait(*c, 300);
+  ASSERT_EQ(s.state, CollectState::Ready) << s.error;
+  auto task = engine_->create_task(c->task().value());
+  ASSERT_TRUE(task.ok());
+  auto run = engine_->start_run(task.value().id).value()->wait();
+  ASSERT_TRUE(run.ok());
+  ASSERT_FALSE(run.value().selection["rejected_frames"].empty()) << "nothing was dropped: the test shows nothing";
+  const auto val = engine_->validate(run.value().id, model::ValidationMode::Acceptance).value();
+  const auto& area = val.data["area_of_use"];
+  EXPECT_NEAR(s.verdict.map.reached_px, area["supported_radius_px"].get<double>(), 0.5);
+  EXPECT_NEAR(s.verdict.map.centre_x, area["principal_point"][0].get<double>(), 0.5);
+  for (const auto& check : val.checks) {
+    if (check.id != "radial_coverage") continue;
+    const auto bar = std::find_if(s.verdict.bars.begin(), s.verdict.bars.end(), [](const auto& b) { return b.id == "reach"; });
+    EXPECT_EQ(bar->ok, check.status == model::CheckStatus::Passed);
+  }
 }
 
 // This test only reads whether the gates are open; it neither opens them nor a topic.
@@ -672,7 +768,7 @@ TEST(CollectVerdictTest, NotesOfAResultDecideNothing) {
 // The live view saw pictures that never reached the disk: the recording decides, and the page says that it changed.
 TEST_F(CollectTest, TheRecordingDecidesAgainstTheLiveView) {
   auto dev = std::make_unique<ScriptedDevice>();
-  dev->images = board_images(45);
+  dev->images = board_images_with_margin();
   dev->repeats = 2;
   dev->stamps_stop_after = 10;
   auto r = request(CollectKind::CameraIntrinsics);
@@ -690,7 +786,7 @@ TEST_F(CollectTest, TheRecordingDecidesAgainstTheLiveView) {
   EXPECT_TRUE(live);
   EXPECT_FALSE(s.verdict.enough);
   ASSERT_FALSE(s.verdict.notes.empty());
-  EXPECT_NE(s.verdict.notes.back().find("looked like enough"), std::string::npos) << s.verdict.notes.back();
+  EXPECT_NE(s.verdict.notes.front().find("looked like enough"), std::string::npos) << s.verdict.notes.front();
   ASSERT_FALSE(s.warnings.empty());
   EXPECT_NE(s.warnings.front().find("80 of 90 pictures could not be written"), std::string::npos) << s.warnings.front();
 }
@@ -779,6 +875,37 @@ TEST_F(CollectTest, TheBoardIsDecidedFromTheRecordingNotFromOnePicture) {
   ASSERT_TRUE(normal.ok());
   EXPECT_EQ(normal.value()->resolved_target()["separate_corners"], 0);
   EXPECT_EQ(c.value()->task().value().settings["target"], normal.value()->resolved_target());
+}
+
+// How the board is printed is guessed from one picture, then decided over the collection; what was taken with a wrong guess
+// is searched again. EuRoC cam_april: the guess took 101 pictures where the recording gave 31, and ENOUGH was said of them.
+TEST_F(CollectTest, TheLiveViewDoesNotKeepAWrongGuessOfTheBoard) {
+  const cv::Mat tags = cv::imread(std::string(MSCAL_FIXTURES_DIR) + "/images/aprilgrid_synthetic/aprilgrid_3x3.png", cv::IMREAD_GRAYSCALE);
+  ASSERT_FALSE(tags.empty());
+  cv::Mat joined = tags.clone();
+  for (int k : {120, 276, 432}) {
+    cv::line(joined, {60, k}, {492, k}, cv::Scalar(0), 1);
+    cv::line(joined, {k, 60}, {k, 492}, cv::Scalar(0), 1);
+  }
+  const Json board = {{"type", "aprilgrid"}, {"tag_rows", 3}, {"tag_cols", 3}, {"tag_size_m", 0.096}, {"tag_spacing", 0.625}};
+  auto s = CaptureSession::live(board).value();
+  EXPECT_FALSE(s->board_settled());
+  ASSERT_TRUE(s->push(sample(joined, 1)).ok());
+  ASSERT_EQ(s->resolved_target()["separate_corners"], 1);
+  ASSERT_TRUE(s->accept(0).ok());
+  ASSERT_TRUE(s->push(sample(tags, 100'000'000)).ok());
+  ASSERT_TRUE(s->accept(1).ok());  // the same board, found with either guess
+  std::int64_t t = 100'000'000;
+  for (int i = 0; i < 2000 && !s->board_settled(); ++i) {
+    ASSERT_TRUE(s->push(sample(tags, t += 200'000'000)).ok());
+    if (i > 2) std::this_thread::sleep_for(std::chrono::milliseconds(10));  // the decision runs beside the search
+  }
+  ASSERT_TRUE(s->board_settled());
+  EXPECT_EQ(s->resolved_target()["separate_corners"], 0);
+  EXPECT_EQ(s->accepted(), std::vector<std::size_t>{1});  // searched again: the first does not show the board that way
+  EXPECT_FALSE(s->frame(0).value().detected);
+  // A board that is stated in full, or that has no such question, is settled from the start.
+  EXPECT_TRUE(CaptureSession::live(kBoard).value()->board_settled());
 }
 
 // Anything missing from a recording that otherwise looks complete must be said.
