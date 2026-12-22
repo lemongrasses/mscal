@@ -9,6 +9,7 @@ target_include_directories(test_camera_intrinsics PRIVATE ${PROJECT_SOURCE_DIR}/
 mscal_add_test(test_engine SOURCES test_engine.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_capture SOURCES test_capture.cpp LIBS mscal::engine mscal::targets opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_collect SOURCES test_collect.cpp LIBS mscal::engine mscal::devices mscal::targets opencv_calib3d opencv_imgcodecs)
+mscal_add_test(test_sensor_pose SOURCES test_sensor_pose.cpp LIBS mscal::engine)
 mscal_add_test(test_workflow SOURCES test_workflow.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_evidence SOURCES test_evidence.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_imu_capture SOURCES test_imu_capture.cpp LIBS mscal::engine)

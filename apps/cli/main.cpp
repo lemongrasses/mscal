@@ -22,6 +22,7 @@
 #include "mscal/devices/recording_check.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/collect.hpp"
+#include "mscal/engine/sensor_pose.hpp"
 #include "mscal/engine/recording.hpp"
 #include "mscal/engine/workflow.hpp"
 #include "mscal/engine/timing.hpp"
@@ -105,6 +106,14 @@ std::string val_str(const Json& j) {
   if (j.is_null()) return "-";
   if (j.is_number_float()) return fmt(j.get<double>());
   return j.dump();
+}
+
+// Where one sensor sits relative to the other, with the numbers and the sentence of the GUI's drawing.
+void print_pose(const std::optional<mscal::engine::SensorPose>& pose, bool with_note = false) {
+  if (!pose) return;
+  std::cout << "  " << pose->sentence << "\n";
+  for (const auto& n : pose->numbers) std::cout << "    " << n << "\n";
+  if (with_note && !pose->note.empty()) std::cout << "  note: " << pose->note << "\n";
 }
 
 void print_validation(Engine& eng, const model::Validation& v) {
@@ -584,6 +593,7 @@ int main(int argc, char** argv) {
     auto v = eng->validate(id.value(), v_explore ? model::ValidationMode::Exploratory : model::ValidationMode::Acceptance);
     if (!v.ok()) { rc = fail(v.error()); return; }
     print_validation(*eng, v.value());
+    if (const auto r = eng->store().run(id.value()); r.ok()) print_pose(mscal::engine::sensor_pose(*eng, r.value(), &v.value()), true);
     if (v.value().outcome != model::Outcome::Passed) rc = 3;
   });
 
@@ -644,6 +654,7 @@ int main(int argc, char** argv) {
       std::cout << s.slot_key << "\n  active run " << s.active.run_id << " (validation " << s.active.validation_id
                 << ", adopted " << s.active.at << ")\n  state " << label.label << "\n";
       for (const auto& r : s.reasons) std::cout << "    - " << r << "\n";
+      print_pose(mscal::engine::sensor_pose(*eng, s.run, &s.validation), true);
       for (const auto& n : s.notices) std::cout << "  note: " << n << "\n";
       if (!label.caution.empty()) std::cout << "  caution: " << label.caution << "\n";
     }
@@ -1150,7 +1161,12 @@ int main(int argc, char** argv) {
     const auto result = en::collect_result(req.kind, done.value(), val.value());
     for (const auto& b : result.bars) std::printf("  %-22s %s %s\n", b.label.c_str(), b.ok ? "ok " : "NO ", b.text.c_str());
     for (const auto& a : result.advice) std::cout << "  to do: " << a << "\n";
+    const auto pose = en::sensor_pose(*eng, done.value(), &val.value());
+    print_pose(pose);
     for (const auto& n : result.notes) std::cout << "  note: " << n << "\n";
+    if (pose && !pose->note.empty() && std::find(result.notes.begin(), result.notes.end(), pose->note) == result.notes.end()) {
+      std::cout << "  note: " << pose->note << "\n";
+    }
     for (const auto& d : result.details) std::cout << "  details: " << d << "\n";
     if (val.value().outcome != mscal::model::Outcome::Passed) rc = 3;
     else if (const auto caution = en::describe_run(*eng, done.value()).caution; !caution.empty()) {

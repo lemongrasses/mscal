@@ -15,6 +15,7 @@
 #include "mscal/core/ids.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/evidence.hpp"
+#include "pose_scene.hpp"
 #include "synthetic.hpp"
 
 namespace mscal::engine {
@@ -74,6 +75,27 @@ class EvidenceTest : public ::testing::Test {
   fs::path base_;
   std::unique_ptr<Engine> engine_;
 };
+
+// A rotation-only result holds no position (null): it opens and says so. It ended the program before.
+TEST_F(EvidenceTest, ARotationOnlyResultOpens) {
+  auto r = testing::pose_run("camera_imu_rotation");
+  r.id = new_id("run");
+  r.diagnostics = {{"segments", {{"rotation_diff_deg", 0.1}, {"timeshift_diff_ms", 0.2}}}};
+  ASSERT_TRUE(engine_->store().begin_run(r).ok());
+  const auto sealed = engine_->store().seal_run(r);
+  ASSERT_TRUE(sealed.ok()) << sealed.error().to_string();
+  const auto ev = result_evidence(*engine_, r.id);
+  ASSERT_TRUE(ev.ok()) << ev.error().to_string();
+  const auto& rows = ev.value().summary;
+  const auto t = std::find_if(rows.begin(), rows.end(), [](const auto& x) { return x.first == "Translation"; });
+  ASSERT_NE(t, rows.end());
+  EXPECT_EQ(t->second, "not estimated");
+  for (const auto& table : ev.value().tables) {
+    for (const auto& row : table.rows) EXPECT_NE(row.front(), "translation");
+  }
+  ASSERT_TRUE(ev.value().pose.has_value());
+  EXPECT_FALSE(ev.value().pose->has_position);
+}
 
 TEST_F(EvidenceTest, CameraIntrinsicsResidualsViewsAndHints) {
   const fs::path images = base_ / "board";

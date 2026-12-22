@@ -25,6 +25,7 @@
 #include "mscal/devices/sources.hpp"
 #include "mscal/engine/evidence.hpp"
 #include "mscal/engine/recording.hpp"
+#include "mscal/engine/sensor_pose.hpp"
 #include "mscal/engine/timing.hpp"
 #include "sample_gray.hpp"
 
@@ -293,10 +294,7 @@ std::vector<std::string> collect_result_notes(CollectKind kind, const model::Run
   std::vector<std::string> notes;
   if (const std::string by_hand = chosen_by_hand(run.settings); !by_hand.empty()) notes.push_back("Pictures chosen by hand: " + by_hand + ".");
   if (const std::string t = data::stream_times_note(run.diagnostics); !t.empty()) notes.push_back(t + ".");
-  for (const auto& c : validation.checks) {
-    if (kind != CollectKind::CameraImu || c.id != "lever_arm_support" || c.status != model::CheckStatus::Failed || c.reason.empty()) continue;
-    notes.push_back("About the distance between camera and IMU: " + c.reason + ".");
-  }
+  if (const std::string n = position_note(to_string(kind), validation, true); !n.empty()) notes.push_back(n);
   return notes;
 }
 

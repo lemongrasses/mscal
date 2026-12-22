@@ -6,11 +6,13 @@
 // failed checks come with advice for that kind. Plain types: the GUI draws them.
 
 #include <array>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "mscal/core/result.hpp"
+#include "mscal/engine/sensor_pose.hpp"
 
 namespace mscal::engine {
 
@@ -87,6 +89,7 @@ struct ResultEvidence {
   std::vector<std::string> run_failure;
   std::vector<QualityHint> hints;
   std::string caution;  // the algorithm's caution (e.g. accuracy not formally accepted)
+  std::optional<SensorPose> pose;  // where the sensors are, of a kind that has an extrinsic
   std::vector<Plot> plots;
   std::vector<EvidenceTable> tables;
   std::vector<ViewOverlay> views;  // worst first

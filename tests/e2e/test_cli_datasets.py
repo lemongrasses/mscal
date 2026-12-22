@@ -9,6 +9,7 @@ usage: test_cli_datasets.py <path to mscal>
 import glob
 import json
 import os
+import re
 import sys
 
 from mscal_e2e import SKIP, Cli, check, slot_of
@@ -210,6 +211,20 @@ def euroc_camera_imu(binary):
         out = cli("validate", "latest")
         check(": passed" in out.splitlines()[0], out)
         print(f"EuRoC camera-IMU translation: {dt_mm:.1f} mm from T_BS^-1")
+        # What is drawn and said of it (engine::sensor_pose): the camera in the IMU's axes, which is what T_BS documents, so
+        # nothing is inverted here. Reference comparison; the guards are regression guards, not acceptance limits. The side
+        # is checked where the documented offset is larger than the guard (x, y; z is only 1 cm).
+        line = next(l for l in out.splitlines() if "Position of the camera in the IMU's axes" in l)
+        shown = [float(v.replace("−", "-")) / 100 for v in re.findall(r"[xyz] ([+−]?[0-9.]+) cm", line)]
+        check(len(shown) == 3, line)
+        off_mm = 1000 * math.dist(shown, t_bs)
+        check(off_mm < 20.0, f"shown {line.strip()}: {off_mm:.1f} mm from T_BS {t_bs}")
+        check(all(shown[i] * t_bs[i] > 0 for i in (0, 1)), f"wrong side: {line.strip()}, T_BS {t_bs}")
+        for name, column in (("x (right in the picture)", 0), ("y (down in the picture)", 1), ("z (viewing direction)", 2)):
+            axis = max(range(3), key=lambda i: abs(Rbs[i][column]))
+            expected = f"Camera {name}: IMU {'+' if Rbs[axis][column] > 0 else '−'}{'xyz'[axis]},"
+            check(expected in out, f"not said: {expected}\n{out}")
+        print(f"EuRoC camera-IMU drawing: {off_mm:.1f} mm from T_BS, same sides and axes")
         area_report(run, "EuRoC camera-IMU")
 
         def euroc_angle(R):

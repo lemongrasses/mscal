@@ -1,6 +1,6 @@
 add_library(mscal_engine src/engine.cpp src/export.cpp src/param_formats.cpp src/capture.cpp src/workflow.cpp
   src/evidence.cpp src/imu_capture.cpp src/camera_imu_capture.cpp src/lidar_imu_capture.cpp src/recording.cpp
-  src/lidar_camera_capture.cpp src/timing.cpp src/collect.cpp)
+  src/lidar_camera_capture.cpp src/timing.cpp src/collect.cpp src/sensor_pose.cpp)
 add_library(mscal::engine ALIAS mscal_engine)
 target_include_directories(mscal_engine PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include
   PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)  # capture, evidence: camera_intrinsics internals; capture sessions: GyroSeries, normal_diversity

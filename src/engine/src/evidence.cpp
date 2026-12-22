@@ -70,6 +70,7 @@ std::array<double, 3> rpy_deg(const Json& R) {
 }
 
 std::string vec_mm(const Json& t) {
+  if (!t.is_array() || t.size() != 3) return "not estimated";  // a rotation-only result holds null
   return fmt(t[0].get<double>() * 1e3, 1) + ", " + fmt(t[1].get<double>() * 1e3, 1) + ", " + fmt(t[2].get<double>() * 1e3, 1) +
          " mm  (|t| " + fmt(std::sqrt(std::pow(t[0].get<double>(), 2) + std::pow(t[1].get<double>(), 2) +
                                         std::pow(t[2].get<double>(), 2)) * 1e3, 1) + " mm)";
@@ -595,8 +596,10 @@ void motion_common(Ctx& c, const char* T_key, const char* shift_key, const char*
     };
     t.rows.push_back({"rotation", fmt(num(sg, "rotation_diff_deg"), 3) + "°", limit("segment_rotation_diff", 1, 2, "°")});
     t.rows.push_back({"time shift", fmt(num(sg, "timeshift_diff_ms"), 2) + " ms", limit("segment_timeshift_diff", 1, 1, " ms")});
-    t.rows.push_back({"translation", fmt(num(sg, "translation_diff_m") * 1e3, 1) + " mm",
-                      limit("segment_translation_diff", 1e3, 0, " mm")});
+    if (std::isfinite(num(sg, "translation_diff_m"))) {
+      t.rows.push_back({"translation", fmt(num(sg, "translation_diff_m") * 1e3, 1) + " mm",
+                        limit("segment_translation_diff", 1e3, 0, " mm")});
+    }
     c.ev.tables.push_back(t);
   }
   if (d.contains("accel")) {
@@ -803,6 +806,7 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
     if (const auto it = checklist.find(run.kind); it != checklist.end()) ev.run_failure.push_back(it->second);
     return ev;
   }
+  ev.pose = sensor_pose(engine, run, val);
   Ctx c{engine, run, engine.store().run_dir(run.id), val, ev};
   if (run.kind == "camera_intrinsics") camera_intrinsics(c);
   else if (run.kind == "imu_noise") imu_noise(c);
