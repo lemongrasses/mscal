@@ -11,13 +11,13 @@ says otherwise about the GUI, this one counts. It does not change the guardrails
 - 2026-12-18, to the simple-page session, about screenshots of the simple page (as that session reports it): "I think this should be what
   the gui I really want it to be. and just need a advanced improve of how to show it. but it really simple to know."
 
-## Who does what (owner, 2026-12-18)
+## Who does what (owner, 2026-12-18; sessions as of 2026-12-22)
 
 | | |
 |---|---|
 | Owner | Decides the direction, tries the program, says what is good and bad |
-| Core session | Keeps the core design and this page, watches and reviews the work, reports to the owner, turns what the owner found into rules |
-| Simple-page session | Does the work and writes its record: code, tests, ADR-0008, the guide, evidence |
+| Managing session | Keeps the core design and this page, opens a session for each task, reviews and brings the work together in `main`, reports to the owner, turns what the owner found into rules. It does not build |
+| A session for each task | Does the work and writes its record: code, tests, the ADR, the guide, evidence. It commits in a folder and branch of its own, which go when the work is in `main` |
 
 Only the owner approves a merge, a push, an installation or the use of hardware. Neither session can do that for the other.
 
@@ -31,7 +31,9 @@ The first two are the owner's; 3 to 8 are how the core session applies them, unt
    under *Details*.
 4. **A serious warning is always in words**, on the screen itself. No meaning by colour alone: also a sign or a shape.
 5. **A picture shows the rule the program checks**, with the same limit. Never ready on the screen and failed in the check because of the
-   drawing. What only advises looks different from what decides.
+   drawing. What only advises looks different from what decides. While collecting, the page may ask for a little more than the
+   check does, never for less, so that ENOUGH still holds after Stop; the recording and the result are judged by the limits
+   themselves (2026-12-22, ADR-0008 "Steady while collecting").
 6. **The engine measures, the page draws.** Positions, shares and limits come from `engine`; the page works out no verdict and no limit.
    `mscal collect` gives the same answer in text.
 7. **Simple screens, unchanged safety.** Originals are never edited, sealed records stay sealed, checks and limits are not loosened for a
