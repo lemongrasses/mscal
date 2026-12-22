@@ -65,6 +65,22 @@ class CaptureTest : public ::testing::Test {
   std::string dataset_;
 };
 
+TEST(CaptureThreads, TwoCoresAreLeftToTheDriversAndThePage) {
+  const std::vector<std::pair<unsigned, unsigned>> cores_threads{{0, 1}, {1, 1}, {2, 1}, {3, 1}, {4, 2}, {8, 6}, {10, 8}, {32, 8}};
+  for (const auto& [cores, threads] : cores_threads) EXPECT_EQ(search_threads(cores), threads) << cores;
+}
+
+// Searched on several threads: an exception there would end the program.
+TEST_F(CaptureTest, APictureThatThrowsIsAnErrorNotTheEndOfTheProgram) {
+  auto s = CaptureSession::open(*engine_, dataset_, "", target_);
+  ASSERT_TRUE(s.ok()) << s.error().to_string();
+  testing::write_damaged_png(base_ / "images" / "0030.png");
+  const auto done = s.value()->preload({28, 29, 30, 31, 32});
+  ASSERT_FALSE(done.ok());
+  EXPECT_EQ(done.error().code, "capture.io");
+  EXPECT_NE(done.error().message.find("0030.png"), std::string::npos);
+}
+
 TEST_F(CaptureTest, AcceptanceCoverageAndTask) {
   auto s = CaptureSession::open(*engine_, dataset_, "", target_);
   ASSERT_TRUE(s.ok()) << s.error().to_string();

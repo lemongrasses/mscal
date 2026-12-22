@@ -12,6 +12,7 @@
 #include <numeric>
 #include <optional>
 #include <set>
+#include <stdexcept>
 #include <thread>
 
 #include <opencv2/calib3d.hpp>
@@ -686,7 +687,14 @@ std::vector<std::size_t> spread(std::size_t n, std::size_t m) {
 Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target,
                                              const std::vector<data::ImageFrame>& frames,
                                              const CancelToken& cancel, const ProgressFn& progress, Json* probe, int threads) {
-  return resolve_target(target, frames.size(), [&](std::size_t i) { return data::read_gray(frames[i].path); }, cancel, progress, probe, false, threads);
+  const auto picture = [&](std::size_t i) {
+    try {
+      return data::read_gray(frames[i].path);
+    } catch (const std::exception& e) {
+      throw std::runtime_error(frames[i].path.string() + ": " + e.what());  // which one; becomes the error in probe_open_prints()
+    }
+  };
+  return resolve_target(target, frames.size(), picture, cancel, progress, probe, false, threads);
 }
 
 namespace {
@@ -826,10 +834,18 @@ Result<PrintEvidence> probe_open_prints(const targets::AprilGrid& grid, std::siz
   std::atomic<bool> stop{false};
   std::mutex mu;
   std::optional<Error> error;
+  // An exception must not leave a thread: that ends the program. A picture with a damaged size is enough for one.
+  const auto search = [&](std::size_t k, PrintDetectors& detectors) -> Result<PrintEvidence> {
+    try {
+      return probe_prints(grid, prints, 1, [&](std::size_t) { return gray_image(k); }, cancel, fast, detectors);
+    } catch (const std::exception& e) {
+      return make_error("detect.error", std::string("a picture cannot be searched for the board: ") + e.what());
+    }
+  };
   const auto work = [&] {
     PrintDetectors detectors;
     for (std::size_t k; !stop && (k = next++) < count;) {
-      auto r = probe_prints(grid, prints, 1, [&](std::size_t) { return gray_image(k); }, cancel, fast, detectors);
+      auto r = search(k, detectors);
       if (r.ok()) {
         each[k] = std::move(r).value();
         continue;
@@ -840,7 +856,10 @@ Result<PrintEvidence> probe_open_prints(const targets::AprilGrid& grid, std::siz
     }
   };
   std::vector<std::thread> pool;
-  for (std::size_t t = 1; t < std::min(wanted, count); ++t) pool.emplace_back(work);
+  try {
+    for (std::size_t t = 1; t < std::min(wanted, count); ++t) pool.emplace_back(work);
+  } catch (const std::exception&) {  // no more threads to be had: those there are do it
+  }
   work();
   for (auto& t : pool) t.join();
   if (error) return *error;
@@ -918,14 +937,21 @@ Result<DetectionBatch> detect_frames(const std::vector<data::ImageFrame>& frames
     }
     for (;;) {
       const std::size_t k = next.fetch_add(1);
-      if (k >= picked.size() || cancel.requested()) break;
-      cv::Mat gray = data::read_gray(frames[picked[k]].path);
-      if (!gray.empty()) {
-        {
-          std::lock_guard<std::mutex> g(mu);
-          if (out.image_size.area() == 0) out.image_size = gray.size();
+      if (k >= picked.size() || cancel.requested() || error) break;
+      try {  // an exception that leaves a thread ends the program
+        cv::Mat gray = data::read_gray(frames[picked[k]].path);
+        if (!gray.empty()) {
+          {
+            std::lock_guard<std::mutex> g(mu);
+            if (out.image_size.area() == 0) out.image_size = gray.size();
+          }
+          out.detections[k] = d.value()->detect(gray);
         }
-        out.detections[k] = d.value()->detect(gray);
+      } catch (const std::exception& e) {
+        std::lock_guard<std::mutex> g(mu);
+        error_msg = "cannot search " + frames[picked[k]].path.string() + ": " + e.what();
+        error = true;
+        return;
       }
       finished.fetch_add(1);
     }

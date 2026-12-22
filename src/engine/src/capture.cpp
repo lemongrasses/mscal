@@ -372,6 +372,8 @@ std::vector<int> CaptureSession::corner_ids(std::size_t index) const {
 
 const Json& CaptureSession::resolved_target() const { return impl_->target_json; }
 
+unsigned search_threads(unsigned cores) { return cores > 2 ? std::min(cores - 2, 8u) : 1; }
+
 Status CaptureSession::preload(const std::vector<std::size_t>& indices, const std::function<bool(std::size_t)>& on_done) {
   if (impl_->dataset_id.empty()) return ok_status();
   std::vector<std::size_t> todo;
@@ -383,9 +385,8 @@ Status CaptureSession::preload(const std::vector<std::size_t>& indices, const st
   std::atomic<bool> stop{false};
   std::size_t done = 0;
   std::optional<Error> error;
-  // Half of the computer: a rig's drivers and recorder run beside this.
   const unsigned stated = stated_threads();
-  const std::size_t n = std::min<std::size_t>(stated > 0 ? stated : std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u), todo.size());
+  const std::size_t n = std::min<std::size_t>(stated > 0 ? stated : search_threads(std::thread::hardware_concurrency()), todo.size());
   std::vector<std::thread> pool;
   for (std::size_t t = 0; t < n; ++t) {
     pool.emplace_back([&] {
@@ -398,9 +399,13 @@ Status CaptureSession::preload(const std::vector<std::size_t>& indices, const st
       if (!det.ok()) return give_up(det.error());
       for (std::size_t k; !stop && (k = next++) < todo.size();) {
         const auto& f = impl_->frames[todo[k]];
-        const cv::Mat gray = data::read_gray(f.path);
-        if (gray.empty()) return give_up(make_error("capture.io", "cannot read " + f.path.string()));
-        impl_->analyse(todo[k], f.timestamp_ns, gray, f.path.string(), fs::relative(f.path, impl_->root).generic_string(), *det.value(), &mu);
+        try {  // an exception that leaves a thread ends the program
+          const cv::Mat gray = data::read_gray(f.path);
+          if (gray.empty()) return give_up(make_error("capture.io", "cannot read " + f.path.string()));
+          impl_->analyse(todo[k], f.timestamp_ns, gray, f.path.string(), fs::relative(f.path, impl_->root).generic_string(), *det.value(), &mu);
+        } catch (const std::exception& e) {
+          return give_up(make_error("capture.io", "cannot search " + f.path.string() + ": " + e.what()));
+        }
         std::lock_guard<std::mutex> lock(mu);
         if (on_done && !on_done(++done)) stop = true;
       }

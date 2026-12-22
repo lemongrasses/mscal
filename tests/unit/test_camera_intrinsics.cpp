@@ -1,11 +1,13 @@
 // Known-answer tests for the camera intrinsics solver (synthetic evidence).
 
 #include <gtest/gtest.h>
+#include <unistd.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <filesystem>
 #include <limits>
 #include <random>
 
@@ -13,6 +15,7 @@
 #include <opencv2/imgproc.hpp>
 
 #include "camera_intrinsics/camera_intrinsics.hpp"
+#include "mscal/data/pixel_format.hpp"
 #include "synthetic.hpp"
 
 namespace mscal::algorithms::camera_intrinsics {
@@ -561,6 +564,29 @@ TEST(Print, TheEvidenceIsTheSameWithAnyNumberOfThreads) {
   const auto stopped = probe_open_prints(open, pictures.size(), picture, cancel, false, 4);
   ASSERT_FALSE(stopped.ok());
   EXPECT_EQ(stopped.error().code, "run.cancelled");
+}
+
+// OpenCV throws on a picture that says it is 40000 x 40000. In a thread that would end the program (as KI-10 did).
+TEST(Print, APictureThatThrowsIsAnErrorNotTheEndOfTheProgram) {
+  const auto dir = std::filesystem::temp_directory_path() / ("mscal_damaged_" + std::to_string(::getpid()));
+  std::filesystem::create_directories(dir);
+  const auto file = testing::write_damaged_png(dir / "1000.png");
+  ASSERT_THROW((void)data::read_gray(file), std::exception);
+  targets::AprilGrid open;
+  open.tag_rows = open.tag_cols = 3, open.tag_size_m = 0.096, open.tag_spacing = 60.0 / 96.0;
+  const std::vector<data::ImageFrame> frames(6, data::ImageFrame{1000, file});
+  const auto quiet = [](const Progress&) {};
+  for (int threads : {1, 4}) {
+    SCOPED_TRACE(threads);
+    const auto print = resolve_target(targets::TargetConfig{open}, frames, {}, quiet, nullptr, threads);
+    ASSERT_FALSE(print.ok());
+    EXPECT_EQ(print.error().code, "detect.error");
+    EXPECT_NE(print.error().message.find("1000.png"), std::string::npos);
+    const auto found = detect_frames(frames, {0, 1, 2, 3, 4, 5}, targets::TargetConfig{targets::Checkerboard{6, 9, 0.03}}, threads, {}, quiet);
+    ASSERT_FALSE(found.ok());
+    EXPECT_NE(found.error().message.find("1000.png"), std::string::npos);
+  }
+  std::filesystem::remove_all(dir);
 }
 
 // With a known answer: the way that is chosen is the one whose corners are nearer to where they really are, up to a shift of
