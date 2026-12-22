@@ -77,4 +77,4 @@ were never found separated.
 
 ## Found on the way, not changed
 
-With *separated*, all corners are off by about the same half pixel in x and in y (simulation: 0.70 px in all). See KI-18.
+With *separated*, all corners are off by about the same half pixel in x and in y (simulation: 0.70 px in all). See KI-18 (taken out since 2026-12-23).

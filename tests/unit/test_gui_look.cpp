@@ -12,13 +12,17 @@
 
 #include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QFormLayout>
 #include <QGroupBox>
 #include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QSpinBox>
 #include <QTabWidget>
+#include <QWheelEvent>
 
 #include "collect_scene.hpp"
 #include "gui.hpp"
@@ -28,6 +32,12 @@
 #include "mscal/core/ids.hpp"
 #include "mscal/devices/sources.hpp"
 #include "pose_scene.hpp"
+
+// QEvent's own friend, which QtTest uses too: Qt hands a wheel event on to the widgets around only when it comes from the window system.
+class QSpontaneKeyEvent {
+ public:
+  static void from_the_window_system(QEvent* e) { e->spont = true; }
+};
 
 namespace mscal::gui {
 namespace {
@@ -48,7 +58,7 @@ const std::map<std::string, Tone> kTones{
     {"Not finished", Tone::Attention}, {"Out of date", Tone::Attention}, {"Live sensors not available", Tone::Attention}, {"Live sensors are off", Tone::Attention},
     {"Passed", Tone::Passed}, {"Calibrated", Tone::Passed},  // only these two
     {"Passed, as a candidate", Tone::Candidate}, {"Candidate in use", Tone::Candidate},
-    {"Cannot start", Tone::Failed}, {"Stopped", Tone::Failed}, {"Nothing recorded", Tone::Failed}, {"Did not pass", Tone::Failed}, {"Cannot compute", Tone::Failed}};
+    {"Cannot start", Tone::Failed}, {"Stopped", Tone::Failed}, {"Nothing recorded", Tone::Failed}, {"Did not pass", Tone::Failed}, {"Cannot compute", Tone::Failed}, {"Do not use this result", Tone::Failed}};
 
 class GuiLook : public ::testing::Test {
  protected:
@@ -159,6 +169,8 @@ class GuiLook : public ::testing::Test {
     EXPECT_LE(scroll->widget()->minimumSizeHint().width(), scroll->viewport()->width()) << "the words are cut off at the right";
   }
   void keep(const std::string& name, QWidget* what) {
+    // What a page has replaced goes away when the program's event loop turns; a test has none, and it would be drawn over the new.
+    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     for (auto* x : what->findChildren<QPushButton*>()) {
       const QString role = x->property("role").toString();
       if (x->isVisible() && (role == "main" || role == "careful")) EXPECT_TRUE(x->isEnabled()) << name << ": " << x->text().toStdString();
@@ -222,12 +234,14 @@ class GuiLook : public ::testing::Test {
   bool computed(const std::string& name) { return until(name, [&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }); }
 
   // A result in use, as if it had been computed and adopted.
-  static model::InputBinding in_use(Engine& e, model::Run r, const std::vector<std::string>& sensors, const std::vector<model::InputBinding>& inputs) {
+  static model::InputBinding in_use(Engine& e, model::Run r, const std::vector<std::string>& sensors, const std::vector<model::InputBinding>& inputs,
+                                    const std::function<void(model::Validation&)>& change = {}) {
     r.id = new_id("run"), r.sensors = sensors, r.inputs = inputs;
     EXPECT_TRUE(e.store().begin_run(r).ok());
     r = e.store().seal_run(r).value();
     auto v = mscal::testing::pose_validation(model::Outcome::Passed);
     v.run_id = r.id;
+    if (change) change(v);
     v = e.store().add_validation(v).value();
     model::AdoptionEvent ev;
     ev.type = "adopt", ev.slot_key = model::slot_key(r.kind, sensors), ev.run_id = r.id, ev.validation_id = v.id;
@@ -235,6 +249,17 @@ class GuiLook : public ::testing::Test {
     model::InputBinding in;
     in.name = "intrinsics", in.source = "active", in.slot_key = ev.slot_key, in.run_id = r.id, in.validation_id = v.id;
     return in;
+  }
+  // Another number in a stored result, as by a hand or a bad disk.
+  static void change_a_digit(const fs::path& file) {
+    std::string all;
+    { std::ifstream f(file); all.assign(std::istreambuf_iterator<char>(f), {}); }
+    const auto at = all.find("\"translation\"");
+    ASSERT_NE(at, std::string::npos);
+    const auto digit = all.find_first_of("123456789", at);
+    ASSERT_NE(digit, std::string::npos);
+    all[digit] = all[digit] == '9' ? '8' : static_cast<char>(all[digit] + 1);
+    std::ofstream(file) << all;
   }
   static model::Run intrinsics() {
     model::Run r;
@@ -406,6 +431,9 @@ TEST_F(GuiLook, ResultsInUseAndOutOfDate) {
   page().choose(CollectKind::CameraImu);
   EXPECT_EQ(headline(), "Calibrated");
   look("30_sensors_in_use");
+  const auto* since = page().findChild<QLabel*>("simple_hint");
+  ASSERT_TRUE(since->toolTip().endsWith("Z")) << since->toolTip().toStdString();
+  EXPECT_TRUE(since->text().contains("since " + local_time(ss(since->toolTip())).left(10))) << since->text().toStdString();
   page().choose(CollectKind::LidarImu);
   EXPECT_EQ(headline(), "Candidate in use");
   look("31_candidate_in_use");
@@ -418,6 +446,115 @@ TEST_F(GuiLook, ResultsInUseAndOutOfDate) {
   page().choose(CollectKind::CameraImu);
   EXPECT_EQ(headline(), "Out of date");
   look("32_out_of_date");
+  const QString why = page().findChild<QLabel*>("simple_notes")->text();  // the sensor by its name; what is copied holds no hidden marks
+  EXPECT_EQ(why, "The result of step 1 (Camera) changed after this was computed.");
+  EXPECT_TRUE(page().findChild<QLabel*>("simple_details_text")->text().contains("stale: upstream camera_intrinsics:" + qs(cam)));  // the engine's own words
+  EXPECT_TRUE(b("simple_start")->isEnabled());  // the camera's new result can be taken
+}
+
+// Step 2 with a camera calibration that is there but that no run would take: a recording for it could not be computed.
+TEST_F(GuiLook, CameraFirstAlsoWhenItsCalibrationIsOutOfDate) {
+  std::string cam, imu;
+  const fs::path ws = workspace([&](Engine& e, CollectSettings&) {
+    cam = e.add_sensor("cam0", model::SensorRole::Camera).value().id, imu = e.add_sensor("imu0", model::SensorRole::Imu).value().id;
+    // It rests on something that has been replaced since: out of date.
+    auto old = in_use(e, mscal::testing::pose_run("lidar_camera"), {"x", cam}, {});
+    old.run_id = "run_of_before";
+    in_use(e, intrinsics(), {cam}, {old});
+    const auto all = e.active_slots(false);
+    const auto it = std::find_if(all.begin(), all.end(), [&](const auto& s) { return s.slot_key == model::slot_key("camera_intrinsics", {cam}); });
+    ASSERT_NE(it, all.end());
+    EXPECT_FALSE(engine::usable_as_input(*it));
+    ASSERT_EQ(it->upstream.size(), it->issues.size());
+    EXPECT_EQ(it->upstream.front(), old.slot_key);
+  });
+  window(ws);
+  EXPECT_EQ(headline(), "Out of date");  // step 1 itself; what it rests on is no step of this page and not called one
+  EXPECT_EQ(page().findChild<QLabel*>("simple_notes")->text(), "The result of the LiDAR + camera calibration changed after this was computed.");
+  page().choose(CollectKind::CameraImu);
+  EXPECT_FALSE(b("simple_start")->isEnabled());
+  EXPECT_EQ(headline(), "Camera first");
+  EXPECT_TRUE(page().findChild<QLabel*>("simple_hint")->text().contains("out of date. Do step 1 again"));
+  look("33_camera_out_of_date");
+  w_.reset();
+  {  // with a result of step 2: that is what is spoken of, and step 1 comes first there too
+    auto e = Engine::open_workspace(ws).value();
+    model::InputBinding in;
+    for (const auto& s : e->active_slots(false)) {
+      if (s.slot_key == model::slot_key("camera_intrinsics", {cam})) in.name = "intrinsics", in.source = "active", in.slot_key = s.slot_key, in.run_id = s.run.id, in.validation_id = s.validation.id;
+    }
+    in_use(*e, mscal::testing::pose_run("camera_imu"), {cam, imu}, {in});
+  }
+  window(ws);
+  page().choose(CollectKind::CameraImu);
+  EXPECT_EQ(headline(), "Out of date");
+  EXPECT_EQ(page().findChild<QLabel*>("simple_hint")->text(), "Do step 1 again first, then this step.");
+  EXPECT_FALSE(b("simple_start")->isEnabled());
+  look("34_step_1_again");
+  w_.reset();
+  {  // its stored files changed as well: the graver headline, and still what can be done first
+    auto e = Engine::open_workspace(ws).value();
+    for (const auto& s : e->active_slots(false)) {
+      if (s.slot_key == model::slot_key("camera_imu", {cam, imu})) change_a_digit(e->store().run_dir(s.run.id) / "run.json");
+    }
+  }
+  window(ws);
+  page().choose(CollectKind::CameraImu);
+  EXPECT_EQ(headline(), "Do not use this result");
+  EXPECT_EQ(page().findChild<QLabel*>("simple_hint")->text(), "Do step 1 again first, then this step.");
+}
+
+// "Checked by an older program" is not out of date: step 2 can start.
+TEST_F(GuiLook, ACameraCheckedByAnOlderProgramIsStillTaken) {
+  const fs::path ws = workspace([&](Engine& e, CollectSettings&) {
+    const std::string cam = e.add_sensor("cam0", model::SensorRole::Camera).value().id;
+    e.add_sensor("imu0", model::SensorRole::Imu).value();
+    in_use(e, intrinsics(), {cam}, {}, [&](model::Validation& v) {
+      const auto algo = e.registry().algorithm("camera_intrinsics.opencv");
+      v.validator_id = algo->info().validator_id, v.validator_version = "0.0.1";
+    });
+    ASSERT_EQ(e.active_slots(false).size(), 1u);
+    EXPECT_FALSE(e.active_slots(false).front().notices.empty());
+    EXPECT_TRUE(engine::usable_as_input(e.active_slots(false).front()));
+  });
+  window(ws);
+  page().choose(CollectKind::CameraImu);
+  EXPECT_EQ(headline(), "Not calibrated yet");
+  EXPECT_TRUE(b("simple_start")->isEnabled());
+}
+
+// A stored result that is not what was saved: more than out of date.
+TEST_F(GuiLook, AStoredResultThatWasChangedIsNotToBeUsed) {
+  fs::path file;
+  const fs::path ws = workspace([&](Engine& e, CollectSettings&) {
+    const std::string cam = e.add_sensor("cam0", model::SensorRole::Camera).value().id, imu = e.add_sensor("imu0", model::SensorRole::Imu).value().id;
+    const auto in = in_use(e, intrinsics(), {cam}, {});
+    const auto of = in_use(e, mscal::testing::pose_run("camera_imu"), {cam, imu}, {in});
+    file = e.store().run_dir(of.run_id) / "run.json";
+  });
+  change_a_digit(file);
+  window(ws);
+  page().choose(CollectKind::CameraImu);
+  EXPECT_EQ(headline(), "Do not use this result");
+  EXPECT_TRUE(page().findChild<QLabel*>("simple_notes")->text().contains("Do not use this result."));
+  EXPECT_TRUE(b("simple_camera_imu")->text().contains("do not use"));
+  look("35_do_not_use");
+}
+
+// Every code of the engine has words here, for whatever the result rests on; the engine's own stand under Details.
+TEST(NotValidWords, EveryReasonIsSaidPlainly) {
+  using engine::SlotIssue;
+  for (const auto i : {SlotIssue::Unreadable, SlotIssue::Changed, SlotIssue::NotReevaluated, SlotIssue::FailedReevaluation, SlotIssue::StaleUpstream,
+                       SlotIssue::DatasetMissing, SlotIssue::DatasetChanged, SlotIssue::BlockedByUpstream}) {
+    for (const char* slot : {"camera_intrinsics:snr_a", "lidar_camera:snr_a,snr_b", "made_up:snr_c", ""}) {
+      const auto w = not_valid(i, slot);
+      EXPECT_FALSE(w.why.isEmpty() || w.to_do.isEmpty());
+      for (const char* raw : {"stale", "invalid", "upstream", "snr_", "_", ":snr"}) EXPECT_FALSE((w.why + w.to_do).contains(raw)) << w.why.toStdString();
+      EXPECT_EQ(w.unusable, i == SlotIssue::Unreadable || i == SlotIssue::Changed);
+      if (std::string(slot).rfind("camera_intrinsics", 0) != 0) EXPECT_FALSE((w.why + w.to_do).contains("step 1")) << w.why.toStdString();
+    }
+  }
+  EXPECT_FALSE(not_valid(SlotIssue::StaleUpstream, "made_up:snr_c").why.contains("camera", Qt::CaseInsensitive));
 }
 
 TEST_F(GuiLook, ACandidateFromStartToUse) {
@@ -452,6 +589,7 @@ TEST_F(GuiLook, ACandidateFromStartToUse) {
 TEST_F(GuiLook, FormsHaveNoHolesAndKeepTheirTickBox) {
   window(workspace());
   w_->show_simple(false);
+  w_->resize(1400, 1100);  // all of a page in view: on a lower screen it scrolls
   TargetEditor board;
   board.set_value({{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}});
   const int three = board.sizeHint().height();
@@ -479,6 +617,69 @@ TEST_F(GuiLook, FormsHaveNoHolesAndKeepTheirTickBox) {
     }
   }
   EXPECT_EQ(found, 1);
+}
+
+// On a low screen the Advanced pages scroll: the window fits, every page keeps the height it needs, and the wheel changes no setting.
+TEST_F(GuiLook, AdvancedFitsALowScreen) {
+  window(workspace());
+  w_->show_simple(false);
+  w_->resize(1280, 640);
+  auto* scroll = w_->findChild<QScrollArea*>("advanced_scroll");
+  ASSERT_NE(scroll, nullptr);
+  int spins = 0;
+  for (int i = 0; i < w_->tabs()->count(); ++i) {
+    w_->tabs()->setCurrentIndex(i);
+    for (int k = 0; k < 9; ++k) QApplication::processEvents();
+    EXPECT_EQ(w_->height(), 640);
+    keep("70_low_screen_" + std::to_string(i), w_.get());
+    for (int k = 0; k < 9; ++k) QApplication::processEvents();  // a picture lays the pages out anew
+    // The page on show has the height it needs. (A hidden page may come to need more; it gets it when shown.)
+    const auto* page = w_->tabs()->currentWidget();
+    EXPECT_GE(page->height(), page->minimumSizeHint().height()) << i;
+    EXPECT_GE(w_->tabs()->width(), w_->tabs()->minimumSizeHint().width());
+    for (auto* x : w_->tabs()->currentWidget()->findChildren<QSpinBox*>()) {
+      if (!x->isVisible() || !x->isEnabled()) continue;
+      ++spins;
+      x->clearFocus();
+      const int was = x->value(), top = scroll->verticalScrollBar()->value();
+      QWheelEvent down(QPointF(5, 5), x->mapToGlobal(QPointF(5, 5).toPoint()), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+      QSpontaneKeyEvent::from_the_window_system(&down);
+      qApp->notify(x, &down);
+      EXPECT_EQ(x->value(), was);
+      EXPECT_GT(scroll->verticalScrollBar()->value(), top);
+      scroll->verticalScrollBar()->setValue(0);
+      // After a click into it the wheel changes it, and the page stays.
+      w_->activateWindow(), QApplication::setActiveWindow(w_.get());
+      x->setFocus(Qt::MouseFocusReason);
+      ASSERT_TRUE(x->hasFocus());
+      QWheelEvent turn(QPointF(5, 5), x->mapToGlobal(QPointF(5, 5).toPoint()), QPoint(), QPoint(0, was > x->minimum() ? -120 : 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+      QSpontaneKeyEvent::from_the_window_system(&turn);
+      qApp->notify(x, &turn);
+      EXPECT_NE(x->value(), was);
+      EXPECT_EQ(scroll->verticalScrollBar()->value(), 0);
+      x->setValue(was);
+    }
+  }
+  EXPECT_GT(spins, 0);
+}
+
+// Settings: the fields of both groups begin on one line, whichever board is chosen.
+TEST_F(GuiLook, SettingsFieldsLineUp) {
+  for (const char* type : {"checkerboard", "aprilgrid"}) {
+    CollectSettings s;
+    s.target = {{"type", type}};
+    CollectSettingsDialog d(s);
+    put_on_look(), d.show();
+    for (int k = 0; k < 9; ++k) QApplication::processEvents();
+    std::set<int> begin;
+    for (auto* form : d.findChildren<QFormLayout*>()) {
+      for (int i = 0; i < form->rowCount(); ++i) {
+        auto *label = form->itemAt(i, QFormLayout::LabelRole), *field = form->itemAt(i, QFormLayout::FieldRole);
+        if (label && label->widget() && field && field->widget() && field->widget()->isVisible()) begin.insert(field->widget()->mapTo(&d, QPoint(0, 0)).x());
+      }
+    }
+    EXPECT_EQ(begin.size(), 1u) << type;
+  }
 }
 
 // The tick of a box that cannot be changed is clearly lighter than that of one that can.

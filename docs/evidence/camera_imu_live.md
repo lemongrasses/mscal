@@ -186,7 +186,7 @@ would show, with 15, 30 and 60 % of the pairs looked at (if the turning were eno
 | EuRoC `imu_april` | 0.996, passes | 0 % | 0 % |
 
 Both values rest on three recordings of one rig and one of EuRoC. The note misses recordings like number 2, and on one that passes this check it showed in 0 to 17 % of the
-moments. The sensors' own stamps while collecting would narrow this, not end it (KI-21, design below).
+moments. The sensors' own stamps while collecting narrow this, not end it (KI-21, last section).
 
 ## Which turn it is on the rig
 
@@ -264,7 +264,7 @@ Stop". A sum over time, or the uncertainty of the rotation itself, would not fal
 
 **Count the rig's own movement on the page.** The scale needs it (above), and the page only notes a rig that hardly moves at all.
 
-**Time both streams by their own stamps while collecting** (KI-21): the design is the last section.
+**Time both streams by their own stamps while collecting** (KI-21): built 2026-12-23, last section.
 
 **LiDAR + IMU and IMU noise by the streams' own stamps.** Not tried on the rig.
 
@@ -298,9 +298,59 @@ board. Five recordings of three boards are little evidence.
 
 With the right print the recording of 2026-12-16 gives a correlation of 0.953 instead of 0.54.
 
-## Design: the sensors' own stamps while collecting (KI-21, not built)
+## The sensors' own stamps while collecting (KI-21, built 2026-12-23 for the next version)
 
-For the next version. The page would time camera and IMU as the run does (`docs/timing.md`), so that both count the same thing.
+The page times camera and IMU as the run does (`docs/timing.md`), so that both count the same thing. First what the replays of the built version show, then the design as it was
+written before.
+
+### Replays of the built version
+
+Evidence type: recorded data replayed on the PC, not the rig and not the Jetson. `mscal collect --replay` cannot show this (KI-28), so a test program handed on each sample with the
+arrival time and the stamp it was recorded with. "Before" and "after" looked at exactly the same pictures: every one, or one in three (as when one search takes 150 ms).
+
+**The page's correlation**, once a second from 60 s on: middle value, and how often below the run's 0.9.
+
+| Recording | in the run | every picture: before | after | one in three: before | after |
+|---|---|---|---|---|---|
+| Rig 1 | 0.801 | 0.794, 100 % | 0.854, 96 % | 0.903, 34 % | 0.918, 19 % |
+| Rig 2 | 0.863 | 0.869, 96 % | 0.869, 84 % | 0.926, 0 % | 0.926, 0 % |
+| Rig 3 | 0.917 | 0.855, 95 % | 0.913, 5 % | 0.914, 8 % | 0.910, 12 % |
+| EuRoC `imu_april` | 0.996 | 0.993, 0 % | 0.993, 0 % | 0.993, 0 % | 0.993, 0 % |
+
+With every picture the page comes to the run's number on recording 3, where both stamps run. With one in three it says more than the run does, before and after: the
+stamps do not cure that. So the page cannot take over the run's 0.9 (KI-19 stays open).
+
+**ENOUGH** is said at the same moments before and after: never in the rig's recordings, which turn too little, and from 60.0 s to the end on EuRoC, which has no stamps
+of its own and is equal in every number. The check after Stop agrees each time. So no recording shows yet how ENOUGH behaves on the sensors' own stamps.
+
+**What times each stream**, the same in the replay through the page's engine in real time:
+
+| Recording | Camera | IMU |
+|---|---|---|
+| Rig 1 | own stamps from 10 s to the end; a jump suspected for about 1 s, three or four times (52 s, 154 to 159 s), never believed | arrival: the stamps stand still |
+| Rig 2 | own stamps from 10 s; a jump suspected at 90 s; arrival from 101 s to the end | own stamps from 10 s |
+| Rig 3 | own stamps from 10 s | own stamps from 10 s |
+| EuRoC | arrival: no stamps | arrival: no stamps |
+
+No stream went back and forth. At the end each stream is timed as the check after Stop times it.
+
+**Half simulated:** EuRoC's pictures and IMU, delivered as late as recording 3's samples came (camera up to 74 ms, IMU up to 34 ms), with EuRoC's own times as the stamps. Known answer: 0.993, as
+without the delays. By arrival 0.78 at 60 s, by the stamps 0.993. ENOUGH at 60 s in both. The camera's clock set forward by 0.3 s at 40 s: suspected at 41 s, arrival from 51 s. At 65 s, after
+ENOUGH was said: suspected at 66 s, and ENOUGH stays until the recording
+ends at 72 s. By the rule the check after Stop would time that camera by arrival, where the page's number is 0.80, so it would probably say no; the check was not run on it. Set forward by 2 s: arrival at once.
+
+**CPU of one count** (once a second, one thread, recording 3 on the PC; another session's calculations ran at nice 19):
+
+| Pictures looked at | at 60 s: before | after | at the end: before | after | whole recording, 120 s: before | after |
+|---|---|---|---|---|---|---|
+| every one | 20 ms | 24 ms | 32 ms | 38 ms | 1.5 s | 2.5 s |
+| one in three | 2 ms | 4 ms | 4 ms | 7 ms | 0.16 s | 0.39 s |
+
+So at most 4 % of one core at 120 s. It grows with the length: up to 87 ms, near 9 %, in the 306 s of recording 2, with other replays running beside it. Part of the difference: the count
+before was skipped while no new picture with the board had come, the new one hardly ever is. Not measured on the Jetson.
+
+
+### Design, as written before it was built
 
 **What it would bring.** Dataset replay, offline from the recordings' board poses, judged every 10 s from 60 s on, with 15 / 30 / 60 % of the pairs looked at. "Own" uses the line
 of the whole recording, so it is the best that can be reached. A stream whose stamps cannot be used stays on arrival in both.

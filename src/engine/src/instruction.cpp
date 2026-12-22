@@ -77,6 +77,10 @@ std::string sentence(const Instruction& i) {
     case Ask::TimesApart: return "Camera and IMU times do not overlap.";
     case Ask::LidarTimesApart: return "LiDAR and IMU times do not overlap.";
     case Ask::NoTimes: return "The IMU or the scans have no times of their own: LiDAR and IMU cannot be matched.";
+    case Ask::CameraClockFailed: return "The camera's clock failed, so ENOUGH is taken back. Keep turning until it returns, or stop and collect again.";
+    case Ask::ImuClockFailed: return "The IMU's clock failed, so ENOUGH is taken back. Keep turning until it returns, or stop and collect again.";
+    case Ask::CameraClockChecked: return "Nearly there: keep turning while the camera's clock is checked.";
+    case Ask::ImuClockChecked: return "Nearly there: keep turning while the IMU's clock is checked.";
     case Ask::CameraFirst: return "Stop here and calibrate the camera first: only then can the turning be counted.";
   }
   return {};

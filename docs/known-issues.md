@@ -17,6 +17,47 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-31 The fisheye fit drops either no picture or a third of them, by tiny differences — open, found 2026-12-23
+
+- Seen: TUM-VI calib-cam1 at 1024 px, cam0: of 50 pictures either none is dropped, or 12 to 16. Default run and five subsets, with the program before and after KI-18: 50 pictures in some runs, 34 to 38 in the others.
+- Cause, *read in the code, not proved*: OpenCV's test for badly determined pictures. mscal answers it by dropping the picture and trying again. Half a pixel, or one picture less, is enough to change what it says.
+- Effect: the same recording gives slightly different intrinsics (cx and cy by up to about 0.2 px). It blurs every comparison: the rotation error of camera + IMU goes from 0.062 to 0.067 deg when 34 pictures become 33.
+- Benchmark cases it reaches: in the comparison for KI-18, among the separated corners, all runs of calib-cam1 1024 px cam0 but one, and calib-cam4 512 px (cam0 and cam1, two subsets each, by 1 to 2 pictures). Through the intrinsics also camera + IMU with
+  mscal's own intrinsics at 1024 px, cam0, calib-imu1 to 4. 1024 px cam1 kept its pictures.
+- The verdict follows it: with 50 pictures `radial_coverage` passes, with 34 to 38 it fails, in all twelve runs. The test `e2e_cli_datasets_tum1024_camera_imu` had rested on the dropped pictures and now asks only that the verdict follows the reach. **When the fit is stable, that step gets a
+  definite expectation again.**
+- Next: no fix now. A task of its own later.
+
+## KI-30 A result near a limit can pass or fail by half a pixel — open, no fix planned, found 2026-12-23
+
+- The usable picture radius is counted in 2 px rings around the principal point, and the outermost ring counts when half of it is lit. Seen in seven TUM-VI runs, with the
+  same pictures and the same distortion: half a pixel made the radius smaller by 6 to 25 px, and `distortion_monotonic` or `extrapolation_ratio` turned from failed to passed. No verdict changed by that.
+- Three verdicts did change with KI-18, all at calib-cam1 1024 px cam0: default failed → passed, subset 1 passed → failed, subset 3 failed → passed. There the pictures kept decide (KI-31), not the radius.
+- No limit was changed. Near a limit, read the value and not only the outcome.
+
+## KI-26 Intrinsics exported from mscal and imported again have lost where they came from — open, found 2026-12-23
+
+- Read in the code: an imported camera calibration is an outside one. That it was once calculated by mscal, from which board and with which version, is not kept.
+- Effect: the note about old AprilGrid corners (KI-18) cannot appear for it. A camera + IMU calculation then uses intrinsics with the half pixel together with corners without it, and nothing says so.
+- Until then: calibrate the camera again instead of importing an old AprilGrid result. Next: to be decided.
+
+## KI-29 Step 2 could be started when it could not succeed — in 0.1.0 (4922a9b, by reading), fixed in the next version
+
+- When: the camera's calibration (step 1) is there but out of date, for example after stricter limits were applied to it under Advanced and it did not pass them.
+- What a user saw: step 2 offered "Start collecting", or said "Collect and compute again." on its old result. The recording could never become ENOUGH, and a run was refused
+  ("the Active camera_intrinsics result is not valid"). A note said "calibrate the camera again first", but only once collecting had begun. No wrong result came of it, only a recording for nothing.
+- Cause: the page asked whether a camera calibration is in use, not whether a run would take it.
+- Fix: one rule in the engine (`usable_as_input`) for the page, for judging the recording and for starting the run. The page says "Camera first" and Start is off. A calibration that was only
+  checked by an older program is still taken. Tests: `GuiLook.CameraFirstAlsoWhenItsCalibrationIsOutOfDate`, `GuiLook.ACameraCheckedByAnOlderProgramIsStillTaken`.
+
+## KI-28 A replay does not hand on the stamps a recording was made with — open, found 2026-12-23
+
+- Seen: `mscal collect --replay` and the page's "Recording" source give each sample the time it arrived at in the recording as its device stamp. The recording's
+  `device_stamps.csv` is not read, so a stream looks as if its clock always ran well.
+- Effect: a replay cannot show what the sensors' own stamps do while collecting (KI-21), nor how a clock that jumps or stands still is treated. Runs and the check of the
+  original recording are not affected: they read the file.
+- Next: hand on the recorded stamps where there are any. Not built.
+
 ## KI-24 A picture that OpenCV refuses ended the program in the search — resolved 2026-12-23
 
 - Seen: by reading, and with a synthetic file: a PNG whose header claims 40000 x 40000 makes `cv::imread` (4.5.4) throw. The pictures are searched on several threads, and an exception that
@@ -47,6 +88,13 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   the test for a concerned workspace and the way out: tried with the program before the fix, on a synthetic workspace. The Status page takes the same state: from
   reading.
 
+## KI-25 A long recording name can squeeze the bars while "Computing…" is shown — in 0.1.0, resolved for the next version 2026-12-23
+
+- In 0.1.0 (4922a9b) the page says "opening dataset <name>" while computing. A name wider than the panel, by its length or by the font, makes the panel too low and
+  squeezes its bars for as long as that is said. Cosmetic: no number and no verdict is affected.
+- Found by two look tests on emulated ARM64, reproduced on the PC with another font. 0.1.0 has the same code as far as read; not tested on that version.
+- Fix: the name may go on to the next line at a "_" (b5a33f0). The look test has a long name of its own.
+
 ## KI-23 A bent board gives a wrong focal length, and no check sees it — open, found 2026-12-22
 
 - Seen: the rig's AprilGrid gives 2173 px, the checkerboard 2420 px. The AprilGrid is bent: its edges 7 mm (left, right) and 3 mm (top, bottom) behind the middle, as
@@ -65,10 +113,16 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   hardly depends on movement: the lens seems to be focused further away.
 - Effect: the corners are only as good as the tag search leaves them. **Not** the cause of the AprilGrid's short focal length: that stays with well
   refined corners, and comes from a bent board (KI-23).
-- Next: a window of 4 to 6 px makes it work on the rig. EuRoC and TUM-VI have to be calculated with it first; it changes results, so new algorithm versions, together with KI-18. Until then add
+- **Tried 2026-12-23 (A2) and decided: no change.** Eight other ways were compared with today's 2 px window: 3 to 6 px, three windows that grow with the tag, and no refinement at all. By the rule written before the run all are out. The managing session kept to the plan, and
+  the next version does not wait for this. Table: `docs/evidence/benchmark_plan.md`, amendment 9d. Windows of 4 to 6 px, proposed here before, are worse in the simulation wherever black squares are near.
+- **A lead, not a result:** no refinement is better than today in 439 of 461 simulated kinds of pictures (RMS 0.12 against 0.54 px). It is out by the rule: worse in 7 kinds, all without a gap between the black squares, and 9 signs, most at calib-cam1 512 px cam0, which is
+  searched with the wrong print (KI-17).
+- **EuRoC cam0 is open.** KI-18 moved it away from the published values (model difference 1.74 → 2.32 px, cx -1.68 → -2.29 px) and no window brings it back. It is the only development recording that is really not separated, so the only public one that shows what happens to such a board. The rig's
+  board is decided *separated* on all five recordings, and separated corners are not refined; EuRoC speaks for the rig only where its board is searched as not separated.
+- Next: a new test with its own rule, written first, on data that is really not separated; the owner's new recordings with both boards and the ruler are the natural data. Not started. Until then add
   pictures at 2.5 m to the near tilted ones, not instead of them; whether 2.5 m is sharp enough is not known. Numbers: `docs/evidence/two_boards.md`.
 
-## KI-21 While collecting, camera and IMU are timed by arrival, not by their own stamps — open, found 2026-12-22
+## KI-21 While collecting, camera and IMU are timed by arrival, not by their own stamps — in 0.1.0, built for the next version 2026-12-23, open until seen on the rig
 
 - Seen: the live count takes the time each sample arrived. The run takes the sensors' own stamps where they run, by a line fitted through all of them
   (docs/timing.md). The stamps do reach the page with every sample; the live count does not use them.
@@ -76,8 +130,10 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - What it takes: fit the line on what has come so far, and time the pictures again when the line moves. A sensor whose stamps stand still (the IMU in
   recording 1) or jump (the camera in recording 2) stays on arrival anyway.
 - Not a full cure: recording 3 passes the run's 0.9 and would still be below it in 7 to 23 % of the moments while collecting.
-- Design, what can go wrong and how to test it: last section of `docs/evidence/camera_imu_live.md`. Not built.
-- Next: a candidate for the next version; the owner wants the sensors' own stamps first.
+- Design, what can go wrong and how to test it: last section of `docs/evidence/camera_imu_live.md`.
+- Built 2026-12-23 for the next version, for camera + IMU: rule and tests in `docs/timing.md`. LiDAR + IMU still counts by arrival.
+- Replayed on the PC: recording 3 now shows 0.913 where the run has 0.917 (0.855 before), when every picture is looked at. No stream went back and forth.
+- Left: none of the rig's recordings turns enough for ENOUGH, so ENOUGH on the sensors' own stamps has been seen in tests and half simulated data only. CPU on the Jetson: not measured.
 
 ## KI-20 The scale of the camera's path comes out far too small when poses are noisy — open, found 2026-12-22
 
@@ -96,14 +152,17 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Open: between 0.5 and 0.9 ENOUGH can be taken back after Stop. Below 0.8 it carries a note; between 0.8 and 0.9 it says nothing. KI-21 narrows this.
 - Open, wording: with that note the page still says "Press Compute." under ENOUGH, above a note that the check after Stop will probably refuse it. Two messages that pull apart; look at it with KI-21.
 
-## KI-18 AprilGrid corners are off by half a pixel — open, cause found 2026-12-22, change proposed
+## KI-18 AprilGrid corners were off by half a pixel — in 0.1.0, corrected for the next version 2026-12-23
 
 - Seen: a simulated AprilGrid with known corners. Searched with the black squares separated, all corners are shifted by +0.5 px in x and in y.
   Not separated they are not, as long as the picture is sharp; on the rig recordings they are shifted too (about 0.44 px).
-- Cause: the AprilTag library counts from the edge of the first pixel, OpenCV and the rest of mscal from its centre. The 0.5 is not subtracted.
-- Effect, separated: a principal point too large by 0.5 px in x and in y; focal length and errors do not change, so nothing on the page tells. Against
-  TUM-VI's published values: +0.62 / +0.37 px. Not separated on the rig: small changes of all values. On the rig half a pixel is about 0.013°. Results of a checkerboard are not affected.
-- Next: subtract it for all AprilGrid corners, with new algorithm versions; which results change and what is to be decided: `docs/evidence/aprilgrid_half_pixel.md`.
+- Cause: the AprilTag library counts from the edge of the first pixel, OpenCV and the rest of mscal from its centre. The 0.5 was not subtracted.
+- Effect, separated: a principal point too large by 0.5 px in x and in y; focal length and errors do not change, so nothing on the page told. Checkerboard results are not affected.
+- Fix: it is subtracted for all AprilGrid corners. New versions: camera_intrinsics 1.3.0 (its validator 1.4.0), camera_imu_rotation 1.5.0, camera_imu 1.6.0, lidar_camera 1.7.0.
+  Older results stay as they are. Where an older AprilGrid camera calibration in use meets newer corners, page, Details, report and command line say so and advise to calibrate the camera again.
+- **Stop signs fired** in the comparison (22 lines), and the work went on after two proofs and a decision of the managing session. EuRoC cam0 (not separated, refined) is open: the change does not help there and may harm a
+  little (KI-22). The proof that the half pixel is right is the simulation, not the recordings. All of it: `docs/evidence/aprilgrid_half_pixel.md`.
+- The rig's board: *separated* on all five rig recordings by the print decision. The change is -0.500 px there by the code, not measured on rig pictures.
 
 ## KI-17 How an AprilGrid is printed could be decided wrongly — resolved 2026-12-22, except for very small tags
 

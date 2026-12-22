@@ -21,6 +21,7 @@
 #include "mscal/devices/sources.hpp"
 #include "mscal/devices/recording_check.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/evidence.hpp"
 #include "mscal/engine/collect.hpp"
 #include "mscal/engine/sensor_pose.hpp"
 #include "mscal/engine/recording.hpp"
@@ -1120,15 +1121,21 @@ int main(int argc, char** argv) {
     auto print = [](const en::CollectStatus& st) {
       for (const auto& b : st.verdict.bars) std::printf("  %-22s %s %s\n", b.label.c_str(), b.ok ? "ok " : "   ", b.text.c_str());
       for (const auto& n : st.verdict.notes) std::cout << "  note: " << n << "\n";
+      for (const auto& t : st.timed) std::cout << "  " << t << "\n";
       for (const auto& w : st.warnings) std::cout << "  warning: " << w << "\n";
       std::cout << (st.verdict.enough ? "ENOUGH" : "NOT ENOUGH") << " - " << st.verdict.next << std::endl;
     };
     en::CollectStatus st;
     bool was_enough = false;
+    std::vector<std::string> timed;
     for (double shown = -5;;) {
       st = c.value()->status();
       if (st.state == en::CollectState::Ready || st.state == en::CollectState::Failed) break;
       if (interrupted) c.value()->stop();
+      if (st.state == en::CollectState::Recording && st.timed != timed) {  // when it changes, also back to arrival
+        timed = st.timed;
+        for (const auto& t : timed) std::printf("%5.1f s  %s\n", st.elapsed_s, t.c_str());
+      }
       if (st.state == en::CollectState::Recording && (st.elapsed_s - shown >= 5 || st.verdict.enough != was_enough)) {
         shown = st.elapsed_s;
         was_enough = st.verdict.enough;
@@ -1179,6 +1186,7 @@ int main(int argc, char** argv) {
     const auto pose = en::sensor_pose(*eng, done.value(), &val.value());
     print_pose(pose);
     for (const auto& n : result.notes) std::cout << "  note: " << n << "\n";
+    for (const auto& n : en::corner_notes(eng->store(), done.value(), &val.value())) std::cout << "  note: " << n << "\n";
     if (pose && !pose->note.empty() && std::find(result.notes.begin(), result.notes.end(), pose->note) == result.notes.end()) {
       std::cout << "  note: " << pose->note << "\n";
     }

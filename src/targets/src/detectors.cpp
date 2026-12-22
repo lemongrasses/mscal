@@ -182,7 +182,8 @@ class AprilGridDetector final : public Detector {
       if (!seen.insert(det->id).second) continue;  // duplicate id: drop
       for (int k = 0; k < 4; ++k) {
         out.ids.push_back(det->id * 4 + k);
-        out.image_points.push_back({det->p[k][0], det->p[k][1]});
+        // The library counts from the edge of the first pixel, everything here from its centre (KI-18).
+        out.image_points.push_back({det->p[k][0] - 0.5, det->p[k][1] - 0.5});
       }
     }
     apriltag_detections_destroy(dets);

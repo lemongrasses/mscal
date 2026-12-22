@@ -50,6 +50,10 @@ enum class Ask {
   TimesApart,
   LidarTimesApart,
   NoTimes,
+  CameraClockFailed,  // ENOUGH is taken back for that
+  ImuClockFailed,
+  CameraClockChecked,  // ENOUGH waits for it: keep turning
+  ImuClockChecked,
   CameraFirst,
 };
 

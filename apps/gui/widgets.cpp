@@ -1,5 +1,6 @@
 #include <QCheckBox>
 #include <QComboBox>
+#include <QDateTime>
 #include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QFileDialog>
@@ -28,6 +29,11 @@ namespace mscal::gui {
 
 QString qs(const std::string& s) { return QString::fromStdString(s); }
 std::string ss(const QString& s) { return s.toStdString(); }
+
+QString local_time(const std::string& stored) {
+  const QDateTime t = QDateTime::fromString(qs(stored), Qt::ISODateWithMs);
+  return t.isValid() ? t.toLocalTime().toString("yyyy-MM-dd HH:mm:ss") : qs(stored);
+}
 
 QImage load_dataset_image(const std::string& path) {
   const std::string stated = data::stated_pixel_format(path);
@@ -475,7 +481,7 @@ AdoptDialog::AdoptDialog(const engine::AdoptPreview& p, QWidget* parent) : QDial
   auto* lay = new QVBoxLayout(this);
   lay->addWidget(new QLabel("<b>Slot</b> " + qs(p.slot_key)));
   if (!p.caution.empty()) {  // adopting makes the result Active for research use; it does not accept its accuracy
-    auto* caution = new QLabel("<p style='background:#fef7e0;border:1px solid #f9ab00;padding:4px'><b>Accuracy not formally "
+    auto* caution = new QLabel(QString("<p style='%1padding:4px'>").arg(kCautionBox) + "<b>Accuracy not formally "
                                "accepted.</b> The checks passed; they cannot detect this kind's known accuracy problems. "
                                "Adopting makes the result Active (exports carry the limitation).<br>" +
                                qs(p.caution).toHtmlEscaped() + "</p>");

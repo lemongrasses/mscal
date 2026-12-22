@@ -757,3 +757,113 @@ What it would change for stored tasks, if it wins:
 The page searches large pictures at half size. There +0.056 / +0.058 px stay on average with the half pixel out (measured, simulated boards, separated), inside the 0.1 px. Where
 they come from is *read in the library's code, not measured*: the half-size picture takes every second pixel, so the first guess of an edge lies half a pixel too far right and
 down; the search along the edge then takes a weighted mean over 3 px to either side of that guess, and an edge blurred wider than that keeps a little of it.
+
+### Amendment 9b (2026-12-23): two causes of A1's fired signs are tested before anything goes on
+
+**Written after A1 was seen, before any of this was run.** A1 fired 22 lines. Two are rounding and two are checks on single subsets. For the other 18 a cause was named and not proved. No sign, limit or
+number of A1 changes, and all 22 lines stay in the record as fired. A2 waits.
+
+**Proof 1: is it the choice of pictures?** (Sign 3 with own intrinsics, 10 lines.) TUM-VI 1024 px cam0, calib-imu1 to 4, and EuRoC cam0.
+
+- Run: the camera's intrinsics on one fixed list of pictures, with the program of A0 and with that of A1, no pictures held out. Then camera–IMU on each recording, each program with its own intrinsics.
+- The list: the pictures that both default fits kept in A0 and in A1. The fit may still drop some. Then those are taken off for both, and both are fitted again, until both use the
+  same pictures (at most 5 rounds; if they never do, the proof failed). The list is chosen by this rule only, never by the result.
+- Compared with the group's largest rotation and translation error in A0, as in sign 3: TUM-VI 1024 px 0.061656 deg and 2.6448 mm, EuRoC 0.332040 deg and 9.1269 mm. **"Above" means by more than
+  0.001 deg or 0.1 mm.** These limits are the runs repeated here, so without a margin the last digits would decide. What has to be explained is 0.007 to 0.015 deg.
+- The proof counts only if both programs decide the board's print alike, and as in the stored runs. If the list turns out to be the one A0 used, A0 has to give its stored results again.
+
+| Outcome | It means |
+|---|---|
+| TUM-VI: cx and cy move by -0.500 px (within 0.01), the rotation by at most 0.005 deg, and no error is above the group's largest | the choice of pictures was the cause |
+| An error with the half pixel out is above the group's largest, and without the change it is not | the half pixel does it: stop, KI-18 does not land |
+| Without the change an error is above the group's largest on the fixed list as well | the list does it, not the half pixel; reported, the managing session decides |
+| Anything else | not explained; reported, the managing session decides |
+
+EuRoC is judged by the last three rows and by "no error above the group's largest" only. Its corners are not separated and are refined with 2 px, so the half pixel does not arrive as a whole (simulated: 0.17 of 0.50 px is left before the change), and
+-0.500 px is **not** expected there. Its group is a single result and its corners really do move, so a small growth can come out even if nothing is wrong.
+If it is above by more than the margin it is still reported as fired, and the managing session decides.
+
+**Proof 2: was 0.106 deg the wrong calculation?** (Sign 3 with published intrinsics, 8 lines, 0.064 to 0.081 deg.) It took the whole half pixel as a turn of the camera.
+
+- Calculation, no picture: TUM-VI's board (6 x 6 tags of 88 mm) is projected with the published 1024 px intrinsics of each camera, all corners are moved by -0.5 px in x and y, and the pose is solved again with the intrinsics held.
+  Shown by distance (0.4 to 2 m) and tilt (0, 20, 40 deg): the turn, and the board's sideways move.
+- The same for the poses of the board in the stored pictures of calib-cam1 at 1024 px. The poses of the four IMU recordings are not stored, so this is a stand-in for them.
+- Explained if, for both cameras, the size of the average turn (the length of the mean turn vector) over those stored poses is 0.06 to 0.08 deg, with the signs measured in A1 (camera axes: x plus, y minus, z small). Otherwise not.
+- From the stored A0 and A1 results, for the eight lines: lever arm error before and after, mean and RMS of the rotation error before and after. Shown, not judged.
+
+If both causes hold, KI-18 lands in its turn and A2 starts. If one does not, nothing goes on before the managing session has decided.
+
+**How proof 1 was read (written after it ran).** The managing session had ordered: "If the rotation error is still above the group's largest with the pictures fixed, the half pixel itself does it: stop, KI-18 does not
+land." The table above splits that case (third row), and the managing session had not read the split before the run. With the pictures fixed, the old program is above the limit too, at TUM-VI and at EuRoC: by the
+first wording the proof fired, by the table it was for the managing session to decide. It accepted the split and the margin afterwards, because the first wording compared with the stored limit and not with the old program on the same pictures.
+TUM-VI is accepted as explained. EuRoC cam0 is **open**, to be judged with A2.
+
+**Proof 2 did not pass its rule**: 0.100 deg (cam0) and 0.102 deg (cam1), where 0.06 to 0.08 was asked for.
+
+### Amendment 9c (2026-12-23): the turn from turning speeds
+
+**Written after proof 2 failed, before this is run.** The guess: camera–IMU takes its rotation from turning speeds between neighbouring pictures, not from the average pose, and the turn that half a pixel makes differs
+from pose to pose. Then the rotation it finds is not the average turn.
+
+- Pictures: calib-imu1 to 4 at 1024 px, cam0 and cam1, all pictures. The board is found once in each. Intrinsics: the published ones. The program's own functions are used for pose, turning speeds, time shift and rotation.
+- **a, the corners as found and moved by -0.5 px:** each through pose, turning speeds and rotation. How far does the rotation move?
+- **b, the turn calculated:** at every pose the board is projected, moved by -0.5 px and solved again, without any measured corner. Each pose is turned by its own calculated turn; then as in a.
+- **c, the average turn** over the same poses, from the moved corners and from the calculation.
+- **d, control:** every pose turned by the same average turn. If the differences between poses are the cause, the rotation has to move by that average here.
+
+Controls, or the test does not count: the rotation of the corners as found is A0's stored one, and that of the moved corners A1's, each within 0.001 deg.
+
+**Explained if** a and b each come out within 0.01 deg of the movement measured in A1, in all eight lines, **and** d gives the average turn within 0.005 deg. a alone would prove little: it is nearly A1 over again, and only shows that
+nothing but the corners changed. b and d carry the guess. Anything else: not explained, stop.
+
+**Result (written after it ran): explained, eight of eight.** a and b agree with A1 within 0.0001 deg, d with the average turn, the controls within 0.00001 deg. Numbers of A1 and of the proofs: `aprilgrid_half_pixel.md`. The managing session accepted
+it, KI-18 lands and A2 starts.
+
+### Amendment 9d (2026-12-23): how A2 is judged, written before A2 runs
+
+Candidates, data and the rule of choice are those of addendum 9 and 9a. The simulated boards were seen before 9a. This says what was left open.
+
+- **Compared with A1**, on the development cases only: intrinsics of EuRoC `cam_april` cam0 and calib-cam1 cam0 at 512 and 1024 px (default, k3 where it exists, five subsets), camera–IMU of `imu_april` and calib-imu1 at 512 and 1024 px, cam0.
+- **Signs, as for A3:** 1; 2 (|cx| or |cy| of a case larger than the largest of its six runs in A1); 3 (with mscal's own and with the published intrinsics, each against the largest of its group in A1: rotation, translation; and accurate before,
+  not any more), 512 px shown and not judged; 4; 6. Sign 5: no checkerboard passes through this code; those of A3 judge it.
+- **Margins:** sign 3 more than 0.001 deg or 0.1 mm (as in 9b); signs 1 and 2 more than 0.0001 px or %, so that rounding does not decide (A1's cause 3). Each fired sign is listed with its size.
+- **Simulated cases** for rule 1 and 2: not separated, half pixel out, full-size and half-size search, each kind of picture by itself.
+- **Control:** the program of the candidates with the 2 px window has to give A1's results exactly. If not, nothing of A2 counts.
+- **By name, for every candidate:** EuRoC cam0, where A1 left a question: model difference (A0 1.74, A1 2.32 px), cx, cy, checkerboard minus AprilGrid, and the camera–IMU rotation. Nearer to A0 is no aim, nearer to the published values is.
+- **Known weakness:** EuRoC is the only development recording that is really not separated. TUM-VI's 1024 px corners are separated, so a window for the others cannot change them unless it turns a print decision round; calib-cam1 at 512 px is taken as not separated, and
+  wrongly (KI-17). The group of EuRoC in sign 3 is one result.
+- The candidates are switched by a variable in a test build that is never committed.
+- Nothing is chosen or changed before the managing session has seen the table.
+
+**Result (2026-12-23, written after it ran): every candidate is out. The 2 px window stays, KI-22 stays open, A3 is A1.** Decided by the managing session, by the rule above. Control: the test build with 2 px gives A1 exactly, 28 of 28 runs. No print decision turned round.
+
+"Worse in": kinds of simulated pictures, of 461, in which the candidate is worse than 2 px by more than 0.02 px. "Signs": lines fired on the development recordings; EuRoC with its own intrinsics counts twice (two search ranges). The rest is EuRoC cam0; the published values are the aim.
+
+| Window | Simulated RMS [px] | Worse in | Signs | Model difference [px]: default (mean with subsets) | cx / cy [px] | Checkerboard minus AprilGrid, cx / cy [px] | Rotation error [deg]: own / published intrinsics | Lever arm error [mm]: the same |
+|---|---|---|---|---|---|---|---|---|
+| 2 px (today) | 0.54 | - | 0 | 2.32 (3.05) | -2.29 / -0.57 | +2.10 / -1.68 | 0.347 / 0.253 | 8.9 / 9.5 |
+| none | 0.12 | 7 | 9 | 2.50 (2.95) | -2.54 / +0.08 | +2.35 / -2.33 | 0.306 / 0.257 | 8.5 / 8.5 |
+| 3 px | 0.71 | 175 | 8 | 2.11 (2.69) | -1.92 / +0.79 | +1.73 / -3.04 | 0.237 / 0.313 | 8.2 / 8.8 |
+| 4 px | 0.75 | 201 | 10 | 2.27 (2.67) | -2.09 / +0.81 | +1.90 / -3.06 | 0.264 / 0.343 | 8.3 / 9.1 |
+| 5 px | 0.93 | 232 | 6 | 2.32 (2.56) | -2.09 / +0.92 | +1.90 / -3.16 | 0.250 / 0.240 | 8.8 / 9.6 |
+| 6 px | 1.14 | 281 | 7 | 2.14 (2.47) | -1.95 / +0.33 | +1.76 / -2.58 | 0.276 / 0.265 | 7.4 / 8.1 |
+| 1/20 of the side | 0.79 | 140 | 2 | 2.28 (2.87) | -2.28 / -0.52 | +2.09 / -1.73 | 0.342 / 0.253 | 9.3 / 9.5 |
+| 1/15 | 0.90 | 182 | 3 | 2.33 (2.80) | -2.39 / -0.02 | +2.20 / -2.23 | 0.345 / 0.239 | 10.1 / 10.3 |
+| 1/10 | 1.00 | 216 | 4 | 2.40 (2.71) | -2.20 / +1.04 | +2.01 / -3.29 | 0.240 / 0.287 | 9.0 / 9.3 |
+
+Signs with their sizes. 1, 2 and 6 all are calib-cam1 512 px cam0 (sign 6: model difference before → after of a run in which a check passes now):
+
+| Window | Fired |
+|---|---|
+| none | 1: model difference 2.28 (largest 1.20); 1: dfx 0.85 (largest 0.67); 2: dcx -0.39 (largest 0.31); 6: subset1 0.50 → 5.83 px; 6: subset2 0.69 → 3.32 px; 6: subset4 0.34 → 2.84 px; 6: subset5 0.31 → 6.40 px; 3: EuRoC ref_intr rotation 0.257 (group 0.2525); 1: median 0.8927 → 2.2841 px |
+| 3 px | 6: default 0.89 → 1.07 px; 6: subset1 0.50 → 0.98 px; 6: subset2 0.69 → 2.89 px; 6: subset3 1.20 → 7.70 px; 6: subset4 0.34 → 3.72 px; 6: subset5 0.31 → 3.48 px; 3: EuRoC ref_intr rotation 0.3132 (group 0.2525); 1: median 0.8927 → 1.0700 px |
+| 4 px | 1: model difference 10.33 (largest 1.20); 1: dfx 1.32 (largest 0.67); 2: dcx -0.43 (largest 0.31); 2: dcy -0.74 (largest 0.56); 6: subset1 0.50 → 23.34 px; 6: subset2 0.69 → 13.40 px; 6: subset3 1.20 → 8.89 px; 6: subset4 0.34 → 4.59 px; 3: EuRoC ref_intr rotation 0.3434 (group 0.2525); 1: median 0.8927 → 2.2710 px |
+| 5 px | 1: model difference 59.30 (largest 1.20); 1: dfx 14.16 (largest 0.67); 2: dcx 6.07 (largest 0.31); 2: dcy 1.49 (largest 0.56); 6: subset2 0.69 → 55.86 px; 1: median 0.8927 → 2.3195 px |
+| 6 px | 1: model difference 62.74 (largest 1.20); 1: dfx 24.21 (largest 0.67); 2: dcx 11.90 (largest 0.31); 2: dcy -6.62 (largest 0.56); 6: subset2 0.69 → 178.85 px; 3: EuRoC ref_intr rotation 0.2645 (group 0.2525); 1: median 0.8927 → 2.1358 px |
+| 1/20 of the side | 3: EuRoC own_intr translation 9.29 (group 8.91); 3: EuRoC own_intr_shift0.2 translation 9.29 (group 8.91) |
+| 1/15 | 3: EuRoC own_intr translation 10.07 (group 8.91); 3: EuRoC own_intr_shift0.2 translation 10.07 (group 8.91); 3: EuRoC ref_intr translation 10.26 (group 9.53) |
+| 1/10 | 3: EuRoC own_intr translation 9.02 (group 8.91); 3: EuRoC own_intr_shift0.2 translation 9.02 (group 8.91); 3: EuRoC ref_intr rotation 0.2866 (group 0.2525); 1: median 0.8927 → 0.8935 px |
+
+- **No refinement** is out by 7 kinds of simulated pictures, all without a gap between the black squares, 2 of them at full size, and by its signs. It is better than 2 px by more than 0.02 px in 439 of the 461. Most of its signs are calib-cam1 512 px cam0, which is searched with the wrong print (KI-17).
+  Choosing it now would be a rule changed after the results.
+- **EuRoC cam0 stays open.** The model difference was 1.74 px before KI-18 and is 2.32 px since; the best window reaches 2.11 px and makes the rotation with the published intrinsics worse. cx stays about 2 px off with all of them.

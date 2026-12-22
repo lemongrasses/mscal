@@ -100,6 +100,7 @@ Check the parts only you know:
   board file the same is `separateCorners: 1` (separate) or `0` (do not), and `tagBorderBits: 1` or `2`.
   If another task already uses the same recording or camera, its target is copied.
 - **Settings**: e.g. `pinhole-equi` for a wide-angle lens.
+  The mouse wheel scrolls the page; it changes a number or a choice only after you click into it.
 - **Validation data**: by default 20 % of the frames are held back to check the result.
 
 Then click **Capture frames…** to choose the frames yourself. Alternatively, click **Create task**
@@ -268,6 +269,8 @@ choose a folder:
 - The other tabs are still there for direct work: **Status** (adopted results and their state),
   **Tasks & runs** (all tasks and their settings), **History** (every run, validation and adoption;
   nothing is ever changed or deleted).
+- The pages show times in this computer's local time, as recording folders
+  are named. Records, exports and `mscal` output hold UTC, which the page shows when you point at a time.
 - **Check data** on the Workflow page re-reads the dataset fingerprints, to notice changed or missing
   recordings.
 - The capture window replays recordings only. Live cameras come later, through the camera's own SDK,

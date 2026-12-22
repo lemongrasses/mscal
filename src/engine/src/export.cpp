@@ -13,6 +13,7 @@
 #include "mscal/data/dataset_reader.hpp"
 #include "mscal/engine/capture.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/evidence.hpp"
 #include "mscal/engine/workflow.hpp"
 #include "mscal/targets/target.hpp"
 
@@ -546,6 +547,7 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     if (const std::string print = targets::print_note(run.diagnostics); !print.empty()) {
       h << "<tr><th>Board</th><td>" << esc(print) << "</td></tr>";
     }
+    for (const auto& n : corner_notes(*store_, run, val)) h << "<tr><th>Note</th><td>" << esc(n) << "</td></tr>";
     for (const auto& i : inputs) {
       h << "<tr><th>Input " << esc(i["name"]) << "</th><td>";
       if (i["source"] == "external") {

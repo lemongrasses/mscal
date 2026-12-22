@@ -5,6 +5,7 @@
 #include <cmath>
 #include <fstream>
 #include <functional>
+#include <optional>
 #include <random>
 
 #include <opencv2/imgcodecs.hpp>
@@ -316,7 +317,12 @@ TEST(StreamTimes, TheDevicesOwnClockWhereItRunsElseArrival) {
     const fs::path cam = dir.path() / "mav0" / "cam0";
     std::string csv = "#timestamp [ns],filename\n", stamps = "#written [ns] (data.csv),device [ns] (empty: none reported),host receive [ns] (steady clock)\n";
     std::vector<std::int64_t> written, made;
-    std::int64_t last = 0;
+    // The same samples as they come (KI-21), counted once a second of theirs.
+    LiveStreamTimes live;
+    std::int64_t last = 0, counted = 0;
+    std::string timed;
+    std::vector<std::pair<double, std::string>> changes;  // when what times the stream changed [s]
+    std::size_t suspected = 0;
     for (int k = 0; k < kN; ++k) {
       if (!c.keep(k)) continue;
       const std::int64_t t = std::max(last + 100'000, kStart + k * kStep + static_cast<std::int64_t>(1e6 * (c.busy ? late_ms(k) : 40 + 3 * at(u, k))));
@@ -325,6 +331,13 @@ TEST(StreamTimes, TheDevicesOwnClockWhereItRunsElseArrival) {
       csv += std::to_string(t) + ",a.png\n";
       const std::int64_t d = c.stamp(k);
       stamps += std::to_string(t) + "," + (d < 0 ? "" : std::to_string(d)) + ",0\n";
+      live.add(t, d < 0 ? std::nullopt : std::optional<std::int64_t>(d));
+      if (k % 7 == 0) live.add(t, d + 1);  // the Recorder writes no second sample of one time
+      if (t - counted < 1'000'000'000) continue;
+      counted = t;
+      if (const auto& now = live.count().clock.timed_by; now != timed) changes.emplace_back(static_cast<double>(t - written.front()) * 1e-9, timed = now);
+      suspected += live.jump_suspected() ? 1 : 0;
+      EXPECT_FALSE(live.times().clock.by_stamps() && t - written.front() < 10'000'000'000) << "before there is enough to tell";
     }
     write_text(cam / "data" / "a.png", "");
     write_text(cam / "data.csv", csv);
@@ -337,6 +350,25 @@ TEST(StreamTimes, TheDevicesOwnClockWhereItRunsElseArrival) {
     const auto t = reader.value()->stream_times("cam0");
     EXPECT_EQ(t.clock.file, "mav0/cam0/device_stamps.csv");
     EXPECT_EQ(t.clock.sha256.size(), 64u);
+    // At the end the two say the same, to the nanosecond.
+    const auto& same = live.count();
+    EXPECT_EQ(same.clock.timed_by, t.clock.timed_by);
+    EXPECT_EQ(same.clock.reason, t.clock.reason);
+    EXPECT_EQ(same.clock.drift_ppm, t.clock.drift_ppm);
+    EXPECT_EQ(same.clock.host_ns, t.clock.host_ns);
+    EXPECT_EQ(same.times, t.times);
+    EXPECT_FALSE(live.jump_suspected());
+    std::printf("  %s, as it comes:", c.name);
+    for (const auto& [when, what] : changes) std::printf(" %s from %.0f s,", what.c_str(), when);
+    std::printf(" a jump suspected in %zu s\n", suspected);
+    // It does not go back and forth: by arrival at first, by the clock once there is enough, and by arrival for good when it fails.
+    EXPECT_LE(changes.size(), 3u);
+    if (!*c.reason) EXPECT_EQ(changes.size(), 2u);
+    if (std::string(c.name).find("is set ") == 0) {
+      ASSERT_EQ(changes.size(), 3u);
+      EXPECT_GT(changes[2].first, 99);
+      EXPECT_LT(changes[2].first, 125);  // set after 100 s
+    }
     if (*c.reason) {
       EXPECT_EQ(t.clock.timed_by, "arrival");
       EXPECT_NE(("|" + std::string(c.reason) + "|").find("|" + t.clock.reason + "|"), std::string::npos) << t.clock.reason;

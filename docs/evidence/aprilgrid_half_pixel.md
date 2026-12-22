@@ -1,7 +1,95 @@
 # The half pixel of AprilGrid corners (KI-18)
 
-2026-12-22. Evidence and a proposal; **nothing in the program is changed**. The trial change was made for the measurements only and taken out again.
+2026-12-22: evidence and a proposal. **2026-12-23: built, after stop signs had fired**; what fired and why the work went on is in the next section. The rest of this file is as it was written before.
 Numbers are measured unless marked *calculated*, *read* (from the code) or *expected*.
+
+## Built 2026-12-23: the comparison, what fired, and the decision
+
+Plan, stop signs and amendments, each written before its run: `benchmark_plan.md`, addendum 9, 9b, 9c. Evidence: public recordings and simulated boards. The rig's AprilGrid recordings were not part of it.
+516 runs with the program before (twice, identical) and after.
+
+**As expected**
+
+- Simulated boards, 300 kinds of pictures: separated corners +0.500 / +0.501 px off before, 0.000 / +0.001 after. Not separated and not refined +0.496 / +0.497, then -0.004 / -0.003; refined with 2 px +0.166 / +0.166, then -0.001 / 0.000.
+- Separated corners, the same pictures used (75 runs): cx and cy move by -0.500 px, within 0.000003.
+- 341 checkerboard results identical. No run fails that succeeded. No print decision turned round.
+
+| Separated, against the published values | cx: mean | cx: RMS | cy: mean | cy: RMS | Better / worse cx, cy |
+|---|---|---|---|---|---|
+| 1024 px, 2 cases | +0.62 → +0.14 | 0.62 → 0.14 | +0.37 → -0.19 | 0.38 → 0.24 | 2/0, 1/1 |
+| 512 px, 12 cases | +0.49 → -0.01 | 0.55 → 0.25 | +0.29 → -0.21 | 0.35 → 0.28 | 9/3, 6/6 |
+
+Median model difference over all cases 1.16 → 0.99 px. In y the change goes past zero, as the plan had said.
+
+**What fired: 22 lines, four causes**
+
+| Lines | Sign | Where | Cause |
+|---|---|---|---|
+| 10 (5 results, each with two search ranges) | 3, own intrinsics: rotation error above the largest of the group | TUM-VI 1024 px cam0, calib-imu1 to 4: 0.074, 0.073, 0.069, 0.072 deg, limit 0.062. EuRoC cam0: 0.347, limit 0.332 | TUM-VI: other pictures in the intrinsics fit (KI-31). EuRoC: one picture less (outlier rejection), and that is only a part; see proof 1 |
+| 8 | 3, published intrinsics: rotation moves by something else than 0.106 ± 0.02 deg | calib-imu1 to 4 at 1024 px, cam0 / cam1: 0.081 / 0.078, 0.073 / 0.075, 0.064 / 0.066, 0.066 / 0.073 | the 0.106 was the wrong calculation, see proof 2 |
+| 2 | 1: focal length difference above the largest of its six runs | calib-cam3 cam1 and calib-cam6 cam1, 512 px | rounding, 9th digit; the default run was the largest itself |
+| 2 | 6: a check passes and the result is not nearer | calib-cam1 1024 px cam0, subset 3: `radial_coverage` 633 → 693 px (limit 680), `distortion_monotonic` 1.780 → 1.844 (limit 1.782), model difference 0.67 → 0.73 px. calib-cam5 512 px cam1, subset 4: `distortion_monotonic` stays 1.760, its limit goes from 1.791 to 1.749, 0.77 → 0.79 px | the first: other pictures (KI-31). The second: the limit moved, not the result (KI-30) |
+
+**Proof 1: fixed pictures.** Intrinsics on one list of pictures with both programs, then camera–IMU. Rotation error, deg:
+
+| Recording | Stored, before | Fixed, before | Fixed, after |
+|---|---|---|---|
+| calib-imu1 (33 pictures) | 0.0617 | 0.0673 | 0.0673 |
+| calib-imu2 | 0.0613 | 0.0664 | 0.0664 |
+| calib-imu3 | 0.0566 | 0.0595 | 0.0595 |
+| calib-imu4 | 0.0596 | 0.0635 | 0.0635 |
+| EuRoC cam0 (48 pictures) | 0.3320 | 0.3409 | 0.3469 |
+
+TUM-VI: explained, the half pixel adds nothing (less than 0.00001 deg) and the choice of pictures alone crosses the limit. EuRoC: **open**. 0.009 deg come from one picture less and 0.006 with the half pixel; cx moves by -0.49 px, cy only by -0.20.
+
+**Proof 2: the size of the turn.** The first try failed its rule: the average turn over the board poses of calib-cam1 is 0.100 to 0.102 deg, where 0.06 to 0.08 was asked for. The second (9c) used all pictures of the four IMU recordings: from each pose's own
+calculated turn, through the turning speeds as the program does it, the movement of all eight lines comes out within 0.0001 deg. The average turn over the same poses is 0.092 to 0.095 deg, and giving every pose that same turn brings it back in full. So the turn differs from pose to pose, and
+camera–IMU sees less than the average. Pictures, corners and pairs were the same before and after; the pairs kept after outlier rejection differ by 2 to 6 of about 1000. A guess that most of the shift becomes a sideways move of the board was wrong for the turn.
+
+**Every run with a changed check: 24, and 3 changed verdicts.** Left out of the first report of A1 by mistake, added before the change went in. "Pictures" are those the fit kept, of at most 50.
+
+| | Run | Verdict | Pictures, before → after | Checks (value before → after) |
+|---|---|---|---|---|
+| 1 | tumvi/calib-cam1_512/cam0 default | failed | 34 → 28 (27 in both) | `distortion_monotonic` passed → failed (1.882 → 1.537); `distortion_monotonic_corners` passed → failed (1.882 → 1.537) |
+| 2 | tumvi/calib-cam1_512/cam0 subset1 | failed | 14 → 13 (12 in both) | `distortion_monotonic` failed → passed (1.646 → 1.852) |
+| 3 | tumvi/calib-cam1_512/cam0 subset5 | failed | 29 → 16 (16 in both) | `distortion_monotonic_corners` passed → failed (1.862 → 1.803) |
+| 4 | tumvi/calib-cam1_1024/cam0 default | failed → **passed** | 34 → 50 (34 in both) | `distortion_monotonic` failed → passed (1.747 → 1.9); `radial_coverage` failed → passed (638.4 → 710.9, limit 678) |
+| 5 | tumvi/calib-cam1_1024/cam0 subset1 | passed → **failed** | 50 → 36 (36 in both) | `radial_coverage` passed → failed (707 → 631.2, limit 678) |
+| 6 | tumvi/calib-cam1_1024/cam0 subset3 | failed → **passed** | 37 → 50 (37 in both) | `distortion_monotonic` failed → passed (1.78 → 1.844); `radial_coverage` failed → passed (633.2 → 693.1, limit 680) |
+| 7 | tumvi/calib-cam1_512/cam1 subset1 | failed | 24 → 15 (15 in both) | `distortion_monotonic` passed → failed (1.876 → 1.634); `distortion_monotonic_corners` passed → failed (1.876 → 1.634) |
+| 8 | tumvi/calib-cam1_1024/cam1 default | failed | 36 → 36 (the same) | `distortion_monotonic` failed → passed (1.742 → 1.742) |
+| 9 | tumvi/calib-cam3_512/cam1 subset4 | failed | 46 → 46 (the same) | `distortion_monotonic` failed → passed (1.774 → 1.774) |
+| 10 | tumvi/calib-cam4_512/cam1 subset1 | failed | 46 → 47 (46 in both) | `distortion_monotonic` failed → passed (1.701 → 1.814) |
+| 11 | tumvi/calib-cam5_512/cam0 subset1 | failed | 50 → 50 (the same) | `extrapolation_ratio` failed → passed (1.525 → 1.427, limit 1.5) |
+| 12 | tumvi/calib-cam5_512/cam0 subset2 | failed | 49 → 49 (the same) | `extrapolation_ratio` failed → passed (1.591 → 1.48, limit 1.5) |
+| 13 | tumvi/calib-cam5_512/cam0 subset4 | failed | 50 → 50 (the same) | `distortion_monotonic` failed → passed (1.82 → 1.82); `extrapolation_ratio` failed → passed (1.588 → 1.486, limit 1.5) |
+| 14 | tumvi/calib-cam5_512/cam1 subset4 | failed | 50 → 50 (the same) | `distortion_monotonic` failed → passed (1.76 → 1.76) |
+| 15 | tumvi/calib-cam7_512/cam0 subset5 | failed | 27 → 27 (the same) | `distortion_monotonic` failed → passed (1.907 → 1.907) |
+| 16 | tumvi/calib-cam8_512/cam0 default | failed | 35 → 36 (35 in both) | `extrapolation_ratio` failed → passed (1.519 → 1.356, limit 1.5) |
+| 17 | tumvi/calib-cam8_512/cam0 subset2 | failed | 17 → 18 (17 in both) | `distortion_monotonic` passed → failed (1.917 → 1.691); `distortion_monotonic_corners` passed → failed (1.917 → 1.691) |
+| 18 | tumvi/calib-cam8_512/cam1 subset3 | failed | 12 → 10 (10 in both) | `distortion_monotonic` passed → failed (1.92 → 1.732); `distortion_monotonic_corners` passed → failed (1.92 → 1.732) |
+| 19 | tumvi/calib-imu2_512/cam0 own_intr | failed | posed 109 → 109, pairs kept 93 → 96, intrinsics fit 34 → 28 | `segment_rotation_diff` failed → passed (1.204 → 0.5907, limit 1); `trajectory_scale` failed → passed (0.03618 → 0.02927, limit 0.03) |
+| 20 | tumvi/calib-imu2_512/cam0 own_intr_shift0.2 | failed | posed 109 → 109, pairs kept 93 → 96, intrinsics fit 34 → 28 | `segment_rotation_diff` failed → passed (1.204 → 0.5907, limit 1); `trajectory_scale` failed → passed (0.03618 → 0.02927, limit 0.03) |
+| 21 | tumvi/calib-imu2_512/cam1 ref_intr | failed | posed 121 → 121, pairs kept 103 → 106, published intrinsics | `segment_rotation_diff` passed → failed (0.6206 → 1.012, limit 1) |
+| 22 | tumvi/calib-imu4_512/cam0 own_intr | failed | posed 217 → 217, pairs kept 61 → 65, intrinsics fit 34 → 28 | `correlation_peak` failed → passed (0.8868 → 0.9068, limit 0.9); `trajectory_scale` failed → passed (0.04135 → 0.02154, limit 0.03) |
+| 23 | tumvi/calib-imu4_512/cam0 own_intr_shift0.2 | failed | posed 217 → 217, pairs kept 61 → 65, intrinsics fit 34 → 28 | `correlation_peak` failed → passed (0.8868 → 0.9068, limit 0.9); `trajectory_scale` failed → passed (0.04135 → 0.02154, limit 0.03) |
+| 24 | tumvi/calib-imu4_512/cam0 ref_intr | failed | posed 217 → 217, pairs kept 61 → 65, published intrinsics | `correlation_peak` failed → passed (0.885 → 0.9038, limit 0.9) |
+
+- **The three verdicts** (4, 5, 6) come from the pictures kept. Over all twelve runs of calib-cam1 1024 px cam0, default and five subsets, before and after: with all 50 pictures the reach is 693 to 711 px and `radial_coverage` passes (3 runs), with 34 to 38 it is 626 to
+  638 px and it fails (9 runs), whichever program it was. The limit is 676 to 680 px. See KI-31.
+- **Seven runs with the same pictures** (8, 9, 11 to 15): the distortion found is the same and the usable picture radius became smaller, by 6 to 25 px, so a check that failed passes. See KI-30.
+- 10: one picture more. 1 to 3, 7 and 16 to 18: 512 px, not separated, so the corners change and with them the pictures kept. 19 to 24: 512 px camera–IMU, near the limits.
+- A test expected "failed" for run 4 (`e2e_cli_datasets_tum1024_camera_imu`). It now asks that the verdict follows the reach. The 512 px test goes on asking for "failed".
+
+**What does not speak for the change**
+
+- EuRoC cam0: model difference 1.74 → 2.32 px, cx -1.68 → -2.29 px. Checkerboard minus AprilGrid, cx / cy: cam0 +1.49 / -1.81 → +2.10 / -1.68, cam1 -4.41 / -2.65 → -4.48 / -2.12. The two boards do not agree better.
+- Camera–IMU at 512 px, all bad before: calib-imu4 cam1 1.7 → 6.2 deg, calib-imu3 cam1 1.7 → 3.5; calib-imu4 cam0 2.0 → 1.6, calib-imu2 cam0 0.47 → 0.25.
+- Camera–IMU with the published intrinsics: rotation error 0.054 → 0.035 deg on average, 5 of 8 nearer and 3 farther. Lever arm error RMS 1.94 → 1.97 mm. This is no evidence for the half pixel: the size of the effect is that of the remaining differences.
+
+**Decision (managing session, 2026-12-23):** the change goes in. TUM-VI and the size of the turn are explained; the proof that the half pixel is right is the simulated boards. EuRoC cam0 does not stop it, and was to be judged with A2. A2 is decided: no other window is better by its rule, EuRoC cam0 stays open (KI-22), and the next version does not wait.
+
+**Results made before and after it.** The notes about old corners are worked out from the versions in the records each time they are shown. Nothing is stored, and no record has a new form. A result imported from a file has none (KI-26).
 
 ## In short
 

@@ -59,6 +59,9 @@ using model::Json;
 
 QString qs(const std::string& s);
 std::string ss(const QString& s);
+// A stored time (UTC, "2026-12-22T14:56:54.242Z") as it is shown: this computer's time, as the recording folders are named, to the
+// second. What cannot be read as a time is shown as it is.
+QString local_time(const std::string& stored);
 void show_error(QWidget* parent, const Error& e);
 // An image of a dataset for display, converted from its stream's pixel format (a raw Bayer recording in colour);
 // null when it cannot be read. Dataset images are never opened with QImage(path) directly.
@@ -480,6 +483,7 @@ class TaskPage : public Page {
  private:
   void load_task(const std::string& id);
   void new_task();
+  void choose_default_method();  // of the kind that is chosen; for a new task, never for one that has its method
   void save_task();
   void run_task();
   void mark_next();
@@ -750,6 +754,13 @@ class CollectBars : public QWidget {
 // One screen for the whole job: choose the calibration, collect, see whether the data is enough, compute, use the
 // result. Everything it shows comes from engine::Collector and the same run, validation and adoption as the other
 // pages; it holds no calibration logic. The other pages are behind "Advanced".
+// What the simple page says about a result that is not valid any more, by the engine's code. The engine's own text stands under Details.
+struct NotValid {
+  QString why, to_do;
+  bool unusable = false;  // the stored result itself is not what was saved: more than out of date
+};
+NotValid not_valid(engine::SlotIssue issue, const std::string& upstream_slot);
+
 class SimplePage : public Page {
   Q_OBJECT
  public:
@@ -791,7 +802,9 @@ class SimplePage : public Page {
   void show_bars(const std::vector<engine::CollectBar>& collected, const std::vector<engine::CollectBar>& result = {});
   void show_pose(const std::optional<engine::SensorPose>& pose);  // in place of the picture; none: the picture
   void set_details(const QStringList& lines);  // behind "Details"; none: no button
-  void say(const QString& headline, Tone tone, const QString& hint, const QStringList& notes = {}, const engine::Instruction& ask = {});
+  // `details`: lines for behind "Details", below the sentence a picture stands for.
+  void say(const QString& headline, Tone tone, const QString& hint, const QStringList& notes = {}, const engine::Instruction& ask = {},
+           const QStringList& details = {});
   bool eventFilter(QObject* o, QEvent* e) override;
   void fit_side();   // type and columns by the room there is
   void mark_next();  // the one step to take next, of the buttons as they are now
@@ -799,6 +812,7 @@ class SimplePage : public Page {
   void show_gate(const engine::LiveGate& g);
   void set_stage(Stage s);
   const engine::SlotStatus* slot(engine::CollectKind kind) const;
+  bool camera_missing() const;  // this step needs the camera's calibration and a run would find none it can take
 
   engine::CollectKind kind_ = engine::CollectKind::CameraIntrinsics;
   Stage stage_ = Stage::Idle;
@@ -861,6 +875,7 @@ class MainWindow : public QMainWindow {
   QStackedWidget* stack_;
   SimplePage* simple_;
   QTabWidget* tabs_;
+  QScrollArea* low_;  // around them
   std::vector<Page*> pages_;
 };
 

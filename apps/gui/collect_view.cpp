@@ -319,7 +319,7 @@ void CollectView::paintEvent(QPaintEvent*) {
   if (mapped) {
     g.setFont(f);
     const double y = below + legend / 2;
-    double x = at.left() + 4;
+    double x = std::max(at.left(), 12.0);
     const double end = badge.isNull() ? at.right() : badge.left() - 12;
     const auto entry = [&](const QString& text, const std::function<void(const QRectF&)>& sign) {
       const double w = g.fontMetrics().horizontalAdvance(text);

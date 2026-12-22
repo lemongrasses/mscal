@@ -19,6 +19,7 @@
 #include <QProgressBar>
 #include <QDoubleSpinBox>
 #include <QTableWidget>
+#include <QTextBrowser>
 #include <QTreeWidget>
 
 #include <opencv2/calib3d.hpp>
@@ -28,6 +29,7 @@
 #include "gui_test_util.hpp"
 #include "lidar_camera_scene.hpp"
 #include "lidar_imu_scene.hpp"
+#include "mscal/algorithms/algorithm.hpp"
 #include "mscal/core/ids.hpp"
 #include "synthetic.hpp"
 
@@ -159,11 +161,35 @@ TEST(GuiFlow, EmptyWorkspaceToExportAndReopen) {
     // History records the adoption.
     auto* hist = open_tab(w, "History");
     bool adopted_line = false;
-    for (auto* l : hist->findChildren<QLabel*>()) adopted_line = adopted_line || l->text().contains("adopted #1");
+    for (auto* l : hist->findChildren<QLabel*>()) {
+      if (!l->text().contains("adopted #1")) continue;
+      adopted_line = true;  // the time as it is shown, and behind it as it is stored
+      ASSERT_TRUE(l->toolTip().startsWith("#1: ") && l->toolTip().endsWith("Z")) << l->toolTip().toStdString();
+      EXPECT_TRUE(l->text().contains(" at " + local_time(ss(l->toolTip().mid(4))) + " by ")) << l->text().toStdString();
+    }
+    int times = 0;
+    for (const char* tab : {"History", "Status"}) {
+      for (auto* t : open_tab(w, tab)->findChildren<QTableWidget*>()) {
+        for (int c = 0; c < t->columnCount(); ++c) {
+          const QString head = t->horizontalHeaderItem(c) ? t->horizontalHeaderItem(c)->text() : "";
+          if (head != "Started" && head != "Created" && head != "Adopted") continue;
+          for (int r = 0; r < t->rowCount(); ++r) {
+            ++times;
+            const QString stored = t->item(r, c)->toolTip();
+            EXPECT_TRUE(stored.endsWith("Z")) << head.toStdString() << ": " << stored.toStdString();
+            EXPECT_EQ(t->item(r, c)->text(), local_time(ss(stored)));
+          }
+        }
+      }
+    }
+    EXPECT_GE(times, 3);  // a run, its validation, what is in use
     EXPECT_TRUE(adopted_line);
     // Export from the Workflow page.
     open_tab(w, "Workflow");
     wf->select_step(step_of(wf, "camera_intrinsics")->slot_key);
+    const auto* details = wf->findChild<QTextBrowser*>("details");
+    ASSERT_TRUE(details->toolTip().endsWith("Z")) << details->toolTip().toStdString();
+    EXPECT_TRUE(details->toPlainText().contains("Adopted on " + local_time(ss(details->toolTip())) + ".")) << details->toPlainText().toStdString();
     on_modal([&](QWidget* m) {
       auto* fd = qobject_cast<QFileDialog*>(m);
       ASSERT_NE(fd, nullptr);
@@ -470,7 +496,13 @@ TEST(GuiFlow, StricterAcceptanceMakesTheAdoptedResultOutdated) {
   for (int r = 0; r < acc->rowCount(); ++r) {
     if (acc->item(r, 0)->text() == "Reprojection RMS (calibration views)") qobject_cast<QDoubleSpinBox*>(acc->cellWidget(r, 2))->setValue(0.0001);
   }
-  on_modal([](QWidget* m) { qobject_cast<QMessageBox*>(m)->button(QMessageBox::Yes)->click(); });
+  on_modal([](QWidget* m) {
+    auto* q = qobject_cast<QMessageBox*>(m);
+    // It says whose result can change: that of this task, never that of another.
+    EXPECT_TRUE(q->text().contains("If the Active result comes from this task") && q->text().contains("may become invalid") && q->text().contains("A result of another task is not affected"))
+        << q->text().toStdString();
+    q->button(QMessageBox::Yes)->click();
+  });
   button(tasks, "Apply acceptance settings (formal)")->click();
   auto* wf = qobject_cast<WorkflowPage*>(open_tab(w, "Workflow"));
   const auto* s = step_of(wf, "camera_intrinsics");
@@ -925,6 +957,47 @@ TEST(GuiFlow, LidarCameraAdoptedWithCautionThenOutdatedByRecalibration) {
   EXPECT_EQ(next->text(), "Run again");
   EXPECT_EQ(status_row_label(w, "lidar_camera"), "Outdated — upstream result changed");
   w.close();
+  fs::remove_all(root);
+}
+
+// A made-up second method of a kind, to see which one a new task is given. It is never run.
+class OtherMethod final : public algorithms::Algorithm {
+ public:
+  OtherMethod() {
+    info_.id = "test.other_camera_imu", info_.version = "1.0.0", info_.kind = "camera_imu", info_.title = "Other method";
+    info_.sensors = {{model::SensorRole::Camera, "camera"}, {model::SensorRole::Imu, "imu"}};
+  }
+  const algorithms::AlgorithmInfo& info() const override { return info_; }
+  Status check_settings(const Json&) const override { return ok_status(); }
+  algorithms::RunOutput run(const algorithms::RunContext&) override { return {}; }
+
+ private:
+  algorithms::AlgorithmInfo info_;
+};
+
+// Last in this file: the method stays registered for what runs after it in the same process.
+TEST(GuiFlow, ANewTaskGetsTheDefaultMethodOfItsKind) {
+  ui_test::App app;
+  algorithms::Registry::builtin().add(std::make_shared<OtherMethod>());
+  const auto def = algorithms::Registry::builtin().default_for("camera_imu");
+  ASSERT_NE(def, nullptr);
+  const fs::path root = fs::temp_directory_path() / ("mscal_flow_default_" + new_id("t"));
+  {
+    MainWindow w;
+    w.show();
+    ASSERT_TRUE(w.open_or_create(QString::fromStdString(root.string())));
+    QWidget* tasks = open_tab(w, "Tasks");
+    QComboBox* method = nullptr;
+    for (auto* c : tasks->findChildren<QComboBox*>()) if (c->findData("test.other_camera_imu") >= 0) method = c;
+    ASSERT_NE(method, nullptr);
+    method->setCurrentIndex(method->findData("test.other_camera_imu"));  // as after a look at a task with this method
+    button(tasks, "New task")->click();
+    EXPECT_EQ(method->currentData().toString(), qs(def->info().id));
+    method->setCurrentIndex(method->findData("test.other_camera_imu"));  // the other one can still be chosen
+    tasks->findChild<QLineEdit*>("task_name")->setText("kept");
+    open_tab(w, "Workflow"), open_tab(w, "Tasks");
+    EXPECT_EQ(method->currentData().toString(), "test.other_camera_imu");
+  }
   fs::remove_all(root);
 }
 

@@ -673,6 +673,18 @@ class ReprojectionValidator final : public Validator {
 
 // ---------------------------------------------------------------- shared helpers
 
+bool before(const std::string& version, int major, int minor) {
+  int a = 0, b = 0;
+  return std::sscanf(version.c_str(), "%d.%d", &a, &b) == 2 && (a < major || (a == major && b < minor));
+}
+
+bool from_shifted_corners(const model::Run& run) {
+  if (run.algorithm_id != kAlgorithmId || !run.selection.is_object()) return false;
+  const Json target = run.selection.value("resolved_target", Json());
+  if (!target.is_object() || target.value("type", std::string()) != "aprilgrid") return false;
+  return before(run.algorithm_version, 1, 3);
+}
+
 std::vector<std::size_t> spread(std::size_t n, std::size_t m) {
   std::vector<std::size_t> out;
   if (m == 0 || m >= n) {

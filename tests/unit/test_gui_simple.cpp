@@ -29,6 +29,7 @@
 #include "look.hpp"
 #include "gui_test_util.hpp"
 #include "lidar_imu_scene.hpp"
+#include "pose_scene.hpp"
 #include "mscal/core/fs.hpp"
 #include "mscal/core/ids.hpp"
 #include "mscal/devices/sources.hpp"
@@ -267,6 +268,42 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   EXPECT_EQ(headline(), "Calibrated");
   EXPECT_NE(text("simple_notes").find("Checked by an older program. It stays in use."), std::string::npos) << text("simple_notes");
   shot("8_older_checks");
+}
+
+// A camera + IMU result in use says when the camera calibration it rests on has the old AprilGrid corners (KI-18), and only then.
+TEST_F(GuiSimple, AResultOnOldAprilGridCornersSaysSo) {
+  for (const char* version : {"1.2.0", "1.3.0"}) {
+    const fs::path ws = root_ / version;
+    {
+      auto e = Engine::create_workspace(ws, "ws", model::WorkspaceKind::Project).value();
+      const auto cam = e->add_sensor("camera", model::SensorRole::Camera).value().id, imu = e->add_sensor("imu", model::SensorRole::Imu).value().id;
+      const auto in_use = [&](model::Run r) {  // written by hand: what is tested is what the page says of the records
+        r.id = new_id("run"), r.status = model::RunStatus::Succeeded;
+        EXPECT_TRUE(e->store().begin_run(r).ok());
+        model::Validation v;
+        v.run_id = e->store().seal_run(r).value().id, v.mode = model::ValidationMode::Acceptance, v.outcome = model::Outcome::Passed;
+        v = e->store().add_validation(v).value();
+        model::AdoptionEvent ev;
+        ev.type = "adopt", ev.slot_key = model::slot_key(r.kind, r.sensors), ev.run_id = r.id, ev.validation_id = v.id;
+        EXPECT_TRUE(e->store().append_event(ev).ok());
+        model::InputBinding b;
+        b.name = "intrinsics", b.source = "active", b.slot_key = ev.slot_key, b.run_id = r.id, b.validation_id = v.id;
+        return b;
+      };
+      model::Run camera;
+      camera.kind = "camera_intrinsics", camera.algorithm_id = "camera_intrinsics.opencv", camera.algorithm_version = version, camera.sensors = {cam};
+      camera.selection["resolved_target"] = {{"type", "aprilgrid"}};
+      model::Run both;
+      both.kind = "camera_imu", both.algorithm_id = "camera_imu.accel_lever_arm", both.algorithm_version = "1.6.0", both.sensors = {cam, imu};
+      both.inputs = {in_use(camera)};
+      in_use(both);
+    }
+    ASSERT_TRUE(open(version));
+    page().choose(CollectKind::CameraImu);
+    EXPECT_EQ(headline(), "Calibrated") << text("simple_hint");
+    const bool said = text("simple_notes").find("half a pixel off (KI-18)") != std::string::npos;
+    EXPECT_EQ(said, std::string(version) == "1.2.0") << version << ": " << text("simple_notes");
+  }
 }
 
 // The collecting program is killed in the middle: the page finds the recording when it opens, and it can be used.
@@ -658,6 +695,20 @@ TEST_F(GuiSimple, SettingsAreKept) {
   EXPECT_TRUE(s.live);
 }
 
+// Times are stored in UTC and shown as this computer's, as the recording folders are named.
+TEST(LocalTime, AStoredTimeIsShownInThisComputersTimeToTheSecond) {
+  const char* before = std::getenv("TZ");
+  const std::string keep = before ? before : "";
+  setenv("TZ", "Asia/Taipei", 1), tzset();
+  EXPECT_EQ(local_time("2026-12-22T14:56:54.242Z").toStdString(), "2026-12-22 22:56:54");
+  EXPECT_EQ(local_time("2026-12-22T20:00:00Z").toStdString(), "2026-12-23 04:00:00");  // the day too
+  setenv("TZ", "UTC", 1), tzset();
+  EXPECT_EQ(local_time("2026-12-22T14:56:54.242Z").toStdString(), "2026-12-22 14:56:54");
+  EXPECT_EQ(local_time("").toStdString(), "");
+  EXPECT_EQ(local_time("yesterday").toStdString(), "yesterday");
+  before ? setenv("TZ", keep.c_str(), 1) : unsetenv("TZ"), tzset();
+}
+
 // The small picture of what to do with the board: another one for each instruction, it moves only while it is seen, and what has no
 // picture keeps its words (docs/direction.md, rules 2 and 3).
 TEST(BoardPictures, EachInstructionHasItsOwnAndTheOthersKeepTheirWords) {
@@ -952,6 +1003,52 @@ class GuiSimpleCorner : public GuiSimple {
 };
 TEST_F(GuiSimpleCorner, ShownTheSameWayAgainFarEnoughOut) { comes_back(4, "Tilt the board differently here", "4a_tilt_differently"); }
 TEST_F(GuiSimpleCorner, ShownTheSameWayAgainNotFarEnoughOut) { comes_back(28, "Further into the ", "4b_further"); }
+
+// KI-21: what times each stream is under Details while collecting and after the check. Once opened it stays open while the numbers change.
+TEST_F(GuiSimple, DetailsSayWhatTimesTheCameraAndTheImu) {
+  {
+    auto e = Engine::create_workspace(root_ / "ws", "ws", model::WorkspaceKind::Project).value();
+    CollectSettings s;
+    s.target = kBoard;
+    ASSERT_TRUE(s.save(*e).ok());
+    // Step 2 needs a camera calibration in use.
+    model::Run r;
+    r.id = new_id("run"), r.kind = "camera_intrinsics", r.algorithm_id = "camera_intrinsics.opencv", r.status = model::RunStatus::Succeeded;
+    r.sensors = {engine::collect_sensor(*e, model::SensorRole::Camera).value()};
+    ASSERT_TRUE(e->store().begin_run(r).ok());
+    ASSERT_TRUE(e->store().seal_run(r).ok());
+    auto v = mscal::testing::pose_validation(model::Outcome::Passed);
+    v.run_id = r.id;
+    const auto added = e->store().add_validation(v);
+    ASSERT_TRUE(added.ok());
+    model::AdoptionEvent ev;
+    ev.type = "adopt", ev.slot_key = model::slot_key(r.kind, r.sensors), ev.run_id = r.id, ev.validation_id = added.value().id;
+    ASSERT_TRUE(e->store().append_event(ev).ok());
+  }
+  ASSERT_TRUE(open());
+  b("simple_camera_imu")->click();
+  source([](ScriptedDevice& d) {
+    d.images = board_images(40), d.with_imu = true, d.finite = false;
+    d.go_on = [] { return true; };  // until Stop
+  });
+  const auto says_both = [&] {
+    const std::string t = text("simple_details_text");
+    return t.find("• Camera: timed by arrival (it has no times of its own)") != std::string::npos && t.find("• IMU: timed by ") != std::string::npos;
+  };
+  b("simple_start")->click();
+  ASSERT_TRUE(wait_until([&] { return says_both(); }, kHang)) << headline() << text("simple_hint");
+  EXPECT_FALSE(b("simple_details")->isChecked());
+  EXPECT_FALSE(page().findChild<QLabel*>("simple_details_text")->isVisible());
+  b("simple_details")->click();
+  const std::string then = text("simple_notes");
+  ASSERT_TRUE(wait_until([&] { return text("simple_notes") != then; }, kHang));  // the seconds go on
+  EXPECT_TRUE(b("simple_details")->isChecked());
+  EXPECT_TRUE(says_both()) << text("simple_details_text");
+  shot("ci_1_timed");
+  b("simple_start")->click();  // Stop
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Collected; }, kHang)) << headline() << text("simple_hint");
+  EXPECT_TRUE(says_both()) << text("simple_details_text");
+}
 
 }  // namespace
 }  // namespace mscal::gui
