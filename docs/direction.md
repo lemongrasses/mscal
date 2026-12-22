@@ -10,6 +10,9 @@ says otherwise about the GUI, this one counts. It does not change the guardrails
 
 - 2026-12-18, to the simple-page session, about screenshots of the simple page (as that session reports it): "I think this should be what
   the gui I really want it to be. and just need a advanced improve of how to show it. but it really simple to know."
+- 2026-12-22: "GUI的部分如果能夠用圖示就盡量用圖示或動畫表示，除非是數值，不然說明文字看能不能盡量替代。 或是圖案+文字豐富說明。" (Where an icon or an
+  animation can say it, the GUI uses the icon or the animation. Explaining text is replaced as far as it can be, unless it is a number;
+  or a picture together with text, for a fuller explanation.)
 
 ## Who does what (owner, 2026-12-18; sessions as of 2026-12-22)
 
@@ -25,11 +28,16 @@ Only the owner approves a merge, a push, an installation or the use of hardware.
 
 The first two are the owner's; 3 to 8 are how the core session applies them, until the owner says otherwise.
 
-1. **The simple page is the product.** The old pages stay behind *Advanced…*; they get fixes, not new features.
-2. **A picture first.** What can be drawn is drawn; words are the addition, not the other way round.
+1. **The simple page is the product.** The old pages stay behind *Advanced…*; they get fixes, not new features. The look of the
+   old pages, and pictures in place of their explaining text, count as look, not as new features (owner's requests of 2026-12-22, as
+   the managing session reads them).
+2. **A picture first.** What can be drawn is drawn; words are the addition, not the other way round. An instruction is a small
+   moving picture of the action, a reason is a drawing with the missing part marked, a state is a sign, and a number stays a number.
+   Explaining text stays only where it cannot be drawn honestly, or beside the picture to say more (owner, 2026-12-22).
 3. **One question for each screen:** what do I do now, is it enough, can I trust it? One short line of text answers it. Exact numbers go
-   under *Details*.
-4. **A serious warning is always in words**, on the screen itself. No meaning by colour alone: also a sign or a shape.
+   under *Details*. The words a picture replaces stay reachable, as a tooltip or under *Details*.
+4. **A serious warning is always in words**, on the screen itself, with its picture beside it. No meaning by colour alone: also a sign
+   or a shape.
 5. **A picture shows the rule the program checks**, with the same limit. Never ready on the screen and failed in the check because of the
    drawing. What only advises looks different from what decides. While collecting, the page may ask for a little more than the
    check does, never for less, so that ENOUGH still holds after Stop; the recording and the result are judged by the limits
@@ -74,6 +82,7 @@ Newest first. Good: keep it. Bad: what changed, and the rule it made.
 
 | Date | Found | Good or bad | What follows |
 |---|---|---|---|
+| 2026-12-22 | The pages still explain much in text | Bad | Rule 2 made sharper; every explaining text is listed and drawn where it can be |
 | 2026-12-18 | The drawn result: good middle, less sure edges, the error on a scale beside its limit | Good: "I think this is a good one" (on the sketch) | Screen 2 is built that way |
 | 2026-12-18 | Pictures are understood faster than text | Good: the live picture. Bad: the rest in words and bars | Rules 2 and 3 |
 | 2026-12-16 | The GUI with its five pages is too hard to use | Bad | Rule 1, ADR-0008 |
