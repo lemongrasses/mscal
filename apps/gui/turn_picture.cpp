@@ -100,7 +100,7 @@ void TurnPicture::paintEvent(QPaintEvent*) {
   const V down{-std::tan(el) * into[0], (1 - into[1] * into[1]) / std::cos(el), -std::tan(el) * into[2]};
   const V right = cross(down, into);
   const double scale = 0.48 * (height() - line);
-  const QPointF centre(width() / 2.0, (height() - line) / 2.0 + (axis_of(turn_) == 1 ? -8 : 7));
+  const QPointF centre(width() / 2.0, (height() - line) / 2.0 + (axis_of(turn_) == 1 ? -6 : 7));
   const auto on = [&](const V& p) { return centre + scale * QPointF(dot(p, right), dot(p, down)); };
   const int axis = axis_of(turn_);
   const double angle = kSwing * M_PI / 180 * std::sin(2 * M_PI * phase_);
@@ -115,8 +115,8 @@ void TurnPicture::paintEvent(QPaintEvent*) {
   QFont small = font();
   g.setFont(small);
   g.setPen(QColor("#e8eaed"));
-  const QPointF letter = on(tip);
-  g.drawText(QRectF(letter.x() + (axis == 1 ? 4 : -7), letter.y() - (axis == 1 ? 4 : line), 14, line), Qt::AlignCenter, QString(QChar("xyz"[axis_])));
+  const QPointF letter = on(tip);  // left and right: clear of the camera's top, which would hide the tail of a y
+  g.drawText(QRectF(letter.x() + (axis == 1 ? 20 : -7), letter.y() - (axis == 1 ? 7 : line), 14, line), Qt::AlignCenter, QString(QChar("xyz"[axis_])));
 
   // The camera: a box, and nearer to us its lens.
   const QPen edge(QColor("#202124"), 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
