@@ -104,8 +104,10 @@ class CancelToken {
 struct Progress {
   std::string stage;
   std::string message;
-  double fraction = -1.0;  // -1: unknown (no fake percentages)
+  double fraction = -1.0;  // [0, 1]; -1: unknown (no fake percentages)
 };
+// A fraction that is not in [0, 1] is a mistake of who measured it: unknown, rather than a full bar.
+Progress checked(Progress p);
 using ProgressFn = std::function<void(const Progress&)>;
 
 struct ResolvedDataset {

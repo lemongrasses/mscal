@@ -204,7 +204,6 @@ class LidarImuAlgorithm final : public Algorithm {
     // ---- LiDAR odometry (times on the IMU clock's origin, LiDAR clock)
     std::vector<double> t;
     for (const auto& f : frames) t.push_back(static_cast<double>(f.timestamp_ns - gc.origin_ns) * 1e-9);
-    std::size_t done = 0;
     std::string load_error;
     const auto load = [&](std::size_t k) {
       Scan scan;
@@ -216,12 +215,11 @@ class LidarImuAlgorithm final : public Algorithm {
       scan.points.reserve(c.value().points.size());
       for (const auto& p : c.value().points) scan.points.emplace_back(p[0], p[1], p[2]);
       scan.time_s = std::move(c.value().time_s);
-      if (++done % 50 == 0) {
-        ctx.progress({"odometry", "LiDAR odometry", static_cast<double>(done) / static_cast<double>(frames.size())});
-      }
       return scan;
     };
-    const auto poses = run_odometry(t, load, s.odo, [&] { return ctx.cancel.requested(); });
+    const auto poses = run_odometry(t, load, s.odo, [&] { return ctx.cancel.requested(); }, [&](std::size_t done, std::size_t total) {
+      ctx.progress({"odometry", "LiDAR odometry", static_cast<double>(done) / static_cast<double>(total)});
+    });
     if (ctx.cancel.requested()) {
       out.status = model::RunStatus::Cancelled;
       out.message = "cancelled during LiDAR odometry";

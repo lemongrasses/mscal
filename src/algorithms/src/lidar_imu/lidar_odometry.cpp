@@ -202,7 +202,8 @@ namespace {
 
 // Forward pass: each scan de-skewed with the motion of its own pair (constant velocity).
 std::vector<ScanPose> forward_pass(const std::vector<double>& t, const std::function<Scan(std::size_t)>& load,
-                                   const OdometryParams& p, const std::function<bool()>& cancelled) {
+                                   const OdometryParams& p, const std::function<bool()>& cancelled,
+                                   const std::function<void()>& scan_done) {
   std::vector<ScanPose> poses(t.size());
   std::unordered_map<Key, CellPlane> target;
   Motion rel;        // motion of the previous pair (constant-velocity prediction and de-skew)
@@ -215,6 +216,7 @@ std::vector<ScanPose> forward_pass(const std::vector<double>& t, const std::func
     if (k == 0) {
       target = plane_cells(s.points, p);
       first = s;
+      if (scan_done) scan_done();
       continue;
     }
     const double dt = t[k] - t[k - 1];
@@ -247,6 +249,7 @@ std::vector<ScanPose> forward_pass(const std::vector<double>& t, const std::func
     rel = m;
     rel_dt = dt;
     target = plane_cells(ok ? desk : deskew(s, m, dt, p.deskew), p);
+    if (scan_done) scan_done();
   }
   return poses;
 }
@@ -258,7 +261,7 @@ std::vector<ScanPose> forward_pass(const std::vector<double>& t, const std::func
 // short on the Hilti Ouster data against Vicon); the map's sampling does not move with the sensor.
 std::vector<ScanPose> refine_pass(const std::vector<double>& t, const std::function<Scan(std::size_t)>& load,
                                   const OdometryParams& p, const std::vector<ScanPose>& prev,
-                                  const std::function<bool()>& cancelled) {
+                                  const std::function<bool()>& cancelled, const std::function<void()>& scan_done = {}) {
   std::vector<ScanPose> poses(t.size());
   std::deque<std::vector<cv::Vec3d>> window;  // world-frame map points of the last scans
   for (std::size_t k = 0; k < t.size(); ++k) {
@@ -290,6 +293,7 @@ std::vector<ScanPose> refine_pass(const std::vector<double>& t, const std::funct
     for (auto& q : pts) q = poses[k].R_wl * q + poses[k].p_wl;
     window.push_back(std::move(pts));
     while (window.size() > static_cast<std::size_t>(std::max(1, p.map_scans))) window.pop_front();
+    if (scan_done) scan_done();
   }
   return poses;
 }
@@ -304,11 +308,19 @@ std::vector<ScanPose> refine_odometry(const std::vector<double>& t, const std::f
 }
 
 std::vector<ScanPose> run_odometry(const std::vector<double>& t, const std::function<Scan(std::size_t)>& load,
-                                   const OdometryParams& p, const std::function<bool()>& cancelled) {
-  auto poses = forward_pass(t, load, p, cancelled);
-  if (!p.deskew || poses.empty()) return poses;
-  for (int pass = 1; pass < p.passes; ++pass) {
-    poses = refine_pass(t, load, p, poses, cancelled);
+                                   const OdometryParams& p, const std::function<bool()>& cancelled,
+                                   const std::function<void(std::size_t, std::size_t)>& progress) {
+  const int passes = p.deskew ? std::max(1, p.passes) : 1;
+  const std::size_t total = t.size() * static_cast<std::size_t>(passes);
+  std::size_t done = 0;
+  const auto scan_done = [&] {
+    ++done;
+    if (progress) progress(done, total);
+  };
+  auto poses = forward_pass(t, load, p, cancelled, scan_done);
+  if (poses.empty()) return poses;
+  for (int pass = 1; pass < passes; ++pass) {
+    poses = refine_pass(t, load, p, poses, cancelled, scan_done);
     if (poses.empty()) return poses;
   }
   return poses;

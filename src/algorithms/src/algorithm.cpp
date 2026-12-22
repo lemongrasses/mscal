@@ -109,6 +109,11 @@ Json AlgorithmInfo::default_settings() const {
   return j;
 }
 
+Progress checked(Progress p) {
+  if (!(p.fraction >= 0 && p.fraction <= 1)) p.fraction = -1;  // also not a number
+  return p;
+}
+
 Registry& Registry::builtin() {
   static Registry* r = [] {
     auto* reg = new Registry();

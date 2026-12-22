@@ -188,6 +188,41 @@ TEST_F(LidarImu, TimeShiftFromTrueAndOdometryPoses) {
   }
 }
 
+// The odometry reads every scan once in each of its passes: the share done counts them all. The algorithm is run directly,
+// because the engine does not pass a share outside 0..1 on. (Named after the odometry tests: not in the quick tier either.)
+TEST_F(LidarImu, OdometryProgressCountsEveryPass) {
+  testing::LidarImuScene scene;
+  scene.duration_s = 4;  // 35 scans, too few for a result: how far it is said to be is known by then
+  scene.write(base_ / "seq", 3);
+  model::Run run;
+  run.sensors = {"ouster", "imu"};
+  algorithms::ResolvedDataset ds;
+  ds.path = base_ / "seq";
+  ds.record.reader = "euroc_asl";
+  ds.record.streams.resize(2);
+  ds.record.streams[0].stream = "lidar0", ds.record.streams[0].sensor_id = "ouster", ds.record.streams[0].kind = "lidar";
+  ds.record.streams[1].stream = "imu0", ds.record.streams[1].sensor_id = "imu", ds.record.streams[1].kind = "imu";
+  const auto algorithm = algorithms::Registry::builtin().algorithm("lidar_imu.odometry_alignment");
+  ASSERT_TRUE(algorithm);
+  for (const auto& settings : {model::Json::object(), model::Json{{"odometry_passes", 1}}, model::Json{{"deskew", false}}}) {
+    SCOPED_TRACE(settings.dump());
+    run.settings = settings;
+    std::vector<double> share;
+    const algorithms::CancelToken cancel;
+    const algorithms::RunContext ctx{run, {ds}, base_ / "run",
+                                     [&](const algorithms::Progress& p) {
+                                       if (p.fraction != -1) share.push_back(p.fraction);  // -1: not known, said in words
+                                     },
+                                     cancel};
+    const auto out = algorithm->run(ctx);
+    ASSERT_FALSE(share.empty()) << out.message;
+    EXPECT_GT(share.front(), 0);
+    EXPECT_LT(share.front(), 0.1);
+    EXPECT_TRUE(std::is_sorted(share.begin(), share.end()));
+    EXPECT_EQ(share.back(), 1.0);
+  }
+}
+
 class LidarImuE2E : public LidarImu {
  protected:
   model::Run run(const testing::LidarImuScene& scene, const std::string& name, const model::Json& settings = model::Json::object()) {

@@ -545,7 +545,7 @@ Result<std::shared_ptr<RunHandle>> Engine::start_run(const std::string& task_id)
       const algorithms::RunContext ctx{run, ds, st->run_dir(run.id),
                                        [h](const algorithms::Progress& p) {
                                          std::lock_guard<std::mutex> lk(h->mu_);
-                                         h->progress_ = p;
+                                         h->progress_ = algorithms::checked(p);
                                        },
                                        h->cancel_};
       out = algo->run(ctx);

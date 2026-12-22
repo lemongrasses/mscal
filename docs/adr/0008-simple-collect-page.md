@@ -161,6 +161,10 @@ The engine measures and the page draws; `mscal collect` says the same in text.
 | Three rig recordings and EuRoC `cam_april` played through the page with the map and the new result (2026-12-18) | recorded data | verdicts as before: the rig's three NOT ENOUGH and failed, EuRoC ENOUGH and passed; the pictures were looked at. Nobody has used it on the rig yet |
 | `coverage_fraction` before and after the cells got their own function, 500 random sets of corners, also on and beyond the image edge | synthetic | equal |
 | EuRoC `imu_april` and the rig's camera-IMU recording of 2026-12-16 played through the page with the turning guide (2026-12-18) | recorded data | EuRoC: every ring full and green, ENOUGH, passed; rig: every ring short, z then y asked for as in the sentence, NOT ENOUGH and failed, as before; no guide on either result. All eight pictures were looked at |
+| The legend's boxes beside a badge of every colour, collecting and result (`CollectViewLegend`, 2026-12-22) | synthetic, real widget | each box has its own colour; before, each was filled with the badge's |
+| The first 25 s of the rig's `intrinsics_191628` played through the page (2026-12-22) | recorded data | eight pictures looked at, badges "board found" and "no board": the box "board not shown here yet" grey and hatched in all |
+| Share done of the LiDAR odometry with 3 passes, 1 pass and without de-skew (`OdometryProgressCountsEveryPass`, 2026-12-22) | synthetic | rises to exactly 1; before, 2.86 with 3 passes |
+| Hilti 2021 `uzh_run2`, 10 to 60 s, computed through the page (2026-12-22) | recorded data (public) | 0 to 99 % without a step back, then the last steps in words; before, 266 % was seen. Did not pass, as before |
 
 **Not done yet:** a recording from the live sensors through mscal (it needs the owner's policy file and somebody to move
 the board), and any camera-IMU result from the rig.

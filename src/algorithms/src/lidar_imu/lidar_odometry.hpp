@@ -51,9 +51,11 @@ struct ScanPose {
 };
 
 // `load(k)` returns scan k (k = 0 .. t.size()-1); `cancelled()` is polled between scans.
+// `progress(done, total)` is called after each scan of each pass: every pass reads all scans again, and total counts them all.
 // Returns one pose per scan; a failed pair keeps the constant-velocity prediction.
 std::vector<ScanPose> run_odometry(const std::vector<double>& t, const std::function<Scan(std::size_t)>& load,
-                                   const OdometryParams& params, const std::function<bool()>& cancelled = {});
+                                   const OdometryParams& params, const std::function<bool()>& cancelled = {},
+                                   const std::function<void(std::size_t, std::size_t)>& progress = {});
 
 // Refinement passes only (`passes` of them), starting from a given trajectory (one pose per scan):
 // each sweep de-skewed along the current trajectory, registered to the local map.

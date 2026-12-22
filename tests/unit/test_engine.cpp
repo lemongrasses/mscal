@@ -2,7 +2,9 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <cstdio>
+#include <limits>
 #include <fstream>
 
 #include <opencv2/imgcodecs.hpp>
@@ -699,6 +701,12 @@ TEST_F(EngineTest, SamplesInBurstsAreNotCalledMissing) {
       EXPECT_GT(s.long_gaps, 150u);  // 99 ms between batches: the motion in between is not measured at these times
     }
   }
+}
+
+TEST(RunProgress, AShareOutsideZeroToOneIsUnknown) {
+  for (const double f : {0.0, 0.4, 1.0}) EXPECT_EQ(algorithms::checked({"s", "m", f}).fraction, f);
+  for (const double f : {-1.0, -0.1, 1.001, 2.66, std::nan(""), std::numeric_limits<double>::infinity()}) EXPECT_EQ(algorithms::checked({"s", "m", f}).fraction, -1) << f;
+  EXPECT_EQ(algorithms::checked({"s", "m", 2.66}).message, "m");
 }
 
 }  // namespace
