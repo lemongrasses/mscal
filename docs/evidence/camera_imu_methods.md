@@ -3,6 +3,15 @@
 Research on the branch `work/camimu-method`. **Nothing here is in the program, and no check or limit was changed.** To be discussed with
 the owner first. The scripts are in `research/camera_imu/`; they call the program's own functions where these exist.
 
+**In short**
+
+- **Method:** turning from the gyro and place from the picture makes the rig's recordings agree with each other, to about 1 to 2 cm, where today's method is decimetres apart. In a
+  simulation of the recipe it is 2 mm from the truth. All three recordings still fail the turning check.
+- **Recording:** the recipe, with a push forward and one to the side; even times; flat boards.
+- **Open:** the focal length in use may be about 1 % too long, which would move the camera by 2 to 3 cm along its view. Nothing that is checked today would show it. Nothing is to be
+  corrected for it before the ruler, the six sides and the two boards have spoken.
+- **Boards:** by the pictures, the AprilGrid is bent by about 7 mm from left to right. A ruler has to confirm it.
+
 Types of evidence: **Rig** = the owner's recordings of 2026-12-22, calculated offline (no reference exists). **Public** = EuRoC
 `imu_april` and TUM-VI `calib-imu1` 1024 px against their published references. **Degraded** = the public ones made worse by a
 program: pictures left out by turning speed with the rig's shares, half of the boards cut to a part, noise put on the corners.
@@ -28,6 +37,7 @@ worse; on the rig, agreement of the halves (each calculated entirely on its own)
 | **The recipe of `docs/guide/collect.md`**, both methods | Simulation, 6 sessions | today 26 mm from the truth, gyro attitude 1.8 mm (worst 3) | **Recipe and new method fit together**, see below |
 | **Focal length and board size as two more unknowns** | Simulation; Rig (a lead) | either or both wrong by 1 %: lever arm up to 27 mm off -> 2.4 mm | **Helps, but only with a push forward and one to the side.** Focal length alone can make it worse, see below |
 | The least error the integrated gyro is given (0.02 deg, 2 mm/s) | chosen on 6 simulated sessions, then Public and Rig | Simulation: worst 4.9 -> 2.6 mm. EuRoC 0.185 -> 0.162 deg, TUM-VI 3.6 -> 4.8 mm, halves on rig 3 21 -> 17, on rig 1 5.0 -> 5.4 mm | small; needed in principle. The tables below are without it |
+| **The board's shape as an unknown in the intrinsics** | Rig 3 and the recording of 2026-12-16; EuRoC as control | AprilGrid: fx 2185 to 2294 -> 2397 to 2403 px, corner error halved, also in recordings that had no part in it. EuRoC: 0.8 % further from the published value | **Helps to find a bent board**; for the focal length good to about 1 % only |
 | Stated uncertainty as the measure of "enough" | windows of Rig 1 and Public | see below | promising, needs a margin of about 3 |
 | Weighing each place by its uncertainty | Rig 3, Public | halves on rig 3 20 -> 21 mm, on TUM-VI 8 -> 6 mm | hardly matters |
 | Scale fitted the other way round (KI-20) | Rig 1 and 3, Public | with "gyro attitude" both ways agree: 0.99 / 0.99 and 1.00 / 1.02 | **not needed**: the scale was a symptom |
@@ -334,7 +344,6 @@ correlation 0.75; the weakest turning gives 0.58). On the public data, where all
 - Rig: the intrinsics (fx, cx, cy) may move all methods the same way, which agreement cannot show.
 - 8 px of image centre move the camera by 5 mm and 0.1 to 0.2 deg. Nothing shows it.
 - `trajectory_scale`, turning and correlation are measured on the old way's pairs. A new method needs checks of its own.
-
 - TUM-VI does not gain: a wide view of a near board gives good poses without help. The gain is for long lenses and lost pictures.
 
 ## Why the joint fit was called "mixed" in 2026-10
@@ -368,7 +377,7 @@ Here: rank correlation 0.75 with the true error on rig 1, against 0.58 for the w
 exposure (Kalibr). The recipe adds the push, which none of those asks for in these words, and which decides distance, focal length and, with one to the side, board size here.
 Choi et al. go further and work out the next motion; that is worth it only if the recipe fails in people's hands.
 
-## Intrinsics: read and proposed only, nothing tried except the bow above
+## Intrinsics: read and proposed only, nothing tried except the board's bend and shape above
 
 | Source | What it does | For us | Code, licence |
 |---|---|---|---|
