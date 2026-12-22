@@ -2,6 +2,8 @@
 
 // Synthetic scenes with known ground truth for tests.
 
+#include <filesystem>
+#include <fstream>
 #include <random>
 #include <vector>
 
@@ -60,6 +62,16 @@ inline void push_to_edges(std::vector<Pose>& poses, double w, double h, const cv
       p.tvec[1] += dy * z / K(1, 1);
     }
   }
+}
+
+// A picture file whose header says 40000 x 40000: OpenCV throws when it is read (it returns an empty picture for most damage).
+inline std::filesystem::path write_damaged_png(const std::filesystem::path& file) {
+  static constexpr unsigned char kBytes[] = {
+      0x89, 'P', 'N', 'G', 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0x0d, 'I', 'H', 'D', 'R', 0, 0, 0x9c, 0x40, 0, 0, 0x9c, 0x40,
+      8, 0, 0, 0, 0, 0x74, 0x67, 0x51, 0xd9, 0, 0, 0, 9, 'I', 'D', 'A', 'T', 0x78, 0x9c, 0x63, 0, 0, 0, 1, 0, 1, 0x5e, 0xff, 0x7d, 0xf9,
+      0, 0, 0, 0, 'I', 'E', 'N', 'D', 0xae, 0x42, 0x60, 0x82};
+  std::ofstream(file, std::ios::binary).write(reinterpret_cast<const char*>(kBytes), sizeof(kBytes));
+  return file;
 }
 
 // Renders a pinhole (distortion-free) image of a checkerboard with `rows` x `cols` inner corners.

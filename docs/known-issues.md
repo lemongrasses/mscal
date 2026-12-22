@@ -17,6 +17,17 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-24 A picture that OpenCV refuses ended the program in the search — resolved 2026-12-23
+
+- Seen: by reading, and with a synthetic file: a PNG whose header claims 40000 x 40000 makes `cv::imread` (4.5.4) throw. The pictures are searched on several threads, and an exception that
+  leaves a thread ends the program. Not seen on a real recording.
+- Where: in 4922a9b in the run's search (`detect_frames`) and in the search after Stop (`CaptureSession::preload`); since 8f7ebd2, on `next` only, also in the run's print decision.
+- What a user would see: the program disappears in the middle of the calculation or of the check, with nothing on the page. On the command line, `mscal run` on 30 pictures with that file among them:
+  `terminate called ...`, exit 134; the next `mscal` command recorded the run as aborted. Now the run fails with the file's name, exit 4 (both 2026-12-23, checkerboard and AprilGrid).
+- Not the likely damage: a PNG that was cut off (tried at 0 to 99.9 % of its bytes) does not throw. It comes back empty: the run leaves the picture out, and the check after Stop says which file cannot be
+  read. A JPEG that was cut off comes back with a part of the picture.
+- Fix: all three searches turn the exception into an error that names the file. Tests: `Print.APictureThatThrowsIsAnErrorNotTheEndOfTheProgram` and the one of the same name in `CaptureTest`.
+
 ## KI-23 A bent board gives a wrong focal length, and no check sees it — open, found 2026-12-22
 
 - Seen: the rig's AprilGrid gives 2173 px, the checkerboard 2420 px. The AprilGrid is bent: its edges 7 mm (left, right) and 3 mm (top, bottom) behind the middle, as

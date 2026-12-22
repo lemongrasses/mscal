@@ -398,9 +398,13 @@ Status CaptureSession::preload(const std::vector<std::size_t>& indices, const st
       if (!det.ok()) return give_up(det.error());
       for (std::size_t k; !stop && (k = next++) < todo.size();) {
         const auto& f = impl_->frames[todo[k]];
-        const cv::Mat gray = data::read_gray(f.path);
-        if (gray.empty()) return give_up(make_error("capture.io", "cannot read " + f.path.string()));
-        impl_->analyse(todo[k], f.timestamp_ns, gray, f.path.string(), fs::relative(f.path, impl_->root).generic_string(), *det.value(), &mu);
+        try {  // an exception that leaves a thread ends the program
+          const cv::Mat gray = data::read_gray(f.path);
+          if (gray.empty()) return give_up(make_error("capture.io", "cannot read " + f.path.string()));
+          impl_->analyse(todo[k], f.timestamp_ns, gray, f.path.string(), fs::relative(f.path, impl_->root).generic_string(), *det.value(), &mu);
+        } catch (const std::exception& e) {
+          return give_up(make_error("capture.io", "cannot search " + f.path.string() + ": " + e.what()));
+        }
         std::lock_guard<std::mutex> lock(mu);
         if (on_done && !on_done(++done)) stop = true;
       }
