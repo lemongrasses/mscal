@@ -186,7 +186,7 @@ would show, with 15, 30 and 60 % of the pairs looked at (if the turning were eno
 | EuRoC `imu_april` | 0.996, passes | 0 % | 0 % |
 
 Both values rest on three recordings of one rig and one of EuRoC. The note misses recordings like number 2, and on one that passes this check it showed in 0 to 17 % of the
-moments. The cure is to use the sensors' own stamps while collecting too (KI-21).
+moments. The sensors' own stamps while collecting would narrow this, not end it (KI-21, design below).
 
 ## Which turn it is on the rig
 
@@ -264,7 +264,7 @@ Stop". A sum over time, or the uncertainty of the rotation itself, would not fal
 
 **Count the rig's own movement on the page.** The scale needs it (above), and the page only notes a rig that hardly moves at all.
 
-**Time the pictures by their stamps while collecting.** The line needs some of the recording first. It would take a part of the 15 % away.
+**Time both streams by their own stamps while collecting** (KI-21): the design is the last section.
 
 **LiDAR + IMU and IMU noise by the streams' own stamps.** Not tried on the rig.
 
@@ -297,3 +297,67 @@ almost none.
 board. Five recordings of three boards are little evidence.
 
 With the right print the recording of 2026-12-16 gives a correlation of 0.953 instead of 0.54.
+
+## Design: the sensors' own stamps while collecting (KI-21, not built)
+
+For the next version. The page would time camera and IMU as the run does (`docs/timing.md`), so that both count the same thing.
+
+**What it would bring.** Dataset replay, offline from the recordings' board poses, judged every 10 s from 60 s on, with 15 / 30 / 60 % of the pairs looked at. "Own" uses the line
+of the whole recording, so it is the best that can be reached. A stream whose stamps cannot be used stays on arrival in both.
+
+| Recording | timed by own stamps | correlation, all pairs: arrival, own | middle: arrival | middle: own | below 0.9: arrival | below 0.9: own |
+|---|---|---|---|---|---|---|
+| Rig 1 | camera | 0.753, 0.801 | 0.79 / 0.76 / 0.74 | 0.82 / 0.81 / 0.80 | 95 / 100 / 100 % | 89 / 99 / 100 % |
+| Rig 2 | IMU | 0.864, 0.863 | 0.89 / 0.88 / 0.88 | 0.90 / 0.88 / 0.88 | 59 / 75 / 83 % | 51 / 77 / 89 % |
+| Rig 3 | both | 0.852, 0.917 | 0.87 / 0.87 / 0.86 | 0.92 / 0.91 / 0.92 | 73 / 77 / 90 % | 20 / 23 / 7 % |
+
+So the page's number comes close to the run's where both stamps run. It does not become the run's verdict: recording 3 passes with 0.917 and would still be below 0.9 in 7 to 23 % of
+the moments, and recording 2 fails with 0.863 and would be above 0.9 in up to half of them. The check after Stop stays the one that counts.
+
+**What changes**
+
+- Every sample that arrives leaves its pair (arrival, own stamp), also the pictures nobody looks at: the line needs the earliest arrivals.
+- Once a second, before the turning is counted, the rule and the line of `stream_times.cpp` run over all pairs so far. One implementation, for memory and for files, so that at Stop the
+  page's line is the run's. Cost for 100 Hz IMU, rule and line together, PC under load: 0.9 ms at 120 s, 1.4 ms at 180 s.
+- The arrival time stays the key of everything kept. Poses, IMU samples, the counts of gaps and of fast turning are timed from it when they are counted; today they are added up once
+  and never again. The turning is counted again when a line moves, not only when a pose is added.
+- The status says for each stream what times it, and why not its own stamps; page and `mscal collect` say the same.
+- The recording and its files do not change. Nor do the run and the check after Stop.
+
+**What can go wrong**
+
+| Case | Seen | Answer |
+|---|---|---|
+| Stamps stand still | Rig 1, IMU: the rule says so from the first second | arrival, at once |
+| Stamps begin to run later (satellite time comes) | Synthetic only | the run refuses the whole stream; so does the page, until the next Start |
+| A real jump | Rig 2, camera: the rule says so from 90 s on, and stays with it | arrival for the whole stream, also for what came before, as the run |
+| A jump that is none | Rig 1, camera: "jumps" at 52 s for 1 s, at 154 s for 3 s and at 158 s for 1 s, though the whole recording has none. The rule compares 10 s before with 10 s after, and the 10 s after are not there yet | believe a jump only when it has been reported for 10 s; the other faults at once |
+| The line moves | see below | count again; no number is judged before 10 s |
+| One stream on its line, the other on arrival | Rig 1 and 2 | the time shift moves by how much the usual delay is above the shortest, about 3 ms (rig 1, camera) and 9 ms (rig 2, IMU); it is searched within 100 ms, and the page does not show it |
+| Switching back and forth | follows from the false jump | the number, ENOUGH and the names of the turns would come and go; hence the 10 s, and the names keep their own margin |
+| The shortest delay itself changes | Synthetic | no line helps, nor does arrival; as in the run |
+
+How far the line of the first seconds is from the line of the whole recording, at its start and at that moment, larger of the two (Dataset replay, ms):
+
+| Stream | 3 s | 5 s | 10 s | 20 s | 30 s | 60 s |
+|---|---|---|---|---|---|---|
+| Rig 1, camera | 2.2 | 0.7 | 0.4 | 0.2 | 0.2 | 0.2 |
+| Rig 2, IMU | 0.6 | 0.5 | 0.3 | 1.6 | 0.7 | 0.2 |
+| Rig 3, camera | 1.3 | 1.4 | 0.8 | 0.8 | 0.5 | 0.0 |
+| Rig 3, IMU | 1.7 | 1.3 | 0.8 | 0.9 | 0.9 | 0.1 |
+
+Small against what it takes away: single samples came up to 74 ms (rig 3, camera) and 33 ms (rig 2, IMU) later than the earliest.
+
+**How it would be tested**
+
+1. Synthetic: at Stop, line and reason from memory equal those from the files, to the nanosecond.
+2. Synthetic, a device that is replayed with stamps that stand still, start late, jump by 20 ms, 0.2 s and 1 s, forwards and back, drift, and come in bursts: what times the stream at each second, and
+   that a false jump does not switch it.
+3. Synthetic: late arrivals with a known answer: the page's correlation and turning within a stated distance of the run's.
+4. Synthetic: unrelated pictures (KI-19) are still refused, with both kinds of times.
+5. Dataset replay, rig 1 to 3 and EuRoC through the page's engine: number and names over time against the run; EuRoC, which has no stamps of its own, unchanged.
+6. CPU of the whole count on the PC, and on the Jetson before it goes there: not measured.
+
+**To decide after that, by the numbers of 5, not before:** the 0.5 from which pictures count as related, the 0.8 below which ENOUGH carries a note, and the 15 % by which the turning is
+lowered. All three were set for arrival times. Where a stream stays on arrival they have to stay. Refusing below 0.9 while collecting would hold back ENOUGH on recordings like number 3.
+Then also the words: ENOUGH with "Press Compute." above a note that the check will probably refuse it (KI-19).

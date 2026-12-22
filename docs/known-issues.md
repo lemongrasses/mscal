@@ -24,6 +24,8 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Effect: the page's numbers are lower than the run's: correlation 0.852 against 0.917 on the rig's recording 3. So the page cannot use the run's limit (KI-19).
 - What it takes: fit the line on what has come so far, and time the pictures again when the line moves. A sensor whose stamps stand still (the IMU in
   recording 1) or jump (the camera in recording 2) stays on arrival anyway.
+- Not a full cure: recording 3 passes the run's 0.9 and would still be below it in 7 to 23 % of the moments while collecting.
+- Design, what can go wrong and how to test it: last section of `docs/evidence/camera_imu_live.md`. Not built.
 - Next: a candidate for the next version; the owner wants the sensors' own stamps first.
 
 ## KI-20 The scale of the camera's path comes out far too small when poses are noisy — open, found 2026-12-22
@@ -40,7 +42,8 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Cause: a pair is left out when it disagrees three times as much as the usual pair. If all disagree, none is left out. The run has the same rule.
 - Closed: the page, `mscal collect` and `mscal review camera-imu` judge the correlation too, once the turning is enough: from 0.5 while collecting, with the
   run's own limit after Stop and in the review. 0.5 rests on four recordings (`docs/evidence/camera_imu_live.md`).
-- Open: between 0.5 and 0.9 ENOUGH can be taken back after Stop. Below 0.8 it carries a note; between 0.8 and 0.9 it says nothing. The cure is KI-21.
+- Open: between 0.5 and 0.9 ENOUGH can be taken back after Stop. Below 0.8 it carries a note; between 0.8 and 0.9 it says nothing. KI-21 narrows this.
+- Open, wording: with that note the page still says "Press Compute." under ENOUGH, above a note that the check after Stop will probably refuse it. Two messages that pull apart; look at it with KI-21.
 
 ## KI-18 Separated corners are all off by about half a pixel — open, found 2026-12-22
 
