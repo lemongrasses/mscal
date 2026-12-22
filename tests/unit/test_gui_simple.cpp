@@ -658,6 +658,20 @@ TEST_F(GuiSimple, SettingsAreKept) {
   EXPECT_TRUE(s.live);
 }
 
+// Times are stored in UTC and shown as this computer's, as the recording folders are named.
+TEST(LocalTime, AStoredTimeIsShownInThisComputersTimeToTheSecond) {
+  const char* before = std::getenv("TZ");
+  const std::string keep = before ? before : "";
+  setenv("TZ", "Asia/Taipei", 1), tzset();
+  EXPECT_EQ(local_time("2026-12-22T14:56:54.242Z").toStdString(), "2026-12-22 22:56:54");
+  EXPECT_EQ(local_time("2026-12-22T20:00:00Z").toStdString(), "2026-12-23 04:00:00");  // the day too
+  setenv("TZ", "UTC", 1), tzset();
+  EXPECT_EQ(local_time("2026-12-22T14:56:54.242Z").toStdString(), "2026-12-22 14:56:54");
+  EXPECT_EQ(local_time("").toStdString(), "");
+  EXPECT_EQ(local_time("yesterday").toStdString(), "yesterday");
+  before ? setenv("TZ", keep.c_str(), 1) : unsetenv("TZ"), tzset();
+}
+
 // The small picture of what to do with the board: another one for each instruction, it moves only while it is seen, and what has no
 // picture keeps its words (docs/direction.md, rules 2 and 3).
 TEST(BoardPictures, EachInstructionHasItsOwnAndTheOthersKeepTheirWords) {

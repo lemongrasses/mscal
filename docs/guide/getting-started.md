@@ -269,6 +269,8 @@ choose a folder:
 - The other tabs are still there for direct work: **Status** (adopted results and their state),
   **Tasks & runs** (all tasks and their settings), **History** (every run, validation and adoption;
   nothing is ever changed or deleted).
+- The pages show times in this computer's local time, as recording folders
+  are named. Records, exports and `mscal` output hold UTC, which the page shows when you point at a time.
 - **Check data** on the Workflow page re-reads the dataset fingerprints, to notice changed or missing
   recordings.
 - The capture window replays recordings only. Live cameras come later, through the camera's own SDK,

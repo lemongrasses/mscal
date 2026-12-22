@@ -47,6 +47,12 @@ void set_row(QTableWidget* t, int r, const QStringList& cells, const QString& ke
   }
 }
 
+// The stored time stands behind the shown one: so it can be found in an export or in what `mscal` prints.
+void show_time(QTableWidget* t, int r, int c, const std::string& stored) {
+  t->item(r, c)->setText(local_time(stored));
+  t->item(r, c)->setToolTip(qs(stored));
+}
+
 QString color_for(const std::string& outcome) {
   if (outcome == "passed" || outcome == "succeeded" || outcome == "valid") return ink::kGood;
   if (outcome == "failed" || outcome == "not_converged" || outcome == "aborted") return ink::kBad;
@@ -1013,8 +1019,9 @@ void HistoryPage::refresh() {
     const int row = runs_->rowCount();
     runs_->insertRow(row);
     const auto state = engine::describe_run(*engine_, r);  // same label as the Workflow and Status pages
-    set_row(runs_, row, {qs(r.id), qs(model::to_string(r.status)), qs(state.label), qs(r.started_at),
+    set_row(runs_, row, {qs(r.id), qs(model::to_string(r.status)), qs(state.label), "",
                          qs(r.algorithm_id + " " + r.algorithm_version), qs(r.message)}, qs(r.id));
+    show_time(runs_, row, 3, r.started_at);
     runs_->item(row, 1)->setForeground(QColor(color_for(model::to_string(r.status))));
     runs_->item(row, 2)->setForeground(QColor(phase_color(state.phase, !state.caution.empty())));
     if (r.id == keep_run) runs_->selectRow(row);
@@ -1053,10 +1060,14 @@ void HistoryPage::show_run(const std::string& run_id) {
                 .arg(run.result.value("rms_reprojection_px", 0.0), 0, 'f', 3);
     text += "<br>distortion " + qs(run.result["distortion"].value("model", "")) + " " + qs(run.result["distortion"]["coefficients"].dump());
   }
+  QStringList stored;  // for the whole label: a part of a text has no tooltip of its own
   for (const auto& e : engine_->store().events()) {
-    if (e.run_id == run.id) text += QString("<br>adopted #%1 at %2 by %3").arg(e.seq).arg(qs(e.at), qs(e.actor));
+    if (e.run_id != run.id) continue;
+    text += QString("<br>adopted #%1 at %2 by %3").arg(e.seq).arg(local_time(e.at), qs(e.actor));
+    stored << QString("#%1: %2").arg(e.seq).arg(qs(e.at));
   }
   summary_->setText(text);
+  summary_->setToolTip(stored.join("\n"));
   validations_->setRowCount(0);
   for (const auto& v : engine_->store().validations()) {
     if (v.run_id != run.id) continue;
@@ -1064,7 +1075,8 @@ void HistoryPage::show_run(const std::string& run_id) {
     validations_->insertRow(row);
     set_row(validations_, row, {qs(v.id), qs(model::to_string(v.mode)), qs(engine::outcome_text(*engine_, v)),
                                 QString::number(v.acceptance_revision), qs(v.validator_id + " " + v.validator_version),
-                                qs(v.created_at)}, qs(v.id));
+                                ""}, qs(v.id));
+    show_time(validations_, row, 5, v.created_at);
     validations_->item(row, 2)->setForeground(QColor(color_for(model::to_string(v.outcome))));
   }
   validations_->resizeColumnsToContents();
@@ -1181,8 +1193,9 @@ void StatusPage::refresh() {
     const auto label = engine::describe_slot(*engine_, s);
     const int row = slots_->rowCount();
     slots_->insertRow(row);
-    set_row(slots_, row, {qs(s.slot_key), sensors.join(", "), qs(s.active.run_id), qs(s.active.at), qs(label.label),
+    set_row(slots_, row, {qs(s.slot_key), sensors.join(", "), qs(s.active.run_id), "", qs(label.label),
                           reasons.join("; ")}, qs(s.slot_key));
+    show_time(slots_, row, 3, s.active.at);
     slots_->item(row, 4)->setForeground(QColor(phase_color(label.phase, !label.caution.empty())));
     if (!label.caution.empty()) slots_->item(row, 4)->setToolTip(qs(label.caution));
   }

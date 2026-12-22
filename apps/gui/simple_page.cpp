@@ -439,6 +439,7 @@ void SimplePage::say(const QString& headline, Tone tone, const QString& hint, co
   headline_->setText(headline);
   panel_->set_tone(tone);
   panel_->set_hint(hint);
+  hint_->setToolTip({});
   picture_of_hint_->show_instruction(ask);
   panel_->show_picture(BoardPicture::draws(ask));
   notes_->setText(notes.join("\n\n"));
@@ -541,7 +542,7 @@ void SimplePage::show_idle() {
     return in_words();
   }
   if (!s) return say("Not calibrated yet", Tone::Waiting, "Press “Start collecting”."), in_words();
-  const QString when = qs(s->active.at).left(10);
+  const QString when = local_time(s->active.at).left(10);
   // A newer program checks more, or otherwise. That changes nothing about what is in use.
   QStringList newer;
   if (!s->notices.empty()) {
@@ -549,10 +550,12 @@ void SimplePage::show_idle() {
   }
   if (s->reasons.empty() && engine::uses_lidar(kind_)) {  // the engine's own words for a candidate
     say("Candidate in use", Tone::Candidate, qs(engine::describe_slot(*engine_, *s).label) + (when.isEmpty() ? QString() : ", since " + when) + ".", newer);
+    hint_->setToolTip(qs(s->active.at));  // as it is stored
     return drawn();
   }
   if (s->reasons.empty()) {
     say("Calibrated", Tone::Passed, "This result is in use" + (when.isEmpty() ? QString() : " since " + when) + ".", newer);
+    hint_->setToolTip(qs(s->active.at));  // as it is stored
     return drawn();
   }
   QStringList why;

@@ -59,6 +59,9 @@ using model::Json;
 
 QString qs(const std::string& s);
 std::string ss(const QString& s);
+// A stored time (UTC, "2026-12-22T14:56:54.242Z") as it is shown: this computer's time, as the recording folders are named, to the
+// second. What cannot be read as a time is shown as it is.
+QString local_time(const std::string& stored);
 void show_error(QWidget* parent, const Error& e);
 // An image of a dataset for display, converted from its stream's pixel format (a raw Bayer recording in colour);
 // null when it cannot be read. Dataset images are never opened with QImage(path) directly.

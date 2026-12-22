@@ -159,7 +159,28 @@ TEST(GuiFlow, EmptyWorkspaceToExportAndReopen) {
     // History records the adoption.
     auto* hist = open_tab(w, "History");
     bool adopted_line = false;
-    for (auto* l : hist->findChildren<QLabel*>()) adopted_line = adopted_line || l->text().contains("adopted #1");
+    for (auto* l : hist->findChildren<QLabel*>()) {
+      if (!l->text().contains("adopted #1")) continue;
+      adopted_line = true;  // the time as it is shown, and behind it as it is stored
+      ASSERT_TRUE(l->toolTip().startsWith("#1: ") && l->toolTip().endsWith("Z")) << l->toolTip().toStdString();
+      EXPECT_TRUE(l->text().contains(" at " + local_time(ss(l->toolTip().mid(4))) + " by ")) << l->text().toStdString();
+    }
+    int times = 0;
+    for (const char* tab : {"History", "Status"}) {
+      for (auto* t : open_tab(w, tab)->findChildren<QTableWidget*>()) {
+        for (int c = 0; c < t->columnCount(); ++c) {
+          const QString head = t->horizontalHeaderItem(c) ? t->horizontalHeaderItem(c)->text() : "";
+          if (head != "Started" && head != "Created" && head != "Adopted") continue;
+          for (int r = 0; r < t->rowCount(); ++r) {
+            ++times;
+            const QString stored = t->item(r, c)->toolTip();
+            EXPECT_TRUE(stored.endsWith("Z")) << head.toStdString() << ": " << stored.toStdString();
+            EXPECT_EQ(t->item(r, c)->text(), local_time(ss(stored)));
+          }
+        }
+      }
+    }
+    EXPECT_GE(times, 3);  // a run, its validation, what is in use
     EXPECT_TRUE(adopted_line);
     // Export from the Workflow page.
     open_tab(w, "Workflow");

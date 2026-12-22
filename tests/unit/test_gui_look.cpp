@@ -416,6 +416,9 @@ TEST_F(GuiLook, ResultsInUseAndOutOfDate) {
   page().choose(CollectKind::CameraImu);
   EXPECT_EQ(headline(), "Calibrated");
   look("30_sensors_in_use");
+  const auto* since = page().findChild<QLabel*>("simple_hint");
+  ASSERT_TRUE(since->toolTip().endsWith("Z")) << since->toolTip().toStdString();
+  EXPECT_TRUE(since->text().contains("since " + local_time(ss(since->toolTip())).left(10))) << since->text().toStdString();
   page().choose(CollectKind::LidarImu);
   EXPECT_EQ(headline(), "Candidate in use");
   look("31_candidate_in_use");
