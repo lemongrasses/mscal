@@ -268,6 +268,12 @@ Stop". A sum over time, or the uncertainty of the rotation itself, would not fal
 
 **LiDAR + IMU and IMU noise by the streams' own stamps.** Not tried on the rig.
 
+**A measure of the rig's own movement, to warn that `trajectory_scale` will fail.** Looked for, not found. Tried: how much the length of the measured
+acceleration varies, as the page has it already, and the same over means of 0.5 s. In 192 simulated sessions of 120 s (no push to 20 cm along the view or
+10 cm sideways, two ways of turning, two noises, the losses of recordings 1 and 3) the scale passed in 65. The best limit sorted 73 % and 76 % of the sessions rightly;
+"always fails" sorts 66 %. A push along the view hardly changes that length, as it is at right angles to gravity: turning in circles, 0.16 m/s² without a push, scale 0.16 to 0.38,
+and 0.18 with 20 cm, scale 0.99 to 1.00. The rig's recordings, which fail, have 0.31, 0.21 and 0.36. Not tried: how far the camera moves by the board's poses.
+
 **Results that remember the stamps.** A dataset's fingerprint does not cover `device_stamps.csv`; a run's record has the file's checksum, but nothing compares it.
 
 **Weigh or refuse partly seen boards.** Cause 4: a pose from few corners in one part of the board is worse than its share. Asking for a
