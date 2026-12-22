@@ -88,6 +88,9 @@ struct AlgorithmInfo {
   std::string caution;
   std::string recording;
   std::vector<DataRequirement> data_requirements;
+  // The method a task gets that names only the kind. Exactly one method of a kind that has several carries it;
+  // a second method is chosen by its id. Not stored: a task and a run keep the id of the method they use.
+  bool default_for_kind = false;
 
   Json default_settings() const;
 };
@@ -179,6 +182,9 @@ class Registry {
   std::shared_ptr<Validator> validator(const std::string& id) const;
   std::vector<std::shared_ptr<Algorithm>> algorithms() const;
   std::vector<std::shared_ptr<Algorithm>> algorithms_for(const std::string& kind) const;
+  // The method marked `default_for_kind`, or the only one of the kind; null when none or more than one is marked
+  // among several (never a guess by the order of registration).
+  std::shared_ptr<Algorithm> default_for(const std::string& kind) const;
 
  private:
   std::vector<std::shared_ptr<Algorithm>> algorithms_;

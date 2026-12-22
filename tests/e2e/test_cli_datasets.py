@@ -203,6 +203,7 @@ def euroc_camera_imu(binary):
         cli("run", "latest")
         run = cli.latest_run()
         check(run["status"] == "succeeded", run["message"])
+        check(run["algorithm_id"] == "camera_imu.accel_lever_arm", run["algorithm_id"])  # the kind's default method
         t = run["result"]["T_cam_imu"]["translation"]
         t_bs = [data[3], data[7], data[11]]
         t_ref = [-sum(Rbs[k][i] * t_bs[k] for k in range(3)) for i in range(3)]

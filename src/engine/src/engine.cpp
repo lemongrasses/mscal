@@ -213,8 +213,10 @@ Result<model::Task> Engine::create_task(const TaskSpec& spec) {
   if (!spec.algorithm_id.empty()) {
     algo = registry_->algorithm(spec.algorithm_id);
   } else {
-    const auto candidates = registry_->algorithms_for(spec.kind);
-    if (candidates.size() == 1) algo = candidates.front();
+    algo = registry_->default_for(spec.kind);
+    if (!algo && !registry_->algorithms_for(spec.kind).empty()) {
+      return make_error("task.algorithm", "kind '" + spec.kind + "' has several algorithms and no default: name one");
+    }
   }
   if (!algo) return make_error("task.algorithm", "no algorithm '" + spec.algorithm_id + "' for kind '" + spec.kind + "'");
   if (!spec.kind.empty() && algo->info().kind != spec.kind) {

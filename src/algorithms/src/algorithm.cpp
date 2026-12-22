@@ -154,6 +154,18 @@ std::vector<std::shared_ptr<Algorithm>> Registry::algorithms_for(const std::stri
   return out;
 }
 
+std::shared_ptr<Algorithm> Registry::default_for(const std::string& kind) const {
+  const auto of_kind = algorithms_for(kind);
+  if (of_kind.size() == 1) return of_kind.front();
+  std::shared_ptr<Algorithm> marked;
+  for (const auto& a : of_kind) {
+    if (!a->info().default_for_kind) continue;
+    if (marked) return nullptr;
+    marked = a;
+  }
+  return marked;
+}
+
 model::CheckResult numeric_check(const CheckSpec& spec, const Json& thresholds, double value,
                                  bool enabled) {
   model::CheckResult r;

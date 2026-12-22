@@ -552,6 +552,140 @@ TEST_F(WorkflowStatesTest, ExternalIntrinsicsInputIsNotWaiting) {
   EXPECT_EQ(ci->state, StepState::NotRun);  // not waiting for the (missing) Active intrinsics
 }
 
+// A made-up second method of a kind (no calibration: it returns at once), to test what the program does with two.
+class SecondMethod final : public algorithms::Algorithm {
+ public:
+  explicit SecondMethod(const std::string& id, const std::string& kind = "camera_imu", bool is_default = false) {
+    info_.id = id;
+    info_.version = "1.0.0";
+    info_.kind = kind;
+    info_.title = "Second method";
+    info_.default_for_kind = is_default;
+    info_.sensors = {{model::SensorRole::Camera, "camera"}, {model::SensorRole::Imu, "imu"}};
+    info_.inputs = {{"intrinsics", "camera_intrinsics", 0, true, "camera intrinsics"}};
+    info_.validator_id = "test.second_checks";
+    info_.checks = {{"second_only", "Known to the second method only", model::CheckClass::Required, 1.0, "<=", ""}};
+    info_.caution = "A made-up method: its accuracy is not accepted.";
+  }
+  const algorithms::AlgorithmInfo& info() const override { return info_; }
+  Status check_settings(const model::Json&) const override { return ok_status(); }
+  algorithms::RunOutput run(const algorithms::RunContext&) override {
+    algorithms::RunOutput out;
+    out.status = RunStatus::Succeeded;
+    out.result = {{"made_up", true}};
+    return out;
+  }
+
+ private:
+  algorithms::AlgorithmInfo info_;
+};
+
+class SecondValidator final : public algorithms::Validator {
+ public:
+  std::string id() const override { return "test.second_checks"; }
+  std::string version() const override { return "1.0.0"; }
+  bool compatible_with(const std::string&, const std::string&, std::string*) const override { return true; }
+  algorithms::ValidationOutput validate(const algorithms::ValidationContext&) override {
+    algorithms::ValidationOutput out;
+    model::CheckResult c;
+    c.id = "second_only";
+    c.check_class = model::CheckClass::Required;
+    c.status = model::CheckStatus::Passed;
+    out.checks.push_back(c);
+    return out;
+  }
+};
+
+constexpr const char* kTodays = "camera_imu.accel_lever_arm";
+constexpr const char* kSecond = "test.second_camera_imu";
+
+class TwoMethodsTest : public WorkflowStatesTest {
+ protected:
+  void SetUp() override {
+    static const bool registered = [] {
+      algorithms::Registry::builtin().add(std::make_shared<SecondMethod>(kSecond));
+      algorithms::Registry::builtin().add(std::make_shared<SecondValidator>());
+      return true;
+    }();
+    (void)registered;
+    WorkflowStatesTest::SetUp();
+    write_text(root_ / "camchain.yaml",
+               "cam0:\n  camera_model: pinhole\n  distortion_coeffs: [0.0, 0.0, 0.0, 0.0]\n  distortion_model: radtan\n"
+               "  intrinsics: [500, 500, 320, 240]\n  resolution: [640, 480]\n");
+    ParameterImport pi;
+    pi.kind = "camera_intrinsics";
+    pi.sensors = {ids_["cam0"]};
+    pi.file = root_ / "camchain.yaml";
+    pi.format = "kalibr_camchain";
+    pi.source_type = "datasheet";
+    const auto par = engine_->import_parameters(pi);
+    ASSERT_TRUE(par.ok()) << par.error().to_string();
+    intrinsics_ = par.value().id;
+  }
+  Result<model::Task> camera_imu_task(const std::string& algorithm_id = "") {
+    TaskSpec spec;
+    spec.kind = "camera_imu";
+    spec.algorithm_id = algorithm_id;
+    spec.sensors = ci_sensors();
+    spec.dataset_ids = {engine_->store().datasets().back().id};
+    spec.settings["target"] = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+    spec.input_sources["intrinsics"] = intrinsics_;
+    return engine_->create_task(spec);
+  }
+  std::string slot() { return key("camera_imu", {"cam0", "imu0"}); }
+
+  std::string intrinsics_;
+};
+
+TEST(Registry, TheDefaultOfAKindIsMarkedAndNeverGuessed) {
+  algorithms::Registry r;
+  EXPECT_EQ(r.default_for("k"), nullptr);
+  r.add(std::make_shared<SecondMethod>("k.first", "k"));
+  ASSERT_NE(r.default_for("k"), nullptr);  // the only one needs no mark
+  EXPECT_EQ(r.default_for("k")->info().id, "k.first");
+  r.add(std::make_shared<SecondMethod>("k.second", "k"));
+  EXPECT_EQ(r.default_for("k"), nullptr);  // two, none marked: not the first registered
+  r.add(std::make_shared<SecondMethod>("k.third", "k", true));
+  ASSERT_NE(r.default_for("k"), nullptr);
+  EXPECT_EQ(r.default_for("k")->info().id, "k.third");
+  r.add(std::make_shared<SecondMethod>("k.fourth", "k", true));
+  EXPECT_EQ(r.default_for("k"), nullptr);  // two marked
+}
+
+TEST(Registry, EveryKindOfTheProgramHasADefault) {
+  const auto& r = algorithms::Registry::builtin();
+  for (const auto& a : r.algorithms()) {
+    EXPECT_NE(r.default_for(a->info().kind), nullptr) << "kind " << a->info().kind << " has several methods and not exactly one default";
+  }
+  ASSERT_NE(r.default_for("camera_imu"), nullptr);
+  EXPECT_EQ(r.default_for("camera_imu")->info().id, kTodays);
+}
+
+TEST_F(TwoMethodsTest, ATaskThatNamesOnlyTheKindGetsTheDefault) {
+  // The collecting page, the capture window and `mscal task create --kind` name only the kind.
+  const auto by_kind = camera_imu_task();
+  ASSERT_TRUE(by_kind.ok()) << by_kind.error().to_string();
+  EXPECT_EQ(by_kind.value().algorithm_id, kTodays);
+  const auto by_id = camera_imu_task(kSecond);
+  ASSERT_TRUE(by_id.ok()) << by_id.error().to_string();
+  EXPECT_EQ(by_id.value().algorithm_id, kSecond);
+  // Stored tasks keep the method they were made with.
+  engine_.reset();
+  engine_ = Engine::open_workspace(root_).value();
+  EXPECT_EQ(engine_->store().task(by_kind.value().id).value().algorithm_id, kTodays);
+  EXPECT_EQ(engine_->store().task(by_id.value().id).value().algorithm_id, kSecond);
+}
+
+TEST_F(TwoMethodsTest, TheWorkflowSuggestsTheDefault) {
+  const auto plan = plan_workflow(*engine_);
+  int steps = 0;
+  for (const auto& s : plan.steps) steps += s.slot_key == slot() ? 1 : 0;
+  EXPECT_EQ(steps, 1);  // one step for the calibration, not one for each method
+  ASSERT_NE(find(plan, slot()), nullptr);
+  EXPECT_EQ(find(plan, slot())->algorithm_id, kTodays);
+  EXPECT_EQ(suggest_task(*engine_, *find(plan, slot())).algorithm_id, kTodays);
+}
+
 TEST(Workflow, EmptyWorkspaceAsksForSensors) {
   const auto root = fs::temp_directory_path() / ("mscal_workflow_empty_" + new_id("t"));
   auto e = Engine::create_workspace(root, "empty", model::WorkspaceKind::Project).value();

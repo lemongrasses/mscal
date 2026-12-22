@@ -324,11 +324,14 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
     return id;
   };
 
-  // One algorithm per kind (the first registered), in registry order.
+  // One algorithm per kind (its default, which a task gets that names only the kind), in registry order.
   std::vector<std::shared_ptr<algorithms::Algorithm>> primary;
   std::map<std::string, std::string> kind_titles;
   for (const auto& a : engine.registry().algorithms()) {
-    if (kind_titles.emplace(a->info().kind, a->info().title).second) primary.push_back(a);
+    if (kind_titles.count(a->info().kind)) continue;
+    const auto def = engine.registry().default_for(a->info().kind);
+    primary.push_back(def ? def : a);
+    kind_titles[a->info().kind] = primary.back()->info().title;
   }
 
   WorkflowPlan plan;

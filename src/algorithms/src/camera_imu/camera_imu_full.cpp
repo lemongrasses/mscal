@@ -34,6 +34,7 @@ AlgorithmInfo make_full_info() {
   info.id = kFullAlgorithmId;
   info.version = kFullAlgorithmVersion;
   info.kind = "camera_imu";
+  info.default_for_kind = true;
   info.title = "Camera–IMU extrinsic and time offset";
   info.description =
       "T_cam_imu (rotation and translation), timeshift_cam_imu, gyro and accelerometer bias. Rotation and time shift "
