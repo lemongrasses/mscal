@@ -684,13 +684,28 @@ TEST(BoardPictures, EachInstructionHasItsOwnAndTheOthersKeepTheirWords) {
     g.end();
     EXPECT_TRUE(all.save(QString("%1/board_%2.png").arg(dir, name)));
   };
+  // Green says that something was taken or is met (as "✓ taken" does): never in an example.
+  const auto not_done = [&](const char* name) {
+    for (int i = 0; i < 40; ++i) {
+      const QImage p = at(i / 40.0);
+      int green = 0;
+      for (int y = 0; y < p.height(); ++y) {
+        for (int x = 0; x < p.width(); ++x) {
+          const QColor c = p.pixelColor(x, y);
+          green += c.green() > c.red() + 30 && c.green() > c.blue() + 30;
+        }
+      }
+      EXPECT_EQ(green, 0) << name << " at " << i / 40.0;
+    }
+  };
   std::vector<QImage> seen;
   const auto check = [&](const engine::Instruction& i, const char* name) {
     ASSERT_TRUE(BoardPicture::draws(i)) << name;
-    EXPECT_FALSE(BoardPicture::caption(i).isEmpty()) << name;
+    EXPECT_FALSE(BoardPicture::caption(i).isEmpty() || BoardPicture::caption(i).contains("✓")) << name;
     picture.show_instruction(i);
     EXPECT_TRUE(picture.moving());
     EXPECT_TRUE(picture.words_fit()) << name;
+    not_done(name);
     const QImage end = at(0.99);
     EXPECT_NE(end, at(0.3)) << name << " does not move";
     for (const auto& other : seen) EXPECT_NE(end, other) << name;
@@ -699,6 +714,7 @@ TEST(BoardPictures, EachInstructionHasItsOwnAndTheOthersKeepTheirWords) {
   };
   check({Ask::TiltMore}, "tilt");
   check({Ask::TiltHere}, "tilt_here");
+  EXPECT_TRUE(BoardPicture::caption({Ask::TiltMore}).contains("20 to 40 degrees"));  // numbers stay in sight
   const char* corner[4] = {"top_left", "top_right", "bottom_right", "bottom_left"};
   for (int q = 0; q < 4; ++q) check({Ask::IntoCorner, q}, corner[q]);
   check({Ask::CornerOnceMore, 1}, "once_more");
@@ -711,6 +727,7 @@ TEST(BoardPictures, EachInstructionHasItsOwnAndTheOthersKeepTheirWords) {
   picture.resize(900, 600);
   picture.show_tour("Show the board like this.");
   shot("tour");
+  not_done("tour");
   picture.hide();
   EXPECT_FALSE(picture.moving());  // costs nothing when nobody sees it
 

@@ -255,6 +255,8 @@ TEST_F(GuiLook, BeforeCollecting) {
   window(workspace());
   EXPECT_EQ(headline(), "Not calibrated yet");
   look("01_start");
+  EXPECT_TRUE(b("simple_details")->isVisible());  // the words behind the moving picture
+  EXPECT_TRUE(page().findChild<QLabel*>("simple_details_text")->text().contains("every corner"));
   EXPECT_EQ(b("simple_start")->property("role").toString(), "main");
   b("simple_camera_imu")->click();
   EXPECT_EQ(headline(), "Camera first");

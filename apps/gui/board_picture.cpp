@@ -26,7 +26,7 @@ struct Pose {
 };
 struct Step {
   Pose to;
-  bool still = true;  // held there: a picture is taken
+  bool still = true;  // to be held there
 };
 constexpr double kTilt = 38;                    // inside the 20 to 40 degrees the sentence asks for
 constexpr double kBoardHigh = 0.75, kFrame = 4.0 / 3;  // height of the board by its width; width of the frame by its height
@@ -73,7 +73,7 @@ QString BoardPicture::caption(const engine::Instruction& i) {
   const char* corners[4] = {"top left", "top right", "bottom right", "bottom left"};
   const QString corner = corners[i.corner.value_or(0) & 3];
   switch (i.ask) {
-    case Ask::TiltMore: return "Tilt the board more: left side away, then the top";
+    case Ask::TiltMore: return "Tilt the board more: left side away, then the top\n20 to 40 degrees";
     case Ask::IntoCorner:
     case Ask::IntoCornerToo: return "Bring the board into the " + corner + " corner";
     case Ask::CornerOnceMore: return "Once more into the " + corner + " corner, with the board tilted";
@@ -167,7 +167,7 @@ void BoardPicture::paintEvent(QPaintEvent*) {
   const double u = std::clamp(t / kMove, 0.0, 1.0), s = u * u * (3 - 2 * u);
   const auto mix = [&](double a, double b) { return a + s * (b - a); };
   const Pose now{mix(from.x, to.x), mix(from.y, to.y), mix(from.size, to.size), mix(from.yaw, to.yaw), mix(from.pitch, to.pitch)};
-  const bool taking = t > kMove && steps[n].still;
+  const bool held = t > kMove && steps[n].still;
 
   // A point of the board, in [-0.5, 0.5] of its width, as the camera sees it.
   const auto on = [&](const Pose& p, double x, double y) {
@@ -187,7 +187,7 @@ void BoardPicture::paintEvent(QPaintEvent*) {
     g.drawPolygon(quad({}, -0.53, -half - 0.03, 0.53, half + 0.03));
   }
   const Pose& goal = steps.back().to;  // of a corner: where it is to go, and an arrow from where it was to there
-  const bool going = !tour_ && ask_.corner && !taking;
+  const bool going = !tour_ && ask_.corner && !held;
   if (going) g.setPen(QPen(orange, 2.5, Qt::DashLine)), g.setBrush(Qt::NoBrush), g.drawPolygon(quad(goal, -0.5, -half, 0.5, half));
   g.setPen(QPen(QColor("#202124"), 1)), g.setBrush(Qt::white);
   g.drawPolygon(quad(now, -0.5, -half, 0.5, half));
@@ -197,6 +197,8 @@ void BoardPicture::paintEvent(QPaintEvent*) {
   for (int r = 0; r < kDown; ++r) {
     for (int c = r % 2; c < kAcross; c += 2) g.drawPolygon(quad(now, left + c * cell, top + r * cell, left + (c + 1) * cell, top + (r + 1) * cell));
   }
+  // Where it is to be held the outline is whole. No green and no tick: those say that something was taken, and here nothing was.
+  if (held) g.setPen(QPen(orange, 4, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin)), g.setBrush(Qt::NoBrush), g.drawPolygon(quad(now, -0.5, -half, 0.5, half));
   if (going) {
     const Pose& start = steps.front().to;
     const QPointF a(frame.left() + start.x * frame.width(), frame.top() + start.y * frame.height()), b(frame.left() + goal.x * frame.width(), frame.top() + goal.y * frame.height());
@@ -211,16 +213,8 @@ void BoardPicture::paintEvent(QPaintEvent*) {
   }
   g.restore();
 
-  // Held still, a picture is taken: the frame lights up and gets a tick.
-  g.setBrush(Qt::NoBrush);
-  g.setPen(QPen(taking ? QColor("#34a853") : QColor("#9aa0a6"), taking ? 4 : 1.5));
+  g.setBrush(Qt::NoBrush), g.setPen(QPen(QColor("#9aa0a6"), 1.5));
   g.drawRect(frame);
-  if (taking) {
-    const QPointF o(!tour_ && ask_.corner.value_or(0) == 1 ? frame.left() + 18 : frame.right() - 18, frame.top() + 18);  // not over the board
-    g.setPen(QPen(Qt::white, 1.5)), g.setBrush(QColor("#188038")), g.drawEllipse(o, 11, 11);
-    g.setPen(QPen(Qt::white, 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)), g.setBrush(Qt::NoBrush);
-    g.drawPolyline(QPolygonF(QVector<QPointF>{o + QPointF(-5, 0), o + QPointF(-1.5, 4), o + QPointF(5.5, -4)}));
-  }
 }
 
 }  // namespace mscal::gui

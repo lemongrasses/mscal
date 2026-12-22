@@ -516,13 +516,18 @@ void SimplePage::show_idle() {
     }
     return say("Choose a recording", Tone::Attention, why);
   }
+  // The words the moving picture stands for.
+  const auto in_words = [&] {
+    if (view_->tour().isVisibleTo(view_)) set_details({how_to(kind_)});
+  };
   if (const auto* u = unfinished()) {
-    return say("Not finished", Tone::Attention,
+    say("Not finished", Tone::Attention,
                "The collection of " + qs(u->when) + (u->cut_off ? " was cut off." : " was closed before it was checked.") +
                    " Press “Check it” to see whether it is enough, or start a new one.",
                {"It is checked with the board in Settings."});
+    return in_words();
   }
-  if (!s) return say("Not calibrated yet", Tone::Waiting, "Press “Start collecting”.");
+  if (!s) return say("Not calibrated yet", Tone::Waiting, "Press “Start collecting”."), in_words();
   const QString when = qs(s->active.at).left(10);
   // A newer program checks more, or otherwise. That changes nothing about what is in use.
   QStringList newer;
