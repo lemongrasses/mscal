@@ -17,6 +17,15 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-22 On the rig's AprilGrid pictures the corners are in effect not refined — open, found 2026-12-22
+
+- Seen: two rig recordings (2026-12-11 19:24 and 2026-12-16), searched *not separated*. Start the refinement half a pixel further left and up, and the
+  corners end up about 0.44 px further left and up, on average. On EuRoC they end up in the same place (0.01 px).
+- Effect: the corners are only as good as the tag search leaves them. That bears on the rig's camera + IMU scale and on the focal length from the
+  AprilGrid, which is 9 to 12 % below the checkerboard's. How much of either comes from this is not known.
+- Cause: likely small gaps between tag and square plus blur; the simulation does the same there. Gap and blur of the rig's pictures are not measured.
+- Next: measure both in pixels, and say which board distance or print would make the refinement work. Numbers: `docs/evidence/aprilgrid_half_pixel.md`.
+
 ## KI-21 While collecting, camera and IMU are timed by arrival, not by their own stamps — open, found 2026-12-22
 
 - Seen: the live count takes the time each sample arrived. The run takes the sensors' own stamps where they run, by a line fitted through all of them

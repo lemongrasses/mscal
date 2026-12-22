@@ -53,7 +53,7 @@ Separated minus not separated, mean over all corners, px, x / y. This shows a *d
 | Rig 2026-12-16 | -0.43 / -0.45 px |
 | Rig 2026-12-11 19:24 | -0.44 / -0.44 px |
 
-On EuRoC the refinement finds the same corner wherever it starts. On the rig the corner follows its start almost fully, so the library's half pixel stays in.
+On EuRoC the refinement finds the same corner wherever it starts. On the rig the corner follows its start almost fully, so the library's half pixel stays in (KI-22).
 The likely reason is small gaps plus blur, as in the simulation; gap and blur of the rig's pictures were not measured in pixels.
 
 ## Principal point
@@ -136,6 +136,6 @@ length that is 0.075° about two axes, on the rig 0.012 to 0.013°. A note in th
 
 ## Not covered
 
-- EuRoC `cam_april` cam1: the principal point is still being calculated. The difference of 10 px between the two ways on cam0 is not explained.
+- EuRoC `cam_april` cam1: the principal point is not calculated yet. The difference of 10 px between the two ways on cam0 is not explained.
 - One simulated board, seen without perspective or lens distortion worth naming; the half-size search used while collecting was not measured by itself.
 - TUM-VI is two cameras of one rig, so the 13 separated results are not 13 independent proofs.
