@@ -867,3 +867,144 @@ Signs with their sizes. 1, 2 and 6 all are calib-cam1 512 px cam0 (sign 6: model
 - **No refinement** is out by 7 kinds of simulated pictures, all without a gap between the black squares, 2 of them at full size, and by its signs. It is better than 2 px by more than 0.02 px in 439 of the 461. Most of its signs are calib-cam1 512 px cam0, which is searched with the wrong print (KI-17).
   Choosing it now would be a rule changed after the results.
 - **EuRoC cam0 stays open.** The model difference was 1.74 px before KI-18 and is 2.32 px since; the best window reaches 2.11 px and makes the rotation with the published intrinsics worse. cx stays about 2 px off with all of them.
+
+### Amendment 9e (2026-12-23): how A4 is judged, written before it runs
+
+Corrected once the same morning, also before anything ran: the first text's control could not have failed (residuals of a solve put back unchanged come out as they went in), it did not say which uncertainty belongs to the larger of two values, and it counted 16 default results of TUM-VI where there are 18.
+
+A3 is A1, so the pictures are those of A1's runs. Nothing is searched or calculated again in the program; the board's shape is solved from the stored corners, outside it.
+
+**The shape.** z = a X² + b Y² + c X Y, with X and Y from -1 to 1 over the outermost corners of the board (of the whole board, not of what was seen). a is how far the two ends of the middle row lie behind the board's middle, b the same for the middle column [mm]; that is what a ruler shows. Plus = the middle stands out towards
+the camera. c is the twist. Solved together with the camera (the model of the run), a pose for each picture and, for an AprilGrid, one shift of the tag corners outwards. Start: the run's result and a flat board. Pictures: those the run used to calibrate.
+
+**The values** that are judged: |a| and |b|, each with its own uncertainty. Shown beside them: the larger of the two diagonals |a + b ± c|, and a and b without the corner shift.
+
+**The uncertainty u:** the larger of the formal one (scaled by the residuals) and the one from leaving out each fifth of the pictures in turn (blocks in time, jackknife: the root of 4/5 of the summed squares about the mean).
+
+**What a limit L would do,** for each of the two:
+
+- *Would warn:* value - 2 u > L; or value > L and 2 u <= L.
+- *Cannot tell:* 2 u > L, and no warning.
+- *Quiet:* the rest.
+
+The run warns if one of the two warns. It is silent (cannot tell) if none warns and at least one cannot tell; also with fewer than 8 pictures, or when the solve or one of the five does not end within 100 steps. Beside it the strict count, value - 2 u > L alone, to see how many warnings rest on the second half of the rule.
+
+L = 2, 3, 4 and 5 mm. Default runs and the five subsets; k3 is the same pictures and is left out. EuRoC and TUM-VI are the public boards. The own checkerboard is shown apart. **KITTI is not judged:** each of its boards is another one and is seen in one position only, so there is no
+shape to solve; the check would be silent there.
+
+**No public board is known to be flat:** no measurement of any of them was found in the files of the data. A warning is *called* a false alarm.
+
+**Is it the board or the method?** TUM-VI is taken as one board in 18 default results (sixteen at 512 px, two at 1024 px), EuRoC's AprilGrid is one in two. A real bend has to come out with the same sign and size in all of them, in both cameras. The spread of a and b over them is set beside the usual u. **If the spread is much larger than u, u is too small and the counts are not to be trusted;** that then stands first in the report. In four of the 18 (calib-cam1_512 and calib-cam8_512, both cameras) the program decided for the other print than in the rest; they are named and also counted apart.
+
+**Before the run,** on four runs (EuRoC AprilGrid and checkerboard cam0, TUM-VI calib-cam2_512 cam0 and calib-cam1_1024 cam0): with a flat board and no shift the solver has to give the run's own result again: fx, fy, cx, cy within 0.1 % of fx, RMS within 0.002 px. If not, stop.
+
+**Controls, or the table does not count,** on every default run: corners are calculated for a flat board and for one with a = 4 mm, with the camera and the poses of the solve; on them go the found residuals, each picture's whole field multiplied by +1 or -1 at random (ten draws, fixed seed; the pattern within a picture stays). Judged on the runs that are not silent at 3 mm:
+
+- the mean over the draws is within 0.5 mm plus its own standard error of what was put in, for a and for b;
+- over all these runs together, single draws lie within 2 u of what was put in at least 85 times in 100 (95 would be right).
+
+What the control cannot show: an error of the lens model that looks like a bend. Only the comparison between cameras and recordings of the same board can.
+
+**The rig, not judged:** its AprilGrid recordings of 2026-12-11 19:24, 12-16 and the three of 12-22, read only. They have no stored run of A1. Its pictures: the board searched as separated with the half pixel out, then 50 pictures with at least 24 corners, evenly over the recording, and beside it one still picture per hold where there are at least 8 holds (as in `two_boards.md`); the camera is first solved flat.
+Expected from `two_boards.md`: a about +6.5 mm, b about +2.5 mm. The ruler is the real check.
+
+**Expected:** EuRoC under 2 mm in every default run. TUM-VI: not known; the subsets at 512 px mostly silent.
+
+Nothing in the program changes before the managing session has read the table and fixed a limit.
+
+**Result of A4 (2026-12-23).** Measured on real recordings, except where it says control. Every run by itself: [bent_board_runs.md](bent_board_runs.md). The solver gave the four runs' own results again, the controls hold: worst mean error 0.25 mm, 845 of 920 single values within 2 u (91.8 %; 95 would be right).
+
+First, as the rule asks: **u is too small for b and for the twist, hardly for a.** Over the 18 default results of TUM-VI a and b both spread by 0.5 mm (standard deviation), the usual u is 0.3 mm; the spread squared, against u squared, is 1.3 for a, 5.5 for b, 6.5 for c (1 would be right). The two cameras of one recording agree better than
+the recordings do (calib-cam6: a -1.2 and -1.0, b +1.2 and +1.0 mm). The board itself may have changed between them, or it is the method: not known. With 0.5 mm added to every u
+(done after the fact, root of squares) no count of warnings changes; one default result (at 2 mm) and at most two more subsets become silent.
+
+| Would warn / silent / quiet | runs | 2 mm | 3 mm | 4 mm | 5 mm |
+|---|---|---|---|---|---|
+| Public, default | 22 | 0 / 0 / 22 | 0 / 0 / 22 | 0 / 0 / 22 | 0 / 0 / 22 |
+| Public, subsets | 110 | 0 / 19 / 91 | 0 / 9 / 101 | 0 / 8 / 102 | 0 / 3 / 107 |
+| Own checkerboard (smoke_002), default | 1 | 1 / 0 / 0 | 1 / 0 / 0 | 0 / 0 / 1 | 0 / 0 / 1 |
+| Own checkerboard (smoke_002), subsets | 5 | 2 / 3 / 0 | 4 / 0 / 1 | 1 / 0 / 4 | 0 / 0 / 5 |
+
+KITTI's 20 default results and 100 subsets are not in it, they were not solved (see above). All silent public subsets are TUM-VI's. Those of the four recordings decided for the other print (calib-cam1_512, calib-cam8_512, both cameras) are 11, 7, 7 and 3 of 20 at 2, 3, 4 and 5 mm; the rest 8, 2, 1 and 0 of 70. One subset has too few pictures
+(calib-cam8_512 cam1 subset2, 7). No public board warns, so there is none to name; none is known to be flat by measurement either. In mm, + = middle towards the camera, default results:
+
+| Board | a (along the rows) | b (along the columns) | usual u |
+|---|---|---|---|
+| EuRoC AprilGrid, cam0 / cam1 | +0.9 / +0.9 | +1.2 / +1.4 | 0.2 to 0.4 |
+| EuRoC checkerboard, cam0 / cam1 | +0.5 / +0.3 | +0.4 / +0.6 | 0.1 to 0.4 |
+| TUM-VI, 18 results | -1.2 to +0.7 | -0.8 to +1.2 | 0.3 |
+
+**The own checkerboard warns: a false alarm, from a lens term the run leaves out.** a is -3.2 ± 0.7 mm (middle away from the camera). Tried after the fact: k3 solved together with the shape (the solver gives the five stored k3 runs again). Then a is -0.5 ± 0.6 mm and b +2.0 ± 0.6 mm; no warning at 3 mm in the default run or the
+five subsets, at 2 mm in four of the six. EuRoC's values also get smaller with k3 (AprilGrid b from +1.2 / +1.4 to +0.5 / +0.5; checkerboard all within 0.2). The rig's AprilGrid does not change (at most 0.1 mm). TUM-VI's lens model has its four terms already.
+
+**The diagonals are not judged,** only a and b. They are larger: EuRoC's AprilGrid 2.1 and 2.8 mm, the own checkerboard 3.7, the rig's AprilGrid 7.7 to 9.5. A limit of 3 mm is one for a and b.
+
+**The twist c is not judged.** TUM-VI shows about +1 mm in calib-cam1 to cam4 and near 0 in the others.
+
+**The rig, not judged** (50 pictures evenly / one still picture per hold). Pictures above three times the median error were left out first, which 9e did not say: 1, 0, 3, 1 and 0 of the 50. Here too ± may be too small:
+
+| Recording | a | b |
+|---|---|---|
+| AprilGrid 12-11 19:24 | +6.5 ± 0.1 / +6.7 ± 0.2 | +2.5 ± 0.2 / +2.6 ± 0.2 |
+| AprilGrid 12-16 | +6.3 ± 0.1 / +6.4 ± 0.3 | +2.8 ± 0.3 / +2.5 ± 0.5 |
+| AprilGrid 12-22, first | +6.8 ± 0.3 / +6.9 ± 0.2 | +2.0 ± 0.4 / +1.9 ± 0.5 |
+| AprilGrid 12-22, second | +7.9 ± 0.6 / +6.9 ± 0.4 | +0.2 ± 0.6 / +0.5 ± 1.1 |
+| AprilGrid 12-22, third | +6.2 ± 0.8 / +5.8 ± 0.4 | +1.2 ± 1.0 / +2.6 ± 0.5 |
+| Checkerboard 12-11 | -0.7 ± 0.2 / -0.6 ± 0.3 | +0.3 ± 0.1 / +0.4 ± 0.1 |
+
+The AprilGrid would warn at every limit from 2 to 5 mm in all ten solves, the checkerboard at none. For the ruler: laid along the middle row, the gap at the two ends together with the middle touching should be about 6 to 7 mm each side; along the middle column about 2 mm.
+
+### Amendment 9f (2026-12-23): the bent-board check with k3, written before it runs
+
+Decided by the managing session after reading A4's result: the method with k3 and the limit of 3 mm, both as candidates. **Both were chosen after seeing the data.** The values with k3 of EuRoC, the own checkerboard and the rig are known already (above); new are the controls with k3, the larger u and the counts by it.
+
+**Changed against 9e:**
+
+- Where the run's lens model is the normal one without k3, k3 is solved together with the shape, starting from 0. A run that has k3, and the fisheye model, stay as they are. The run's own result is not touched.
+- u is the one of 9e with 0.5 mm added (root of squares): the spread between TUM-VI's recordings.
+
+**Unchanged:** the shape, the values, the rule (would warn / cannot tell / quiet), the runs, 2 to 5 mm shown. The limit is 3 mm.
+
+**Controls,** on every default run, ten draws, fixed seed, as in 9e; judged on the runs that are not silent at 3 mm by the new u:
+
+1. Flat, and a = 4 mm, with the camera of the new solve: the mean within 0.5 mm plus its standard error of what was put in, for a and for b.
+2. Single draws within 2 u at least 85 times in 100. Here u is **without** the 0.5 mm: the calculated corners have no spread between recordings, and with it this control could hardly fail.
+3. **The one that decides: does k3 swallow a bend?** On every default run of the normal lens model, silent or not: flat, a = 4 mm, and b = 4 mm, put on two cameras: the one of the new solve, and the one of 9e's solve, which has no k3. k3 is free in the solver each time. Same margins as 1. If one fails, this stops and k3 is not the answer.
+
+**What 3 mm means:** what the method can tell from flat on the public boards, not what harms a result. In the simulation of `two_boards.md` 2 mm already cost 1.3 to 1.6 % of the focal length. **Quiet does not mean flat.** The ruler on the rig's two boards is the first independent check. Expected there: AprilGrid about 6 to 7 mm at both ends along
+the middle row, about 2 mm along the middle column (less certain); checkerboard under 1 mm along rows and columns.
+
+**Words, proposed.** On the page as a note, only when it warns; the direction with the larger value is named, ± is u:
+
+- Ends behind the middle: "The board seems bent: along its rows the two ends lie 6.5 mm (± 0.5) behind the middle; more than 3 mm. A bent board gives a wrong focal length. Check it with a ruler along the middle row, and use a flat board."
+- Middle behind the ends: "The board seems bent: along its rows the middle lies 4.0 mm (± 0.7) behind the two ends; more than 3 mm. (the rest the same)"
+- For columns: "along its columns", "along the middle column".
+
+In Details always, both directions with ±, and one of:
+
+- Quiet: "No bend above 3 mm found. A smaller one can still change the focal length."
+- Cannot tell: "The pictures cannot tell whether the board is bent by 3 mm. Tilt the board more, and in more directions."
+- No value: "Board shape not checked: fewer than 8 pictures.", "Board shape not checked: each board is seen in one position only." or "Board shape not checked: the calculation did not end."
+
+**Result of 9f (2026-12-23).** Every run by itself: [bent_board_runs.md](bent_board_runs.md), the last three columns.
+
+| Would warn / cannot tell / quiet | runs | 2 mm | **3 mm** | 4 mm | 5 mm |
+|---|---|---|---|---|---|
+| Public, default | 22 | 0 / 1 / 21 | **0 / 0 / 22** | 0 / 0 / 22 | 0 / 0 / 22 |
+| Public, subsets | 110 | 0 / 20 / 90 | **0 / 11 / 99** | 0 / 8 / 102 | 0 / 3 / 107 |
+| Own checkerboard, default | 1 | 1 / 0 / 0 | **0 / 0 / 1** | 0 / 0 / 1 | 0 / 0 / 1 |
+| Own checkerboard, subsets | 5 | 3 / 1 / 1 | **0 / 0 / 5** | 0 / 0 / 5 | 0 / 0 / 5 |
+
+All that cannot tell at 3 mm are TUM-VI subsets, eight of the eleven from the recordings decided for the other print. KITTI is not in it, as in 9e.
+
+**Controls (synthetic noise pattern on calculated corners), all three hold:**
+
+1. Worst mean error 0.39 mm.
+2. 856 of 920 single values within 2 u, 93.0 %. By data: TUM-VI 95, own 100, **EuRoC 83**: there u without the 0.5 mm is somewhat small. The rule was for all together.
+3. **k3 does not swallow a bend.** On the five default runs with the normal lens model and both cameras, 4 mm put in comes out as 3.87 to 4.08 mm along the rows and 3.95 to 4.12 mm along the columns; flat as at most 0.13 mm.
+
+**The rig, not judged:** the AprilGrid warns at 3 mm in all ten solves (a +5.8 to +7.8, b +0.2 to +2.8 mm), the checkerboard in neither (a -0.7 and -0.6, b +0.3 and +0.4 mm).
+
+**What the check does not see:** a twisted board, its corners alternately up and down, with rows and columns straight. The twist is solved but not judged.
+
+**Accepted by the managing session (2026-12-23), with the words above.** One addition: Details carries the numbers in every state in which there are any: rows and columns in mm with ± u, and the twist marked "not judged"; then the sentence of the state.

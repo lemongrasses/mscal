@@ -103,7 +103,11 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Cause: every calculation takes the board as flat. In a simulation 4 mm cost 80 px of 2420.
 - Effect: intrinsics and distances from that board are wrong. The error shown stays under 1 px. The intrinsics in use come from the checkerboard. That one is
   probably twisted by about 1 mm, worth 0.3 % of the focal length; the method is good to 1 to 2.5 mm.
-- Next: the ruler; a flat AprilGrid. Then a warning in the program when a board seems bent by more than 3 mm. `docs/evidence/two_boards.md`.
+- **Decided 2026-12-23, not built yet, a candidate until the ruler:** a note in the program when a board seems bent by more than 3 mm along its rows or columns. It never fails a result. On the public boards it does not warn (22 default results, 110 subsets; 11 subsets cannot tell). On the rig's AprilGrid it
+  warns in all five recordings, on the rig's checkerboard not. Method, controls and every run: `docs/evidence/benchmark_plan.md`, amendments 9e and 9f.
+- **Quiet does not mean flat.** 3 mm is what the method can tell from flat on the public boards, not what harms a result: in simulation 2 mm already cost 1.3 to 1.6 % of the focal length. A twisted board (corners alternately up and down) is not judged.
+- Method and limit were fixed after seeing the data. The ruler on the rig's two boards is the first independent check. Expected: AprilGrid about 6 to 7 mm at both ends along the middle row, about 2 mm along the middle column (less certain); checkerboard under 1 mm along rows and columns.
+- Next: the ruler; a flat AprilGrid; the check in the intrinsics validator. `docs/evidence/two_boards.md`.
 
 ## KI-22 On the rig's AprilGrid pictures the corners are in effect not refined — open, cause measured 2026-12-22
 
