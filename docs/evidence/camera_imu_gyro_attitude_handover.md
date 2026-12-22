@@ -124,7 +124,20 @@ The random numbers of Python will not be met in C++: write the corners and IMU d
 | EuRoC `imu_april` | 0.162 deg, 6.0 mm | 0.07 deg, 1.7 mm | -0.46 ms | 1.000 | 0.309 deg, 9.4 mm; halves 9.5 mm |
 | TUM-VI `calib-imu1` 1024 | 0.069 deg, 4.8 mm | 0.07 deg, 8.6 mm | +0.20 ms | 0.999 | 0.068 deg, 2.9 mm; halves 7.3 mm |
 
-**TUM-VI gets worse, by 1.9 mm.** The rule fixed before the work was that undamaged public data must not. For the discussion: accept it, or look for the cause first. EuRoC's shift is
+**TUM-VI gets worse, by 1.9 mm. The cause is found (2026-12-23, dataset replay, `e34_tumvi_cause.py`, `e35_outlier_rule.py`): the rule of step 3 that leaves triples out over 5 medians.** It makes a
+second answer possible, 6 mm away, and small things decide between the two. About 4 % of TUM-VI's triples are over the limit; none of EuRoC's are, and EuRoC does not change without the rule.
+
+| Window 0.5 s, published intrinsics | from the reference | halves | R_ci turned by 0.05 deg in 12 directions moves the lever arm by, middle (most) |
+|---|---|---|---|
+| TUM-VI, as in step 3 | 4.8 mm | 8.6 mm | 0.5 (**6.2**) mm |
+| TUM-VI, weight min(1, 1.5 median / m), none left out | 3.5 mm | 4.7 mm | 0.3 (0.5) mm |
+| TUM-VI, all triples alike | 3.3 mm | 2.5 mm | 0.2 (0.3) mm |
+| EuRoC, as in step 3 / none left out | 6.0 / 6.0 mm | 1.7 / 1.7 mm | 0.3 (0.4) / 0.3 (0.4) mm |
+
+**Proposal: leave no triple out, only weigh it down.** The reason is the jump, not the distance from the reference. Not tried yet where triples are really wrong: the simulated recipe, degraded public data (D) and the
+rig; decide after that. Still 0.6 mm further than today's method on TUM-VI, which is less than the halves tell apart.
+
+**It is not the half pixel** of separated corners (KI-18): taking it out turns TUM-VI's R_ci by 0.064 deg here and the lever arm goes from 4.8 to 5.0 mm. EuRoC's shift is
 about 0.4 ms from what is expected; not explained.
 
 **D. Degraded public data (dataset replay).** The clearest test that the method does its work; without the least errors, middle of the seeds: EuRoC with rig 1's losses 0.20 deg, 6.0 mm (today 1.21 deg, 10.8 mm); TUM-VI
@@ -148,11 +161,15 @@ A test may say that these numbers are reproduced. It may not say that they are r
 | Halves: rotation, shift, place | each half calculated by itself, only the start shared | today's: 1 deg, 5 ms, 20 mm. Kept as they are |
 | Scale, gravity | step 3 | today's: 3 %, 0.1 m/s². Kept as they are |
 | Turning | the gyro's, about the weakest axis, over the stretches held by pictures. A lost picture inside a stretch does not lower it | **open** |
-| Pictures against gyro | sigma of step 1 and the middle turning error in deg. Takes the place of the correlation peak and `residual_rms` | **open** |
+| Pictures against gyro | sigma of step 1 and the middle turning error in deg. Meant to take the place of the correlation peak and `residual_rms` | **open** |
+| Correlation peak, `residual_rms` | as today, on the start | today's: 0.9 Mandatory, 0.05 rad/s Required. **Kept on purpose** (see below) |
 | Share of the motion with IMU data | `imu_support` is by pairs of pictures; here by stretches and triples | **open** |
 | Stretches held | how many have pictures enough, and how much of the time | **open** |
 | Stated uncertainty | advisory only, with the factor of 2 to 3 said | none |
 | Focal length and board size | advisory. Shown only when the motion tells them apart: both stated under about 0.3 %, correlation under about 0.9 in size (proposal) | none |
+
+**Correlation peak and `residual_rms` stay deciding, with today's class and limits** (decided 2026-12-23). They say whether camera and IMU show the same motion at all, and nothing replaces
+them while "pictures against gyro" has no limit. Making them advisory is a decision for after the owner's new recordings, together with that limit.
 
 **The open limits are NOT to be set before the owner's new recordings** made by the recipe. Until then the method's results can only be **candidates**, as with LiDAR + IMU, and
 `rotational_excitation` >= 0.20 as measured today stays mandatory beside them. No limit is to be chosen so that recordings 1 to 3 pass.
@@ -182,7 +199,7 @@ A test may say that these numbers are reproduced. It may not say that they are r
 
 ## 8. Open before or while building
 
-- TUM-VI worse by 1.9 mm: accepted or not.
+- TUM-VI worse by 1.9 mm: cause found (section 4 C); the rule without leaving out has still to be tried on simulated, degraded and rig data.
 - EuRoC's shift, 0.4 ms.
 - The stated uncertainty, 2 to 3 times too small.
 - The effect of corners not refined, and of the half pixel (KI-18), on the weights of step 1.
