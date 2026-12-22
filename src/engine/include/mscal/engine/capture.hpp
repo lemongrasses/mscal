@@ -168,6 +168,8 @@ class CaptureSession {
   const std::string& dataset_id() const;
   const std::string& stream() const;
   const model::Json& resolved_target() const;
+  // Which corners of the target frame `index` shows, as its `corners`; empty when the target was not found.
+  std::vector<int> corner_ids(std::size_t index) const;
 
   // Detects frame `index` (cached) and fills its parameters and novelty against the accepted set.
   Result<CaptureFrame> frame(std::size_t index);

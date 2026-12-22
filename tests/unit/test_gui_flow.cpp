@@ -21,6 +21,7 @@
 #include <QTableWidget>
 #include <QTreeWidget>
 
+#include <opencv2/calib3d.hpp>
 #include <opencv2/imgcodecs.hpp>
 
 #include "gui.hpp"
@@ -553,27 +554,35 @@ TEST(GuiFlow, ImuRecordingReviewCalibratesOverTheSegmentAtRest) {
 TEST(GuiFlow, CameraImuRecordingReviewCreatesTheTask) {
   ui_test::App app;
   const fs::path root = fs::temp_directory_path() / ("mscal_flow_ci_" + new_id("t"));
-  {  // 30 frames at 10 Hz with the board in view; 200 Hz IMU rotating about every axis
+  {  // 80 frames at 20 Hz with the board in view, and a 200 Hz IMU turning with the camera about every axis
     const fs::path m = root / "rec" / "mav0";
     fs::create_directories(m / "cam0" / "data");
     fs::create_directories(m / "imu0");
     const cv::Matx33d K(500, 0, 320, 0, 500, 240, 0, 0, 1);
-    const auto poses = mscal::testing::random_poses(30, 8 * 0.03, 5 * 0.03, 4);
+    const auto turned = [](double t) {
+      cv::Matx33d R;
+      cv::Rodrigues(cv::Vec3d(0.2 * std::sin(2 * M_PI * 0.8 * t), 0.2 * std::sin(2 * M_PI * 0.6 * t + 1), 0.25 * std::sin(2 * M_PI * 0.5 * t + 2)), R);
+      return R;
+    };
     std::ofstream cams(m / "cam0" / "data.csv");
     cams << "#timestamp [ns],filename\n";
-    for (int i = 0; i < 30; ++i) {
-      const long long t = 1'000'000'000LL + i * 100'000'000LL;
+    for (int i = 0; i < 80; ++i) {
+      const long long t = 1'000'000'000LL + i * 50'000'000LL;
+      mscal::testing::Pose pose;
+      cv::Rodrigues(turned(i * 0.05).t(), pose.rvec);
+      pose.tvec = turned(i * 0.05).t() * cv::Vec3d(-0.12, -0.075, 0.6);  // turning about the camera
       cv::imwrite((m / "cam0" / "data" / (std::to_string(t) + ".png")).string(),
-                  mscal::testing::render_checkerboard(K, poses[static_cast<std::size_t>(i)], 6, 9, 0.03, {640, 480}));
+                  mscal::testing::render_checkerboard(K, pose, 6, 9, 0.03, {640, 480}));
       cams << t << "," << t << ".png\n";
     }
     std::ofstream imu(m / "imu0" / "data.csv");
     imu << "#timestamp [ns],wx,wy,wz,ax,ay,az\n";
-    for (int k = 0; k <= 600; ++k) {
-      const double t = k * 0.005;
-      imu << 1'000'000'000LL + k * 5'000'000LL << "," << 0.9 * std::sin(2 * M_PI * 1.3 * t) << ","
-          << 0.7 * std::sin(2 * M_PI * 2.1 * t + 1) << "," << 0.8 * std::sin(2 * M_PI * 2.9 * t + 2) << ","
-          << 2.0 * std::sin(7 * t) << ",0,9.81\n";
+    for (int k = 0; k <= 800; ++k) {
+      const double t = k * 0.005, h = 1e-4;
+      cv::Vec3d w;
+      cv::Rodrigues(turned(t - h).t() * turned(t + h), w);
+      w *= 1 / (2 * h);
+      imu << 1'000'000'000LL + k * 5'000'000LL << "," << w[0] << "," << w[1] << "," << w[2] << "," << 2.0 * std::sin(7 * t) << ",0,9.81\n";
     }
   }
   {

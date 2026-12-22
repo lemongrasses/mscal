@@ -64,6 +64,30 @@ AreaOfUse area_of_use(const model::InputBinding& in, const ci::CameraModel& cam,
   return area::area_of_use(in, cam.cx, cam.cy, s.intrinsics_area_px);
 }
 
+TargetPose target_pose(const ci::CameraModel& cam, const targets::TargetConfig& target, const std::vector<int>& ids,
+                       const std::vector<std::array<double, 2>>& image_points, const AreaOfUse& area, double max_rms_px) {
+  TargetPose out;
+  for (std::size_t i = 0; i < ids.size(); ++i) {
+    const cv::Point2f ip(static_cast<float>(image_points[i][0]), static_cast<float>(image_points[i][1]));
+    if (area.source != "none" && std::hypot(ip.x - area.cx, ip.y - area.cy) > area.radius_px) {
+      ++out.corners_beyond;
+      continue;
+    }
+    const auto obj = targets::object_point(target, ids[i]);
+    out.view.ids.push_back(ids[i]), out.view.image_points.push_back(ip);
+    out.view.object_points.emplace_back(static_cast<float>(obj[0]), static_cast<float>(obj[1]), static_cast<float>(obj[2]));
+  }
+  if (out.view.ids.size() < 12) return out;
+  out.outcome = TargetPose::Outcome::Unsolved;
+  if (!ci::solve_pose(cam, out.view)) return out;
+  out.outcome = TargetPose::Outcome::BadFit;
+  if (ci::rms_error(cam, {out.view}, nullptr) > max_rms_px) return out;
+  out.outcome = TargetPose::Outcome::Posed;
+  cv::Rodrigues(out.view.rvec, out.pose.R_ct);
+  out.pose.p_tc = -(out.pose.R_ct.t() * out.view.tvec);
+  return out;
+}
+
 Result<Observations> observe(const RunContext& ctx, const Settings& s, bool with_accel, Json& diagnostics) {
   Observations o;
   if (ctx.run.sensors.size() != 2) return make_error("run.input", "task needs a camera and an IMU sensor");
@@ -152,42 +176,22 @@ Result<Observations> observe(const RunContext& ctx, const Settings& s, bool with
   const bool restrict = area.source != "none";
   std::size_t corners_detected = 0, corners_used = 0, corners_outside = 0, views_detected = 0, views_excluded = 0, posed_without = 0;
   double max_used = 0;
-  auto good_pose = [&](ci::View& v) { return ci::solve_pose(o.cam, v) && ci::rms_error(o.cam, {v}, nullptr) <= s.max_view_rms_px; };
   for (std::size_t k = 0; k < picked.size(); ++k) {
     const auto& d = batch.value().detections[k];
     if (d.ids.size() < 12) continue;
     ++views_detected;
     corners_detected += d.ids.size();
-    ci::View full, v;
-    for (std::size_t i = 0; i < d.ids.size(); ++i) {
-      const cv::Point2f ip(static_cast<float>(d.image_points[i][0]), static_cast<float>(d.image_points[i][1]));
-      const auto obj = targets::object_point(o.target, d.ids[i]);
-      const cv::Point3f op(static_cast<float>(obj[0]), static_cast<float>(obj[1]), static_cast<float>(obj[2]));
-      full.ids.push_back(d.ids[i]), full.image_points.push_back(ip), full.object_points.push_back(op);
-      if (restrict && std::hypot(ip.x - area.cx, ip.y - area.cy) > area.radius_px) {
-        ++corners_outside;
-        continue;
-      }
-      v.ids.push_back(d.ids[i]), v.image_points.push_back(ip), v.object_points.push_back(op);
-    }
-    if (restrict) posed_without += good_pose(full) ? 1 : 0;
-    if (v.ids.size() < 12) {
-      ++views_excluded;
-      continue;
-    }
-    if (!ci::solve_pose(o.cam, v)) continue;
-    if (ci::rms_error(o.cam, {v}, nullptr) > s.max_view_rms_px) {
-      ++o.rejected_poses;
-      continue;
-    }
+    auto found = target_pose(o.cam, o.target, d.ids, d.image_points, area, s.max_view_rms_px);
+    corners_outside += found.corners_beyond;
+    if (restrict) posed_without += target_pose(o.cam, o.target, d.ids, d.image_points, {}, s.max_view_rms_px).outcome == TargetPose::Outcome::Posed ? 1 : 0;
+    views_excluded += found.outcome == TargetPose::Outcome::FewCorners ? 1 : 0;
+    o.rejected_poses += found.outcome == TargetPose::Outcome::BadFit ? 1 : 0;
+    if (found.outcome != TargetPose::Outcome::Posed) continue;
+    ci::View& v = found.view;
     corners_used += v.ids.size();
     for (const auto& p : v.image_points) max_used = std::max(max_used, static_cast<double>(std::hypot(p.x - area.cx, p.y - area.cy)));
-    cv::Matx33d R;
-    cv::Rodrigues(v.rvec, R);
-    PoseSample p;
+    PoseSample p = found.pose;
     p.t = static_cast<double>(frames[picked[k]].timestamp_ns - gc.origin_ns) * 1e-9;
-    p.R_ct = R;
-    p.p_tc = -(R.t() * v.tvec);
     o.poses.push_back(p);
     o.views.push_back(std::move(v));
   }

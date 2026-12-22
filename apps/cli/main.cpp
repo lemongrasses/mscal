@@ -350,7 +350,7 @@ int main(int argc, char** argv) {
   rv_ci->add_option("--imu", rv_imu, "IMU stream (default: the first IMU stream)");
   rv_ci->add_option("--target", rv_target, "Kalibr target YAML or target JSON")->required();
   rv_ci->add_option("--task", rv_task, "A camera_imu task whose acceptance thresholds apply (default: the check defaults)");
-  rv_ci->add_option("--every", rv_every, "Look at every N-th frame (default 1)");
+  rv_ci->add_option("--every", rv_every, "Look at one in N frames, two neighbouring ones at a time (default 1: all, as the run)");
   rv_ci->callback([&] {
     auto eng = open_or_die(workspace_dir(ws_opt), &rc);
     if (!eng) return;
@@ -377,12 +377,20 @@ int main(int argc, char** argv) {
     }
     auto s = mscal::engine::CameraImuCaptureSession::open(*eng, id.value(), rv_cam, rv_imu, tj, task ? &*task : nullptr);
     if (!s.ok()) { rc = fail(s.error()); return; }
-    for (std::size_t i = 0; i < s.value()->frame_count(); i += std::max<std::size_t>(1, rv_every)) {
+    // Neighbouring pictures belong together: the run counts the turning between the two.
+    std::vector<std::size_t> look_at;
+    for (std::size_t i = 0; i < s.value()->frame_count(); ++i) {
+      if (rv_every <= 1 || i % (2 * rv_every) < 2) look_at.push_back(i);
+    }
+    if (auto p = s.value()->camera().preload(look_at); !p.ok()) { rc = fail(p.error()); return; }
+    for (const std::size_t i : look_at) {
       if (auto f = s.value()->frame(i); !f.ok()) { rc = fail(f.error()); return; }
     }
     const auto st = s.value()->status();
     std::printf("camera %s, IMU %s: %zu frames looked at, target in %zu; camera and IMU overlap %.1f s%s\n", rv_cam.c_str(),
                 rv_imu.c_str(), st.frames_seen, st.frames_detected, st.overlap_s, st.clocks_known ? "" : " (IMU clock unknown)");
+    if (st.as_the_run) std::printf("counted as the run counts: %zu pairs of neighbouring frames, %zu agree with the gyro\n", st.pairs_looked_at, st.pairs_kept);
+    else std::printf("no camera intrinsics: all turning around the frames with the target is counted; the run may count less\n");
     std::printf("rotation while the target is in view: RMS per IMU axis x %.3f y %.3f z %.3f rad/s\n", st.rate_rms[0], st.rate_rms[1],
                 st.rate_rms[2]);
     std::printf("rotation excitation (weakest direction first): %.3f %.3f %.3f rad/s; the check needs %.3f\n", st.excitation[0],

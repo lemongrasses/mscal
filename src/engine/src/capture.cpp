@@ -380,6 +380,11 @@ int CaptureSession::width() const { return impl_->width; }
 int CaptureSession::height() const { return impl_->height; }
 const std::string& CaptureSession::dataset_id() const { return impl_->dataset_id; }
 const std::string& CaptureSession::stream() const { return impl_->stream; }
+std::vector<int> CaptureSession::corner_ids(std::size_t index) const {
+  const auto it = impl_->ids.find(index);
+  return it == impl_->ids.end() ? std::vector<int>{} : it->second;
+}
+
 const Json& CaptureSession::resolved_target() const { return impl_->target_json; }
 
 Status CaptureSession::preload(const std::vector<std::size_t>& indices, const std::function<bool(std::size_t)>& on_done) {

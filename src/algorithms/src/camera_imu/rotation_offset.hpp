@@ -64,6 +64,7 @@ struct RotationEstimate {
   cv::Vec3d gyro_bias{0, 0, 0};
   double residual_rms = 0;          // rad/s, inliers
   std::size_t pairs = 0, inliers = 0;
+  cv::Vec3d rate_rms{0, 0, 0};      // of the gyro about each IMU axis (rad/s), inliers
   cv::Vec3d excitation{0, 0, 0};    // sqrt of eigenvalues of the gyro rate second moment (rad/s), ascending
 };
 

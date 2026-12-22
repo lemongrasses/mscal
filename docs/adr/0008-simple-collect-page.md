@@ -43,7 +43,13 @@ adapter cannot open the camera while its driver runs.
 - Which times those are (2026-12-22): camera + IMU times each stream by its own clock when that runs (`docs/timing.md`), in the check after Stop
   as in the run, and the result says which. While collecting, the page counts by arrival: a line through a clock needs some of
   the recording first. That can say more turning than the run then finds (rig, 2026-12-22, the run both ways: 0.114 by arrival,
-  0.107 rad/s by the stamps); the check after Stop decides.
+  0.107 rad/s by the stamps); the margin below covers it, and the check after Stop decides.
+- Camera + IMU counts turning as the run does (2026-12-22): pairs of neighbouring pictures with a pose that agree with the gyro,
+  by the run's own functions. While collecting it is a sample, given less two standard errors and at least 15 % (`kLiveErrors`,
+  `kLiveLeast`); after Stop every picture is looked at and the number is the run's, which takes about as long as finding the board
+  does in the run. Without usable intrinsics there are no poses and never ENOUGH. Evidence: `docs/evidence/camera_imu_live.md`.
+- The turning is a mean, so standing still lowers it: the page then says to keep turning until Stop. When fast turning loses the board, the
+  advice is "more slowly, and for longer", never "faster".
 - One loss changes ENOUGH: motion across an IMU gap does not count, and at least the share of the motion that the check
   `imu_support` asks for has to be without one. The page counts with the check's own `PairSupport`, but over the frame
   interval around each picture it looked at, so near the limit the run can decide otherwise.
@@ -105,7 +111,7 @@ What follows from them (`judge_intrinsics_live`; the validator and its limits ar
 
 The margin was chosen by simulating live sessions over two recordings (six each) and is a compromise: larger ones (0.1 of a
 cell, 25 or 30 pictures) were as often right and said ENOUGH later or not at all. It makes a refusal after ENOUGH unlikely, not
-impossible. Camera + IMU and LiDAR + IMU have no such margin; the sentence and the stop before calculating apply to them too.
+impossible. Camera + IMU has a margin of its own on the turning (see "How"); LiDAR + IMU has none. The sentence and the stop before calculating apply to them too.
 
 ## Which pictures a calibration uses
 

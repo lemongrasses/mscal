@@ -427,9 +427,19 @@ TEST(CollectVerdictTest, CameraImuNamesTheWeakAxis) {
   s.rate_rms = {0.5, 0.5, 0.5}, s.excitation = {0.4, 0.4, 0.5}, s.enough = true;
   EXPECT_TRUE(judge_camera_imu(s, 70).enough);
   EXPECT_EQ(judge_camera_imu(s, 70).next, "Press Compute.");
-  s.intrinsics_adopted = false;  // enough data, but computing would fail
+  s.intrinsics_adopted = false;  // no poses to count the turning by: never enough
+  EXPECT_FALSE(judge_camera_imu(s, 70).enough);
   EXPECT_NE(judge_camera_imu(s, 70).next.find("calibrate the camera first"), std::string::npos);
   s.intrinsics_adopted = true;
+  // Standing still lowers the mean, so it is said; fast turns that lose the board are not answered with "more" or "faster".
+  EXPECT_TRUE(judge_camera_imu(s, 70).notes.empty());
+  s.resting = true, s.pairs_looked_at = 80;
+  ASSERT_EQ(judge_camera_imu(s, 70).notes.size(), 1u);
+  EXPECT_NE(judge_camera_imu(s, 70).notes[0].find("until you press Stop"), std::string::npos);
+  s.rate_rms[1] = 0.05, s.fast_turns_lost = true;
+  EXPECT_NE(judge_camera_imu(s, 70).next.find("more slowly, and for longer, about the IMU's y axis"), std::string::npos);
+  EXPECT_EQ(judge_camera_imu(s, 70).next.find("faster"), std::string::npos);
+  s.rate_rms[1] = 0.5, s.fast_turns_lost = s.resting = false;
   EXPECT_FALSE(judge_camera_imu(s, 30).enough);  // too short
   s.frames_in_area = 30;
   EXPECT_FALSE(judge_camera_imu(s, 70).enough);  // board mostly out of view

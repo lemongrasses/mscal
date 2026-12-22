@@ -5,16 +5,26 @@
 #include <cstdio>
 #include <deque>
 #include <map>
+#include <optional>
 #include <set>
 
 #include <opencv2/core.hpp>
 
 #include "camera_imu/imu_support.hpp"      // PairSupport: the share of pairs the check looks at (private)
+#include "camera_imu/observations.hpp"     // target_pose: the pose the run takes from a picture (private)
 #include "camera_imu/rotation_offset.hpp"  // GyroSeries: the gyro means the run uses (private)
 #include "mscal/data/dataset_reader.hpp"
 #include "mscal/engine/engine.hpp"
 
 namespace mscal::engine {
+
+namespace {
+// While collecting, the turning is given less this many standard errors, and less this share at least (measured in
+// docs/evidence/camera_imu_live.md): only some pictures are looked at, and they are timed by arrival, the run by stamps.
+constexpr double kLiveErrors = 2.0, kLiveLeast = 0.15;
+constexpr double kAtRest = 0.05;  // rad/s; the rig held in the hand turns more
+constexpr double kFastTurn = 0.52;  // rad/s, 30 deg/s: from there on the rig's camera lost the board more and more often
+}  // namespace
 
 struct CameraImuCaptureSession::Impl {
   std::unique_ptr<CaptureSession> camera;
@@ -41,6 +51,95 @@ struct CameraImuCaptureSession::Impl {
   double area_r = 0, area_cx = 0, area_cy = 0;
   bool adopted = false, external = false, stale = false;
   std::size_t in_area = 0, corners_in = 0, corners_out = 0;
+  // What the run counts: the turning over pairs of neighbouring pictures with a pose, without those that disagree with
+  // the gyro, by the run's own functions. Needs the intrinsics; without them the turning around the frames in view stands.
+  std::optional<algorithms::camera_intrinsics::CameraModel> lens;
+  double max_view_rms_px = 3.0, max_gap_factor = 1.6, max_shift_s = 0.1;
+  std::map<std::int64_t, cv::Matx33d> poses;  // by the picture's time
+  model::Json posed_target;                   // the board as it was then
+  double pair_dt_s = 0;                       // the usual interval between the camera's pictures
+  struct Counted {
+    std::size_t poses = 0, pairs = 0, kept = 0;
+    std::array<double, 3> rate_rms{}, excitation{};
+  };
+  mutable Counted counted;
+
+  void add_pose(const CaptureFrame& f, std::int64_t t) {
+    if (!lens || camera->width() != lens->width || camera->height() != lens->height) return;
+    if (camera->resolved_target() != posed_target) posed_target = camera->resolved_target(), poses.clear(), counted = {};
+    const auto target = targets::from_json(posed_target);
+    if (!target.ok()) return;
+    std::vector<std::array<double, 2>> points;
+    for (const auto& c : f.corners) points.push_back({c[0], c[1]});
+    algorithms::camera_imu::AreaOfUse area;
+    if (area_source != "none") area = {area_source, area_r, area_cx, area_cy};
+    const auto p = algorithms::camera_imu::target_pose(*lens, target.value(), camera->corner_ids(f.index), points, area, max_view_rms_px);
+    if (p.outcome == algorithms::camera_imu::TargetPose::Outcome::Posed) poses[t] = p.pose.R_ct;
+  }
+
+  std::size_t arrived = 0;  // live: pictures that came, also those nobody looked at
+
+  // Solved again when there are more poses.
+  const Counted& count_pairs() const {
+    namespace cx = algorithms::camera_imu;
+    if (counted.poses == poses.size() || imu_t.size() < 2) return counted;
+    counted = {};
+    counted.poses = poses.size();
+    const auto seconds = [&](std::int64_t ns) { return static_cast<double>(ns - imu_t.front()) * 1e-9; };
+    std::vector<double> t;
+    std::vector<cv::Matx33d> R;
+    for (const auto& [at, r] : poses) t.push_back(seconds(at)), R.push_back(r);
+    const auto rates = cx::camera_rates(t, R, max_gap_factor * (pair_dt_s > 0 ? pair_dt_s : frame_dt_ns * 1e-9));
+    counted.pairs = rates.size();
+    std::unique_ptr<cx::GyroSeries> all;
+    if (live) {
+      std::vector<double> ts;
+      std::vector<cv::Vec3d> w;
+      for (std::size_t i = 0; i < imu_t.size(); ++i) ts.push_back(seconds(imu_t[i])), w.emplace_back(gyro[i][0], gyro[i][1], gyro[i][2]);
+      all = std::make_unique<cx::GyroSeries>(std::move(ts), std::move(w));
+    }
+    const cx::GyroSeries& series = live ? *all : *rate;
+    const auto shift = cx::estimate_shift(rates, series, max_shift_s);
+    if (!shift.ok) return counted;
+    const auto rot = cx::estimate_rotation(rates, series, shift.shift_s);
+    if (!rot.ok) return counted;
+    counted.pairs = rot.pairs, counted.kept = rot.inliers;
+    // Live, only some of the pairs the run will have were looked at, and what they say may be more than all of them do. How
+    // much more is estimated by leaving out an eighth of them at a time.
+    double sure = 1;
+    if (live) {
+      constexpr std::size_t kParts = 8;
+      std::vector<double> e;
+      for (std::size_t part = 0; part < kParts; ++part) {
+        std::vector<cx::CameraRate> others;
+        for (std::size_t i = 0; i < rates.size(); ++i) if (i % kParts != part) others.push_back(rates[i]);
+        const auto r = cx::estimate_rotation(others, series, shift.shift_s);
+        e.push_back(r.ok ? r.excitation[0] : 0);
+      }
+      double mean = 0, spread = 0;
+      for (const double x : e) mean += x / static_cast<double>(kParts);
+      for (const double x : e) spread += (x - mean) * (x - mean);
+      const double looked = arrived == 0 ? 0 : std::min(1.0, static_cast<double>(seen.size()) / static_cast<double>(arrived));
+      const double error = std::sqrt(static_cast<double>(kParts - 1) / static_cast<double>(kParts) * spread * (1 - looked));
+      sure = rot.excitation[0] > 0 ? std::max(0.0, 1 - std::max(kLiveErrors * error / rot.excitation[0], kLiveLeast)) : 0;
+    }
+    for (std::size_t i = 0; i < 3; ++i) {
+      counted.excitation[i] = sure * rot.excitation[static_cast<int>(i)], counted.rate_rms[i] = sure * rot.rate_rms[static_cast<int>(i)];
+    }
+    return counted;
+  }
+
+  // What became of the pictures taken in fast turning, and whether the rig turns now (that one live only).
+  std::size_t fast = 0, fast_lost = 0;
+  bool resting() const {
+    if (imu_t.empty() || imu_t.back() - imu_t.front() < 2'000'000'000) return false;
+    double sum = 0, count = 0;
+    for (std::size_t i = imu_t.size(); i-- > 0 && imu_t.back() - imu_t[i] <= 2'000'000'000;) {
+      sum += gyro[i][0] * gyro[i][0] + gyro[i][1] * gyro[i][1] + gyro[i][2] * gyro[i][2], count += 1;
+    }
+    return std::sqrt(sum / count) < kAtRest;
+  }
+
   // Live only: frames in view whose motion waits for the IMU samples after them.
   bool live = false;
   std::deque<std::int64_t> pending;
@@ -93,7 +192,14 @@ struct CameraImuCaptureSession::Impl {
 
   // Counts a frame that was looked at (once).
   void look(const CaptureFrame& f) {
-    if (!seen.insert(f.index).second || !f.detected) return;
+    if (!seen.insert(f.index).second) return;
+    if (!imu_t.empty()) {
+      const auto near = std::lower_bound(imu_t.begin(), imu_t.end() - 1, camera_times.at(f.timestamp_ns));
+      const auto& w = gyro[static_cast<std::size_t>(near - imu_t.begin())];
+      const bool quick = std::hypot(w[0], w[1], w[2]) > kFastTurn;
+      fast += quick ? 1 : 0, fast_lost += quick && !f.detected ? 1 : 0;
+    }
+    if (!f.detected) return;
     ++detected;
     // As the run: a view is posed only with >= 12 corners inside the intrinsics' area of use.
     if (area_source != "none") {
@@ -106,6 +212,7 @@ struct CameraImuCaptureSession::Impl {
       corners_in += f.corners.size();
     }
     ++in_area;
+    add_pose(f, camera_times.at(f.timestamp_ns));
     if (live) pending.push_back(f.timestamp_ns);
     else add_motion(camera_times.at(f.timestamp_ns));
   }
@@ -118,6 +225,8 @@ struct CameraImuCaptureSession::Impl {
     required_support = algorithms::check_limit(info, "imu_support", task, required_support);
     model::Json settings = info.default_settings();
     if (task) settings.update(task->settings);
+    const auto number = [&](const char* key, double& v) { if (settings.contains(key) && settings[key].is_number()) v = settings[key].get<double>(); };
+    number("max_view_rms_px", max_view_rms_px), number("max_gap_factor", max_gap_factor), number("max_shift_s", max_shift_s);
     if (settings.contains("window_s") && settings["window_s"].is_number()) stretch_ns = static_cast<std::int64_t>(2e9 * settings["window_s"].get<double>());
   }
   void bind_area(Engine& engine, const std::string& camera_sensor, const model::Task* task, const CameraImuReviewOptions& options);
@@ -137,6 +246,7 @@ void CameraImuCaptureSession::Impl::bind_area(Engine& engine, const std::string&
     // The run centres the area on the bound intrinsics' principal point: the external set's.
     if (auto p = engine.store().parameters(ext->second); p.ok() && p.value().values.contains("intrinsics")) {
       area_cx = p.value().values["intrinsics"].value("cx", 0.0), area_cy = p.value().values["intrinsics"].value("cy", 0.0);
+      if (auto m = algorithms::camera_intrinsics::CameraModel::from_json(p.value().values); m.ok()) lens = m.value();
     }
   }
   double validated = 0;
@@ -146,6 +256,7 @@ void CameraImuCaptureSession::Impl::bind_area(Engine& engine, const std::string&
       if (st.slot_key != key) continue;
       adopted = true;
       stale = !st.reasons.empty();
+      if (auto m = algorithms::camera_intrinsics::CameraModel::from_json(st.run.result); !stale && m.ok()) lens = m.value();
       if (st.reasons.empty() && st.validation.data.contains("area_of_use")) {
         const auto& a = st.validation.data["area_of_use"];
         validated = a.value("radius_px", 0.0);
@@ -217,6 +328,15 @@ Result<std::unique_ptr<CameraImuCaptureSession>> CameraImuCaptureSession::open(E
                           static_cast<double>(impl->camera->frame_count() - 1);
     }
   }
+  if (auto frames = reader.value()->image_frames(impl->camera->stream()); frames.ok() && frames.value().size() > 1) {
+    impl->camera_times.apply(frames.value());
+    std::vector<double> dt;
+    for (std::size_t i = 1; i < frames.value().size(); ++i) {
+      dt.push_back(static_cast<double>(frames.value()[i].timestamp_ns - frames.value()[i - 1].timestamp_ns) * 1e-9);
+    }
+    std::nth_element(dt.begin(), dt.begin() + static_cast<std::ptrdiff_t>(dt.size() / 2), dt.end());
+    impl->pair_dt_s = dt[dt.size() / 2];
+  }
   impl->bind_threshold(engine, task);
   std::string camera_sensor;
   for (const auto& b : d.value().streams) {
@@ -254,6 +374,8 @@ void CameraImuCaptureSession::set_frame_interval(double seconds) {
   if (seconds > 0) impl_->frame_dt_ns = seconds * 1e9;
 }
 
+void CameraImuCaptureSession::set_frames_arrived(std::size_t n) { impl_->arrived = n; }
+
 void CameraImuCaptureSession::push_imu(const devices::ImuSample& s) {
   if (!impl_->live) return;
   const auto finite = [](const std::array<double, 3>& v) { return std::isfinite(v[0]) && std::isfinite(v[1]) && std::isfinite(v[2]); };
@@ -289,7 +411,7 @@ Result<CaptureFrame> CameraImuCaptureSession::push_frame(const devices::ImageSam
   return f;
 }
 
-CameraImuCaptureStatus CameraImuCaptureSession::status() const {
+CameraImuCaptureStatus CameraImuCaptureSession::status(bool count_again) const {
   CameraImuCaptureStatus st;
   st.frames_seen = impl_->seen.size();
   st.frames_detected = impl_->detected;
@@ -304,7 +426,14 @@ CameraImuCaptureStatus CameraImuCaptureSession::status() const {
       st.overlap_s = std::max(0.0, (hi - lo) * 1e-9);
     }
   }
-  if (impl_->n > 0) {
+  st.as_the_run = impl_->lens.has_value();
+  st.resting = impl_->live && impl_->resting();
+  st.fast_turns_lost = impl_->fast >= 20 && 3 * impl_->fast_lost >= impl_->fast;
+  if (st.as_the_run) {
+    const auto& c = count_again ? impl_->count_pairs() : impl_->counted;
+    st.pairs_looked_at = c.pairs, st.pairs_kept = c.kept;
+    st.rate_rms = c.rate_rms, st.excitation = c.excitation;
+  } else if (impl_->n > 0) {
     const cv::Matx33d M = impl_->M * (1.0 / impl_->n);
     for (int a = 0; a < 3; ++a) st.rate_rms[static_cast<std::size_t>(a)] = std::sqrt(std::max(0.0, M(a, a)));
     cv::Mat ev;
@@ -325,7 +454,7 @@ CameraImuCaptureStatus CameraImuCaptureSession::status() const {
   st.imu_support = impl_->support.share(), st.required_support = impl_->required_support;
   st.imu_stretches = impl_->stretches.pairs, st.imu_stretches_with_gap = impl_->stretches.with_gap;
   st.stretches_enough = st.imu_stretches_with_gap == 0 || st.imu_stretches - st.imu_stretches_with_gap >= 20;
-  st.enough = st.excitation[0] >= st.required_rad_s && st.imu_support >= st.required_support && st.stretches_enough && st.frames_in_area >= 20 && st.overlap_s > 0;
+  st.enough = st.excitation[0] >= st.required_rad_s && (!st.as_the_run || st.pairs_looked_at >= CameraImuCaptureStatus::kMinPairs) && st.imu_support >= st.required_support && st.stretches_enough && st.frames_in_area >= 20 && st.overlap_s > 0;
   // What to do, in the user's terms.
   char b[320];
   if (st.frames_seen == 0) {
@@ -367,6 +496,11 @@ CameraImuCaptureStatus CameraImuCaptureSession::status() const {
   const double visible = static_cast<double>(st.frames_detected) / static_cast<double>(st.frames_seen);
   if (visible < 0.5) {
     std::snprintf(b, sizeof(b), "The target is in view in %.0f %% of the frames: keep it in view (and sharp) while moving.", visible * 100);
+    st.hints.push_back(b);
+  }
+  if (st.as_the_run && !impl_->live && st.pairs_looked_at < CameraImuCaptureStatus::kMinPairs) {
+    std::snprintf(b, sizeof(b), "The rotation is counted between neighbouring frames, and %zu such pairs were looked at (at least %zu): play the "
+                  "recording instead of jumping through it.", st.pairs_looked_at, CameraImuCaptureStatus::kMinPairs);
     st.hints.push_back(b);
   }
   const char* axis[3] = {"x", "y", "z"};

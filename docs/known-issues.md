@@ -17,6 +17,21 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-20 The scale of the camera's path comes out far too small when poses are noisy — open, found 2026-12-22
+
+- Seen: the rig's recordings of 2026-12-22: 0.15 to 0.17 instead of 1. `trajectory_scale` fails, as it should.
+- Cause: the fit treats the noisy side as the known one, and noise pulls the slope towards 0. Poses from partly seen boards are the noise.
+- Effect: the lever arm is not usable from such recordings. No wrong result passes because of it: the check catches it.
+- Proposed, not built: exchange the two sides; numbers and what is unexplained in `docs/evidence/camera_imu_live.md`.
+
+## KI-19 Camera + IMU can say ENOUGH when the pictures follow the IMU nowhere — open, found 2026-12-22
+
+- Seen: synthetic, in a test: the board's pictures and the turning did not belong together at all, and the page's count was enough.
+- Cause: a pair is left out when it disagrees three times as much as the usual pair. If all disagree, none is left out. The run has the same rule.
+- Effect: ENOUGH, and then a run that should fail its `correlation_peak` (from the rule; not run). Expected only with a wrong pair of sensors or wrong clocks; a stretch
+  that does not follow is left out as it should be.
+- Next: judge the correlation on the page too, with the run's own limit. Not in this version.
+
 ## KI-18 Separated corners are all off by about half a pixel — open, found 2026-12-22
 
 - Seen: a simulated AprilGrid with known corners. Searched with the black squares separated, all corners are shifted by about the same half

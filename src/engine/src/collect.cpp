@@ -35,7 +35,10 @@ namespace {
 
 constexpr std::size_t kMinPictures = 15;      // min_views 10 after every 5th is held out, with a margin
 constexpr double kMinCameraImuSeconds = 60;   // ADR-0006, the journey: 60 s of rotation about every axis
-constexpr std::size_t kMaxCheckedFrames = 240;  // camera-IMU: frames searched when the recording is judged
+// camera-IMU: the judgement of a recording looks at about this many pictures, in neighbouring pairs, and then at all of them
+// unless the turning is far too little. Such a sample came out as low as 0.41 of the whole (docs/evidence/camera_imu_live.md).
+constexpr std::size_t kFirstLookFrames = 240;
+constexpr double kFarTooLittle = 1 / 2.5;
 constexpr int kPreviewWidth = 960;
 constexpr double kDiskWarningSeconds = 120;
 
@@ -202,7 +205,10 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   }
   v.bars.push_back(bar("time", "Time", duration_s / kMinCameraImuSeconds, duration_s >= kMinCameraImuSeconds,
                        fmt("%.0f of %.0f s", std::floor(duration_s), kMinCameraImuSeconds)));
-  v.enough = s.enough && std::all_of(v.bars.begin(), v.bars.end(), [](const CollectBar& b) { return b.ok; });
+  // Without the camera's calibration there are no poses, and what the run will count of the turning is not known.
+  const bool calibrated = s.intrinsics_adopted && !s.intrinsics_stale;
+  const bool full = s.enough && std::all_of(v.bars.begin(), v.bars.end(), [](const CollectBar& b) { return b.ok; });
+  v.enough = full && calibrated;
   const auto weakest = std::min_element(s.rate_rms.begin(), s.rate_rms.end());
   CollectTurns turns;
   for (std::size_t a = 0; a < 3; ++a) turns.share[a] = v.bars[a].progress, turns.ok[a] = v.bars[a].ok;
@@ -211,19 +217,20 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   else if (breaking) v.next = "The IMU's data keeps breaking off. Stop, check its cable and driver, close other programs and collect again.";
   else if (visible < 0.5) v.next = "Keep the board in the middle of the picture while you turn the rig.";
   else if (*weakest < s.required_rad_s) {
-    v.next = std::string("Turn the rig back and forth faster about the IMU's ") + axis[weakest - s.rate_rms.begin()] + " axis.";
+    v.next = std::string("Turn the rig back and forth ") + (s.fast_turns_lost ? "more slowly, and for longer, about the IMU's " : "more about the IMU's ") + axis[weakest - s.rate_rms.begin()] + " axis.";
     turns.next = static_cast<int>(weakest - s.rate_rms.begin());
   } else if (s.excitation[0] < s.required_rad_s) {
     v.next = "Turn about one axis at a time: first one, then the next.";
     turns.one_at_a_time = true;
   }
   else if (duration_s < kMinCameraImuSeconds) v.next = "Good. Keep turning about every axis until the time is full.";
-  else if (!v.enough && s.overlap_s <= 0) v.next = "Camera and IMU times do not overlap.";
+  else if (!full && s.overlap_s <= 0) v.next = "Camera and IMU times do not overlap.";
   else if (!unbroken) v.next = "Keep going: the IMU's data broke off, more of it without a gap is needed.";
-  else if (!v.enough) v.next = "Keep going: the board must be seen in more pictures.";
-  else if (!s.intrinsics_adopted || s.intrinsics_stale) v.next = "The data is enough, but calibrate the camera first.";
+  else if (!full) v.next = "Keep going: the board must be seen in more pictures.";
+  else if (!calibrated) v.next = "Stop here and calibrate the camera first: only then can the turning be counted.";
   else v.next = "Press Compute.";
   if (s.frames_seen > 0) v.turns = turns;
+  if (s.resting && s.pairs_looked_at > 0) v.notes.push_back("Keep turning until you press Stop: standing still lowers what has been measured.");
   if (!s.intrinsics_adopted) v.notes.push_back("Calibrate the camera first: this step needs its result.");
   else if (s.intrinsics_stale) v.notes.push_back("The camera calibration in use is out of date: calibrate the camera again first.");
   if (v.enough && s.accel_dynamic_rms < 0.2) {
@@ -529,6 +536,9 @@ struct Collector::Impl final : RecordObserver {
   CollectStatus st;
   CollectPreview shown;
   std::optional<devices::ImageSample> newest;
+  // camera-IMU: the picture after the one that is looked at. The run counts the turning between two neighbours.
+  std::optional<devices::ImageSample> follower;
+  bool wants_follower = false;
   std::optional<devices::CloudSample> newest_cloud;
   std::deque<std::int64_t> scan_queue;  // times of the scans not analysed yet
   std::deque<devices::ImuSample> imu_queue;
@@ -593,6 +603,7 @@ struct Collector::Impl final : RecordObserver {
       if (++st.camera_frames == 1) image_first = s.stamp.host_ns;
       image_last = s.stamp.host_ns;
       image_at = std::chrono::steady_clock::now();
+      if (std::exchange(wants_follower, false)) follower = s;
       newest = s;  // an older frame nobody looked at yet is skipped
     }
     cv.notify_all();
@@ -731,15 +742,23 @@ struct Collector::Impl final : RecordObserver {
 
   void analyse() {
     if (scans) return analyse_scans();
+    bool second = false;  // of two neighbours
+    std::chrono::steady_clock::time_point counted_at;
     for (;;) {
       std::optional<devices::ImageSample> s;
       std::deque<devices::ImuSample> samples;
+      std::size_t arrived = 0;
       double interval = 0;
       {
         std::unique_lock<std::mutex> lock(mu);
-        cv.wait(lock, [&] { return newest || recording_done || abandon; });
-        if (abandon || (!newest && recording_done)) return;
-        s.swap(newest);
+        auto& due = second ? follower : newest;
+        cv.wait(lock, [&] { return due || recording_done || abandon; });
+        if (abandon || (!due && recording_done)) return;
+        s.swap(due);
+        if (second && newest && newest->stamp.host_ns == s->stamp.host_ns) newest.reset();  // nothing came since
+        second = rig && !second;
+        wants_follower = second;
+        arrived = st.camera_frames;
         samples.swap(imu_queue);
         if (st.camera_frames > 1) interval = static_cast<double>(image_last - image_first) * 1e-9 / static_cast<double>(st.camera_frames - 1);
       }
@@ -749,13 +768,17 @@ struct Collector::Impl final : RecordObserver {
       if (rig) {
         for (const auto& x : samples) rig->push_imu(x);
         rig->set_frame_interval(interval);
+        rig->set_frames_arrived(arrived);
         f = rig->push_frame(*s, stated_format);
         double seconds = 0;
         {
           std::lock_guard<std::mutex> lock(mu);
           seconds = static_cast<double>(image_last - image_first) * 1e-9;
         }
-        v = judge_camera_imu(rig->status(), seconds);
+        const auto now = std::chrono::steady_clock::now();
+        const bool again = now - counted_at >= std::chrono::seconds(1);
+        if (again) counted_at = now;
+        v = judge_camera_imu(rig->status(again), seconds);
       } else {
         f = camera->push(*s, stated_format);
         if (f.ok() && f.value().detected) {
@@ -1073,20 +1096,29 @@ struct Collector::Impl final : RecordObserver {
     if (rig) {
       auto s = CameraImuCaptureSession::open(engine, id, camera_stream, imu_stream, req.target);
       if (!s.ok()) return fail(s.error().message);
-      const std::size_t n = s.value()->frame_count(), stride = std::max<std::size_t>(1, (n + kMaxCheckedFrames - 1) / kMaxCheckedFrames);
-      std::int64_t first = 0, last = 0;
-      std::vector<std::size_t> used;
-      for (std::size_t i = 0; i < n; i += stride) used.push_back(i);
-      if (auto p = s.value()->camera().preload(used, progress_of(used.size())); !p.ok()) return fail(p.error().message);
-      for (std::size_t i : used) {
-        if (abandon) return;
-        auto f = s.value()->frame(i);
-        if (!f.ok()) return fail(f.error().message);
-        if (i == 0) first = f.value().timestamp_ns;
-        last = f.value().timestamp_ns;
+      const std::size_t n = s.value()->frame_count(), apart = std::max<std::size_t>(2, 2 * n / kFirstLookFrames);
+      std::vector<std::size_t> used, rest;
+      for (std::size_t i = 0; i < n; ++i) (i % apart < 2 ? used : rest).push_back(i);
+      std::optional<Error> wrong;
+      const auto look = [&](const std::vector<std::size_t>& at, std::size_t before) {
+        const auto report = progress_of(n);
+        if (auto p = s.value()->camera().preload(at, [&](std::size_t done) { return report(before + done); }); !p.ok()) return wrong = p.error(), false;
+        for (std::size_t i : at) {
+          if (abandon) return false;
+          if (auto f = s.value()->frame(i); !f.ok()) return wrong = f.error(), false;
+        }
+        return true;
+      };
+      bool looked = look(used, 0);
+      if (looked) {
+        const auto sample = s.value()->status();
+        if (!sample.as_the_run || sample.excitation[0] >= kFarTooLittle * sample.required_rad_s) looked = look(rest, used.size());
       }
-      if (abandon) return;
-      v = judge_camera_imu(s.value()->status(), static_cast<double>(last - first) * 1e-9 * (1 + 1.0 / static_cast<double>(std::max<std::size_t>(1, n / stride))));
+      if (wrong) return fail(wrong->message);
+      if (!looked || abandon) return;
+      const auto first = s.value()->frame(0), last = s.value()->frame(n - 1);
+      if (!last.ok()) return fail(last.error().message);
+      v = judge_camera_imu(s.value()->status(), static_cast<double>(last.value().timestamp_ns - first.value().timestamp_ns) * 1e-9 * (1 + 1.0 / static_cast<double>(std::max<std::size_t>(1, n))));
       settings = s.value()->task_settings();
     } else {
       auto s = CaptureSession::open(engine, id, camera_stream, req.target);

@@ -4,6 +4,7 @@
 // of the task's sensors, target poses per frame (PnP with the Active intrinsics) and IMU samples
 // on the IMU clock.
 
+#include <array>
 #include <functional>
 #include <string>
 #include <vector>
@@ -48,6 +49,17 @@ algorithms::SettingSpec stream_times_setting_spec();
 
 // `algorithm` names the caller in messages.
 Result<Settings> parse_settings(const Json& j, const std::string& algorithm);
+
+// The pose of the target in one picture, as the runs take it: from the corners inside the area of use, at least 12, with a
+// reprojection error up to `max_rms_px`. The page counts with this one too, so that they cannot disagree.
+struct TargetPose {
+  enum class Outcome { FewCorners, Unsolved, BadFit, Posed } outcome = Outcome::FewCorners;
+  std::size_t corners_beyond = 0;  // outside the area
+  camera_intrinsics::View view;
+  PoseSample pose;                 // without its time
+};
+TargetPose target_pose(const camera_intrinsics::CameraModel& cam, const targets::TargetConfig& target, const std::vector<int>& ids,
+                       const std::vector<std::array<double, 2>>& image_points, const AreaOfUse& area, double max_rms_px);
 
 struct Observations {
   camera_intrinsics::CameraModel cam;

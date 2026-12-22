@@ -192,7 +192,8 @@ TEST_F(DatasetFlow, EurocIntrinsicsCameraImuAndUnsuitableImuNoise) {
   on_modal([&](QWidget* m) {
     auto* win = qobject_cast<CameraImuCaptureWindow*>(m);
     ASSERT_NE(win, nullptr);
-    for (std::size_t i = 0; i < win->session().frame_count(); i += 3) win->show_frame(i);
+    // A third of the frames, two neighbours at a time: the rotation is counted between neighbours, as the run does.
+    for (std::size_t i = 0; i < win->session().frame_count(); ++i) if (i % 6 < 2) win->show_frame(i);
     review_enough = win->session().status().enough;
     review_weakest = win->session().status().excitation[0];
     if (const char* shots = std::getenv("MSCAL_SHOT_DIR")) {
@@ -209,8 +210,7 @@ TEST_F(DatasetFlow, EurocIntrinsicsCameraImuAndUnsuitableImuNoise) {
   const auto& ev = view_result("camera_imu");
   EXPECT_EQ(ev.validation_outcome, "passed");
   {  // The window's weakest direction measures what the rotational_excitation check measures, before
-     // solving: the run also leaves out pose pairs that disagree with the gyro and removes the bias (EuRoC
-     // imu_april: window 0.52, run 0.48 rad/s). Regression guard, not an acceptance tolerance.
+     // solving, by the same functions but from a third of the pairs. Regression guard, not an acceptance tolerance.
     std::ifstream f(base_ / "ws" / "runs" / ev.run_id / "run.json");
     const Json run = Json::parse(f);
     const double run_weakest = run["diagnostics"]["excitation_rad_s"][0].get<double>();

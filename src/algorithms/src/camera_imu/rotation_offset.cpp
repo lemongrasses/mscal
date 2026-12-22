@@ -158,6 +158,7 @@ RotationEstimate estimate_rotation(const std::vector<CameraRate>& cam, const Gyr
   r.R_cam_imu = R;
   r.gyro_bias = b;
   r.residual_rms = std::sqrt(ss / static_cast<double>(std::max<std::size_t>(1, r.inliers)));
+  for (int i = 0; i < 3; ++i) r.rate_rms[i] = std::sqrt(M(i, i) / static_cast<double>(std::max<std::size_t>(1, r.inliers)));
   cv::Mat ev;
   cv::eigen(cv::Mat(M * (1.0 / static_cast<double>(std::max<std::size_t>(1, r.inliers)))), ev);
   for (int i = 0; i < 3; ++i) r.excitation[2 - i] = std::sqrt(std::max(0.0, ev.at<double>(i)));

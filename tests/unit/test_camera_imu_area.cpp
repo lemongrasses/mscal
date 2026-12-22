@@ -18,6 +18,8 @@
 
 #include "mscal/core/fs.hpp"
 #include "mscal/core/ids.hpp"
+#include "mscal/data/dataset_reader.hpp"
+#include "mscal/data/pixel_format.hpp"
 #include "mscal/engine/camera_imu_capture.hpp"
 #include "mscal/engine/collect.hpp"
 #include "mscal/engine/engine.hpp"
@@ -259,6 +261,62 @@ TEST_F(CameraImuAreaTest, ValidatedAreaExcludesCornersBeyondItAndKeepsTheAnswer)
   EXPECT_EQ(st.frames_detected, a["views_detected"].get<std::size_t>());
   EXPECT_EQ(st.frames_in_area, a["views_detected"].get<std::size_t>() - a["views_excluded"].get<std::size_t>());
   EXPECT_TRUE(st.enough);
+  // And the turning is the run's own number, which the check judges: not another measure of the same thing.
+  EXPECT_TRUE(st.as_the_run);
+  EXPECT_EQ(st.pairs_looked_at, run.diagnostics["pairs"].get<std::size_t>());
+  EXPECT_EQ(st.pairs_kept, run.diagnostics["inliers"].get<std::size_t>());
+  for (std::size_t i = 0; i < 3; ++i) EXPECT_NEAR(st.excitation[i], run.diagnostics["excitation_rad_s"][i].get<double>(), 1e-6) << i;
+  {  // Jumping through the recording leaves no neighbours to count between: it is said, not shown as a rig that did not turn.
+    auto s = CameraImuCaptureSession::open(*engine_, rig_, "cam0", "imu0", {{"type", "checkerboard"}, {"rows", kRows}, {"cols", kCols}, {"square_size_m", kSquare}}).value();
+    for (std::size_t i = 0; i < s->frame_count(); i += 3) ASSERT_TRUE(s->frame(i).ok());
+    const auto jumped = s->status();
+    EXPECT_FALSE(jumped.enough);
+    EXPECT_TRUE(std::any_of(jumped.hints.begin(), jumped.hints.end(), [](const std::string& h) { return h.find("instead of jumping") != std::string::npos; }));
+  }
+  // While collecting, with every other pair of neighbours looked at, it is said with caution: less than the run's, and
+  // a stretch in which the board's pictures do not follow the turning is left out. (Only a stretch: the run's rule compares
+  // each pair with the usual one, so if none follows, none is left out, and the run fails its correlation_peak instead.)
+  const auto live = [&](bool all_follow) {
+    auto s = CameraImuCaptureSession::live(*engine_, cam_, {{"type", "checkerboard"}, {"rows", kRows}, {"cols", kCols}, {"square_size_m", kSquare}}).value();
+    s->set_frame_interval(0.05);
+    const auto reader = data::open_reader("euroc_asl", root_ / "rig").value();
+    const auto frames = reader->image_frames("cam0").value();
+    const auto imu = reader->read_imu("imu0", {-1, 0, 1, 2, 3, 4, 5}).value();
+    const std::size_t stuck = frames.size() / 2 / 4 * 4;  // 2 s of the same picture
+    std::size_t k = 0;
+    const auto samples_until = [&](std::int64_t t) {
+      for (; k < imu.count; ++k) {
+        devices::ImuSample x;
+        x.stream = "imu0";
+        x.stamp.host_ns = imu.origin_ns + std::llround(imu.columns[0][k] * 1e9);
+        if (x.stamp.host_ns > t) break;
+        for (std::size_t a = 0; a < 3; ++a) x.gyro[a] = imu.columns[1 + a][k], x.accel[a] = imu.columns[4 + a][k];
+        s->push_imu(x);
+      }
+    };
+    for (std::size_t i = 0; i < frames.size(); ++i) {
+      samples_until(frames[i].timestamp_ns);
+      s->set_frames_arrived(i + 1);
+      if (i % 4 >= 2) continue;
+      const cv::Mat g = data::read_gray(frames[!all_follow && i >= stuck && i < stuck + 40 ? stuck : i].path);
+      devices::ImageSample x;
+      x.stream = "cam0", x.stamp.host_ns = frames[i].timestamp_ns, x.encoding = "mono8", x.width = g.cols, x.height = g.rows;
+      x.data.assign(g.data, g.data + g.total());
+      EXPECT_TRUE(s->push_frame(x).ok());
+    }
+    samples_until(std::numeric_limits<std::int64_t>::max());
+    return s->status();
+  };
+  const auto part = live(true);
+  std::printf("  turning: run %.3f, review %.3f, live %.3f rad/s from %zu pairs\n", run.diagnostics["excitation_rad_s"][0].get<double>(), st.excitation[0],
+              part.excitation[0], part.pairs_looked_at);
+  EXPECT_GE(part.pairs_looked_at, 40u);
+  EXPECT_LT(part.excitation[0], st.excitation[0]);
+  EXPECT_GT(part.excitation[0], 0.5 * st.excitation[0]);
+  const auto broken = live(false);
+  std::printf("  a stretch not followed: %zu of %zu pairs kept; all followed: %zu of %zu\n", broken.pairs_kept, broken.pairs_looked_at, part.pairs_kept, part.pairs_looked_at);
+  EXPECT_LE(part.pairs_looked_at - part.pairs_kept, 3u);
+  EXPECT_GE(broken.pairs_looked_at - broken.pairs_kept, 7u);  // most of the 10 pairs in it
   // Narrowed to 40 px, the review says the frames are lost and that the recording is not enough.
   const auto narrow_review = review({{}, 40.0});
   EXPECT_EQ(narrow_review.area_source, "validated, narrowed by the task");

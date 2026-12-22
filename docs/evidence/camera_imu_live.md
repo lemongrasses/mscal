@@ -86,11 +86,122 @@ Synthetic tests: `StreamTimes.*` (a clock that stands still, starts in the middl
 stamp, runs at another pace, is less even than the arrivals; samples lost) and
 `CameraImuAreaTest.EachStreamIsTimedByItsOwnClockWhereThatRuns` (from recording to validation, with an edited stamps file).
 
+## Recordings 2 and 3 of the same day (Rig)
+
+Three recordings by the owner, the same board and rig. All were calculated again on the PC with camera_imu 1.4 (1.5 on recording 3: the
+same numbers) and the board's print as separated corners, which 1.5 finds by itself. **All three fail; none can be rescued by processing.**
+
+| | 1 (15:35, 210 s) | 2 (16:44, 307 s) | 3 (16:51, 120 s) | limit |
+|---|---|---|---|---|
+| timed by | camera's stamps, IMU by arrival | camera by arrival (its stamps jump), IMU's stamps | both by their stamps | |
+| weakest turning, rad/s | 0.107 | 0.055 | 0.122 | 0.20 |
+| correlation | 0.801 | 0.863 | 0.917 | 0.9 |
+| pairs of pictures kept / looked at | 1937 / 2732 | 70 % of 2193 | 1215 / 1637 | |
+| lever arm of the halves apart | 220 mm | 235 mm | 667 mm | 20 |
+| outcome | failed | **failed** | **failed** | |
+
+In recording 2 the rig stood still from 240 s to the end. In recording 3 the weakest direction was 0.273 rad/s over all pictures, 0.185 where the
+board was found, 0.173 in pairs, 0.122 in the pairs kept: turned enough, but lost on the way. Of all neighbouring pictures, the share
+that the run keeps, by turning speed:
+
+| deg/s | 5-10 | 10-15 | 15-20 | 20-25 | 25-30 | 30-35 | 35-40 | 40-45 | 45-50 |
+|---|---|---|---|---|---|---|---|---|---|
+| recording 1 | 76 % | 67 % | 53 % | 30 % | 17 % | 13 % | 8 % | 6 % | 12 % |
+| recording 2 | 53 % | 20 % | 4 % | 3 % | 1 % | 1 % | 2 % | 6 % | 11 % |
+| recording 3 | 79 % | 79 % | 70 % | 56 % | 59 % | 46 % | 34 % | 28 % | 10 % |
+
+The turning that is checked is a mean over the pairs kept. The slow moments of every swing are kept and the fast ones lost, so losses do
+not only cost pictures, they lower the mean.
+
+## The page counts turning as the run does
+
+Before, the page counted the gyro around every picture with the board. The run counts pairs of neighbouring pictures that both have a
+pose, without the gyro's bias and without the pairs that disagree with the gyro. The page now does that with the run's own functions
+(`target_pose`, `camera_rates`, `estimate_shift`, `estimate_rotation`); it looks at neighbouring pictures two at a time and counts again once a second.
+
+**After Stop** every picture is looked at, and the number is the run's: 0.122 / 0.283 / 0.459 on recording 3, 1637 pairs, 1215 kept, in both; the
+same on recordings 1 and on EuRoC (0.476). On the PC this takes 39, 81 and 7 s. Only when a first look at about 240 pictures gives less than
+1/2.5 of the limit does it stop there: such a sample came out between 0.41 and 1.79 of the whole (rig and EuRoC, every offset).
+
+**While collecting** a sample of the pairs is there, timed by arrival. The number shown is the measured one less two standard errors (from
+leaving out an eighth at a time), and at least 15 % less (`kLiveErrors`, `kLiveLeast`). Tested by cutting the recordings into windows of 30 s and more, a pair looked at
+every 0.1 to 0.6 s, shown by arrival against the run by its own times:
+
+| Recording | windows | measured / run, lowest and highest | shown / run, median | shown above the run | highest |
+|---|---|---|---|---|---|
+| Rig 1 | 696 | 0.65 to 1.33 | 0.78 to 0.90 | 2.4 % | 1.12 |
+| Rig 2 | 1000 | 0.48 to 1.70 | 0.72 to 0.86 | 2.4 % | 1.14 |
+| Rig 3 | 352 | 0.50 to 1.41 | 0.68 to 0.87 | 0.3 % | 1.16 |
+| EuRoC `imu_april` | 191 | 0.76 to 1.14 | 0.78 to 0.85 | 0 % | 0.92 |
+
+- **ENOUGH where the run fails:** at the limit of 0.20, none in 190 windows that showed 0.20 or more. But all of those are EuRoC; the rig's
+  never got that far. With other limits put in its place (0.05 to 0.40) it was 5 of 3966. These are not spread evenly: where a recording only just
+  reaches the limit, few windows show it and more of those are wrong (recording 1 at 0.12: 2 of 4; recording 3 at 0.15: 1 of 7; recording 2 at 0.05: 2 of 30).
+  So it is unlikely in all, not impossible, and likeliest when the turning only just suffices; the check after Stop is exact.
+- **How much later:** on EuRoC from the start, the run would pass 0.20 at 12 s and the page says it at 22 s; for other limits 2 to 14 s later. A
+  recording needs about 0.24 rad/s in the run's measure before the page says 0.20. In both cases the 60 s are still to be filled.
+
+**Played through the page's engine** (Replay, in real time, PC): recordings 1, 2 and 3 never say ENOUGH, and are "not" after Stop, as the run. EuRoC: ENOUGH
+at 60 s, when the time is full, and after Stop. Counting again takes at most 29 ms, once a second (1682 poses, PC); not measured on the Jetson.
+
+Not covered:
+
+- **Without the camera's calibration** there are no poses. The page then never says ENOUGH and asks for the camera step first.
+- **When nothing matches** the page can still say ENOUGH: see KI-19.
+- LiDAR + IMU has no pictures; its turning is counted as before.
+
+## How to turn the rig (worked out, not tried on the rig)
+
+What the turning comes to after the losses above, with an unsteady hand (speed +-25 %, 2 deg/s about the other axes) and 5 % of the time at rest. Weakest direction in
+rad/s; the run needs 0.20 and the page says ENOUGH at about 0.24:
+
+| Peak speed | motion | nothing lost | losses of recording 3 | of recording 3 at half the exposure | of recording 1 |
+|---|---|---|---|---|---|
+| 30 deg/s | one axis at a time, equal time | 0.22 | 0.20 | 0.23 | 0.16 |
+| 35 deg/s | one axis at a time, equal time | 0.25 | 0.22 | 0.26 | 0.17 |
+| 35 deg/s | one axis at a time, half the time nodding | 0.22 | 0.19 | 0.23 | 0.15 |
+| 40 deg/s | one axis at a time, equal time | 0.29 | 0.24 | 0.29 | 0.19 |
+| 30 deg/s | **circling 60 %, sideways tilt 40 %** | 0.24 | 0.23 | 0.24 | 0.20 |
+| 35 deg/s | **circling 60 %, sideways tilt 40 %** | 0.28 | **0.27** | 0.28 | 0.23 |
+| 40 deg/s | **circling 60 %, sideways tilt 40 %** | 0.32 | 0.30 | 0.32 | 0.25 |
+
+"Half the exposure" assumes that the losses are blur, so that they come at twice the speed. Circling is nodding and turning left-right at once, a quarter apart, so that the
+camera's view draws a circle. It keeps one speed and turns about two axes all the time, where a swing to and fro stops twice each time. Each axis on its own does
+not reach the limit with room to spare unless less is lost.
+
+How far the camera (1920x1200) can turn with the whole board (0.50 m) in view, from its place:
+
+| Distance | nodding | left-right | one tag bit |
+|---|---|---|---|
+| 1.5 m | +-4.4 deg | +-12.1 deg | 10.7 px |
+| 2.0 m | +-6.7 deg | +-14.5 deg | 8.0 px |
+| 2.5 m | +-8.2 deg | +-15.9 deg | 6.4 px |
+| 3.0 m | +-9.1 deg | +-16.8 deg | 5.3 px |
+
+Nodding from one place needs small, quick movements: +-6.5 deg at 35 deg/s is 1.2 s to and fro. Moving the rig up and down with the nod (by +-35 cm for +-10 deg at 2 m, so that
+the board stays in the middle) allows larger, calmer ones. The recipe in `docs/guide/collect.md` follows from this.
+
 ## Proposed, not built
+
+None of these is in this version (the owner froze its scope on 2026-12-22).
+
+**Fit the distance's scale the other way round** (KI-20). The scale of the trajectory is fitted with the noisy side as the known one, which pulls it towards 0. With the two
+sides exchanged: recording 1 1.02 +- 0.03 instead of 0.157, EuRoC 1.001 instead of 0.996, EuRoC with 10 mm of noise added 1.003 instead of 0.970. Recording 3 gives 1.07 to 1.10 where 1 is
+right, not explained, so it is not ready. To show first: TUM-VI, and a synthetic answer with noise on both sides.
+
+**A turning check that rest does not lower.** The mean falls while the rig stands still, though nothing measured before is lost: the page can only say "keep turning until you press
+Stop". A sum over time, or the uncertainty of the rotation itself, would not fall. It changes the check for every recording.
+
+**Time the pictures by their stamps while collecting.** The line needs some of the recording first. It would take a part of the 15 % away.
+
+**LiDAR + IMU and IMU noise by the streams' own stamps.** Not tried on the rig.
+
+**Results that remember the stamps.** A dataset's fingerprint does not cover `device_stamps.csv`; a run's record has the file's checksum, but nothing compares it.
 
 **Weigh or refuse partly seen boards.** Cause 4: a pose from few corners in one part of the board is worse than its share. Asking for a
 minimum of corners would mend the scale here, but it takes turning away, and it changes the method for every recording: it needs a
-study on the public data first.
+study on the public data first. Recording 3 with poses from at least 12, 60, 100 or 130 corners: correlation 0.917, 0.983, 0.992, 0.997; the halves' lever arms 667, 51, 72, 69 mm
+apart; scale 0.15, 0.77, 0.83, 0.87. Better, and still failed.
 
 **How the AprilGrid is printed** (KI-17). *Built since, slightly changed: `aprilgrid_print.md` has the rule and newer numbers.* The rule then: separated corners when that print shows at least twice the tags. The proposal: the
 print whose corners fit a flat patch better (median in px, lower is better), and the number of tags only when one of the two finds

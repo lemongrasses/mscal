@@ -34,6 +34,15 @@ struct CameraImuCaptureStatus {
   std::array<double, 3> rate_rms{};  // RMS angular rate per IMU axis while the target is in view [rad/s]
   std::array<double, 3> excitation{};  // sqrt eigenvalues of E[w w^T], smallest first [rad/s]
   double required_rad_s = 0.2;      // rotational_excitation threshold
+  // With the camera's intrinsics the two above are what the run would measure from the pairs of neighbouring pictures
+  // looked at: turning that the board's pose follows, without the gyro's bias. Equal to the run's when every picture was
+  // looked at. Without intrinsics there are no poses: then all turning around the pictures with the target.
+  bool as_the_run = false;
+  std::size_t pairs_looked_at = 0, pairs_kept = 0;
+  // While collecting, a sample of the pairs can say more than all of them: the numbers are then given less their uncertainty.
+  bool resting = false;          // while collecting: the rig has not turned for 2 s. The turning is a mean, so rest lowers it
+  bool fast_turns_lost = false;  // a third or more of the pictures in fast turning do not show the board
+  static constexpr std::size_t kMinPairs = 50;  // the run needs as many
   double accel_dynamic_rms = 0;     // RMS of |a| - median |a| while in view [m/s^2] (translation, information)
   double overlap_s = 0;             // time span where camera frames and IMU samples overlap
   bool clocks_known = true;         // the IMU format carries absolute times
@@ -82,6 +91,8 @@ class CameraImuCaptureSession {
                                                                const model::Json& target, const model::Task* task = nullptr,
                                                                const CameraImuReviewOptions& options = {});
   void push_imu(const devices::ImuSample& sample);
+  // How many pictures the camera delivered, with those that are not pushed (0: not known, as if few had been looked at).
+  void set_frames_arrived(std::size_t n);
   // The interval between the camera's frames [s], also when only some of them are pushed (default 0.05).
   void set_frame_interval(double seconds);
   Result<CaptureFrame> push_frame(const devices::ImageSample& image, const std::string& stated = "");
@@ -92,7 +103,8 @@ class CameraImuCaptureSession {
   // Detects frame `index` (cached) and adds the IMU samples around it when the target is in view.
   Result<CaptureFrame> frame(std::size_t index);
   // Indicators over the frames looked at so far.
-  CameraImuCaptureStatus status() const;
+  // `count_again` false: the turning as it was counted last, which takes no time.
+  CameraImuCaptureStatus status(bool count_again = true) const;
   // camera_imu task settings: the resolved target; other keys from `base`.
   model::Json task_settings(const model::Json& base = model::Json::object()) const;
 

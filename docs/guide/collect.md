@@ -10,14 +10,35 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
    the green circle has to grow to the dashed one.
 2. When it says **ENOUGH** (it beeps once), press **Compute**. If the result **Passed**, press **Use this result**.
 3. **2 Camera + IMU.** Fix the board, point the camera at it, press **Start collecting**, and turn the rig back and forth
-   about every axis for a minute with the board in view. Then **Compute** as before. Set a short, fixed exposure in the
-   camera's driver first. Under the picture, a ring around each of the IMU's axes fills as you turn about it fast
+   about every axis for a minute and a half with the board in view ([how to turn it](#how-to-turn-the-rig-in-step-2)). Keep turning until you press
+   **Stop**. Then **Compute** as before. Set a short, fixed exposure in the camera's driver first. Under the picture, a ring around each of the IMU's axes fills as you turn about it fast
    enough; the axis to turn about now is bright orange, with ⟲⟳ beside it. A ring is full when its bar is.
 4. **3 LiDAR + IMU** (from a recording for now: choose it in **Settings…**). Record where walls and corners are around the
    LiDAR, turning the rig back and forth about every axis and starting and stopping the turns, for half a minute or more.
    The picture shows the newest scan from above, with the same rings as step 2. Its result is a **candidate**: it can pass
    its checks, but its accuracy is not formally accepted. The page says "Passed, as a candidate" and **Use as a candidate**,
    and never "Calibrated". It does not need step 1.
+
+### How to turn the rig in step 2
+
+For a board of about 0.5 m and the 1920x1200 camera. The numbers are worked out from three recordings of the rig; nobody has tried them yet.
+
+1. **Light and exposure first.** Blur is what loses the board. Use the shortest exposure that still shows the board clearly, and more light. Half the
+   exposure allows twice the speed.
+2. **Stand 2 to 2.5 m from the board**, with the whole board in the middle of the picture.
+3. **Circle, about 55 s:** let the camera's view draw a circle around the middle of the board, 6.5 degrees to each side at 2 m and one round in 1.2 s (at 2.5 m: 8 degrees, 1.4 s); or 10 degrees and
+   one round in 1.8 s if you move the rig up and down and sideways against the turn (about 35 cm to each side at 2 m), so that the board stays in the middle.
+4. **Tilt sideways, about 35 s:** roll the rig left and right like a steering wheel, 15 degrees to each side, to and fro in about 2.7 s.
+5. **Do not stop in between, and do not stand still before Stop.** Rest lowers what is measured.
+
+| Direction | to each side | to and fro | fastest | share of the time |
+|---|---|---|---|---|
+| nodding and left-right together (circle) | 6.5 deg at 2 m, 8 deg at 2.5 m, or 10 deg moving along | 1.2 s, 1.4 s, or 1.8 s | 35 deg/s all the way round | 60 % |
+| sideways tilt | 15 deg | 2.7 s | 35 deg/s in the middle | 40 % |
+
+This gives about 0.27 rad/s in the weakest direction with the losses of the best recording so far; 0.20 is needed, and the page says ENOUGH at about 0.24.
+Nodding, left-right and tilt one after the other at the same speed give 0.22, which is not enough for the page. If the page says "more slowly, and for longer",
+the camera loses the board: shorten the exposure or turn a little slower.
 
 Beside a result are its numbers with their limits; on an error bar the black mark is the limit, and the bar has to end before
 it. Over the picture: green is covered by pictures, hatched is less sure because no picture reached it, dark was not checked.
@@ -69,13 +90,16 @@ sensors, a recording. **Advanced…** has everything else (LiDAR + camera, IMU n
 | Not finished | A collection was cut off, or mscal was closed before its check. **Check it** uses what is there; **Leave it** stops the question, the files stay |
 | About the distance between camera and IMU … | Gaps in the IMU data left little unbroken motion to find that distance with: trust it less, or collect again |
 | The disk is almost full | The recording ends by itself before the disk is full. Delete old folders in `recordings` that no result needs, or stop earlier |
+| Keep turning until you press Stop … | The rig stands still. The turning is an average, so standing still lowers it |
+| Turn … more slowly, and for longer | Many pictures in fast turning do not show the board, mostly because of blur. A shorter exposure helps most |
+| Stop here and calibrate the camera first | Step 2 needs the camera's calibration to count the turning. Do step 1, then collect again |
 | While collecting it looked like enough … | The recording is checked as a whole after Stop, and that check decides: collect again a little longer, as the page says |
 | Choose a recording | LiDAR + IMU cannot listen to live sensors yet: choose a recording in Settings |
 | Passed, as a candidate | A LiDAR + IMU result passed its checks; its accuracy is not formally accepted |
 | Which sensor? | This folder has several cameras or IMUs; use a folder of its own for each |
 | Did not pass | What to do differently; ✗ marks the numbers that missed their limit |
 
-"Enough" is a prediction from the same limits the result is checked against later. For the camera step the page asks for a
+"Enough" is a prediction from the same limits the result is checked against later. For the camera step, and for the turning in step 2, the page asks for a
 little more than the limits while collecting, so that ENOUGH still holds after Stop. Only the result's own checks decide.
 The same in a terminal: `mscal collect camera --ros2 --target board.yaml --compute`, and for LiDAR + IMU
 `mscal collect lidar-imu --replay FOLDER --compute` (no board). `--compute` calculates only when the recording is enough;
