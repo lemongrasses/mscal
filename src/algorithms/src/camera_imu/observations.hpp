@@ -80,6 +80,16 @@ struct Observations {
 // Errors carry the message for a failed run; "run.cancelled" when cancelled.
 Result<Observations> observe(const RunContext& ctx, const Settings& s, bool with_accel, Json& diagnostics);
 
+// The start of the full algorithms: time shift, rotation and gyro bias from the turning speeds of camera and gyro, picture
+// pair by picture pair. Fills camera_rate_pairs and imu_support into `diagnostics`; errors carry the message for a failed run.
+struct RateStart {
+  GyroSeries gyro;
+  std::vector<CameraRate> rates;
+  ShiftEstimate shift;
+  RotationEstimate rotation;
+};
+Result<RateStart> start_from_rates(const RunContext& ctx, const Settings& s, const Observations& obs, Json& diagnostics);
+
 // "; timed: ..." for a run's message; "" when there was nothing to choose.
 std::string times_suffix(const Json& diagnostics);
 

@@ -1,5 +1,7 @@
 #include "vi_refine.hpp"
 
+#include "corner_rays.hpp"
+
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -36,29 +38,6 @@ cv::Matx33d expm(const cv::Vec3d& w) {
   return R;
 }
 cv::Matx33d skew(const cv::Vec3d& v) { return {0, -v[2], v[1], v[2], 0, -v[0], -v[1], v[0], 0}; }
-
-// Unit ray of a pixel under the fixed intrinsics.
-cv::Vec3d bearing(const ci::CameraModel& cam, const cv::Point2f& px) {
-  if (cam.is_fisheye()) {
-    const double mx = (px.x - cam.cx) / cam.fx, my = (px.y - cam.cy) / cam.fy, td = std::hypot(mx, my);
-    if (td < 1e-12) return {0, 0, 1};
-    const auto k = [&](std::size_t i) { return i < cam.dist.size() ? cam.dist[i] : 0.0; };
-    double th = td;
-    for (int it = 0; it < 20; ++it) {  // theta (1 + k1 theta^2 + ...) = theta_d
-      const double t2 = th * th;
-      const double f = th * (1 + t2 * (k(0) + t2 * (k(1) + t2 * (k(2) + t2 * k(3))))) - td;
-      const double df = 1 + t2 * (3 * k(0) + t2 * (5 * k(1) + t2 * (7 * k(2) + t2 * 9 * k(3))));
-      th -= f / df;
-    }
-    const double s = std::sin(th) / td;
-    return {mx * s, my * s, std::cos(th)};
-  }
-  std::vector<cv::Point2f> in{px}, out;
-  cv::undistortPoints(in, out, cv::Mat(cam.K()), cv::Mat(cam.opencv_radtan()), cv::noArray(), cv::noArray(),
-                          cv::TermCriteria(cv::TermCriteria::COUNT | cv::TermCriteria::EPS, 50, 1e-12));
-  const cv::Vec3d b(out[0].x, out[0].y, 1.0);
-  return b * (1.0 / cv::norm(b));
-}
 
 // IMU samples interpolated (linearly) at t.
 ImuSample sample_at(const std::vector<ImuSample>& imu, double t) {
@@ -300,15 +279,7 @@ ViRefineResult refine_camera_imu(const ViRefineInput& in, const ViRefineOptions&
   };
   std::vector<Obs> obs;
   for (std::size_t i = 0; i < n; ++i) {
-    const auto& vw = in.views[idx[i]];
-    for (std::size_t j = 0; j < vw.image_points.size(); ++j) {
-      const cv::Vec3d b = bearing(in.cam, vw.image_points[j]);
-      const cv::Vec3d h = std::abs(b[0]) < 0.9 ? cv::Vec3d(1, 0, 0) : cv::Vec3d(0, 1, 0);
-      cv::Vec3d e1 = h - b * b.dot(h);
-      e1 *= 1.0 / cv::norm(e1);
-      const cv::Vec3d e2 = b.cross(e1);
-      obs.push_back({i, cv::Vec3d(vw.object_points[j].x, vw.object_points[j].y, vw.object_points[j].z), e1, e2});
-    }
+    for (const auto& c : corner_rays(in.cam, in.views[idx[i]])) obs.push_back({i, c.X, c.e1, c.e2});
   }
   const double f = 0.5 * (in.cam.fx + in.cam.fy);
   double sigma_px = 1.0, fg = 1e-3, fa = 1e-2;  // starting scales, re-estimated every outer pass

@@ -49,6 +49,30 @@ SettingSpec stream_times_setting_spec() {
           "arrival: when the samples reached the computer"};
 }
 
+Result<RateStart> start_from_rates(const RunContext& ctx, const Settings& s, const Observations& obs, Json& diagnostics) {
+  RateStart r{GyroSeries(obs.gyro_t, obs.gyro_w), {}, {}, {}};
+  std::vector<double> tc;
+  std::vector<cv::Matx33d> Rct;
+  for (const auto& p : obs.poses) tc.push_back(p.t), Rct.push_back(p.R_ct);
+  const auto failed = [](const std::string& m) { return make_error("run.input", m); };
+  const double max_gap = s.max_gap_factor * obs.frame_dt;
+  r.rates = camera_rates(tc, Rct, max_gap);
+  diagnostics["camera_rate_pairs"] = r.rates.size();
+  if (r.rates.size() < 50) {
+    return failed("only " + std::to_string(r.rates.size()) + " consecutive posed frame pairs (need >= 50)" + area_note(diagnostics));
+  }
+  ctx.progress({"align", "estimating time shift and rotation", -1});
+  r.shift = estimate_shift(r.rates, r.gyro, s.max_shift_s);
+  if (!r.shift.ok) return failed("camera and gyro do not overlap in time" + loss_suffix(obs.imu_columns));
+  diagnostics[kImuSupportKey] = imu_support(obs.imu_columns, r.rates, r.gyro, r.shift.shift_s);
+  if (auto st = enough_pairs(diagnostics[kImuSupportKey], "consecutive posed frame pairs"); !st.ok()) {
+    return failed(st.error().message + loss_suffix(obs.imu_columns) + area_note(diagnostics));
+  }
+  r.rotation = estimate_rotation(r.rates, r.gyro, r.shift.shift_s);
+  if (!r.rotation.ok) return failed("not enough overlapping camera/gyro samples for the rotation" + loss_suffix(obs.imu_columns) + area_note(diagnostics));
+  return r;
+}
+
 std::string times_suffix(const Json& diagnostics) {
   std::string n = data::stream_times_note(diagnostics);
   if (!n.empty()) n[0] = 't';

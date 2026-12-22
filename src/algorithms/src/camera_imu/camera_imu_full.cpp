@@ -110,25 +110,9 @@ class FullAlgorithm final : public Algorithm {
     const Observations& obs = obs_r.value();
 
     // ---- rotation, time shift, gyro bias (angular velocities)
-    const GyroSeries gyro(obs.gyro_t, obs.gyro_w);
-    std::vector<double> tc;
-    std::vector<cv::Matx33d> Rct;
-    for (const auto& p : obs.poses) tc.push_back(p.t), Rct.push_back(p.R_ct);
-    const double max_gap = s.max_gap_factor * obs.frame_dt;
-    const auto rates = camera_rates(tc, Rct, max_gap);
-    out.diagnostics["camera_rate_pairs"] = rates.size();
-    if (rates.size() < 50) {
-      return fail(out, "only " + std::to_string(rates.size()) + " consecutive posed frame pairs (need >= 50)" + area_note(out.diagnostics));
-    }
-    ctx.progress({"align", "estimating time shift and rotation", -1});
-    const auto shift = estimate_shift(rates, gyro, s.max_shift_s);
-    if (!shift.ok) return fail(out, "camera and gyro do not overlap in time" + loss_suffix(obs.imu_columns));
-    out.diagnostics[kImuSupportKey] = imu_support(obs.imu_columns, rates, gyro, shift.shift_s);
-    if (auto st = enough_pairs(out.diagnostics[kImuSupportKey], "consecutive posed frame pairs"); !st.ok()) {
-      return fail(out, st.error().message + loss_suffix(obs.imu_columns) + area_note(out.diagnostics));
-    }
-    const auto rot = estimate_rotation(rates, gyro, shift.shift_s);
-    if (!rot.ok) return fail(out, "not enough overlapping camera/gyro samples for the rotation" + loss_suffix(obs.imu_columns) + area_note(out.diagnostics));
+    const auto start = start_from_rates(ctx, s, obs, out.diagnostics);
+    if (!start.ok()) return fail(out, start.error().message);
+    const auto& [gyro, rates, shift, rot] = start.value();
     const double mid = 0.5 * (rates.front().t0 + rates.back().t1);
     std::vector<CameraRate> h1, h2;
     for (const auto& r : rates) (r.t1 <= mid ? h1 : h2).push_back(r);
