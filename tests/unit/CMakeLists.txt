@@ -66,6 +66,8 @@ mscal_add_test(test_camera_imu SOURCES test_camera_imu.cpp LIBS mscal::algorithm
 target_include_directories(test_camera_imu PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)
 mscal_add_test(test_camera_imu_refine SOURCES test_camera_imu_refine.cpp
                LIBS mscal::algorithms mscal::targets mscal::data opencv_calib3d)
+mscal_add_test(test_gyro_attitude SOURCES test_gyro_attitude.cpp LIBS mscal::algorithms mscal::data mscal::targets opencv_calib3d)
+target_include_directories(test_gyro_attitude PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)
 target_include_directories(test_camera_imu_refine PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)
 mscal_add_test(test_lidar_camera SOURCES test_lidar_camera.cpp LIBS mscal::algorithms opencv_calib3d)
 target_include_directories(test_lidar_camera PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)

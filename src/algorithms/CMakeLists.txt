@@ -13,6 +13,7 @@ add_library(mscal_algorithms
   src/camera_imu/camera_imu_full.cpp
   src/camera_imu/vi_refine.cpp
   src/camera_imu/corner_rays.cpp
+  src/camera_imu/gyro_attitude.cpp
   src/lidar_camera/planes.cpp
   src/lidar_camera/lidar_camera.cpp
   src/lidar_imu/lidar_odometry.cpp
