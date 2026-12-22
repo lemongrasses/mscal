@@ -75,10 +75,10 @@ LidarCameraCaptureWindow::LidarCameraCaptureWindow(Engine& engine, std::unique_p
                                "not that the calibration will pass or is accurate.");
   preflight->setObjectName("preflight_note");
   preflight->setWordWrap(true);
-  preflight->setStyleSheet("color:#5f6368");
+  preflight->setStyleSheet(QString("color:") + ink::kQuiet);
   right->addWidget(preflight);
   if (auto algo = engine_.registry().algorithm(kAlgorithm); algo && !algo->info().caution.empty()) {
-    auto* caution = new QLabel("<p style='background:#fef7e0;border:1px solid #f9ab00;padding:4px'><b>Caution:</b> " +
+    auto* caution = new QLabel(QString("<p style='%1padding:4px'><b>Caution:</b> ").arg(kCautionBox) +
                                qs(algo->info().caution).toHtmlEscaped() + "</p>");
     caution->setObjectName("lidar_camera_caution");
     caution->setWordWrap(true);

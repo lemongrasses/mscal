@@ -12,13 +12,17 @@
 
 #include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QFormLayout>
 #include <QGroupBox>
 #include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScrollBar>
+#include <QSpinBox>
 #include <QTabWidget>
+#include <QWheelEvent>
 
 #include "collect_scene.hpp"
 #include "gui.hpp"
@@ -28,6 +32,12 @@
 #include "mscal/core/ids.hpp"
 #include "mscal/devices/sources.hpp"
 #include "pose_scene.hpp"
+
+// QEvent's own friend, which QtTest uses too: Qt hands a wheel event on to the widgets around only when it comes from the window system.
+class QSpontaneKeyEvent {
+ public:
+  static void from_the_window_system(QEvent* e) { e->spont = true; }
+};
 
 namespace mscal::gui {
 namespace {
@@ -418,6 +428,8 @@ TEST_F(GuiLook, ResultsInUseAndOutOfDate) {
   page().choose(CollectKind::CameraImu);
   EXPECT_EQ(headline(), "Out of date");
   look("32_out_of_date");
+  const QString why = page().findChild<QLabel*>("simple_notes")->text();  // the sensor by its name; what is copied holds no hidden marks
+  EXPECT_TRUE(why.contains("cam0") && !why.contains("snr_") && !why.contains(QChar(0x200b))) << why.toStdString();
 }
 
 TEST_F(GuiLook, ACandidateFromStartToUse) {
@@ -452,6 +464,7 @@ TEST_F(GuiLook, ACandidateFromStartToUse) {
 TEST_F(GuiLook, FormsHaveNoHolesAndKeepTheirTickBox) {
   window(workspace());
   w_->show_simple(false);
+  w_->resize(1400, 1100);  // all of a page in view: on a lower screen it scrolls
   TargetEditor board;
   board.set_value({{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}});
   const int three = board.sizeHint().height();
@@ -479,6 +492,69 @@ TEST_F(GuiLook, FormsHaveNoHolesAndKeepTheirTickBox) {
     }
   }
   EXPECT_EQ(found, 1);
+}
+
+// On a low screen the Advanced pages scroll: the window fits, every page keeps the height it needs, and the wheel changes no setting.
+TEST_F(GuiLook, AdvancedFitsALowScreen) {
+  window(workspace());
+  w_->show_simple(false);
+  w_->resize(1280, 640);
+  auto* scroll = w_->findChild<QScrollArea*>("advanced_scroll");
+  ASSERT_NE(scroll, nullptr);
+  int spins = 0;
+  for (int i = 0; i < w_->tabs()->count(); ++i) {
+    w_->tabs()->setCurrentIndex(i);
+    for (int k = 0; k < 9; ++k) QApplication::processEvents();
+    EXPECT_EQ(w_->height(), 640);
+    keep("70_low_screen_" + std::to_string(i), w_.get());
+    for (int k = 0; k < 9; ++k) QApplication::processEvents();  // a picture lays the pages out anew
+    // The page on show has the height it needs. (A hidden page may come to need more; it gets it when shown.)
+    const auto* page = w_->tabs()->currentWidget();
+    EXPECT_GE(page->height(), page->minimumSizeHint().height()) << i;
+    EXPECT_GE(w_->tabs()->width(), w_->tabs()->minimumSizeHint().width());
+    for (auto* x : w_->tabs()->currentWidget()->findChildren<QSpinBox*>()) {
+      if (!x->isVisible() || !x->isEnabled()) continue;
+      ++spins;
+      x->clearFocus();
+      const int was = x->value(), top = scroll->verticalScrollBar()->value();
+      QWheelEvent down(QPointF(5, 5), x->mapToGlobal(QPointF(5, 5).toPoint()), QPoint(), QPoint(0, -120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+      QSpontaneKeyEvent::from_the_window_system(&down);
+      qApp->notify(x, &down);
+      EXPECT_EQ(x->value(), was);
+      EXPECT_GT(scroll->verticalScrollBar()->value(), top);
+      scroll->verticalScrollBar()->setValue(0);
+      // After a click into it the wheel changes it, and the page stays.
+      w_->activateWindow(), QApplication::setActiveWindow(w_.get());
+      x->setFocus(Qt::MouseFocusReason);
+      ASSERT_TRUE(x->hasFocus());
+      QWheelEvent turn(QPointF(5, 5), x->mapToGlobal(QPointF(5, 5).toPoint()), QPoint(), QPoint(0, was > x->minimum() ? -120 : 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+      QSpontaneKeyEvent::from_the_window_system(&turn);
+      qApp->notify(x, &turn);
+      EXPECT_NE(x->value(), was);
+      EXPECT_EQ(scroll->verticalScrollBar()->value(), 0);
+      x->setValue(was);
+    }
+  }
+  EXPECT_GT(spins, 0);
+}
+
+// Settings: the fields of both groups begin on one line, whichever board is chosen.
+TEST_F(GuiLook, SettingsFieldsLineUp) {
+  for (const char* type : {"checkerboard", "aprilgrid"}) {
+    CollectSettings s;
+    s.target = {{"type", type}};
+    CollectSettingsDialog d(s);
+    put_on_look(), d.show();
+    for (int k = 0; k < 9; ++k) QApplication::processEvents();
+    std::set<int> begin;
+    for (auto* form : d.findChildren<QFormLayout*>()) {
+      for (int i = 0; i < form->rowCount(); ++i) {
+        auto *label = form->itemAt(i, QFormLayout::LabelRole), *field = form->itemAt(i, QFormLayout::FieldRole);
+        if (label && label->widget() && field && field->widget() && field->widget()->isVisible()) begin.insert(field->widget()->mapTo(&d, QPoint(0, 0)).x());
+      }
+    }
+    EXPECT_EQ(begin.size(), 1u) << type;
+  }
 }
 
 // The tick of a box that cannot be changed is clearly lighter than that of one that can.

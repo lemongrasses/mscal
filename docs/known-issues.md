@@ -47,6 +47,13 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   the test for a concerned workspace and the way out: tried with the program before the fix, on a synthetic workspace. The Status page takes the same state: from
   reading.
 
+## KI-25 A long recording name can squeeze the bars while "Computing…" is shown — in 0.1.0, resolved for the next version 2026-12-23
+
+- In 0.1.0 (4922a9b) the page says "opening dataset <name>" while computing. A name wider than the panel, by its length or by the font, makes the panel too low and
+  squeezes its bars for as long as that is said. Cosmetic: no number and no verdict is affected.
+- Found by two look tests on emulated ARM64, reproduced on the PC with another font. 0.1.0 has the same code as far as read; not tested on that version.
+- Fix: the name may go on to the next line at a "_" (b5a33f0). The look test has a long name of its own.
+
 ## KI-23 A bent board gives a wrong focal length, and no check sees it — open, found 2026-12-22
 
 - Seen: the rig's AprilGrid gives 2173 px, the checkerboard 2420 px. The AprilGrid is bent: its edges 7 mm (left, right) and 3 mm (top, bottom) behind the middle, as

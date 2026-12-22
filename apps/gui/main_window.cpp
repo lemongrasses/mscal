@@ -1,13 +1,19 @@
+#include <QAbstractSpinBox>
 #include <QApplication>
+#include <QComboBox>
 #include <QDir>
 #include <QFileDialog>
+#include <QGuiApplication>
 #include <QInputDialog>
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScreen>
 #include <QStackedWidget>
 #include <QStatusBar>
 #include <QTabWidget>
+#include <QVBoxLayout>
 
 #include "build_info.hpp"
 #include "gui.hpp"
@@ -15,10 +21,32 @@
 
 namespace mscal::gui {
 
+namespace {
+// Turning the wheel scrolls the page. A number or a choice under the pointer is changed by it only after a click into it: else a
+// setting would be changed by scrolling past it, without a word.
+class WheelScrolls : public QObject {
+ public:
+  using QObject::QObject;
+  bool eventFilter(QObject* o, QEvent* e) override {
+    if (e->type() != QEvent::Wheel && e->type() != QEvent::Polish) return false;
+    auto* w = qobject_cast<QWidget*>(o);
+    if (!w || !(qobject_cast<QAbstractSpinBox*>(o) || qobject_cast<QComboBox*>(o))) return false;
+    if (e->type() == QEvent::Polish) {  // Qt gives them the focus at the first turn of the wheel, before the turn is looked at
+      if (w->focusPolicy() == Qt::WheelFocus) w->setFocusPolicy(Qt::StrongFocus);
+      return false;
+    }
+    if (w->hasFocus()) return false;
+    e->ignore();  // it goes on to what lies around it
+    return true;
+  }
+};
+}  // namespace
+
 MainWindow::MainWindow() {
   put_on_look();
   setWindowTitle("mscal");
   resize(1280, 860);
+  qApp->installEventFilter(new WheelScrolls(this));
   tabs_ = new QTabWidget;
   auto* workflow = new WorkflowPage;
   auto* status_page = new StatusPage;
@@ -39,7 +67,16 @@ MainWindow::MainWindow() {
   simple_ = new SimplePage;
   connect(simple_, &SimplePage::advanced, this, [this] { show_simple(false); });
   stack_ = new QStackedWidget;
-  stack_->addWidget(tabs_);
+  low_ = new QScrollArea;  // the tables and forms of Advanced need more height than a laptop has: there they scroll
+  low_->setObjectName("advanced_scroll");
+  low_->setFrameShape(QFrame::NoFrame);
+  low_->setWidgetResizable(true);
+  auto* around = new QWidget;  // its layout tells the scroll area when the tabs need more height; the tabs by themselves do not
+  auto* all = new QVBoxLayout(around);
+  all->setContentsMargins(0, 0, 0, 0);
+  all->addWidget(tabs_);
+  low_->setWidget(around);
+  stack_->addWidget(low_);
   stack_->addWidget(simple_);
   setCentralWidget(stack_);
   // The Workflow page leads to the page that does a step: switch tab (which refreshes it), then act.
@@ -96,9 +133,11 @@ MainWindow::~MainWindow() { simple_->release(); }  // it records into the engine
 void MainWindow::show_simple(bool on) {
   if (on) simple_->refresh();
   else if (auto* p = tabs_->currentIndex() >= 0 ? pages_[static_cast<std::size_t>(tabs_->currentIndex())] : nullptr; p && engine_) p->refresh();
-  // The page not shown must not set the window's smallest size (the tables need more height than the simple page).
-  tabs_->setSizePolicy(on ? QSizePolicy::Ignored : QSizePolicy::Expanding, on ? QSizePolicy::Ignored : QSizePolicy::Expanding);
-  stack_->setCurrentWidget(on ? static_cast<QWidget*>(simple_) : tabs_);
+  stack_->setCurrentWidget(on ? static_cast<QWidget*>(simple_) : low_);
+  if (on || isMaximized() || isFullScreen()) return;
+  // Advanced opens as large as it needs, as far as the screen goes; its title bar stays on the screen.
+  const QSize around = size() - stack_->size(), room = QGuiApplication::primaryScreen()->availableSize() - QSize(0, 40);
+  resize(size().expandedTo((tabs_->minimumSizeHint() + around).boundedTo(room)));
 }
 
 bool MainWindow::open_or_create(const QString& dir) {

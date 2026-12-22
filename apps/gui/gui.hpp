@@ -861,6 +861,7 @@ class MainWindow : public QMainWindow {
   QStackedWidget* stack_;
   SimplePage* simple_;
   QTabWidget* tabs_;
+  QScrollArea* low_;  // around them
   std::vector<Page*> pages_;
 };
 

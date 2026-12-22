@@ -23,9 +23,9 @@ namespace {
 const char* const kPage = "#e9ecf0";
 const char* const kPanel = "#ffffff";
 const char* const kLine = "#c3c8cf";
-const char* const kWords = "#1f2328";
-const char* const kQuiet = "#545b64";
-const char* const kAccent = "#1a5fd0";
+const char* const kWords = ink::kPlain;
+const char* const kQuiet = ink::kQuiet;
+const char* const kAccent = ink::kStep;
 const char* const kAccentSoft = "#e3edfd";
 const char* const kHover = "#eef1f5";
 const char* const kOff = "#eceef1";
@@ -34,7 +34,7 @@ const char* const kOffTick = "#a3a9b1";
 struct Shade {
   const char *name, *ink, *soft;
 };
-constexpr Shade kGreen{"green", "#146c2e", "#e4f3e8"}, kAmber{"amber", "#945000", "#fdf0dc"}, kRed{"red", "#b3261e", "#fbe6e4"}, kGray{"gray", "#545b64", "#eef0f3"};
+constexpr Shade kGreen{"green", ink::kGood, "#e4f3e8"}, kAmber{"amber", ink::kCareful, "#fdf0dc"}, kRed{"red", ink::kBad, "#fbe6e4"}, kGray{"gray", ink::kQuiet, "#eef0f3"};
 
 const Shade& shade(Tone t) {
   switch (t) {

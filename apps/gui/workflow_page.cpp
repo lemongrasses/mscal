@@ -82,19 +82,19 @@ QString stage_title(int stage) {
 
 QString phase_color(engine::StepPhase phase, bool caution) {
   switch (phase) {
-    case engine::StepPhase::NotStarted: return "#3c4043";
+    case engine::StepPhase::NotStarted: return ink::kPlain;
     case engine::StepPhase::NeedsData:
     case engine::StepPhase::Waiting:
-    case engine::StepPhase::Cancelled: return "#80868b";
+    case engine::StepPhase::Cancelled: return ink::kQuiet;
     case engine::StepPhase::Running:
     case engine::StepPhase::NotValidated:
-    case engine::StepPhase::Validated: return "#1a73e8";
+    case engine::StepPhase::Validated: return ink::kStep;
     case engine::StepPhase::RunFailed:
     case engine::StepPhase::ValidationFailed:
-    case engine::StepPhase::Outdated: return "#d93025";
-    case engine::StepPhase::Adopted: return caution ? "#b06000" : "#188038";
+    case engine::StepPhase::Outdated: return ink::kBad;
+    case engine::StepPhase::Adopted: return caution ? ink::kCareful : ink::kGood;
   }
-  return "#3c4043";
+  return ink::kPlain;
 }
 
 WorkflowPage::WorkflowPage(QWidget* parent) : Page(parent) {
@@ -296,8 +296,8 @@ void WorkflowPage::rebuild() {
                            : QString("\nno calibration for this sensor type");
     auto* it = new QListWidgetItem(text);
     it->setData(Qt::UserRole, qs(s.id));
-    if (s.calibratable && s.steps > 0 && s.active == s.steps) it->setForeground(QColor("#188038"));
-    if (!s.calibratable) it->setForeground(QColor("#80868b"));
+    if (s.calibratable && s.steps > 0 && s.active == s.steps) it->setForeground(QColor(ink::kGood));
+    if (!s.calibratable) it->setForeground(QColor(ink::kQuiet));
     sensors_->addItem(it);
     if (s.id == sensor_filter_) sensors_->setCurrentItem(it);
   }
@@ -358,7 +358,7 @@ void WorkflowPage::rebuild() {
 
   QStringList notes;
   for (const auto& n : plan_.notes) notes << "• " + qs(n).toHtmlEscaped();
-  notes_->setText(notes.isEmpty() ? QString() : "<span style='color:#5f6368'>" + notes.join("<br>") + "</span>");
+  notes_->setText(notes.isEmpty() ? QString() : QString("<span style='color:%1'>").arg(ink::kQuiet) + notes.join("<br>") + "</span>");
   notes_->setVisible(!notes.isEmpty());  // an empty line would lift the button above it off the row of the others
 }
 
@@ -388,7 +388,7 @@ void WorkflowPage::show_step(int index) {
                   .arg(qs(s.title).toHtmlEscaped(), sensors.join(" + "), lk.color, lk.text);
   h += "<p>" + qs(s.summary).toHtmlEscaped() + "</p>";
   if (!s.caution.empty()) {
-    h += "<p style='background:#fef7e0;border:1px solid #f9ab00;padding:4px'><b>Caution:</b> " + qs(s.caution).toHtmlEscaped() + "</p>";
+    h += QString("<p style='%1padding:4px'><b>Caution:</b> ").arg(kCautionBox) + qs(s.caution).toHtmlEscaped() + "</p>";
   }
   h += "<table cellspacing='0' cellpadding='2'>";
   if (!s.upstream.empty()) {
@@ -402,7 +402,7 @@ void WorkflowPage::show_step(int index) {
         for (const auto& id : it->second->sensors) us << qs(names.count(id) ? names[id] : id);
         name += " (" + us.join(" + ") + ")";
       }
-      ups << QString("<span style='color:%1'>%2</span> %3").arg(missing ? "#d93025" : "#188038", missing ? "✗" : "✓", name.toHtmlEscaped());
+      ups << QString("<span style='color:%1'>%2</span> %3").arg(missing ? ink::kBad : ink::kGood, missing ? "✗" : "✓", name.toHtmlEscaped());
     }
     h += "<tr><td valign='top'><b>Needs</b></td><td>" + ups.join("<br>") + "</td></tr>";
   }
@@ -415,7 +415,7 @@ void WorkflowPage::show_step(int index) {
        "</td></tr>";
   if (!s.unsuitable.empty()) {
     QStringList why;
-    for (const auto& u : s.unsuitable) why << "<span style='color:#d93025'>✗</span> " + qs(u).toHtmlEscaped();
+    for (const auto& u : s.unsuitable) why << QString("<span style='color:%1'>✗</span> ").arg(ink::kBad) + qs(u).toHtmlEscaped();
     h += "<tr><td valign='top'><b>Not suitable</b></td><td>" + why.join("<br>") + "</td></tr>";
   }
   if (!s.recording.empty()) h += "<tr><td valign='top'><b>Recording</b></td><td>" + qs(s.recording).toHtmlEscaped() + "</td></tr>";

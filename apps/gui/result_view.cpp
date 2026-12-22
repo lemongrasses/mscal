@@ -339,8 +339,8 @@ void ResultView::set_evidence(engine::ResultEvidence ev) {
   // The same strip for every kind: state (as the Workflow and Status pages show it), run, validation.
   const QString outcome = QString::fromStdString(ev_.validation_outcome.empty() ? "not validated" : ev_.validation_outcome_text);
   const QString state_color = phase_color(static_cast<engine::StepPhase>(ev_.phase), !ev_.caution.empty());
-  auto* head = new QLabel(QString("<b>%1</b><br><span style='color:%2;font-weight:bold'>%3</span>"
-                                  " &nbsp;·&nbsp; run: %4 &nbsp;·&nbsp; validation: %5<br><span style='color:#5f6368'>%6</span>")
+  auto* head = new QLabel((QString("<b>%1</b><br><span style='color:%2;font-weight:bold'>%3</span>"
+                                   " &nbsp;·&nbsp; run: %4 &nbsp;·&nbsp; validation: %5<br><span style='color:") + ink::kQuiet + "'>%6</span>")
                               .arg(QString::fromStdString(ev_.title).toHtmlEscaped(), state_color,
                                    QString::fromStdString(ev_.state).toHtmlEscaped(), QString::fromStdString(ev_.status), outcome,
                                    QString::fromStdString(ev_.message).toHtmlEscaped()));
@@ -360,8 +360,8 @@ void ResultView::set_evidence(engine::ResultEvidence ev) {
       why += "<table cellspacing='0' cellpadding='3'><tr><th align='left'>Check</th><th align='left'>Measured</th>"
              "<th align='left'>Limit</th><th align='left'>What to change</th></tr>";
       for (const auto& f : ev_.failed_checks) {
-        why += QString("<tr><td valign='top'>%1 <span style='color:#5f6368'>(%2, %3)</span></td><td valign='top'>%4</td>"
-                       "<td valign='top'>%5</td><td valign='top'>%6</td></tr>")
+        why += (QString("<tr><td valign='top'>%1 <span style='color:") + ink::kQuiet + "'>(%2, %3)</span></td><td valign='top'>%4</td>"
+                        "<td valign='top'>%5</td><td valign='top'>%6</td></tr>")
                    .arg(QString::fromStdString(f.title).toHtmlEscaped(), QString::fromStdString(f.check_class),
                         QString::fromStdString(f.status), QString::fromStdString(f.value.empty() ? "—" : f.value).toHtmlEscaped(),
                         QString::fromStdString(f.limit.empty() ? "—" : f.limit).toHtmlEscaped(),  // "<=" is not a tag
@@ -373,14 +373,14 @@ void ResultView::set_evidence(engine::ResultEvidence ev) {
     box->setObjectName("why_failed");
     box->setTextFormat(Qt::RichText);
     box->setWordWrap(true);
-    box->setStyleSheet("background:#fce8e6;border:1px solid #d93025;padding:6px");
+    box->setStyleSheet(QString(kFailedBox) + "padding:6px");
     lay->addWidget(box);
   }
   if (!ev_.caution.empty()) {
     auto* c = new QLabel("<b>Caution:</b> " + QString::fromStdString(ev_.caution).toHtmlEscaped());
     c->setTextFormat(Qt::RichText);
     c->setWordWrap(true);
-    c->setStyleSheet("background:#fef7e0;border:1px solid #f9ab00;padding:6px");
+    c->setStyleSheet(QString(kCautionBox) + "padding:6px");
     lay->addWidget(c);
   }
 
@@ -422,10 +422,10 @@ void ResultView::set_evidence(engine::ResultEvidence ev) {
   for (const auto& h : ev_.hints) {
     QString icon, color;
     switch (h.level) {
-      case engine::QualityHint::Level::Good: icon = "✓", color = "#188038"; break;
-      case engine::QualityHint::Level::Info: icon = "ℹ", color = "#1a73e8"; break;
-      case engine::QualityHint::Level::Warning: icon = "▲", color = "#b06000"; break;
-      case engine::QualityHint::Level::Problem: icon = "✗", color = "#d93025"; break;
+      case engine::QualityHint::Level::Good: icon = "✓", color = ink::kGood; break;
+      case engine::QualityHint::Level::Info: icon = "ℹ", color = ink::kStep; break;
+      case engine::QualityHint::Level::Warning: icon = "▲", color = ink::kCareful; break;
+      case engine::QualityHint::Level::Problem: icon = "✗", color = ink::kBad; break;
     }
     hints += QString("<tr><td valign='top' style='color:%1;padding-right:6px'><b>%2</b></td><td>%3</td></tr>")
                  .arg(color, icon, QString::fromStdString(h.text).toHtmlEscaped());
@@ -449,7 +449,7 @@ void ResultView::set_evidence(engine::ResultEvidence ev) {
     if (!ev_.plots[i].caption.empty()) {
       auto* cap = new QLabel(QString::fromStdString(ev_.plots[i].caption));
       cap->setWordWrap(true);
-      cap->setStyleSheet("color:#5f6368");
+      cap->setStyleSheet(QString("color:") + ink::kQuiet);
       bl->addWidget(cap);
     }
     grid->addWidget(box, static_cast<int>(i / 2), static_cast<int>(i % 2), Qt::AlignTop);
@@ -513,7 +513,7 @@ void ResultView::set_evidence(engine::ResultEvidence ev) {
     for (const auto& x : ev_.missing) m << QString::fromStdString(x);
     auto* ml = new QLabel("Not available for this run: " + m.join("; "));
     ml->setWordWrap(true);
-    ml->setStyleSheet("color:#80868b");
+    ml->setStyleSheet(QString("color:") + ink::kQuiet);
     lay->addWidget(ml);
   }
   lay->addStretch(1);

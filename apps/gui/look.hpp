@@ -14,6 +14,20 @@ class QLabel;
 
 namespace mscal::gui {
 
+// Words on a light ground, by what they say; each is read well there (4.5:1 or more). Never by colour alone: a word or a sign says it too.
+// What is drawn on pictures and in plots has colours of its own.
+namespace ink {
+inline constexpr const char* const kGood = "#146c2e";
+inline constexpr const char* const kCareful = "#945000";
+inline constexpr const char* const kBad = "#b3261e";
+inline constexpr const char* const kQuiet = "#545b64";
+inline constexpr const char* const kPlain = "#1f2328";
+inline constexpr const char* const kStep = "#1a5fd0";  // on its way, or the next thing to do
+}  // namespace ink
+// A note that has to be seen: the ground and the edge of a label or of a paragraph in it.
+inline constexpr const char* const kCautionBox = "background:#fdf0dc;border:1px solid #945000;";
+inline constexpr const char* const kFailedBox = "background:#fbe6e4;border:1px solid #b3261e;";
+
 // Sets the widget style, the type, the palette and the style sheet of the whole program. Before the first widget is made; again does nothing.
 // All of it is set here, so that it looks the same whatever desktop it runs on; only a desktop set to larger type is followed.
 void put_on_look();

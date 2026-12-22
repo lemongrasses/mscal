@@ -48,10 +48,10 @@ void set_row(QTableWidget* t, int r, const QStringList& cells, const QString& ke
 }
 
 QString color_for(const std::string& outcome) {
-  if (outcome == "passed" || outcome == "succeeded" || outcome == "valid") return "#188038";
-  if (outcome == "failed" || outcome == "not_converged" || outcome == "aborted") return "#d93025";
-  if (outcome == "information") return "#5f6368";  // a reported figure is neither good nor bad news
-  return "#b06000";
+  if (outcome == "passed" || outcome == "succeeded" || outcome == "valid") return ink::kGood;
+  if (outcome == "failed" || outcome == "not_converged" || outcome == "aborted") return ink::kBad;
+  if (outcome == "information") return ink::kQuiet;  // a reported figure is neither good nor bad news
+  return ink::kCareful;
 }
 
 // Runs `fn` on a worker thread and calls `done` on the GUI thread with its result.
@@ -914,7 +914,7 @@ HistoryPage::HistoryPage(QWidget* parent) : Page(parent) {
   unreadable_ = new QLabel;
   unreadable_->setObjectName("unreadable");
   unreadable_->setWordWrap(true);
-  unreadable_->setStyleSheet("color:#b26a00");
+  unreadable_->setStyleSheet(QString("color:") + ink::kCareful);
   unreadable_->hide();
   lay->addWidget(unreadable_);
   auto* split = new QSplitter(Qt::Vertical);

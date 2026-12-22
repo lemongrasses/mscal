@@ -165,6 +165,19 @@ CollectSettingsDialog::CollectSettingsDialog(const CollectSettings& s, QWidget* 
   ros->setEnabled(s.live), rec->setEnabled(!s.live);
   connect(live_, &QRadioButton::toggled, this, [ros, rec](bool on) { ros->setEnabled(on), rec->setEnabled(!on); });
   lay->addWidget(source);
+  // The fields of both groups begin on one line; what belongs to "Live sensors" stays set in below it.
+  std::vector<std::pair<QWidget*, int>> labels;  // and how far each is set in
+  int widest = 0;
+  for (auto* form : findChildren<QFormLayout*>()) {
+    const int in = form == rf ? rf->contentsMargins().left() : 0;
+    for (int i = 0; i < form->rowCount(); ++i) {
+      auto* item = form->itemAt(i, QFormLayout::LabelRole);
+      if (!item || !item->widget()) continue;
+      labels.emplace_back(item->widget(), in);
+      widest = std::max(widest, item->widget()->sizeHint().width() + in);
+    }
+  }
+  for (const auto& [label, in] : labels) label->setMinimumWidth(widest - in);
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
   connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
   connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -543,7 +556,11 @@ void SimplePage::show_idle() {
     return drawn();
   }
   QStringList why;
-  for (const auto& r : s->reasons) why << qs(r).replace(":snr_", QString(":") + QChar(0x200b) + "snr_");  // an id may go on to the next line
+  for (const auto& r : s->reasons) {
+    QString line = qs(r);
+    for (const auto& x : engine_->store().workspace().sensors) line.replace(qs(x.id), qs(x.name));  // the ids are under Advanced, Status
+    why << line;
+  }
   say("Out of date", Tone::Attention, "Collect and compute again.", why);
   drawn();
 }

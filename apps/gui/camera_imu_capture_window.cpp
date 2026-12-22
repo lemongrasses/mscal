@@ -84,7 +84,7 @@ CameraImuCaptureWindow::CameraImuCaptureWindow(Engine& engine, std::unique_ptr<e
                                "not that the calibration will pass or is accurate.");
   preflight->setObjectName("preflight_note");
   preflight->setWordWrap(true);
-  preflight->setStyleSheet("color:#5f6368");
+  preflight->setStyleSheet(QString("color:") + ink::kQuiet);
   right->addWidget(preflight);
   right->addWidget(new QLabel("Keep the target in view; rotate about every axis and move along every axis."));
   play_ = new QPushButton("Play");

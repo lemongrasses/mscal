@@ -97,7 +97,7 @@ ImuCaptureWindow::ImuCaptureWindow(Engine& engine, std::unique_ptr<engine::ImuCa
                                "not that the calibration will pass or is accurate.");
   preflight->setObjectName("preflight_note");
   preflight->setWordWrap(true);
-  preflight->setStyleSheet("color:#5f6368");
+  preflight->setStyleSheet(QString("color:") + ink::kQuiet);
   right->addWidget(preflight);
   right->addWidget(new QLabel("Allan variance needs the IMU at rest. Calibrate uses the longest segment at rest."));
   play_ = new QPushButton("Play");
