@@ -146,6 +146,10 @@ struct CaptureOptions {
   bool lit_area = true;
 };
 
+// How many threads search a recording's pictures (preload()) on a computer with `cores` (0: not known): all but two, as a rig's drivers and
+// the page run beside it, and at most 8.
+unsigned search_threads(unsigned cores);
+
 // What was decided by hand in a task's or run's settings["selection"], in words ("2 left out, 1 added"); "" when nothing.
 std::string chosen_by_hand(const model::Json& settings);
 

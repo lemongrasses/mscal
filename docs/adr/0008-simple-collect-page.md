@@ -252,6 +252,16 @@ The owner found the functions and their places enough, but the page "too plain" 
 | The first 25 s of the rig's `intrinsics_191628` played through the page (2026-12-22) | recorded data | eight pictures looked at, badges "board found" and "no board": the box "board not shown here yet" grey and hatched in all |
 | Share done of the LiDAR odometry with 3 passes, 1 pass and without de-skew (`OdometryProgressCountsEveryPass`, 2026-12-22) | synthetic | rises to exactly 1; before, 2.86 with 3 passes |
 | Hilti 2021 `uzh_run2`, 10 to 60 s, computed through the page (2026-12-22) | recorded data (public) | 0 to 99 % without a step back, then the last steps in words; before, 266 % was seen. Did not pass, as before |
+| The check after Stop with `MSCAL_CHECK_THREADS` 4, 6 and 8, which raised both the search and the decision how the board is printed; recording 3 of 2026-12-22 (120 s, camera + IMU), both drivers running, nice 10 (2026-12-23) | real Jetson, recorded data | 125, 89 and 76 s (4922a9b: 148 s); the same verdict and numbers in all 8 runs. Memory at most 0.90, 1.28 and 1.64 GB, hottest zone at most 50.5, 51.6 and 52.1 °C, at least 11 GB free |
+
+**Open: how many threads the check after Stop uses.** The search: all cores but two, at most 8 (6 on the rig's Jetson). The decision how the board is printed: half of them, at most 4. A
+candidate until the next version's rig check, which measures it.
+
+- This default was not measured on the Jetson. Expected: slightly above the 89 s with 6, and about 0.9 GB (estimated from memory samples every 2 s, not measured).
+- It also reaches the camera's own step and the searches of the Advanced window (`CaptureSession::preload`). Neither was run on the Jetson with more threads.
+- Not tested either: whether the page stays smooth meanwhile, the drivers' data rates, normal priority, longer recordings.
+- `MSCAL_CHECK_THREADS=N` (1 to 64) sets both numbers. It is for tests, not for users.
+- Most of the memory is the tag detectors' tables, 36.5 MB each, one for each of the 4 prints in each thread. The threads could share them; left out, as it would save memory only in the first seconds.
 
 **Not done yet:** a recording from the live sensors through mscal (it needs the owner's policy file and somebody to move
 the board), and any camera-IMU result from the rig.

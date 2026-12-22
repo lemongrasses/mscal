@@ -65,6 +65,11 @@ class CaptureTest : public ::testing::Test {
   std::string dataset_;
 };
 
+TEST(CaptureThreads, TwoCoresAreLeftToTheDriversAndThePage) {
+  const std::vector<std::pair<unsigned, unsigned>> cores_threads{{0, 1}, {1, 1}, {2, 1}, {3, 1}, {4, 2}, {8, 6}, {10, 8}, {32, 8}};
+  for (const auto& [cores, threads] : cores_threads) EXPECT_EQ(search_threads(cores), threads) << cores;
+}
+
 // Searched on several threads: an exception there would end the program.
 TEST_F(CaptureTest, APictureThatThrowsIsAnErrorNotTheEndOfTheProgram) {
   auto s = CaptureSession::open(*engine_, dataset_, "", target_);
