@@ -335,7 +335,9 @@ Result<std::unique_ptr<CameraImuCaptureSession>> CameraImuCaptureSession::open(E
                                                                                const model::Json& target, const model::Task* task,
                                                                                const CameraImuReviewOptions& options) {
   auto impl = std::make_unique<Impl>();
-  auto cam = CaptureSession::open(engine, dataset_id, camera_stream, target);
+  CaptureOptions only_corners;
+  only_corners.lit_area = false;
+  auto cam = CaptureSession::open(engine, dataset_id, camera_stream, target, only_corners);
   if (!cam.ok()) return cam.error();
   impl->camera = std::move(cam).value();
   auto d = engine.store().dataset(dataset_id);
@@ -409,7 +411,9 @@ Result<std::unique_ptr<CameraImuCaptureSession>> CameraImuCaptureSession::live(E
                                                                                const model::Json& target, const model::Task* task,
                                                                                const CameraImuReviewOptions& options) {
   auto impl = std::make_unique<Impl>();
-  auto cam = CaptureSession::live(target);
+  CaptureOptions only_corners;
+  only_corners.lit_area = false;
+  auto cam = CaptureSession::live(target, only_corners);
   if (!cam.ok()) return cam.error();
   impl->camera = std::move(cam).value();
   impl->live = true;

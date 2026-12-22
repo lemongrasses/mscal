@@ -171,14 +171,15 @@ double coverage_fraction_within(const std::vector<View>& views, cv::Size size, d
 // Shared by target-based algorithms (camera intrinsics, camera-IMU).
 // Uniformly spaced subset of [0, n) with at most m elements (m = 0: all).
 std::vector<std::size_t> spread(std::size_t n, std::size_t m);
-// Resolves AprilGrid tag_border_bits == 0 by probing up to 20 frames (records counts in *probe).
+// Resolves AprilGrid tag_border_bits == 0 by probing up to 20 frames (records counts in *probe), several at a time
+// (`threads`: probe_open_prints()).
 Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target,
                                              const std::vector<data::ImageFrame>& frames,
-                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe);
+                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe, int threads = 0);
 // The same over `count` 8-bit gray images from `gray_image` (a live source has no files yet). `fast`: make_detector.
 Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target, std::size_t count,
                                              const std::function<cv::Mat(std::size_t)>& gray_image,
-                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe, bool fast = false);
+                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe, bool fast = false, int threads = 1);
 // The parts of resolve_target(), for a caller that goes on counting. A print: (tag border bits, separate corners).
 using Print = std::pair<int, int>;
 using PrintCounts = std::map<Print, std::size_t>;  // tags read with each
@@ -208,6 +209,10 @@ using PrintDetectors = std::map<Print, std::unique_ptr<targets::Detector>>;
 Result<PrintEvidence> probe_prints(const targets::AprilGrid& grid, const std::vector<Print>& prints, std::size_t count,
                                    const std::function<cv::Mat(std::size_t)>& gray_image, const CancelToken& cancel, bool fast,
                                    PrintDetectors& detectors, const std::map<Print, targets::Detection>& known = {});
+// probe_prints() for all prints the grid leaves open, over `count` pictures on `threads` threads (0: half of the computer, at
+// most 4). The evidence is the same with any number. With more than one, `gray_image` is called from several threads at once.
+Result<PrintEvidence> probe_open_prints(const targets::AprilGrid& grid, std::size_t count, const std::function<cv::Mat(std::size_t)>& gray_image,
+                                        const CancelToken& cancel, bool fast, int threads);
 // Fills in what the grid leaves open. Corners separated or not (owner, 2026-12-22; KI-17): the one whose corners fit a flat
 // board better. When one of the two finds almost none, there is nothing to compare: then the one that finds the board. Whole
 // blocks are counted for that, not tags: on TUM-VI at 512 px the wrong one reads as many tags, but never two beside each other.

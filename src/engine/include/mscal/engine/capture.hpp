@@ -141,6 +141,9 @@ struct CaptureOptions {
   // live(), while the print of an AprilGrid is not stated: the accepted pictures kept to be searched again if the answer
   // changes. The oldest go first; without its picture a frame is then not accepted any more.
   std::size_t kept_bytes = 128u << 20;
+  // Collect the lit image area, which radial_reach() needs. Off for camera-IMU: nothing asks for it there, and it takes a part
+  // of every picture's time.
+  bool lit_area = true;
 };
 
 // What was decided by hand in a task's or run's settings["selection"], in words ("2 left out, 1 added"); "" when nothing.

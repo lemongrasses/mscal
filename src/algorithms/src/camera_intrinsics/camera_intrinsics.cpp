@@ -1,6 +1,7 @@
 #include "camera_intrinsics.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -9,6 +10,7 @@
 #include <map>
 #include <mutex>
 #include <numeric>
+#include <optional>
 #include <set>
 #include <thread>
 
@@ -683,8 +685,8 @@ std::vector<std::size_t> spread(std::size_t n, std::size_t m) {
 
 Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target,
                                              const std::vector<data::ImageFrame>& frames,
-                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe) {
-  return resolve_target(target, frames.size(), [&](std::size_t i) { return data::read_gray(frames[i].path); }, cancel, progress, probe);
+                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe, int threads) {
+  return resolve_target(target, frames.size(), [&](std::size_t i) { return data::read_gray(frames[i].path); }, cancel, progress, probe, false, threads);
 }
 
 namespace {
@@ -815,6 +817,39 @@ Result<PrintEvidence> probe_prints(const targets::AprilGrid& grid, const std::ve
   return out;
 }
 
+Result<PrintEvidence> probe_open_prints(const targets::AprilGrid& grid, std::size_t count, const std::function<cv::Mat(std::size_t)>& gray_image,
+                                        const CancelToken& cancel, bool fast, int threads) {
+  const std::size_t wanted = threads > 0 ? static_cast<std::size_t>(threads) : std::clamp(std::thread::hardware_concurrency() / 2, 1u, 4u);
+  const auto prints = open_prints(grid);
+  std::vector<PrintEvidence> each(count);  // put together in the pictures' order, whoever searched them
+  std::atomic<std::size_t> next{0};
+  std::atomic<bool> stop{false};
+  std::mutex mu;
+  std::optional<Error> error;
+  const auto work = [&] {
+    PrintDetectors detectors;
+    for (std::size_t k; !stop && (k = next++) < count;) {
+      auto r = probe_prints(grid, prints, 1, [&](std::size_t) { return gray_image(k); }, cancel, fast, detectors);
+      if (r.ok()) {
+        each[k] = std::move(r).value();
+        continue;
+      }
+      std::lock_guard<std::mutex> lock(mu);
+      if (!error) error = r.error();
+      stop = true;
+    }
+  };
+  std::vector<std::thread> pool;
+  for (std::size_t t = 1; t < std::min(wanted, count); ++t) pool.emplace_back(work);
+  work();
+  for (auto& t : pool) t.join();
+  if (error) return *error;
+  PrintEvidence out;
+  for (const Print& print : prints) out.tags[print] = 0;
+  for (const auto& e : each) out.add(e);
+  return out;
+}
+
 targets::AprilGrid decide_print(targets::AprilGrid grid, const PrintEvidence& evidence) {
   if (evidence.tags.empty()) return grid;
   const int border = board_border(evidence.tags);
@@ -843,15 +878,14 @@ targets::AprilGrid decide_print(targets::AprilGrid grid, const PrintEvidence& ev
 
 Result<targets::TargetConfig> resolve_target(const targets::TargetConfig& target, std::size_t count,
                                              const std::function<cv::Mat(std::size_t)>& gray_image,
-                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe, bool fast) {
+                                             const CancelToken& cancel, const ProgressFn& progress, Json* probe, bool fast, int threads) {
   const auto* grid = std::get_if<targets::AprilGrid>(&target);
   if (!grid || (grid->tag_border_bits != 0 && grid->separate_corners >= 0)) return target;
   // A physical board has one tag border width and one print style: decide both once per run
   // by decoding a few frames with each candidate and keeping the best.
   progress({"probe", "probing AprilGrid tag border width and corner separation", -1});
   const auto sample = spread(count, 20);
-  PrintDetectors detectors;
-  auto seen = probe_prints(*grid, open_prints(*grid), sample.size(), [&](std::size_t k) { return gray_image(sample[k]); }, cancel, fast, detectors);
+  auto seen = probe_open_prints(*grid, sample.size(), [&](std::size_t k) { return gray_image(sample[k]); }, cancel, fast, threads);
   if (!seen.ok()) return seen.error();
   const targets::AprilGrid out = decide_print(*grid, seen.value());
   if (probe) {

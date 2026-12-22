@@ -10,12 +10,14 @@
 #include <future>
 #include <atomic>
 #include <cmath>
+#include <cstdlib>
 #include <map>
 #include <set>
 
 #include <opencv2/imgcodecs.hpp>
 
 #include "camera_intrinsics/camera_intrinsics.hpp"
+#include "mscal/core/parse.hpp"
 #include "mscal/core/version.hpp"
 #include "mscal/data/dataset_reader.hpp"
 #include "mscal/data/pixel_format.hpp"
@@ -32,6 +34,14 @@ constexpr std::size_t kPrintPictures = 8;  // live: how the board is printed cou
 constexpr std::int64_t kPrintApartNs = 500'000'000;  // ... which are this far apart at least
 constexpr std::int64_t kNeighbourNs = 500'000'000;  // choose(): movement is judged between pictures this close
 constexpr double kRange[4] = {0.7, 0.7, 0.4, 0.5};  // ROS camera_calibration param_ranges
+
+// For trying other numbers on the rig's computer, not for users: how many threads search a recording's pictures after Stop.
+// 0: not set, the usual number.
+unsigned stated_threads() {
+  const char* s = std::getenv("MSCAL_CHECK_THREADS");
+  const auto n = s ? parse_int64(s) : std::nullopt;
+  return n && *n >= 1 && *n <= 64 ? static_cast<unsigned>(*n) : 0;
+}
 
 double l1(const BoardParams& a, const BoardParams& b) {
   return algorithms::camera_intrinsics::pose_distance({a.x, a.y, a.size, a.skew}, {b.x, b.y, b.size, b.skew});
@@ -175,7 +185,7 @@ struct CaptureSession::Impl {
     cf.path = std::move(path);
     cf.relative_path = std::move(relative_path);
     // Lit image area (validator 1.2): maximum over every frame read, blurred as lit_maximum does.
-    const cv::Mat lit = algorithms::camera_intrinsics::lit_maximum({gray});
+    const cv::Mat lit = opt.lit_area ? algorithms::camera_intrinsics::lit_maximum({gray}) : cv::Mat();
     const auto d = det.detect(gray);
     std::unique_lock<std::mutex> lock;
     if (mu) lock = std::unique_lock<std::mutex>(*mu);
@@ -272,7 +282,7 @@ Result<std::unique_ptr<CaptureSession>> CaptureSession::open(Engine& engine, con
   if (!t.ok()) return t.error();
   algorithms::CancelToken never;
   auto resolved = algorithms::camera_intrinsics::resolve_target(t.value(), impl->frames, never, [](const algorithms::Progress&) {},
-                                                                nullptr);
+                                                                nullptr, static_cast<int>(stated_threads()));
   if (!resolved.ok()) return resolved.error();
   impl->target = resolved.value();
   impl->target_json = targets::to_json(impl->target);
@@ -374,7 +384,8 @@ Status CaptureSession::preload(const std::vector<std::size_t>& indices, const st
   std::size_t done = 0;
   std::optional<Error> error;
   // Half of the computer: a rig's drivers and recorder run beside this.
-  const std::size_t n = std::min<std::size_t>(std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u), todo.size());
+  const unsigned stated = stated_threads();
+  const std::size_t n = std::min<std::size_t>(stated > 0 ? stated : std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u), todo.size());
   std::vector<std::thread> pool;
   for (std::size_t t = 0; t < n; ++t) {
     pool.emplace_back([&] {
