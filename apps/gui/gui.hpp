@@ -754,6 +754,13 @@ class CollectBars : public QWidget {
 // One screen for the whole job: choose the calibration, collect, see whether the data is enough, compute, use the
 // result. Everything it shows comes from engine::Collector and the same run, validation and adoption as the other
 // pages; it holds no calibration logic. The other pages are behind "Advanced".
+// What the simple page says about a result that is not valid any more, by the engine's code. The engine's own text stands under Details.
+struct NotValid {
+  QString why, to_do;
+  bool unusable = false;  // the stored result itself is not what was saved: more than out of date
+};
+NotValid not_valid(engine::SlotIssue issue, const std::string& upstream_slot);
+
 class SimplePage : public Page {
   Q_OBJECT
  public:
@@ -805,6 +812,7 @@ class SimplePage : public Page {
   void show_gate(const engine::LiveGate& g);
   void set_stage(Stage s);
   const engine::SlotStatus* slot(engine::CollectKind kind) const;
+  bool camera_missing() const;  // this step needs the camera's calibration and a run would find none it can take
 
   engine::CollectKind kind_ = engine::CollectKind::CameraIntrinsics;
   Stage stage_ = Stage::Idle;

@@ -58,7 +58,7 @@ const std::map<std::string, Tone> kTones{
     {"Not finished", Tone::Attention}, {"Out of date", Tone::Attention}, {"Live sensors not available", Tone::Attention}, {"Live sensors are off", Tone::Attention},
     {"Passed", Tone::Passed}, {"Calibrated", Tone::Passed},  // only these two
     {"Passed, as a candidate", Tone::Candidate}, {"Candidate in use", Tone::Candidate},
-    {"Cannot start", Tone::Failed}, {"Stopped", Tone::Failed}, {"Nothing recorded", Tone::Failed}, {"Did not pass", Tone::Failed}, {"Cannot compute", Tone::Failed}};
+    {"Cannot start", Tone::Failed}, {"Stopped", Tone::Failed}, {"Nothing recorded", Tone::Failed}, {"Did not pass", Tone::Failed}, {"Cannot compute", Tone::Failed}, {"Do not use this result", Tone::Failed}};
 
 class GuiLook : public ::testing::Test {
  protected:
@@ -232,12 +232,14 @@ class GuiLook : public ::testing::Test {
   bool computed(const std::string& name) { return until(name, [&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }); }
 
   // A result in use, as if it had been computed and adopted.
-  static model::InputBinding in_use(Engine& e, model::Run r, const std::vector<std::string>& sensors, const std::vector<model::InputBinding>& inputs) {
+  static model::InputBinding in_use(Engine& e, model::Run r, const std::vector<std::string>& sensors, const std::vector<model::InputBinding>& inputs,
+                                    const std::function<void(model::Validation&)>& change = {}) {
     r.id = new_id("run"), r.sensors = sensors, r.inputs = inputs;
     EXPECT_TRUE(e.store().begin_run(r).ok());
     r = e.store().seal_run(r).value();
     auto v = mscal::testing::pose_validation(model::Outcome::Passed);
     v.run_id = r.id;
+    if (change) change(v);
     v = e.store().add_validation(v).value();
     model::AdoptionEvent ev;
     ev.type = "adopt", ev.slot_key = model::slot_key(r.kind, sensors), ev.run_id = r.id, ev.validation_id = v.id;
@@ -245,6 +247,17 @@ class GuiLook : public ::testing::Test {
     model::InputBinding in;
     in.name = "intrinsics", in.source = "active", in.slot_key = ev.slot_key, in.run_id = r.id, in.validation_id = v.id;
     return in;
+  }
+  // Another number in a stored result, as by a hand or a bad disk.
+  static void change_a_digit(const fs::path& file) {
+    std::string all;
+    { std::ifstream f(file); all.assign(std::istreambuf_iterator<char>(f), {}); }
+    const auto at = all.find("\"translation\"");
+    ASSERT_NE(at, std::string::npos);
+    const auto digit = all.find_first_of("123456789", at);
+    ASSERT_NE(digit, std::string::npos);
+    all[digit] = all[digit] == '9' ? '8' : static_cast<char>(all[digit] + 1);
+    std::ofstream(file) << all;
   }
   static model::Run intrinsics() {
     model::Run r;
@@ -432,7 +445,114 @@ TEST_F(GuiLook, ResultsInUseAndOutOfDate) {
   EXPECT_EQ(headline(), "Out of date");
   look("32_out_of_date");
   const QString why = page().findChild<QLabel*>("simple_notes")->text();  // the sensor by its name; what is copied holds no hidden marks
-  EXPECT_TRUE(why.contains("cam0") && !why.contains("snr_") && !why.contains(QChar(0x200b))) << why.toStdString();
+  EXPECT_EQ(why, "The result of step 1 (Camera) changed after this was computed.");
+  EXPECT_TRUE(page().findChild<QLabel*>("simple_details_text")->text().contains("stale: upstream camera_intrinsics:" + qs(cam)));  // the engine's own words
+  EXPECT_TRUE(b("simple_start")->isEnabled());  // the camera's new result can be taken
+}
+
+// Step 2 with a camera calibration that is there but that no run would take: a recording for it could not be computed.
+TEST_F(GuiLook, CameraFirstAlsoWhenItsCalibrationIsOutOfDate) {
+  std::string cam, imu;
+  const fs::path ws = workspace([&](Engine& e, CollectSettings&) {
+    cam = e.add_sensor("cam0", model::SensorRole::Camera).value().id, imu = e.add_sensor("imu0", model::SensorRole::Imu).value().id;
+    // It rests on something that has been replaced since: out of date.
+    auto old = in_use(e, mscal::testing::pose_run("lidar_camera"), {"x", cam}, {});
+    old.run_id = "run_of_before";
+    in_use(e, intrinsics(), {cam}, {old});
+    const auto all = e.active_slots(false);
+    const auto it = std::find_if(all.begin(), all.end(), [&](const auto& s) { return s.slot_key == model::slot_key("camera_intrinsics", {cam}); });
+    ASSERT_NE(it, all.end());
+    EXPECT_FALSE(engine::usable_as_input(*it));
+    ASSERT_EQ(it->upstream.size(), it->issues.size());
+    EXPECT_EQ(it->upstream.front(), old.slot_key);
+  });
+  window(ws);
+  EXPECT_EQ(headline(), "Out of date");  // step 1 itself; what it rests on is no step of this page and not called one
+  EXPECT_EQ(page().findChild<QLabel*>("simple_notes")->text(), "The result of the LiDAR + camera calibration changed after this was computed.");
+  page().choose(CollectKind::CameraImu);
+  EXPECT_FALSE(b("simple_start")->isEnabled());
+  EXPECT_EQ(headline(), "Camera first");
+  EXPECT_TRUE(page().findChild<QLabel*>("simple_hint")->text().contains("out of date. Do step 1 again"));
+  look("33_camera_out_of_date");
+  w_.reset();
+  {  // with a result of step 2: that is what is spoken of, and step 1 comes first there too
+    auto e = Engine::open_workspace(ws).value();
+    model::InputBinding in;
+    for (const auto& s : e->active_slots(false)) {
+      if (s.slot_key == model::slot_key("camera_intrinsics", {cam})) in.name = "intrinsics", in.source = "active", in.slot_key = s.slot_key, in.run_id = s.run.id, in.validation_id = s.validation.id;
+    }
+    in_use(*e, mscal::testing::pose_run("camera_imu"), {cam, imu}, {in});
+  }
+  window(ws);
+  page().choose(CollectKind::CameraImu);
+  EXPECT_EQ(headline(), "Out of date");
+  EXPECT_EQ(page().findChild<QLabel*>("simple_hint")->text(), "Do step 1 again first, then this step.");
+  EXPECT_FALSE(b("simple_start")->isEnabled());
+  look("34_step_1_again");
+  w_.reset();
+  {  // its stored files changed as well: the graver headline, and still what can be done first
+    auto e = Engine::open_workspace(ws).value();
+    for (const auto& s : e->active_slots(false)) {
+      if (s.slot_key == model::slot_key("camera_imu", {cam, imu})) change_a_digit(e->store().run_dir(s.run.id) / "run.json");
+    }
+  }
+  window(ws);
+  page().choose(CollectKind::CameraImu);
+  EXPECT_EQ(headline(), "Do not use this result");
+  EXPECT_EQ(page().findChild<QLabel*>("simple_hint")->text(), "Do step 1 again first, then this step.");
+}
+
+// "Checked by an older program" is not out of date: step 2 can start.
+TEST_F(GuiLook, ACameraCheckedByAnOlderProgramIsStillTaken) {
+  const fs::path ws = workspace([&](Engine& e, CollectSettings&) {
+    const std::string cam = e.add_sensor("cam0", model::SensorRole::Camera).value().id;
+    e.add_sensor("imu0", model::SensorRole::Imu).value();
+    in_use(e, intrinsics(), {cam}, {}, [&](model::Validation& v) {
+      const auto algo = e.registry().algorithm("camera_intrinsics.opencv");
+      v.validator_id = algo->info().validator_id, v.validator_version = "0.0.1";
+    });
+    ASSERT_EQ(e.active_slots(false).size(), 1u);
+    EXPECT_FALSE(e.active_slots(false).front().notices.empty());
+    EXPECT_TRUE(engine::usable_as_input(e.active_slots(false).front()));
+  });
+  window(ws);
+  page().choose(CollectKind::CameraImu);
+  EXPECT_EQ(headline(), "Not calibrated yet");
+  EXPECT_TRUE(b("simple_start")->isEnabled());
+}
+
+// A stored result that is not what was saved: more than out of date.
+TEST_F(GuiLook, AStoredResultThatWasChangedIsNotToBeUsed) {
+  fs::path file;
+  const fs::path ws = workspace([&](Engine& e, CollectSettings&) {
+    const std::string cam = e.add_sensor("cam0", model::SensorRole::Camera).value().id, imu = e.add_sensor("imu0", model::SensorRole::Imu).value().id;
+    const auto in = in_use(e, intrinsics(), {cam}, {});
+    const auto of = in_use(e, mscal::testing::pose_run("camera_imu"), {cam, imu}, {in});
+    file = e.store().run_dir(of.run_id) / "run.json";
+  });
+  change_a_digit(file);
+  window(ws);
+  page().choose(CollectKind::CameraImu);
+  EXPECT_EQ(headline(), "Do not use this result");
+  EXPECT_TRUE(page().findChild<QLabel*>("simple_notes")->text().contains("Do not use this result."));
+  EXPECT_TRUE(b("simple_camera_imu")->text().contains("do not use"));
+  look("35_do_not_use");
+}
+
+// Every code of the engine has words here, for whatever the result rests on; the engine's own stand under Details.
+TEST(NotValidWords, EveryReasonIsSaidPlainly) {
+  using engine::SlotIssue;
+  for (const auto i : {SlotIssue::Unreadable, SlotIssue::Changed, SlotIssue::NotReevaluated, SlotIssue::FailedReevaluation, SlotIssue::StaleUpstream,
+                       SlotIssue::DatasetMissing, SlotIssue::DatasetChanged, SlotIssue::BlockedByUpstream}) {
+    for (const char* slot : {"camera_intrinsics:snr_a", "lidar_camera:snr_a,snr_b", "made_up:snr_c", ""}) {
+      const auto w = not_valid(i, slot);
+      EXPECT_FALSE(w.why.isEmpty() || w.to_do.isEmpty());
+      for (const char* raw : {"stale", "invalid", "upstream", "snr_", "_", ":snr"}) EXPECT_FALSE((w.why + w.to_do).contains(raw)) << w.why.toStdString();
+      EXPECT_EQ(w.unusable, i == SlotIssue::Unreadable || i == SlotIssue::Changed);
+      if (std::string(slot).rfind("camera_intrinsics", 0) != 0) EXPECT_FALSE((w.why + w.to_do).contains("step 1")) << w.why.toStdString();
+    }
+  }
+  EXPECT_FALSE(not_valid(SlotIssue::StaleUpstream, "made_up:snr_c").why.contains("camera", Qt::CaseInsensitive));
 }
 
 TEST_F(GuiLook, ACandidateFromStartToUse) {

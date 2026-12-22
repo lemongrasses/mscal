@@ -54,7 +54,7 @@ The band at the top of the panel says how things stand. Each kind of state has a
 | **Filled** disc with a check | a result that passed: "Passed", "Calibrated" |
 | Dashed ring with a check | a candidate: its checks passed, its accuracy is not formally accepted |
 | Triangle | something else comes first: "Camera first", "Out of date", NOT ENOUGH after Stop |
-| Octagon with a cross | it did not pass, or could not be done |
+| Octagon with a cross | it did not pass, could not be done, or its stored files are not as they were saved: "Do not use this result" |
 
 The blue button is the next step forward that the page advises. While you collect there is none until ENOUGH; then it is **Compute**. **Stop** ends
 the collecting and is never blue. "Compute anyway" is never blue, and "Use as a candidate"

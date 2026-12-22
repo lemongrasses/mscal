@@ -41,6 +41,15 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Effect: the note about old AprilGrid corners (KI-18) cannot appear for it. A camera + IMU calculation then uses intrinsics with the half pixel together with corners without it, and nothing says so.
 - Until then: calibrate the camera again instead of importing an old AprilGrid result. Next: to be decided.
 
+## KI-29 Step 2 could be started when it could not succeed — in 0.1.0 (4922a9b, by reading), fixed in the next version
+
+- When: the camera's calibration (step 1) is there but out of date, for example after stricter limits were applied to it under Advanced and it did not pass them.
+- What a user saw: step 2 offered "Start collecting", or said "Collect and compute again." on its old result. The recording could never become ENOUGH, and a run was refused
+  ("the Active camera_intrinsics result is not valid"). A note said "calibrate the camera again first", but only once collecting had begun. No wrong result came of it, only a recording for nothing.
+- Cause: the page asked whether a camera calibration is in use, not whether a run would take it.
+- Fix: one rule in the engine (`usable_as_input`) for the page, for judging the recording and for starting the run. The page says "Camera first" and Start is off. A calibration that was only
+  checked by an older program is still taken. Tests: `GuiLook.CameraFirstAlsoWhenItsCalibrationIsOutOfDate`, `GuiLook.ACameraCheckedByAnOlderProgramIsStillTaken`.
+
 ## KI-28 A replay does not hand on the stamps a recording was made with — open, found 2026-12-23
 
 - Seen: `mscal collect --replay` and the page's "Recording" source give each sample the time it arrived at in the recording as its device stamp. The recording's

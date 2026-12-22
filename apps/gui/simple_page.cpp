@@ -58,6 +58,22 @@ bool needs_camera_first(CollectKind k) {
   return false;
 }
 
+// The calibration a slot holds: by its step on this page where it has one, else in words.
+QString calibration_of(const std::string& slot) {
+  const std::string kind = slot.substr(0, slot.find(':'));
+  if (kind == "camera_intrinsics") return "step 1 (" + name_of(CollectKind::CameraIntrinsics) + ")";
+  if (kind == "camera_imu") return "step 2 (" + name_of(CollectKind::CameraImu) + ")";
+  if (kind == "lidar_imu") return "step 3 (" + name_of(CollectKind::LidarImu) + ")";
+  if (kind == "lidar_camera") return "the LiDAR + camera calibration";
+  if (kind == "imu_noise") return "the IMU noise calibration";
+  if (kind == "camera_imu_rotation") return "the camera + IMU turning calibration";
+  return "another calibration that this one uses";
+}
+
+bool unusable(const engine::SlotStatus& s) {
+  return std::any_of(s.issues.begin(), s.issues.end(), [](engine::SlotIssue i) { return not_valid(i, {}).unusable; });
+}
+
 QString how_to(CollectKind k) {
   switch (k) {
     case CollectKind::CameraIntrinsics:
@@ -76,6 +92,27 @@ QString how_to(CollectKind k) {
 }
 
 }  // namespace
+
+NotValid not_valid(engine::SlotIssue issue, const std::string& upstream_slot) {
+  using engine::SlotIssue;
+  const QString again = "Collect and compute again.", other = calibration_of(upstream_slot);
+  switch (issue) {
+    case SlotIssue::Unreadable: return {"The stored result cannot be read. Do not use this result.", again, true};
+    case SlotIssue::Changed:
+      return {"The stored files of this result are not as they were saved, or cannot be read. Do not use this result.", again, true};
+    case SlotIssue::NotReevaluated:
+      return {"This result has not been checked with the limits that now apply to it.",
+              "Check it again: Advanced, History, “Validate (acceptance)”."};
+    case SlotIssue::FailedReevaluation: return {"This result did not pass with the limits that now apply to it.", again};
+    case SlotIssue::StaleUpstream: return {"The result of " + other + " changed after this was computed.", again};
+    case SlotIssue::BlockedByUpstream:
+      return {"The result of " + other + " is itself out of date.",
+              other.startsWith("step ") ? "Do " + other.left(6) + " again first, then this step." : QString("Do that calibration again first (Advanced), then this step.")};
+    case SlotIssue::DatasetMissing: return {"The recording it was computed from is missing.", again};
+    case SlotIssue::DatasetChanged: return {"The recording it was computed from was changed.", again};
+  }
+  return {"This result is not valid any more.", again};
+}
 
 // ================================================================ settings
 
@@ -411,6 +448,12 @@ const engine::SlotStatus* SimplePage::slot(CollectKind kind) const {
   return nullptr;
 }
 
+bool SimplePage::camera_missing() const {
+  if (!needs_camera_first(kind_)) return false;
+  const auto* camera = slot(CollectKind::CameraIntrinsics);
+  return !camera || !engine::usable_as_input(*camera);
+}
+
 void SimplePage::refresh() {
   slots_ = engine_ ? engine_->active_slots(false) : std::vector<engine::SlotStatus>{};
   unfinished_ = engine_ && !collector_ ? engine::unfinished_collections(*engine_) : std::vector<engine::UnfinishedCollection>{};
@@ -419,7 +462,7 @@ void SimplePage::refresh() {
     const CollectKind k = b == camera_ ? CollectKind::CameraIntrinsics : b == camera_imu_ ? CollectKind::CameraImu : CollectKind::LidarImu;
     const auto* s = slot(k);
     const QString done = engine::uses_lidar(k) ? "  ✓ candidate" : "  ✓ done";  // never reads as final (docs/direction.md)
-    b->setText(QString("  %1  %2%3  ").arg(++n).arg(name_of(k), !s ? "" : s->reasons.empty() ? done : "  – out of date"));
+    b->setText(QString("  %1  %2%3  ").arg(++n).arg(name_of(k), !s ? "" : s->reasons.empty() ? done : unusable(*s) ? "  ✗ do not use" : "  – out of date"));
     b->setChecked(k == kind_);
   }
   source_label_->setText(!engine_ ? "" : settings_.live ? "Live sensors" : "Recording: " + QDir(qs(settings_.recording)).dirName());
@@ -459,7 +502,7 @@ void SimplePage::mark_next() {
   const auto as = [](QPushButton* b, bool next, const char* role = "main") { set_role(b, next && b->isEnabled() ? role : ""); };
   const bool enough = compute_->text() == "Compute", check = !check_->isHidden();
   as(check_, check);
-  const bool outdated = stage_ == Stage::InUse && panel_->tone() == Tone::Attention;
+  const bool outdated = stage_ == Stage::InUse && (panel_->tone() == Tone::Attention || panel_->tone() == Tone::Failed);
   as(start_, !check && (outdated || stage_ == Stage::Idle || stage_ == Stage::Failed || (stage_ == Stage::Collected && !enough)));
   as(compute_, enough);  // "Compute anyway" is not advised
   as(use_, true, use_->text() == "Use this result" ? "main" : "careful");
@@ -473,7 +516,7 @@ void SimplePage::set_stage(Stage s) {
   camera_imu_->setEnabled(engine_ && (!busy || kind_ == CollectKind::CameraImu));
   lidar_imu_->setEnabled(engine_ && (!busy || kind_ == CollectKind::LidarImu));
   settings_btn_->setEnabled(engine_ && !busy);
-  const bool blocked = (needs_camera_first(kind_) && !slot(CollectKind::CameraIntrinsics)) || (engine::uses_lidar(kind_) && settings_.live);
+  const bool blocked = camera_missing() || (engine::uses_lidar(kind_) && settings_.live);
   start_->setEnabled(engine_ && s != Stage::Computing && !blocked);
   start_->setText(s == Stage::Collecting ? "Stop" : s == Stage::Idle ? "Start collecting" : "Collect again");
   compute_->setVisible(s != Stage::Passed && s != Stage::Failed && s != Stage::InUse);
@@ -508,9 +551,10 @@ void SimplePage::show_idle() {
       return say("Which sensor?", Tone::Attention, qs(f.error().message));
     }
   }
-  if (needs_camera_first(kind_) && !slot(CollectKind::CameraIntrinsics)) {
-    say("Camera first", Tone::Attention, "This step needs the camera's own calibration. Do step 1 and press “Use this result”.");
-    return;
+  if (!s && camera_missing()) {
+    return say("Camera first", Tone::Attention,
+               !slot(CollectKind::CameraIntrinsics) ? "This step needs the camera's own calibration. Do step 1 and press “Use this result”."
+                                                    : "The camera's calibration is out of date. Do step 1 again and press “Use this result”.");
   }
   // After what is said of a result in use: where its sensors are.
   const auto drawn = [&] {
@@ -561,14 +605,28 @@ void SimplePage::show_idle() {
     hint_->setToolTip(qs(s->active.at));  // as it is stored
     return drawn();
   }
-  QStringList why;
-  for (const auto& r : s->reasons) {
-    QString line = qs(r);
-    for (const auto& x : engine_->store().workspace().sensors) line.replace(qs(x.id), qs(x.name));  // the ids are under Advanced, Status
-    why << line;
+  // Every reason in this page's words, the gravest first; that one says what to do.
+  std::vector<std::pair<int, NotValid>> all;
+  for (std::size_t i = 0; i < s->issues.size(); ++i) {
+    const auto issue = s->issues[i];
+    const auto words = not_valid(issue, i < s->upstream.size() ? s->upstream[i] : std::string());
+    all.emplace_back(words.unusable ? 0 : issue == engine::SlotIssue::BlockedByUpstream ? 1 : 2, words);
   }
-  say("Out of date", Tone::Attention, "Collect and compute again.", why);
-  drawn();
+  std::stable_sort(all.begin(), all.end(), [](const auto& a, const auto& b) { return a.first < b.first; });
+  QStringList why, said;
+  for (const auto& x : all) {
+    if (!why.contains(x.second.why)) why << x.second.why;
+  }
+  for (const auto& r : s->reasons) said << qs(r);
+  const bool never = unusable(*s);
+  QString to_do = all.empty() ? QString("Collect and compute again.") : all.front().second.to_do;
+  if (camera_missing()) to_do = not_valid(engine::SlotIssue::BlockedByUpstream, "camera_intrinsics").to_do;  // Start is off: nothing else can be done first
+  say(never ? "Do not use this result" : "Out of date", never ? Tone::Failed : Tone::Attention, to_do, why);
+  if (!never) {
+    drawn();
+    if (!details_->text().isEmpty()) said.prepend(details_->text());
+  }  // else not drawn: what is stored is not what was computed
+  set_details(said);
 }
 
 // Only the owner opens the gate (AGENTS.md): the page shows how and does not do it.
