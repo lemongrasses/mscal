@@ -91,6 +91,9 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Also since then: a picture refused in the corner asked for that is not far enough out says how much further, and to tilt. Before, the
   page went on asking for that corner without saying why nothing was taken (seen in a test on a slow computer: 303 px, 307 reached
   in another corner, about 325 needed).
+- Compared on seven recordings (2026-12-22): keeping the best of alike pictures instead of the first, by four rules. None mends the recording
+  that stops short of a corner, and no result gets clearly better, so the rule stays. What goes with enough reach is several visits to the
+  corners: `docs/evidence/alike_pictures.md`.
 - `radial_coverage` counts one hold of the board once since validator 1.3 (2026-12-22), and ENOUGH needs two visits to the corners.
   Before, two pictures of one moment could carry the outer part of the image alone: the rig's intrinsics of 162 pictures passed that way.
   Results in use stay in use. What changed, for which results, and why: `docs/evidence/corner_reach.md`.
