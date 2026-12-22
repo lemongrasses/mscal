@@ -74,6 +74,10 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   reaches does not count, nor that the earlier one like it is held out of the fit. The choice after Stop has the same rule.
 - Effect: ENOUGH comes late or not at all. A slow computer meets it more often, as it leaves out pictures.
 - Shown: the page and `mscal collect` then say to tilt the board differently. Which pictures are taken has not changed.
+- Since 2026-12-22 they also ask for each corner a second time, tilted another way, once the corners are far enough out (`docs/adr/0008`).
+- Also since then: a picture refused in the corner asked for that is not far enough out says how much further, and to tilt. Before, the
+  page went on asking for that corner without saying why nothing was taken (seen in a test on a slow computer: 303 px, 307 reached
+  in another corner, about 325 needed).
 - Open: whether reach should count, once for each visit to a corner. That changes which pictures calibrations are computed
   from, so the question is with the owner (asked 2026-12-22). Until it is answered the hint is the only help.
 

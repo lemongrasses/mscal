@@ -103,6 +103,11 @@ What follows from them (`judge_intrinsics_live`; the validator and its limits ar
 - ENOUGH is *entered* with a margin (`kLiveMargin`): 5 pictures more than the limit, tilt x 1.2, area x 1.1, error x 0.95, and
   the reach met by the third-farthest picture with 0.05 of a grid cell to spare; also by the pictures that are in the trial
   fit already, and with the print decided. It *stays* as long as the limits themselves are met.
+- Each corner twice (2026-12-22, KI-15): once the corners are far enough out, the page asks for the corner visited least, "once more,
+  tilted another way", until each has had two visits. A visit ends when the board has not been seen that far out there for 2 s; of
+  several corners the one visited longest ago is named, so that it is not the one the board is in. It is advice: while more
+  pictures are needed anyway it is the sentence, with ENOUGH a note, and it never takes ENOUGH back. Tilt and a corner not reached
+  come first. If all of the reach is one single visit, it comes before the advice on left/right, up/down and near.
 - The bars, the circles and the sentence show the limit that applies, so they never say "met" beside NOT ENOUGH.
 - The recording after Stop is judged by the plain limits, without the margin. Dropped pictures do not count in either.
 - When the answer about the print changes, the accepted pictures are searched again; those without the board then are given up.

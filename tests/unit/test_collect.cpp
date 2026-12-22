@@ -812,29 +812,125 @@ TEST(CollectVerdictTest, NotesOfAResultDecideNothing) {
   }
 }
 
-// A picture that reaches far out and is held still, but is like one taken before, is not taken: asking for the corner again
-// would lead nowhere.
+// Far enough out, but a corner was visited once, or never: the page asks for it again, tilted another way. Advice only (KI-15).
+TEST(CollectVerdictTest, ACornerIsAskedForASecondTime) {
+  CaptureCoverage c;
+  c.x = c.y = c.size = c.skew = 1, c.accepted = 12;  // of 15
+  RadialReach r;
+  r.width = 640, r.height = 480, r.centre_x = 322, r.centre_y = 238;
+  r.state = RadialReach::State::Tolerated, r.area_px = 400, r.cell_px = 80, r.supported_px = 325, r.covered = 0.8;
+  r.quarter_px = {330, 340, 350, 345};
+  const TrialFit t{10, true, 8.0, 0.3};
+  const auto next = [&](std::array<std::size_t, 4> visits, std::array<std::int64_t, 4> last = {}) {
+    r.visits = visits, r.last_visit_ns = last;
+    return judge_intrinsics(c, r, t);
+  };
+  auto v = next({2, 2, 1, 3});
+  EXPECT_FALSE(v.enough);
+  EXPECT_EQ(v.next, "Bring the board into the bottom right corner once more, tilted another way.");
+  EXPECT_EQ(v.corner, 2);
+  ASSERT_TRUE(v.map.go_to.has_value());  // the arrow says the same
+  EXPECT_GT((*v.map.go_to)[0], r.centre_x);
+  EXPECT_GT((*v.map.go_to)[1], r.centre_y);
+  EXPECT_NE(next({2, 0, 1, 3}).next.find("top right corner too"), std::string::npos) << v.next;
+  // Not the corner the board is in: that would be the same visit.
+  EXPECT_EQ(next({1, 1, 1, 1}, {900, 300, 400, 500}).corner, 1);
+  EXPECT_EQ(next({2, 2, 2, 2}).next.rfind("Keep going", 0), 0u);
+  EXPECT_EQ(next({0, 0, 0, 0}).next.rfind("Keep going", 0), 0u);  // not counted
+  // A picture there that is refused as like an earlier one says so, once it is as far out as is needed.
+  v = next({2, 2, 1, 3});
+  CaptureFrame f;
+  f.detected = true, f.corners = {{322 + 200, 238 + 250.5F}};  // 320.6 px: more than the 320 needed, less than the 325 reached
+  ASSERT_TRUE(ask_for_another_pose(v, f));
+  EXPECT_EQ(v.next.rfind("Tilt the board differently here", 0), 0u) << v.next;
+  // The other things come first, unless all of the reach is one visit.
+  c.x = 0.5, c.x_min = 0.3, c.x_max = 0.8;
+  EXPECT_NE(next({1, 1, 1, 1}).next.find("far left"), std::string::npos);
+  EXPECT_NE(next({0, 0, 1, 0}).next.find("top left corner too"), std::string::npos);
+  c.x = 1;
+  // It never takes ENOUGH back.
+  c.accepted = 30;
+  v = next({0, 0, 1, 0});
+  EXPECT_TRUE(v.enough);
+  EXPECT_EQ(v.next, "Press Compute.");
+  EXPECT_FALSE(v.map.go_to.has_value());
+  ASSERT_EQ(v.notes.size(), 1u);
+  EXPECT_EQ(v.notes[0], "For an even better result: Bring the board right into the top left corner too.");
+  EXPECT_TRUE(next({2, 2, 2, 2}).notes.empty());
+  // Not while the corners are not reached: then the furthest from it is asked for, as before.
+  r.state = RadialReach::State::Short, r.supported_px = 300;
+  EXPECT_EQ(next({0, 0, 0, 1}).next, "Bring the board right into the top left corner of the picture.");
+}
+
+// A visit is a stretch of time in which the board is seen far out in a corner, however many pictures are taken in it.
+TEST(CollectVerdictTest, VisitsToACornerAreCounted) {
+  const auto in_the_corner = [](double tilt, double from_the_edge) {
+    std::vector<mscal::testing::Pose> p(1);
+    p[0].rvec = {0.45, tilt, 0.1}, p[0].tvec = {-0.12, -0.07, 0.6};
+    mscal::testing::push_to_edges(p, 8 * 0.03, 5 * 0.03, mscal::testing::kK, {640, 480}, 1, 0.045, from_the_edge);  // bottom right
+    return mscal::testing::render_checkerboard(mscal::testing::kK, p[0], 6, 9, 0.03, {640, 480});
+  };
+  const cv::Mat first = in_the_corner(-0.35, 1), other = in_the_corner(0.35, 1), middle = in_the_corner(-0.35, 150);
+  auto s = CaptureSession::live(kBoard).value();
+  s->set_declared_area(360);  // so 280 px are far enough out
+  double t = 0;
+  const auto push = [&](const cv::Mat& m, double after_s, bool take) {
+    t += after_s;
+    const auto f = s->push(sample(m, static_cast<std::int64_t>(1e9 * t))).value();
+    EXPECT_TRUE(f.detected);
+    if (take) EXPECT_TRUE(s->accept(f.index).ok());
+    return s->radial_reach();
+  };
+  using Visits = std::array<std::size_t, 4>;
+  EXPECT_EQ(push(middle, 1, true).visits, (Visits{0, 0, 0, 0}));
+  auto r = push(first, 1, true);
+  EXPECT_EQ(r.visits, (Visits{0, 0, 1, 0}));
+  push(middle, 0.1, true);
+  EXPECT_EQ(push(other, 0.1, true).visits, (Visits{0, 0, 1, 0}));  // gone for a moment, tilted: one visit
+  for (int i = 0; i < 30; ++i) push(first, 0.5, false);             // stays there, nothing taken
+  EXPECT_EQ(push(other, 0.5, true).visits, (Visits{0, 0, 1, 0}));
+  for (int i = 0; i < 6; ++i) push(middle, 0.5, false);
+  EXPECT_EQ(push(first, 0.5, false).visits, (Visits{0, 0, 1, 0}));  // there again, but no picture taken
+  r = push(other, 0.5, true);
+  EXPECT_EQ(r.visits, (Visits{0, 0, 2, 0}));
+  EXPECT_EQ(r.last_visit_ns[2], static_cast<std::int64_t>(1e9 * t));
+}
+
+// A picture held still in the corner asked for, but like one taken before, is not taken: asking for the corner again would lead
+// nowhere. The page says what to change. Seen 2026-12-22 on a slow computer: 303 px there, 307 reached elsewhere, 325 needed.
 TEST(CollectVerdictTest, ARefusedPictureInACornerSaysWhatToChange) {
   CollectVerdict v;
   v.corner = 0;
   v.map.go_to = {{30, 30}};
   v.next = "Bring the board right into the top left corner of the picture.";
-  v.map.centre_x = 320, v.map.centre_y = 240, v.map.reached_px = 300;
+  v.map.width = 640, v.map.height = 480, v.map.centre_x = 320, v.map.centre_y = 240, v.map.reached_px = 307, v.map.needed_px = 325;
   const std::string corner = v.next;
-  CaptureFrame f;
-  f.detected = true;
-  f.corners = {{320, 240}, {320, 10}};  // 230 px: nearer than what is reached
-  EXPECT_FALSE(ask_for_another_pose(v, f));
+  const auto refused = [](double px) {  // towards the top left
+    CaptureFrame f;
+    f.detected = true;
+    f.corners = {{330, 250}, {static_cast<float>(320 - 0.8 * px), static_cast<float>(240 - 0.6 * px)}};
+    return f;
+  };
+  EXPECT_FALSE(ask_for_another_pose(v, refused(240)));  // more than a grid cell (80 px) short
   EXPECT_EQ(v.next, corner);
-  f.corners.push_back({20, 40});  // 361 px, top left
   for (const std::optional<int> asked : {std::optional<int>(3), std::optional<int>()}) {  // another corner, or something else
-    CollectVerdict other = v;
-    other.corner = asked;
-    EXPECT_FALSE(ask_for_another_pose(other, f));
-    EXPECT_EQ(other.next, corner);
-    EXPECT_TRUE(other.map.go_to.has_value());
+    for (const double px : {303.0, 361.0}) {
+      CollectVerdict other = v;
+      other.corner = asked;
+      EXPECT_FALSE(ask_for_another_pose(other, refused(px)));
+      EXPECT_EQ(other.next, corner);
+      EXPECT_TRUE(other.map.go_to.has_value());
+    }
   }
-  ASSERT_TRUE(ask_for_another_pose(v, f));
+  // Short of it, whether it is the furthest so far or not: how much further. The arrow stays.
+  for (const auto& [px, percent] : {std::pair{303.0, "4 %"}, {315.0, "2 %"}, {324.9, "1 %"}}) {
+    CollectVerdict nearly = v;
+    ASSERT_TRUE(ask_for_another_pose(nearly, refused(px)));
+    EXPECT_EQ(nearly.next.rfind(std::string("Further into the top left corner, by about ") + percent, 0), 0u) << nearly.next;
+    EXPECT_NE(nearly.next.find("tilt"), std::string::npos);
+    EXPECT_TRUE(nearly.map.go_to.has_value());
+  }
+  ASSERT_TRUE(ask_for_another_pose(v, refused(326)));
   EXPECT_EQ(v.next.rfind("Tilt the board differently here", 0), 0u) << v.next;
   EXPECT_FALSE(v.map.go_to.has_value());  // it is there
 }

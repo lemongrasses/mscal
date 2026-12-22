@@ -104,6 +104,11 @@ struct RadialReach {
   double extrapolation_ratio = 0;     // area / supported (Advisory check, <= 1.5); 0 without data
   // Furthest corner from the centre in each quarter of the image: up-left, up-right, down-right, down-left.
   std::array<double, 4> quarter_px{};
+  // Separate visits to each corner of the picture with a picture taken there as far out as radial_coverage needs (the area less one
+  // cell; in a corner of the image nearer than that, one cell less than the corner), those held out counted too. A visit ends when
+  // the board has not been seen that far out there for 2 s. Zero with `fitted_only`: not counted.
+  std::array<std::size_t, 4> visits{};
+  std::array<std::int64_t, 4> last_visit_ns{};  // the last such picture taken; 0: none
   double covered = 0;  // coverage_fraction: share of the lit image's grid cells with a corner in them
   int width = 0, height = 0;  // image size; 0 before the first frame
   // Those cells, row by row: whether one counts (its centre is lit) and whether a corner was in it.
@@ -215,6 +220,7 @@ class CaptureSession {
   model::Json task_thresholds(const model::Json& base = model::Json::object()) const;
 
  private:
+  void count_visits(RadialReach& r, const std::vector<std::size_t>& dropped) const;
   struct Impl;
   explicit CaptureSession(std::unique_ptr<Impl> impl);
   std::unique_ptr<Impl> impl_;

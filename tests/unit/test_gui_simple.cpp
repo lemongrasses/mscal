@@ -744,32 +744,46 @@ TEST_F(GuiSimple, TheProgramComputesOnlyWhatIsEnoughUnlessAsked) {
   }
 }
 
-// Each corner was taken from a little further in, and the board comes back in the same pose, now far enough out: it is refused
-// as not new, and the page says what to change.
-TEST_F(GuiSimple, ACornerShownTheSameWayAgainIsExplained) {
-  open_with_board();
-  source([](ScriptedDevice& d) {
-    d.images = board_images(20);
-    for (const int far_out : {16, 2, 0}) d.images.erase(d.images.begin() + far_out);
-    const auto in_the_corners = [](double from_the_edge) {
-      std::vector<mscal::testing::Pose> p(4);
-      for (auto& x : p) x.rvec = {0.45, -0.35, 0.1}, x.tvec = {-0.12, -0.07, 0.6};
-      mscal::testing::push_to_edges(p, 8 * 0.03, 5 * 0.03, mscal::testing::kK, {640, 480}, 1, 0.045, from_the_edge);
-      std::vector<cv::Mat> out;
-      for (const auto& x : p) out.push_back(mscal::testing::render_checkerboard(mscal::testing::kK, x, 6, 9, 0.03, {640, 480}));
-      return out;
+// Each corner was taken, 309 px far out where 325 are needed, and the board comes back in the same pose: once no further out, once
+// 342 px. All are refused as not new (novelty 0 and 0.12; over 0.2 is new), and in the corner asked for the page says what to
+// change. The source is in step with the page: at its own pace the page skipped other pictures on every computer, and on slow ones
+// the hint never came. The four corners are alike and no other picture reaches further: it does not matter which is asked for.
+class GuiSimpleCorner : public GuiSimple {
+ protected:
+  void comes_back(double from_the_edge, const std::string& says, const char* picture) {
+    open_with_board();
+    std::atomic<std::size_t> looked_at{0};
+    source([&](ScriptedDevice& d) {
+      d.images = board_images(20);
+      for (const int far_out : {18, 16, 8, 2, 0}) d.images.erase(d.images.begin() + far_out);
+      const auto in_the_corners = [](double edge) {
+        std::vector<mscal::testing::Pose> p(4);
+        for (auto& x : p) x.rvec = {0, 0, 0}, x.tvec = {-0.12, -0.075, 0.6};
+        mscal::testing::push_to_edges(p, 8 * 0.03, 5 * 0.03, mscal::testing::kK, {640, 480}, 1, 0.045, edge);
+        std::vector<cv::Mat> out;
+        for (const auto& x : p) out.push_back(mscal::testing::render_checkerboard(mscal::testing::kK, x, 6, 9, 0.03, {640, 480}));
+        return out;
+      };
+      for (auto& img : in_the_corners(28)) d.images.push_back(img);
+      d.more = in_the_corners(from_the_edge);
+      d.repeats = 4;
+      d.finite = false;
+      d.go_on = [] { return true; };
+      d.looked_at = &looked_at;
+    });
+    b("simple_start")->click();
+    const auto explained = [&] {
+      looked_at = page().looked_at();
+      return text("simple_hint").rfind(says, 0) == 0;
     };
-    for (auto& img : in_the_corners(40)) d.images.push_back(img);
-    d.more = in_the_corners(4);
-    d.repeats = 4;
-    d.finite = false;
-    d.go_on = [] { return true; };
-  });
-  b("simple_start")->click();
-  ASSERT_TRUE(wait_until([&] { return text("simple_hint").rfind("Tilt the board differently here", 0) == 0; }, kHang)) << text("simple_hint");
-  EXPECT_EQ(headline(), "NOT ENOUGH YET");
-  shot("4a_tilt_differently");
-}
+    EXPECT_TRUE(wait_until(explained, kHang)) << text("simple_hint");
+    EXPECT_EQ(headline(), "NOT ENOUGH YET");
+    shot(picture);
+    page().release();  // the source still looks at looked_at
+  }
+};
+TEST_F(GuiSimpleCorner, ShownTheSameWayAgainFarEnoughOut) { comes_back(4, "Tilt the board differently here", "4a_tilt_differently"); }
+TEST_F(GuiSimpleCorner, ShownTheSameWayAgainNotFarEnoughOut) { comes_back(28, "Further into the ", "4b_further"); }
 
 }  // namespace
 }  // namespace mscal::gui

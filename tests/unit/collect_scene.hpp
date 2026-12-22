@@ -101,6 +101,9 @@ class ScriptedDevice final : public devices::Device {
   std::function<bool()> go_on;
   std::vector<cv::Mat> more;
   std::atomic<std::size_t>* count = nullptr;  // of the images sent, for the test
+  // In step with who looks on: a picture is sent once this many before it were looked at, and by its own time it is 50 ms after
+  // the last. So the same pictures are searched, in the same order and as far apart, on every computer. Without IMU.
+  const std::atomic<std::size_t>* looked_at = nullptr;
   std::chrono::milliseconds pause{30};  // at least; see hold()
 
   devices::DeviceIdentity identity() const override { return {"test", "", "scripted", "", "", "simulated"}; }
@@ -121,10 +124,12 @@ class ScriptedDevice final : public devices::Device {
       std::int64_t image_time = 0;
       const auto send = [&](const cv::Mat& img) {
         if (++sent == images.size() / 2) silent_from = now();
-        const auto gap = hold(img);
+        const auto gap = looked_at ? std::chrono::milliseconds(0) : hold(img);
         for (int r = 0; r < repeats && !stop_; ++r) {
           std::this_thread::sleep_for(gap);
-          const std::int64_t t = now();
+          while (looked_at && !stop_ && *looked_at < images_sent) std::this_thread::sleep_for(std::chrono::milliseconds(1));
+          if (looked_at && stop_) break;
+          const std::int64_t t = looked_at ? t0 + static_cast<std::int64_t>(images_sent) * 50'000'000 : now();
           for (; with_imu && last_imu < t; last_imu += 5'000'000) {
             auto s = imu_at(t0, last_imu, every_axis);
             if (silent_from && last_imu >= silent_from && last_imu < silent_from + static_cast<std::int64_t>(imu_gap_s * 1e9)) continue;

@@ -1139,6 +1139,7 @@ int main(int argc, char** argv) {
                       st.camera_frames, st.camera_hz, st.imu_samples, st.imu_hz, st.analysed, st.with_target, st.taken,
                       st.verdict.enough ? "ENOUGH" : "not enough", st.verdict.next.c_str());
         }
+        if (st.verdict.enough) for (const auto& n : st.verdict.notes) std::printf("         %s\n", n.c_str());
         std::fflush(stdout);
       }
       std::this_thread::sleep_for(std::chrono::milliseconds(100));

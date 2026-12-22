@@ -690,6 +690,7 @@ class SimplePage : public Page {
   void leave_unfinished();
   void review();  // the pictures of the calibration shown; a changed choice is calculated at once
   void set_source(std::function<Result<std::unique_ptr<devices::Device>>(engine::CollectKind)> f) { source_ = std::move(f); }
+  std::size_t looked_at() const { return collector_ ? collector_->status().analysed : 0; }  // pictures of this collection
 
  signals:
   void advanced();

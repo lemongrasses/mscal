@@ -5,6 +5,7 @@
 #include <optional>
 #include <mutex>
 #include <functional>
+#include <limits>
 #include <chrono>
 #include <future>
 #include <atomic>
@@ -671,6 +672,44 @@ const char* to_string(RadialReach::State s) {
 
 void CaptureSession::set_declared_area(double radius_px) { impl_->opt.declared_area_px = std::max(0.0, radius_px); }
 
+void CaptureSession::count_visits(RadialReach& r, const std::vector<std::size_t>& dropped) const {
+  constexpr std::int64_t kApartNs = 2'000'000'000;
+  const auto& frames = impl_->cache;
+  if (frames.size() < 2) return;
+  // A recording judged from some of its pictures only: further apart than 2 s, each would be a visit of its own.
+  std::int64_t first = std::numeric_limits<std::int64_t>::max(), last = std::numeric_limits<std::int64_t>::min();
+  for (const auto& [i, f] : frames) first = std::min(first, f.timestamp_ns), last = std::max(last, f.timestamp_ns);
+  const std::int64_t apart = std::max(kApartNs, (last - first) / static_cast<std::int64_t>(frames.size() - 1) * 5 / 2);
+  std::array<double, 4> need{};
+  for (std::size_t q = 0; q < 4; ++q) {
+    const double dx = (q == 1 || q == 2 ? r.width : 0) - r.centre_x, dy = (q >= 2 ? r.height : 0) - r.centre_y;
+    need[q] = std::min(r.area_px, std::hypot(dx, dy)) - r.cell_px;
+    need[q] = need[q] > 0 ? need[q] * need[q] : std::numeric_limits<double>::infinity();
+  }
+  std::array<std::int64_t, 4> seen{};     // there, last
+  std::array<bool, 4> any{}, counted{};   // seen at all; a picture was taken in the present visit
+  for (const auto& [i, f] : frames) {
+    if (!f.detected) continue;
+    std::array<bool, 4> there{};
+    for (const auto& c : f.corners) {
+      const double dx = c[0] - r.centre_x, dy = c[1] - r.centre_y;
+      const std::size_t q = dy >= 0 ? (dx >= 0 ? 2 : 3) : (dx >= 0 ? 1 : 0);
+      there[q] = there[q] || dx * dx + dy * dy >= need[q];
+    }
+    if (std::none_of(there.begin(), there.end(), [](bool b) { return b; })) continue;
+    const auto among = [i = i](const std::vector<std::size_t>& v) { return std::find(v.begin(), v.end(), i) != v.end(); };
+    const bool taken = among(impl_->accepted) && !among(dropped);
+    for (std::size_t q = 0; q < 4; ++q) {
+      if (!there[q]) continue;
+      if (!any[q] || f.timestamp_ns - seen[q] > apart) counted[q] = false;
+      any[q] = true, seen[q] = f.timestamp_ns;
+      if (!taken) continue;
+      if (!counted[q]) counted[q] = true, ++r.visits[q];
+      r.last_visit_ns[q] = f.timestamp_ns;
+    }
+  }
+}
+
 RadialReach CaptureSession::radial_reach(const TrialFit* trial, bool fitted_only) const {
   namespace ci = algorithms::camera_intrinsics;
   RadialReach r;
@@ -715,6 +754,7 @@ RadialReach CaptureSession::radial_reach(const TrialFit* trial, bool fitted_only
   r.columns = grid.columns, r.rows = grid.rows;
   for (const auto& cell : grid.cells) r.cells.push_back({cell.counted, cell.hit});
   if (r.supported_px <= 0) return r;  // NoData
+  if (!fitted_only) count_visits(r, trial && trial->solved ? trial->dropped : std::vector<std::size_t>());
   r.extrapolated_px = std::max(0.0, r.area_px - r.supported_px);
   r.extrapolation_ratio = r.area_px / r.supported_px;
   r.state = r.supported_px >= r.area_px              ? RadialReach::State::Reached

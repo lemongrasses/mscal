@@ -16,6 +16,7 @@
 #include <optional>
 #include <sstream>
 #include <thread>
+#include <tuple>
 
 #include <opencv2/imgproc.hpp>
 
@@ -137,20 +138,39 @@ CollectVerdict judge_intrinsics(const CaptureCoverage& c, const RadialReach& r, 
     better = std::string("Move the board to the ") + (top ? "top" : "bottom") + " of the picture.";
     better_at = {0.5 * r.width, (top ? 0.1 : 0.9) * r.height};
   }
+  // Towards that corner of the picture, on the circle to reach.
+  const auto point_to = [&](std::size_t q) {
+    const double dx = (q == 1 || q == 2 ? r.width : 0) - r.centre_x, dy = (q >= 2 ? r.height : 0) - r.centre_y;
+    const double k = std::min(1.0, m.needed_px / std::max(1.0, std::hypot(dx, dy)));
+    v.corner = static_cast<int>(q);
+    m.go_to = {r.centre_x + k * dx, r.centre_y + k * dy};
+  };
+  // Far enough out, but some corner was visited less than twice (KI-15): advice, it does not decide. The one visited least; of
+  // several the one visited longest ago, so that it is not the corner the board is in.
+  std::string again;
+  std::size_t again_in = 0;
+  const std::size_t visits = std::accumulate(r.visits.begin(), r.visits.end(), std::size_t{0});  // 0: not counted
+  if (reached && visits > 0) {
+    for (std::size_t q = 1; q < 4; ++q) {
+      if (std::tie(r.visits[q], r.last_visit_ns[q]) < std::tie(r.visits[again_in], r.last_visit_ns[again_in])) again_in = q;
+    }
+    if (r.visits[again_in] == 0) again = std::string("Bring the board right into the ") + quarter[again_in] + " corner too.";
+    else if (r.visits[again_in] == 1) again = std::string("Bring the board into the ") + quarter[again_in] + " corner once more, tilted another way.";
+  }
+  const bool one_visit = !again.empty() && visits == 1;  // all of the reach rests on it
   if (c.accepted == 0) v.next = "Show the whole board to the camera and hold it still for a moment.";
   else if (t.solved && !tilted) v.next = "Tilt the board more: turn its left side, then its top, 20 to 40 degrees away from you.";
   else if (c.accepted >= 8 && !reached) {
-    v.corner = static_cast<int>(far);
     v.next = std::string("Bring the board right into the ") + quarter[far] + " corner of the picture.";
-    // On the circle to reach, towards that corner of the picture.
-    const double dx = (far == 1 || far == 2 ? r.width : 0) - r.centre_x, dy = (far >= 2 ? r.height : 0) - r.centre_y;
-    const double k = std::min(1.0, m.needed_px / std::max(1.0, std::hypot(dx, dy)));
-    m.go_to = {r.centre_x + k * dx, r.centre_y + k * dy};
-  } else if (!v.enough && !better.empty()) v.next = better, m.go_to = better_at;
+    point_to(static_cast<std::size_t>(far));
+  } else if (!v.enough && one_visit) v.next = again, point_to(again_in);
+  else if (!v.enough && !better.empty()) v.next = better, m.go_to = better_at;
+  else if ((!covered || c.accepted < pictures) && !again.empty()) v.next = again, point_to(again_in);
   else if (!covered || c.accepted < pictures || !t.solved) v.next = "Keep going: show the board in a few more places.";
   else if (!fits) v.next = "The pictures do not fit together: check the board in Settings.";
   else v.next = "Press Compute.";
   if (m.width == 0) m.go_to.reset();  // no picture yet
+  if (v.enough && (one_visit || better.empty()) && !again.empty()) better = again;
   if (v.enough && !better.empty()) v.notes.push_back("For an even better result: " + better);
   return v;
 }
@@ -162,9 +182,17 @@ bool ask_for_another_pose(CollectVerdict& v, const CaptureFrame& f) {
     const double dx = c[0] - v.map.centre_x, dy = c[1] - v.map.centre_y;
     if ((dy >= 0 ? (dx >= 0 ? 2 : 3) : (dx >= 0 ? 1 : 0)) == *v.corner) far = std::max(far, std::hypot(dx, dy));
   }
-  if (far <= v.map.reached_px) return false;
-  v.map.go_to.reset();  // the board is there
-  v.next = "Tilt the board differently here: a picture like this one is taken already.";
+  if (far >= v.map.needed_px) {
+    v.map.go_to.reset();  // the board is there
+    v.next = "Tilt the board differently here: a picture like this one is taken already.";
+    return true;
+  }
+  // Nearly there. Further away, asking for the corner says it all.
+  const double short_px = v.map.needed_px - far;
+  if (far <= 0 || short_px > std::min(v.map.width / 8.0, v.map.height / 6.0)) return false;
+  const char* quarter[4] = {"top left", "top right", "bottom right", "bottom left"};
+  v.next = std::string("Further into the ") + quarter[*v.corner] + " corner, by about " + fmt("%.0f", std::ceil(100 * short_px / v.map.width)) +
+           " % of the picture's width, and tilt the board another way: a picture like this one is taken already.";
   return true;
 }
 
