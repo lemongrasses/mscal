@@ -11,6 +11,7 @@
 #include <QListWidget>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QRegularExpression>
 #include <QSplitter>
 #include <QTextBrowser>
 #include <QTreeWidget>
@@ -369,6 +370,7 @@ void WorkflowPage::show_step(int index) {
   task_btn_->setEnabled(false);
   result_btn_->setEnabled(false);
   export_btn_->setEnabled(false);
+  details_->setToolTip({});
   if (!valid) {
     selected_slot_.clear();
     details_->setHtml(plan_.steps.empty() ? "<p>No calibration steps yet.</p>" : "<p>Select a calibration.</p>");
@@ -383,10 +385,22 @@ void WorkflowPage::show_step(int index) {
   QStringList sensors;
   for (const auto& id : s.sensors) sensors << qs(names.count(id) ? names[id] : id);
   const auto lk = look(s);
+  // The engine's sentences hold times as they are stored; they are shown as on the other pages, the stored ones behind the text.
+  QStringList stored;
+  const auto words = [&](const std::string& said) {
+    static const QRegularExpression time("\\b\\d{4}-\\d\\d-\\d\\dT\\d\\d:\\d\\d:\\d\\d(\\.\\d+)?Z");
+    QString text = qs(said);
+    for (auto all = time.globalMatch(qs(said)); all.hasNext();) {
+      const QString t = all.next().captured();
+      text.replace(t, local_time(ss(t)));
+      stored << t;
+    }
+    return text.toHtmlEscaped();
+  };
 
   QString h = QString("<h3 style='margin:0'>%1</h3><p style='margin:2px 0'>%2 &nbsp; <span style='color:%3'><b>%4</b></span></p>")
                   .arg(qs(s.title).toHtmlEscaped(), sensors.join(" + "), lk.color, lk.text);
-  h += "<p>" + qs(s.summary).toHtmlEscaped() + "</p>";
+  h += "<p>" + words(s.summary) + "</p>";
   if (!s.caution.empty()) {
     h += QString("<p style='%1padding:4px'><b>Caution:</b> ").arg(kCautionBox) + qs(s.caution).toHtmlEscaped() + "</p>";
   }
@@ -428,10 +442,11 @@ void WorkflowPage::show_step(int index) {
   h += "</table>";
   if (!s.details.empty()) {
     h += "<ul style='margin-top:4px'>";
-    for (const auto& d : s.details) h += "<li>" + qs(d).toHtmlEscaped() + "</li>";
+    for (const auto& d : s.details) h += "<li>" + words(d) + "</li>";
     h += "</ul>";
   }
   details_->setHtml(h);
+  details_->setToolTip(stored.join("\n"));
 
   action_btn_->setText(action_label(s.action));
   action_btn_->setVisible(s.action != StepAction::None);

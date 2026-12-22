@@ -19,6 +19,7 @@
 #include <QProgressBar>
 #include <QDoubleSpinBox>
 #include <QTableWidget>
+#include <QTextBrowser>
 #include <QTreeWidget>
 
 #include <opencv2/calib3d.hpp>
@@ -185,6 +186,9 @@ TEST(GuiFlow, EmptyWorkspaceToExportAndReopen) {
     // Export from the Workflow page.
     open_tab(w, "Workflow");
     wf->select_step(step_of(wf, "camera_intrinsics")->slot_key);
+    const auto* details = wf->findChild<QTextBrowser*>("details");
+    ASSERT_TRUE(details->toolTip().endsWith("Z")) << details->toolTip().toStdString();
+    EXPECT_TRUE(details->toPlainText().contains("Adopted on " + local_time(ss(details->toolTip())) + ".")) << details->toPlainText().toStdString();
     on_modal([&](QWidget* m) {
       auto* fd = qobject_cast<QFileDialog*>(m);
       ASSERT_NE(fd, nullptr);
