@@ -23,6 +23,7 @@
 #include <optional>
 
 #include "gui.hpp"
+#include "look.hpp"
 
 namespace mscal::gui {
 namespace {
@@ -264,8 +265,13 @@ TaskPage::TaskPage(QWidget* parent) : Page(parent) {
   new QVBoxLayout(advanced_host_);
   advanced_host_->layout()->setContentsMargins(0, 0, 0, 0);
   adv_lay->addWidget(advanced_host_);
-  connect(advanced_box_, &QGroupBox::toggled, advanced_host_, &QWidget::setVisible);
-  advanced_host_->setVisible(false);
+  const auto unfold = [this, adv_lay, open = adv_lay->contentsMargins()](bool on) {  // closed it is only its tick box, not an empty frame
+    advanced_host_->setVisible(on);
+    adv_lay->setContentsMargins(on ? open : QMargins());
+    set_role(advanced_box_, on ? "" : "closed");
+  };
+  connect(advanced_box_, &QGroupBox::toggled, advanced_box_, unfold);
+  unfold(false);
   right->addWidget(advanced_box_);
 
   auto* acc_box = new QGroupBox("Acceptance checks (declared by the algorithm)");

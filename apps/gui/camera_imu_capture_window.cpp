@@ -17,6 +17,7 @@
 #include <cmath>
 
 #include "gui.hpp"
+#include "look.hpp"
 
 namespace mscal::gui {
 
@@ -88,7 +89,6 @@ CameraImuCaptureWindow::CameraImuCaptureWindow(Engine& engine, std::unique_ptr<e
   name_row->addWidget(name_);
   right->addLayout(name_row);
   calibrate_ = new QPushButton("Calibrate");
-  calibrate_->setStyleSheet("QPushButton:enabled{background:#5ef3c0;font-weight:bold}");
   auto* close = new QPushButton("Close");
   right->addWidget(calibrate_);
   right->addWidget(close);
@@ -177,6 +177,7 @@ void CameraImuCaptureWindow::show_frame(std::size_t index) {
   for (const auto& line : st.hints) h += "• " + qs(line).toHtmlEscaped() + "<br>";
   hints_->setText(h);
   calibrate_->setEnabled(st.enough);
+  set_role(calibrate_, calibrate_->isEnabled() ? "main" : "");
   calibrate_->setToolTip(st.enough ? "Create the camera-IMU task over this recording"
                                    : "The weakest rotation direction must meet the excitation check with the target in view");
 }

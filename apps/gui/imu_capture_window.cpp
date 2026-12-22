@@ -14,6 +14,7 @@
 #include <cmath>
 
 #include "gui.hpp"
+#include "look.hpp"
 
 namespace mscal::gui {
 namespace {
@@ -114,7 +115,6 @@ ImuCaptureWindow::ImuCaptureWindow(Engine& engine, std::unique_ptr<engine::ImuCa
   name_row->addWidget(name_);
   right->addLayout(name_row);
   calibrate_ = new QPushButton("Calibrate");
-  calibrate_->setStyleSheet("QPushButton:enabled{background:#5ef3c0;font-weight:bold}");
   auto* close = new QPushButton("Close");
   right->addWidget(calibrate_);
   right->addWidget(close);
@@ -166,6 +166,7 @@ void ImuCaptureWindow::show_position(double t_s) {
   hints_->setText(h);
   // Calibrate over the whole recording's longest segment at rest, once it meets the duration check.
   calibrate_->setEnabled(session_->status().enough && position_ >= session_->length_s() - 1e-9);
+  set_role(calibrate_, calibrate_->isEnabled() ? "main" : "");
   calibrate_->setToolTip(calibrate_->isEnabled() ? "Create the IMU noise task over the longest segment at rest"
                                                  : "Replay to the end; the longest segment at rest must meet the duration check");
 }

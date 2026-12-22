@@ -151,7 +151,7 @@ while the validator uses the solved principal point.
 
 ![Capture window, coverage good](img/06_capture_ready.jpg)
 
-**Calibrate** turns green when every bar is full or at least 40 frames are kept. It's still better to
+**Calibrate** turns blue when every bar is full or at least 40 frames are kept. It's still better to
 fill the bars as far as the recording allows. **Task name** names the task that will hold exactly
 these frames. Click **Calibrate**: the window closes and the run starts.
 

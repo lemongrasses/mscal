@@ -17,6 +17,7 @@
 #include <QVBoxLayout>
 
 #include "gui.hpp"
+#include "look.hpp"
 
 namespace mscal::gui {
 namespace {
@@ -116,8 +117,7 @@ WorkflowPage::WorkflowPage(QWidget* parent) : Page(parent) {
   next_btn_ = new QPushButton;
   next_btn_->setObjectName("next_button");
   next_btn_->setMinimumHeight(36);
-  next_btn_->setStyleSheet("QPushButton{background:#1a73e8;color:white;font-weight:bold;padding:4px 18px;border-radius:4px}"
-                           "QPushButton:disabled{background:#c8c8c8}");
+  set_role(next_btn_, "main");
   nl->addWidget(next_btn_, 0, Qt::AlignVCenter);
   lay->addWidget(next_box);
 

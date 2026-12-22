@@ -21,6 +21,7 @@
 #include <QVBoxLayout>
 
 #include "gui.hpp"
+#include "look.hpp"
 
 namespace mscal::gui {
 
@@ -415,7 +416,7 @@ void CaptureWindow::refresh_bars() {
   reach_label_->setText(text + estimate);
   if (reviewing()) bar_reach_->setToolTip(text + estimate);
   calibrate_->setEnabled(c.accepted >= 10);
-  calibrate_->setStyleSheet(c.good_enough ? "background: #3c9; font-weight: bold;" : "");
+  set_role(calibrate_, c.good_enough && calibrate_->isEnabled() ? "main" : "");
 }
 
 void CaptureWindow::calibrate() {

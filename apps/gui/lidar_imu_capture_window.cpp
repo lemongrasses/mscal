@@ -18,6 +18,7 @@
 #include <cmath>
 
 #include "gui.hpp"
+#include "look.hpp"
 
 namespace mscal::gui {
 namespace {
@@ -130,7 +131,6 @@ LidarImuCaptureWindow::LidarImuCaptureWindow(Engine& engine, std::unique_ptr<eng
   name_row->addWidget(name_);
   right->addLayout(name_row);
   calibrate_ = new QPushButton("Calibrate");
-  calibrate_->setStyleSheet("QPushButton:enabled{background:#5ef3c0;font-weight:bold}");
   auto* close = new QPushButton("Close");
   right->addWidget(calibrate_);
   right->addWidget(close);
@@ -194,6 +194,7 @@ void LidarImuCaptureWindow::show_scan(std::size_t index) {
   hints_->setText(h);
   const bool at_end = index + 1 >= session_->scan_count();
   calibrate_->setEnabled(st.enough && at_end);
+  set_role(calibrate_, calibrate_->isEnabled() ? "main" : "");
   calibrate_->setToolTip(calibrate_->isEnabled() ? "Create the LiDAR-IMU task over the whole recording"
                                                  : "Replay to the end; both excitations and the scan pairs must meet their checks");
 }

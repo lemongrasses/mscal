@@ -12,6 +12,7 @@
 
 #include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QGroupBox>
 #include <QLabel>
 #include <QListWidget>
 #include <QMessageBox>
@@ -421,6 +422,39 @@ TEST_F(GuiLook, ACandidateFromStartToUse) {
   ui_test::on_modal([&](QWidget* m) { keep("44_adopt", m), m->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click(); });
   b("simple_use")->click();
   advanced("62_candidate");
+}
+
+// The board's form is as high as the board that is chosen; "Advanced settings" keeps its tick box when it is closed.
+TEST_F(GuiLook, FormsHaveNoHolesAndKeepTheirTickBox) {
+  window(workspace());
+  w_->show_simple(false);
+  TargetEditor board;
+  board.set_value({{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}});
+  const int three = board.sizeHint().height();
+  board.set_value({{"type", "aprilgrid"}, {"tag_rows", 6}, {"tag_cols", 6}, {"tag_size_m", 0.088}, {"tag_spacing", 0.3}});
+  const int six = board.sizeHint().height();
+  EXPECT_GT(six, three + 60);
+  board.set_value({{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}});
+  EXPECT_EQ(board.sizeHint().height(), three);
+  int found = 0;
+  for (int i = 0; i < w_->tabs()->count(); ++i) {
+    w_->tabs()->setCurrentIndex(i);
+    QApplication::processEvents();
+    for (auto* x : w_->tabs()->currentWidget()->findChildren<QGroupBox*>()) {
+      if (x->title() != "Advanced settings") continue;
+      ++found;
+      for (const bool open : {true, false}) {
+        x->setChecked(open);
+        QApplication::processEvents();
+        // Out of the whole window: a see-through part grabbed alone is black.
+        const QImage at = w_->grab().toImage().copy(QRect(x->mapTo(w_.get(), QPoint(0, 0)), x->size()));
+        int dark = 255;  // left of the words
+        for (int y = 0; y < 20; ++y) for (int c = 0; c < 14; ++c) dark = std::min(dark, qGray(at.pixel(c, y)));
+        EXPECT_LT(dark, 215) << (open ? "open" : "closed");
+      }
+    }
+  }
+  EXPECT_EQ(found, 1);
 }
 
 // The tick of a box that cannot be changed is clearly lighter than that of one that can.
