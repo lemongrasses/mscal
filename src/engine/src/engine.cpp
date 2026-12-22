@@ -515,7 +515,7 @@ Result<std::shared_ptr<RunHandle>> Engine::start_run(const std::string& task_id)
       const auto it = std::find_if(active.begin(), active.end(), [&](const SlotStatus& st) { return st.slot_key == key; });
       std::string problem;
       if (it == active.end()) problem = "no Active " + in.kind + " result for this sensor";
-      else if (!it->reasons.empty()) problem = "the Active " + in.kind + " result is not valid (" + it->reasons.front() + ")";
+      else if (!usable_as_input(*it)) problem = "the Active " + in.kind + " result is not valid (" + it->reasons.front() + ")";
       if (!problem.empty()) {
         if (in.required) return make_error("run.missing_input", "missing input '" + in.name + "': " + problem);
         continue;  // optional input: run without it (the algorithm sees no binding)
@@ -747,10 +747,12 @@ std::vector<std::string> Engine::run_reasons(const model::Run& run, bool verify_
   return reasons;
 }
 
-std::vector<SlotIssue> Engine::run_issues(const model::Run& run, bool verify_datasets, std::vector<std::string>* reasons) {
+std::vector<SlotIssue> Engine::run_issues(const model::Run& run, bool verify_datasets, std::vector<std::string>* reasons,
+                                          std::vector<std::string>* upstream) {
   std::vector<SlotIssue> issues;
-  auto add = [&](SlotIssue code, std::string text) {
+  auto add = [&](SlotIssue code, std::string text, const std::string& slot = {}) {
     issues.push_back(code);
+    if (upstream) upstream->push_back(slot);
     if (reasons) reasons->push_back(std::move(text));
   };
   std::map<std::string, model::AdoptionEvent> active;
@@ -759,7 +761,7 @@ std::vector<SlotIssue> Engine::run_issues(const model::Run& run, bool verify_dat
     if (in.source != "active") continue;
     const auto it = active.find(in.slot_key);
     if (it == active.end() || it->second.run_id != in.run_id) {
-      add(SlotIssue::StaleUpstream, short_reason_stale(in.slot_key));
+      add(SlotIssue::StaleUpstream, short_reason_stale(in.slot_key), in.slot_key);
     } else if (it->second.validation_id != in.validation_id) {
       // Same upstream run, adopted through another validation: stale when the area of use the run was
       // bound with differs from the one now Active (e.g. re-validated within a smaller declared radius).
@@ -771,7 +773,7 @@ std::vector<SlotIssue> Engine::run_issues(const model::Run& run, bool verify_dat
       const Json bound = in.area_of_use.is_object() ? in.area_of_use : area(in.validation_id);
       const auto radius = [](const Json& a) { return a.is_object() ? a.value("radius_px", -1.0) : -1.0; };
       if (std::abs(radius(area(it->second.validation_id)) - radius(bound)) > 0.5) {
-        add(SlotIssue::StaleUpstream, "stale: upstream " + in.slot_key + " area of use changed");
+        add(SlotIssue::StaleUpstream, "stale: upstream " + in.slot_key + " area of use changed", in.slot_key);
       }
     }
   }
@@ -801,6 +803,8 @@ const model::Validation* judgement_of(const std::vector<model::Validation>& vali
   return newest;
 }
 
+bool usable_as_input(const SlotStatus& s) { return s.reasons.empty(); }
+
 std::vector<SlotStatus> Engine::active_slots(bool verify_datasets) {
   std::map<std::string, model::AdoptionEvent> latest;
   for (const auto& e : store_->events()) {
@@ -816,6 +820,7 @@ std::vector<SlotStatus> Engine::active_slots(bool verify_datasets) {
     if (!r.ok() || !v.ok()) {
       s.reasons.push_back("invalid: adopted records are unreadable");
       s.issues.push_back(SlotIssue::Unreadable);
+      s.upstream.emplace_back();
       out.push_back(s);
       continue;
     }
@@ -847,8 +852,9 @@ std::vector<SlotStatus> Engine::active_slots(bool verify_datasets) {
       s.reasons.push_back("invalid: " + p);
       s.issues.push_back(SlotIssue::Changed);
     }
+    s.upstream.resize(s.issues.size());  // those so far speak of the result itself
     std::vector<std::string> run_text;
-    for (auto code : run_issues(s.run, verify_datasets, &run_text)) s.issues.push_back(code);
+    for (auto code : run_issues(s.run, verify_datasets, &run_text, &s.upstream)) s.issues.push_back(code);
     for (auto& reason : run_text) s.reasons.push_back(reason);
     if (auto val = registry_->validator(s.validation.validator_id); val && val->version() != s.validation.validator_version) {
       const auto algo = registry_->algorithm(s.run.algorithm_id);
@@ -867,6 +873,7 @@ std::vector<SlotStatus> Engine::active_slots(bool verify_datasets) {
         if (up.slot_key == in.slot_key && !up.reasons.empty()) {
           s.reasons.push_back("blocked by upstream: " + in.slot_key);
           s.issues.push_back(SlotIssue::BlockedByUpstream);
+          s.upstream.push_back(in.slot_key);
         }
       }
     }

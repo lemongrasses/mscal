@@ -314,7 +314,7 @@ void CameraImuCaptureSession::Impl::bind_area(Engine& engine, const std::string&
     for (const auto& st : engine.active_slots(false)) {
       if (st.slot_key != key) continue;
       adopted = true;
-      stale = !st.reasons.empty();
+      stale = !usable_as_input(st);
       if (auto m = algorithms::camera_intrinsics::CameraModel::from_json(st.run.result); !stale && m.ok()) lens = m.value();
       if (st.reasons.empty() && st.validation.data.contains("area_of_use")) {
         const auto& a = st.validation.data["area_of_use"];

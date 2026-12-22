@@ -6,11 +6,14 @@
 #include <cstdio>
 #include <limits>
 #include <fstream>
+#include <functional>
+#include <optional>
 
 #include <opencv2/imgcodecs.hpp>
 
 #include "mscal/core/fs.hpp"
 #include "mscal/core/ids.hpp"
+#include "mscal/engine/camera_imu_capture.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/timing.hpp"
 #include "synthetic.hpp"
@@ -409,13 +412,17 @@ class ConsumerValidator final : public algorithms::Validator {
   }
 };
 
-TEST_F(EngineTest, InputsAreBoundAndStaleIsDetected) {
+void register_consumer() {
   static bool registered = [] {
     algorithms::Registry::builtin().add(std::make_shared<ConsumerAlgorithm>());
     algorithms::Registry::builtin().add(std::make_shared<ConsumerValidator>());
     return true;
   }();
   (void)registered;
+}
+
+TEST_F(EngineTest, InputsAreBoundAndStaleIsDetected) {
+  register_consumer();
   TaskSpec cs;
   cs.kind = "test_consumer";
   cs.sensors = {"cam0"};
@@ -554,6 +561,123 @@ TEST_F(EngineTest, StaleAndBlockedByUpstream) {
   // Re-adopting the original upstream run clears it again.
   adopt(up1, accept(up1));
   EXPECT_TRUE(reasons_of("downstream").empty());
+}
+
+// Which Active intrinsics a run and the camera + IMU capture session take, for every reason an Active result can have. The column
+// `taken` is what both decided before they asked usable_as_input(): it is a record, not to be changed with the code.
+TEST_F(EngineTest, TheSameResultsAreTakenAsInputAsBefore) {
+  register_consumer();
+  auto& st = engine_->store();
+  const std::string cam = st.workspace().sensors.at(0).id;
+  const Json board = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+  TaskSpec cs;
+  cs.kind = "test_consumer", cs.sensors = {"cam0"}, cs.dataset_ids = {dataset_id_};
+  const auto consumer = engine_->create_task(cs).value();
+  const auto slot = [&](bool verify) {
+    for (const auto& s : engine_->active_slots(verify)) if (s.slot_key == model::slot_key("camera_intrinsics", {cam})) return s;
+    return SlotStatus{};
+  };
+  struct Made {
+    model::Run run;
+    model::Validation validation;
+  };
+  const auto in_use = [&](const std::string& kind, const std::string& sensor, const std::function<void(model::Run&)>& change_run = {},
+                          const std::function<void(model::Validation&)>& change_validation = {}) {
+    Made m;
+    m.run.id = new_id("run"), m.run.kind = kind, m.run.sensors = {sensor}, m.run.status = RunStatus::Succeeded;
+    m.run.result = {{"intrinsics", {{"fx", 500.0}, {"fy", 500.0}, {"cx", 320.0}, {"cy", 240.0}, {"width", 640}, {"height", 480}}}};
+    if (change_run) change_run(m.run);
+    EXPECT_TRUE(st.begin_run(m.run).ok());
+    m.run = st.seal_run(m.run).value();
+    m.validation.run_id = m.run.id, m.validation.task_id = m.run.task_id, m.validation.mode = ValidationMode::Acceptance, m.validation.outcome = Outcome::Passed;
+    if (change_validation) change_validation(m.validation);
+    m.validation = st.add_validation(m.validation).value();
+    model::AdoptionEvent e;
+    e.type = "adopt", e.slot_key = model::slot_key(kind, m.run.sensors), e.run_id = m.run.id, e.validation_id = m.validation.id;
+    EXPECT_TRUE(st.append_event(e).ok());
+    return m;
+  };
+  const auto rests_on = [](const std::string& run_id) {
+    model::InputBinding in;
+    in.name = "upstream", in.source = "active", in.slot_key = model::slot_key("upstream", {"snr_x"}), in.run_id = run_id;
+    return in;
+  };
+  // Intrinsics of a task whose limits were applied anew afterwards; judged under them with `outcome`, or not at all.
+  const auto limits_applied = [&](std::optional<Outcome> outcome) {
+    auto task = make_task();
+    const auto m = in_use("camera_intrinsics", cam, [&](auto& r) { r.task_id = task.id; }, [&](auto& v) { v.acceptance_revision = task.acceptance.revision; });
+    ++task.acceptance.revision;
+    if (outcome) {
+      model::Validation v;
+      v.run_id = m.run.id, v.task_id = task.id, v.mode = ValidationMode::Acceptance, v.outcome = *outcome, v.acceptance_revision = task.acceptance.revision;
+      ASSERT_TRUE(st.add_validation(v).ok());
+    }
+    ASSERT_TRUE(st.save_task(task).ok());
+  };
+  struct Case {
+    const char* name;
+    std::optional<SlotIssue> issue;
+    bool taken;
+    std::function<void()> make;
+  };
+  const std::vector<Case> cases{
+      {"nothing against it", {}, true, [&] { in_use("camera_intrinsics", cam); }},
+      {"a notice only", {}, true, [&] {
+         in_use("camera_intrinsics", cam, {}, [](auto& v) { v.validator_id = "camera_intrinsics.reprojection", v.validator_version = "0.0.1"; });
+         EXPECT_FALSE(slot(false).notices.empty());
+       }},
+      {"judged again and passed", {}, true, [&] { limits_applied(Outcome::Passed); }},
+      {"unreadable", SlotIssue::Unreadable, false, [&] { fs::remove(root_ / "validations" / (in_use("camera_intrinsics", cam).validation.id + ".json")); }},
+      {"changed", SlotIssue::Changed, false, [&] {
+         const fs::path file = st.run_dir(in_use("camera_intrinsics", cam).run.id) / "run.json";
+         Json j = Json::parse(std::ifstream(file));
+         j["result"]["intrinsics"]["fx"] = 501.0;
+         std::ofstream(file) << j.dump(2);
+       }},
+      {"not judged again", SlotIssue::NotReevaluated, false, [&] { limits_applied({}); }},
+      {"judged again and failed", SlotIssue::FailedReevaluation, false, [&] { limits_applied(Outcome::Failed); }},
+      {"judged again, inconclusive", SlotIssue::FailedReevaluation, false, [&] { limits_applied(Outcome::Inconclusive); }},
+      {"rests on a replaced result", SlotIssue::StaleUpstream, false, [&] {
+         const auto old = in_use("upstream", "snr_x");
+         in_use("camera_intrinsics", cam, [&](auto& r) { r.inputs = {rests_on(old.run.id)}; });
+         in_use("upstream", "snr_x");
+       }},
+      {"rests on one that is not valid", SlotIssue::BlockedByUpstream, false, [&] {
+         const auto up = in_use("upstream", "snr_x");
+         in_use("camera_intrinsics", cam, [&](auto& r) { r.inputs = {rests_on(up.run.id)}; });
+         const fs::path file = st.run_dir(up.run.id) / "run.json";
+         Json j = Json::parse(std::ifstream(file));
+         j["result"]["intrinsics"]["fx"] = 501.0;
+         std::ofstream(file) << j.dump(2);
+       }},
+      // Recordings are read again only when asked for; neither of the two asks, so these were taken.
+      {"its recording is missing", SlotIssue::DatasetMissing, true, [&] { in_use("camera_intrinsics", cam, [](auto& r) { r.datasets.push_back({"dat_gone", "0"}); }); }},
+      {"its recording was changed", SlotIssue::DatasetChanged, true, [&] { in_use("camera_intrinsics", cam, [&](auto& r) { r.datasets.push_back({dataset_id_, "0"}); }); }},
+  };
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.name);
+    c.make();
+    const auto seen = slot(true);
+    ASSERT_EQ(seen.issues.size(), c.issue ? 1u : 0u);
+    if (c.issue) EXPECT_EQ(seen.issues[0], *c.issue);
+    ASSERT_EQ(seen.upstream.size(), seen.issues.size());
+    ASSERT_EQ(seen.reasons.size(), seen.issues.size());
+    if (c.issue) {
+      const bool of_another = *c.issue == SlotIssue::StaleUpstream || *c.issue == SlotIssue::BlockedByUpstream;
+      EXPECT_EQ(seen.upstream[0], of_another ? "upstream:snr_x" : "");
+    }
+    EXPECT_EQ(usable_as_input(slot(false)), c.taken);
+
+    auto run = engine_->start_run(consumer.id);
+    EXPECT_EQ(run.ok(), c.taken);
+    if (run.ok()) EXPECT_EQ(run.value()->wait().value().status, RunStatus::Succeeded);
+    else EXPECT_EQ(run.error().code, "run.missing_input") << run.error().to_string();
+
+    auto session = CameraImuCaptureSession::live(*engine_, cam, board);
+    ASSERT_TRUE(session.ok()) << session.error().to_string();
+    EXPECT_TRUE(session.value()->status().intrinsics_adopted);
+    EXPECT_EQ(!session.value()->status().intrinsics_stale, c.taken);
+  }
 }
 
 // Kalibr camchain import: intrinsics and camera-IMU extrinsic as external parameter sets.

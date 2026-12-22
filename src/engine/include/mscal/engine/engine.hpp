@@ -131,10 +131,14 @@ struct SlotStatus {
   model::Validation validation;
   std::vector<std::string> reasons;  // empty = formally valid
   std::vector<SlotIssue> issues;     // one per reason, same order
+  std::vector<std::string> upstream; // one per reason, same order: the slot it speaks of (StaleUpstream, BlockedByUpstream), else empty
   // Information that does not change validity, e.g. "validated with an older validator version:
   // validate again" (validator updates never invalidate adopted results on their own).
   std::vector<std::string> notices;
 };
+// Whether a run would take this Active result as its input: only one without reasons. Notices do not count. The one rule for
+// starting a run, for judging a recording that needs the result, and for a page that offers to collect one.
+bool usable_as_input(const SlotStatus& s);
 
 struct AdoptPreview {
   bool allowed = false;
@@ -237,9 +241,9 @@ class Engine {
   // Status
   std::vector<SlotStatus> active_slots(bool verify_datasets = false);
   std::vector<std::string> run_reasons(const model::Run& run, bool verify_datasets = false);
-  // The same checks with their codes (`reasons`, when given, receives the text in the same order).
+  // The same checks with their codes (`reasons` and `upstream`, when given, receive the text and the slot it speaks of, in the same order).
   std::vector<SlotIssue> run_issues(const model::Run& run, bool verify_datasets = false,
-                                    std::vector<std::string>* reasons = nullptr);
+                                    std::vector<std::string>* reasons = nullptr, std::vector<std::string>* upstream = nullptr);
 
   // Export
   Result<ExportResult> export_slot(const std::string& slot_key, const ExportOptions& opts);
