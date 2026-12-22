@@ -45,14 +45,14 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Open: between 0.5 and 0.9 ENOUGH can be taken back after Stop. Below 0.8 it carries a note; between 0.8 and 0.9 it says nothing. KI-21 narrows this.
 - Open, wording: with that note the page still says "Press Compute." under ENOUGH, above a note that the check after Stop will probably refuse it. Two messages that pull apart; look at it with KI-21.
 
-## KI-18 Separated corners are all off by about half a pixel — open, found 2026-12-22
+## KI-18 AprilGrid corners are off by half a pixel — open, cause found 2026-12-22, change proposed
 
-- Seen: a simulated AprilGrid with known corners. Searched with the black squares separated, all corners are shifted by about the same half
-  pixel in x and in y (0.70 px in all). Not separated they are not: there the corners are refined in the picture.
-- Cause: not proven. Likely the convention: AprilRobotics counts from the edge of the first pixel, OpenCV and the rest of mscal from its centre.
-- Effect, expected and not measured on a calibration: a principal point off by half a pixel in x and in y; the errors shown do not
-  tell, as every picture is shifted alike. At a focal length of 1000 px that is 0.03°. Results of a checkerboard are not affected.
-- Next: take the shift out, and compare the principal point of one camera from both boards.
+- Seen: a simulated AprilGrid with known corners. Searched with the black squares separated, all corners are shifted by +0.5 px in x and in y.
+  Not separated they are not, as long as the picture is sharp; on the rig recordings they are shifted too (about 0.44 px).
+- Cause: the AprilTag library counts from the edge of the first pixel, OpenCV and the rest of mscal from its centre. The 0.5 is not subtracted.
+- Effect, separated: a principal point too large by 0.5 px in x and in y; focal length and errors do not change, so nothing on the page tells. Against
+  TUM-VI's published values: +0.62 / +0.37 px. Not separated on the rig: small changes of all values. On the rig half a pixel is about 0.013°. Results of a checkerboard are not affected.
+- Next: subtract it for all AprilGrid corners, with new algorithm versions; which results change and what is to be decided: `docs/evidence/aprilgrid_half_pixel.md`.
 
 ## KI-17 How an AprilGrid is printed could be decided wrongly — resolved 2026-12-22, except for very small tags
 
