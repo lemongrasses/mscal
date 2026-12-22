@@ -31,11 +31,12 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Seen: two rig recordings (2026-12-11 19:24 and 2026-12-16), searched *not separated*. Start the refinement half a pixel further left and up, and the
   corners end up about 0.44 px further left and up, on average. On EuRoC they end up in the same place (0.01 px).
 - Cause: the rig's pictures are blurred by 1.8 to 1.95 px (EuRoC 0.7 px), and the refinement looks only 2 px around. The gaps are not the difference (0.7 and
-  0.5 px). The blur hardly depends on movement; probably focus.
+  0.5 px). The blur falls with distance, by 0.8 to 1.6 px per metre between 1 and 2 m, and
+  hardly depends on movement: the lens seems to be focused further away.
 - Effect: the corners are only as good as the tag search leaves them. **Not** the cause of the AprilGrid's short focal length: that stays with well
   refined corners, and comes from a bent board (KI-23).
-- Next: a window of 4 to 6 px makes it work on the rig. EuRoC and TUM-VI have to be calculated with it first; it changes results, so new algorithm versions, together with KI-18. Look at the focus of the
-  camera. Numbers: `docs/evidence/two_boards.md`.
+- Next: a window of 4 to 6 px makes it work on the rig. EuRoC and TUM-VI have to be calculated with it first; it changes results, so new algorithm versions, together with KI-18. Until then the board
+  further away; how far is enough is not known. Numbers: `docs/evidence/two_boards.md`.
 
 ## KI-21 While collecting, camera and IMU are timed by arrival, not by their own stamps — open, found 2026-12-22
 

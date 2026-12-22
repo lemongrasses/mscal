@@ -158,8 +158,18 @@ Measured on the pictures: edges next to each tag corner (6426 and 8292 of them o
   12-16). It is a candidate, not a decision: EuRoC and TUM-VI have to be calculated with it first. On EuRoC only the following was tested, from corners that were refined already, and 8 px is
   too much for its tags of 40 px. `detectors.cpp` notes that refining after separation once made TUM-VI worse.
 - **What a board could do:** in the simulation of KI-18 wider gaps let today's window work at the same blur. A gap of clearly more than the blur is needed: more than 2 px in the picture, about 1.5 mm at 1.5 m
-  (*calculated*). **What the distance could do** depends on the cause of the blur: if it is focus, another distance or a focused lens helps; not measured.
-- **The blur hardly depends on movement**: 1.8 and 1.9 px in the calmest pictures, 2.1 px in the fastest. So it is probably focus, or the way the picture is made; not told apart.
+  (*calculated*). **The distance helps** (below), but how far is far enough is
+  not known: nothing was recorded beyond 2.2 m, where the blur is still about 2 px.
+- **The blur falls with distance** (added later the same evening; edges at other places and more pictures, so the values are a little higher than above):
+
+  | Recording | Nearest | Middle | Furthest | Change per metre |
+  |---|---|---|---|---|
+  | Checkerboard 12-11 | 2.49 px at 1.00 to 1.25 m | 2.34 px at 1.32 to 1.37 m | 1.96 px at 1.65 to 2.16 m | -0.83 ± 0.05 px |
+  | AprilGrid 12-11 | 2.29 px at 1.14 to 1.32 m | 1.91 px at 1.39 to 1.46 m | 1.69 px at 1.55 to 1.78 m | -1.59 ± 0.16 px |
+  | AprilGrid 12-16 | 2.29 px at 1.17 to 1.42 m | 2.00 px at 1.47 to 1.61 m | 1.77 px at 1.73 to 1.87 m | -1.26 ± 0.04 px |
+
+  Movement and place in the picture are taken into account; the middle of the picture alone shows the same. Movement adds 0 to 0.3 px per 10 px from picture to picture. It fits a lens that is
+  focused further away than the board; that was not measured separately.
 - **With corners refined that way** (windows 4 and 6 px) the AprilGrid is still 2171 to 2178 px when flat, and bent by 6.7 / 2.9 mm with 2385 to 2391 px when free. The corner shift is gone (0.00 to 0.05 px;
   before -0.36 px; on 12-16 up to 0.13, before -0.44). So the corners explain the shift, not the focal length.
 
@@ -181,7 +191,8 @@ Measured on the pictures: edges next to each tag corner (6426 and 8292 of them o
 3. The AprilGrid tilted as the checkerboard was: a good part of the pictures at 30 to 45°.
 4. The lens untouched between the two recordings: *assumed* here, eight minutes apart.
 
-**For the next recording:** look at the focus first (blur 1.8 px against 0.7 px at EuRoC); stop at every position; tilt the AprilGrid up to 45°.
+**For the next recording:** the lens stays as it is; the board further away, most pictures at 2 to 3 m or where the rig works, some near ones to fill the edges; at more positions, as it covers less; stop
+at every position; tilt the AprilGrid up to 45°.
 
 ## What a product feature would need
 
