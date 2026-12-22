@@ -180,7 +180,7 @@ const std::map<std::string, std::map<std::string, std::string>>& brief_advice() 
         {"max_view_rms_px", "One picture fits badly: hold the board still and keep it flat."}}},
       {"camera_imu",
        {{"rotational_excitation", "Turn the rig more, about every axis."},
-        {"correlation_peak", "Camera and IMU do not show the same motion: turn the rig faster and keep the board in view."},
+        {"correlation_peak", "Camera and IMU do not show the same motion well enough: turn more slowly and keep the whole board in view. Far too low: check that both are on the same rig."},
         {"residual_rms", "Camera and IMU motion do not match well: check the IMU's timestamps and use a fixed, short exposure."},
         {"gravity_magnitude", "The IMU's acceleration does not fit: check its timestamps and move the rig smoothly."},
         {"trajectory_scale", "Move the rig more along every axis as well as turning it."},

@@ -400,6 +400,7 @@ int main(int argc, char** argv) {
                 st.rate_rms[2]);
     std::printf("rotation excitation (weakest direction first): %.3f %.3f %.3f rad/s; the check needs %.3f\n", st.excitation[0],
                 st.excitation[1], st.excitation[2], st.required_rad_s);
+    if (st.correlation > -1) std::printf("same motion seen by camera and IMU: correlation %.3f; the check needs %.2f\n", st.correlation, st.required_correlation);
     std::printf("translation (|a| variation while in view): %.3f m/s^2 (information)\n", st.accel_dynamic_rms);
     if (st.area_source == "none") {
       std::printf("intrinsics area of use: none validated (%s); every frame with the target counted\n",

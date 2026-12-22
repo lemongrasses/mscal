@@ -20,8 +20,8 @@ FX, FY, CX, CY = 500.0, 500.0, 320.0, 240.0
 ROWS, COLS, SQ = 6, 9, 0.03
 
 
-def render(folder, n=30, seed=4):
-    rng = np.random.default_rng(seed)
+def board_texture():
+    """The board and the map from its pixels to its plane [m]."""
     px, m = 40, 1
     tex = np.full(((ROWS + 1 + 2 * m) * px, (COLS + 1 + 2 * m) * px), 255, np.uint8)
     for r in range(ROWS + 1):
@@ -30,8 +30,21 @@ def render(folder, n=30, seed=4):
                 tex[(r + m) * px:(r + m + 1) * px, (c + m) * px:(c + m + 1) * px] = 0
     s = SQ / px
     off = s * 0.5 - (1 + m) * SQ
-    A = np.array([[s, 0, off], [0, s, off], [0, 0, 1]])
+    return tex, np.array([[s, 0, off], [0, s, off], [0, 0, 1]])
+
+
+TEXTURE, TO_PLANE = board_texture()
+
+
+def board_picture(R, t):
+    """The board as the camera sees it, with the board's rotation and place in the camera."""
     K = np.array([[FX, 0, CX], [0, FY, CY], [0, 0, 1]])
+    H = K @ np.column_stack([R[:, 0], R[:, 1], t]) @ TO_PLANE
+    return cv2.warpPerspective(TEXTURE, H, (640, 480), flags=cv2.INTER_LINEAR, borderValue=128)
+
+
+def render(folder, n=30, seed=4):
+    rng = np.random.default_rng(seed)
     centre = np.array([(COLS - 1) * SQ / 2, (ROWS - 1) * SQ / 2, 0])
     b = 1.5 * SQ  # white border around the inner corners
     outline = np.array([[-b, -b, 0], [(COLS - 1) * SQ + b, -b, 0], [-b, (ROWS - 1) * SQ + b, 0], [(COLS - 1) * SQ + b, (ROWS - 1) * SQ + b, 0]])
@@ -48,9 +61,7 @@ def render(folder, n=30, seed=4):
                 dx = 636 - u.max() if d[0] > 0 else 4 - u.min() if d[0] < 0 else 0.0
                 dy = 476 - v.max() if d[1] > 0 else 4 - v.min() if d[1] < 0 else 0.0
                 t = t + np.array([dx * c[:, 2].mean() / FX, dy * c[:, 2].mean() / FY, 0])
-        H = K @ np.column_stack([R[:, 0], R[:, 1], t]) @ A
-        img = cv2.warpPerspective(tex, H, (640, 480), flags=cv2.INTER_LINEAR, borderValue=128)
-        cv2.imwrite(os.path.join(folder, f"{1000000000 + i * 50000000:019d}.png"), img)
+        cv2.imwrite(os.path.join(folder, f"{1000000000 + i * 50000000:019d}.png"), board_picture(R, t))
 
 
 def step_state(cli):

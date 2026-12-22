@@ -12,6 +12,7 @@ usage: test_convert_rosbag2.py <path to mscal>   (needs MSCAL_ROSBAGS_PKGS or an
 import glob
 import json
 import os
+import shutil
 import subprocess
 import sys
 
@@ -32,7 +33,7 @@ try:
 except ImportError:
     print("rosbags not available (set MSCAL_ROSBAGS_PKGS); skipping")
     sys.exit(SKIP)
-from test_cli_synthetic import COLS, ROWS, SQ, render  # noqa: E402
+from test_cli_synthetic import COLS, CX, CY, FX, FY, ROWS, SQ, board_picture, render  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CONVERT = os.path.join(HERE, "..", "..", "scripts", "convert", "rosbag2_camera_imu.py")
@@ -84,15 +85,42 @@ def write_bag(path, frames, accel_g=False, imu_offset_ns=0, imu_ppm=0.0, imu_ste
             w.write(c, t, data)
 
 
-def write_rig_bag(path, frames, seconds=60):
-    """The rig's topics over `seconds`: 10 Hz board images throughout; a 200 Hz IMU at rest for 0-20 s,
-    rotating about every axis for 20-45 s, at rest again after."""
+def rig_motion(seconds):
+    """What the rig does, every 5 ms: at rest for 0-20 s, turning about every axis for 20-45 s, at rest again. The camera and the IMU have
+    the same axes and place; the board stays 0.7 m ahead of them. Returns the angular rate, the specific force (both in the rig's axes)
+    and the board in the camera (rotation, translation)."""
+    dt, n = 0.005, seconds * 200
+    s = np.arange(n) * dt
+    w = np.zeros((n, 3))
+    on = (s >= 20.0) & (s < 45.0)
+    w[on] = np.stack([0.8 * np.sin(2 * np.pi * 0.5 * s[on]), 0.7 * np.sin(2 * np.pi * 0.37 * s[on] + 1), 0.9 * np.sin(2 * np.pi * 0.29 * s[on] + 2)], 1)
+    w[on] *= np.clip(np.minimum(s[on] - 20.0, 45.0 - s[on]), 0, 1)[:, None]  # a second to start and to stop: no jolt while at rest
+    turned = np.cumsum(w, 0) * dt
+    R = np.empty((n, 3, 3))  # the rig in the world; it starts turned the other way, so that it faces the board in the mean
+    R[0] = cv2.Rodrigues(-turned[on].mean(0))[0]
+    for k in range(1, n):
+        R[k] = R[k - 1] @ cv2.Rodrigues((w[k - 1] + w[k]) / 2 * dt)[0]
+    ahead = np.array([0, 0, 0.7])
+    place = -R @ ahead  # the board's centre is the world's origin
+    acc = np.zeros((n, 3))
+    acc[1:-1] = (place[2:] - 2 * place[1:-1] + place[:-2]) / dt ** 2
+    up = R[0] @ np.array([0, 0, 9.81])
+    force = np.einsum("nji,nj->ni", R, acc + up)
+    centre = np.array([(COLS - 1) * SQ / 2, (ROWS - 1) * SQ / 2, 0])
+    board = [(r.T, ahead - r.T @ centre) for r in R]
+    return w, force, board
+
+
+def write_rig_bag(path, frames=None, seconds=60):
+    """The rig's topics over `seconds`: 10 Hz board images and a 200 Hz IMU, moving as rig_motion says. With `frames`, those pictures
+    one after the other instead: they have nothing to do with the IMU's motion."""
     ts = get_typestore(Stores.ROS2_HUMBLE)
     Image, Imu = ts.types["sensor_msgs/msg/Image"], ts.types["sensor_msgs/msg/Imu"]
     Header, Time = ts.types["std_msgs/msg/Header"], ts.types["builtin_interfaces/msg/Time"]
     Vec3, Quat = ts.types["geometry_msgs/msg/Vector3"], ts.types["geometry_msgs/msg/Quaternion"]
     cov = np.zeros(9, dtype=np.float64)
-    imgs = [cv2.imread(f, cv2.IMREAD_GRAYSCALE) for f in frames]
+    imgs = [cv2.imread(f, cv2.IMREAD_GRAYSCALE) for f in frames or []]
+    rate, force, board = rig_motion(seconds)
     rng = np.random.default_rng(3)
 
     def header(t, frame):
@@ -104,18 +132,14 @@ def write_rig_bag(path, frames, seconds=60):
         imu = w.add_connection("/openrtk330/imu/data_raw", Imu.__msgtype__, typestore=ts)
         for i in range(seconds * 10):
             t = T0 + i * 100_000_000
-            g = imgs[i % len(imgs)]
+            g = imgs[i % len(imgs)] if imgs else board_picture(*board[i * 20])
             m = Image(header=header(t, "basler"), height=g.shape[0], width=g.shape[1], encoding="mono8", is_bigendian=0,
                       step=g.shape[1], data=g.reshape(-1).astype(np.uint8))
             msgs.append((t + 3_000_000, cam, ts.serialize_cdr(m, Image.__msgtype__)))
         for k in range(seconds * 200):
             t = T0 + k * 5_000_000
-            s = k / 200.0
-            wv = np.zeros(3)
-            if 20.0 <= s < 45.0:
-                wv = np.array([0.8 * np.sin(2 * np.pi * 0.5 * s), 0.7 * np.sin(2 * np.pi * 0.37 * s + 1), 0.9 * np.sin(2 * np.pi * 0.29 * s + 2)])
-            wv = wv + rng.normal(0, 0.002, 3)
-            a = np.array([0.0, 0.0, 9.81]) + rng.normal(0, 0.02, 3)
+            wv = rate[k] + rng.normal(0, 0.002, 3)
+            a = force[k] + rng.normal(0, 0.02, 3)
             m = Imu(header=header(t, "imu_link"), orientation=Quat(x=0.0, y=0.0, z=0.0, w=1.0), orientation_covariance=cov,
                     angular_velocity=Vec3(x=float(wv[0]), y=float(wv[1]), z=float(wv[2])), angular_velocity_covariance=cov,
                     linear_acceleration=Vec3(x=float(a[0]), y=float(a[1]), z=float(a[2])), linear_acceleration_covariance=cov)
@@ -128,7 +152,7 @@ def rig_flow(cli, frames):
     """The flow for a long rig recording (docs/guide/rig-recording.md), synthetic: survey the whole bag, convert
     the candidate window it names, import, time quality, review for camera-IMU."""
     bag, out = os.path.join(cli.root, "rig_bag"), os.path.join(cli.root, "rig_window")
-    write_rig_bag(bag, frames)
+    write_rig_bag(bag)
     p = subprocess.run([sys.executable, "-I", SURVEY, "--bag", bag, "--image", "/basler/image_raw", "--imu",
                         "/openrtk330/imu/data_raw", "--window", "5", "--min-segment", "10",
                         "--json", os.path.join(cli.root, "survey.json")] + (["--pkgs", pkgs] if pkgs else []),
@@ -163,6 +187,32 @@ def rig_flow(cli, frames):
     out_r = cli("review", "camera-imu", "latest", "--target", target, "--every", "5", expect=3)
     check("enough: no" in out_r, out_r)
     print("rig flow (synthetic): survey -> window 20 s + 25 s -> convert -> timing -> review camera-imu: OK")
+    # With the camera's intrinsics the review also asks whether the pictures follow the IMU (KI-19): the same turning with pictures
+    # that have nothing to do with it is refused.
+    yaml = os.path.join(cli.root, "camera.yaml")
+    with open(yaml, "w") as f:
+        f.write(f"cam0:\n  camera_model: pinhole\n  intrinsics: [{FX}, {FY}, {CX}, {CY}]\n  distortion_model: radtan\n"
+                "  distortion_coeffs: [0.0, 0.0, 0.0, 0.0]\n  resolution: [640, 480]\n")
+    cli("params", "import", yaml, "--kind", "camera_intrinsics", "--sensor", "basler", "--source-type", "datasheet")
+    params = os.path.basename(sorted(glob.glob(os.path.join(cli.ws, "params", "*")))[-1]).replace(".json", "")
+    mixed, out_m = os.path.join(cli.root, "mixed_bag"), os.path.join(cli.root, "mixed_window")
+    write_rig_bag(mixed, frames)
+    p = subprocess.run([sys.executable, "-I", CONVERT, "--bag", mixed, "--out", out_m, "--image", "/basler/image_raw=cam0",
+                        "--imu", "/openrtk330/imu/data_raw=imu0", "--start", "20", "--duration", "25"]
+                       + (["--pkgs", pkgs] if pkgs else []), capture_output=True, text=True)
+    check(p.returncode == 0, p.stderr)
+    again = os.path.join(cli.root, "rig_window_again")
+    shutil.copytree(out, again)
+    for folder, follows in ((again, True), (out_m, False)):
+        cli("dataset", "import", folder, "--reader", "euroc_asl", "--bind", "cam0=basler", "--bind", "imu0=openrtk330")
+        cli("task", "create", "--kind", "camera_imu", "--sensor", "basler", "--sensor", "openrtk330", "--dataset", "latest",
+            "--set", f"target={target}", "--input", "intrinsics=" + params)
+        for every in ("1", "5"):
+            out_r = cli("review", "camera-imu", "latest", "--target", target, "--task", "latest", "--every", every, expect=0 if follows else 3)
+            print("  " + " | ".join(line for line in out_r.splitlines() if line.startswith(("rotation excitation", "same motion", "enough"))))
+            check("counted as the run counts" in out_r, out_r)
+            check(("do not show the same motion" in out_r) == (not follows), out_r)
+    print("pictures that do not follow the IMU (synthetic): refused although the rig turns enough: OK")
 
 
 def convert(bag, out, extra=()):

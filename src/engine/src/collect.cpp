@@ -244,6 +244,10 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
     v.bars.push_back(bar("imu_support", "IMU without gaps", std::min(s.imu_support / s.required_support, s.stretches_enough ? 1.0 : static_cast<double>(whole) / 20),
                          unbroken, fmt("%.0f %% of the time", std::floor(100 * std::min(s.imu_support, share)))));
   }
+  if (s.motions_differ()) {  // the same
+    v.bars.push_back(bar("correlation", "Same motion seen", std::max(0.0, s.correlation) / s.least_correlation(), false,
+                         fmt("%.2f of %.2f", s.correlation, s.least_correlation())));
+  }
   v.bars.push_back(bar("time", "Time", duration_s / kMinCameraImuSeconds, duration_s >= kMinCameraImuSeconds,
                        fmt("%.0f of %.0f s", std::floor(duration_s), kMinCameraImuSeconds)));
   // Without the camera's calibration there are no poses, and what the run will count of the turning is not known.
@@ -265,7 +269,11 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
     v.next = "Turn about one axis at a time: first one, then the next.";
     turns.one_at_a_time = true;
   }
-  else if (duration_s < kMinCameraImuSeconds) v.next = "Good. Keep turning about every axis until the time is full.";
+  else if (s.motions_differ() && s.correlation < CameraImuCaptureStatus::kBelongTogether) {
+    v.next = "The camera and the IMU do not show the same motion. Check that both are fixed to this rig, and that the right camera and the right IMU are chosen in Settings.";
+  } else if (s.motions_differ()) {
+    v.next = "The board's motion and the IMU's agree too little. Collect again: turn more slowly and keep the whole board in the picture.";
+  } else if (duration_s < kMinCameraImuSeconds) v.next = "Good. Keep turning about every axis until the time is full.";
   else if (!full && s.overlap_s <= 0) v.next = "Camera and IMU times do not overlap.";
   else if (!unbroken) v.next = "Keep going: the IMU's data broke off, more of it without a gap is needed.";
   else if (!full) v.next = "Keep going: the board must be seen in more pictures.";
@@ -275,6 +283,10 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   if (s.resting && s.pairs_looked_at > 0) v.notes.push_back("Keep turning until you press Stop: standing still lowers what has been measured.");
   if (!s.intrinsics_adopted) v.notes.push_back("Calibrate the camera first: this step needs its result.");
   else if (s.intrinsics_stale) v.notes.push_back("The camera calibration in use is out of date: calibrate the camera again first.");
+  if (v.enough && s.agree_only_partly()) {
+    v.notes.push_back("The board's motion and the IMU's agree only partly so far (" + fmt("%.2f; the result needs %.2f", s.correlation, s.required_correlation) +
+                      "). Turn more slowly and keep the whole board in the picture. The check after Stop decides.");
+  }
   if (v.enough && s.accel_dynamic_rms < 0.2) {
     v.notes.push_back("The rig was turned but hardly moved: the rotation can be solved, the distance between camera and IMU only poorly.");
   }

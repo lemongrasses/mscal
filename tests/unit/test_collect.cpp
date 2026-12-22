@@ -482,6 +482,46 @@ TEST(CollectVerdictTest, CameraImuNamesTheWeakAxis) {
   EXPECT_FALSE(judge_camera_imu(s, 70).enough);  // board mostly out of view
 }
 
+// KI-19: turning alone is not enough when the pictures do not follow the IMU. While collecting only what cannot belong together is refused.
+TEST(CollectVerdictTest, CameraAndImuMustShowTheSameMotion) {
+  CameraImuCaptureStatus s;
+  s.frames_seen = 100, s.frames_detected = s.frames_in_area = 90;
+  s.rate_rms = {0.5, 0.5, 0.5}, s.excitation = {0.4, 0.4, 0.5};
+  s.imu_pairs = 90, s.imu_support = 1, s.overlap_s = 70, s.enough = true, s.intrinsics_adopted = true, s.accel_dynamic_rms = 1;
+  s.as_the_run = true, s.pairs_looked_at = 80, s.collecting = true;
+  const auto at = [&](double correlation, bool collecting) {
+    s.correlation = correlation, s.collecting = collecting, s.enough = !s.motions_differ();
+    return judge_camera_imu(s, 70);
+  };
+  const auto has_bar = [](const CollectVerdict& v) { return std::any_of(v.bars.begin(), v.bars.end(), [](const CollectBar& b) { return b.id == "correlation"; }); };
+  for (const bool collecting : {true, false}) {
+    const auto v = at(0.3, collecting);
+    EXPECT_FALSE(v.enough);
+    EXPECT_TRUE(has_bar(v));
+    EXPECT_NE(v.next.find("the right IMU are chosen in Settings"), std::string::npos) << v.next;
+  }
+  // While collecting, by arrival times: enough, with a note only when it is low.
+  EXPECT_TRUE(at(0.7, true).enough);
+  EXPECT_FALSE(has_bar(at(0.7, true)));
+  ASSERT_EQ(at(0.7, true).notes.size(), 1u);
+  EXPECT_NE(at(0.7, true).notes[0].find("so far (0.70; the result needs 0.90)"), std::string::npos) << at(0.7, true).notes[0];
+  EXPECT_TRUE(at(0.85, true).enough);
+  EXPECT_TRUE(at(0.85, true).notes.empty());
+  // After Stop: the run's limit.
+  for (const double c : {0.7, 0.85}) {
+    const auto v = at(c, false);
+    EXPECT_FALSE(v.enough);
+    EXPECT_TRUE(has_bar(v));
+    EXPECT_NE(v.next.find("turn more slowly and keep the whole board in the picture"), std::string::npos) << v.next;
+    EXPECT_EQ(v.next.find("Settings"), std::string::npos);
+  }
+  EXPECT_TRUE(at(0.92, false).enough);
+  // With little turning the number says nothing: the turning is asked for.
+  s.excitation[0] = 0.05, s.rate_rms[1] = 0.05;
+  EXPECT_FALSE(has_bar(at(0.1, true)));
+  EXPECT_NE(at(0.1, true).next.find("y axis"), std::string::npos);
+}
+
 // After Stop the rest of the pictures is looked at only when it can change the answer.
 TEST(CollectVerdictTest, TheOtherPicturesAreLookedAtOnlyWhenTheyCanDecide) {
   CameraImuCaptureStatus s;

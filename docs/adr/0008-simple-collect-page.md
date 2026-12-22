@@ -48,6 +48,9 @@ adapter cannot open the camera while its driver runs.
   by the run's own functions. While collecting it is a sample, given less two standard errors and at least 15 % (`kLiveErrors`,
   `kLiveLeast`); after Stop every picture is looked at and the number is the run's, which takes about as long as finding the board
   does in the run. Without usable intrinsics there are no poses and never ENOUGH. Evidence: `docs/evidence/camera_imu_live.md`.
+- Turning is not enough when the pictures do not follow the IMU (2026-12-22, KI-19): once it is enough, the correlation of the turning speeds
+  is judged too, from 0.5 while collecting (`kBelongTogether`: by arrival times the number is lower than the run's) and with the run's own limit after Stop. Below 0.8
+  ENOUGH carries a note while collecting (`kAgreeWell`). The bar is there only when it fails, as for IMU gaps.
 - The turning is a mean, so standing still lowers it: the page then says to keep turning until Stop. When fast turning loses the board, the
   advice is "more slowly, and for longer", never "faster".
 - One loss changes ENOUGH: motion across an IMU gap does not count, and at least the share of the motion that the check

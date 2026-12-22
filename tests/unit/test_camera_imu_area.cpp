@@ -265,6 +265,7 @@ TEST_F(CameraImuAreaTest, ValidatedAreaExcludesCornersBeyondItAndKeepsTheAnswer)
   EXPECT_TRUE(st.as_the_run);
   EXPECT_EQ(st.pairs_looked_at, run.diagnostics["pairs"].get<std::size_t>());
   EXPECT_EQ(st.pairs_kept, run.diagnostics["inliers"].get<std::size_t>());
+  EXPECT_NEAR(st.correlation, run.diagnostics["correlation_peak"].get<double>(), 1e-6);
   for (std::size_t i = 0; i < 3; ++i) EXPECT_NEAR(st.excitation[i], run.diagnostics["excitation_rad_s"][i].get<double>(), 1e-6) << i;
   {  // Jumping through the recording leaves no neighbours to count between: it is said, not shown as a rig that did not turn.
     auto s = CameraImuCaptureSession::open(*engine_, rig_, "cam0", "imu0", {{"type", "checkerboard"}, {"rows", kRows}, {"cols", kCols}, {"square_size_m", kSquare}}).value();
@@ -362,6 +363,35 @@ TEST_F(CameraImuAreaTest, ValidatedAreaExcludesCornersBeyondItAndKeepsTheAnswer)
     EXPECT_LE(sure, 5);
     EXPECT_TRUE(gone);
     EXPECT_GT(unsure, 10);
+  }
+  // Pictures of another moment all the way (KI-19): it turned enough, but not as the pictures show, and that is not ENOUGH.
+  {
+    const auto reader = data::open_reader("euroc_asl", root_ / "rig").value();
+    const auto frames = reader->image_frames("cam0").value();
+    const auto imu = reader->read_imu("imu0", {-1, 0, 1, 2, 3, 4, 5}).value();
+    for (const std::size_t shifted : {std::size_t{0}, frames.size() / 3}) {
+      auto s = CameraImuCaptureSession::live(*engine_, cam_, {{"type", "checkerboard"}, {"rows", kRows}, {"cols", kCols}, {"square_size_m", kSquare}}).value();
+      s->set_frame_interval(0.05);
+      for (std::size_t k = 0; k < imu.count; ++k) {
+        devices::ImuSample x;
+        x.stream = "imu0", x.stamp.host_ns = imu.origin_ns + std::llround(imu.columns[0][k] * 1e9);
+        for (std::size_t i = 0; i < 3; ++i) x.gyro[i] = imu.columns[1 + i][k], x.accel[i] = imu.columns[4 + i][k];
+        s->push_imu(x);
+      }
+      for (std::size_t i = 0; i < frames.size(); ++i) {
+        const cv::Mat g = data::read_gray(frames[(i + shifted) % frames.size()].path);
+        devices::ImageSample x;
+        x.stream = "cam0", x.stamp.host_ns = frames[i].timestamp_ns, x.encoding = "mono8", x.width = g.cols, x.height = g.rows;
+        x.data.assign(g.data, g.data + g.total());
+        ASSERT_TRUE(s->push_frame(x).ok());
+      }
+      s->set_frames_arrived(frames.size());
+      const auto got = s->status();
+      std::printf("  pictures %zu later: correlation %.3f, turning %.3f rad/s, %s\n", shifted, got.correlation, got.excitation[0], got.enough ? "enough" : "not enough");
+      EXPECT_TRUE(got.turned_enough());
+      EXPECT_EQ(got.motions_differ(), shifted > 0);
+      EXPECT_EQ(got.enough, shifted == 0);
+    }
   }
   const auto broken = live(false);
   std::printf("  a stretch not followed: %zu of %zu pairs kept; all followed: %zu of %zu\n", broken.pairs_kept, broken.pairs_looked_at, part.pairs_kept, part.pairs_looked_at);

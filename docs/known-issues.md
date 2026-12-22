@@ -17,6 +17,15 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-21 While collecting, camera and IMU are timed by arrival, not by their own stamps — open, found 2026-12-22
+
+- Seen: the live count takes the time each sample arrived. The run takes the sensors' own stamps where they run, by a line fitted through all of them
+  (docs/timing.md). The stamps do reach the page with every sample; the live count does not use them.
+- Effect: the page's numbers are lower than the run's: correlation 0.852 against 0.917 on the rig's recording 3. So the page cannot use the run's limit (KI-19).
+- What it takes: fit the line on what has come so far, and time the pictures again when the line moves. A sensor whose stamps stand still (the IMU in
+  recording 1) or jump (the camera in recording 2) stays on arrival anyway.
+- Next: a candidate for the next version; the owner wants the sensors' own stamps first.
+
 ## KI-20 The scale of the camera's path comes out far too small when poses are noisy — open, found 2026-12-22
 
 - Seen: the rig's recordings of 2026-12-22: 0.15 to 0.17 instead of 1. `trajectory_scale` fails, as it should.
@@ -24,13 +33,14 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Effect: the lever arm is not usable from such recordings. No wrong result passes because of it: the check catches it.
 - Proposed, not built: exchange the two sides; numbers and what is unexplained in `docs/evidence/camera_imu_live.md`.
 
-## KI-19 Camera + IMU can say ENOUGH when the pictures follow the IMU nowhere — open, found 2026-12-22
+## KI-19 Camera + IMU could say ENOUGH when the pictures follow the IMU nowhere — closed 2026-12-22 for that case, open for a grey zone
 
-- Seen: synthetic, in a test: the board's pictures and the turning did not belong together at all, and the page's count was enough.
+- Seen: synthetic. The board's pictures and the turning did not belong together at all, and the page's count was enough. The run on such a bag: turning
+  0.491 rad/s, correlation -0.15, fails its `correlation_peak`.
 - Cause: a pair is left out when it disagrees three times as much as the usual pair. If all disagree, none is left out. The run has the same rule.
-- Effect: ENOUGH, and then a run that should fail its `correlation_peak` (from the rule; not run). Expected only with a wrong pair of sensors or wrong clocks; a stretch
-  that does not follow is left out as it should be.
-- Next: judge the correlation on the page too, with the run's own limit. Not in this version.
+- Closed: the page, `mscal collect` and `mscal review camera-imu` judge the correlation too, once the turning is enough: from 0.5 while collecting, with the
+  run's own limit after Stop and in the review. 0.5 rests on four recordings (`docs/evidence/camera_imu_live.md`).
+- Open: between 0.5 and 0.9 ENOUGH can be taken back after Stop. Below 0.8 it carries a note; between 0.8 and 0.9 it says nothing. The cure is KI-21.
 
 ## KI-18 Separated corners are all off by about half a pixel — open, found 2026-12-22
 

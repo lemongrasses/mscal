@@ -51,7 +51,7 @@ struct CameraImuCaptureSession::Impl {
   std::unique_ptr<algorithms::camera_imu::GyroSeries> rate;  // seconds after the first IMU sample
   bool clocks_known = true;
   double gravity = 9.81;
-  double required = 0.2, required_support = 0.5;
+  double required = 0.2, required_support = 0.5, required_correlation = 0.9;
   algorithms::camera_imu::PairSupport support, stretches;
   std::int64_t stretch_ns = 1'000'000'000;  // two windows of the lever-arm fit
   double frame_dt_ns = 5e7;
@@ -81,6 +81,7 @@ struct CameraImuCaptureSession::Impl {
     std::array<double, 3> rate_rms{}, excitation{};
     std::array<RigTurn, 3> turn{};
     double turn_error_deg = -1;
+    double correlation = -1;
   };
   mutable Counted counted;
 
@@ -122,6 +123,7 @@ struct CameraImuCaptureSession::Impl {
     const cx::GyroSeries& series = live ? *all : *rate;
     const auto shift = cx::estimate_shift(rates, series, max_shift_s);
     if (!shift.ok) return counted;
+    counted.correlation = shift.peak;
     const auto rot = cx::estimate_rotation(rates, series, shift.shift_s);
     if (!rot.ok) return counted;
     counted.pairs = rot.pairs, counted.kept = rot.inliers;
@@ -253,6 +255,7 @@ struct CameraImuCaptureSession::Impl {
     const auto info = algo->info();
     required = algorithms::check_limit(info, "rotational_excitation", task, required);
     required_support = algorithms::check_limit(info, "imu_support", task, required_support);
+    required_correlation = algorithms::check_limit(info, "correlation_peak", task, required_correlation);
     model::Json settings = info.default_settings();
     if (task) settings.update(task->settings);
     const auto number = [&](const char* key, double& v) { if (settings.contains(key) && settings[key].is_number()) v = settings[key].get<double>(); };
@@ -472,6 +475,7 @@ CameraImuCaptureStatus CameraImuCaptureSession::status(bool count_again) const {
     }
   }
   st.as_the_run = impl_->lens.has_value();
+  st.collecting = impl_->live, st.required_correlation = impl_->required_correlation;
   st.resting = impl_->live && impl_->resting();
   st.fast_turns_lost = impl_->fast >= 20 && 3 * impl_->fast_lost >= impl_->fast;
   if (st.as_the_run) {
@@ -479,6 +483,7 @@ CameraImuCaptureStatus CameraImuCaptureSession::status(bool count_again) const {
     st.pairs_looked_at = c.pairs, st.pairs_kept = c.kept;
     st.rate_rms = c.rate_rms, st.excitation = c.excitation;
     st.turn = c.turn, st.turn_error_deg = c.turn_error_deg;
+    st.correlation = c.correlation;
   } else if (impl_->n > 0) {
     const cv::Matx33d M = impl_->M * (1.0 / impl_->n);
     for (int a = 0; a < 3; ++a) st.rate_rms[static_cast<std::size_t>(a)] = std::sqrt(std::max(0.0, M(a, a)));
@@ -500,7 +505,7 @@ CameraImuCaptureStatus CameraImuCaptureSession::status(bool count_again) const {
   st.imu_support = impl_->support.share(), st.required_support = impl_->required_support;
   st.imu_stretches = impl_->stretches.pairs, st.imu_stretches_with_gap = impl_->stretches.with_gap;
   st.stretches_enough = st.imu_stretches_with_gap == 0 || st.imu_stretches - st.imu_stretches_with_gap >= 20;
-  st.enough = st.excitation[0] >= st.required_rad_s && (!st.as_the_run || st.pairs_looked_at >= CameraImuCaptureStatus::kMinPairs) && st.imu_support >= st.required_support && st.stretches_enough && st.frames_in_area >= 20 && st.overlap_s > 0;
+  st.enough = st.excitation[0] >= st.required_rad_s && (!st.as_the_run || st.pairs_looked_at >= CameraImuCaptureStatus::kMinPairs) && st.imu_support >= st.required_support && st.stretches_enough && st.frames_in_area >= 20 && st.overlap_s > 0 && !st.motions_differ();
   // What to do, in the user's terms.
   char b[320];
   if (st.frames_seen == 0) {
@@ -542,6 +547,13 @@ CameraImuCaptureStatus CameraImuCaptureSession::status(bool count_again) const {
   const double visible = static_cast<double>(st.frames_detected) / static_cast<double>(st.frames_seen);
   if (visible < 0.5) {
     std::snprintf(b, sizeof(b), "The target is in view in %.0f %% of the frames: keep it in view (and sharp) while moving.", visible * 100);
+    st.hints.push_back(b);
+  }
+  if (st.motions_differ()) {
+    std::snprintf(b, sizeof(b), st.correlation < CameraImuCaptureStatus::kBelongTogether
+                                    ? "Camera and IMU do not show the same motion (correlation %.2f, needs %.2f): are both on the same rig, and are these the right two streams?"
+                                    : "The target's motion and the IMU's agree too little (correlation %.2f, needs %.2f): turn more slowly, with the whole target in view.",
+                  st.correlation, st.least_correlation());
     st.hints.push_back(b);
   }
   if (st.as_the_run && !impl_->live && st.pairs_looked_at < CameraImuCaptureStatus::kMinPairs) {

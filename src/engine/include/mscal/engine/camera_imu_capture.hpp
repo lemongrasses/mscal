@@ -50,6 +50,16 @@ struct CameraImuCaptureStatus {
   bool far_too_little() const { return excitation[0] < required_rad_s / 2.5; }
   // After Stop, from such a sample: whether the other pictures can still make it ENOUGH. Without intrinsics that are in force they cannot.
   bool others_can_decide() const { return as_the_run && !intrinsics_stale && !far_too_little(); }
+  // How well the turning speeds of camera and IMU go together (the run's correlation_peak; -1: not known). Judged only once the turning is
+  // enough: with little of it the number says nothing. While collecting the times are those of arrival, and the number comes out lower than the
+  // run's, so only what cannot belong together is refused then (KI-19, docs/evidence/camera_imu_live.md).
+  double correlation = -1, required_correlation = 0.9;
+  bool collecting = false;
+  static constexpr double kBelongTogether = 0.5, kAgreeWell = 0.8;
+  double least_correlation() const { return collecting && required_correlation > kBelongTogether ? kBelongTogether : required_correlation; }
+  bool turned_enough() const { return as_the_run && pairs_looked_at >= kMinPairs && excitation[0] >= required_rad_s; }
+  bool motions_differ() const { return turned_enough() && correlation < least_correlation(); }
+  bool agree_only_partly() const { return collecting && turned_enough() && !motions_differ() && correlation < kAgreeWell && correlation < required_correlation; }
   // While collecting: which turn each IMU axis is, only when how the IMU lies against the camera is sure enough (kSureDeg) and the
   // camera is upright; Unknown otherwise. It names a turn and decides nothing.
   std::array<RigTurn, 3> turn{};

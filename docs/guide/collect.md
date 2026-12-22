@@ -78,6 +78,8 @@ sensors, a recording. **Advanced…** has everything else (LiDAR + camera, IMU n
 | The board is not recognised | The board in Settings is not the one in view |
 | Board search: black squares separated … | How the AprilGrid was searched for this result, and whether you stated it or the program decided. Two results of one board are comparable only if it is the same. To state it: **Settings…**, "Small black squares" |
 | NOT ENOUGH | The bars show what is missing. **Compute anyway** is possible; the result's checks decide. After Stop nothing is calculated by itself from such a recording |
+| The camera and the IMU do not show the same motion | Is each of them fixed to this rig? Are the right camera and the right IMU chosen in **Settings…**? Then collect again |
+| The board's motion and the IMU's agree too little, or only partly so far | Fast turns blur the board, and a board partly out of the picture spoils the result. Turn more slowly and keep the whole board in the picture |
 | Tilt the board differently here … | The board reaches the corner, but this picture is too like an earlier one to be taken. Tilt it another way or change the distance, then hold still |
 | Bring the board into the … corner once more, tilted another way | The corners are far enough out, but this one was seen in one visit only. Come back to it later with another tilt: a second visit makes the result safer. With ENOUGH it is a recommendation, not a condition |
 | Further into the … corner, by about … % … | The board is in the right corner but not far enough out, and this picture is too like an earlier one to be taken. Move it on by that much of the picture's width and tilt it another way |

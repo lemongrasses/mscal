@@ -154,8 +154,39 @@ at 60 s, when the time is full, and after Stop. Counting again takes at most 24 
 Not covered:
 
 - **Without the camera's calibration** there are no poses. The page then never says ENOUGH and asks for the camera step first.
-- **When nothing matches** the page can still say ENOUGH: see KI-19.
 - LiDAR + IMU has no pictures; its turning is counted as before.
+
+## Pictures that do not follow the IMU (KI-19)
+
+Turning is counted from pairs that agree with the gyro, and "agree" is measured against the usual pair. If none belongs, none is left out, and the
+turning alone said ENOUGH. A synthetic bag with unrelated pictures: 0.491 rad/s in the run, correlation -0.15. So the page now also judges how well the
+turning speeds of the two go together (the run's `correlation_peak`), once the turning is enough; with little turning the number says nothing.
+
+- **After Stop** with the run's own limit (0.9, or the task's), its times and its pictures: the same number.
+- **While collecting** from 0.5. The times are those of arrival then, which lowers the number: recording 3 has 0.852 by arrival over the whole and 0.917 in the run.
+
+Dataset replay, offline from the recordings' board poses, by arrival, 30 % of the pairs looked at, judged from 60 s on. "Moved": the IMU's data shifted by
+12 s or more, so that nothing belongs together.
+
+| Recording | in the run | matched: lowest / middle | moved: highest where the turning counts as enough | moved: turning alone would be enough |
+|---|---|---|---|---|
+| Rig 1 | 0.801 | 0.62 / 0.77 | 0.22 | 54 % |
+| Rig 2 | 0.863 | 0.81 / 0.88 | 0.04 | 4 % |
+| Rig 3 | 0.917 | 0.75 / 0.87 | 0.28 | 37 % |
+| EuRoC `imu_april` | 0.996 | 0.995 / 0.996 | 0.30 | 100 % |
+
+**Between 0.5 and 0.9** the page can say ENOUGH and take it back after Stop. Below 0.8 ENOUGH carries a note that says so and what to do. How often it
+would show, with 15, 30 and 60 % of the pairs looked at (if the turning were enough: in the rig's three recordings it never was):
+
+| Recording | in the run | below 0.80 | below 0.85 |
+|---|---|---|---|
+| Rig 1 | 0.801, fails | 57 / 79 / 95 % | 87 / 98 / 100 % |
+| Rig 2 | 0.863, fails | 2 / 0 / 0 % | 13 / 22 / 6 % |
+| Rig 3 | 0.917, passes this check | 17 / 10 / 0 % | 40 / 43 / 40 % |
+| EuRoC `imu_april` | 0.996, passes | 0 % | 0 % |
+
+Both values rest on three recordings of one rig and one of EuRoC. The note misses recordings like number 2, and on one that passes this check it showed in 0 to 17 % of the
+moments. The cure is to use the sensors' own stamps while collecting too (KI-21).
 
 ## Which turn it is on the rig
 
@@ -179,7 +210,7 @@ The limits are chosen, not derived. Dataset replays through the page's engine, i
 No replay ever showed another name in between, and the rig's are what its owner says. In a synthetic test the names go when the pictures stop belonging to the IMU's motion.
 
 **Limit:** leaving pairs out shows how much they disagree, not whether all of them are wrong together. In that test, once most pairs did not belong,
-the error came out small again and one axis got a name. Such a recording has no usable result either (KI-19).
+the error came out small again and one axis got a name. The page refuses such a recording once the turning is enough (KI-19, above).
 
 **What the moving picture costs** (PC under load, window drawn off-screen, page thread, share of one core): no camera pictures 0.4 to 0.5 % without it and
 2.0 to 2.1 % with it; five camera pictures a second 6.9 to 7.1 % and 8.7 to 9.7 %. Not measured on the Jetson.
