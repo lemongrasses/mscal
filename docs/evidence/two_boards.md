@@ -191,8 +191,20 @@ Measured on the pictures: edges next to each tag corner (6426 and 8292 of them o
 3. The AprilGrid tilted as the checkerboard was: a good part of the pictures at 30 to 45°.
 4. The lens untouched between the two recordings: *assumed* here, eight minutes apart.
 
-**For the next recording:** the lens stays as it is; the board further away, most pictures at 2 to 3 m or where the rig works, some near ones to fill the edges; at more positions, as it covers less; stop
-at every position; tilt the AprilGrid up to 45°.
+**For the next recording** (corrected: the distance is an addition, not a replacement). The lens stays as it is. Stop at every position. For each board:
+
+- at **1.5 m** 9 holds: straight, then tilted by about 35° to the left, right, up, down and along the four diagonals, spread over the middle and all four corners of the picture;
+- at **2.5 m** the same 9, more if there is time. If time is short, the extra ones at 2.5 m go first; **the near tilted ones stay**. Tilt matters most: of the AprilGrid pictures
+  of 12-11 one was over 20°, by 0.1°.
+
+Why the near ones stay: a **simulation of the camera + IMU research session**, not made or checked here (`camera_imu_methods.md` on its branch; 18 pictures, tilt 35°, near = 1.2 m):
+
+| | Near and far | 2.5 m only |
+|---|---|---|
+| Noise of the focal length, AprilGrid / checkerboard | 0.05 / 0.10 % | 0.15 to 0.22 / 0.26 % |
+| Focal length wrong by a bend of 2 mm, AprilGrid / checkerboard | 1.2 / 1.4 % | 2.0 / 2.6 % |
+
+A mix with most pictures at 2.5 m was not simulated. That the near pictures bring more than their 0.3 px of extra blur costs is that session's judgement, not measured.
 
 ## What a product feature would need
 

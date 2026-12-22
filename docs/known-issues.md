@@ -35,8 +35,8 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   hardly depends on movement: the lens seems to be focused further away.
 - Effect: the corners are only as good as the tag search leaves them. **Not** the cause of the AprilGrid's short focal length: that stays with well
   refined corners, and comes from a bent board (KI-23).
-- Next: a window of 4 to 6 px makes it work on the rig. EuRoC and TUM-VI have to be calculated with it first; it changes results, so new algorithm versions, together with KI-18. Until then the board
-  further away; how far is enough is not known. Numbers: `docs/evidence/two_boards.md`.
+- Next: a window of 4 to 6 px makes it work on the rig. EuRoC and TUM-VI have to be calculated with it first; it changes results, so new algorithm versions, together with KI-18. Until then add
+  pictures at 2.5 m to the near tilted ones, not instead of them; whether 2.5 m is sharp enough is not known. Numbers: `docs/evidence/two_boards.md`.
 
 ## KI-21 While collecting, camera and IMU are timed by arrival, not by their own stamps — open, found 2026-12-22
 
