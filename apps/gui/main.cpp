@@ -10,10 +10,21 @@
 #include <QTabWidget>
 #include <QTimer>
 
+#include <iostream>
+#include <string_view>
+
+#include "build_info.hpp"
 #include "gui.hpp"
 #include "mscal/core/version.hpp"
 
 int main(int argc, char** argv) {
+  // Before Qt starts: it needs a display, and this is asked over ssh too.
+  for (int i = 1; i < argc; ++i) {
+    if (const std::string_view a = argv[i]; a == "--version" || a == "-v") {
+      std::cout << mscal::version_line("mscal-gui") << "\n";
+      return 0;
+    }
+  }
   QApplication app(argc, argv);
   QApplication::setApplicationName("mscal-gui");
   QApplication::setApplicationVersion(mscal::kVersion);

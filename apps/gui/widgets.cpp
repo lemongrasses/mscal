@@ -21,6 +21,7 @@
 #include <set>
 
 #include "gui.hpp"
+#include "look.hpp"
 #include "mscal/data/pixel_format.hpp"
 
 namespace mscal::gui {
@@ -114,7 +115,15 @@ TargetEditor::TargetEditor(QWidget* parent) : QWidget(parent) {
   stack_->addWidget(ag);
   stack_->addWidget(set);
   lay->addWidget(stack_);
-  connect(type_, qOverload<int>(&QComboBox::currentIndexChanged), stack_, &QStackedWidget::setCurrentIndex);
+  for (auto* form : {cbf, agf, setf}) form->setContentsMargins(0, 0, 0, 0);
+  const auto show_form = [this](int k) {  // as high as the form that is shown, not as the longest one
+    for (int i = 0; i < stack_->count(); ++i) stack_->widget(i)->setSizePolicy(QSizePolicy::Preferred, i == k ? QSizePolicy::Preferred : QSizePolicy::Ignored);
+    stack_->setCurrentIndex(k);
+    stack_->updateGeometry();
+  };
+  stack_->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Maximum);
+  connect(type_, qOverload<int>(&QComboBox::currentIndexChanged), stack_, show_form);
+  show_form(0);
   connect(load, &QPushButton::clicked, this, [this] {
     const QString f = QFileDialog::getOpenFileName(this, "Kalibr target YAML", {}, "YAML (*.yaml *.yml)");
     if (f.isEmpty()) return;
@@ -523,6 +532,7 @@ AdoptDialog::AdoptDialog(const engine::AdoptPreview& p, QWidget* parent) : QDial
   auto* box = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
   box->button(QDialogButtonBox::Ok)->setText("Adopt");
   box->button(QDialogButtonBox::Ok)->setEnabled(p.allowed);
+  if (p.allowed) set_role(box->button(QDialogButtonBox::Ok), p.caution.empty() ? "main" : "careful");
   lay->addWidget(box);
   connect(box, &QDialogButtonBox::accepted, this, &QDialog::accept);
   connect(box, &QDialogButtonBox::rejected, this, &QDialog::reject);

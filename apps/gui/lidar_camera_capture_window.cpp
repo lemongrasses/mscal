@@ -8,7 +8,6 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QPainter>
-#include <QProgressBar>
 #include <QPushButton>
 #include <QSignalBlocker>
 #include <QSlider>
@@ -18,17 +17,12 @@
 #include <cmath>
 
 #include "gui.hpp"
+#include "look.hpp"
 
 namespace mscal::gui {
 namespace {
 
 constexpr const char* kAlgorithm = "lidar_camera.target_planes";
-
-void set_bar(QProgressBar* b, double v, double need, const QString& text) {
-  b->setValue(static_cast<int>(std::clamp(need > 0 ? v / need : 0.0, 0.0, 1.0) * 1000));
-  b->setFormat(text);
-  b->setStyleSheet(v >= need ? "QProgressBar::chunk{background:#188038}" : "QProgressBar::chunk{background:#1a73e8}");
-}
 
 }  // namespace
 
@@ -59,10 +53,9 @@ LidarCameraCaptureWindow::LidarCameraCaptureWindow(Engine& engine, std::unique_p
   auto* right = new QVBoxLayout;
   right->addWidget(new QLabel("<b>Boards in the frame the run would use</b>"));
   auto* grid = new QGridLayout;
-  boards_ = new QProgressBar;
-  diversity_ = new QProgressBar;
-  searched_ = new QProgressBar;
-  for (auto* b : {boards_, diversity_, searched_}) b->setRange(0, 1000);
+  boards_ = new Bar;
+  diversity_ = new Bar;
+  searched_ = new Bar;
   grid->addWidget(new QLabel("Boards posed"), 0, 0);
   grid->addWidget(boards_, 0, 1);
   grid->addWidget(new QLabel("Normal diversity"), 1, 0);
@@ -107,7 +100,6 @@ LidarCameraCaptureWindow::LidarCameraCaptureWindow(Engine& engine, std::unique_p
   name_row->addWidget(name_);
   right->addLayout(name_row);
   calibrate_ = new QPushButton("Calibrate");
-  calibrate_->setStyleSheet("QPushButton:enabled{background:#5ef3c0;font-weight:bold}");
   auto* close = new QPushButton("Close");
   right->addWidget(calibrate_);
   right->addWidget(close);
@@ -197,10 +189,10 @@ void LidarCameraCaptureWindow::show_frame(std::size_t index) {
     image_->setText(qs(f.error().to_string()));
   }
   const auto st = session_->status();
-  set_bar(boards_, static_cast<double>(st.boards), static_cast<double>(st.required_boards),
+  boards_->show_need(static_cast<double>(st.boards), static_cast<double>(st.required_boards),
           QString("%1 (needs %2 with LiDAR points)").arg(st.boards).arg(st.required_boards));
-  set_bar(diversity_, st.diversity, st.required_diversity, QString("%1 (needs %2)").arg(st.diversity, 0, 'f', 2).arg(st.required_diversity, 0, 'f', 2));
-  set_bar(searched_, static_cast<double>(st.searched_seen), static_cast<double>(st.searched),
+  diversity_->show_need(st.diversity, st.required_diversity, QString("%1 (needs %2)").arg(st.diversity, 0, 'f', 2).arg(st.required_diversity, 0, 'f', 2));
+  searched_->show_need(static_cast<double>(st.searched_seen), static_cast<double>(st.searched),
           QString("%1 of %2 looked at").arg(st.searched_seen).arg(st.searched));
   QString h;
   if (st.intrinsics_known) {  // the corners the run will use (benchmark_plan.md addendum 5)
@@ -216,6 +208,7 @@ void LidarCameraCaptureWindow::show_frame(std::size_t index) {
   for (const auto& line : st.hints) h += "• " + qs(line).toHtmlEscaped() + "<br>";
   hints_->setText(h);
   calibrate_->setEnabled(st.enough);
+  set_role(calibrate_, calibrate_->isEnabled() ? "main" : "");
   calibrate_->setToolTip(st.enough ? "Create the LiDAR-camera task over this recording"
                                    : "Look at every searched frame; boards and their diversity must meet their checks");
 }

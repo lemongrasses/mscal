@@ -82,6 +82,11 @@ mscal task create --kind lidar_imu --sensor ouster --sensor imu0 --dataset lates
     `CollectTest.APictureTheRunDropsSupportsNothing` runs there too: 203 s alone and 250 to 420 s beside others when emulated
     (9 to 18 s on x86, 30 s on the Jetson), and it gives up after 300 s. By reading the test, not measured: its scripted camera
     searches every picture itself and then waits for a multiple of that time. Making it cheaper is open.
+  - CPUs and jobs, measured on 2026-12-22 on 4922a9b on a quiet PC, all tests of each preset. ARM64 emulated: 16 CPUs and
+    8 jobs 1077 s; 32 CPUs and 8 jobs 983 s; 32 CPUs with 12 and 16 jobs 844 s and 861 s, but with one failed test each
+    (`GuiLook.NotEnoughAndFailed`, `GuiLook.EnoughPassedInUse`: a defect of the page, fixed in b5a33f0; not measured again). x86_64 with 8, 12 and 16 jobs: `headless` 166, 170 and 172 s,
+    `dev-ros2` 172, 179 and 184 s, nothing failed. So 8 jobs and 16 CPUs stay the default, which leaves room for other work;
+    `MSCAL_DOCKER_CPUS=32` saves about a minute and a half on a quiet PC.
   - The package needs a commit: with a modified tracked file the script stops at once, or use `--no-package` while
     developing. `--quick`, `--no-arm64`, `--native-arm64` (compiled under QEMU, slow: for milestones), `--no-ros2`,
     `--no-datasets` and `--act` are explained in the script.

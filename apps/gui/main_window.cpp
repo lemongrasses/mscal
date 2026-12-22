@@ -9,9 +9,9 @@
 #include <QStatusBar>
 #include <QTabWidget>
 
+#include "build_info.hpp"
 #include "gui.hpp"
 #include "look.hpp"
-#include "mscal/core/version.hpp"
 
 namespace mscal::gui {
 
@@ -85,7 +85,7 @@ MainWindow::MainWindow() {
   file->addAction("Quit", qApp, &QApplication::quit);
   auto* help = menuBar()->addMenu("&Help");
   help->addAction("About", this, [this] {
-    QMessageBox::about(this, "mscal", QString("mscal %1\nMulti-sensor calibration workbench").arg(kVersion));
+    QMessageBox::about(this, "mscal", qs(version_line("mscal")) + "\nMulti-sensor calibration workbench");
   });
   pages_.front()->refresh();
   statusBar()->showMessage("Open or create a workspace (File menu).");

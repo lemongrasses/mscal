@@ -48,7 +48,10 @@ class QTreeWidget;
 
 namespace mscal::gui {
 
-class StatePanel;  // look.hpp
+class CollectView;  // below
+class Bar;  // look.hpp, as are the next two
+class StatePanel;
+class StateSign;
 enum class Tone;
 
 using engine::Engine;
@@ -249,7 +252,8 @@ class CaptureWindow : public QDialog {
   std::size_t current_ = 0;
   QLabel *image_, *frame_label_, *accepted_label_, *hint_, *reach_label_;
   QSlider* slider_;
-  QProgressBar *bar_x_, *bar_y_, *bar_size_, *bar_skew_, *bar_reach_;
+  Bar *bar_x_, *bar_y_, *bar_size_, *bar_skew_, *bar_reach_;
+  StateSign* reach_sign_;
   QSpinBox* area_;
   QCheckBox* auto_;
   QPushButton *play_, *calibrate_;
@@ -280,7 +284,7 @@ class ImuCaptureWindow : public QDialog {
   Json thresholds_;
   double position_ = 0;
   PlotWidget *gyro_plot_, *accel_plot_;
-  QProgressBar *bar_length_, *bar_rest_, *bar_timing_;
+  Bar *bar_length_, *bar_rest_, *bar_timing_;
   QLabel *summary_, *hints_;
   QSlider* slider_;
   QPushButton *play_, *calibrate_;
@@ -314,8 +318,9 @@ class CameraImuCaptureWindow : public QDialog {
   std::map<std::string, std::string> inputs_;
   std::size_t current_ = 0;
   QLabel *image_, *frame_label_, *summary_, *hints_;
-  QProgressBar* bars_[4];
-  QProgressBar* visible_;
+  Bar* bars_[4];
+  Bar* visible_;
+  CollectView* turns_;  // what turning is asked for, drawn
   QSlider* slider_;
   QPushButton *play_, *calibrate_;
   QLineEdit* name_;
@@ -346,8 +351,8 @@ class LidarImuCaptureWindow : public QDialog {
   Json base_, thresholds_;
   std::size_t current_ = 0;
   QLabel *view_, *scan_label_, *summary_, *hints_;
-  QProgressBar* bars_[4];
-  QProgressBar *angular_, *pairs_;
+  Bar* bars_[4];
+  Bar *angular_, *pairs_;
   QSlider* slider_;
   QPushButton *play_, *calibrate_;
   QLineEdit* name_;
@@ -382,7 +387,7 @@ class LidarCameraCaptureWindow : public QDialog {
   std::map<std::string, std::string> inputs_;
   std::size_t current_ = 0;
   QLabel *image_, *frame_label_, *summary_, *hints_;
-  QProgressBar *boards_, *diversity_, *searched_;
+  Bar *boards_, *diversity_, *searched_;
   QSlider* slider_;
   QPushButton *play_, *calibrate_;
   QLineEdit* name_;
@@ -477,6 +482,7 @@ class TaskPage : public Page {
   void new_task();
   void save_task();
   void run_task();
+  void mark_next();
   void apply_acceptance();
   void poll_run();
   void rebuild_forms(const std::string& algorithm_id);
@@ -604,6 +610,36 @@ class TurnPicture : public QWidget {
   QTimer timer_;
 };
 
+// The small moving picture of what to do with the board: as TurnPicture, it draws what the engine named, and moves only while it is seen.
+class BoardPicture : public QWidget {
+  Q_OBJECT
+ public:
+  explicit BoardPicture(QWidget* parent = nullptr);
+  static bool draws(const engine::Instruction& i);  // false: there is no picture for it, the words are shown
+  static QString caption(const engine::Instruction& i);
+  void show_instruction(const engine::Instruction& i);
+  void show_tour(const QString& words);  // the whole collecting, before it begins
+  const engine::Instruction& instruction() const { return ask_; }
+  bool moving() const { return timer_.isActive(); }
+  void show_at(double phase);  // [0, 1) of the whole movement. Also used by tests.
+  QRectF words_at() const;     // the room for the words ...
+  bool words_fit() const;      // ... and whether all of them are in it
+
+ protected:
+  void paintEvent(QPaintEvent* e) override;
+  void showEvent(QShowEvent* e) override;
+  void hideEvent(QHideEvent* e) override;
+
+ private:
+  double seconds() const;
+  QFont words_font() const;
+  engine::Instruction ask_;
+  bool tour_ = false;
+  QString words_;
+  double phase_ = 0;
+  QTimer timer_;
+};
+
 // The newest picture with the board's corners, or a text while there is none. Over it, for the camera, the map of the
 // places covered (docs/direction.md): drawn from the verdict as it is, nothing is decided here.
 class CollectView : public QWidget {
@@ -611,6 +647,10 @@ class CollectView : public QWidget {
  public:
   explicit CollectView(QWidget* parent = nullptr);
   void set_text(const QString& text);  // removes the picture
+  void show_tour(const QString& words);  // instead of the text, which becomes its tooltip; until something else is shown
+  const BoardPicture& tour() const { return *tour_; }
+  void show_turns_only() { turns_only_ = true; }  // the turning guide by itself, beside a picture shown elsewhere
+  static int turns_height();
   void set_preview(engine::CollectPreview p, const QString& badge, const QColor& color);
   void set_map(const engine::CollectMap& m);  // an empty one removes it
   void settle(const engine::CollectMap& m);  // the collecting is over: the same, and what was said of the last picture goes
@@ -636,6 +676,8 @@ class CollectView : public QWidget {
   engine::CollectMap map_;
   std::optional<engine::CollectTurns> turns_;
   TurnPicture* device_;
+  BoardPicture* tour_;
+  bool turns_only_ = false;
   QImage image_;
   QString text_, badge_;
   QColor color_;
@@ -749,7 +791,7 @@ class SimplePage : public Page {
   void show_bars(const std::vector<engine::CollectBar>& collected, const std::vector<engine::CollectBar>& result = {});
   void show_pose(const std::optional<engine::SensorPose>& pose);  // in place of the picture; none: the picture
   void set_details(const QStringList& lines);  // behind "Details"; none: no button
-  void say(const QString& headline, Tone tone, const QString& hint, const QStringList& notes = {});
+  void say(const QString& headline, Tone tone, const QString& hint, const QStringList& notes = {}, const engine::Instruction& ask = {});
   bool eventFilter(QObject* o, QEvent* e) override;
   void fit_side();   // type and columns by the room there is
   void mark_next();  // the one step to take next, of the buttons as they are now
@@ -781,6 +823,7 @@ class SimplePage : public Page {
   QLabel* pose_text_;
   QPushButton* pose_switch_;      // to what the drawing covers, and back
   StatePanel* panel_;             // the headline, the hint and all below them
+  BoardPicture* picture_of_hint_;
   QScrollArea* side_;             // around it
   QLabel *headline_, *hint_, *notes_, *source_label_;
   QPlainTextEdit* command_;

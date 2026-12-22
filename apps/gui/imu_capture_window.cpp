@@ -5,7 +5,6 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QLineEdit>
-#include <QProgressBar>
 #include <QPushButton>
 #include <QSlider>
 #include <QVBoxLayout>
@@ -14,6 +13,7 @@
 #include <cmath>
 
 #include "gui.hpp"
+#include "look.hpp"
 
 namespace mscal::gui {
 namespace {
@@ -75,8 +75,7 @@ ImuCaptureWindow::ImuCaptureWindow(Engine& engine, std::unique_ptr<engine::ImuCa
   right->addWidget(new QLabel("<b>What the recording offers</b>"));
   auto* grid = new QGridLayout;
   auto bar = [&](const QString& label, int row) {
-    auto* b = new QProgressBar;
-    b->setRange(0, 1000);
+    auto* b = new Bar;
     b->setTextVisible(true);
     grid->addWidget(new QLabel(label), row, 0);
     grid->addWidget(b, row, 1);
@@ -114,7 +113,6 @@ ImuCaptureWindow::ImuCaptureWindow(Engine& engine, std::unique_ptr<engine::ImuCa
   name_row->addWidget(name_);
   right->addLayout(name_row);
   calibrate_ = new QPushButton("Calibrate");
-  calibrate_->setStyleSheet("QPushButton:enabled{background:#5ef3c0;font-weight:bold}");
   auto* close = new QPushButton("Close");
   right->addWidget(calibrate_);
   right->addWidget(close);
@@ -147,16 +145,16 @@ void ImuCaptureWindow::show_position(double t_s) {
   const auto st = session_->status(position_);
   gyro_plot_->set_plot(window_plot(session_->windows(), true, position_));
   accel_plot_->set_plot(window_plot(session_->windows(), false, position_));
-  auto set = [](QProgressBar* b, double fraction, const QString& text, bool ok) {
+  auto set = [](Bar* b, double fraction, const QString& text, Bar::State state) {
     b->setValue(static_cast<int>(std::clamp(fraction, 0.0, 1.0) * 1000));
     b->setFormat(text);
-    b->setStyleSheet(ok ? "QProgressBar::chunk{background:#188038}" : "QProgressBar::chunk{background:#1a73e8}");
+    b->show_state(state);
   };
-  set(bar_length_, st.longest_still_s / st.required_s, human(st.longest_still_s) + " of " + human(st.required_s), st.enough);
-  set(bar_rest_, st.position_s > 0 ? st.still_s / st.position_s : 0, human(st.still_s) + " of " + human(st.position_s), true);
+  set(bar_length_, st.longest_still_s / st.required_s, human(st.longest_still_s) + " of " + human(st.required_s), st.enough ? Bar::State::Met : Bar::State::Open);
+  set(bar_rest_, st.position_s > 0 ? st.still_s / st.position_s : 0, human(st.still_s) + " of " + human(st.position_s), Bar::State::Advisory);
   const bool timing_ok = st.jitter_ratio <= st.jitter_limit;
   set(bar_timing_, timing_ok ? 1.0 : st.jitter_limit / std::max(st.jitter_ratio, 1e-9),
-      QString("jitter %1 (limit %2)").arg(st.jitter_ratio, 0, 'f', 2).arg(st.jitter_limit, 0, 'f', 2), timing_ok);
+      QString("jitter %1 (limit %2)").arg(st.jitter_ratio, 0, 'f', 2).arg(st.jitter_limit, 0, 'f', 2), timing_ok ? Bar::State::Met : Bar::State::Open);
   summary_->setText(QString("%1 of %2 replayed · %3 Hz · |a| at rest %4 m/s²")
                         .arg(human(st.position_s), human(st.length_s))
                         .arg(st.rate_hz, 0, 'f', 1)
@@ -166,6 +164,7 @@ void ImuCaptureWindow::show_position(double t_s) {
   hints_->setText(h);
   // Calibrate over the whole recording's longest segment at rest, once it meets the duration check.
   calibrate_->setEnabled(session_->status().enough && position_ >= session_->length_s() - 1e-9);
+  set_role(calibrate_, calibrate_->isEnabled() ? "main" : "");
   calibrate_->setToolTip(calibrate_->isEnabled() ? "Create the IMU noise task over the longest segment at rest"
                                                  : "Replay to the end; the longest segment at rest must meet the duration check");
 }

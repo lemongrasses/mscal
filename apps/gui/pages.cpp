@@ -23,6 +23,7 @@
 #include <optional>
 
 #include "gui.hpp"
+#include "look.hpp"
 
 namespace mscal::gui {
 namespace {
@@ -264,8 +265,13 @@ TaskPage::TaskPage(QWidget* parent) : Page(parent) {
   new QVBoxLayout(advanced_host_);
   advanced_host_->layout()->setContentsMargins(0, 0, 0, 0);
   adv_lay->addWidget(advanced_host_);
-  connect(advanced_box_, &QGroupBox::toggled, advanced_host_, &QWidget::setVisible);
-  advanced_host_->setVisible(false);
+  const auto unfold = [this, adv_lay, open = adv_lay->contentsMargins()](bool on) {  // closed it is only its tick box, not an empty frame
+    advanced_host_->setVisible(on);
+    adv_lay->setContentsMargins(on ? open : QMargins());
+    set_role(advanced_box_, on ? "" : "closed");
+  };
+  connect(advanced_box_, &QGroupBox::toggled, advanced_box_, unfold);
+  unfold(false);
   right->addWidget(advanced_box_);
 
   auto* acc_box = new QGroupBox("Acceptance checks (declared by the algorithm)");
@@ -547,6 +553,17 @@ void TaskPage::load_task(const std::string& id) {
   vdataset_->setCurrentIndex(std::max(0, vdataset_->findData(qs(task.validation_data.dataset_id))));
   fill_acceptance(&task);
   save_->setText("Save task");
+  mark_next();
+}
+
+// Blue is the next step only: create what is not a task yet, then run what has no result yet.
+void TaskPage::mark_next() {
+  bool has_result = false;
+  if (engine_ && !task_id_.empty()) {
+    for (const auto& r : engine_->store().runs()) has_result |= r.task_id == task_id_ && r.status == model::RunStatus::Succeeded;
+  }
+  set_role(save_, draft_ && save_->isEnabled() ? "main" : "");
+  set_role(run_btn_, !task_id_.empty() && !has_result && run_btn_->isEnabled() ? "main" : "");
 }
 
 void TaskPage::new_task() {
@@ -558,6 +575,7 @@ void TaskPage::new_task() {
   rebuild_sensor_slots(ss(algorithm_->currentData().toString()), {});
   fill_acceptance(nullptr);
   save_->setText("Create task");
+  mark_next();
 }
 
 void TaskPage::prefill(const engine::TaskSpec& spec) {
@@ -582,6 +600,7 @@ void TaskPage::prefill(const engine::TaskSpec& spec) {
   vmode_->setCurrentText("holdout");
   fill_acceptance(nullptr);
   save_->setText("Create task");
+  mark_next();
   run_state_->setText("New task suggested by the workflow: check the target and settings, then Create task.");
 }
 
@@ -846,6 +865,7 @@ void TaskPage::run_task() {
   cancel_->setEnabled(true);
   save_->setEnabled(false);
   run_btn_->setEnabled(false);
+  mark_next();
   poll_.start();
 }
 
@@ -871,6 +891,7 @@ void TaskPage::poll_run() {
   progress_->setValue(1);
   auto r = run_->wait();
   run_.reset();
+  mark_next();
   if (!r.ok()) return show_error(this, r.error());
   const auto& run = r.value();
   run_state_->setText(QString("<span style='color:%1'><b>%2</b></span> — %3")

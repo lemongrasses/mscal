@@ -11,7 +11,7 @@ programs work, never how fast they are.
 
 | # | Decision | State |
 |---|---|---|
-| 1 | Version of the candidate (the package is 0.1.0 today). Debian sorts `0.2.0~rc1` before `0.2.0`, so an upgrade from candidate to release works | **0.2.0~rc1**, once the required checks pass (2026-12-17) |
+| 1 | Version of the candidate (the package is 0.1.0 today, with the commit behind a `+`). Debian sorts `0.2.0~rc1` before `0.2.0`, so an upgrade from candidate to release works | **0.2.0~rc1**, once the required checks pass (2026-12-17) |
 | 2 | What it contains, and the branch it is cut from (`main`, since 2026-12-18) | the **simple workflow** of `vnext/simple-collect`, integrated first: the candidate shows the intended way of working, not the present GUI because it passes CI (2026-12-17). Cut from `vnext/main` after the integration |
 | 3 | Is LiDAR calibration part of it? Its results are candidates only (KI-2, KI-3, KI-4) | included, candidate only (2026-12-17) |
 | 4 | Camera resolution, rate and pixel format the rig must record (`docs/timing.md` item 1) | the sensor's own, unchanged, with its timestamps (2026-12-17). The rig's recording of 2026-12-16 was 1920×1200 `bayer_bggr8` at 20 Hz; B4 is read against 2448×2048 at 20 fps until the camera is confirmed |
@@ -40,7 +40,7 @@ mscal is a normal package: no service, no boot-time part, no udev rule. Stop if 
 | # | Check | Command | Pass |
 |---|---|---|---|
 | B1 | State before: system, power mode, space | `cat /etc/nv_tegra_release; nvpmodel -q; df -h; dpkg -l \| grep -E 'opencv\|yaml-cpp\|qtbase5'` | recorded; L4T 36.x, OpenCV 4.8 |
-| B2 | Dry run of the installation | `apt-get install -s ./mscal_*_arm64.deb` | installs `mscal` only; **removes and upgrades nothing** |
+| B2 | Dry run of the installation | `apt-get install -s ./mscal_*_arm64.deb` | installs or upgrades `mscal` only; **removes nothing, upgrades nothing else** |
 | B3 | Install; gates closed | `sudo apt install ./mscal_*_arm64.deb`, then `mscal --version && mscal devices` | the version; gates closed; no `~/.config/mscal/hardware.json` |
 | B4 | Recording throughput (below), with the rig's own software running and again without it | `mscal-bench-recording --out <new folder on the recording disk> --json bench.json --minutes 15 --note "<power mode, fan>"` | exit 0: every frame written, for the rate of decision 4 |
 | B4b | Time of the search after Stop in the camera step, which looks at up to about 600 pictures and the ones beside them (more in a recording over 5 min) | a copied recording of the rig: `time mscal collect camera --replay <recording> ...` (`vnext/simple-collect`), in a workspace for this test | recorded; guessed 2 to 3 min from half-size figures. How long is acceptable is the owner's decision |

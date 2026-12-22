@@ -29,6 +29,7 @@
 #include <opencv2/core.hpp>
 #include <opencv2/imgproc.hpp>
 
+#include "build_info.hpp"
 #include "mscal/core/fs.hpp"
 #include "mscal/core/parse.hpp"
 #include "mscal/core/version.hpp"
@@ -194,6 +195,7 @@ int fail(const Error& e) {
 
 int main(int argc, char** argv) {
   CLI::App app{"Recording throughput of this computer with generated frames (no camera; nothing is enumerated or opened)"};
+  app.set_version_flag("--version", mscal::version_line("mscal-bench-recording"));
   std::string out, json, note, sustained_size, sustained_format = "bayer_bggr8";
   std::vector<std::string> sizes = {"1920x1200", "2448x2048"}, formats = {"mono8", "bayer_bggr8", "bgr8"};
   std::vector<std::size_t> threads = {1, 4};

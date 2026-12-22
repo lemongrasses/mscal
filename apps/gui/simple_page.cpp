@@ -257,6 +257,9 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   hint_->setObjectName("simple_hint");
   hint_->setWordWrap(true);
   panel_ = new StatePanel(headline_, hint_);
+  picture_of_hint_ = new BoardPicture;
+  picture_of_hint_->setObjectName("simple_hint_picture");
+  panel_->set_picture(picture_of_hint_);
   side->setObjectName("simple_side");
   auto* around = new QVBoxLayout(side);  // the panel ends where its text ends; below it is the page
   around->setContentsMargins(0, 0, 0, 0);
@@ -419,14 +422,19 @@ void SimplePage::choose(CollectKind kind) {
   refresh();
 }
 
-void SimplePage::say(const QString& headline, Tone tone, const QString& hint, const QStringList& notes) {
+void SimplePage::say(const QString& headline, Tone tone, const QString& hint, const QStringList& notes, const engine::Instruction& ask) {
   headline_->setText(headline);
   panel_->set_tone(tone);
   panel_->set_hint(hint);
+  picture_of_hint_->show_instruction(ask);
+  panel_->show_picture(BoardPicture::draws(ask));
   notes_->setText(notes.join("\n\n"));
   notes_->setVisible(!notes.isEmpty());
   command_->hide();
-  set_details({});
+  // The full sentence a picture stands for: also under Details. One that is open stays open while the sentence changes.
+  const bool drawn = BoardPicture::draws(ask);
+  if (drawn && details_btn_->isChecked()) details_->setText(hint);
+  else if (!drawn || details_->text() != hint || details_btn_->isHidden()) set_details(drawn ? QStringList{hint} : QStringList{});
   mark_next();
 }
 
@@ -474,6 +482,7 @@ void SimplePage::show_idle() {
     return;
   }
   view_->set_text(how_to(kind_));
+  if (stage_ == Stage::Idle && kind_ == CollectKind::CameraIntrinsics) view_->show_tour("Show the board like this. Hold it still each time: pictures are taken by themselves.");
   for (const auto role : {model::SensorRole::Camera, model::SensorRole::Imu, model::SensorRole::Lidar}) {
     if (role == model::SensorRole::Camera && !engine::uses_camera(kind_)) continue;
     if (role == model::SensorRole::Imu && !engine::uses_imu(kind_)) continue;
@@ -507,13 +516,18 @@ void SimplePage::show_idle() {
     }
     return say("Choose a recording", Tone::Attention, why);
   }
+  // The words the moving picture stands for.
+  const auto in_words = [&] {
+    if (view_->tour().isVisibleTo(view_)) set_details({how_to(kind_)});
+  };
   if (const auto* u = unfinished()) {
-    return say("Not finished", Tone::Attention,
+    say("Not finished", Tone::Attention,
                "The collection of " + qs(u->when) + (u->cut_off ? " was cut off." : " was closed before it was checked.") +
                    " Press “Check it” to see whether it is enough, or start a new one.",
                {"It is checked with the board in Settings."});
+    return in_words();
   }
-  if (!s) return say("Not calibrated yet", Tone::Waiting, "Press “Start collecting”.");
+  if (!s) return say("Not calibrated yet", Tone::Waiting, "Press “Start collecting”."), in_words();
   const QString when = qs(s->active.at).left(10);
   // A newer program checks more, or otherwise. That changes nothing about what is in use.
   QStringList newer;
@@ -664,6 +678,7 @@ bool SimplePage::eventFilter(QObject* o, QEvent* e) {
 void SimplePage::fit_side() {
   // By the width with the scroll bar: larger type can bring the bar, and must not go again because of it.
   panel_->set_large(side_->width() >= 620);
+  panel_->set_room(side_->height());
   const auto m = panel_->layout()->contentsMargins();
   CollectBars::line_up({result_bars_, bars_}, side_->viewport()->width() - m.left() - m.right() - (panel_->width() - panel_->contentsRect().width()));
 }
@@ -739,9 +754,9 @@ void SimplePage::show_status(const engine::CollectStatus& s) {
     if (s.verdict.enough && !was_enough_) QApplication::beep();  // the user may stand away from the screen
     was_enough_ = s.verdict.enough;
   }
-  if (s.verdict.enough) say("ENOUGH", Tone::Enough, qs(s.verdict.next), notes);
-  else if (s.state == CollectState::Ready) say("NOT ENOUGH", Tone::Attention, qs(s.verdict.next), notes);
-  else say("NOT ENOUGH YET", Tone::Open, qs(s.verdict.next), notes);
+  if (s.verdict.enough) say("ENOUGH", Tone::Enough, qs(s.verdict.next), notes, s.verdict.ask);
+  else if (s.state == CollectState::Ready) say("NOT ENOUGH", Tone::Attention, qs(s.verdict.next), notes, s.verdict.ask);
+  else say("NOT ENOUGH YET", Tone::Open, qs(s.verdict.next), notes, s.verdict.ask);
 }
 
 void SimplePage::compute() {
@@ -811,7 +826,7 @@ void SimplePage::poll_compute() {
   if (run_) {
     if (!run_->finished()) {
       const auto p = run_->progress();
-      say("Computing…", Tone::Busy, p.fraction < 0 ? qs(p.message) : QString("%1 %").arg(static_cast<int>(100 * p.fraction)), {qs(p.message)});
+      say("Computing…", Tone::Busy, p.fraction < 0 ? qs(p.message) : QString("%1 %").arg(static_cast<int>(100 * p.fraction)), {breakable(qs(p.message))});
       return;
     }
     auto r = run_->wait();

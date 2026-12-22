@@ -17,6 +17,7 @@
 #include <QVBoxLayout>
 
 #include "gui.hpp"
+#include "look.hpp"
 
 namespace mscal::gui {
 namespace {
@@ -36,12 +37,12 @@ QString phase_icon(engine::StepPhase p) {
     case engine::StepPhase::NeedsData: return "○";
     case engine::StepPhase::Waiting: return "◌";
     case engine::StepPhase::Running: return "…";
-    case engine::StepPhase::RunFailed: return "✖";
+    case engine::StepPhase::RunFailed: return "✗";
     case engine::StepPhase::Cancelled: return "■";
     case engine::StepPhase::NotValidated: return "●";
-    case engine::StepPhase::ValidationFailed: return "✖";
+    case engine::StepPhase::ValidationFailed: return "✗";
     case engine::StepPhase::Validated: return "●";
-    case engine::StepPhase::Adopted: return "✔";
+    case engine::StepPhase::Adopted: return "✓";
     case engine::StepPhase::Outdated: return "↻";
   }
   return "?";
@@ -116,8 +117,7 @@ WorkflowPage::WorkflowPage(QWidget* parent) : Page(parent) {
   next_btn_ = new QPushButton;
   next_btn_->setObjectName("next_button");
   next_btn_->setMinimumHeight(36);
-  next_btn_->setStyleSheet("QPushButton{background:#1a73e8;color:white;font-weight:bold;padding:4px 18px;border-radius:4px}"
-                           "QPushButton:disabled{background:#c8c8c8}");
+  set_role(next_btn_, "main");
   nl->addWidget(next_btn_, 0, Qt::AlignVCenter);
   lay->addWidget(next_box);
 
@@ -125,7 +125,8 @@ WorkflowPage::WorkflowPage(QWidget* parent) : Page(parent) {
   auto* left = new QWidget;
   auto* ll = new QVBoxLayout(left);
   ll->setContentsMargins(0, 0, 0, 0);
-  ll->addWidget(new QLabel("<b>Sensors</b>"));
+  auto* sensors_title = new QLabel("<b>Sensors</b>");
+  ll->addWidget(sensors_title);
   sensors_ = new QListWidget;
   sensors_->setObjectName("sensors");
   sensors_->setWordWrap(true);
@@ -149,6 +150,7 @@ WorkflowPage::WorkflowPage(QWidget* parent) : Page(parent) {
   auto* check_btn = new QPushButton("Check data");
   check_btn->setToolTip("Re-check the dataset fingerprints (reads the files)");
   top->addWidget(check_btn);
+  sensors_title->setMinimumHeight(check_btn->sizeHint().height());  // both titles, and what is below them, on one line
   rl->addLayout(top);
   steps_ = new QTreeWidget;
   steps_->setObjectName("steps");
@@ -357,6 +359,7 @@ void WorkflowPage::rebuild() {
   QStringList notes;
   for (const auto& n : plan_.notes) notes << "• " + qs(n).toHtmlEscaped();
   notes_->setText(notes.isEmpty() ? QString() : "<span style='color:#5f6368'>" + notes.join("<br>") + "</span>");
+  notes_->setVisible(!notes.isEmpty());  // an empty line would lift the button above it off the row of the others
 }
 
 void WorkflowPage::show_step(int index) {
@@ -399,7 +402,7 @@ void WorkflowPage::show_step(int index) {
         for (const auto& id : it->second->sensors) us << qs(names.count(id) ? names[id] : id);
         name += " (" + us.join(" + ") + ")";
       }
-      ups << QString("<span style='color:%1'>%2</span> %3").arg(missing ? "#d93025" : "#188038", missing ? "✖" : "✔", name.toHtmlEscaped());
+      ups << QString("<span style='color:%1'>%2</span> %3").arg(missing ? "#d93025" : "#188038", missing ? "✗" : "✓", name.toHtmlEscaped());
     }
     h += "<tr><td valign='top'><b>Needs</b></td><td>" + ups.join("<br>") + "</td></tr>";
   }
@@ -412,7 +415,7 @@ void WorkflowPage::show_step(int index) {
        "</td></tr>";
   if (!s.unsuitable.empty()) {
     QStringList why;
-    for (const auto& u : s.unsuitable) why << "<span style='color:#d93025'>✖</span> " + qs(u).toHtmlEscaped();
+    for (const auto& u : s.unsuitable) why << "<span style='color:#d93025'>✗</span> " + qs(u).toHtmlEscaped();
     h += "<tr><td valign='top'><b>Not suitable</b></td><td>" + why.join("<br>") + "</td></tr>";
   }
   if (!s.recording.empty()) h += "<tr><td valign='top'><b>Recording</b></td><td>" + qs(s.recording).toHtmlEscaped() + "</td></tr>";

@@ -11,6 +11,8 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenuBar>
+#include <QMessageBox>
 #include <QProgressBar>
 #include <QSpinBox>
 #include <QFileDialog>
@@ -23,7 +25,9 @@
 
 #include <opencv2/imgcodecs.hpp>
 
+#include "build_info.hpp"
 #include "gui.hpp"
+#include "look.hpp"
 #include "gui_test_util.hpp"
 #include "lidar_imu_scene.hpp"
 #include "mscal/core/ids.hpp"
@@ -115,6 +119,26 @@ TEST(Gui, RunAndValidateThroughWidgets) {
   else std::printf("kept %s\n", root.c_str());
 }
 
+TEST(Gui, AboutSaysWhichBuildItIs) {
+  int argc = 1;
+  char name[] = "test_gui";
+  char* argv[] = {name, nullptr};
+  QApplication app(argc, argv);
+  MainWindow w;
+  QAction* about = nullptr;
+  for (auto* a : w.menuBar()->findChildren<QAction*>()) {
+    if (a->text() == "About") about = a;
+  }
+  ASSERT_NE(about, nullptr);
+  QString said;
+  on_modal([&](QWidget* m) {
+    if (auto* box = qobject_cast<QMessageBox*>(m)) said = box->text();
+    m->close();
+  });
+  about->trigger();
+  EXPECT_EQ(said.section('\n', 0, 0).toStdString(), version_line("mscal"));
+}
+
 // The Workflow page lists the rig's steps and its Next button leads through one calibration:
 // create (prefilled task) -> run -> validate -> adopt, then on to the next open step.
 TEST(Gui, WorkflowPageLeadsThroughACalibration) {
@@ -173,6 +197,10 @@ TEST(Gui, WorkflowPageLeadsThroughACalibration) {
   EXPECT_EQ(name_field(), "cam0 camera intrinsics");
   QPushButton* create = button(tasks, "Create task");
   ASSERT_NE(create, nullptr);
+  // One main button at a time, and it is the next step: create, run, then none here.
+  const auto role = [](QPushButton* b) { return b->property("role").toString(); };
+  EXPECT_EQ(role(create), "main");
+  EXPECT_NE(role(button(tasks, "Run")), "main");
   create->click();
 
   // Run: Open task, then Run there.
@@ -182,8 +210,11 @@ TEST(Gui, WorkflowPageLeadsThroughACalibration) {
   next->click();
   QPushButton* run = button(tasks, "Run");
   ASSERT_NE(run, nullptr);
+  EXPECT_EQ(role(run), "main");
+  EXPECT_NE(role(create), "main");
   run->click();
   ASSERT_TRUE(wait_until([&] { return run->isEnabled(); }, 60000)) << "run did not finish";
+  EXPECT_NE(role(run), "main");
 
   // Validate: done from the Next button (History page, acceptance validation).
   open_tab(w, "Workflow");
@@ -201,6 +232,7 @@ TEST(Gui, WorkflowPageLeadsThroughACalibration) {
   bool dialog_seen = false;
   on_modal([&](QWidget* m) {
     dialog_seen = qobject_cast<AdoptDialog*>(m) != nullptr;
+    EXPECT_EQ(role(button(m, "Adopt")), "main");
     qobject_cast<QDialog*>(m)->accept();
   });
   next->click();
@@ -267,7 +299,7 @@ TEST(Gui, AdoptedLidarResultShowsCaution) {
   QStringList states;
   auto* steps = wf->findChild<QTreeWidget*>("steps");
   for (QTreeWidgetItemIterator it(steps); *it; ++it) states << (*it)->text(2);
-  EXPECT_TRUE(states.contains("✔ Adopted as candidate — accuracy not formally accepted")) << states.join(" | ").toStdString();
+  EXPECT_TRUE(states.contains("✓ Adopted as candidate — accuracy not formally accepted")) << states.join(" | ").toStdString();
   bool header = false;
   for (auto* l : wf->findChildren<QLabel*>()) header = header || l->text().contains("1 without formal accuracy acceptance");
   EXPECT_TRUE(header);
@@ -345,6 +377,7 @@ TEST(Gui, CaptureWindowAcceptsAndCalibrates) {
   char name[] = "test_gui";
   char* argv[] = {name, nullptr};
   QApplication app(argc, argv);
+  put_on_look();
   const fs::path root = fs::temp_directory_path() / ("mscal_gui_cap_" + new_id("t"));
   fs::create_directories(root / "images");
   const cv::Matx33d K(500, 0, 320, 0, 500, 240, 0, 0, 1);
@@ -394,15 +427,29 @@ TEST(Gui, CaptureWindowAcceptsAndCalibrates) {
   auto* reach_text = w.findChild<QLabel*>("radial_reach_text");
   auto* area = w.findChild<QSpinBox*>("area_of_use");
   ASSERT_TRUE(reach && reach_text && area);
+  // Orange until the check would pass; a pass with a caution never looks like one without; the mark is where the check's limit is.
+  const auto drawn = [&](Bar::State state) {
+    const auto now = w.session().radial_reach();
+    const auto* b = static_cast<Bar*>(reach);
+    EXPECT_EQ(static_cast<int>(b->state()), static_cast<int>(state));
+    EXPECT_NEAR(b->limit_at(), (now.area_px - now.cell_px) / now.area_px, 1e-9);
+  };
+  drawn(Bar::State::Open);
   const auto r = w.session().radial_reach();
   ASSERT_EQ(r.state, engine::RadialReach::State::Short) << engine::to_string(r.state);
   EXPECT_EQ(reach->text().toStdString(), QString("%1 of %2 px").arg(r.supported_px, 0, 'f', 0).arg(r.area_px, 0, 'f', 0).toStdString());
   EXPECT_TRUE(reach_text->text().contains("radial_coverage will fail")) << reach_text->text().toStdString();
   EXPECT_TRUE(reach_text->text().contains("Estimate before calibration")) << reach_text->text().toStdString();
+  // An area that ends inside the data: nothing is extrapolated.
+  area->setValue(static_cast<int>(r.supported_px));
+  EXPECT_EQ(w.session().radial_reach().state, engine::RadialReach::State::Reached);
+  drawn(Bar::State::Met);
+  if (shots) w.grab().save(QString::fromStdString((fs::path(shots) / "capture_reach_full.png").string()));
   // A declared area just beyond the data: passes, but the extrapolated band is named.
   const int declared = static_cast<int>(r.supported_px + 0.5 * r.cell_px);
   area->setValue(declared);
   EXPECT_EQ(w.session().radial_reach().state, engine::RadialReach::State::Tolerated);
+  drawn(Bar::State::Caution);
   EXPECT_TRUE(reach_text->text().contains("radial_coverage will pass")) << reach_text->text().toStdString();
   EXPECT_TRUE(reach_text->text().contains("extrapolated")) << reach_text->text().toStdString();
   if (shots) w.grab().save(QString::fromStdString((fs::path(shots) / "capture_reach_declared.png").string()));
