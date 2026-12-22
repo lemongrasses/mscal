@@ -9,8 +9,10 @@
 #include <ctime>
 #include <deque>
 #include <future>
+#include <iterator>
 #include <map>
 #include <mutex>
+#include <numeric>
 #include <optional>
 #include <sstream>
 #include <thread>
@@ -36,9 +38,8 @@ namespace {
 constexpr std::size_t kMinPictures = 15;      // min_views 10 after every 5th is held out, with a margin
 constexpr double kMinCameraImuSeconds = 60;   // ADR-0006, the journey: 60 s of rotation about every axis
 // camera-IMU: the judgement of a recording looks at about this many pictures, in neighbouring pairs, and then at all of them
-// unless the turning is far too little. Such a sample came out as low as 0.41 of the whole (docs/evidence/camera_imu_live.md).
+// unless the turning is far too little (docs/evidence/camera_imu_live.md).
 constexpr std::size_t kFirstLookFrames = 240;
-constexpr double kFarTooLittle = 1 / 2.5;
 constexpr int kPreviewWidth = 960;
 constexpr double kDiskWarningSeconds = 120;
 
@@ -1096,9 +1097,11 @@ struct Collector::Impl final : RecordObserver {
     if (rig) {
       auto s = CameraImuCaptureSession::open(engine, id, camera_stream, imu_stream, req.target);
       if (!s.ok()) return fail(s.error().message);
-      const std::size_t n = s.value()->frame_count(), apart = std::max<std::size_t>(2, 2 * n / kFirstLookFrames);
-      std::vector<std::size_t> used, rest;
-      for (std::size_t i = 0; i < n; ++i) (i % apart < 2 ? used : rest).push_back(i);
+      const std::size_t n = s.value()->frame_count();
+      const auto used = neighbouring_pairs(n, n / kFirstLookFrames);
+      std::vector<std::size_t> all(n), rest;
+      std::iota(all.begin(), all.end(), std::size_t{0});
+      std::set_difference(all.begin(), all.end(), used.begin(), used.end(), std::back_inserter(rest));
       std::optional<Error> wrong;
       const auto look = [&](const std::vector<std::size_t>& at, std::size_t before) {
         const auto report = progress_of(n);
@@ -1112,7 +1115,7 @@ struct Collector::Impl final : RecordObserver {
       bool looked = look(used, 0);
       if (looked) {
         const auto sample = s.value()->status();
-        if (!sample.as_the_run || sample.excitation[0] >= kFarTooLittle * sample.required_rad_s) looked = look(rest, used.size());
+        if (!sample.as_the_run || !sample.far_too_little()) looked = look(rest, used.size());
       }
       if (wrong) return fail(wrong->message);
       if (!looked || abandon) return;

@@ -377,16 +377,21 @@ int main(int argc, char** argv) {
     }
     auto s = mscal::engine::CameraImuCaptureSession::open(*eng, id.value(), rv_cam, rv_imu, tj, task ? &*task : nullptr);
     if (!s.ok()) { rc = fail(s.error()); return; }
-    // Neighbouring pictures belong together: the run counts the turning between the two.
-    std::vector<std::size_t> look_at;
-    for (std::size_t i = 0; i < s.value()->frame_count(); ++i) {
-      if (rv_every <= 1 || i % (2 * rv_every) < 2) look_at.push_back(i);
+    const auto look = [&](std::size_t every) {
+      const auto at = mscal::engine::neighbouring_pairs(s.value()->frame_count(), every);
+      if (auto p = s.value()->camera().preload(at); !p.ok()) { rc = fail(p.error()); return false; }
+      for (const std::size_t i : at) {
+        if (auto f = s.value()->frame(i); !f.ok()) { rc = fail(f.error()); return false; }
+      }
+      return true;
+    };
+    if (!look(rv_every)) return;
+    auto st = s.value()->status();
+    if (rv_every > 1 && !st.enough && !st.far_too_little()) {  // the whole recording can still be enough
+      std::printf("not enough in one of %zu frames (weakest direction %.3f rad/s): looking at all of them\n", rv_every, st.excitation[0]);
+      if (!look(1)) return;
+      st = s.value()->status();
     }
-    if (auto p = s.value()->camera().preload(look_at); !p.ok()) { rc = fail(p.error()); return; }
-    for (const std::size_t i : look_at) {
-      if (auto f = s.value()->frame(i); !f.ok()) { rc = fail(f.error()); return; }
-    }
-    const auto st = s.value()->status();
     std::printf("camera %s, IMU %s: %zu frames looked at, target in %zu; camera and IMU overlap %.1f s%s\n", rv_cam.c_str(),
                 rv_imu.c_str(), st.frames_seen, st.frames_detected, st.overlap_s, st.clocks_known ? "" : " (IMU clock unknown)");
     if (st.as_the_run) std::printf("counted as the run counts: %zu pairs of neighbouring frames, %zu agree with the gyro\n", st.pairs_looked_at, st.pairs_kept);

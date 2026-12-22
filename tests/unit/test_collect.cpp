@@ -415,6 +415,43 @@ TEST(CollectResultTest, AFailedCheckIsSaidInPlainWords) {
   EXPECT_EQ(collect_result(CollectKind::CameraIntrinsics, run, v).map.width, 0);
 }
 
+// A sample at even distances does not see a rig that swings in step with it (found by e2e_convert_rosbag2: 0.5 Hz, a look every second).
+TEST(NeighbouringPairs, ASwingAtAnyPaceIsSeen) {
+  for (const std::size_t n : {0u, 1u, 2u, 3u, 7u, 250u}) {
+    std::vector<std::size_t> all(n);
+    for (std::size_t i = 0; i < n; ++i) all[i] = i;
+    EXPECT_EQ(neighbouring_pairs(n, 1), all);
+  }
+  struct Case {
+    std::size_t frames, every;
+    double hz;
+  };
+  for (const auto& c : {Case{250, 5, 10}, Case{2400, 10, 20}, Case{6000, 25, 20}}) {
+    const auto at = neighbouring_pairs(c.frames, c.every);
+    EXPECT_NEAR(static_cast<double>(at.size()), static_cast<double>(c.frames) / static_cast<double>(c.every), 2);
+    EXPECT_TRUE(std::is_sorted(at.begin(), at.end()));
+    EXPECT_TRUE(std::adjacent_find(at.begin(), at.end()) == at.end());
+    EXPECT_LT(at.back(), c.frames);
+    double lowest = 1e9, highest = 0;
+    for (int f = 10; f <= 250; ++f) {
+      for (int phase = 0; phase < 8; ++phase) {
+        const auto squared = [&](std::size_t i) {
+          const double w = std::sin(2 * M_PI * f / 100.0 * (static_cast<double>(i) + 0.5) / c.hz + phase * M_PI / 8);
+          return w * w;
+        };
+        double part = 0, whole = 0;
+        for (std::size_t i = 0; i < at.size(); i += 2) part += squared(at[i]);
+        for (std::size_t i = 0; i + 1 < c.frames; ++i) whole += squared(i);
+        const double share = std::sqrt(part / (static_cast<double>(at.size()) / 2) / (whole / static_cast<double>(c.frames - 1)));
+        lowest = std::min(lowest, share), highest = std::max(highest, share);
+      }
+    }
+    std::printf("  %zu frames, one in %zu: a swing at 0.1 to 2.5 Hz comes out at %.2f to %.2f of what it is\n", c.frames, c.every, lowest, highest);
+    EXPECT_GT(lowest, 0.7);
+    EXPECT_LT(highest, 1.3);
+  }
+}
+
 TEST(CollectVerdictTest, CameraImuNamesTheWeakAxis) {
   CameraImuCaptureStatus s;
   s.frames_seen = 100, s.frames_detected = s.frames_in_area = 90;

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <deque>
 #include <map>
@@ -276,6 +277,21 @@ void CameraImuCaptureSession::Impl::bind_area(Engine& engine, const std::string&
     area_source = "declared", area_r = declared;
     if (area_cx == 0) area_cx = camera->width() / 2.0, area_cy = camera->height() / 2.0;  // estimate
   }
+}
+
+std::vector<std::size_t> neighbouring_pairs(std::size_t frames, std::size_t every) {
+  std::vector<std::size_t> out;
+  const std::size_t stretch = 2 * std::max<std::size_t>(1, every);  // of pictures, with one pair somewhere in it
+  for (std::size_t start = 0; start < frames; start += stretch) {
+    const std::size_t n = std::min(stretch, frames - start);
+    auto x = static_cast<std::uint32_t>(start / stretch + 1);  // mixed up, the same every time
+    for (int i = 0; i < 2; ++i) x = ((x >> 16) ^ x) * 0x45d9f3bU;
+    x ^= x >> 16;
+    const std::size_t at = start + (n > 2 ? x % (n - 1) : 0);
+    out.push_back(at);
+    if (at + 1 < frames) out.push_back(at + 1);
+  }
+  return out;
 }
 
 CameraImuCaptureSession::CameraImuCaptureSession(std::unique_ptr<Impl> impl) : impl_(std::move(impl)) {}

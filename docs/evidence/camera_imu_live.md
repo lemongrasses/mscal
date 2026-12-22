@@ -121,7 +121,12 @@ pose, without the gyro's bias and without the pairs that disagree with the gyro.
 
 **After Stop** every picture is looked at, and the number is the run's: 0.122 / 0.283 / 0.459 on recording 3, 1637 pairs, 1215 kept, in both; the
 same on recordings 1 and on EuRoC (0.476). On the PC this takes 39, 81 and 7 s. Only when a first look at about 240 pictures gives less than
-1/2.5 of the limit does it stop there: such a sample came out between 0.41 and 1.79 of the whole (rig and EuRoC, every offset).
+1/2.5 of the limit does it stop there: such a sample came out between 0.48 and 1.79 of the whole (rig and EuRoC, 60 choices of the pictures each). `mscal review camera-imu
+--every N` does the same: from a sample it can say "enough" or far too little, and looks at every picture before it says "not enough" otherwise.
+
+The pairs of such a sample lie at uneven distances (`neighbouring_pairs`). At even ones a rig that swings in step with them seems to stand still: a synthetic bag turned at 0.5 Hz and looked at once a
+second gave 0.176 rad/s where the run measures 0.491 (`e2e_convert_rosbag2` found it, in e343598). By arithmetic, a swing at 0.1 to 2.5 Hz comes out at 0.00 to 1.41 of
+what it is at even distances, and at 0.73 to 1.21 at uneven ones.
 
 **While collecting** a sample of the pairs is there, timed by arrival. The number shown is the measured one less two standard errors (from
 leaving out an eighth at a time), and at least 15 % less (`kLiveErrors`, `kLiveLeast`). Tested by cutting the recordings into windows of 30 s and more, a pair looked at

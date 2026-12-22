@@ -43,6 +43,8 @@ struct CameraImuCaptureStatus {
   bool resting = false;          // while collecting: the rig has not turned for 2 s. The turning is a mean, so rest lowers it
   bool fast_turns_lost = false;  // a third or more of the pictures in fast turning do not show the board
   static constexpr std::size_t kMinPairs = 50;  // the run needs as many
+  // A sample of the pairs that says so little needs no look at the others; above it, only all of them can say "not enough".
+  bool far_too_little() const { return excitation[0] < required_rad_s / 2.5; }
   double accel_dynamic_rms = 0;     // RMS of |a| - median |a| while in view [m/s^2] (translation, information)
   double overlap_s = 0;             // time span where camera frames and IMU samples overlap
   bool clocks_known = true;         // the IMU format carries absolute times
@@ -75,6 +77,10 @@ struct CameraImuReviewOptions {
   std::map<std::string, std::string> input_sources;  // input name -> external parameter set id
   double intrinsics_area_px = 0;
 };
+
+// Which of `frames` pictures to look at for a sample of one in `every`: two neighbours at a time, because the turning is counted between
+// neighbours, and the twos at uneven distances. At even ones a rig that swings in step with them seems to stand still.
+std::vector<std::size_t> neighbouring_pairs(std::size_t frames, std::size_t every);
 
 class CameraImuCaptureSession {
  public:
