@@ -68,7 +68,28 @@ Points 1 to 3 are from the Python reference (`research/camera_imu/e36_bad_triple
    | simulated with IMU gaps | 0; in the first half some | the same; halves 6.51 -> 6.48 mm |
    | rig 3 | 43 of 1678 | moves by 0.032 deg, 1.0 mm, 0.007 ms; halves 17.8 -> 17.9 mm (limit 20); no verdict changes. Which is nearer to the truth is not known |
 
-   Not tested: whether the rule can make the result jump, and whether weights alone hold against grossly wrong pictures.
+   Tested in simulation, truth known, with the Python reference (`research/camera_imu/e37_six_sigma.py`, seeds 1 to 3, 120 s; the clean recordings are already 0.08 to 0.19 deg and 1.8 to 3.3 mm off,
+   as every picture has an error of its own). Whether the rule stays is not decided here.
+
+   *Grossly wrong pictures.* The board taken for one turned by 90 deg, distance from the truth for seeds 1 / 2 / 3:
+
+   | Wrong pictures | With the rule | Weights only |
+   |---|---|---|
+   | about 1 % | 0.189 / 0.105 / 0.066 deg; 3.76 / 2.10 / 1.80 mm | 0.200 / 0.089 / 0.077 deg; 3.76 / 2.03 / 1.75 mm |
+   | about 5 % | 0.171 / 0.137 / 0.099 deg; 4.90 / 1.20 / 1.88 mm | 0.163 / 0.097 / 0.062 deg; 5.04 / 1.42 / 2.41 mm |
+   | about 15 % | 0.206 / 0.154 / 0.096 deg; 3.33 / 1.70 / 2.37 mm | 0.327 / 0.106 / 0.155 deg; 4.32 / 2.44 / 3.92 mm |
+
+   Weights alone do not break down. With 5 and 15 % wrong the lever arm is nearer with the rule in all six cases, by 0.1 to 1.6 mm; the turning is nearer with it in two of the six. All corners pushed
+   10 to 30 px to one side: the rule leaves nothing out and both give the same.
+
+   *The jump.* Pictures turned further and further until they cross 6 sigma (at about 0.5 deg here); the step of the result while the push grows by 0.001 deg:
+
+   | | With the rule | Weights only |
+   |---|---|---|
+   | one picture crosses | 0.0018 to 0.0025 deg, 0.014 to 0.020 mm | under 0.00001 deg, 0.0001 mm |
+   | 2 to 4 pictures cross together | 0.005 to 0.009 deg, 0.08 to 0.19 mm | at most 0.00003 deg, 0.0006 mm |
+
+   So the rule does make the result jump, by far less than the error the result has anyway. Not tried: many pictures crossing at exactly the same moment, and short recordings, where one picture weighs more.
 
 ## What the tests of "gyro attitude" were predicted to give, and gave (synthetic and dataset replay, 2026-12-23)
 
