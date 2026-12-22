@@ -268,7 +268,7 @@ TEST(Gui, AdoptedLidarResultShowsCaution) {
   QStringList states;
   auto* steps = wf->findChild<QTreeWidget*>("steps");
   for (QTreeWidgetItemIterator it(steps); *it; ++it) states << (*it)->text(2);
-  EXPECT_TRUE(states.contains("✔ Adopted as candidate — accuracy not formally accepted")) << states.join(" | ").toStdString();
+  EXPECT_TRUE(states.contains("✓ Adopted as candidate — accuracy not formally accepted")) << states.join(" | ").toStdString();
   bool header = false;
   for (auto* l : wf->findChildren<QLabel*>()) header = header || l->text().contains("1 without formal accuracy acceptance");
   EXPECT_TRUE(header);

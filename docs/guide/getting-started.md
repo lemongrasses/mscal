@@ -43,7 +43,7 @@ The **Workflow** tab is the first page. It shows:
   - **Stage 2** uses results from stage 1: camera–IMU needs the camera's intrinsics first, so it
     *waits for step 1*.
 - The panel below shows the selected step:
-  - what it needs (✔ when that result is adopted);
+  - what it needs (✓ when that result is adopted);
   - which recordings can be used, and **Recording**, which describes what a good recording for this
     calibration looks like;
   - the tasks belonging to the step.
@@ -60,13 +60,13 @@ The same state names appear on the Workflow page, the Status tab, in History, in
 | ○ Needs suitable data | a recording is there but cannot be used; **Not suitable** says why (e.g. *imu0 has 72 s of data; IMU noise needs 2.0 h or more with the IMU at rest*, or an empty stream) |
 | ◌ Waiting for step N | an earlier step must be adopted first |
 | … Running | a run is in progress |
-| ✖ Run failed | the run stopped with an error; the result viewer says why and what to check |
+| ✗ Run failed | the run stopped with an error; the result viewer says why and what to check |
 | ■ Run cancelled / Run aborted | you cancelled it, or it was interrupted (e.g. the program was closed); run it again |
 | ● Not validated | the run succeeded; validate it |
-| ✖ Validation failed / inconclusive | at least one check did not pass; the result viewer lists them with what to change |
+| ✗ Validation failed / inconclusive | at least one check did not pass; the result viewer lists them with what to change |
 | ● Validated — ready to adopt | adopt it (you confirm in a dialog; results that did not pass can never be adopted) |
-| ✔ Adopted | done |
-| ✔ Adopted as candidate — accuracy not formally accepted | LiDAR–camera and LiDAR–IMU: a passed validation is not a formal accuracy acceptance (known issues KI-2/3/4) |
+| ✓ Adopted | done |
+| ✓ Adopted as candidate — accuracy not formally accepted | LiDAR–camera and LiDAR–IMU: a passed validation is not a formal accuracy acceptance (known issues KI-2/3/4) |
 | ↻ Outdated — *reason* | something it depends on changed: *upstream result changed* (an earlier step was recalibrated), *data changed or missing*, *acceptance settings changed*, or *an earlier step is not valid*; the step offers what to do |
 
 Clicking a sensor on the left shows only its calibrations.
@@ -199,7 +199,7 @@ always see what was adopted before.
 
 ![Workflow page after adoption](img/11_workflow_done.jpg)
 
-The camera intrinsics step is **✔ Adopted**, and `cam0` shows *1 of 2 calibrations adopted*.
+The camera intrinsics step is **✓ Adopted**, and `cam0` shows *1 of 2 calibrations adopted*.
 
 Camera–IMU no longer waits for the intrinsics, but it needs a recording with camera and IMU together.
 The next step asks for IMU data: **Import data…**. Its **Recording** line says what to record, here
@@ -217,7 +217,7 @@ calibration shows the same parts in the same place:
   run recorded, and a checklist for this calibration (e.g. the board's inner corners and square size);
 - the caution for LiDAR results;
 - for a result with two sensors, a drawing of where one sits relative to the other ([how to read it](collect.md));
-- the values, and **Quality** hints: ✔ good, ℹ information, ▲ worth improving, ✖ problem. Hints say
+- the values, and **Quality** hints: ✓ good, ℹ information, ▲ worth improving, ✗ problem. Hints say
   what to change in the recording;
 - the plots for this kind of calibration, then tables, views and evidence images.
 

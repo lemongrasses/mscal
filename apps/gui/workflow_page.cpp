@@ -37,12 +37,12 @@ QString phase_icon(engine::StepPhase p) {
     case engine::StepPhase::NeedsData: return "○";
     case engine::StepPhase::Waiting: return "◌";
     case engine::StepPhase::Running: return "…";
-    case engine::StepPhase::RunFailed: return "✖";
+    case engine::StepPhase::RunFailed: return "✗";
     case engine::StepPhase::Cancelled: return "■";
     case engine::StepPhase::NotValidated: return "●";
-    case engine::StepPhase::ValidationFailed: return "✖";
+    case engine::StepPhase::ValidationFailed: return "✗";
     case engine::StepPhase::Validated: return "●";
-    case engine::StepPhase::Adopted: return "✔";
+    case engine::StepPhase::Adopted: return "✓";
     case engine::StepPhase::Outdated: return "↻";
   }
   return "?";
@@ -402,7 +402,7 @@ void WorkflowPage::show_step(int index) {
         for (const auto& id : it->second->sensors) us << qs(names.count(id) ? names[id] : id);
         name += " (" + us.join(" + ") + ")";
       }
-      ups << QString("<span style='color:%1'>%2</span> %3").arg(missing ? "#d93025" : "#188038", missing ? "✖" : "✔", name.toHtmlEscaped());
+      ups << QString("<span style='color:%1'>%2</span> %3").arg(missing ? "#d93025" : "#188038", missing ? "✗" : "✓", name.toHtmlEscaped());
     }
     h += "<tr><td valign='top'><b>Needs</b></td><td>" + ups.join("<br>") + "</td></tr>";
   }
@@ -415,7 +415,7 @@ void WorkflowPage::show_step(int index) {
        "</td></tr>";
   if (!s.unsuitable.empty()) {
     QStringList why;
-    for (const auto& u : s.unsuitable) why << "<span style='color:#d93025'>✖</span> " + qs(u).toHtmlEscaped();
+    for (const auto& u : s.unsuitable) why << "<span style='color:#d93025'>✗</span> " + qs(u).toHtmlEscaped();
     h += "<tr><td valign='top'><b>Not suitable</b></td><td>" + why.join("<br>") + "</td></tr>";
   }
   if (!s.recording.empty()) h += "<tr><td valign='top'><b>Recording</b></td><td>" + qs(s.recording).toHtmlEscaped() + "</td></tr>";

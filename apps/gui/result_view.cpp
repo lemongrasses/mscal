@@ -422,10 +422,10 @@ void ResultView::set_evidence(engine::ResultEvidence ev) {
   for (const auto& h : ev_.hints) {
     QString icon, color;
     switch (h.level) {
-      case engine::QualityHint::Level::Good: icon = "✔", color = "#188038"; break;
+      case engine::QualityHint::Level::Good: icon = "✓", color = "#188038"; break;
       case engine::QualityHint::Level::Info: icon = "ℹ", color = "#1a73e8"; break;
       case engine::QualityHint::Level::Warning: icon = "▲", color = "#b06000"; break;
-      case engine::QualityHint::Level::Problem: icon = "✖", color = "#d93025"; break;
+      case engine::QualityHint::Level::Problem: icon = "✗", color = "#d93025"; break;
     }
     hints += QString("<tr><td valign='top' style='color:%1;padding-right:6px'><b>%2</b></td><td>%3</td></tr>")
                  .arg(color, icon, QString::fromStdString(h.text).toHtmlEscaped());
