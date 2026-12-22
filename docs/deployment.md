@@ -43,8 +43,8 @@ amd64 as checked 2026-12-11: `cpack -G DEB` in the `headless` build tree gave `m
 OpenCV 4.5 packages in `Depends` (found by `dpkg-shlibdeps`) and only the files above; it was not installed. The
 `release` command line in the table was not run as such.
 
-`scripts/package_check.sh` cross-compiles the `release` preset (GUI on, tests off) against the Jetson-like
-image's libraries, packages it inside the Jetson-like ARM64 image (so the dependencies are the Jetson's), then
+`scripts/package_check.sh` cross-compiles the `package` preset (Release, GUI and ROS 2 listener on) against the Jetson-like
+image's libraries, in the build tree in which `scripts/ci_local.sh` tests that preset (the tests are not packaged), packages it inside the Jetson-like ARM64 image (so the dependencies are the Jetson's), then
 installs it in a fresh Jetson-like container **without network** (every dependency must already be there, as
 on the Jetson) and smoke-tests it.
 

@@ -1,14 +1,19 @@
 include(GoogleTest)
 
-# mscal_add_test(<name> SOURCES <files...> LIBS <targets...>)
+# mscal_add_test(<name> SOURCES <files...> LIBS <targets...> [LABEL <label>])
+# Label "timing": the test depends on real time (a source at its own rate, a killed process, a deadline).
+# scripts/ci_tests.sh runs those in a pass of their own, after the heavy tests.
 function(mscal_add_test name)
-  cmake_parse_arguments(T "" "" "SOURCES;LIBS;ENVIRONMENT;ENVIRONMENT_MODIFICATION" ${ARGN})
+  cmake_parse_arguments(T "" "LABEL" "SOURCES;LIBS;ENVIRONMENT;ENVIRONMENT_MODIFICATION" ${ARGN})
   add_executable(${name} ${T_SOURCES})
   target_link_libraries(${name} PRIVATE ${T_LIBS} GTest::gtest_main)
   target_compile_definitions(${name} PRIVATE
     MSCAL_SOURCE_DIR="${PROJECT_SOURCE_DIR}"
     MSCAL_FIXTURES_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
   set(props)
+  if(T_LABEL)
+    list(APPEND props LABELS "${T_LABEL}")
+  endif()
   if(T_ENVIRONMENT)
     list(APPEND props ENVIRONMENT "${T_ENVIRONMENT}")
   endif()
@@ -27,15 +32,21 @@ add_subdirectory(unit)
 # CLI end-to-end tests drive the real `mscal` binary (Python 3 + OpenCV for the synthetic set).
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
-  foreach(t cli_synthetic cli_imu cli_datasets convert_rosbag2 rig_system record_recover device_system raw_bayer rosbag_params tampered_records)
+  foreach(t cli_synthetic cli_imu convert_rosbag2 rig_system record_recover device_system raw_bayer rosbag_params tampered_records)
     add_test(NAME e2e_${t}
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/test_${t}.py $<TARGET_FILE:mscal_cli>)
     set_tests_properties(e2e_${t} PROPERTIES SKIP_RETURN_CODE 77 LABELS e2e TIMEOUT 900)
   endforeach()
   add_test(NAME e2e_bench_recording
            COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/test_bench_recording.py $<TARGET_FILE:mscal_bench_recording>)
-  set_tests_properties(e2e_bench_recording PROPERTIES LABELS e2e TIMEOUT 900)
+  set_tests_properties(e2e_bench_recording PROPERTIES LABELS "e2e;timing" TIMEOUT 900)
+  set_tests_properties(e2e_record_recover e2e_device_system PROPERTIES LABELS "e2e;timing")
+  # One entry for each part of test_cli_datasets.py (PARTS there), so that they run side by side.
+  foreach(p euroc tum own tum_imu euroc_camera_imu tum1024_camera_imu kitti_lidar_camera)
+    add_test(NAME e2e_cli_datasets_${p}
+             COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/test_cli_datasets.py $<TARGET_FILE:mscal_cli> ${p})
+    set_tests_properties(e2e_cli_datasets_${p} PROPERTIES SKIP_RETURN_CODE 77 LABELS "e2e;dataset" TIMEOUT 900)
+  endforeach()
   add_test(NAME image_reads COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/image_reads.py ${PROJECT_SOURCE_DIR})
   add_test(NAME number_parsing COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/number_parsing.py ${PROJECT_SOURCE_DIR})
-  set_tests_properties(e2e_cli_datasets PROPERTIES LABELS "e2e;dataset")
 endif()

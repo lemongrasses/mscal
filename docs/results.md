@@ -168,7 +168,7 @@ The page says ENOUGH or NOT ENOUGH, and its verdicts agree with the checks so fa
 - **KI-8** limit: a content hash catches a changed record, not one deliberately sealed again.
 - Rig timing: the IMU's own times stood still; clock of each stamp, trigger and exposure open ([timing.md](timing.md)).
 - Jetson: checks B to E of [release-candidate.md](release-candidate.md) not run; `0.2.0~rc1` not cut.
-- CI does not yet build the ROS 2 listener: a fourth configuration of `scripts/ci_local.sh` and of the GitHub workflow is missing.
+- The GitHub workflow (started by hand only) does not build the ROS 2 listener; `scripts/ci_local.sh` does, on x86_64 and ARM64.
 - Owner's question: an interim package for the Jetson, before `0.2.0~rc1`? The one there (`0417c30`) has a false "data is
   missing" warning and loses some pictures between driver and mscal. Recommended by the core session: skip it, and install the
   candidate.

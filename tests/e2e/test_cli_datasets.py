@@ -3,7 +3,8 @@
 Numeric limits here are REGRESSION GUARDS derived from runs recorded in
 docs/evidence/camera_intrinsics.md, not product acceptance tolerances.
 
-usage: test_cli_datasets.py <path to mscal>
+usage: test_cli_datasets.py <path to mscal> [part ...]   (default: every part; ctest runs one entry for each)
+A part whose data is not there is skipped (exit 77).
 """
 
 import glob
@@ -21,7 +22,7 @@ def euroc(binary):
     ds = os.path.join(ROOT, "euroc", "calibration_datasets", "cam_april")
     if not os.path.isdir(ds):
         print("EuRoC cam_april not found; skipping that part")
-        return
+        return SKIP
     cli = Cli(binary, "euroc")
     try:
         cli("init", cli.ws)
@@ -49,7 +50,7 @@ def tum(binary):
     tgt = os.path.join(ROOT, "tum_vi", "extracted", "reference", "april_6x6_80x80cm", "april_6x6_80x80cm.yaml")
     if not (os.path.isdir(ds) and os.path.exists(tgt)):
         print("TUM-VI calib-cam1 not found; skipping that part")
-        return
+        return SKIP
     cli = Cli(binary, "tum")
     try:
         cli("init", cli.ws)
@@ -94,7 +95,7 @@ def own(binary):
     ds = os.path.join(ROOT, "own", "camera_checkerboard_smoke_002")
     if not os.path.isdir(ds):
         print("own checkerboard set not found; skipping that part")
-        return
+        return SKIP
     cli = Cli(binary, "own")
     try:
         cli("init", cli.ws)
@@ -117,7 +118,7 @@ def tum_imu(binary):
     npy = os.path.join(ROOT, "tum_vi", "raw", "imu_static", "dataset-calib-imu-static2.npy")
     if not os.path.exists(npy):
         print("TUM-VI imu-static2.npy not found; skipping that part")
-        return
+        return SKIP
     cli = Cli(binary, "tum_imu")
     try:
         cli("init", cli.ws)
@@ -148,7 +149,7 @@ def euroc_camera_imu(binary):
     base = os.path.join(ROOT, "euroc", "calibration_datasets")
     if not (os.path.isdir(os.path.join(base, "cam_april")) and os.path.isdir(os.path.join(base, "imu_april"))):
         print("EuRoC cam_april/imu_april not found; skipping that part")
-        return
+        return SKIP
     import math
     cli = Cli(binary, "euroc_camimu")
     try:
@@ -290,7 +291,7 @@ def tum1024_camera_imu(binary):
     ref = os.path.join(base, "reference", "pinhole-equi-1024", "pinhole-equi-1024", "camchain-imucam-imucalib.yaml")
     if not all(os.path.exists(p) for p in (cam, imu, tgt, ref)):
         print("TUM-VI 1024 calib-cam1/calib-imu1/reference not found; skipping that part")
-        return
+        return SKIP
     import math
     import re
     with open(ref) as f:
@@ -369,7 +370,7 @@ def kitti_lidar_camera(binary):
     drive = os.path.join(base, "2011_09_26_drive_0119_extract")
     if not os.path.isdir(os.path.join(drive, "velodyne_points")):
         print("KITTI 0119 extract not found; skipping that part")
-        return
+        return SKIP
     target = 'target={"type": "checkerboard_set", "square_size_m": 0.0995}'
     cli = Cli(binary, "kitti_lc")
     try:
@@ -431,18 +432,22 @@ def cli_task(cli, kind):
     raise AssertionError(f"no task of kind {kind}")
 
 
+PARTS = {f.__name__: f for f in (euroc, tum, own, tum_imu, euroc_camera_imu, tum1024_camera_imu, kitti_lidar_camera)}
+
+
 def main():
+    names = sys.argv[2:] or list(PARTS)
+    for name in names:
+        if name not in PARTS:
+            print(f"unknown part {name}; there are: {' '.join(PARTS)}", file=sys.stderr)
+            return 2
     if not ROOT or not os.path.isdir(ROOT):
         print("MSCAL_DATASETS not set; skipping dataset end-to-end tests")
         return SKIP
-    euroc(sys.argv[1])
-    tum(sys.argv[1])
-    own(sys.argv[1])
-    tum_imu(sys.argv[1])
-    euroc_camera_imu(sys.argv[1])
-    tum1024_camera_imu(sys.argv[1])
-    kitti_lidar_camera(sys.argv[1])
-    print("e2e_cli_datasets: OK")
+    skipped = [name for name in names if PARTS[name](sys.argv[1]) == SKIP]
+    if len(skipped) == len(names):
+        return SKIP
+    print("e2e_cli_datasets: OK" + (f" (skipped: {' '.join(skipped)})" if skipped else ""))
     return 0
 
 

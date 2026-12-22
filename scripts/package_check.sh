@@ -1,7 +1,8 @@
 #!/bin/bash
 # ARM64 Debian package for the Jetson (docs/deployment.md), built and installed without the device:
-#   1. cross-compile the release preset (GUI on, tests off) on this PC for aarch64 against the Jetson-like
-#      image's libraries (docker/cross-arm64, as scripts/cross_check.sh);
+#   1. cross-compile the package preset (Release, GUI and ROS 2 listener on) with scripts/cross_check.sh: the same
+#      build tree in which `cross_check.sh package` runs the tests, so the package holds the programs that were
+#      tested. The tests are compiled in it, not packaged (only the component "runtime" is);
 #   2. package it with CPack inside the Jetson-like ARM64 image (emulated), so dpkg-shlibdeps names that
 #      image's packages (NVIDIA's OpenCV 4.8.0);
 #   3. install the package in a fresh Jetson-like container without network (the dependencies must already be
@@ -14,7 +15,8 @@
 #   scripts/package_check.sh            snapshot of the committed HEAD
 #   scripts/package_check.sh --worktree the working tree (tracked + untracked, not ignored)
 #
-# Results in build/package-arm64/: mscal_<version>_arm64.deb, summary.txt, build.log, package.log, smoke.log.
+# Results in build/package-arm64/: mscal_<version>_arm64.deb, summary.txt, build.log, package.log, smoke.log,
+# programs.sha256 (the programs packed, to compare with those of the test run).
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 WORKTREE=0
@@ -25,45 +27,27 @@ for a in "$@"; do
   esac
 done
 OUT="$ROOT/build/package-arm64"
-SRC="$ROOT/build/cross/src-package"
+SRC="$ROOT/build/cross/src"
 NAME="mscal-package-$$"
 # The build volume of this worktree, as scripts/cross_check.sh.
 VOLUME="mscal-cross-build-$(printf %s "$ROOT" | cksum | cut -d" " -f1)"
 TIMEOUT="${MSCAL_CHECK_TIMEOUT_S:-10800}"
 mkdir -p "$OUT"
-rm -f "$OUT"/*.deb "$OUT/summary.txt" "$OUT/build.log" "$OUT/package.log" "$OUT/smoke.log"
+rm -f "$OUT"/*.deb "$OUT/summary.txt" "$OUT/build.log" "$OUT/package.log" "$OUT/smoke.log" "$OUT/programs.sha256"
 
-rev="$(git -C "$ROOT" rev-parse --short HEAD)"
-dirty="$(git -C "$ROOT" status --porcelain | wc -l)"
-stage="$(mktemp -d)"
-cleanup() { docker rm -f "$NAME-build" "$NAME-pack" "$NAME-smoke" > /dev/null 2>&1 || true; rm -rf "$stage"; }
+cleanup() { docker rm -f "$NAME-pack" "$NAME-smoke" > /dev/null 2>&1 || true; }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
-if [ "$WORKTREE" = 1 ]; then
-  what="working tree at $rev ($dirty uncommitted file(s) included)"
-  git -C "$ROOT" ls-files -z --cached --others --exclude-standard | rsync -0 -lr --files-from=- "$ROOT/" "$stage/"
-else
-  what="$rev (snapshot of HEAD; $dirty uncommitted file(s) not included)"
-  git -C "$ROOT" archive HEAD | tar -x -C "$stage"
-fi
-mkdir -p "$SRC" "$stage/build"
-rsync -lr --checksum --delete "$stage/" "$SRC/"
-
-docker build -q --platform linux/arm64 -t mscal-jetson-like "$ROOT/docker/jetson-like" > /dev/null
-docker build -q -t mscal-cross-arm64 "$ROOT/docker/cross-arm64" > /dev/null
 limits=(--init --cpus "${MSCAL_DOCKER_CPUS:-16}" --memory "${MSCAL_DOCKER_MEMORY:-32g}" --pids-limit "${MSCAL_DOCKER_PIDS:-4096}")
 mounts=(-v "$SRC:/src:ro" -v "$VOLUME:/src/build")
 
 t0=$SECONDS
 step=build
-docker run --rm --name "$NAME-build" "${limits[@]}" "${mounts[@]}" -v mscal-cross-ccache:/ccache -e CCACHE_DIR=/ccache \
-  mscal-cross-arm64 timeout -k 60 "$TIMEOUT" bash -c "
-    set -e
-    cmake --preset release -B /src/build/package-arm64 -DMSCAL_BUILD_TESTS=OFF -DMSCAL_WITH_ROS2=ON -DMSCAL_DEB_EXTRA_DEPENDS='libopencv (>= 4.8.0)' \
-      -DCMAKE_TOOLCHAIN_FILE=/src/cmake/toolchains/aarch64-jetson.cmake \
-      -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache > /dev/null
-    cmake --build /src/build/package-arm64" > "$OUT/build.log" 2>&1 && step=package
+source=()
+[ "$WORKTREE" = 1 ] && source=(--worktree)
+bash "$ROOT/scripts/cross_check.sh" package --build-only "${source[@]}" > "$OUT/build.log" 2>&1 && step=package
 build_s=$((SECONDS - t0))
+what="$(sed -n 's/^cross build ([^)]*): //p' "$OUT/build.log")"
 
 if [ "$step" = package ]; then
   docker run --rm --name "$NAME-pack" --platform linux/arm64 "${limits[@]}" "${mounts[@]}" -v "$OUT:/out" \
@@ -71,10 +55,11 @@ if [ "$step" = package ]; then
       set -e
       # CPack reads ELF files with `file` (not in the build image; packaging step only).
       command -v file > /dev/null || { apt-get update -qq && apt-get install -y -qq --no-install-recommends file > /dev/null; }
-      cd /src/build/package-arm64
+      cd /src/build/package
+      (cd bin && sha256sum $(ls | grep -xE "mscal|mscal-gui|mscal-bench-recording")) > /out/programs.sha256
       cpack -G DEB -B /tmp/pkg
       cp /tmp/pkg/*.deb /out/
-      chmod a+rw /out/*.deb' > "$OUT/package.log" 2>&1 && step=smoke
+      chmod a+rw /out/*.deb /out/programs.sha256' > "$OUT/package.log" 2>&1 && step=smoke
 fi
 
 smoke_rc=1
@@ -118,7 +103,7 @@ if [ "$step" = smoke ]; then
 fi
 {
   echo "package check (ARM64): $what"
-  echo "build: $([ "$step" != build ] && echo ok || echo FAILED) (${build_s} s, cross-compiled release, GUI on, tests off)"
+  echo "build: $([ "$step" != build ] && echo ok || echo FAILED) (${build_s} s, cross-compiled preset package)"
   [ "$step" != build ] && echo "package: $([ "$step" = smoke ] && echo "ok: $(ls "$OUT"/*.deb | xargs -n1 basename) ($(du -h "$OUT"/*.deb | cut -f1))" || echo FAILED)"
   [ "$step" = smoke ] && echo "install + smoke (Jetson-like image, emulated ARM64, no network): $([ "$smoke_rc" = 0 ] && echo ok || echo FAILED)"
   [ "$step" = smoke ] && grep -E '^(Depends):' "$OUT/smoke.log" | head -1

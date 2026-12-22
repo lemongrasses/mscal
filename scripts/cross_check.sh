@@ -4,8 +4,11 @@
 # (docker/cross-arm64), then run the tests in the Jetson-like image itself (emulated ARM64, NVIDIA's OpenCV
 # 4.8.0), on the same build tree. Builds and tests only; no device access.
 #
-#   scripts/cross_check.sh [headless|dev] [--quick] [--worktree]
+#   scripts/cross_check.sh [headless|dev|package] [--quick] [--worktree] [--build-only]
 #
+#   package     what the ARM64 package ships (Release, GUI, ROS 2 listener), with tests; scripts/package_check.sh
+#               packs the programs of this build
+#   --build-only  compile (tests too), run nothing; the results of an earlier test run are kept
 #   --quick     leave out the tests that take over a minute emulated (LiDAR end-to-end, Ceres comparison,
 #               pose-diversity sweep, ...; ~11 of the 674 s are left in, the regex below)
 #   --worktree  build the working tree (tracked + untracked, not ignored) instead of the committed HEAD
@@ -18,33 +21,39 @@
 # docker_check.sh at milestones). Not the device: no Tegra kernel, GPU, sensors, real timing or ARM memory
 # ordering under load.
 #
-# Results in build/cross/: summary.txt, build.log, test.log. Limits as docker_check.sh:
+# Results in build/cross/<preset>/: summary.txt, build.log, test.log, tests.xml and timing.xml (scripts/ci_tests.sh),
+# programs.sha256 (the programs that were tested). Limits as docker_check.sh, jobs as ci_tests.sh:
 #   MSCAL_CHECK_TIMEOUT_S [10800]  MSCAL_TEST_TIMEOUT_S [1800]  MSCAL_DOCKER_CPUS [16]  MSCAL_DOCKER_MEMORY [32g]
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PRESET=headless
 QUICK=0
 WORKTREE=0
+BUILD_ONLY=0
 for a in "$@"; do
   case "$a" in
-    headless | dev) PRESET="$a" ;;
+    headless | dev | package) PRESET="$a" ;;
     --quick) QUICK=1 ;;
     --worktree) WORKTREE=1 ;;
-    *) echo "usage: scripts/cross_check.sh [headless|dev] [--quick] [--worktree]" >&2; exit 2 ;;
+    --build-only) BUILD_ONLY=1 ;;
+    *) echo "usage: scripts/cross_check.sh [headless|dev|package] [--quick] [--worktree] [--build-only]" >&2; exit 2 ;;
   esac
 done
 # Tests over 60 s in the emulated run of 2026-11-04 (build/docker-jetson/jetson_test.log).
 QUICK_EXCLUDE='PoseDiversitySweep|LidarImuE2E\.|LidarCameraE2E\.|CameraImuRefine\.SyntheticComparison|LidarImu\.(TimeShift|Odometry)|GuiFlow\.LidarCamera|Gui\.LidarImuTask|EngineTest\.InputsAreBound|EvidenceTest\.LidarImu|GuiSimple\.LidarImuIsACandidate'
 CHECK_TIMEOUT="${MSCAL_CHECK_TIMEOUT_S:-10800}"
 TEST_TIMEOUT="${MSCAL_TEST_TIMEOUT_S:-1800}"
-OUT="$ROOT/build/cross"
-SRC="$OUT/src"
+OUT="$ROOT/build/cross/$PRESET"
+# One source folder for every preset and for package_check.sh: ninja compares file times, so a build tree must always
+# see the same folder.
+SRC="$ROOT/build/cross/src"
 NAME="mscal-cross-$$"
 # One build volume per worktree: ninja compares file times only, so two worktrees on different branches sharing
 # one volume link each other's objects (2026-12-17).
 VOLUME="mscal-cross-build-$(printf %s "$ROOT" | cksum | cut -d" " -f1)"
 mkdir -p "$OUT"
-rm -f "$OUT/summary.txt" "$OUT/build.log" "$OUT/test.log"
+rm -f "$OUT/build.log"
+[ "$BUILD_ONLY" = 1 ] || rm -f "$OUT"/{summary.txt,test.log,tests.xml,timing.xml,programs.sha256}
 
 # Source snapshot, updated in place (unchanged files keep their mtime; no -t so changed files get "now").
 rev="$(git -C "$ROOT" rev-parse --short HEAD)"
@@ -70,17 +79,27 @@ trap 'exit 130' INT TERM
 limits=(--init --cpus "${MSCAL_DOCKER_CPUS:-16}" --memory "${MSCAL_DOCKER_MEMORY:-32g}" --pids-limit "${MSCAL_DOCKER_PIDS:-4096}")
 mounts=(-v "$SRC:/src:ro" -v "$VOLUME:/src/build")
 
+options=()
+# NVIDIA's libopencv is not found by dpkg-shlibdeps (cmake/Packaging.cmake).
+[ "$PRESET" = package ] && options=("-DMSCAL_DEB_EXTRA_DEPENDS='libopencv (>= 4.8.0)'")
+
 t0=$SECONDS
 build_rc=0
 docker run --rm --name "$NAME-build" "${limits[@]}" "${mounts[@]}" -v mscal-cross-ccache:/ccache -e CCACHE_DIR=/ccache \
   mscal-cross-arm64 timeout -k 60 "$CHECK_TIMEOUT" bash -c "
     set -e
     ccache -z > /dev/null
-    cmake --preset $PRESET -DCMAKE_TOOLCHAIN_FILE=/src/cmake/toolchains/aarch64-jetson.cmake \
+    cmake --preset $PRESET ${options[*]} -DCMAKE_TOOLCHAIN_FILE=/src/cmake/toolchains/aarch64-jetson.cmake \
       -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache > /dev/null
     cmake --build /src/build/$PRESET
     ccache -s | grep -E 'Hits|Misses|hit rate' || true" > "$OUT/build.log" 2>&1 || build_rc=$?
 build_s=$((SECONDS - t0))
+if [ "$BUILD_ONLY" = 1 ]; then
+  echo "cross build ($PRESET, tests compiled, not run): $what"
+  echo "build: $([ "$build_rc" = 0 ] && echo ok || echo "FAILED (exit $build_rc)") (${build_s} s, $(grep -E 'Hits|hit rate' "$OUT/build.log" | head -1 | tr -s ' '))"
+  [ "$build_rc" = 0 ] || tail -20 "$OUT/build.log"
+  exit "$build_rc"
+fi
 
 test_rc=0
 test_s=0
@@ -88,20 +107,25 @@ if [ "$build_rc" = 0 ]; then
   exclude=()
   [ "$QUICK" = 1 ] && exclude=(-E "$QUICK_EXCLUDE")
   t1=$SECONDS
-  docker run --rm --name "$NAME-test" --platform linux/arm64 "${limits[@]}" "${mounts[@]}" -e QT_QPA_PLATFORM=offscreen \
+  docker run --rm --name "$NAME-test" --platform linux/arm64 "${limits[@]}" "${mounts[@]}" -v "$OUT:/out" \
+    -e MSCAL_CI_JOBS="${MSCAL_CI_JOBS:-8}" -e MSCAL_CI_TIMING_JOBS="${MSCAL_CI_TIMING_JOBS:-2}" -e QT_QPA_PLATFORM=offscreen \
     -w /src mscal-jetson-like timeout -k 60 "$CHECK_TIMEOUT" bash -c '
       set -e
+      trap "chmod -f a+rw /out/*.xml /out/programs.sha256 || true" EXIT
       # As ci.yml jetson-like: linked against NVIDIA OpenCV 4.8 from the image.
       ldd "build/$0/bin/mscal" | grep -E "libopencv_core\.so\.408 => (/usr)?/lib/"
-      ctest --preset "$0" --timeout "$1" "${@:2}"' "$PRESET" "$TEST_TIMEOUT" "${exclude[@]}" > "$OUT/test.log" 2>&1 || test_rc=$?
+      (cd "build/$0/bin" && sha256sum $(ls | grep -xE "mscal|mscal-gui|mscal-bench-recording")) > /out/programs.sha256
+      bash scripts/ci_tests.sh "$0" /out --timeout "$1" "${@:2}"' "$PRESET" "$TEST_TIMEOUT" "${exclude[@]}" > "$OUT/test.log" 2>&1 || test_rc=$?
   test_s=$((SECONDS - t1))
 fi
 {
   echo "cross check ($PRESET$([ "$QUICK" = 1 ] && echo ', quick')): $what"
   echo "build: $([ "$build_rc" = 0 ] && echo ok || echo "FAILED (exit $build_rc)") (${build_s} s, cross-compiled, $(grep -E 'Hits|hit rate' "$OUT/build.log" | head -1 | tr -s ' '))"
   if [ "$build_rc" = 0 ]; then
-    echo "tests: $(grep -E 'tests passed' "$OUT/test.log" | tail -1) (${test_s} s, emulated ARM64, exit $test_rc)"
-    grep -E '\(Failed\)|\(Timeout\)|\*\*\*Exception' "$OUT/test.log" || true
+    echo "tests: ${test_s} s, emulated ARM64, exit $test_rc"
+    # The image has no datasets, no ROS 2 and no rosbags.
+    python3 "$ROOT/scripts/ci_report.py" "$OUT" --without datasets,ros2,rosbags || test_rc=1
   fi
-} | tee "$OUT/summary.txt"
+} > "$OUT/summary.txt"
+cat "$OUT/summary.txt"
 [ "$build_rc" = 0 ] && [ "$test_rc" = 0 ]

@@ -19,6 +19,12 @@
       "cacheVariables": { "CMAKE_BUILD_TYPE": "RelWithDebInfo", "MSCAL_BUILD_GUI": "ON" }
     },
     {
+      "name": "dev-ros2",
+      "displayName": "Development with the ROS 2 listener (the GUI run of scripts/ci_local.sh)",
+      "inherits": "dev",
+      "cacheVariables": { "MSCAL_WITH_ROS2": "ON" }
+    },
+    {
       "name": "headless",
       "displayName": "Headless (no Qt), warnings as errors",
       "inherits": "_base",
@@ -33,6 +39,12 @@
       "displayName": "Release (GUI on)",
       "inherits": "_base",
       "cacheVariables": { "CMAKE_BUILD_TYPE": "Release", "MSCAL_BUILD_GUI": "ON" }
+    },
+    {
+      "name": "package",
+      "displayName": "What the ARM64 package ships (Release, GUI, ROS 2 listener), with tests",
+      "inherits": "release",
+      "cacheVariables": { "MSCAL_WITH_ROS2": "ON" }
     },
     {
       "name": "asan",
@@ -50,16 +62,22 @@
   ],
   "buildPresets": [
     { "name": "dev", "configurePreset": "dev" },
+    { "name": "dev-ros2", "configurePreset": "dev-ros2" },
     { "name": "headless", "configurePreset": "headless" },
     { "name": "release", "configurePreset": "release" },
+    { "name": "package", "configurePreset": "package" },
     { "name": "asan", "configurePreset": "asan" }
   ],
   "testPresets": [
     { "name": "dev", "configurePreset": "dev", "output": { "outputOnFailure": true },
       "execution": { "noTestsAction": "error", "jobs": 8 } },
+    { "name": "dev-ros2", "configurePreset": "dev-ros2", "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error", "jobs": 8 } },
     { "name": "headless", "configurePreset": "headless", "output": { "outputOnFailure": true },
       "execution": { "noTestsAction": "error", "jobs": 8 } },
     { "name": "release", "configurePreset": "release", "output": { "outputOnFailure": true },
+      "execution": { "noTestsAction": "error", "jobs": 8 } },
+    { "name": "package", "configurePreset": "package", "output": { "outputOnFailure": true },
       "execution": { "noTestsAction": "error", "jobs": 8 } },
     { "name": "asan", "configurePreset": "asan", "output": { "outputOnFailure": true },
       "execution": { "noTestsAction": "error", "jobs": 8 },
