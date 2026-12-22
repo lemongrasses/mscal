@@ -25,6 +25,7 @@
 #include <future>
 
 #include "gui.hpp"
+#include "look.hpp"
 
 namespace mscal::gui {
 
@@ -33,9 +34,9 @@ using engine::CollectState;
 
 namespace {
 
+// Of what is written on the picture; the colours of the page are in look.cpp.
 const char* const kGreen = "#188038";
 const char* const kAmber = "#b06000";
-const char* const kRed = "#c5221f";
 const char* const kGray = "#5f6368";
 
 QString name_of(CollectKind k) {
@@ -190,8 +191,8 @@ struct SimplePage::Validating {
 
 SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   auto* lay = new QVBoxLayout(this);
-  lay->setContentsMargins(16, 12, 16, 12);
-  lay->setSpacing(12);
+  lay->setContentsMargins(16, 16, 16, 16);
+  lay->setSpacing(16);
   const auto scaled = [](QWidget* w, double k, bool bold = false) {
     QFont f = w->font();
     f.setPointSizeF(f.pointSizeF() * k);
@@ -200,27 +201,30 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   };
 
   auto* top = new QHBoxLayout;
+  top->setSpacing(0);  // one bar of three steps
   camera_ = new QPushButton, camera_imu_ = new QPushButton, lidar_imu_ = new QPushButton;
   camera_->setObjectName("simple_camera"), camera_imu_->setObjectName("simple_camera_imu"), lidar_imu_->setObjectName("simple_lidar_imu");
   auto* group = new QButtonGroup(this);
   for (auto* b : {camera_, camera_imu_, lidar_imu_}) {
     b->setCheckable(true);
-    b->setMinimumHeight(44);
+    b->setMinimumHeight(48);
     scaled(b, 1.2);
+    set_role(b, "step");
     group->addButton(b);
     top->addWidget(b);
   }
+  set_role(camera_, "first", "end"), set_role(lidar_imu_, "last", "end");
   connect(camera_, &QPushButton::clicked, this, [this] { choose(CollectKind::CameraIntrinsics); });
   connect(camera_imu_, &QPushButton::clicked, this, [this] { choose(CollectKind::CameraImu); });
   connect(lidar_imu_, &QPushButton::clicked, this, [this] { choose(CollectKind::LidarImu); });
   top->addStretch(1);
   source_label_ = new QLabel;
-  source_label_->setStyleSheet(QString("color:%1").arg(kGray));
+  set_role(source_label_, "yes", "quiet");
   top->addWidget(source_label_);
   lay->addLayout(top);
 
   auto* middle = new QHBoxLayout;
-  middle->setSpacing(18);
+  middle->setSpacing(16);
   view_ = new CollectView;
   pose_ = new PoseView;
   pose_->setObjectName("simple_pose");
@@ -230,12 +234,12 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   pose_text_->setObjectName("simple_pose_text");
   pose_text_->setWordWrap(true);
   pose_text_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-  scaled(pose_text_, 1.15);
+  scaled(pose_text_, 1.2);
   pose_switch_ = new QPushButton;
   pose_switch_->setObjectName("simple_pose_switch");
   pose_switch_->setFlat(true);
   pose_switch_->setCheckable(true);
-  pose_switch_->setStyleSheet("text-align:left; padding:2px");
+  set_role(pose_switch_, "fold");
   connect(pose_switch_, &QPushButton::toggled, this, [this](bool covered) {
     picture_->setCurrentWidget(covered ? static_cast<QWidget*>(view_) : pose_);
     pose_switch_->setText(covered ? "◂ Show where the sensors are" : view_->has_picture() ? "▸ Show the last picture" : "▸ How to collect");
@@ -246,17 +250,18 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   show_pose(std::nullopt);
   auto* side = new QWidget;
   side->setMinimumWidth(380);
-  auto* sl = new QVBoxLayout(side);
-  sl->setContentsMargins(0, 0, 0, 0);
-  sl->setSpacing(12);
   headline_ = new QLabel;
   headline_->setObjectName("simple_headline");
-  scaled(headline_, 2.4, true);
   headline_->setWordWrap(true);
   hint_ = new QLabel;
   hint_->setObjectName("simple_hint");
-  scaled(hint_, 1.6);
   hint_->setWordWrap(true);
+  panel_ = new StatePanel(headline_, hint_);
+  side->setObjectName("simple_side");
+  auto* around = new QVBoxLayout(side);  // the panel ends where its text ends; below it is the page
+  around->setContentsMargins(0, 0, 0, 0);
+  around->addWidget(panel_), around->addStretch(1);
+  auto* sl = panel_->layout();
   result_bars_ = new CollectBars("The result", "result_", true);
   bars_ = new CollectBars("", "bar_", false);
   bars_->set_foldable(true);
@@ -264,12 +269,12 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   details_btn_->setObjectName("simple_details");
   details_btn_->setCheckable(true);
   details_btn_->setFlat(true);
-  details_btn_->setStyleSheet("text-align:left; padding:2px");
+  set_role(details_btn_, "fold");
   details_ = new QLabel;
   details_->setObjectName("simple_details_text");
   details_->setWordWrap(true);
   details_->setTextInteractionFlags(Qt::TextSelectableByMouse);
-  details_->setStyleSheet(QString("color:%1").arg(kGray));
+  set_role(details_, "yes", "quiet");
   connect(details_btn_, &QPushButton::toggled, this, [this](bool on) {
     details_btn_->setText(on ? "▾ Details" : "▸ Details");
     details_->setVisible(on);
@@ -283,21 +288,25 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   command_->setReadOnly(true);
   command_->setMaximumHeight(110);
   command_->hide();
-  sl->addWidget(headline_), sl->addWidget(hint_), sl->addWidget(command_), sl->addWidget(result_bars_), sl->addWidget(bars_), sl->addWidget(notes_);
+  panel_->also_large(result_bars_), panel_->also_large(bars_), panel_->also_large(notes_), panel_->also_large(details_btn_);
+  sl->addWidget(command_), sl->addWidget(result_bars_), sl->addWidget(bars_), sl->addWidget(notes_);
   sl->addWidget(details_btn_), sl->addWidget(details_);
   set_details({});
-  sl->addStretch(1);
   // Everything stays readable on a small screen: the side scrolls, it is never squeezed.
   auto* scroll = new QScrollArea;
+  scroll->setObjectName("simple_scroll");
   scroll->setWidget(side);
   scroll->setWidgetResizable(true);
   scroll->setFrameShape(QFrame::NoFrame);
   scroll->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
   scroll->setMinimumWidth(400);
   middle->addWidget(scroll, 2);
+  side_ = scroll;
+  scroll->viewport()->installEventFilter(this);
   lay->addLayout(middle, 1);
 
   auto* bottom = new QHBoxLayout;
+  bottom->setSpacing(8);
   start_ = new QPushButton, compute_ = new QPushButton("Compute"), use_ = new QPushButton("Use this result"), save_ = new QPushButton("Save result…");
   review_ = new QPushButton("Review pictures…");
   review_->setObjectName("simple_review");
@@ -307,9 +316,9 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   check_->setObjectName("simple_check"), leave_->setObjectName("simple_leave");
   leave_->setToolTip("Do not ask again. The files stay where they are.");
   for (auto* b : {start_, compute_, use_, save_, review_, check_, leave_}) {
-    b->setMinimumHeight(52);
-    b->setMinimumWidth(180);
-    scaled(b, 1.4);
+    b->setMinimumHeight(48);
+    b->setMinimumWidth(176);
+    scaled(b, 1.2);
     bottom->addWidget(b);
   }
   connect(start_, &QPushButton::clicked, this, &SimplePage::start_or_stop);
@@ -327,6 +336,7 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   more->setToolTip("LiDAR and IMU noise calibration, all recordings, runs and results");
   connect(settings_btn_, &QPushButton::clicked, this, &SimplePage::edit_settings);
   connect(more, &QPushButton::clicked, this, &SimplePage::advanced);
+  for (auto* b : {settings_btn_, more}) b->setMinimumHeight(48), scaled(b, 1.2);
   bottom->addWidget(settings_btn_), bottom->addWidget(more);
   lay->addLayout(bottom);
 
@@ -409,14 +419,26 @@ void SimplePage::choose(CollectKind kind) {
   refresh();
 }
 
-void SimplePage::say(const QString& headline, const QString& color, const QString& hint, const QStringList& notes) {
+void SimplePage::say(const QString& headline, Tone tone, const QString& hint, const QStringList& notes) {
   headline_->setText(headline);
-  headline_->setStyleSheet("color:" + color);
-  hint_->setText(hint);
+  panel_->set_tone(tone);
+  panel_->set_hint(hint);
   notes_->setText(notes.join("\n\n"));
   notes_->setVisible(!notes.isEmpty());
   command_->hide();
   set_details({});
+  mark_next();
+}
+
+// One button at most is the next step, and only when it can be pressed. What the page does not advise is never marked.
+void SimplePage::mark_next() {
+  const auto as = [](QPushButton* b, bool next, const char* role = "main") { set_role(b, next && b->isEnabled() ? role : ""); };
+  const bool enough = compute_->text() == "Compute", check = !check_->isHidden();
+  as(check_, check);
+  const bool outdated = stage_ == Stage::InUse && panel_->tone() == Tone::Attention;
+  as(start_, !check && (outdated || stage_ == Stage::Idle || stage_ == Stage::Failed || (stage_ == Stage::Collected && !enough)));
+  as(compute_, enough);  // "Compute anyway" is not advised
+  as(use_, true, use_->text() == "Use this result" ? "main" : "careful");
 }
 
 void SimplePage::set_stage(Stage s) {
@@ -447,7 +469,7 @@ void SimplePage::show_idle() {
   const auto* s = slot(kind_);
   set_stage(s ? Stage::InUse : Stage::Idle);
   if (!engine_) {
-    say("No folder open", kGray, "Choose File › Open workspace… or New project…");
+    say("No folder open", Tone::Waiting, "Choose File › Open workspace… or New project…");
     view_->set_text("");
     return;
   }
@@ -458,11 +480,11 @@ void SimplePage::show_idle() {
     if (role == model::SensorRole::Lidar && !engine::uses_lidar(kind_)) continue;
     if (const auto f = engine::find_collect_sensor(*engine_, role); !f.ok()) {
       start_->setEnabled(false);
-      return say("Which sensor?", kAmber, qs(f.error().message));
+      return say("Which sensor?", Tone::Attention, qs(f.error().message));
     }
   }
   if (needs_camera_first(kind_) && !slot(CollectKind::CameraIntrinsics)) {
-    say("Camera first", kAmber, "This step needs the camera's own calibration. Do step 1 and press “Use this result”.");
+    say("Camera first", Tone::Attention, "This step needs the camera's own calibration. Do step 1 and press “Use this result”.");
     return;
   }
   // After what is said of a result in use: where its sensors are.
@@ -480,39 +502,39 @@ void SimplePage::show_idle() {
   if (engine::uses_lidar(kind_) && settings_.live) {
     const QString why = "LiDAR from live sensors is not available yet. Choose a recording in Settings.";
     if (s && s->reasons.empty()) {  // what is in use stays said; collecting again needs a recording
-      say("Candidate in use", kAmber, qs(engine::describe_slot(*engine_, *s).label) + ".", {"To collect again: " + why});
+      say("Candidate in use", Tone::Candidate, qs(engine::describe_slot(*engine_, *s).label) + ".", {"To collect again: " + why});
       return drawn();
     }
-    return say("Choose a recording", kAmber, why);
+    return say("Choose a recording", Tone::Attention, why);
   }
   if (const auto* u = unfinished()) {
-    return say("Not finished", kAmber,
+    return say("Not finished", Tone::Attention,
                "The collection of " + qs(u->when) + (u->cut_off ? " was cut off." : " was closed before it was checked.") +
                    " Press “Check it” to see whether it is enough, or start a new one.",
                {"It is checked with the board in Settings."});
   }
-  if (!s) return say("Not calibrated yet", kGray, "Press “Start collecting”.");
+  if (!s) return say("Not calibrated yet", Tone::Waiting, "Press “Start collecting”.");
   const QString when = qs(s->active.at).left(10);
   if (s->reasons.empty() && engine::uses_lidar(kind_)) {  // the engine's own words for a candidate
-    say("Candidate in use", kAmber, qs(engine::describe_slot(*engine_, *s).label) + (when.isEmpty() ? QString() : ", since " + when) + ".");
+    say("Candidate in use", Tone::Candidate, qs(engine::describe_slot(*engine_, *s).label) + (when.isEmpty() ? QString() : ", since " + when) + ".");
     return drawn();
   }
   if (s->reasons.empty()) {
-    say("Calibrated", kGreen, "This result is in use" + (when.isEmpty() ? QString() : " since " + when) + ".");
+    say("Calibrated", Tone::Passed, "This result is in use" + (when.isEmpty() ? QString() : " since " + when) + ".");
     return drawn();
   }
   QStringList why;
-  for (const auto& r : s->reasons) why << qs(r);
-  say("Out of date", kAmber, "Collect and compute again.", why);
+  for (const auto& r : s->reasons) why << qs(r).replace(":snr_", QString(":") + QChar(0x200b) + "snr_");  // an id may go on to the next line
+  say("Out of date", Tone::Attention, "Collect and compute again.", why);
   drawn();
 }
 
 // Only the owner opens the gate (AGENTS.md): the page shows how and does not do it.
 void SimplePage::show_gate(const engine::LiveGate& g) {
   if (!g.in_build) {
-    return say("Live sensors not available", kAmber, "This mscal was built without them. Choose a recording in Settings.");
+    return say("Live sensors not available", Tone::Attention, "This mscal was built without them. Choose a recording in Settings.");
   }
-  say("Live sensors are off", kAmber, "Run this once in a terminal to let mscal listen to the sensors, then press Start again:",
+  say("Live sensors are off", Tone::Attention, "Run this once in a terminal to let mscal listen to the sensors, then press Start again:",
       {"mscal does not turn this on by itself. It only listens: it never changes a sensor's settings."});
   const QString file = qs(g.policy_file.string()), dir = qs(g.policy_file.parent_path().string());
   command_->setPlainText(QString("mkdir -p '%1' && echo '{\"schema\": \"mscal.hardware_policy/1\", \"hardware_enabled\": true}' > '%2'").arg(dir, file));
@@ -599,12 +621,12 @@ void SimplePage::start_or_stop() {
   if (!device.ok()) {
     set_stage(Stage::Idle);
     if (device.error().code.rfind("device.gate", 0) == 0) return show_gate(engine::live_gate());
-    return say("Cannot start", kRed, qs(device.error().message));
+    return say("Cannot start", Tone::Failed, qs(device.error().message));
   }
   auto c = engine::Collector::start(*engine_, std::move(device).value(), req);
   if (!c.ok()) {
     set_stage(Stage::Idle);
-    return say("Cannot start", kRed, qs(c.error().message));
+    return say("Cannot start", Tone::Failed, qs(c.error().message));
   }
   collector_ = std::move(c).value();
   shown_ = 0, compute_next_ = false, was_enough_ = false;
@@ -626,6 +648,19 @@ void SimplePage::show_bars(const std::vector<engine::CollectBar>& collected, con
   bars_->set_title(result.empty() ? "" : !met ? "The recording" : moved ? "The rest of the recording: met" : "The recording: everything met");
   bars_->show_bars(rest);
   bars_->set_folded(!result.empty() && met);
+  fit_side();
+}
+
+bool SimplePage::eventFilter(QObject* o, QEvent* e) {
+  if (o == side_->viewport() && e->type() == QEvent::Resize) fit_side();  // the window, or a scroll bar that came or went
+  return Page::eventFilter(o, e);
+}
+
+void SimplePage::fit_side() {
+  // By the width with the scroll bar: larger type can bring the bar, and must not go again because of it.
+  panel_->set_large(side_->width() >= 620);
+  const auto m = panel_->layout()->contentsMargins();
+  CollectBars::line_up({result_bars_, bars_}, side_->viewport()->width() - m.left() - m.right() - (panel_->width() - panel_->contentsRect().width()));
 }
 
 void SimplePage::show_pose(const std::optional<engine::SensorPose>& pose) {
@@ -663,13 +698,14 @@ void SimplePage::poll() {
     compute_next_ = false;
     stage_ = Stage::Idle;
     emit changed();  // redraws the page as it is without a recording; then why there is none
-    if (s.kept) say("Stopped", kRed, qs(s.error) + " Collect again.", {"What was recorded until then is kept but not used: " + qs(s.folder.string())});
-    else say("Nothing recorded", kRed, qs(s.error));
+    if (s.kept) say("Stopped", Tone::Failed, qs(s.error) + " Collect again.", {"What was recorded until then is kept but not used: " + qs(s.folder.string())});
+    else say("Nothing recorded", Tone::Failed, qs(s.error));
   } else if (s.state == CollectState::Ready) {
     timer_.stop();
     set_stage(Stage::Collected);
     view_->settle(s.verdict.map);
     compute_->setText(s.verdict.enough ? "Compute" : "Compute anyway");
+    mark_next();
     emit changed();  // the recording is in the workspace's datasets now
     // Not by itself when the recording as a whole is not enough: the page says so, and "Compute anyway" is a step of the user's.
     if (std::exchange(compute_next_, false) && s.verdict.enough) compute();
@@ -684,9 +720,9 @@ void SimplePage::show_status(const engine::CollectStatus& s) {
   QStringList notes;
   for (const auto& w : s.warnings) notes << "⚠ " + qs(w);
   for (const auto& n : s.verdict.notes) notes << qs(n);
-  if (s.state == CollectState::Connecting) return say("Connecting…", kGray, "Waiting for the first data.");
+  if (s.state == CollectState::Connecting) return say("Connecting…", Tone::Busy, "Waiting for the first data.");
   if (s.state == CollectState::Checking) {
-    return say("Checking…", kGray, QString("Checking the recording: %1 %").arg(static_cast<int>(100 * s.check_progress)), notes);
+    return say("Checking…", Tone::Busy, QString("Checking the recording: %1 %").arg(static_cast<int>(100 * s.check_progress)), notes);
   }
   if (s.state == CollectState::Recording) {
     QString info = engine::uses_lidar(kind_) ? QString("%1 s · LiDAR %2 Hz").arg(s.elapsed_s, 0, 'f', 0).arg(s.lidar_hz, 0, 'f', 0)
@@ -698,8 +734,9 @@ void SimplePage::show_status(const engine::CollectStatus& s) {
     if (s.verdict.enough && !was_enough_) QApplication::beep();  // the user may stand away from the screen
     was_enough_ = s.verdict.enough;
   }
-  say(s.verdict.enough ? "ENOUGH" : "NOT ENOUGH YET", s.verdict.enough ? kGreen : kAmber, qs(s.verdict.next), notes);
-  if (s.state == CollectState::Ready && !s.verdict.enough) headline_->setText("NOT ENOUGH");
+  if (s.verdict.enough) say("ENOUGH", Tone::Enough, qs(s.verdict.next), notes);
+  else if (s.state == CollectState::Ready) say("NOT ENOUGH", Tone::Attention, qs(s.verdict.next), notes);
+  else say("NOT ENOUGH YET", Tone::Open, qs(s.verdict.next), notes);
 }
 
 void SimplePage::compute() {
@@ -722,7 +759,7 @@ bool SimplePage::make_task() {
   auto spec = collector_->task();
   if (!spec.ok()) return show_error(this, spec.error()), false;
   auto task = engine_->create_task(spec.value());
-  if (!task.ok()) return say("Cannot compute", kRed, qs(task.error().message)), false;
+  if (!task.ok()) return say("Cannot compute", Tone::Failed, qs(task.error().message)), false;
   task_id_ = task.value().id;
   return true;
 }
@@ -749,13 +786,13 @@ void SimplePage::review() {
 
 void SimplePage::run_task(const std::string& id) {
   auto run = engine_->start_run(id);
-  if (!run.ok()) return say("Cannot compute", kRed, qs(run.error().message));
+  if (!run.ok()) return say("Cannot compute", Tone::Failed, qs(run.error().message));
   run_ = run.value();
   // The bars of the recording stay beside the result; a result calculated from the review has none of this session.
   if (!collector_) collected_.clear();
   show_bars(collected_);
   set_stage(Stage::Computing);
-  say("Computing…", kGray, "");
+  say("Computing…", Tone::Busy, "");
   timer_.start();
 }
 
@@ -763,20 +800,20 @@ void SimplePage::poll_compute() {
   const auto failed = [this](const QString& hint, const QStringList& notes) {
     timer_.stop();
     set_stage(Stage::Failed);
-    say("Did not pass", kRed, hint, notes);
+    say("Did not pass", Tone::Failed, hint, notes);
     emit changed();
   };
   if (run_) {
     if (!run_->finished()) {
       const auto p = run_->progress();
-      say("Computing…", kGray, p.fraction < 0 ? qs(p.message) : QString("%1 %").arg(static_cast<int>(100 * p.fraction)), {qs(p.message)});
+      say("Computing…", Tone::Busy, p.fraction < 0 ? qs(p.message) : QString("%1 %").arg(static_cast<int>(100 * p.fraction)), {qs(p.message)});
       return;
     }
     auto r = run_->wait();
     run_.reset();
     if (!r.ok()) return failed(qs(r.error().message), {});
     if (r.value().status != model::RunStatus::Succeeded) return failed("It could not be computed from this data. Collect again.", {}), set_details({"• " + qs(r.value().message)});
-    say("Checking the result…", kGray, "", {qs(r.value().message)});
+    say("Checking the result…", Tone::Busy, "", {qs(r.value().message)});
     validating_ = std::make_unique<Validating>();
     validating_->done = std::async(std::launch::async, [e = engine_, id = r.value().id] { return e->validate(id, model::ValidationMode::Acceptance); });
     return;
@@ -812,12 +849,14 @@ void SimplePage::poll_compute() {
   validation_id_ = val.id;
   set_stage(Stage::Passed);
   if (const auto caution = engine::describe_run(*engine_, run.value()).caution; !caution.empty()) {  // a candidate, in the engine's words
-    say("Passed, as a candidate", kAmber, "Its checks passed, but it is a " + QString(engine::kCheckedNotAccepted) + ". Press “Use as a candidate”.",
+    say("Passed, as a candidate", Tone::Candidate, "Its checks passed, but it is a " + QString(engine::kCheckedNotAccepted) + ". Press “Use as a candidate”.",
         QStringList{qs(caution)} + notes);
     use_->setText("Use as a candidate");
+    mark_next();
   } else {
-    say("Passed", kGreen, "The result passed its checks. Press “Use this result”.", notes);
+    say("Passed", Tone::Passed, "The result passed its checks. Press “Use this result”.", notes);
     use_->setText("Use this result");
+    mark_next();
   }
   show_pose(pose);
   set_details(details);

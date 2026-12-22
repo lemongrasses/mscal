@@ -14,6 +14,7 @@
 #include <functional>
 
 #include "gui.hpp"
+#include "look.hpp"
 
 namespace mscal::gui {
 
@@ -265,7 +266,7 @@ void CollectView::paintEvent(QPaintEvent*) {
   QFont f = font();
   const bool mapped = map_.width > 0 && map_.height > 0;
   if (image_.isNull() && !mapped) {
-    f.setPointSizeF(f.pointSizeF() * 1.5);
+    f.setPointSizeF(f.pointSizeF() * 1.4);
     g.setFont(f);
     g.setPen(QColor("#e8eaed"));
     g.drawText(rect().adjusted(40, 20, -40, -20), Qt::AlignCenter | Qt::TextWordWrap, text_);
@@ -339,27 +340,34 @@ void CollectView::paintEvent(QPaintEvent*) {
 // A bar with the limit marked on it when that is not its end.
 class CollectMeter : public QWidget {
  public:
-  explicit CollectMeter(QWidget* parent = nullptr) : QWidget(parent) { setFixedHeight(16), setMinimumWidth(80); }
+  explicit CollectMeter(QWidget* parent = nullptr) : QWidget(parent) { setMinimumWidth(kLeast), setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed); }
   void set(const engine::CollectBar& b) {
     b_ = b;
     update();
   }
+  static constexpr int kLeast = 60;
+  QSize sizeHint() const override { return {kLeast, std::max(16, fontMetrics().height() * 9 / 10)}; }
 
  protected:
   void paintEvent(QPaintEvent*) override {
     QPainter g(this);
     g.setRenderHint(QPainter::Antialiasing);
     g.setPen(Qt::NoPen);
-    const QRectF all(0, 1, width(), 14);
+    const BarInk ink;
+    const double h = height() - 2;
+    const QRectF all(0, 1, width(), h);
     QPainterPath round;
-    round.addRoundedRect(all, 7, 7);
+    round.addRoundedRect(all, h / 2, h / 2);
     g.setClipPath(round);
-    g.fillRect(all, QColor("#dadce0"));
-    g.fillRect(QRectF(0, 1, width() * std::clamp(b_.progress, 0.0, 1.0), 14), QColor(b_.ok ? "#188038" : b_.required ? "#f29900" : "#9aa0a6"));
+    g.fillRect(all, ink.track);
+    g.fillRect(QRectF(0, 1, width() * std::clamp(b_.progress, 0.0, 1.0), h), b_.ok ? ink.met : b_.required ? ink.open : ink.advisory);
     g.setClipping(false);
+    g.setBrush(Qt::NoBrush), g.setPen(QPen(ink.edge, 1));  // so that its end is seen
+    g.drawRoundedRect(all.adjusted(0.5, 0.5, -0.5, -0.5), h / 2, h / 2);
+    g.setPen(Qt::NoPen);
     if (b_.limit_at < 1) {
-      g.setBrush(QColor("#202124"));
-      g.drawRect(QRectF(width() * b_.limit_at - 1.5, 0, 3, 16));
+      g.setBrush(ink.limit);
+      g.drawRect(QRectF(width() * b_.limit_at - 1.5, 0, 3, height()));
     }
   }
 
@@ -373,7 +381,7 @@ CollectBars::CollectBars(const QString& title, const QString& prefix, bool judge
   rows_at_->setContentsMargins(0, 0, 0, 0);
   title_->setObjectName(prefix + "title");
   title_->setFlat(true);
-  title_->setStyleSheet("text-align:left; padding:2px 0; font-weight:bold; color:#202124");
+  set_role(title_, "fold");
   connect(title_, &QPushButton::clicked, this, [this] { set_folded(!folded_); });
   rows_at_->addWidget(title_);
   set_title(title);
@@ -409,11 +417,10 @@ void CollectBars::show_bars(const std::vector<engine::CollectBar>& bars) {
       auto* r = new QHBoxLayout(row);
       r->setContentsMargins(0, 0, 0, 0);
       Row w{b.id, new QLabel(qs(b.label)), new QLabel, new CollectMeter};
-      w.label->setMinimumWidth(155);
-      w.text->setMinimumWidth(192);
       w.text->setWordWrap(true);  // a long value goes on to a second line rather than past the edge (with a scroll bar)
       w.meter->setObjectName(prefix_ + qs(b.id));
       w.text->setObjectName(prefix_ + qs(b.id) + "_text");
+      for (QWidget* x : {static_cast<QWidget*>(w.label), static_cast<QWidget*>(w.text), static_cast<QWidget*>(w.meter)}) x->setFont(font());
       r->addWidget(w.label), r->addWidget(w.meter, 1), r->addWidget(w.text);
       rows_at_->addWidget(row);
       row->setVisible(!folded_);
@@ -425,11 +432,33 @@ void CollectBars::show_bars(const std::vector<engine::CollectBar>& bars) {
     rows_[i].meter->set(b);
     QLabel* t = rows_[i].text;
     t->setText((b.ok ? "✓ " : judged_ && b.required ? "✗ " : "") + qs(b.text));  // not by colour alone
-    // On one line up to a width that still leaves the bar room in the narrow column; only a longer value wraps.
-    t->setMinimumWidth(std::clamp(t->fontMetrics().horizontalAdvance(t->text()) + 4, 192, 222));
     rows_[i].label->setToolTip(b.required ? "" : "Makes the result better; not required");
   }
+  if (!same) columns_ = {};
   setVisible(!bars.empty());
+}
+
+// All bars begin and end on one line, also those of another block. A column only gets wider while its rows stay, so that the
+// bars do not change their length with every number.
+void CollectBars::line_up(const std::vector<CollectBars*>& blocks, int room) {
+  std::array<int, 2> need{0, 0};
+  for (auto* b : blocks) {
+    std::array<int, 2> own{0, 0};
+    for (const auto& r : b->rows_) {
+      own[0] = std::max(own[0], r.label->fontMetrics().horizontalAdvance(r.label->text()) + 4);
+      own[1] = std::max(own[1], r.text->fontMetrics().horizontalAdvance(r.text->text()) + 4);
+    }
+    if (b->type_ != b->fontMetrics().height()) b->type_ = b->fontMetrics().height(), b->columns_ = own;
+    for (int i : {0, 1}) b->columns_[i] = std::max(b->columns_[i], own[i]), need[i] = std::max(need[i], b->columns_[i]);
+  }
+  // A long value takes a second line rather than the bar's room.
+  for (auto* b : blocks) {
+    for (const auto& r : b->rows_) {
+      const int most = std::max(90, std::min(room * 45 / 100, room - need[0] - CollectMeter::kLeast - 2 * r.label->parentWidget()->layout()->spacing()));
+      if (r.label->minimumWidth() != need[0]) r.label->setFixedWidth(need[0]);
+      if (const int w = std::min(need[1], most); r.text->minimumWidth() != w) r.text->setFixedWidth(w);
+    }
+  }
 }
 
 }  // namespace mscal::gui

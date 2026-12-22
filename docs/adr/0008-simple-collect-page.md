@@ -189,6 +189,23 @@ The engine measures and the page draws; `mscal collect` says the same in text.
 - On a camera result, circles from the validation's `area_of_use`: covered by pictures, less sure (the lens model continues
   there without pictures), not checked. No error for each place: there are too few corners in one to say it honestly.
 
+### How it looks (2026-12-22)
+
+The owner found the functions and their places enough, but the page "too plain" and not well aligned, and chose one of three drawn directions: panels.
+
+- **One place**: `apps/gui/look.cpp` has the colours, the type, the style sheet, the sign beside the headline and the panel. A page says what
+  something *is* (`Tone`, the role of a button), never which colour. `test_gui_look` walks through the page's states and checks that each headline
+  has its own sign, that only "Passed" and "Calibrated" have the filled one, that at most one button is marked as the next step and only while
+  it can be pressed, and that no word is cut off.
+- **The same on every desktop**: widget style, palette, font and size are set by the program, not taken from the desktop's theme; only a larger type
+  is followed. Ubuntu is used where it is installed (the PC and the rig's Jetson have it), and no width depends on it.
+- **Read from two metres**: where the panel has 620 px or more, the headline is 3 times the basic type, the bars and their words 1.4 times. A
+  sentence of more than 100 letters in the band is set in 0.8 of the size of a short one, so that the band does not grow with it. By its length,
+  not by its lines, so that the size does not jump with the window.
+- The columns of the bars follow the room there is, down to the smallest window (1016 x 451); there a long value takes a second line.
+- The panel ends where its text ends, so that a page with little to say has no large empty box.
+- Signs that carry the state are painted, as no font has all of them alike. No animation, no blur.
+
 ## Consequences
 
 - Host receive time includes the driver's and the middleware's delay, and its jitter. The IMU driver's header stamps

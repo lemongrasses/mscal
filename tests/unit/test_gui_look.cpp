@@ -1,0 +1,464 @@
+// How the simple page shows its states (apps/gui/look.hpp), at every headline it passes through: the sign that belongs to it,
+// at most one button marked as the next step, and no text cut off. No state may look more finished than it is.
+// MSCAL_LOOK_SHOTS=<folder> keeps a picture of each; MSCAL_LOOK_SIZE=1850x1016 sets the window's size;
+// MSCAL_LOOK_EUROC=<EuRoC cam_april> also walks steps 1 and 2 on it (minutes; its pictures are not to be passed on).
+
+#include <gtest/gtest.h>
+
+#include <array>
+#include <fstream>
+#include <map>
+#include <set>
+
+#include <QDialogButtonBox>
+#include <QLabel>
+#include <QListWidget>
+#include <QMessageBox>
+#include <QPushButton>
+#include <QScrollArea>
+#include <QTabWidget>
+
+#include "collect_scene.hpp"
+#include "gui.hpp"
+#include "gui_test_util.hpp"
+#include "lidar_imu_scene.hpp"
+#include "look.hpp"
+#include "mscal/core/ids.hpp"
+#include "mscal/devices/sources.hpp"
+#include "pose_scene.hpp"
+
+namespace mscal::gui {
+namespace {
+
+namespace fs = std::filesystem;
+using engine::CollectKind;
+using mscal::testing::kBoard;
+using mscal::testing::ScriptedDevice;
+using ui_test::wait_until;
+using Stage = SimplePage::Stage;
+constexpr int kHang = 1200000;  // ends a wait that would never end
+
+const std::map<std::string, Tone> kTones{
+    {"No folder open", Tone::Waiting}, {"Not calibrated yet", Tone::Waiting},
+    {"Connecting…", Tone::Busy}, {"Checking…", Tone::Busy}, {"Computing…", Tone::Busy}, {"Checking the result…", Tone::Busy},
+    {"NOT ENOUGH YET", Tone::Open}, {"ENOUGH", Tone::Enough},
+    {"NOT ENOUGH", Tone::Attention}, {"Which sensor?", Tone::Attention}, {"Camera first", Tone::Attention}, {"Choose a recording", Tone::Attention},
+    {"Not finished", Tone::Attention}, {"Out of date", Tone::Attention}, {"Live sensors not available", Tone::Attention}, {"Live sensors are off", Tone::Attention},
+    {"Passed", Tone::Passed}, {"Calibrated", Tone::Passed},  // only these two
+    {"Passed, as a candidate", Tone::Candidate}, {"Candidate in use", Tone::Candidate},
+    {"Cannot start", Tone::Failed}, {"Stopped", Tone::Failed}, {"Nothing recorded", Tone::Failed}, {"Did not pass", Tone::Failed}, {"Cannot compute", Tone::Failed}};
+
+class GuiLook : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    root_ = fs::temp_directory_path() / ("look_" + new_id("t").substr(18));
+    fs::create_directories(root_);
+    setenv("MSCAL_HARDWARE_POLICY", (root_ / "config" / "hardware.json").c_str(), 1);  // never this machine's own
+  }
+  void TearDown() override {
+    w_.reset();
+    unsetenv("MSCAL_HARDWARE_POLICY");
+    fs::remove_all(root_);
+  }
+  SimplePage& page() { return *w_->simple(); }
+  QPushButton* b(const char* name) { return page().findChild<QPushButton*>(name); }
+  std::string headline() { return page().findChild<QLabel*>("simple_headline")->text().toStdString(); }
+  fs::path workspace(const std::function<void(Engine&, CollectSettings&)>& f = {}, const char* name = "demo") {
+    auto e = Engine::create_workspace(root_ / name, name, model::WorkspaceKind::Project).value();
+    CollectSettings s;
+    s.target = kBoard;
+    if (f) f(*e, s);
+    EXPECT_TRUE(s.save(*e).ok());
+    return root_ / name;
+  }
+  void window(const fs::path& ws = {}) {
+    w_ = std::make_unique<MainWindow>();
+    w_->show_simple(true);
+    int width = 1280, height = 800;
+    if (const char* s = std::getenv("MSCAL_LOOK_SIZE")) std::sscanf(s, "%dx%d", &width, &height);
+    w_->resize(width, height);
+    w_->show();
+    if (!ws.empty()) ASSERT_TRUE(w_->open_workspace(qs(ws.string())));
+    QApplication::processEvents();
+  }
+  void source(const std::function<void(ScriptedDevice&)>& f) {
+    page().set_source([f](CollectKind) -> Result<std::unique_ptr<devices::Device>> {
+      auto d = std::make_unique<ScriptedDevice>();
+      f(*d);
+      return std::unique_ptr<devices::Device>(std::move(d));
+    });
+  }
+
+  // The page as it is now: judged, and kept as a picture when it is asked for.
+  void look(const std::string& name) {
+    settle();
+    judge(name);
+    if (const char* dir = std::getenv("MSCAL_LOOK_SHOTS")) {
+      fs::create_directories(dir);
+      EXPECT_TRUE(w_->grab().save(QString("%1/%2.png").arg(dir, qs(name))));
+    }
+  }
+  // Qt lays out nested parts one level at a time, over several rounds of events: until nothing moves the panel can have its old height.
+  void settle() {
+    const auto* panel = page().findChild<StatePanel*>();
+    const auto* side = page().findChild<QScrollArea*>("simple_scroll");
+    const auto now = [&] { return std::array<int, 4>{panel->height(), panel->heightForWidth(panel->width()), side->viewport()->width(), side->widget()->minimumSizeHint().width()}; };
+    auto was = now();
+    for (int same = 0, i = 0; same < 5 && i < 100; ++i) {
+      QApplication::processEvents();
+      const auto is = now();
+      same = is == was ? same + 1 : 0, was = is;
+    }
+  }
+  void judge(const std::string& name) {
+    SCOPED_TRACE(name + ": " + headline());
+    const auto t = kTones.find(headline());
+    ASSERT_NE(t, kTones.end()) << "a headline without a sign";
+    EXPECT_EQ(static_cast<int>(page().findChild<StatePanel*>()->tone()), static_cast<int>(t->second));
+    // The state is read from two metres: always the largest type on the page, and the bars grow with it.
+    const double pt = QApplication::font().pointSizeF(), head = page().findChild<QLabel*>("simple_headline")->font().pointSizeF();
+    const bool wide = page().findChild<QScrollArea*>("simple_scroll")->width() >= 620;
+    EXPECT_NEAR(head, (wide ? 3.0 : 2.1) * pt, 0.1);
+    for (auto* x : page().findChildren<CollectBars*>()) {
+      for (auto* t : x->findChildren<QLabel*>()) EXPECT_NEAR(t->font().pointSizeF(), (wide ? 1.4 : 1.0) * pt, 0.1) << t->text().toStdString();
+    }
+    // The panel is as high as what it holds: nothing cut off below, and no empty strip.
+    auto* panel = page().findChild<StatePanel*>();
+    EXPECT_EQ(panel->height(), panel->heightForWidth(panel->width()));
+    for (auto* x : panel->findChildren<QLabel*>()) {
+      if (x->isVisible() && x->wordWrap()) EXPECT_GE(x->height(), x->heightForWidth(x->width())) << x->text().toStdString() << " is cut off";
+    }
+    int next = 0;
+    for (auto* x : page().findChildren<QPushButton*>()) {
+      if (!x->isVisible()) continue;
+      const std::string text = x->text().toStdString();
+      const QString role = x->property("role").toString();
+      if (role == "main" || role == "careful") {
+        ++next;
+        EXPECT_TRUE(x->isEnabled()) << text;
+      }
+      if (role == "main") EXPECT_TRUE(text != "Compute anyway" && text != "Use as a candidate" && text != "Stop") << text;
+      EXPECT_GE(x->width(), x->minimumSizeHint().width()) << text << " is cut off";
+    }
+    EXPECT_LE(next, 1);
+    const auto* scroll = page().findChild<QScrollArea*>("simple_scroll");
+    EXPECT_LE(scroll->widget()->minimumSizeHint().width(), scroll->viewport()->width()) << "the words are cut off at the right";
+  }
+  void keep(const std::string& name, QWidget* what) {
+    for (auto* x : what->findChildren<QPushButton*>()) {
+      const QString role = x->property("role").toString();
+      if (x->isVisible() && (role == "main" || role == "careful")) EXPECT_TRUE(x->isEnabled()) << name << ": " << x->text().toStdString();
+    }
+    if (const char* dir = std::getenv("MSCAL_LOOK_SHOTS")) EXPECT_TRUE(what->grab().save(QString("%1/%2.png").arg(dir, qs(name))));
+  }
+  // The pages behind "Advanced" and the review window, with what the simple page left in the workspace.
+  void advanced(const std::string& name) {
+    const auto settle = [] {
+      QApplication::processEvents();
+      QApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+      QApplication::processEvents();
+    };
+    w_->show_simple(false);
+    auto* tabs = w_->tabs();
+    for (int i = 0; i < tabs->count(); ++i) {
+      tabs->setCurrentIndex(i);
+      QWidget* tab = tabs->currentWidget();
+      const std::string at = name + "_" + std::to_string(i);
+      if (tabs->tabText(i).startsWith("Tasks")) {
+        if (auto* l = tab->findChild<QListWidget*>(); l && l->count() > 0) l->setCurrentRow(l->count() - 1);
+        settle(), keep(at, w_.get());
+        for (auto* x : tab->findChildren<QPushButton*>()) {
+          if (!x->text().startsWith("Capture frames") && !x->text().startsWith("Review recording")) continue;
+          ui_test::on_modal([&](QWidget* m) {
+            EXPECT_EQ(qobject_cast<QMessageBox*>(m), nullptr);
+            keep(name + "_review", m), m->close();
+          });
+          x->click();
+          break;
+        }
+      } else if (tabs->tabText(i) == "History") {
+        auto* inner = tab->findChild<QTabWidget*>();
+        for (int k = 0; k < inner->count(); ++k) inner->setCurrentIndex(k), settle(), keep(at + "_" + std::to_string(k), w_.get());
+      } else {
+        settle(), keep(at, w_.get());
+      }
+    }
+    w_->show_simple(true);
+  }
+  // Waits, and looks at each headline on the way, a moment after it came.
+  bool until(const std::string& name, const std::function<bool()>& done, int ms = kHang) {
+    std::string last;
+    int same = 0;
+    const bool ok = wait_until([&] {
+      const std::string now = headline();
+      if (now != last) last = now, same = 0;
+      const bool over = done();
+      if ((++same == 3 || over) && !over && met_.insert(name + now).second) look(name + "_" + file(now));
+      return over;
+    }, ms);
+    QApplication::processEvents();
+    return ok;
+  }
+  static std::string file(std::string s) {
+    std::string out;
+    for (const char c : s) if (c == ' ' || std::isalnum(static_cast<unsigned char>(c))) out += c == ' ' ? '_' : c;
+    return out;
+  }
+  bool collected(const std::string& name) { return until(name, [&] { return page().stage() == Stage::Collected || page().stage() == Stage::Idle; }); }
+  bool computed(const std::string& name) { return until(name, [&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }); }
+
+  // A result in use, as if it had been computed and adopted.
+  static model::InputBinding in_use(Engine& e, model::Run r, const std::vector<std::string>& sensors, const std::vector<model::InputBinding>& inputs) {
+    r.id = new_id("run"), r.sensors = sensors, r.inputs = inputs;
+    EXPECT_TRUE(e.store().begin_run(r).ok());
+    r = e.store().seal_run(r).value();
+    auto v = mscal::testing::pose_validation(model::Outcome::Passed);
+    v.run_id = r.id;
+    v = e.store().add_validation(v).value();
+    model::AdoptionEvent ev;
+    ev.type = "adopt", ev.slot_key = model::slot_key(r.kind, sensors), ev.run_id = r.id, ev.validation_id = v.id;
+    EXPECT_TRUE(e.store().append_event(ev).ok());
+    model::InputBinding in;
+    in.name = "intrinsics", in.source = "active", in.slot_key = ev.slot_key, in.run_id = r.id, in.validation_id = v.id;
+    return in;
+  }
+  static model::Run intrinsics() {
+    model::Run r;
+    r.kind = "camera_intrinsics", r.algorithm_id = "camera_intrinsics.opencv", r.status = model::RunStatus::Succeeded;
+    return r;
+  }
+
+  ui_test::App app_;
+  fs::path root_;
+  std::unique_ptr<MainWindow> w_;
+  std::set<std::string> met_;
+};
+
+TEST_F(GuiLook, BeforeCollecting) {
+  window();
+  EXPECT_EQ(headline(), "No folder open");
+  look("00_no_folder");
+  window(workspace());
+  EXPECT_EQ(headline(), "Not calibrated yet");
+  look("01_start");
+  EXPECT_EQ(b("simple_start")->property("role").toString(), "main");
+  b("simple_camera_imu")->click();
+  EXPECT_EQ(headline(), "Camera first");
+  look("02_camera_first");
+  b("simple_lidar_imu")->click();
+  EXPECT_EQ(headline(), "Choose a recording");
+  look("03_choose_recording");
+  b("simple_camera")->click();
+  b("simple_start")->click();
+  look("04_gate");
+  page().set_source([](CollectKind) -> Result<std::unique_ptr<devices::Device>> { return make_error("x", "The recording cannot be read: no image folder in it."); });
+  b("simple_start")->click();
+  EXPECT_EQ(headline(), "Cannot start");
+  look("05_cannot_start");
+  source([](ScriptedDevice& d) { d.open_error = "Nothing arrives on /cam."; });
+  b("simple_start")->click();
+  ASSERT_TRUE(until("06", [&] { return page().stage() == Stage::Idle; }));
+  look("06_nothing_recorded");
+  // A collection that was cut off, as its folder tells; test_gui_simple does it with a killed program.
+  const fs::path cut = workspace({}, "cut");
+  fs::create_directories(cut / "recordings" / "20261222_101500_camera_intrinsics" / "mav0");
+  std::ofstream(cut / "recordings" / "20261222_101500_camera_intrinsics" / "capture.json") << R"({"schema": "mscal.capture/4", "state": "recording"})";
+  window(cut);
+  EXPECT_EQ(headline(), "Not finished");
+  look("09_not_finished");
+  EXPECT_EQ(b("simple_check")->property("role").toString(), "main");
+  window(workspace([](Engine& e, CollectSettings&) {
+    EXPECT_TRUE(e.add_sensor("left", model::SensorRole::Camera).ok() && e.add_sensor("right", model::SensorRole::Camera).ok());
+  }, "two"));
+  EXPECT_EQ(headline(), "Which sensor?");
+  look("07_which_sensor");
+}
+
+TEST_F(GuiLook, ACollectionThatStops) {
+  window(workspace());
+  source([](ScriptedDevice& d) {
+    d.images = mscal::testing::board_images(6);
+    d.images.push_back(cv::Mat(100, 100, CV_8UC1, cv::Scalar(90)));
+    d.repeats = 4;
+  });
+  b("simple_start")->click();
+  ASSERT_TRUE(until("08", [&] { return page().stage() == Stage::Idle; }));
+  EXPECT_EQ(headline(), "Stopped");
+  look("08_stopped");
+}
+
+TEST_F(GuiLook, EnoughPassedInUse) {
+  window(workspace());
+  source([](ScriptedDevice& d) { d.images = mscal::testing::board_images_with_margin(), d.repeats = 4, d.finite = false, d.go_on = [] { return true; }; });
+  b("simple_start")->click();
+  ASSERT_TRUE(until("10_a", [&] { return page().findChild<CollectView*>()->map().width > 0 && page().findChild<CollectView*>()->has_picture(); }));
+  wait_until([] { return false; }, 2500);
+  look("11_collecting");
+  ASSERT_TRUE(until("11", [&] { return headline() == "ENOUGH"; }));
+  wait_until([&] { return b("simple_compute")->isEnabled(); }, 2000);
+  EXPECT_EQ(b("simple_compute")->property("role").toString(), "main");
+  look("12_enough");
+  b("simple_start")->click();
+  ASSERT_TRUE(collected("13"));
+  look("13_after_stop");
+  auto* notes = page().findChild<QLabel*>("simple_notes");  // step 2 can say this beside ENOUGH
+  notes->setText("The board's motion and the IMU's agree only partly so far (0.70; the result needs 0.90). Turn more slowly and keep the whole board in the picture. The check after Stop decides.");
+  notes->show();
+  look("13_enough_with_a_note");
+  b("simple_compute")->click();
+  ASSERT_TRUE(computed("14"));
+  EXPECT_EQ(headline(), "Passed");
+  look("15_passed");
+  EXPECT_EQ(b("simple_use")->property("role").toString(), "main");
+  b("simple_use")->click();
+  EXPECT_EQ(headline(), "Calibrated");
+  look("16_in_use");
+  b("simple_camera_imu")->click();
+  look("17_step2_start");
+  ui_test::on_modal([&](QWidget* m) { keep("18_settings", m), m->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click(); });
+  b("simple_settings")->click();
+  advanced("60_camera");
+}
+
+TEST_F(GuiLook, NotEnoughAndFailed) {
+  window(workspace());
+  source([](ScriptedDevice& d) {
+    for (int i = 0; i < 24; ++i) {  // the board always flat to the camera
+      mscal::testing::Pose p;
+      const double z = i < 12 ? 0.5 : 0.75;
+      p.rvec = cv::Vec3d(0.06 * (i % 3 - 1), 0.06 * (i % 2), 0);
+      p.tvec = cv::Vec3d(z * (-0.55 + 0.23 * (i % 4)), z * (-0.38 + 0.19 * (i / 4 % 3)), z);
+      d.images.push_back(mscal::testing::render_checkerboard(mscal::testing::kK, p, 6, 9, 0.03, {640, 480}));
+    }
+    d.repeats = 5;
+  });
+  b("simple_start")->click();
+  ASSERT_TRUE(collected("20"));
+  EXPECT_EQ(headline(), "NOT ENOUGH");
+  look("20_not_enough");
+  auto* hint = page().findChild<QLabel*>("simple_hint");
+  const QString said = hint->text();
+  // The longest ones of the engine, whatever step they belong to: in the band they take no more room than three lines of a short one.
+  auto* panel = page().findChild<StatePanel*>();
+  const int line = QFontMetrics(hint->font()).lineSpacing();
+  char which = 'a';
+  for (const char* text : {"Further into the top left corner, by about 4 % of the picture's width, and tilt the board another way: a picture like this one is taken already.",
+                           "The camera and the IMU do not show the same motion. Check that both are fixed to this rig, and that the right camera and the right IMU are chosen in Settings.",
+                           "The board's motion and the IMU's agree too little. Collect again: turn more slowly and keep the whole board in the picture."}) {
+    panel->set_hint(text);
+    look(std::string("24_long_hint_") + which++);
+    if (w_->width() >= 1280) EXPECT_LE(hint->height(), 3.4 * line) << text;
+  }
+  panel->set_hint(said);
+  EXPECT_EQ(QFontMetrics(hint->font()).lineSpacing(), line);
+  EXPECT_EQ(b("simple_compute")->text(), "Compute anyway");
+  EXPECT_EQ(b("simple_start")->property("role").toString(), "main");
+  b("simple_compute")->click();
+  ASSERT_TRUE(computed("21"));
+  EXPECT_EQ(headline(), "Did not pass");
+  look("22_failed");
+  b("simple_details")->click();
+  QApplication::processEvents();
+  look("23_failed_details");
+  // The window made small and large again with a result on it: judged at each size.
+  const QSize was = w_->size();
+  for (const auto& [name, size] : {std::pair{"25_small", QSize(1016, 436)}, {"26_large", QSize(1850, 1016)}, {"27_small_again", QSize(1016, 436)}}) w_->resize(size), look(name);
+  w_->resize(was);
+  advanced("61_failed");
+}
+
+TEST_F(GuiLook, ResultsInUseAndOutOfDate) {
+  std::string cam;
+  const fs::path ws = workspace([&](Engine& e, CollectSettings&) {
+    cam = e.add_sensor("cam0", model::SensorRole::Camera).value().id;
+    const std::string imu = e.add_sensor("imu0", model::SensorRole::Imu).value().id, lidar = e.add_sensor("lidar0", model::SensorRole::Lidar).value().id;
+    const auto in = in_use(e, intrinsics(), {cam}, {});
+    in_use(e, mscal::testing::pose_run("camera_imu"), {cam, imu}, {in});
+    in_use(e, mscal::testing::pose_run("lidar_imu"), {lidar, imu}, {});
+  });
+  window(ws);
+  page().choose(CollectKind::CameraImu);
+  EXPECT_EQ(headline(), "Calibrated");
+  look("30_sensors_in_use");
+  page().choose(CollectKind::LidarImu);
+  EXPECT_EQ(headline(), "Candidate in use");
+  look("31_candidate_in_use");
+  w_.reset();
+  {
+    auto e = Engine::open_workspace(ws).value();
+    in_use(*e, intrinsics(), {cam}, {});
+  }
+  window(ws);
+  page().choose(CollectKind::CameraImu);
+  EXPECT_EQ(headline(), "Out of date");
+  look("32_out_of_date");
+}
+
+TEST_F(GuiLook, ACandidateFromStartToUse) {
+  mscal::testing::LidarImuScene scene;
+  scene.beams = 32, scene.columns = 1024, scene.duration_s = 30;
+  scene.write(root_ / "seq", 7);
+  const fs::path seq = root_ / "seq";
+  window(workspace([&](Engine&, CollectSettings& s) { s.live = false, s.recording = seq.string(); }));
+  page().set_source([seq](CollectKind) -> Result<std::unique_ptr<devices::Device>> {
+    devices::ReplayOptions ro;
+    ro.speed = 0, ro.streams = {"lidar0", "imu0"};
+    ro.clocks["lidar0"] = {0, 0, 0, 0.012, 0.002};
+    ro.clocks["imu0"] = {0, 0, 0, 0.001, 0.0002};
+    return devices::make_replay_device(seq, "auto", ro);
+  });
+  page().choose(CollectKind::LidarImu);
+  look("40_lidar_start");
+  b("simple_start")->click();
+  ASSERT_TRUE(collected("41"));
+  look("41_lidar_collected");
+  b("simple_compute")->click();
+  ASSERT_TRUE(computed("42"));
+  ASSERT_EQ(headline(), "Passed, as a candidate");
+  look("43_lidar_candidate");
+  EXPECT_EQ(b("simple_use")->property("role").toString(), "careful");
+  ui_test::on_modal([&](QWidget* m) { keep("44_adopt", m), m->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click(); });
+  b("simple_use")->click();
+  advanced("62_candidate");
+}
+
+TEST_F(GuiLook, Euroc) {
+  const char* data = std::getenv("MSCAL_LOOK_EUROC");
+  if (!data) GTEST_SKIP() << "MSCAL_LOOK_EUROC";
+  const fs::path cam(data);
+  auto board = engine::target_settings_from_kalibr_yaml((fs::exists(cam / "april_6x6.yaml") ? cam : cam.parent_path()) / "april_6x6.yaml");
+  ASSERT_TRUE(board.ok()) << board.error().message;
+  window(workspace([&](Engine&, CollectSettings& s) { s.target = board.value(), s.live = false, s.recording = cam.string(); }));
+  b("simple_start")->click();
+  ASSERT_TRUE(until("50", [&] { return page().stage() == Stage::Collected; }));
+  b("simple_compute")->click();
+  ASSERT_TRUE(computed("51"));
+  look("52_euroc_result");
+  if (page().stage() != Stage::Passed) return;
+  b("simple_use")->click();
+  if (const fs::path imu = cam.parent_path() / "imu_april"; fs::exists(imu)) {  // turned enough for the second step
+    const fs::path ws = root_ / "demo";
+    w_.reset();
+    {
+      auto e = Engine::open_workspace(ws).value();
+      auto s = CollectSettings::load(*e);
+      s.recording = imu.string();
+      ASSERT_TRUE(s.save(*e).ok());
+    }
+    window(ws);
+  }
+  page().choose(CollectKind::CameraImu);
+  look("53_euroc_step2");
+  b("simple_start")->click();
+  // Until the turning picture is there (docs/evidence/camera_imu_live.md), or the recording is over.
+  wait_until([&] { return page().findChild<CollectView*>()->turn_picture().isVisible() || page().stage() != Stage::Collecting; }, kHang);
+  look("54_euroc_step2_collecting");
+  ASSERT_TRUE(until("54", [&] { return page().stage() == Stage::Collected; }));
+  look("55_euroc_step2_after_stop");
+  b("simple_compute")->click();
+  ASSERT_TRUE(computed("56"));
+  look("57_euroc_step2_result");
+}
+
+}  // namespace
+}  // namespace mscal::gui

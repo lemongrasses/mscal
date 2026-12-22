@@ -41,6 +41,25 @@ For a board of about 0.5 m and the 1920x1200 camera. Worked out from three recor
 If the page says "more slowly, and for longer", the camera loses the board: shorten the exposure, or turn a little slower. Turning about one axis after
 the other also counts, but reaches the limit barely or not at all. Without the push the turning is enough and the distance still does not pass.
 
+### What the signs say
+
+The band at the top of the panel says how things stand. Each kind of state has a sign of its own shape, so it can be told without its colour:
+
+| Sign | Means |
+|---|---|
+| Plain ring | nothing done yet |
+| Ring with three dots | the program is at work |
+| Ring that is not closed | NOT ENOUGH YET: go on |
+| Ring with a check, **not filled** | ENOUGH: the data is enough. There is no result yet |
+| **Filled** disc with a check | a result that passed: "Passed", "Calibrated" |
+| Dashed ring with a check | a candidate: its checks passed, its accuracy is not formally accepted |
+| Triangle | something else comes first: "Camera first", "Out of date", NOT ENOUGH after Stop |
+| Octagon with a cross | it did not pass, or could not be done |
+
+The blue button is the next step forward that the page advises. While you collect there is none until ENOUGH; then it is **Compute**. **Stop** ends
+the collecting and is never blue. "Compute anyway" is never blue, and "Use as a candidate"
+has only a blue outline. In a wide window the state and the bars are larger, to be read while you hold the rig.
+
 Beside a result are its numbers with their limits; on an error bar the black mark is the limit, and the bar has to end before
 it. Over the picture: green is covered by pictures, hatched is less sure because no picture reached it, dark was not checked.
 The bars of the recording are folded when all of them are met; press the line to open them. *Details* has the checks'

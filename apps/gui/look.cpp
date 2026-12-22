@@ -1,0 +1,224 @@
+#include "look.hpp"
+
+#include <QApplication>
+#include <QFontDatabase>
+#include <QHBoxLayout>
+#include <QLabel>
+#include <QPainter>
+#include <QPalette>
+#include <QStyle>
+#include <QVBoxLayout>
+
+#include <algorithm>
+#include <cmath>
+
+namespace mscal::gui {
+
+namespace {
+
+// Words on the panel and on the page have a contrast of 4.5:1 or more; outlines of what can be used, 3:1.
+const char* const kPage = "#e9ecf0";
+const char* const kPanel = "#ffffff";
+const char* const kLine = "#c3c8cf";
+const char* const kWords = "#1f2328";
+const char* const kQuiet = "#545b64";
+const char* const kAccent = "#1a5fd0";
+const char* const kAccentSoft = "#e3edfd";
+const char* const kHover = "#eef1f5";
+const char* const kOff = "#eceef1";
+const char* const kOffWords = "#6b717a";
+struct Shade {
+  const char *name, *ink, *soft;
+};
+constexpr Shade kGreen{"green", "#146c2e", "#e4f3e8"}, kAmber{"amber", "#945000", "#fdf0dc"}, kRed{"red", "#b3261e", "#fbe6e4"}, kGray{"gray", "#545b64", "#eef0f3"};
+
+const Shade& shade(Tone t) {
+  switch (t) {
+    case Tone::Enough:
+    case Tone::Passed: return kGreen;
+    case Tone::Open:
+    case Tone::Candidate:
+    case Tone::Attention: return kAmber;
+    case Tone::Failed: return kRed;
+    case Tone::Waiting:
+    case Tone::Busy: return kGray;
+  }
+  return kGray;
+}
+
+QString sheet() {
+  QString q = R"(
+    QMenuBar { background: @panel; color: @words; border-bottom: 1px solid @line; padding: 2px 8px; }
+    QMenuBar::item { padding: 4px 10px; border-radius: 4px; background: transparent; }
+    QMenuBar::item:selected { background: @hover; }
+    QStatusBar { color: @quiet; border-top: 1px solid @line; }
+
+    QPushButton { background: @panel; color: @words; border: 1px solid @line; border-radius: 6px; padding: 5px 14px; }
+    QPushButton:hover { background: @hover; }
+    QPushButton:pressed { background: @accentsoft; }
+    QPushButton:focus { border: 2px solid @accent; padding: 4px 13px; }
+    QPushButton:flat { background: transparent; border: none; padding: 2px; color: @accent; }
+    QPushButton[role="main"] { background: @accent; color: white; border: 1px solid @accent; font-weight: bold; }
+    QPushButton[role="main"]:focus { border: 2px solid @words; }
+    QPushButton[role="careful"] { color: @accent; border: 2px solid @accent; padding: 4px 13px; font-weight: bold; }
+    QPushButton[role="step"] { border-radius: 0; border-right-width: 0; padding: 0 18px; }
+    QPushButton[role="step"][end="first"] { border-top-left-radius: 8px; border-bottom-left-radius: 8px; }
+    QPushButton[role="step"][end="last"] { border-right-width: 1px; border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
+    QPushButton[role="step"]:focus { background: @hover; }
+    QPushButton[role="step"]:checked { background: @accentsoft; border: 1px solid @accent; border-bottom: 4px solid @accent; padding: 3px 18px 0 18px; }
+    QPushButton[role="step"][end="first"]:checked { border-bottom-left-radius: 0; }
+    QPushButton[role="step"][end="last"]:checked { border-bottom-right-radius: 0; }
+    QPushButton:disabled { background: @off; color: @offwords; border: 1px solid @line; font-weight: normal; }
+    QPushButton[role="step"]:checked:disabled { background: @off; border-bottom: 4px solid @line; }
+    QPushButton[role="fold"], QPushButton[role="fold"]:checked, QPushButton[role="fold"]:pressed { background: transparent; border: none; padding: 4px 0; text-align: left; color: @accent; }
+    QPushButton[role="fold"]:hover, QPushButton[role="fold"]:focus { text-decoration: underline; }
+    QPushButton[role="fold"]:disabled { background: transparent; border: none; color: @words; font-weight: bold; }
+
+    QGroupBox { background: @panel; border: 1px solid @line; border-radius: 8px; margin-top: 24px; padding: 4px; }
+    QGroupBox::title { subcontrol-origin: margin; left: 2px; padding: 0 0 4px 0; color: @quiet; }
+    QLabel[quiet="yes"] { color: @quiet; }
+
+    QScrollArea#simple_scroll, QWidget#simple_side { background: transparent; border: none; }
+    QFrame#state_panel { background: @panel; border: 1px solid @line; border-radius: 10px; }
+    QFrame#state_band { border-radius: 4px; }
+    QPlainTextEdit#simple_command { background: @off; border: 1px solid @line; border-radius: 6px; padding: 6px; }
+  )";
+  for (const auto& s : {kGreen, kAmber, kRed, kGray}) {
+    q += QString("QFrame#state_band[shade=\"%1\"] { background: %3; border-left: 6px solid %2; } QLabel[shade=\"%1\"] { color: %2; }")
+             .arg(s.name, s.ink, s.soft);
+  }
+  const std::pair<const char*, const char*> names[] = {  // the longer of two that begin alike comes first
+      {"@accentsoft", kAccentSoft}, {"@accent", kAccent}, {"@offwords", kOffWords}, {"@off", kOff}, {"@page", kPage}, {"@panel", kPanel},
+      {"@line", kLine}, {"@words", kWords}, {"@quiet", kQuiet}, {"@hover", kHover}};
+  for (const auto& [k, v] : names) q.replace(k, v);
+  return q;
+}
+
+}  // namespace
+
+void put_on_look() {
+  if (qApp->property("mscal_look").toBool()) return;
+  qApp->setProperty("mscal_look", true);
+  QApplication::setStyle("Fusion");
+  // Ubuntu, where it is installed. Else what the desktop has, a little smaller: most others are wider.
+  const bool ubuntu = QFontDatabase().hasFamily("Ubuntu");
+  QFont f(ubuntu ? QString("Ubuntu") : QApplication::font().family());
+  f.setPointSizeF(std::max(ubuntu ? 11.0 : 10.0, QApplication::font().pointSizeF()));
+  QApplication::setFont(f);
+  // All of it, so that a dark desktop does not put its light words on these light panels.
+  QPalette p = QApplication::palette();
+  const auto set = [&](QPalette::ColorRole r, const char* c) { p.setColor(r, QColor(c)); };
+  set(QPalette::Window, kPage), set(QPalette::WindowText, kWords), set(QPalette::Base, kPanel), set(QPalette::AlternateBase, kHover);
+  set(QPalette::Text, kWords), set(QPalette::Button, kHover), set(QPalette::ButtonText, kWords), set(QPalette::BrightText, "#ffffff");
+  set(QPalette::Highlight, kAccent), set(QPalette::HighlightedText, "#ffffff"), set(QPalette::Link, kAccent), set(QPalette::LinkVisited, kAccent);
+  set(QPalette::ToolTipBase, kPanel), set(QPalette::ToolTipText, kWords), set(QPalette::PlaceholderText, kOffWords);
+  set(QPalette::Light, "#ffffff"), set(QPalette::Midlight, "#f4f5f7"), set(QPalette::Mid, "#b4bac2"), set(QPalette::Dark, "#969da6"), set(QPalette::Shadow, "#5a6069");
+  for (const auto r : {QPalette::WindowText, QPalette::Text, QPalette::ButtonText}) p.setColor(QPalette::Disabled, r, QColor(kOffWords));
+  p.setColor(QPalette::Disabled, QPalette::Base, QColor(kOff));
+  QApplication::setPalette(p);
+  qApp->setStyleSheet(sheet());
+}
+
+void set_role(QWidget* w, const QString& value, const char* name) {
+  if (w->property(name).toString() == value) return;  // called with every new picture: only a change costs anything
+  w->setProperty(name, value);
+  w->style()->unpolish(w), w->style()->polish(w);
+  w->update();
+}
+
+class StatePanel::Sign : public QWidget {
+ public:
+  explicit Sign(QWidget* parent) : QWidget(parent) { setFixedSize(40, 40); }  // drawn on 40 x 40, whatever its size
+  Tone tone = Tone::Waiting;
+
+ protected:
+  void paintEvent(QPaintEvent*) override {
+    QPainter g(this);
+    g.setRenderHint(QPainter::Antialiasing);
+    g.scale(width() / 40.0, height() / 40.0);
+    const QColor ink(shade(tone).ink), on(shade(tone).soft);
+    const QPointF c(20, 20);
+    const auto stroke = [&](const QColor& k, double w) { g.setPen(QPen(k, w, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)), g.setBrush(Qt::NoBrush); };
+    const auto check = [&](const QColor& k) { stroke(k, 3.6), g.drawPolyline(QPolygonF(QVector<QPointF>{{12.5, 20.5}, {18, 26}, {28, 14.5}})); };
+    const auto fill = [&] { g.setPen(Qt::NoPen), g.setBrush(ink); };
+    switch (tone) {
+      case Tone::Waiting: stroke(ink, 3), g.drawEllipse(c, 15, 15); break;
+      case Tone::Busy:
+        stroke(ink, 3), g.drawEllipse(c, 15, 15), fill();
+        for (const double x : {13.0, 20.0, 27.0}) g.drawEllipse(QPointF(x, 20), 2.2, 2.2);
+        break;
+      case Tone::Open: stroke(ink, 4), g.drawArc(QRectF(5, 5, 30, 30), 200 * 16, -250 * 16); break;
+      case Tone::Enough: stroke(ink, 3), g.drawEllipse(c, 15, 15), check(ink); break;
+      case Tone::Passed: fill(), g.drawEllipse(c, 17, 17), check(on); break;
+      case Tone::Candidate: {
+        QPen p(ink, 3, Qt::CustomDashLine, Qt::FlatCap);
+        p.setDashPattern({2.2, 1.5});
+        g.setPen(p), g.setBrush(Qt::NoBrush), g.drawEllipse(c, 16, 16), check(ink);
+        break;
+      }
+      case Tone::Attention:
+        g.setPen(QPen(ink, 3, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)), g.setBrush(ink);
+        g.drawPolygon(QPolygonF(QVector<QPointF>{{20, 5.5}, {36, 33.5}, {4, 33.5}}));
+        stroke(on, 3.4), g.drawLine(QPointF(20, 15), QPointF(20, 23.5)), g.drawPoint(QPointF(20, 29));
+        break;
+      case Tone::Failed: {
+        fill();
+        QPolygonF p;
+        for (int i = 0; i < 8; ++i) p << c + 18 * QPointF(std::cos((i + 0.5) * M_PI / 4), std::sin((i + 0.5) * M_PI / 4));
+        g.drawPolygon(p);
+        stroke(on, 3.6), g.drawLine(QPointF(14, 14), QPointF(26, 26)), g.drawLine(QPointF(26, 14), QPointF(14, 26));
+        break;
+      }
+    }
+  }
+};
+
+StatePanel::StatePanel(QLabel* headline, QLabel* hint, QWidget* parent) : QFrame(parent), headline_(headline), hint_(hint), band_(new QFrame), sign_(new Sign(band_)) {
+  setObjectName("state_panel"), band_->setObjectName("state_band");
+  auto* all = new QVBoxLayout(this);
+  all->setContentsMargins(16, 16, 16, 16);
+  all->setSpacing(16);
+  auto* b = new QVBoxLayout(band_);
+  b->setContentsMargins(14, 12, 12, 12);
+  b->setSpacing(8);
+  auto* row = new QHBoxLayout;
+  row->setSpacing(12);
+  row->addWidget(sign_, 0, Qt::AlignVCenter), row->addWidget(headline, 1);
+  b->addLayout(row), b->addWidget(hint);
+  all->addWidget(band_);
+  set_role(band_, shade(tone_).name, "shade"), set_role(headline_, shade(tone_).name, "shade");
+  fit();
+}
+
+// The sizes of type: 1, 1.2 and 1.4 of the basic one, and the headline. One step up where there is room.
+void StatePanel::fit() {
+  const bool wide = large_;
+  const double pt = QApplication::font().pointSizeF();
+  const auto size = [&](QWidget* w, double k, bool bold) {
+    QFont f = QApplication::font();
+    f.setPointSizeF(pt * k), f.setBold(bold);
+    if (w->font().pointSizeF() != f.pointSizeF() || w->font().bold() != bold) w->setFont(f);
+  };
+  size(headline_, wide ? 3.0 : 2.1, true), size(hint_, (wide ? 1.8 : 1.4) * (hint_->text().size() > 100 ? 0.8 : 1), false);
+  for (auto* w : larger_) {
+    size(w, wide ? 1.4 : 1.0, false);
+    for (auto* c : w->findChildren<QWidget*>()) size(c, wide ? 1.4 : 1.0, false);
+  }
+  const int s = wide ? 56 : 40;
+  if (sign_->width() != s) sign_->setFixedSize(s, s);
+}
+
+void StatePanel::set_hint(const QString& text) {
+  hint_->setText(text);
+  fit();
+}
+
+void StatePanel::set_tone(Tone t) {
+  if (t == tone_) return;
+  tone_ = sign_->tone = t;
+  set_role(band_, shade(t).name, "shade"), set_role(headline_, shade(t).name, "shade");
+  fit();  // the style sheet may have taken the type back
+  sign_->update();
+}
+
+}  // namespace mscal::gui

@@ -36,6 +36,7 @@ class QListWidget;
 class QPlainTextEdit;
 class QProgressBar;
 class QPushButton;
+class QScrollArea;
 class QRadioButton;
 class QSlider;
 class QSpinBox;
@@ -46,6 +47,9 @@ class QTextBrowser;
 class QTreeWidget;
 
 namespace mscal::gui {
+
+class StatePanel;  // look.hpp
+enum class Tone;
 
 using engine::Engine;
 using model::Json;
@@ -683,6 +687,7 @@ class CollectBars : public QWidget {
   void set_folded(bool folded);
   void set_foldable(bool on) { foldable_ = on, set_folded(false); }
   bool folded() const { return folded_; }
+  static void line_up(const std::vector<CollectBars*>& blocks, int room);  // room: the width there is for a row
 
  private:
   struct Row {
@@ -696,6 +701,8 @@ class CollectBars : public QWidget {
   QPushButton* title_;
   QLayout* rows_at_;
   std::vector<Row> rows_;
+  std::array<int, 2> columns_{};  // the widest name and value of these rows so far
+  int type_ = 0;
 };
 
 // One screen for the whole job: choose the calibration, collect, see whether the data is enough, compute, use the
@@ -742,7 +749,10 @@ class SimplePage : public Page {
   void show_bars(const std::vector<engine::CollectBar>& collected, const std::vector<engine::CollectBar>& result = {});
   void show_pose(const std::optional<engine::SensorPose>& pose);  // in place of the picture; none: the picture
   void set_details(const QStringList& lines);  // behind "Details"; none: no button
-  void say(const QString& headline, const QString& color, const QString& hint, const QStringList& notes = {});
+  void say(const QString& headline, Tone tone, const QString& hint, const QStringList& notes = {});
+  bool eventFilter(QObject* o, QEvent* e) override;
+  void fit_side();   // type and columns by the room there is
+  void mark_next();  // the one step to take next, of the buttons as they are now
   void show_idle();
   void show_gate(const engine::LiveGate& g);
   void set_stage(Stage s);
@@ -770,6 +780,8 @@ class SimplePage : public Page {
   PoseView* pose_;
   QLabel* pose_text_;
   QPushButton* pose_switch_;      // to what the drawing covers, and back
+  StatePanel* panel_;             // the headline, the hint and all below them
+  QScrollArea* side_;             // around it
   QLabel *headline_, *hint_, *notes_, *source_label_;
   QPlainTextEdit* command_;
   CollectBars *result_bars_, *bars_;

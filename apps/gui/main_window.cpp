@@ -10,11 +10,13 @@
 #include <QTabWidget>
 
 #include "gui.hpp"
+#include "look.hpp"
 #include "mscal/core/version.hpp"
 
 namespace mscal::gui {
 
 MainWindow::MainWindow() {
+  put_on_look();
   setWindowTitle("mscal");
   resize(1280, 860);
   tabs_ = new QTabWidget;
