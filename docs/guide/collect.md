@@ -10,7 +10,7 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
    the green circle has to grow to the dashed one.
 2. When it says **ENOUGH** (it beeps once), press **Compute**. If the result **Passed**, press **Use this result**.
 3. **2 Camera + IMU.** Fix the board, point the camera at it, press **Start collecting**, and turn the rig back and forth
-   about every axis for a minute and a half with the board in view ([how to turn it](#how-to-turn-the-rig-in-step-2)). Keep turning until you press
+   about every axis for two minutes with the board in view ([how to turn it](#how-to-turn-the-rig-in-step-2)). Keep turning until you press
    **Stop**. Then **Compute** as before. Set a short, fixed exposure in the camera's driver first. Under the picture, a ring around each of the IMU's axes fills as you turn about it fast
    enough; the axis to turn about now is bright orange, with ⟲⟳ beside it. A ring is full when its bar is.
 4. **3 LiDAR + IMU** (from a recording for now: choose it in **Settings…**). Record where walls and corners are around the
@@ -21,24 +21,22 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
 
 ### How to turn the rig in step 2
 
-For a board of about 0.5 m and the 1920x1200 camera. The numbers are worked out from three recordings of the rig; nobody has tried them yet.
+For a board of about 0.5 m and the 1920x1200 camera. Worked out from three recordings of the rig and a simulation; nobody has tried it yet.
 
-1. **Light and exposure first.** Blur is what loses the board. Use the shortest exposure that still shows the board clearly, and more light. Half the
-   exposure allows twice the speed.
-2. **Stand 2 to 2.5 m from the board**, with the whole board in the middle of the picture.
-3. **Circle, about 55 s:** let the camera's view draw a circle around the middle of the board, 6.5 degrees to each side at 2 m and one round in 1.2 s (at 2.5 m: 8 degrees, 1.4 s); or 10 degrees and
-   one round in 1.8 s if you move the rig up and down and sideways against the turn (about 35 cm to each side at 2 m), so that the board stays in the middle.
-4. **Tilt sideways, about 35 s:** roll the rig left and right like a steering wheel, 15 degrees to each side, to and fro in about 2.7 s.
-5. **Do not stop in between, and do not stand still before Stop.** Rest lowers what is measured.
+1. **Light and exposure first.** Blur is what loses the board. Use the shortest exposure that still shows the board clearly, and more light.
+2. **Stand 2.5 m from the board**, with the board in the middle of the picture.
+3. **Circle for 10 s.** Let the camera's view draw a small circle around the middle of the board. The whole board stays in the picture.
+4. **Tilt for 7 s.** Roll the rig left and right like a steering wheel, and at the same time push it forward and pull it back.
+5. **Repeat 3 and 4 for two minutes**, circling the other way round each time. Do not stop in between, and do not stand still before **Stop**.
 
-| Direction | to each side | to and fro | fastest | share of the time |
-|---|---|---|---|---|
-| nodding and left-right together (circle) | 6.5 deg at 2 m, 8 deg at 2.5 m, or 10 deg moving along | 1.2 s, 1.4 s, or 1.8 s | 35 deg/s all the way round | 60 % |
-| sideways tilt | 15 deg | 2.7 s | 35 deg/s in the middle | 40 % |
+| | how far | how fast | share of the time |
+|---|---|---|---|
+| Circle (nodding and left-right together) | 6.5 degrees to each side | once round in 1.2 s | 60 % |
+| Sideways tilt | 15 degrees to each side | left and right again in 2.7 s | 40 % |
+| Push during the tilt | 20 cm forward, 20 cm back | forward and back again in about 2 s, not in step with the tilt | with the tilt |
 
-This gives about 0.27 rad/s in the weakest direction with the losses of the best recording so far; 0.20 is needed, and the page says ENOUGH at about 0.24.
-Nodding, left-right and tilt one after the other at the same speed give 0.22, which is not enough for the page. If the page says "more slowly, and for longer",
-the camera loses the board: shorten the exposure or turn a little slower.
+If the page says "more slowly, and for longer", the camera loses the board: shorten the exposure, or turn a little slower. Turning about one axis after
+the other also counts, but reaches the limit barely or not at all. Without the push the turning is enough and the distance still does not pass.
 
 Beside a result are its numbers with their limits; on an error bar the black mark is the limit, and the bar has to end before
 it. Over the picture: green is covered by pictures, hatched is less sure because no picture reached it, dark was not checked.

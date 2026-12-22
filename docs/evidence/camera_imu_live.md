@@ -139,10 +139,11 @@ every 0.1 to 0.6 s, shown by arrival against the run by its own times:
   reaches the limit, few windows show it and more of those are wrong (recording 1 at 0.12: 2 of 4; recording 3 at 0.15: 1 of 7; recording 2 at 0.05: 2 of 30).
   So it is unlikely in all, not impossible, and likeliest when the turning only just suffices; the check after Stop is exact.
 - **How much later:** on EuRoC from the start, the run would pass 0.20 at 12 s and the page says it at 22 s; for other limits 2 to 14 s later. A
-  recording needs about 0.24 rad/s in the run's measure before the page says 0.20. In both cases the 60 s are still to be filled.
+  recording needs about 0.24 rad/s in the run's measure before the page says 0.20. With the limit put at 0.10 the rig's recordings 1 and 3 had 0.114 and 0.138 in the run's measure when
+  the page first said it. In both cases the 60 s are still to be filled.
 
 **Played through the page's engine** (Replay, in real time, PC): recordings 1, 2 and 3 never say ENOUGH, and are "not" after Stop, as the run. EuRoC: ENOUGH
-at 60 s, when the time is full, and after Stop. Counting again takes at most 29 ms, once a second (1682 poses, PC); not measured on the Jetson.
+at 60 s, when the time is full, and after Stop. Counting again takes at most 24 ms while collecting, once a second (1437 poses, PC); not measured on the Jetson.
 
 Not covered:
 
@@ -152,22 +153,28 @@ Not covered:
 
 ## How to turn the rig (worked out, not tried on the rig)
 
-What the turning comes to after the losses above, with an unsteady hand (speed +-25 %, 2 deg/s about the other axes) and 5 % of the time at rest. Weakest direction in
-rad/s; the run needs 0.20 and the page says ENOUGH at about 0.24:
+Synthetic: a rig held by hand is moved by a program (speed +-25 %, 0.8 deg and 2 cm of unsteadiness, 3 % of the time at rest), pictures are lost by turning speed as in the
+recordings above, noise is put on the poses, and the run's own functions calculate it. The turning noise is recording 3's (residual 0.028 rad/s). The noise of the
+place is twice (three times) 1 mm sideways and 2 mm in depth. 20 sessions each, at 2.5 m from the board, 35 deg/s at the fastest. The limits are the run's:
 
-| Peak speed | motion | nothing lost | losses of recording 3 | of recording 3 at half the exposure | of recording 1 |
+| Motion | losses of | weakest turning, middle (lowest) | scale, middle (needs 0.97 to 1.03) | halves' lever arms (20 mm) | all these checks met |
 |---|---|---|---|---|---|
-| 30 deg/s | one axis at a time, equal time | 0.22 | 0.20 | 0.23 | 0.16 |
-| 35 deg/s | one axis at a time, equal time | 0.25 | 0.22 | 0.26 | 0.17 |
-| 35 deg/s | one axis at a time, half the time nodding | 0.22 | 0.19 | 0.23 | 0.15 |
-| 40 deg/s | one axis at a time, equal time | 0.29 | 0.24 | 0.29 | 0.19 |
-| 30 deg/s | **circling 60 %, sideways tilt 40 %** | 0.24 | 0.23 | 0.24 | 0.20 |
-| 35 deg/s | **circling 60 %, sideways tilt 40 %** | 0.28 | **0.27** | 0.28 | 0.23 |
-| 40 deg/s | **circling 60 %, sideways tilt 40 %** | 0.32 | 0.30 | 0.32 | 0.25 |
+| **circle 10 s, tilt 7 s with a push, 120 s** | recording 3 | 0.255 (0.242) | 0.995 | 12 mm | **19 of 20** (16 with three times the noise) |
+| the same, 90 s | recording 3 | 0.252 (0.238) | 0.997 | 14 mm | 19 (11) |
+| the same, 90 s, push of 10 cm | recording 3 | 0.252 (0.238) | 0.987 | 14 mm | 19 (9) |
+| the same, 90 s, at 30 deg/s | recording 3 | 0.227 (0.212) | 0.995 | 14 mm | 18 (10), but ENOUGH in 4 of 20 only |
+| one axis at a time, 5 s each, always with a push, 90 s | recording 3 | 0.201 (0.190) | 0.998 | 10 mm | 13 (11), never ENOUGH |
+| circle 55 s, then tilt 35 s, no push | recording 3 | 0.256 (0.238) | **0.315** | 14 mm | **0** |
+| **circle and tilt with a push, 120 s** | recording 1 | 0.207 (0.183) | 0.997 | 21 mm | 8, never ENOUGH |
 
-"Half the exposure" assumes that the losses are blur, so that they come at twice the speed. Circling is nodding and turning left-right at once, a quarter apart, so that the
-camera's view draws a circle. It keeps one speed and turns about two axes all the time, where a swing to and fro stops twice each time. Each axis on its own does
-not reach the limit with room to spare unless less is lost.
+- **Circle**: nodding and turning left-right at once, so that the camera's view draws a circle. It keeps one speed and turns about two axes all the time, where a
+  swing stops twice each time and the slow pictures are the ones that are kept. One axis at a time does not reach the limit with room to spare.
+- **Push**: moving forward and back by 20 cm to each side. Without a movement of its own the place of the camera changes so little that noise decides the scale, and
+  `trajectory_scale` fails whatever the turning. The page does not count this.
+- **Losses decide.** With recording 1's losses the same motion mostly fails. Only less blur helps, so a shorter exposure comes first.
+- Steady circling was expected to blur the time offset, which is found from changes of the speed. By hand it did not: correlation 0.99, halves within 2.7 ms.
+
+The simulation does not make boards that are partly seen, real blur, or a camera clock that runs unevenly. It says which motion is better, not that the next recording passes.
 
 How far the camera (1920x1200) can turn with the whole board (0.50 m) in view, from its place:
 
@@ -178,8 +185,7 @@ How far the camera (1920x1200) can turn with the whole board (0.50 m) in view, f
 | 2.5 m | +-8.2 deg | +-15.9 deg | 6.4 px |
 | 3.0 m | +-9.1 deg | +-16.8 deg | 5.3 px |
 
-Nodding from one place needs small, quick movements: +-6.5 deg at 35 deg/s is 1.2 s to and fro. Moving the rig up and down with the nod (by +-35 cm for +-10 deg at 2 m, so that
-the board stays in the middle) allows larger, calmer ones. The recipe in `docs/guide/collect.md` follows from this.
+So 6.5 deg at 2.5 m leaves about 1.7 deg for aiming; at 2 m nothing is left. The rig's recordings were made at about 2 m; that the board is found as well at 2.5 m is not tested.
 
 ## Proposed, not built
 
@@ -191,6 +197,8 @@ right, not explained, so it is not ready. To show first: TUM-VI, and a synthetic
 
 **A turning check that rest does not lower.** The mean falls while the rig stands still, though nothing measured before is lost: the page can only say "keep turning until you press
 Stop". A sum over time, or the uncertainty of the rotation itself, would not fall. It changes the check for every recording.
+
+**Count the rig's own movement on the page.** The scale needs it (above), and the page only notes a rig that hardly moves at all.
 
 **Time the pictures by their stamps while collecting.** The line needs some of the recording first. It would take a part of the 15 % away.
 
