@@ -741,6 +741,17 @@ Whatever comes out, the table of the three methods stays as it is. No result of 
 - **For the next version: no ground here to leave boards seen in part out by default.** One method is harmed, the other gains a check and not a better result; only today's plain form gains its scale, and its place stays wrong (b). One recording; a rule for all would need more.
 - **A lead instead:** the corners of boards seen in part are worse. Why was not looked at. Tags cut by the picture's edge (KI-35), which are kept by default, are one candidate.
 
+**e. Are the tags cut by the picture's edge why boards seen in part have worse corners? Written before it is run (17:59).** The three methods by the program (cc513ba) on 170834, 2424 px, with `edge_margin_px` 4, beside the rows without it. And directly, on the stored corners: the corner error of whole boards, and of boards seen in part before and after
+the tags within 4 px of the edge are left out and the pose is solved again (`research/camera_imu/e44_cut_tags.py`). Given with it: how many pictures and tags the value removes. Known beforehand: with whole boards only, today's scale goes 0.375 -> 0.967 and refined's corner error 1.018 -> 0.901 px; on 2026-12-22 the value 4 hardly moved today's scale (0.152 -> 0.179 on rig 1).
+
+| Called | If |
+|---|---|
+| **The cut tags are the cause** | all three: the middle corner error of boards seen in part comes at least half of the way to that of whole boards; today's scale rises by at least 0.30 (half of what whole boards gave); refined's corner error falls by at least 0.058 px (half) |
+| **They are not** | today's scale rises by less than 0.10, and the corner error of boards seen in part comes less than a quarter of the way |
+| Part of it | anything between |
+
+Expected: they are not, or a small part. The table of the three methods stays as it is; the rows with the value 4 stand beside it as "edge 4". Whether the value becomes the default is the owner's decision and stays open.
+
 ## Still to be written
 
 - The table "for and against" in its final form: a draft stands above.
