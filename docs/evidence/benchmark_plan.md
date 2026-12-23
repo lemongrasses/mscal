@@ -1123,3 +1123,107 @@ The whole trial, 55 pictures, PC alone, median of 5: EuRoC `cam_april` cam0 14.9
 - On these two the page takes the full fit every time, so the fast one cannot change what it says. There is no gain in time either.
 - "Not solved" did not happen here either.
 - The proof and this addition ran on fa50db1 with this change. The commits that came onto the main line since then, up to 31ebaef, do not touch the trial's code (compared file by file); the full suite was run again on both together.
+
+### Amendment 9h (2026-12-23, 11:31): are there cut tags in real recordings (KI-34), written before the measure ran on any of them
+
+**The question.** A tag of the AprilGrid whose black border is cut by a straight bright edge is still read, and the edge is taken for its side. Found in a simulation. Does it happen in real recordings: by a cover, a hand, glare, the board's edge, the picture's edge?
+
+**The measure.** The camera is given (the one stored for that camera; for the rig that of the checkerboard). The board's bend and the corner shift of the search are solved from 80 pictures of the recording; with a fisheye lens the board is taken as flat. Then, for every picture with at least 4 tags:
+
+1. The board's pose, robustly: corners that do not fit lose their weight.
+2. For each side of each tag: how far its two corners lie towards the tag's middle from where the board says, the smaller of the two, less the picture's middle value over all sides [px].
+3. **A tag is marked when that is more than 0.6 px, and more than 6 times the usual scatter of a side, both in the recording and in the picture** (scatter: 1.48 times the median size).
+
+**Controls, passed before this was written (simulation: research's session 13, 1581 pictures, 42066 tags).** The limit was chosen on them, with the whole session seen.
+
+- 111 tags have a side truly more than 1.5 px inside, in 26 pictures. All 111 are marked, in all 26.
+- 52 more tags are marked. All lie under the cover's edge and are truly 0.8 to 1.5 px inside: smaller cuts. In the 795 pictures without a cover no tag is marked.
+- 26 pictures have a pose more than 2 degrees off (research counted 20, by the program's own calculation). In 19 of them a tag is marked. The other 7 (2.0 to 3.2 degrees) have no marked tag: something else.
+- The scatter there is 0.05 px. Real recordings have more, so there the limit is higher and small cuts stay unseen. That is stated for each.
+
+**Real recordings:** the rig's AprilGrid of 2026-12-11 19:24 and of 2026-12-16; the rig's three of 2026-12-22 (read only, listed before and after); EuRoC `cam_april` and `imu_april`; every TUM-VI calibration recording, 512 and 1024 px; both cameras where there are two. Every picture. Each searched the way its stored run was.
+
+**A mark is not yet a cut.** Every marked tag is looked at in the picture, or 60 per recording, evenly in time, when there are more. It counts as cut only when the black border is seen to be narrower on that side, with what covers it. Otherwise: blur, no visible reason, cannot tell. Marks and seen cuts are reported apart.
+
+**What the measure would see on a real recording.** In 300 pictures of each recording the outer side of a whole outermost row or column of the tags read is moved inwards by 1, 2, 3 and 5 px, on paper only. Reported: how many of these tags are marked. **When fewer than half are marked at 3 px, the recording cannot answer the question for cuts of that size**, and it is said so, not "none".
+
+**Reported per recording:** pictures and tags looked at, scatter, the limit in force, marks, seen cuts with their reason and size.
+
+**What it cannot show.** A cut of a whole outermost row can be taken partly for a turned board, more so with few tags. A side that is out by less than the limit. A tag that was not read any more. The corners come from a tool built before the half-pixel correction (KI-18); that moves all corners alike.
+
+#### Result of 9h (2026-12-23)
+
+**Yes, it happens on the rig, and the edge of the picture does it.** A tag that is partly outside the picture is still read, and its corners are put just inside the picture. No cover, hand, glare or board's edge was found cutting any of the 257 marked tags.
+
+Rig: real-hardware recordings. EuRoC, TUM-VI: public recordings.
+
+| recording | pictures searched / measured | tags | scatter, usual limit [px] | marked | seen cuts (pictures) | size measured [px] | on paper 2 / 3 px marked |
+|---|---|---|---|---|---|---|---|
+| rig 2026-12-11 19:24 | 1748 / 1154 | 33764 | 0.33, 1.99 | 15 | 10 (6) | 2.4 to 4.9 | 0.23 / 0.68 |
+| rig 2026-12-16 | 1826 / 1820 | 62463 | 0.23, 1.41 | 16 | 16 (13) | 1.7 to 5.9 | 0.60 / 0.88 |
+| rig 2026-12-22, first | 4188 / 2889 | 88983 | 0.22, 1.29 | 49 | 33 (27) | 1.4 to 6.0 | 0.61 / 0.77 |
+| rig 2026-12-22, second | 6133 / 2418 | 74110 | 0.27, 1.59 | 32 | 6 (4) | 2.1 to 3.6 | 0.26 / 0.68 |
+| rig 2026-12-22, third | 2402 / 1682 | 51150 | 0.21, 1.25 | 40 | 40 (25) | 1.4 to 6.9 | 0.62 / 0.87 |
+| EuRoC cam_april cam0 | 1450 / 856 | 18465 | 0.17, 1.09 | 48 | 8 | | 0.68 / 0.91 |
+| EuRoC cam_april cam1 | 1449 / 873 | 19391 | 0.19, 1.15 | 18 | 2 | | 0.67 / 0.91 |
+| EuRoC imu_april cam0 | 1439 / 1409 | 45802 | 0.19, 1.15 | 32 | 2 | | 0.73 / 0.93 |
+| TUM-VI 1024 px, 5 recordings, both cameras | 8771 / 8771 | 301729 | 0.08 to 0.12, 0.60 to 0.72 | 2 | 0 | | 0.99 to 1.00 / 1.00 |
+| TUM-VI 512 px, 12 recordings, both cameras | 12697 / 3258 | 25632 | 0.04 to 0.10, 0.60 to 0.63 | 5 | 0 | | 0.69 to 1.00 / 0.72 to 1.00 |
+
+- Every recording passes "half at 3 px". Cuts of 2 px: the first and the fourth rig recording cannot answer.
+- EuRoC `imu_april` cam1: not looked at, the pictures are missing in this copy. The live recordings are unchanged (file list before and after).
+- **How "the black border is narrower" was decided.** By eye in the pictures, and with a second measure made after the marks were seen: the tag is compared with the usual look of the same tag, and the share missing at one side is searched. It uses no board and no lens. Control on session 13: 0.99 correlation with the first measure on the 163 cut tags, -0.12 to 0.14 px (1 to 99 %) on uncut ones.
+- All 105 rig cuts are confirmed by it (0.8 to 7.8 px missing). All lie along the picture's edge; in 4 of them a last line of white is still visible outside.
+- The other 47 rig marks are not cuts of the marked side. In 43 the black is narrower by 0.4 to 1.4 px, mostly on both opposite sides alike: movement blur, some with a pose from few tags. In two, blurred as well, nothing is missing. One more (1.7 px) is blurred too, with nothing in front of it. One has another corner outside the picture.
+- EuRoC: the 12 miss 1.5 to 3.1 px and are nearer than 3 px to the picture's edge (1.5 px chosen afterwards). In the other 86 the side found lies on the visible black border; probably the lens model is off near the picture's edge.
+- **About covers this says little.** In these recordings hardly anything is held in front of the board.
+
+**The control again, corrected.** The "true corners" used in 9h contain 0.3 px of noise that is not in the pictures (found by the research session). Against the drawn pose: 102 tags have a side truly more than 1.5 px inside, in 24 pictures; all are marked, and still none without a cover. Smallest true movement marked: 0.67 px. Pictures more than 2 degrees off: 22, not 26; 20 of them have a marked tag. The 7 "something else" were the noise. Research's count of 20 holds for the program's own calculation (21 with the better fitting of the two poses; one more, 2.3 degrees, only with the corners used here).
+
+**Added after the marks had been seen, so not covered by the rule:**
+
+- The measure asks for both corners of a side, so it misses a tag with only one corner outside. An estimate from the board's calculated place, rig only: **455 tags in 435 of 9963 pictures (4.4 %) reach more than 1 px outside the picture and are read all the same.** Their worst corner is off by 4.5 px in the middle, 14 px at most (all tags: 1 to 2 px at 95 %).
+- A trial on the stored corners: leave out each tag that has a corner found nearer than G px to the picture's edge (half a pixel of KI-18 taken off).
+
+| G [px] | tags left out, rig | of the 455 still in | cuts still in (of 101 with no white seen outside) |
+|---|---|---|---|
+| 1 | 0.09 % | 241 | 101 |
+| 2 | 0.21 % | 85 | 83 |
+| 3 | 0.31 % | 5 | 6 |
+| 4 | 0.37 % | 0 | 0 |
+| 5 | 0.42 % | 0 | 0 |
+
+- With G = 4, tags left out elsewhere: EuRoC 1.64, 1.59 and 0.76 %, TUM-VI 0.03 % (1024 px) and 0.02 % (512 px).
+- With G = 4 the rig's pose changes in 827 of 9963 pictures: 0.14 degrees in the middle, 0.94 at 95 %, 5.6 at most; more than 1 degree in 39. In 11 more pictures fewer than 4 tags are left. Which pose is right is not known, there is no truth. What it changes in a camera or camera + IMU result is not measured.
+
+**Proposal for a guard (not built, for decision).** Leave out a tag when one of its corners is found nearer than 4 px to the picture's edge.
+
+- Costs: practically no time (9 microseconds per picture, measured in Python on the PC). It loses good tags in the outermost 4 px, where the lens distortion shows most.
+- A bent board or a strong lens cannot mislead it: it uses only the found corners.
+- 4 px was chosen after the numbers were seen, on one camera with blurred pictures (about 1.9 px).
+- **It does not help against a cover inside the picture**, the case of the simulation. For that, the comparison with the tag's own pattern looks promising: no board, no lens. Not tried as a guard: time, false alarms and blur are open.
+
+### Amendment 9i (2026-12-23, accepted by the managing session 11:53): tags near the picture's edge left out (KI-35), written before any before/after run
+
+**The change.** A tag is left out when one of its corners, as handed out, is nearer than 4 px to the edge of the picture. 0 = off. Before = the same program with 0, so nothing else differs. The reference tool has the same guard: Kalibr, `GridCalibrationTargetAprilgrid.hpp`, option `minBorderDistance`, 4.0 px by default (read in its source). It checks before the corners are refined; here the corners as handed out are checked, because those were measured in 9h.
+
+**Known beforehand (counted on the corners of 9h):** share of pictures that lose a tag: EuRoC 26, 24 and 18 %, rig 3 to 13 %, TUM-VI 1024 px 0 to 4 %, 512 px 0 to 2 %. So EuRoC can show an effect, TUM-VI hardly.
+
+**0. Proof that it is only this.** With 0: corners identical to those of the program without the setting, on every picture of one rig, one EuRoC and one TUM-VI recording. With 4: every tag kept has identical corners. Runs in which no searched picture loses a tag: identical results. The default and 4 set explicitly: identical results. Otherwise stop.
+
+**1. Simulation, corners and pose known.** Boards moved across the picture's edge, sharp and blurred (1.9 px), camera given. Pose error with and without, for the pictures that lose a tag. Stop if the median or the 95 % value is larger with the guard, or if a tag wholly inside and more than 5 px from the edge is lost.
+
+**2. Public recordings against the reference.** Camera: EuRoC cam_april cam0, cam1; TUM-VI calib-cam1 at 1024 px and calib-cam1 to 8 at 512 px, both cameras; the default run and the five subsets of KI-18's comparison. Camera + IMU: EuRoC imu_april cam0, TUM-VI calib-imu1 to 4, with published and with own intrinsics.
+Stop signs:
+- a. a run fails that succeeded, or the print decision turns round;
+- b. camera: the default run's model difference to the reference is larger with the guard than the largest of its six runs without;
+- c. camera, EuRoC: the median of the model difference over the 12 runs is larger with the guard;
+- d. camera + IMU: rotation, time or lever arm error is larger with the guard than the largest of its group without;
+- e. a verdict or a check goes from passed to failed.
+
+**3. Rig, reported, nothing claimed.** 12-11 19:24: focal length and the board's bend, with and without, beside the checkerboard's. The three of 12-22, read only, as far as they compute. Only sign: a run that succeeded fails.
+
+**4. Collecting, by replay**, the three of 12-22 and EuRoC cam_april cam0: at which picture ENOUGH and "Nearly there" come, pictures taken, the coverage picture's fields and the reach, with and without. Stop if ENOUGH does not come any more, or comes more than 10 s of recording later: a sign that brings it to the managing session, not a statement that less is harmless. The seconds are reported in any case, and where and by how much the coverage picture or the reach loses at the edges.
+
+**A stop sign means:** the guard is not made the default; it is reported and nothing is adjusted. Fits may keep other pictures by tiny differences (KI-31): then the run is repeated on one fixed list of pictures and reported beside it; the sign stays fired. What the managing session decides after that is marked as decided after the numbers.
+**No sign:** default 4 px, also when the results do not get better. That is said as it is.

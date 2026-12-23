@@ -17,6 +17,17 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-35 An AprilGrid tag partly outside the picture is read, with false corners — in 0.1.0, guard decided for the next version, found 2026-12-23
+
+- Seen: rig recordings, and EuRoC. The tag at the picture's edge is still read, and its corners are put just inside the picture. The program has no check there.
+- How often, by the rule of 9h (both corners of a side): 105 tags in 75 pictures of the rig's five recordings: 2026-12-11 10 tags in 6 of 1154 pictures, 2026-12-16 16 in 13 of 1820, 2026-12-22 33 in 27 of 2889,
+  6 in 4 of 2418, 40 in 25 of 1682. The side is 1.4 to 6.9 px too far inside. EuRoC: 12 tags in three recordings. TUM-VI: none.
+- An *estimate* from the board's calculated place, added after the marks had been seen, that also counts tags with one corner outside: 455 tags in 435 of the rig's 9963 pictures. Worst corner 4.5 px off in the middle, 14 px at most.
+- The released 0.1.0 has it. A recording made with 0.1.0 can be calculated again with a later version. **The effect on a camera or camera + IMU result is not measured yet.**
+- Checkerboard: no. The search needs the whole board, and OpenCV gives none back when an inner corner is 8 px or nearer to the edge (tried on a drawn board with OpenCV 4.5.4 in Python, not through mscal; at half size, as while collecting, between 16 and 20 px).
+- Kalibr has the same guard: `minBorderDistance`, 4.0 px by default, a tag is dropped when one corner is nearer (read in its source, `GridCalibrationTargetAprilgrid.hpp`; it checks before the corners are refined, mscal is to check them as handed out).
+- Table and numbers: `docs/evidence/benchmark_plan.md`, 9h.
+
 ## KI-34 An AprilGrid tag cut inside its black border can be read, with false corners — open, found 2026-12-23
 
 - Seen in simulation only: session 13 of the simulated recipe (camera + IMU comparison), pictures drawn with a cover over a part of the board, its edge white like the paper. In 20 of 1581 pictures the pose is more than 2 deg off,
