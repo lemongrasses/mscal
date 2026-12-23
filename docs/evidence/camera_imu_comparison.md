@@ -634,6 +634,10 @@ follows from its bracket (about 0.5 mm, if the rig was built like that), the IMU
 - **"Distance from the CAD stretch"** = the shortest distance from the result (the camera's place in the IMU's axes, -R^T t) to the straight line between these two points.
 - If the sensing point is the middle of the module instead, the stretch lies 17 mm further back and 15.5 mm less to the side. So the reference itself is open by about 23 mm, and by 2.5 mm in z.
 
+*Axes (added 2026-12-23, evening).* The helper expected the camera's axes, in the IMU's, at x = -Y, y = -Z, z = +X, for a camera hanging bottom-up whose picture is as the sensor gives it. The owner has told the managing session that the pictures in this data are turned over by them ("told by the owner 2026-12-23, kind of turn (180 deg) not yet confirmed").
+With a turn of 180 deg the expectation is x = +Y, y = +Z, z = +X, and that is what the rig's own runs of that day give within about 1 deg (from the managing session). The pixel format `bayer_bggr8` would fit a sensor with an RG pattern read out reversed both ways: a lead, not checked.
+The accelerometer's z has a median of -9.5 m/s2 in 170834, so the IMU's z points down on the rig as it is held ("read from the IMU file", by the managing session). The positions do not change.
+
 It changes nothing in the rule, whose reference stays the tape's point (+70, +50, -30) mm, 20 mm on each axis. No result is fitted to it, and it is not a truth.
 
 ### INFORMATION, NOT A CHOICE: the three methods on the one recording of 2026-12-23 (17:43)
@@ -778,6 +782,14 @@ Expected: they are not, or a small part. The table of the three methods stays as
 - The clearest sign: boards seen in part **without** any cut tag have corners as bad as the others.
 - **For the default of the edge value (KI-35, the owner's decision, open):** on this recording it changes no check of any method. Today's halves gain (38 -> 21 mm) and still fail; its place gets no better.
 - Why boards seen in part have worse corners stays **open**. No further guess is tried here.
+
+### The second recording of step 2 of 2026-12-23: 174713
+
+**Fixed before anything of it is computed (18:11; no result of the rig's own run is known to this session):**
+
+- **Program:** `next` = 87dc65d. The first recording's rows were made with cc513ba. Between the two nothing under `src/` differs; the commits between are a converter script, the GUI, tests and guides.
+- **Camera calibration for the choice:** the checkerboard one with 2424 px, as before. The one in use is still the owner's AprilGrid one, adopted 17:07:59 (the workspace's list of adoptions has no later entry): extra rows, "not for the choice".
+- **Order:** which recordings count, then the three methods with both calibrations, then stop. Nothing is called a choice here. The owner has not answered yet whether the rule holds.
 
 ## Still to be written
 
