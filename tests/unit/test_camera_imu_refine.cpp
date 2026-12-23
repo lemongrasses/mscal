@@ -14,6 +14,7 @@
 #include "camera_imu/rotation_offset.hpp"
 #include "camera_imu/vi_refine.hpp"
 #include "camera_intrinsics/camera_intrinsics.hpp"
+#include "draws.hpp"
 
 namespace mscal::algorithms::camera_imu {
 namespace {
@@ -83,8 +84,8 @@ Data simulate(const Truth& x, bool fisheye, unsigned seed, double duration = 40.
     const cv::Vec3d acc = (p1 - 2 * pm + p0) * (1.0 / (h * h));
     ImuSample s;
     s.t = t;
-    s.gyro = w + x.bg + sg * cv::Vec3d(n01(rng), n01(rng), n01(rng));
-    s.accel = Rm.t() * (acc - x.g) + x.ba + sa * cv::Vec3d(n01(rng), n01(rng), n01(rng));
+    s.gyro = w + x.bg + sg * testing::draw_vec3(n01, rng);
+    s.accel = Rm.t() * (acc - x.g) + x.ba + sa * testing::draw_vec3(n01, rng);
     d.imu.push_back(s);
   }
   // Camera 20 Hz on the camera clock: frame at camera time tc is taken at IMU time tc + shift.
@@ -113,7 +114,9 @@ Data simulate(const Truth& x, bool fisheye, unsigned seed, double duration = 40.
     }
     ci::View v;
     for (std::size_t j = 0; j < board.size(); ++j) {
-      const cv::Point2f q(img[j].x + 0.3f * static_cast<float>(n01(rng)), img[j].y + 0.3f * static_cast<float>(n01(rng)));
+      const float dy = 0.3f * static_cast<float>(n01(rng));  // y first: draws.hpp
+      const float dx = 0.3f * static_cast<float>(n01(rng));
+      const cv::Point2f q(img[j].x + dx, img[j].y + dy);
       if (q.x < 5 || q.y < 5 || q.x > d.cam.width - 5 || q.y > d.cam.height - 5) continue;
       v.ids.push_back(static_cast<int>(j));
       v.image_points.push_back(q);

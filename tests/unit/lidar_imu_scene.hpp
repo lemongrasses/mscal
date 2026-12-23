@@ -21,6 +21,8 @@
 #include <opencv2/calib3d.hpp>
 #include <opencv2/core.hpp>
 
+#include "draws.hpp"
+
 namespace mscal::testing {
 
 struct LidarImuScene {
@@ -116,8 +118,8 @@ struct LidarImuScene {
         cv::Matx33d R;
         cv::Vec3d p;
         pose(t, &R, &p);
-        const cv::Vec3d w = gyro_true(t) + gyro_bias + gyro_noise * cv::Vec3d(n01(rng), n01(rng), n01(rng));
-        const cv::Vec3d f = R.t() * (acceleration_w(t) - g_w) + accel_bias + accel_noise * cv::Vec3d(n01(rng), n01(rng), n01(rng));
+        const cv::Vec3d w = gyro_true(t) + gyro_bias + gyro_noise * draw_vec3(n01, rng);
+        const cv::Vec3d f = R.t() * (acceleration_w(t) - g_w) + accel_bias + accel_noise * draw_vec3(n01, rng);
         if (t >= imu_gaps_from_s && std::fmod(t, imu_gap_period_s) < imu_gap_s) continue;
         imu << kOrigin + static_cast<std::int64_t>(std::llround(t * 1e9)) << "," << w[0] << "," << w[1] << "," << w[2] << ","
             << f[0] << "," << f[1] << "," << f[2] << "\n";

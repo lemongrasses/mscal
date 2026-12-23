@@ -14,6 +14,7 @@
 #include "camera_imu/lever_arm.hpp"
 #include "mscal/algorithms/algorithm.hpp"
 #include "camera_imu/rotation_offset.hpp"
+#include "draws.hpp"
 
 namespace mscal::algorithms::camera_imu {
 namespace {
@@ -44,12 +45,12 @@ Scene make_scene(const cv::Matx33d& R, double shift, const cv::Vec3d& bias, unsi
   std::vector<cv::Vec3d> wg;
   for (double t = 0; t <= 62.0; t += 0.005) {  // 200 Hz gyro with bias and noise (IMU clock)
     tg.push_back(t);
-    wg.push_back(true_rate(t) + bias + cv::Vec3d(gyro_noise(rng), gyro_noise(rng), gyro_noise(rng)));
+    wg.push_back(true_rate(t) + bias + testing::draw_vec3(gyro_noise, rng));
   }
   std::vector<CameraRate> cam;
   for (double t = 1.0; t + 0.05 <= 60.0; t += 0.05) {  // 20 Hz camera (camera clock)
     const cv::Vec3d w = R * truth.mean(t + shift, t + 0.05 + shift);  // t_imu = t_cam + shift
-    cam.push_back({t, t + 0.05, w + cv::Vec3d(cam_noise(rng), cam_noise(rng), cam_noise(rng))});
+    cam.push_back({t, t + 0.05, w + testing::draw_vec3(cam_noise, rng)});
   }
   return {GyroSeries(tg, wg), cam};
 }
@@ -288,8 +289,8 @@ void simulate(const Motion& m, const ImuTruth& x, unsigned seed, std::vector<Pos
   const double h = 1e-4;
   for (double t = 0; t <= 60.0; t += 0.05) {  // 20 Hz camera
     cv::Matx33d E;
-    cv::Rodrigues(cv::Vec3d(rot_noise(rng), rot_noise(rng), rot_noise(rng)), E);
-    poses->push_back({t, (m.R_tc(t) * E).t(), m.p_tc(t) + cv::Vec3d(pos_noise(rng), pos_noise(rng), pos_noise(rng))});
+    cv::Rodrigues(testing::draw_vec3(rot_noise, rng), E);
+    poses->push_back({t, (m.R_tc(t) * E).t(), m.p_tc(t) + testing::draw_vec3(pos_noise, rng)});
   }
   for (double ti = 0.5; ti <= 59.5; ti += 0.005) {  // 200 Hz IMU, IMU clock: t_imu = t_cam + shift
     const double t = ti - x.shift;
@@ -302,8 +303,8 @@ void simulate(const Motion& m, const ImuTruth& x, unsigned seed, std::vector<Pos
     const cv::Matx33d R_ti = R * x.R_ci;  // target <- camera <- IMU
     ImuSample s;
     s.t = ti;
-    s.gyro = x.R_ci.t() * w_c + x.gyro_bias + cv::Vec3d(gyro_noise(rng), gyro_noise(rng), gyro_noise(rng));
-    s.accel = R_ti.t() * (acc - x.gravity) + x.accel_bias + cv::Vec3d(acc_noise(rng), acc_noise(rng), acc_noise(rng));
+    s.gyro = x.R_ci.t() * w_c + x.gyro_bias + testing::draw_vec3(gyro_noise, rng);
+    s.accel = R_ti.t() * (acc - x.gravity) + x.accel_bias + testing::draw_vec3(acc_noise, rng);
     imu->push_back(s);
   }
 }

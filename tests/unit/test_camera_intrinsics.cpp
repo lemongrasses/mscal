@@ -68,10 +68,16 @@ std::vector<View> tilt_limited_views(const CameraModel& gt, int n, double tilt_d
   std::normal_distribution<double> noise(0.0, noise_px);
   std::vector<View> views;
   for (int i = 0; i < n; ++i) {
-    const cv::Vec3d r(tilt(rng), tilt(rng), roll(rng));
+    const double rz = roll(rng);  // the last one first: draws.hpp
+    const double ry = tilt(rng);
+    const double rx = tilt(rng);
+    const cv::Vec3d r(rx, ry, rz);
     cv::Matx33d R;
     cv::Rodrigues(r, R);
-    const cv::Vec3d t = cv::Vec3d(shift(rng), shift(rng), dist(rng)) - R * cv::Vec3d((cols - 1) * sq / 2, (rows - 1) * sq / 2, 0);
+    const double tz = dist(rng);
+    const double ty = shift(rng);
+    const double tx = shift(rng);
+    const cv::Vec3d t = cv::Vec3d(tx, ty, tz) - R * cv::Vec3d((cols - 1) * sq / 2, (rows - 1) * sq / 2, 0);
     View v;
     v.frame_index = i;
     v.ids = ids;
@@ -420,11 +426,15 @@ TEST(CameraIntrinsicsAreaOfUse, TheCellsAreThoseOfTheFraction) {
   const auto pick = [&](double lo, double hi) { return std::uniform_real_distribution<double>(lo, hi)(rng); };
   int partly = 0;
   for (int k = 0; k < 500; ++k) {
-    const cv::Size size(static_cast<int>(pick(300, 2000)), static_cast<int>(pick(300, 1300)));
+    const int height = static_cast<int>(pick(300, 1300));  // the last one first: draws.hpp
+    const int width = static_cast<int>(pick(300, 2000));
+    const cv::Size size(width, height);
     std::vector<View> views(static_cast<std::size_t>(pick(0, 5)));
     for (auto& v : views) {
       for (int i = 0; i < 12; ++i) {  // also beyond the edges
-        v.image_points.emplace_back(static_cast<float>(pick(-0.1, 1.1) * size.width), static_cast<float>(pick(-0.1, 1.1) * size.height));
+        const auto y = static_cast<float>(pick(-0.1, 1.1) * size.height);
+        const auto x = static_cast<float>(pick(-0.1, 1.1) * size.width);
+        v.image_points.emplace_back(x, y);
       }
       const auto w = static_cast<float>(size.width), h = static_cast<float>(size.height);
       if (k % 5 == 0) v.image_points.insert(v.image_points.end(), {{0, 0}, {w, h}, {w, 0}, {w / 8, h / 6}});  // and on them

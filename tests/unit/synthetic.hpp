@@ -10,6 +10,8 @@
 #include <opencv2/calib3d.hpp>
 #include <opencv2/imgproc.hpp>
 
+#include "draws.hpp"
+
 namespace mscal::testing {
 
 struct Pose {
@@ -22,12 +24,16 @@ inline std::vector<Pose> random_poses(int n, double w, double h, unsigned seed =
   std::uniform_real_distribution<double> tilt(-0.6, 0.6), dist(0.5, 0.9), shift(-0.15, 0.15);
   std::vector<Pose> out;
   for (int i = 0; i < n; ++i) {
-    cv::Vec3d r(tilt(rng), tilt(rng), tilt(rng) * 0.5);
+    cv::Vec3d r = draw_vec3(tilt, rng);
+    r[2] *= 0.5;
     cv::Matx33d R;
     cv::Rodrigues(r, R);
     // Place the target centre in front of the camera.
     const cv::Vec3d centre(w / 2, h / 2, 0);
-    const cv::Vec3d t = cv::Vec3d(shift(rng), shift(rng), dist(rng)) - R * centre;
+    const double z = dist(rng);  // z first: draws.hpp
+    const double y = shift(rng);
+    const double x = shift(rng);
+    const cv::Vec3d t = cv::Vec3d(x, y, z) - R * centre;
     out.push_back({r, t});
   }
   return out;
