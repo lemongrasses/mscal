@@ -54,7 +54,7 @@ int main(int argc, char** argv) {
   const Lens lens({k.at("fx"), 0, k.at("cx"), 0, k.at("fy"), k.at("cy"), 0, 0, 1}, s.at("camera").at("distortion").at("coefficients"), size);
   const double side = s.at("tag_size_m"), half = s.at("half_m"), blur = s.at("blur_px"), noise = s.at("noise_grey");
   Board board;
-  board.spacing = board.gap = s.at("tag_spacing"), board.checkerboard = false;
+  board.spacing = board.gap = s.at("tag_spacing"), board.checkerboard = false, board.first_row_below = true;
   const double extent = 6 * (1 + board.spacing) - board.spacing;
 
   std::atomic<std::size_t> next{0}, bytes{0};

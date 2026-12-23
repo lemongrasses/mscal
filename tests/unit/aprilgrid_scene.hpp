@@ -27,6 +27,7 @@ struct AprilGridSceneOf {
   double gap = kSpacing;     // from a tag's corner to the small black square beside it, in tag sides; kSpacing: no squares
   bool checkerboard = true;
   double spacing = kSpacing;  // between two tags, in tag sides
+  bool first_row_below = false;  // tag 0 at the bottom left, as Kalibr prints it: needed for a pose; false: at the top left
 
   AprilGridSceneOf() {
     apriltag_family_t* f = tag36h11_create();
@@ -49,7 +50,7 @@ struct AprilGridSceneOf {
     if (u >= 0 && v >= 0) {
       const int c = static_cast<int>(u / pitch), r = static_cast<int>(v / pitch);
       const double a = u - c * pitch, b = v - r * pitch;
-      if (c < kTags && r < kTags && a < 1 && b < 1) return !white_[r * kTags + c][std::min(9, static_cast<int>(b * 10))][std::min(9, static_cast<int>(a * 10))];
+      if (c < kTags && r < kTags && a < 1 && b < 1) return !white_[(first_row_below ? kTags - 1 - r : r) * kTags + c][std::min(9, static_cast<int>(b * 10))][std::min(9, static_cast<int>(a * 10))];
     }
     const double x = (u - kBoardX) / kSquare, y = (v - kBoardY) / kSquare;
     return checkerboard && x >= 0 && y >= 0 && x < kCols + 1 && y < kRows + 1 && (static_cast<int>(x) + static_cast<int>(y)) % 2 == 0;

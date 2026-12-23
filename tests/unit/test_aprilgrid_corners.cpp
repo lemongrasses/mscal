@@ -210,6 +210,33 @@ TEST(AprilGridScene, SixTagsWithAnotherSpacingAreWhereItSays) {
   }
 }
 
+// The board as the program takes it to be: only then does a pose fit. With the first row at the top each tag is right and the board is not.
+TEST(AprilGridScene, WithTheFirstRowBelowItIsTheBoardOfTheProgram) {
+  testing::AprilGridSceneOf<6> scene;
+  scene.checkerboard = false;
+  const cv::Matx33d H(60, 2, 50, -3, 61, 60, 0.0002, -0.0003, 1);
+  auto g = grid(1, 1);
+  g.tag_rows = g.tag_cols = 6;
+  const auto largest_misfit = [&] {
+    const auto d = targets::make_detector(targets::TargetConfig{g}).value()->detect(scene.render(H, {620, 620}, 0.7, 2, 1));
+    std::vector<cv::Point2d> board, seen, back;
+    for (std::size_t i = 0; i < d.ids.size(); ++i) {
+      const auto p = targets::object_point(targets::TargetConfig{g}, d.ids[i]);
+      board.emplace_back(p[0], p[1]);
+      seen.emplace_back(d.image_points[i][0], d.image_points[i][1]);
+    }
+    EXPECT_EQ(board.size(), 4u * 36u);
+    if (board.size() < 4) return 1e9;
+    cv::perspectiveTransform(board, back, cv::findHomography(board, seen));
+    double most = 0;
+    for (std::size_t i = 0; i < back.size(); ++i) most = std::max(most, cv::norm(back[i] - seen[i]));
+    return most;
+  };
+  EXPECT_GT(largest_misfit(), 10);
+  scene.first_row_below = true;
+  EXPECT_LT(largest_misfit(), 0.5);
+}
+
 // ---- what is said about results with the old corners
 
 class OldCorners : public ::testing::Test {
