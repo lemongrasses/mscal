@@ -22,6 +22,8 @@ Decided **once for a run**, never corner by corner:
 
 ## The simulated test
 
+**Made exact before anything is drawn (22:00):** the pictures are drawn on a grid of 0.1 px instead of 0.2, as a gap of 0.05 mm is only 0.04 px at a side of 55. Bleeding falls on that grid too, so 0.25 and 0.75 px are drawn as 0.3 and 0.8. Boards without small squares, for a3: all sides and blurs, bleeding 0 and 0.5 px. False statements, for (c): gaps of 1 and 2 mm at the sides, blurs of (b), bleeding 0 and 0.5 px. G has to hold in both searches.
+
 Drawn as for T2b (noise, both searches: separated and not). Error: distance from the drawn corner, RMS over a kind.
 
 **(a) Boards without a gap.** Sides 30, 45, 55, 75, 90, 130, 170 px; blur 0.6, 1.0, 1.5, 2.0, 2.4 px; bleeding 0, 0.25, 0.5, 0.75, 1 px; facing, and tilted by 40 deg both ways; 12 pictures for each kind.

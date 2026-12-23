@@ -1,5 +1,5 @@
 // Research only (T2 of docs/evidence/aprilgrid_corner_proposal.md): simulated AprilGrids with known corners, drawn by the test code's scene.
-// draw_corners <folder> <threads> [jobs file]: jobs file, one per line: side blur gap[px] bleed[px] tilt seed run; without it the kinds of T2.
+// draw_corners <folder> <threads> [jobs file [sub-pixels, 5]]: jobs file, one per line: side blur gap[px] bleed[px] tilt seed run; without it the kinds of T2.
 // Output: for each kind and seed a picture (PGM) and one line of JSON with the true corners and what the program's detector gives.
 #include <atomic>
 #include <cstdio>
@@ -29,7 +29,7 @@ int main(int argc, char** argv) {
       std::mt19937 rng(static_cast<unsigned>(q.run < 0 ? 5000 + j : 900000 + 1000 * q.run + q.seed));
       std::uniform_real_distribution<double> U(-1, 1);
       Scene sc;
-      sc.checkerboard = false, sc.gap = q.gap < 0 ? Scene::kSpacing : q.gap / q.side;
+      sc.checkerboard = false, sc.gap = q.gap <= -1 ? Scene::kSpacing : q.gap / q.side;  // -1: no small squares; between -1 and 0: they overlap the tags
       const double w = 3 * Scene::kPitch - Scene::kSpacing, f = 1500, z = f / q.side, d = CV_PI / 180;
       cv::Matx33d A, B, C;
       cv::Rodrigues(cv::Vec3d((q.tilt == 1 ? 40 : 3 * U(rng)) * d, 0, 0), A), cv::Rodrigues(cv::Vec3d(0, (q.tilt == 2 ? 40 : 3 * U(rng)) * d, 0), B), cv::Rodrigues(cv::Vec3d(0, 0, 8 * U(rng) * d), C);
@@ -37,7 +37,7 @@ int main(int argc, char** argv) {
       const cv::Vec3d t = cv::Vec3d(0, 0, z) - R * cv::Vec3d(w / 2, w / 2, 0);
       const int n = static_cast<int>(q.side * w * 1.6) + 80;
       const cv::Matx33d K(f, 0, n / 2.0 + U(rng), 0, f, n / 2.0 + U(rng), 0, 0, 1), H = K * cv::Matx33d(R(0, 0), R(0, 1), t[0], R(1, 0), R(1, 1), t[1], R(2, 0), R(2, 1), t[2]), Hi = H.inv();
-      constexpr int S = 5;  // sub-pixels; white grows into black by `bleed` px before the blur
+      const int S = argc > 4 ? std::atoi(argv[4]) : 5;  // sub-pixels; white grows into black by `bleed` px before the blur
       cv::Mat fine(n * S, n * S, CV_8U), img;
       for (int y = 0; y < n * S; ++y) for (int x = 0; x < n * S; ++x) { const cv::Vec3d p = Hi * cv::Vec3d((x + 0.5) / S - 0.5, (y + 0.5) / S - 0.5, 1); fine.at<unsigned char>(y, x) = sc.black(p[0] / p[2], p[1] / p[2]) ? 0 : 255; }
       const int r = static_cast<int>(std::lround(q.bleed * S));
