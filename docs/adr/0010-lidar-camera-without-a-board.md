@@ -319,3 +319,27 @@ Pandey et al. 2012 (AAAI) · [Yuan 2021](https://arxiv.org/abs/2103.01627) · [m
 [MFCalib](https://arxiv.org/abs/2409.00992) · [Calib-Anything](https://arxiv.org/abs/2306.02656) · [MIAS-LCEC](https://arxiv.org/abs/2404.18083) · [Galibr](https://arxiv.org/abs/2406.11599) ·
 [TLC-Calib](https://arxiv.org/abs/2504.04597) · [Cal or No Cal](https://arxiv.org/abs/2504.01040) · [CMRNext](https://arxiv.org/abs/2402.00129) · [LCCNet](https://arxiv.org/abs/2012.13901) ·
 KITTI raw data development kit, readme
+
+## 11. Findings of stage B (added 2026-12-24)
+
+Everything above this heading is the note as recorded before any result (321 lines, sha256 22ee79b9d4488f5a42a3050ffccad215fa4812db8ed43d35a0e1fdcfd85eec47) and is not changed. Synthetic only, NID alone. Tables: `research/lidar_camera/RESULTS_B.md`.
+
+**Two things this method cannot see.** Of 64 results made wrong by wrong inputs, 48 passed every check:
+
+- **The picture centre.** 10 px off, in x or y, gave 0.7 to 0.9° of error in all 32 runs, and no check refused one. The turn takes the error up, and every part of the recording shares it. The centre must therefore come from trusted
+  intrinsics; the method cannot check it. Picture points held to surfaces use the same centre, so they are not expected to help (not tried).
+- **A time offset when all turns go the same way.** 30 ms at 20°/s gave 0.6° in all 16 runs, none refused. With turns both ways, comparing left with right turns refused all 32 runs, at 30 ms and at 10 ms. So for a moving recording
+  turns both ways are required, or the time offset is reported as "not known". Standing still there is no time problem.
+
+**Also found:**
+
+- The four scenes that must be refused were refused in all 16 recordings. In 7 of the 16 "not known", said when nothing is near or nothing is far, was the **only** check that did it. It is a required check.
+- Of the 66 fits that ended wrong from bad start values (mostly 10° off), none passed the checks. The 72 put in: none of 288 passed. Both on the easy scene.
+- "Small changes make it worse" missed two results that were 2.6 m off (0.95 and 0.99 of the changes made them worse). It stays a figure to report, not a check to rely on.
+- The scene is too easy: errors of a few hundredths of a degree with half of the texture alike. No limit is set from these figures alone.
+
+**Fixed on 2026-12-24, before any KITTI street result exists** (rule by the managing session):
+
+- "The held-out drives are touched only if at least one method is within 0.5 deg and 10 cm of KITTI's reference for the whole drive on BOTH 0005 and 0035. Otherwise stage C stops there and comes back to the managing session."
+- Going on to the held-out drives needs the managing session's word in any case. They are the three named in section 7: 2011_09_28_drive_0016, 2011_09_29_drive_0026, 2011_09_30_drive_0016.
+- Beside this rule and not part of it: five starts per building drive, 5° and 20 cm off, to see whether the reach found on the synthetic scene holds on real data.
