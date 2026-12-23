@@ -89,3 +89,26 @@ By reasoning only. M1 should win the single wrong picture (two pairs, under 1 % 
 
 - The 14 cases that today's check does not catch either: all 9 quiet stretches of real or simulated motion (the turning speeds agree there; too little turning is another check's job), and 5 jumps of the clock by 0.1 or 0.2 s in slowly turning recordings.
 - The board cut by the edge does not trouble today's check here (0.992 to 0.997). So the simulation does **not** show the rig's trouble with small pieces; only the single wrong picture shows a benefit.
+
+## Set B (23:40, 2026-12-23; dataset replay and simulation; written before the rig's five were read): by the rule NONE of the three is worth proposing
+
+| 8 recordings, 69 must-fail cases, limit 0.90 | M0 (today) | M1 left out | M2 weighed | M3 both |
+|---|---|---|---|---|
+| Must pass: passed; the lowest | 8; 0.992 | 8; 0.992 | 8; 0.994 | 8; 0.994 |
+| Must fail: failed | 59 | **58** | 59 | **57** |
+| One picture turned by 30 deg: passed | **0** | **8** | 0 | **8** |
+| 0.5 % wrong pictures: passed | 0 | 7 | 0 | 8 |
+| 1 % wrong pictures: passed | 0 | 0 | 0 | 0 |
+
+| Condition | M1 | M2 | M3 |
+|---|---|---|---|
+| 1. All of set A that must pass | met | met | met |
+| 2. Set B: fails all that today's check fails | **missed**, 1 of 59 passes | met | **missed**, 2 of 59 pass |
+| 3. Fails at least as many as today's | **missed**, 121 of 122 | met, 122 | **missed**, 120 |
+| 4. Smallest clock jump failed, at most a step larger | met | met | met |
+| 5. Brings what KI-42 asks for | **met**, 15 of the 15 that today's check fails | **missed**, 1 of 15 | **met**, 15 of 15 |
+
+- **The miss is small and of one kind:** a clock jump of 0.2 s in the middle of TUM-VI `calib-imu4` (M1 0.905, M3 0.907; today's 0.898) and, for M3, of `calib-imu3` (0.901; today's 0.890). Leaving out the worst pairs lifts such a case by about 0.01. My expectation "no loss for errors of time" was wrong by that much. Today's check passes jumps of the same size itself in two of set A's recordings.
+- With a limit of 0.91 M1 and M3 would have met every condition. **That is seen afterwards and proves nothing:** a limit moved after the numbers needs recordings that neither set held.
+- The weights alone (M2) do not help against a wrong pose of a whole board.
+
