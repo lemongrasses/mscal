@@ -20,15 +20,16 @@
 namespace mscal::algorithms::camera_intrinsics {
 
 constexpr const char* kAlgorithmId = "camera_intrinsics.opencv";
-// 1.3: AprilGrid corners without the half pixel they were off by (KI-18). 1.2: how an AprilGrid is printed is decided by how well
+// 1.4: AprilGrid tags at the edge of the picture are left out (KI-35). 1.3: AprilGrid corners without the half pixel they were off by (KI-18). 1.2: how an AprilGrid is printed is decided by how well
 // its corners fit a flat board (KI-17).
-constexpr const char* kAlgorithmVersion = "1.3.0";
+constexpr const char* kAlgorithmVersion = "1.4.0";
 constexpr const char* kValidatorId = "camera_intrinsics.reprojection";
 // 1.1: independent frames, pose diversity, distortion range. 1.2 (KI-7): area of use (valid image radius),
 // radial coverage, distortion monotonic over the area of use. 1.3 (KI-15): the reach counts one hold of the board once.
 // 1.4 (KI-18): the pictures of an independent recording are searched without the half pixel of AprilGrid corners.
 // 1.5 (KI-23): Advisory board_shape, whether the board seems bent.
-constexpr const char* kValidatorVersion = "1.5.0";
+// 1.6 (KI-35): in the pictures of an independent recording, AprilGrid tags at the edge are left out, as in the run.
+constexpr const char* kValidatorVersion = "1.6.0";
 
 // Camera model as stored in Run results.
 //   pinhole-radtan: dist = [k1, k2, p1, p2]          (Kalibr "radtan", OpenCV with k3 = 0)

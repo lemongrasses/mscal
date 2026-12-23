@@ -14,6 +14,7 @@
 
 #include "camera_imu/gyro_attitude.hpp"
 #include "camera_imu/rotation_offset.hpp"
+#include "draws.hpp"
 #include "mscal/algorithms/algorithm.hpp"
 
 namespace mscal::algorithms::camera_imu {
@@ -78,7 +79,7 @@ GyroAttitudeInput simulate(const Truth& x, const Recipe& r) {
   std::mt19937 rng(r.seed);
   std::normal_distribution<double> n01(0.0, 1.0);
   std::uniform_real_distribution<double> u01(0.0, 1.0);
-  const auto noise = [&] { return cv::Vec3d(n01(rng), n01(rng), n01(rng)); };
+  const auto noise = [&] { return testing::draw_vec3(n01, rng); };
   const auto imu_pose = [&](double t, cv::Matx33d* R, cv::Vec3d* p) {
     cv::Matx33d R_tc;
     cv::Vec3d p_tc;
@@ -119,7 +120,9 @@ GyroAttitudeInput simulate(const Truth& x, const Recipe& r) {
     camera_intrinsics::View v;
     for (std::size_t j = 0; j < px.size(); ++j) {
       v.ids.push_back(static_cast<int>(j));
-      v.image_points.emplace_back(px[j].x + static_cast<float>(r.corner_noise_px * n01(rng)), px[j].y + static_cast<float>(r.corner_noise_px * n01(rng)));
+      const auto dy = static_cast<float>(r.corner_noise_px * n01(rng));  // y first: draws.hpp
+      const auto dx = static_cast<float>(r.corner_noise_px * n01(rng));
+      v.image_points.emplace_back(px[j].x + dx, px[j].y + dy);
       v.object_points.push_back(board[j]);
     }
     cv::solvePnP(v.object_points, v.image_points, d.cam.K(), d.cam.opencv_radtan(), rvec, tvec, true);  // as the run: with the intrinsics it is given
@@ -299,7 +302,7 @@ TEST(GyroAttitude, WrongPicturesNeitherMoveTheLeverArmNorMakeItJump) {
   std::normal_distribution<double> n01(0.0, 1.0);
   double most = 0;
   for (int i = 0; i < 12; ++i) {
-    cv::Vec3d v(n01(rng), n01(rng), n01(rng));
+    const cv::Vec3d v = testing::draw_vec3(n01, rng);
     const cv::Matx33d D = turn(v * (rad(0.05) / cv::norm(v)));
     TurnFit t = o.turning;
     t.R_ci = D * o.turning.R_ci;
@@ -401,7 +404,7 @@ TEST(GyroAttitudeChecks, ACandidateThatIsNotTheDefault) {
 
 TEST(GyroAttitudeChecks, TheSixSigmaRuleIsASettingAndOff) {
   const auto algo = Registry::builtin().algorithm("camera_imu.gyro_attitude");
-  EXPECT_EQ(algo->info().version, "1.1.0");
+  EXPECT_EQ(algo->info().version, "1.2.0");
   auto settings = algo->info().default_settings();
   EXPECT_EQ(settings.at("leave_out_beyond_6_sigma"), false);
   settings["target"] = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};

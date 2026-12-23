@@ -166,7 +166,7 @@ class AprilGridDetector final : public Detector {
                        cv::TermCriteria(cv::TermCriteria::EPS + cv::TermCriteria::MAX_ITER, 30, 0.01));
       for (std::size_t i = 0; i < pts.size(); ++i) out.image_points[i] = {pts[i].x, pts[i].y};
     }
-    return out;
+    return away_from_the_edge(std::move(out), gray.size());
   }
 
  private:
@@ -188,6 +188,24 @@ class AprilGridDetector final : public Detector {
     }
     apriltag_detections_destroy(dets);
     if (static_cast<int>(seen.size()) < grid_.min_detected_tags) return Detection{};
+    return out;
+  }
+
+  // Without the tags that have a corner too near to the edge of the picture: partly outside it, a tag is still read, and its corners
+  // are put just inside (KI-35). Judged on the corners as handed out; the others do not change.
+  Detection away_from_the_edge(Detection all, cv::Size size) const {
+    if (grid_.edge_margin_px <= 0) return all;
+    Detection out;
+    for (std::size_t t = 0; t + 3 < all.image_points.size(); t += 4) {
+      const auto near = [&](const std::array<double, 2>& p) {
+        return std::min({p[0], p[1], size.width - 1 - p[0], size.height - 1 - p[1]}) < grid_.edge_margin_px;
+      };
+      const auto first = all.image_points.begin() + static_cast<std::ptrdiff_t>(t);
+      if (std::any_of(first, first + 4, near)) continue;
+      out.ids.insert(out.ids.end(), all.ids.begin() + static_cast<std::ptrdiff_t>(t), all.ids.begin() + static_cast<std::ptrdiff_t>(t + 4));
+      out.image_points.insert(out.image_points.end(), first, first + 4);
+    }
+    if (static_cast<int>(out.ids.size() / 4) < grid_.min_detected_tags) return Detection{};
     return out;
   }
 

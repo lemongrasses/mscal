@@ -7,6 +7,8 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <optional>
+#include <set>
 
 #include <opencv2/calib3d.hpp>
 #include <opencv2/imgcodecs.hpp>
@@ -93,6 +95,86 @@ TEST(AprilGridCorners, AreWhereTheBoardIsInXAndInY) {
     EXPECT_LT(std::abs(m.x / m.n), 0.1) << how << ", " << m.n << " corners";
     EXPECT_LT(std::abs(m.y / m.n), 0.1) << how << ", " << m.n << " corners";
   }
+}
+
+// ---- tags at the edge of the picture (KI-35)
+
+// Nine tags of 60 px, 18 px apart, straight in front of the camera; the first tag's corner at (x, y).
+cv::Mat tags_at(double x, double y, cv::Size size) {
+  Scene scene;
+  scene.checkerboard = false;
+  return scene.render(cv::Matx33d(60, 0, x, 0, 60, y, 0, 0, 1), size, 0.8, 2, 7);
+}
+
+targets::Detection search(const cv::Mat& img, int separate, std::optional<double> margin, bool fast) {
+  auto g = grid(separate, 1);
+  if (margin) g.edge_margin_px = *margin;
+  return targets::make_detector(targets::TargetConfig{g}, fast).value()->detect(img);
+}
+
+std::set<int> tags_of(const targets::Detection& d) {
+  std::set<int> out;
+  for (const int id : d.ids) out.insert(id / 4);
+  return out;
+}
+
+// The board turned by 20 degrees and moved over the left edge step by step. Straight, a cut tag of this size is hardly ever read.
+TEST(AprilGridEdge, ATagPartlyOutsideIsLeftOutAndTheOthersDoNotChange) {
+  Scene scene;
+  scene.checkerboard = false;
+  const double c = 60 * std::cos(20 * CV_PI / 180), s = 60 * std::sin(20 * CV_PI / 180);
+  std::map<std::string, int> outside_read;
+  for (int x = -20; x <= 0; x += 2) {
+    const cv::Matx33d H(c, -s, x + 3.6 * s, s, c, 30, 0, 0, 1);
+    const cv::Mat img = scene.render(H, {420, 480}, 0.8, 2, 7);
+    std::set<int> outside;  // tags with a true corner more than 1 px outside the picture
+    for (int id = 0; id < 9 * 4; ++id) {
+      const double u = id / 4 % 3 * Scene::kPitch + (id % 2), v = id / 4 / 3 * Scene::kPitch + (id % 4 / 2);
+      if (Scene::at(H, u, v).x < -1.5) outside.insert(id / 4);
+    }
+    for (const int separate : {0, 1}) {
+      for (const bool fast : {false, true}) {
+        const std::string how = std::to_string(separate) + (fast ? " half size" : "");
+        SCOPED_TRACE(how + ", " + std::to_string(x));
+        const auto all = search(img, separate, 0, fast), kept = search(img, separate, 4, fast), unsaid = search(img, separate, {}, fast);
+        const auto left = tags_of(kept);
+        for (const int tag : tags_of(all)) outside_read[how] += static_cast<int>(outside.count(tag));
+        for (const int tag : outside) EXPECT_EQ(left.count(tag), 0u) << tag;
+        EXPECT_GE(left.size(), 4u);
+        EXPECT_EQ(unsaid.ids, kept.ids);
+        EXPECT_EQ(unsaid.image_points, kept.image_points);
+        std::map<int, std::array<double, 2>> before;
+        for (std::size_t i = 0; i < all.ids.size(); ++i) before[all.ids[i]] = all.image_points[i];
+        for (std::size_t i = 0; i < kept.ids.size(); ++i) EXPECT_EQ(kept.image_points[i], before.at(kept.ids[i])) << kept.ids[i];
+      }
+    }
+  }
+  ASSERT_EQ(outside_read.size(), 4u);
+  for (const auto& [how, n] : outside_read) EXPECT_GE(n, 1) << how << ": none was read without the margin, so the test shows nothing";
+}
+
+TEST(AprilGridEdge, ATagInsideStaysUnlessItIsNearerThanTheMargin) {
+  const std::set<int> nine = {0, 1, 2, 3, 4, 5, 6, 7, 8}, without_left = {1, 2, 4, 5, 7, 8};
+  const double extent = 3 * 60 + 2 * 18;
+  for (const int separate : {0, 1}) {
+    SCOPED_TRACE(separate);
+    EXPECT_EQ(tags_of(search(tags_at(5, 30, {400, 300}), separate, {}, false)), nine);
+    EXPECT_EQ(tags_of(search(tags_at(3, 30, {400, 300}), separate, {}, false)), without_left);
+    EXPECT_EQ(tags_of(search(tags_at(3, 30, {400, 300}), separate, 2, false)), nine);
+    // The other three edges: 5 px and 3 px from the last pixel's centre.
+    EXPECT_EQ(tags_of(search(tags_at(399 - 5 - extent, 30, {400, 300}), separate, {}, false)), nine);
+    EXPECT_EQ(tags_of(search(tags_at(399 - 3 - extent, 30, {400, 300}), separate, {}, false)), (std::set<int>{0, 1, 3, 4, 6, 7}));
+    EXPECT_EQ(tags_of(search(tags_at(60, 3, {400, 300}), separate, {}, false)), (std::set<int>{3, 4, 5, 6, 7, 8}));
+    EXPECT_EQ(tags_of(search(tags_at(60, 299 - 3 - extent, {400, 300}), separate, {}, false)), (std::set<int>{0, 1, 2, 3, 4, 5}));
+  }
+}
+
+TEST(AprilGridEdge, WithFewerThanFourTagsLeftThereIsNoBoard) {
+  const cv::Mat img = tags_at(3, 3, {223, 300});  // both outer columns and the first row are too near: two tags are left
+  EXPECT_EQ(tags_of(search(img, 1, 0, false)).size(), 9u);
+  const auto none = search(img, 1, 4, false);
+  EXPECT_FALSE(none.found());
+  EXPECT_TRUE(none.ids.empty());
 }
 
 // ---- the drawing itself

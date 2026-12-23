@@ -98,6 +98,8 @@ Check the parts only you know:
 - **Target**: the board's rows, columns and square size; for an AprilGrid, click **Load Kalibr YAML…**.
   **Small black squares** can stay at "the program decides"; choose only when you know which is right for this board and camera. In a
   board file the same is `separateCorners: 1` (separate) or `0` (do not), and `tagBorderBits: 1` or `2`.
+  An AprilGrid tag with a corner nearer than 4 px to the edge of the picture is not used: partly outside, it is read with false
+  corners. `edgeMarginPx` in the board file sets another distance, 0 uses every tag.
   If another task already uses the same recording or camera, its target is copied.
 - **Settings**: e.g. `pinhole-equi` for a wide-angle lens.
   The mouse wheel scrolls the page; it changes a number or a choice only after you click into it.

@@ -60,6 +60,9 @@ Status validate(const TargetConfig& t) {
             if (a.tag_border_bits < 0 || a.tag_border_bits > 2) {
               return make_error("target.invalid", "tag_border_bits must be 0 (auto), 1 or 2");
             }
+            if (!(a.edge_margin_px >= 0.0) || !std::isfinite(a.edge_margin_px)) {
+              return make_error("target.invalid", "edge_margin_px must be >= 0 (0 = off)");
+            }
             if (a.tag_family != "tag36h11") {
               return make_error("target.unsupported", "only tag36h11 AprilGrids are supported");
             }
@@ -144,6 +147,9 @@ Result<TargetConfig> load_kalibr_yaml(const std::filesystem::path& path) {
         return make_error("target.invalid", "separateCorners must be 0, 1 or -1 (the program decides)");
       }
     }
+    if (auto edge = first_of(root, {"edgeMarginPx", "edge_margin_px"}); edge.IsDefined() && !edge.IsNull()) {
+      MSCAL_TRY(read_scalar(edge, "edgeMarginPx", &a.edge_margin_px));
+    }
     out = a;
   } else if (type == "checkerboard") {
     Checkerboard c;
@@ -186,6 +192,7 @@ nlohmann::json to_json(const TargetConfig& t) {
                                          {"tag_family", a.tag_family},
                                          {"min_detected_tags", a.min_detected_tags},
                                          {"subpix_window", a.subpix_window},
+                                         {"edge_margin_px", a.edge_margin_px},
                                          {"tag_border_bits", a.tag_border_bits},
                                          {"upsample", a.upsample},
                                          {"separate_corners", a.separate_corners},
@@ -220,6 +227,7 @@ Result<TargetConfig> from_json(const nlohmann::json& j) {
       a.tag_family = j.value("tag_family", std::string("tag36h11"));
       a.min_detected_tags = j.value("min_detected_tags", 4);
       a.subpix_window = j.value("subpix_window", 2);
+      a.edge_margin_px = j.value("edge_margin_px", 4.0);
       a.tag_border_bits = j.value("tag_border_bits", 0);
       a.upsample = j.value("upsample", 1);
       a.separate_corners = j.value("separate_corners", -1);

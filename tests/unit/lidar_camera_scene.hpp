@@ -12,6 +12,7 @@
 
 #include <opencv2/imgcodecs.hpp>
 
+#include "draws.hpp"
 #include "synthetic.hpp"
 
 namespace mscal::testing {
@@ -53,7 +54,7 @@ struct LidarCameraScene {
     std::mt19937 rng(seed);
     std::normal_distribution<double> e(0.0, noise);
     std::vector<cv::Vec3d> pts;
-    const auto jitter = [&](cv::Vec3d p) { return p + cv::Vec3d(e(rng), e(rng), e(rng)); };
+    const auto jitter = [&](cv::Vec3d p) { return p + draw_vec3(e, rng); };
     for (double x = -5; x <= 5; x += 0.03) {
       for (double y = -2.5; y <= 1.6; y += 0.03) pts.push_back(jitter({x, y, 6.0}));
     }

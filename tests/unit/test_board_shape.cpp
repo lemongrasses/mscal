@@ -84,7 +84,9 @@ std::vector<View> views(const targets::TargetConfig& board, const Made& m) {
         out_of_tag = q[i] - (q[tag] + q[tag + 1] + q[tag + 2] + q[tag + 3]) * 0.25;
         out_of_tag *= m.outwards_px / cv::norm(out_of_tag);
       }
-      v.image_points.emplace_back(cv::Point2d(q[i].x + noise(rng), q[i].y + noise(rng)) + out_of_tag);
+      const double dy = noise(rng);  // y first: draws.hpp
+      const double dx = noise(rng);
+      v.image_points.emplace_back(cv::Point2d(q[i].x + dx, q[i].y + dy) + out_of_tag);
     }
     out.push_back(std::move(v));
   }
