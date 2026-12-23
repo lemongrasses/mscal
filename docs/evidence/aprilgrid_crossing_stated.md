@@ -8,7 +8,7 @@ The corner is taken where the tag's corner and the small black square touch: two
 
 ## What is known already, so this is no blind test
 
-- T2: none of the kinds that got worse had a gap of 0. So (a) below is likely to pass. New values, seeds and one more tilt are used, and small tags are in.
+- T2: none of the kinds that got worse had a gap of 0. So (a) below is likely to pass. New values and seeds are used, finer steps of bleeding, and small tags are in.
 - The rig's board, measured by the managing session on three close photos of the owner: at seven junctions the small squares touch; gap 0.0 +- 0.1 mm. This session has not looked at the photos.
 - The rig's own recordings were used to find the crossings. They prove nothing new.
 
