@@ -490,11 +490,11 @@ void SimplePage::say(const QString& headline, Tone tone, const QString& hint, co
                      const QStringList& details) {
   headline_->setText(headline);
   panel_->set_tone(tone);
+  clock_sign_->show_for(ask.ask);
   panel_->set_hint(hint);
   hint_->setToolTip({});
   picture_of_hint_->show_instruction(ask);
   panel_->show_picture(BoardPicture::draws(ask));
-  clock_sign_->show_for(ask.ask);
   notes_->setText(notes.join("\n\n"));
   notes_->setVisible(!notes.isEmpty());
   cautions_->show_lines({});

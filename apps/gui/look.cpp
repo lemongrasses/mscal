@@ -310,7 +310,7 @@ void StatePanel::fit() {
     f.setPointSizeF(pt * k), f.setBold(bold);
     if (w->font().pointSizeF() != f.pointSizeF() || w->font().bold() != bold) w->setFont(f);
   };
-  size(headline_, wide ? 3.0 : 2.1, true), size(hint_, (wide ? 1.8 : 1.4) * (hint_->text().size() > 100 ? 0.8 : 1), false);
+  size(headline_, wide ? 3.0 : 2.1, true), size(hint_, (wide ? 1.8 : 1.4) * (hint_->text().size() > 100 || (hint_sign_ && !hint_sign_->isHidden()) ? 0.8 : 1), false);
   for (auto* w : larger_) {
     size(w, wide ? 1.4 : 1.0, false);
     for (auto* c : w->findChildren<QWidget*>()) size(c, wide ? 1.4 : 1.0, false);

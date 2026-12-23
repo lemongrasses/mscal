@@ -23,6 +23,8 @@
 #include <QPlainTextEdit>
 #include <QPainter>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSpinBox>
 
 #include "collect_scene.hpp"
@@ -835,7 +837,7 @@ TEST(ClockSigns, StandBesideTheSentenceAndNeverInstead) {
     const std::string words = engine::sentence({ask});
     SCOPED_TRACE(words);
     const bool clock = words.find("clock") != std::string::npos;
-    panel.set_hint(QString::fromStdString(words)), panel.show_picture(BoardPicture::draws({ask})), sign->show_for(ask);
+    sign->show_for(ask), panel.set_hint(QString::fromStdString(words)), panel.show_picture(BoardPicture::draws({ask}));
     EXPECT_EQ(sign->isVisible(), clock);
     if (!clock) continue;
     ASSERT_TRUE(sign->shown().has_value());
@@ -1083,6 +1085,9 @@ TEST_F(GuiSimpleCorner, ShownTheSameWayAgainNotFarEnoughOut) { comes_back(28, "F
 
 // KI-21: what times each stream is under Details while collecting and after the check. Once opened it stays open while the numbers change.
 TEST_F(GuiSimple, DetailsSayWhatTimesTheCameraAndTheImu) {
+  const ui_test::TypeOfHeight desktop(ui_test::kDesktopType);  // whether all of it is in sight depends on it (KI-33)
+  SCOPED_TRACE("type " + desktop.text());
+  ASSERT_EQ(desktop.height, ui_test::kDesktopType);
   {
     auto e = Engine::create_workspace(root_ / "ws", "ws", model::WorkspaceKind::Project).value();
     CollectSettings s;
@@ -1119,6 +1124,25 @@ TEST_F(GuiSimple, DetailsSayWhatTimesTheCameraAndTheImu) {
     EXPECT_TRUE(b("simple_compute")->isEnabled());
     EXPECT_EQ(b("simple_compute")->property("role").toString().toStdString(), ask == engine::Ask::PressCompute ? "main" : "") << st.verdict.next;
     if (ask == engine::Ask::CameraClockCheckedStill) shot("ci_0_clock_checked");
+  }
+  // The sign of a clock takes room beside the sentence: in a low window all that stands below it stays in sight, "Details" and the note
+  // about the distance too.
+  w_->resize(1280, 670);  // what the bars of a desktop leave of a screen 720 high
+  engine::CameraImuCaptureStatus met;
+  met.frames_seen = met.frames_detected = met.frames_in_area = 900, met.rate_rms = {0.44, 0.52, 0.39}, met.excitation = {0.35, 0.4, 0.5};
+  met.intrinsics_adopted = met.enough = met.stretches_enough = true, met.imu_support = 1, met.correlation = 0.97;
+  for (const auto ask : {engine::Ask::CameraClockFailed, engine::Ask::ImuClockFailed, engine::Ask::CameraClockChecked, engine::Ask::ImuClockChecked,
+                         engine::Ask::CameraClockCheckedStill, engine::Ask::ImuClockCheckedStill}) {
+    st.verdict = engine::judge_camera_imu(met, 74);
+    ASSERT_EQ(st.verdict.notes.size(), 1u);
+    st.verdict.enough = ask == engine::Ask::CameraClockCheckedStill || ask == engine::Ask::ImuClockCheckedStill;
+    st.verdict.ask = {ask}, st.verdict.next = engine::sentence({ask});
+    st.camera_hz = 20, st.imu_hz = 200, st.elapsed_s = 74, st.timed = {"IMU: timed by arrival (its clock jumps)"};
+    page().show_status(st);
+    for (int i = 0; i < 8; ++i) QApplication::processEvents();
+    EXPECT_TRUE(page().findChild<ClockSign*>()->isVisible() && b("simple_details")->isVisible());
+    EXPECT_EQ(w_->height(), 670);
+    EXPECT_EQ(page().findChild<QScrollArea*>("simple_scroll")->verticalScrollBar()->maximum(), 0) << st.verdict.next;
   }
   const auto says_both = [&] {
     const std::string t = text("simple_details_text");
