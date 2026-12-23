@@ -212,8 +212,9 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   and gives the same focal length to 0.0000001 px (measured on the PC, nine sets of pictures).
 - **Built 2026-12-23 for the next version:** the trial fit while collecting is solved that way: 0.25 s instead of 15 s with 55 pictures (PC). When it fails, or its error is above the limit, it is done again in full. The check after Stop stays full.
   In 12 runs over real recordings ENOUGH, every bar and the pictures left out were the same at every picture. Rule (written first) and result: `docs/evidence/benchmark_plan.md`, amendment 9g.
-- No gain where the error is above the limit, as on the rig's AprilGrid of 2026-12-11: then both are solved.
-- Not measured again: how long "Nearly there" stands on the page now, and closing a collection while a fit runs. Nor anything on the Jetson. A lens the trial's model does not fit was not tested.
+- **The gain depends on the error being under ENOUGH's limit (0.95 px while collecting).** Above it both are solved, which takes as long as before and a little more. So on the
+  rig's AprilGrid of 2026-12-11 (the board that seems bent, error around 1 px): 50 of 51 pictures. And on TUM-VI's fisheye lens, which the trial's model does not fit: all 85, with the same answer both ways.
+- Not measured again: how long "Nearly there" stands on the page now, and closing a collection while a fit runs. Nor anything on the Jetson.
 - **What that guard does not cover:** a fast fit with a small error is not solved a second time. When LU cannot solve the equations it takes no step, and OpenCV ends as
   if it were done. The error shown is then still the true one of that camera, but tilt and principal point may not be the best ones, and nobody is told. (Read in OpenCV's
   source, 4.5.4 and 4.8.0.)

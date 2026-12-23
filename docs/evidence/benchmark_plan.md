@@ -1105,3 +1105,21 @@ Controls, fast fit made wrong on purpose; at pictures that kept the fast result:
 All six differ, none is void: the comparison sees a wrong fit. The guard alone would not have caught them: with the principal point held it never fell back.
 
 The whole trial, 55 pictures, PC alone, median of 5: EuRoC `cam_april` cam0 14.95 s in full, 0.25 s fast (two solves each); `cam_checkerboard` cam0 12.83 s and 0.23 s. QR instead of LU, one solve: 0.57 s and 0.72 s against 0.13 s and 0.23 s. Not measured on the Jetson.
+
+**Addition to 9g (2026-12-23, 09:16), made after the result above and before its run.** The planned hard case with a fisheye lens, TUM-VI `calib-cam2_512` cam0, gave 4 pictures and no trial. In its place: TUM-VI `calib-cam1_1024`, cam0 and cam1.
+
+- **Why this one:** of the five TUM-VI recordings at 1024 px it has by far the most pictures the page would take: 49 (cam0) and 54 (cam1); the others 17 to 22. They were counted without making a trial. What a trial gives on it was not known when it was chosen.
+- **Judged as 9g:** rows 1 to 4 at pictures that kept the fast result, and row 9. A difference keeps the fast way off, and the code does not land as it is. If the guard falls back at every picture, it is again "not tested by this".
+- The fast trial before the guard is reported beside it, as in row 8: with this lens the error may be above the limit throughout.
+- Same program, same settings, data read-only. No controls again: they are of the same program.
+
+**Result of the addition (09:26): again not tested by the rule, but the fast fits themselves agree.** With this lens the trial's error is 2.6 px and more, far above the limit, so the guard fell back at every picture.
+
+| Recording | taken | compared | kept fast | fell back (error) | fast before the guard: 1 to 4 differ | error, largest difference | tilt | principal point | reach |
+|---|---|---|---|---|---|---|---|---|---|
+| TUM-VI `calib-cam1_1024` cam0 | 49 | 40 | 0 | 40 | 0, 0, 0, 0 | 5e-08 px | 1e-07° | 4e-07 px | 3e-07 px |
+| TUM-VI `calib-cam1_1024` cam1 | 54 | 45 | 0 | 45 | 0, 0, 0, 0 | 3e-08 px | 6e-08° | 2e-06 px | 1e-06 px |
+
+- On these two the page takes the full fit every time, so the fast one cannot change what it says. There is no gain in time either.
+- "Not solved" did not happen here either.
+- The proof and this addition ran on fa50db1 with this change. The commits that came onto the main line since then, up to 31ebaef, do not touch the trial's code (compared file by file); the full suite was run again on both together.
