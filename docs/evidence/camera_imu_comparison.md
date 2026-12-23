@@ -634,7 +634,7 @@ follows from its bracket (about 0.5 mm, if the rig was built like that), the IMU
 - **"Distance from the CAD stretch"** = the shortest distance from the result (the camera's place in the IMU's axes, -R^T t) to the straight line between these two points.
 - If the sensing point is the middle of the module instead, the stretch lies 17 mm further back and 15.5 mm less to the side. So the reference itself is open by about 23 mm, and by 2.5 mm in z.
 
-*Axes (added 2026-12-23, evening).* The helper expected the camera's axes, in the IMU's, at x = -Y, y = -Z, z = +X, for a camera hanging bottom-up whose picture is as the sensor gives it. The owner has told the managing session that the pictures in this data are turned over by them ("told by the owner 2026-12-23, kind of turn (180 deg) not yet confirmed").
+*Axes (added 2026-12-23, evening).* The helper expected the camera's axes, in the IMU's, at x = -Y, y = -Z, z = +X, for a camera hanging bottom-up whose picture is as the sensor gives it. The owner has told the managing session that the pictures in this data are turned over by them (told by the owner 2026-12-23; confirmed the same evening by the managing session from the camera driver's own files on the Jetson: `reverse_x` and `reverse_y` are both on, so the turn is 180 deg, made in the camera's pipeline). The camera is a Basler a2A1920-51gc, 3.45 um a pixel: 2424 px is 8.36 mm, 2377.6 px is 8.20 mm.
 With a turn of 180 deg the expectation is x = +Y, y = +Z, z = +X, and that is what the rig's own runs of that day give within about 1 deg (from the managing session). The pixel format `bayer_bggr8` would fit a sensor with an RG pattern read out reversed both ways: a lead, not checked.
 The accelerometer's z has a median of -9.5 m/s2 in 170834, so the IMU's z points down on the rig as it is held ("read from the IMU file", by the managing session). The positions do not change.
 
@@ -802,6 +802,18 @@ Expected: they are not, or a small part. The table of the three methods stays as
 | Board found | 5706 of 6106 pictures (93 %) | none | |
 
 So of the day's two recordings one counts, as uneven (170834), and this steady one does not. **There are not two of a kind; the rule chooses nothing.** The limit is not lowered. What follows of it is information.
+
+**Why is the correlation of 174713 only 0.855? Written before it is looked at (18:13).** An experiment on stored corners, `research/camera_imu/e45_correlation.py`, 2424 px. **It explains the failure and does not make the recording count.** Known beforehand: with whole boards only the correlation of 170834 went from 0.967 to 1.000;
+the halves of the rig's own run are 3.7 ms apart in time shift here, 0.2 ms on 170834 (told by the managing session as the reason for the question; nothing else of that run is known). About 20 pictures are missing, all after 170 s; the driver keeps "the latest picture only", a possible source of that, a lead.
+
+| Candidate | What is looked at | It is the cause if |
+|---|---|---|
+| **Boards seen in part** | only pictures with the whole board; as a control three random draws of as many | the correlation is at least 0.9, and in no draw |
+| **It is low in parts only** | ten stretches of 30 s, each by itself | at most three stretches are below 0.9, and the others together have at least 0.9 |
+| **The time shift wanders** | the shift of each stretch | the shifts lie over 2 ms apart, and the correlation with each stretch at its own shift is at least 0.9 while with one shift for all it is not |
+| **The missing pictures** | pairs of pictures within 1 s of a missing one, against the rest | without them the correlation is at least 0.9 |
+
+More than one can hold. If none does, the cause is open. Expected: boards seen in part are the cause; a wandering shift of a few milliseconds is not, as it is short against turning that takes seconds; 20 missing pictures are too few.
 
 ## Still to be written
 
