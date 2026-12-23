@@ -87,7 +87,7 @@ Points 1 to 3 are from the Python reference (`research/camera_imu/e36_bad_triple
    Built again from this description on 2026-12-23 and run on rig 3: "with" and "without" each give what they gave before (219 values, 0 differ, apart from two ids that are new in every run); the two differ
    from each other in 61.
 
-   > **UNDER RE-CHECK since 2026-12-23, 10:42. The decision below is open again.** The two tables below were made with a simulated picture error of 0.5 px, the default of the script; the value the research chose for the
+   > **UNDER RE-CHECK since 2026-12-23, 10:42. The decision below was opened again; the new run is through and its result stands under this rule: the 6 sigma rule comes out.** The two tables below were made with a simulated picture error of 0.5 px, the default of the script; the value the research chose for the
    > rig is 0.18 px. The pictures were about twice as wrong as the rig's (0.55 deg of turning error in the program, the rig has 0.20 to 0.25). The numbers hold for what was simulated, not for the rig's noise.
    > The run is made again with 0.18 px. **The rule for the decision, by the managing session, written at 10:42 before any number of the new run was seen:**
    >
@@ -97,7 +97,43 @@ Points 1 to 3 are from the Python reference (`research/camera_imu/e36_bad_triple
    >   (Read as: the largest step of all ten seeds against a tenth of the middle clean error of the ten.)
    > - K1 and K2 hold: the rule stays. K1 does not hold: the rule comes out of the method (weights only). K1 holds and K2 does not: decided afterwards, and marked so.
 
-   Tested in simulation, truth known, with the Python reference (`research/camera_imu/e37_six_sigma.py`, seeds 1 to 3, 120 s; the clean recordings are already 0.08 to 0.19 deg and 1.8 to 3.3 mm off,
+   **Result of the run with 0.18 px (simulation, Python reference, seeds 1 to 10; judged 11:19 by the rule above): K1 does not hold.** Each cell: with the rule / weights only; bold: the lever arm is nearer with the rule.
+
+   | Seed | No wrong picture | About 1 % wrong (not judged) | About 5 % wrong | About 15 % wrong |
+   |---|---|---|---|---|
+   | 1 | 0.139 deg, 2.60 mm | 0.141 / 0.145 deg; **2.84** / 2.86 mm | 0.129 / 0.122 deg; **3.58** / 3.62 mm | 0.144 / 0.200 deg; **2.81** / 3.20 mm |
+   | 2 | 0.042 deg, 1.56 mm | 0.047 / 0.039 deg; 1.55 / 1.55 mm | 0.052 / 0.038 deg; **1.14** / 1.33 mm | 0.059 / 0.039 deg; **1.67** / 2.03 mm |
+   | 3 | 0.011 deg, 2.00 mm | 0.015 / 0.014 deg; 1.98 / 1.94 mm | 0.016 / 0.015 deg; **1.93** / 2.05 mm | 0.023 / 0.098 deg; **2.22** / 2.84 mm |
+   | 4 | 0.063 deg, 1.59 mm | 0.068 / 0.053 deg; **1.66** / 1.82 mm | 0.060 / 0.021 deg; **1.88** / 2.15 mm | 0.036 / 0.089 deg; **3.01** / 3.65 mm |
+   | 5 | 0.035 deg, 1.54 mm | 0.036 / 0.047 deg; **1.59** / 1.62 mm | 0.031 / 0.005 deg; 1.55 / 1.47 mm | 0.058 / 0.028 deg; 2.57 / 2.50 mm |
+   | 6 | 0.134 deg, 1.67 mm | 0.136 / 0.137 deg; 1.60 / 1.44 mm | 0.126 / 0.113 deg; 1.69 / 1.62 mm | 0.108 / 0.085 deg; **3.14** / 3.26 mm |
+   | 7 | 0.075 deg, 1.79 mm | 0.079 / 0.073 deg; 1.86 / 1.86 mm | 0.077 / 0.103 deg; **2.11** / 2.35 mm | 0.085 / 0.174 deg; **2.50** / 4.11 mm |
+   | 8 | 0.089 deg, 1.52 mm | 0.093 / 0.094 deg; **1.55** / 1.58 mm | 0.097 / 0.072 deg; 2.67 / 2.44 mm | 0.086 / 0.054 deg; 4.03 / 3.67 mm |
+   | 9 | 0.051 deg, 1.28 mm | 0.059 / 0.052 deg; **1.24** / 1.31 mm | 0.075 / 0.069 deg; **1.55** / 1.71 mm | 0.044 / 0.085 deg; **3.32** / 3.49 mm |
+   | 10 | 0.094 deg, 1.44 mm | 0.109 / 0.115 deg; **1.56** / 1.57 mm | 0.123 / 0.132 deg; 1.85 / 1.81 mm | 0.129 / 0.160 deg; **2.23** / 2.46 mm |
+
+   - **K1: nearer with the rule in 14 of 20 cases; 15 were asked.** 6 of 10 at 5 %, 8 of 10 at 15 %. One case short is still short. In the turning, not part of K1, it is nearer in 8 of 20 (2 at 5 %, 6 at 15 %).
+   - All corners pushed to one side (1, 5 and 15 %, not judged): the rule leaves nothing out, both are the same in all 30 cases.
+
+   | Seed | Step, one picture crosses | Pictures left out, before -> after | Step, several cross |
+   |---|---|---|---|
+   | 1 | 0.0011 deg, 0.006 mm | 18 -> 23 | 0.0017 deg, 0.055 mm |
+   | 2 | 0.0009 deg, 0.008 mm | 31 -> 36 | 0.0036 deg, 0.075 mm |
+   | 3 | 0.0012 deg, 0.006 mm | 11 -> 14 | 0.0059 deg, 0.050 mm |
+   | 4 | 0.0009 deg, 0.022 mm | 33 -> 38 | 0.0045 deg, 0.105 mm |
+   | 5 | 0.0006 deg, 0.004 mm | 20 -> 28 | 0.0083 deg, 0.118 mm |
+   | 6 | 0.0009 deg, 0.007 mm | 20 -> 22 | 0.0025 deg, 0.012 mm |
+   | 7 | 0.0010 deg, 0.009 mm | 12 -> 15 | 0.0032 deg, 0.030 mm |
+   | 8 | 0.0008 deg, 0.009 mm | 27 -> 33 | 0.0037 deg, 0.060 mm |
+   | 9 | 0.0012 deg, 0.006 mm | 29 -> 36 | 0.0044 deg, 0.099 mm |
+   | 10 | 0.0014 deg, 0.015 mm | 33 -> 35 | 0.0039 deg, 0.025 mm |
+
+   - **K2: holds for the lever arm** (largest step 0.118 mm; a tenth of the middle clean error is 0.158 mm) **and not for the turning** (0.0083 deg against 0.0069). The largest step is one of 8 pictures at once; the test brought 2 to 8
+     together, not 2 to 4 as K2 says. Of the steps of 2 to 4 pictures the largest is 0.0059 deg and 0.050 mm, inside the limit. With weights only: at most 0.0001 deg and 0.0012 mm.
+   - **What follows, by the rule written before:** no use shown at the rig's noise, so the rule comes out of the method, as a versioned change with its tests. Until that is done the program (1.0.0) still has it. K2 does not matter
+     for that.
+
+   The first run, with the wrong picture error (0.5 px), kept as it was. Tested in simulation, truth known, with the Python reference (`research/camera_imu/e37_six_sigma.py`, seeds 1 to 3, 120 s; the clean recordings are already 0.08 to 0.19 deg and 1.8 to 3.3 mm off,
    as every picture has an error of its own). The decision is below the tables.
 
    *Grossly wrong pictures.* The board taken for one turned by 90 deg, distance from the truth for seeds 1 / 2 / 3:
