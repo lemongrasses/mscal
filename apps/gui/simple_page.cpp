@@ -332,6 +332,11 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   clock_sign_ = new ClockSign;
   clock_sign_->setObjectName("simple_clock_sign");
   panel_->add_sign(clock_sign_);
+  wait_sign_ = new StateSign(34);  // the ring with dots: the program is at work
+  wait_sign_->setObjectName("simple_wait_sign");
+  wait_sign_->set_tone(Tone::Busy);
+  wait_sign_->hide();
+  panel_->add_sign(wait_sign_);
   missing_ = new MissingPicture;
   missing_->setObjectName("simple_missing");
   panel_->add_sign(missing_);
@@ -509,6 +514,7 @@ void SimplePage::say(const QString& headline, Tone tone, const QString& hint, co
   headline_->setText(headline);
   panel_->set_tone(tone);
   clock_sign_->show_for(ask.ask);
+  wait_sign_->setVisible(ask.ask == engine::Ask::HoldOn);
   missing_->show_for(BoardPicture::draws(ask) ? engine::Missing::Nothing : missing, ask.axis, engine::uses_lidar(kind_));
   panel_->set_hint(hint);
   hint_->setToolTip({});
@@ -789,6 +795,8 @@ void SimplePage::start_or_stop() {
   collector_ = std::move(c).value();
   shown_ = 0, compute_next_ = false, was_enough_ = false;
   view_->set_text(how_to(kind_));
+  // The rig's movement goes on until the first picture is there. For the camera the band has a moving picture by then: one at a time.
+  if (engine::uses_imu(kind_)) view_->show_tour(kind_, how_to_in_short(kind_));
   set_stage(Stage::Collecting);
   timer_.start();
   poll();
@@ -939,6 +947,7 @@ void SimplePage::poll() {
 void SimplePage::show_status(const engine::CollectStatus& s) {
   collected_ = s.verdict.bars, too_short_ = s.verdict.too_short;
   show_bars(collected_);
+  if (view_->touring() && s.state != CollectState::Connecting && s.state != CollectState::Recording) view_->set_text(how_to(kind_));  // over, without a picture
   view_->set_map(s.verdict.map);
   const bool now = s.state == CollectState::Recording;  // nothing to do any more after Stop
   view_->set_turns(s.verdict.turns, now ? s.verdict.ask.ask : engine::Ask::Other, kind_, now ? s.verdict.short_of : engine::Missing::Nothing);

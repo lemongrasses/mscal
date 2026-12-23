@@ -274,11 +274,11 @@ TurnPicture::What TurnPicture::what(const engine::CollectTurns& t, engine::Ask a
     else if (w.turn = t.turn[static_cast<std::size_t>(t.next)]; w.turn != engine::RigTurn::Unknown) w.does = ask == Ask::TurnSlower ? Does::Slower : Does::Turn;
   } else if (ask == Ask::OneAxisAtATime) {
     w.does = Does::OneByOne;
-  } else if (ask == Ask::KeepTurning || ask == Ask::KeepTurningForScans) {
+  } else if (ask == Ask::KeepTurning || ask == Ask::KeepTurningForScans || (ask == Ask::KeepMoving && w.axes_only)) {
     w.does = Does::EveryAxis;
   } else if (ask == Ask::ChangeSpeed) {
     w.does = Does::StopsAndTurns;
-  } else if (ask == Ask::KeepBoardInMiddle) {
+  } else if (ask == Ask::KeepBoardInMiddle || (ask == Ask::SeeBoardMore && !w.axes_only)) {
     w.does = Does::BoardInMiddle;
   } else if (ask == Ask::PressCompute && short_of == engine::Missing::Pushing && !w.axes_only) {
     w.does = Does::Push;  // while a clock is checked the page asks to keep turning: then the words of the note only

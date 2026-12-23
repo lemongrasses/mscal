@@ -985,6 +985,7 @@ class SimplePage : public Page {
   StatePanel* panel_;             // the headline, the hint and all below them
   BoardPicture* picture_of_hint_;
   ClockSign* clock_sign_;
+  StateSign* wait_sign_;  // the program is at work: nothing to do but hold on
   MissingPicture* missing_;
   Cautions* cautions_;
   QScrollArea* side_;             // around it
