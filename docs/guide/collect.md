@@ -15,10 +15,15 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
    enough; the axis to turn about now is bright orange, with ⟲⟳ beside it. A ring is full when its bar is. After you have turned about two axes, a
    small moving camera at the right shows what that turn is on your rig: **nod up and down** (the lens goes up and down), **turn left and
    right** (it goes from side to side) or **tilt sideways** (the rig rolls about the way the camera looks). It shows which way, not how fast or
-   how far. No moving camera while an axis is orange: mscal cannot tell yet which turn that is. The axis is still asked for.
+   how far; only when the page asks for slower turns does it move slower, with the word **slower** beside it. No moving camera while an axis is
+   orange: mscal cannot tell yet which turn that is. The axis is still asked for.
+   The same place shows the other things the page asks for while you collect: the turns one after the other with a rest between them (one axis
+   at a time), one after the other without a rest (keep turning until the time is full), or an orange frame that moves around a board (keep the
+   board in the middle of the picture). After **Stop** nothing moves there.
 4. **3 LiDAR + IMU** (from a recording for now: choose it in **Settings…**). Record where walls and corners are around the
    LiDAR, turning the rig back and forth about every axis and starting and stopping the turns, for half a minute or more.
-   The picture shows the newest scan from above, with the same rings as step 2. Its result is a **candidate**: it can pass
+   The picture shows the newest scan from above, with the same rings as step 2. How the IMU lies on the rig is not known here, so the small
+   moving picture beside them shows the IMU's own axes instead of a camera: a turn about one of them, faster, one after the other, or with stops. Its result is a **candidate**: it can pass
    its checks, but its accuracy is not formally accepted. The page says "Passed, as a candidate" and **Use as a candidate**,
    and never "Calibrated". It does not need step 1.
 

@@ -21,6 +21,10 @@ struct Eye {
 Eye from_front(double around, double above);   // [rad] the lens towards us
 Eye from_behind(double around, double above);  // past the camera at what it looks at
 
+// The IMU's axes, wherever they are drawn as such: seen from above between x and y, x to the lower left, y to the lower right, z up. A
+// right-handed set, as the arrows printed on an IMU are. In lengths of an axis, x to the right and y down.
+QPointF from_above(const V& p);
+
 using Place = std::function<QPointF(const V&)>;  // where a point is drawn
 // The camera, 1.56 x 1 x 0.8 and a lens as long as 0.6, turned about one of its axes.
 void draw_camera(QPainter& g, const Place& on, const Eye& eye, int axis, double angle);
