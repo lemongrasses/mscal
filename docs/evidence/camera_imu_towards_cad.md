@@ -127,3 +127,74 @@ Halves, for the variants not in the program's table:
 | 12 | 0.23 deg, 51.1 mm, 0.18 ms | 0.21 deg, 9.6 mm, 0.05 ms |
 
 What I had expected and was wrong about: the rule for bad poses helps today's method only partly.
+
+## Result 3: the places, read off last (19:17, 2026-12-23)
+
+**To be read first:** the distances on 170834 with variants 1 to 6 were known before the plan was written; and the deciding number does not separate the focal lengths. 174713 does not count under the choice rule. Everything here is a **candidate of an experiment**: nothing is passed or proposed for use. "CAD" is the distance to the CAD stretch (*CAD reference, IMU placement inferred, not confirmed by the owner*), "tape" to (+70, +50, -30) mm. Places are the camera's in the IMU's axes, mm.
+
+### Kind (a), without the CAD: each recording
+
+| No. | 170834 | CAD / tape | 174713 | CAD / tape | Apart |
+|---|---|---|---|---|---|
+| 1 today, 2424 px (**worse**) | (-89.5, +44.9, -1.0) | 150 / 162 | (-24.7, +50.5, -13.9) | 84 / 96 | 66 mm |
+| 2 refined, 2424 | (+62.3, +53.0, -11.2) | 11.2 / 20.6 | (+62.1, +50.8, -18.0) | 9.5 / 14.4 | 7.2 |
+| 3 gyro attitude, 2424 | (+60.8, +52.0, -11.4) | 11.7 / 20.8 | (+60.1, +50.5, -16.1) | 10.3 / 17.1 | 4.9 |
+| 4 today, 2378 px (**worse**) | (-43.2, +42.9, -19.5) | 103 / 114 | (+4.4, +47.5, -29.9) | 57 / 66 | 49 |
+| 5 refined, 2378 | (+99.7, +50.6, -28.6) | 18.7 / 29.8 | (+97.7, +48.5, -33.5) | 21.2 / 27.9 | 5.7 |
+| 6 gyro attitude, 2378 | (+98.6, +49.3, -28.2) | 18.4 / 28.7 | (+97.0, +48.5, -32.5) | 20.3 / 27.2 | 4.7 |
+| 7 today, least tags* (**worse**) | (-17.3, +51.2, +3.3) | 80 / 93 | (+2.4, +49.6, -8.3) | 58 / 71 | 23 |
+| 8 refined, least tags* | (+60.3, +52.7, -12.6) | 10.4 / 20.1 | (+61.1, +49.0, -18.3) | 11.2 / 14.7 | 6.9 |
+| 9 gyro attitude, least tags* | (+61.2, +51.3, -13.8) | 10.7 / 18.5 | (+62.3, +51.3, -16.5) | 9.5 / 15.6 | 3.0 |
+| 10 gyro attitude, counted | (+60.7, +50.5, -12.7) | 12.0 / 19.7 | (+61.7, +50.7, -16.5) | 10.0 / 15.9 | 3.9 |
+| 11 focal length unknown | (+85.1, +51.3, -13.8) | 10.7 / 22.2 | (+87.3, +50.8, -17.0) | 9.8 / 21.7 | 4.0 |
+| 12 and board's size | (+76.6, +50.8, -13.5) | 11.3 / 17.8 | (+86.5, +50.9, -17.0) | 9.6 / 21.0 | 10.6 |
+
+\* The quantity of the rule was chosen on both recordings, of the same rig, board and day.
+
+### Kind (a), the candidates: both recordings together (for refined there is no such solve; see its two rows above)
+
+| No. | Place | CAD / tape | Halves | From exactly parallel axes | Shift 170834 / 174713 |
+|---|---|---|---|---|---|
+| 3 | (+61.3, +49.8, -14.4) | 11.7 / 17.8 | 0.19 deg, 4.8 mm | 0.98 deg | -13.27 / -21.61 ms |
+| 6 | (+96.8, +46.9, -32.1) | 20.8 / 27.0 | 0.25 deg, 1.8 mm | 1.04 deg | -13.27 / -21.60 |
+| 9* | (+61.8, +50.3, -14.4) | 11.2 / 17.7 | 0.25 deg, 4.6 mm | 0.95 deg | -13.25 / -21.61 |
+| 10 | (+61.1, +50.0, -13.1) | 12.1 / 19.1 | 0.06 deg, 6.0 mm | 1.00 deg | -13.37 / -21.61 |
+| 11 | (+86.7, +49.9, -15.1), 1.42 % shorter focal length | 11.3 / 22.4 | 0.19 deg, 8.2 mm | 0.98 deg | -13.27 / -21.61 |
+| 12 | (+85.7, +50.0, -14.9), 1.41 %, board 0.39 % smaller | 11.3 / 21.7 | 0.19 deg, 5.5 mm | 0.98 deg | -13.27 / -21.61 |
+
+The solve itself states 0.3 to 0.5 mm (2 mm along x for 11 and 12); the 5 to 14 mm between the recordings show that this is far too small. The program's checks do not exist for these solves.
+
+### Kind (b), with the CAD given: closeness is by construction and no evidence
+
+The deciding number against the free place of the *other* recording (mm/s; range 95 %):
+
+| Given | 2424 px | 2378 px |
+|---|---|---|
+| b1 the whole place, middle | +1.11 (+0.51 to +1.86) **worse** | +2.15 (+1.45 to +4.01) **worse** |
+| b1 near end (sensor) | +0.66 (+0.16 to +1.43) **worse** | +3.66 (+2.53 to +6.38) **worse** |
+| b1 far end | +2.41 (+1.37 to +3.08) **worse** | +1.20 (+0.86 to +2.72) **worse** |
+| b2 y and z only | +0.70 (+0.23 to +1.36) **worse**; x comes out +62.2 | +1.28 (+0.77 to +2.40) **worse**; x comes out +99.1 |
+| b3 weighted | 0.00, not told apart; place (+61.3, +49.8, -14.5) | -0.03, not told apart; place (+96.7, +46.9, -31.9) |
+
+So the recordings speak against the CAD's exact place, with both calibrations, by more than chance. b3 changes nothing, as the solve trusts itself far more than the CAD (its stated error is too small, see above). Rotation and shift are those of (a) by construction.
+
+### Information: gyro attitude on the three recordings of 2026-12-22 together (the board bulged then, so it says less)
+
+| No. | Place | CAD / tape | Halves | First against last recording |
+|---|---|---|---|---|
+| 3 | (+55.2, +56.6, -13.4) | 8.1 / 23.2 | 0.24 deg, 9.0 mm | 0.38 deg, 16.6 mm |
+| 6 | (+97.5, +53.2, -35.9) | 20.8 / 28.3 | 0.25 deg, 9.3 mm | 0.41 deg, 23.4 mm |
+| 9, N = 17 | (+56.0, +55.8, -14.1) | 7.7 / 21.9 | 0.24 deg, 9.1 mm | 0.25 deg, 18.4 mm |
+| 9, N = 22 | (+55.4, +55.4, -13.7) | 8.4 / 22.5 | 0.31 deg, 10.3 mm | 0.26 deg, 18.5 mm |
+| 10 | (+56.1, +56.6, -14.7) | 6.8 / 21.7 | 0.49 deg, 2.5 mm | 0.36 deg, 16.9 mm |
+| 11 | (+76.4, +56.8, -13.8), 0.98 % shorter | 6.9 / 18.7 | 0.24 deg, 8.3 mm | 0.38 deg, 19.9 mm |
+| 12 | (+71.5, +56.8, -13.6), 0.86 %, board 1.07 % smaller | 7.1 / 17.8 | 0.24 deg, 8.4 mm | 0.38 deg, 19.2 mm |
+
+## What this answers
+
+1. **Yes: without using the CAD, today's recordings come out about 10 to 21 mm from where the CAD says**, with nine of the twelve ways of calculating. The one that does not is today's method (57 to 150 mm).
+2. **Which of the nine is right along the view (x) is not decided:** +61 mm with 2424 px, +97 mm with 2378 px, +86 mm when the accelerometer finds the focal length. The CAD cannot decide it either: its own stretch is 27.5 mm long in x, because it does not say where in the lens the camera's centre is. What decides it is a camera calibration that can be trusted.
+3. **Across the view, y hardly depends on the variant, z only on the calibration:** y is +47 to +50 mm (both recordings together) where the CAD says +60; z is -13 to -15 mm with 2424 px and -32 with 2378 px, where the CAD says -20. The gap in y is open. One candidate is the CAD's IMU: if the sensing point is the middle of the module, the CAD's y would be 15.5 mm less, +44.6. That is **not** taken as an explanation here, only as the question to ask the owner.
+4. **The rotation is about 1 deg from exactly parallel axes, nearly all of it about the IMU's x axis**, in every variant left and on both days.
+
+**How each would be defended to someone who does not know the CAD:** 3, 6, 9, 10: "found on one recording, it predicts the accelerometer on the other as well as any other we tried, and the halves agree within 2 to 6 mm". 2, 5, 8: the same, from a different calculation on the same corners. 11, 12: "the focal length was found by the accelerometer, the same within its error on both recordings", but two more unknowns and less steady halves. (b): not defensible as a measurement of the place; it is the CAD's.

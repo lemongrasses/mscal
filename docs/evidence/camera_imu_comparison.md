@@ -831,7 +831,7 @@ More than one can hold. If none does, the cause is open. Expected: boards seen i
 
 ### 174713 with the three methods: INFORMATION, NOT A CHOICE
 
-**The recording does not count** (correlation 0.855, below 0.9; the choice rule). Real-hardware recording, replay by the program at 87dc65d, 18:13 to 18:50 on 2026-12-23; the recording's folder is unchanged. **Place, tape and CAD are left out on purpose:** these six results are variants 1 to 6 of [the CAD question](camera_imu_towards_cad.md) and are read off only after the number that decides there. They are added here then.
+**The recording does not count** (correlation 0.855, below 0.9; the choice rule). Real-hardware recording, replay by the program at 87dc65d, 18:13 to 18:50 on 2026-12-23; the recording's folder is unchanged. **Place, tape and CAD are left out on purpose:** these six results are variants 1 to 6 of [the CAD question](camera_imu_towards_cad.md) and are read off only after the number that decides there. **Added at 19:17, after it:** places, and distances to the CAD stretch (IMU placement inferred, not confirmed by the owner) and the tape: today (-25, +51, -14), 84 / 96 mm, and with 2378 px (+4, +48, -30), 57 / 66; refined (+62, +51, -18), 9.5 / 14.4, and (+98, +49, -34), 21.2 / 27.9; gyro attitude (+60, +51, -16), 10.3 / 17.1, and (+97, +49, -33), 20.3 / 27.2.
 
 | Calibration | Method | Halves: rotation, place, shift | Shift | Scale | Failed checks |
 |---|---|---|---|---|---|

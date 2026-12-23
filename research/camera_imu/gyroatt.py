@@ -97,7 +97,7 @@ def fit_attitude(D, Rci, b, shift, seg=10.0, iters=12, huber=2.0, sel=None, brid
     gb = np.einsum("nij,ni->nj", np.einsum("nij,njk->nik", Lw, J) * np.sqrt(wt)[:, None, None], z * np.sqrt(wt)[:, None])
     cov = Ni @ blocks(gb, D.t[I]) @ Ni
     M, S = attitude(D.ti, D.w, b); Q, _, _ = at(D, M, S, b, D.t[I] + shift)
-    return dict(I=I, g=g, R=R0[g] @ Q, R_ci=Rci, bias=b, shift_s=shift, sigma=sig, std=np.maximum(plain, np.sqrt(np.diag(cov))[:7]), std_plain=plain,
+    return dict(I=I, g=g, R=R0[g] @ Q, R_ci=Rci, bias=b, shift_s=shift, sigma=sig, std=np.maximum(plain, np.sqrt(np.diag(cov))[:7]), std_plain=plain, cov=cov[:7, :7],
                 res=r, used=wt > 0, M=M, S=S)
 
 def place(D, fit):  # the camera's place with the attitude held; covariance in the target frame
