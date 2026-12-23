@@ -940,7 +940,8 @@ void SimplePage::show_status(const engine::CollectStatus& s) {
   collected_ = s.verdict.bars, too_short_ = s.verdict.too_short;
   show_bars(collected_);
   view_->set_map(s.verdict.map);
-  view_->set_turns(s.verdict.turns, s.state == CollectState::Recording ? s.verdict.ask.ask : engine::Ask::Other, kind_);  // nothing to do any more after Stop
+  const bool now = s.state == CollectState::Recording;  // nothing to do any more after Stop
+  view_->set_turns(s.verdict.turns, now ? s.verdict.ask.ask : engine::Ask::Other, kind_, now ? s.verdict.short_of : engine::Missing::Nothing);
   QStringList notes;
   for (const auto& w : s.warnings) notes << "⚠ " + qs(w);
   for (const auto& n : s.verdict.notes) notes << qs(n);

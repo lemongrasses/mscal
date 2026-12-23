@@ -294,6 +294,7 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   }
   if (v.enough && s.accel_dynamic_rms < 0.2) {
     v.notes.push_back("The rig was turned but hardly moved: the rotation can be solved, the distance between camera and IMU only poorly.");
+    v.short_of = Missing::Pushing;
   }
   return v;
 }

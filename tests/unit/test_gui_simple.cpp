@@ -1030,6 +1030,7 @@ TEST(CollectViewTurns, EachThingAskedForHasItsOwnMovement) {
     Ask ask;
     CollectKind kind;
     Does does;
+    engine::Missing short_of = engine::Missing::Nothing;
   };
   const std::vector<Case> cases{
       {"more", with_next(known, 1), Ask::TurnMore, CollectKind::CameraImu, Does::Turn},
@@ -1043,11 +1044,12 @@ TEST(CollectViewTurns, EachThingAskedForHasItsOwnMovement) {
       {"lidar_one_by_one", unknown, Ask::OneAxisAtATime, CollectKind::LidarImu, Does::OneByOne},
       {"lidar_stops", unknown, Ask::ChangeSpeed, CollectKind::LidarImu, Does::StopsAndTurns},
       {"lidar_every_axis", unknown, Ask::KeepTurningForScans, CollectKind::LidarImu, Does::EveryAxis},
+      {"push", known, Ask::PressCompute, CollectKind::CameraImu, Does::Push, engine::Missing::Pushing},
   };
   const char* dir = std::getenv("MSCAL_GUI_SHOTS");
   for (const auto& c : cases) {
     SCOPED_TRACE(c.name);
-    view.set_turns(c.turns, c.ask, c.kind);
+    view.set_turns(c.turns, c.ask, c.kind, c.short_of);
     QApplication::processEvents();
     EXPECT_EQ(picture.shown().does, c.does);
     EXPECT_EQ(picture.shown().axes_only, c.kind == CollectKind::LidarImu);
@@ -1076,13 +1078,14 @@ TEST(CollectViewTurns, EachThingAskedForHasItsOwnMovement) {
     }
     EXPECT_GT(moments.size(), 10u);
     const bool all = c.does == Does::OneByOne || c.does == Does::EveryAxis;
-    EXPECT_EQ(said.size(), c.does == Does::OneByOne ? 4u : all ? 3u : c.does == Does::StopsAndTurns ? 2u : 1u);
+    EXPECT_EQ(said.count("keep turning"), c.does == Does::Push ? 1u : 0u);  // or ENOUGH is lost
+    EXPECT_EQ(said.size(), c.does == Does::OneByOne || c.does == Does::Push ? 4u : all ? 3u : c.does == Does::StopsAndTurns ? 2u : 1u);
     EXPECT_EQ(said.count("then the next"), c.does == Does::OneByOne ? 1u : 0u);
     EXPECT_EQ(said.count("stop"), c.does == Does::StopsAndTurns ? 1u : 0u);
     // The verdict comes several times a second: the movement goes on.
     picture.show_at(0.4);
     const double before = picture.phase();
-    view.set_turns(c.turns, c.ask, c.kind);
+    view.set_turns(c.turns, c.ask, c.kind, c.short_of);
     EXPECT_EQ(picture.phase(), before);
     if (dir && *dir) EXPECT_TRUE(view.grab().save(QString("%1/view_%2.png").arg(dir, c.name)));
   }
@@ -1111,6 +1114,12 @@ TEST(CollectViewTurns, EachThingAskedForHasItsOwnMovement) {
     view.set_turns(full, ask, CollectKind::CameraImu);
     EXPECT_EQ(picture.isVisible(), drawn) << engine::sentence({ask});
     EXPECT_EQ(picture.moving(), drawn);
+    // Too little pushing is drawn only when nothing else is asked for, and all three ways of it whatever is known of the turns.
+    view.set_turns(full, ask, CollectKind::CameraImu, engine::Missing::Pushing);
+    EXPECT_EQ(picture.shown().does == Does::Push, ask == Ask::PressCompute) << engine::sentence({ask});
+    EXPECT_EQ(picture.isVisible(), drawn || ask == Ask::PressCompute);
+    view.set_turns(full, ask, CollectKind::LidarImu, engine::Missing::Pushing);
+    EXPECT_NE(picture.shown().does, Does::Push);
   }
   view.set_turns(std::nullopt);
   EXPECT_FALSE(picture.moving());
@@ -1430,6 +1439,43 @@ TEST_F(GuiSimpleAsks, OfStep3) {
        {{Ask::TurnFaster, Does::Faster}, {Ask::OneAxisAtATime, Does::OneByOne}, {Ask::ChangeSpeed, Does::StopsAndTurns}, {Ask::KeepTurningForScans, Does::EveryAxis}},
        {Ask::PointAtWalls, Ask::NoTimes, Ask::LidarTimesApart, Ask::ImuBreaksOff, Ask::KeepMoving, Ask::TurnFaster, Ask::OneAxisAtATime, Ask::ChangeSpeed, Ask::KeepTurningForScans,
         Ask::MoreScansWithoutGaps});
+}
+
+// Turned enough but hardly pushed: ENOUGH stays as it is, the words keep the limit, and the moving picture shows how to push.
+TEST_F(GuiSimple, EnoughButHardlyPushedShowsHowToPush) {
+  const ui_test::TypeOfHeight type(ui_test::kDesktopType);
+  open_with_board();
+  page().choose(engine::CollectKind::CameraImu);
+  auto* view = page().findChild<CollectView*>();
+  engine::CollectPreview p;
+  p.width = 960, p.height = 600;
+  p.gray.assign(960 * 600, 128);
+  view->set_preview(p, "", QColor(Qt::gray));
+  engine::CameraImuCaptureStatus s;
+  s.frames_seen = s.frames_detected = s.frames_in_area = 900, s.rate_rms = {0.44, 0.52, 0.39}, s.excitation = {0.35, 0.4, 0.5};
+  s.intrinsics_adopted = s.enough = s.stretches_enough = true, s.imu_support = 1, s.correlation = 0.97, s.overlap_s = 74;
+  for (const auto& [accel, pushed] : {std::pair(0.05, false), std::pair(1.0, true)}) {
+    SCOPED_TRACE(accel);
+    s.accel_dynamic_rms = accel;
+    engine::CollectStatus st;
+    st.verdict = engine::judge_camera_imu(s, 74), st.elapsed_s = 74;
+    ASSERT_TRUE(st.verdict.enough);
+    for (const auto state : {engine::CollectState::Recording, engine::CollectState::Ready}) {
+      st.state = state;
+      page().show_status(st);
+      QApplication::processEvents();
+      EXPECT_EQ(headline(), "ENOUGH");
+      EXPECT_EQ(text("simple_hint"), "Press Compute.");
+      const bool drawn = !pushed && state == engine::CollectState::Recording;
+      EXPECT_EQ(view->turn_picture().moving(), drawn);
+      EXPECT_EQ(view->turn_picture().shown().does == TurnPicture::Does::Push, drawn);
+      for (const int height : {670, 720, 860}) {
+        w_->resize(1280, height), QApplication::processEvents();
+        if (drawn) EXPECT_TRUE(view->rect().contains(view->turn_picture().geometry())) << height;
+        shot(("push_" + std::string(pushed ? "enough_" : "little_") + (state == engine::CollectState::Recording ? "now_" : "stop_") + std::to_string(height)).c_str());
+      }
+    }
+  }
 }
 
 // The status comes several times a second. The same one again moves nothing, not even for the moment until the events are worked off.

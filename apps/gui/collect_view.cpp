@@ -93,9 +93,9 @@ void CollectView::settle(const engine::CollectMap& m) {
   set_map(m);
 }
 
-void CollectView::set_turns(const std::optional<engine::CollectTurns>& t, engine::Ask ask, engine::CollectKind kind) {
+void CollectView::set_turns(const std::optional<engine::CollectTurns>& t, engine::Ask ask, engine::CollectKind kind, engine::Missing short_of) {
   turns_ = t;
-  device_->show_what(t ? TurnPicture::what(*t, ask, kind) : TurnPicture::What{});
+  device_->show_what(t ? TurnPicture::what(*t, ask, kind, short_of) : TurnPicture::What{});
   place_device();
   update();
 }

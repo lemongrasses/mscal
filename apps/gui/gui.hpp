@@ -607,6 +607,7 @@ class TurnPicture : public QWidget {
     EveryAxis,      // about each axis, without a rest
     StopsAndTurns,  // about each axis, now fast, now slow, with stops
     BoardInMiddle,  // the edge of the camera's picture moves, the board stays inside
+    Push,           // along each axis of the camera before the board, a turn after each push; which way is missing is not known
   };
   struct What {
     Does does = Does::Nothing;
@@ -616,8 +617,9 @@ class TurnPicture : public QWidget {
     std::array<int, 3> letter{-1, -1, -1};           // which of the IMU's axes a nod, a left-right turn and a sideways tilt are; -1: not known
     bool operator==(const What&) const = default;
   };
-  // Ask::Other: only the turn that `t` names, when it is known what that is on the rig.
-  static What what(const engine::CollectTurns& t, engine::Ask ask, engine::CollectKind kind);
+  // Ask::Other: only the turn that `t` names, when it is known what that is on the rig. `short_of`: CollectVerdict::short_of; it is drawn
+  // only when nothing else is asked for.
+  static What what(const engine::CollectTurns& t, engine::Ask ask, engine::CollectKind kind, engine::Missing short_of = engine::Missing::Nothing);
   explicit TurnPicture(QWidget* parent = nullptr);
   void show_what(const What& w);  // the same again: the movement goes on
   const What& shown() const { return what_; }
@@ -769,7 +771,8 @@ class CollectView : public QWidget {
   void settle(const engine::CollectMap& m);  // the collecting is over: the same, and what was said of the last picture goes
   const engine::CollectMap& map() const { return map_; }
   // None: not drawn. `ask`: what is asked for now, while it is collected; Other leaves only the turn that `t` names.
-  void set_turns(const std::optional<engine::CollectTurns>& t, engine::Ask ask = engine::Ask::Other, engine::CollectKind kind = engine::CollectKind::CameraImu);
+  void set_turns(const std::optional<engine::CollectTurns>& t, engine::Ask ask = engine::Ask::Other, engine::CollectKind kind = engine::CollectKind::CameraImu,
+                 engine::Missing short_of = engine::Missing::Nothing);
   const std::optional<engine::CollectTurns>& turns() const { return turns_; }
   const TurnPicture& turn_picture() const { return *device_; }
   bool has_picture() const { return !image_.isNull(); }

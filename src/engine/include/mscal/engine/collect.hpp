@@ -108,6 +108,7 @@ struct CollectVerdict {
   Instruction ask;                 // ... of this. Ask::Other: `next` has words of its own
   std::optional<int> corner;       // intrinsics: `next` asks for this one, as RadialReach::quarter_px counts them
   std::vector<std::string> notes;  // what will limit the result even when the bars are full
+  Missing short_of = Missing::Nothing;  // what one of the notes is about, when there is a name for it. It decides nothing
   bool too_short = false;          // camera + IMU: recorded for less than the time asked for (bar "time")
 };
 
