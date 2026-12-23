@@ -74,3 +74,18 @@ If more than one is worth proposing, the one with the larger distance between th
 ## Expected
 
 By reasoning only. M1 should win the single wrong picture (two pairs, under 1 % of any recording with over 200 pairs), and break between 0.5 and 1 % wrong pictures. M2 should win the board cut by the edge, if that is a trouble of small pieces, and not the wrong pose of a whole board, as its corners look good. So M3 is the likeliest. F4 is the danger: with little turning, noise decides, and the weights change what counts as noise. For the errors of time I expect no loss: leaving out 1 % cannot hide an error that touches every pair. The rig's five are read by a separate command, only after L is written here and committed.
+
+## Set A and the limit (23:17, 2026-12-23; dataset replay and simulation; written before set B was run and before the rig's five were read)
+
+**By the rule the limit is 0.90 for all three measures:** the highest must-fail case that today's check fails reads 0.888 with each of them (the board cut by the edge, seed 1, clock jump of 0.1 s).
+
+| 9 recordings, 77 must-fail cases | M0 (today) | M1 left out | M2 weighed | M3 both |
+|---|---|---|---|---|
+| Must pass: passed; the lowest | 9; 0.992 | 9; 0.992 | 9; 0.995 | 9; 0.995 |
+| Must fail: failed | 63 | 63, the same | 63, the same | 63, the same |
+| One picture turned by 30 deg: passed | **2** | **9** | 3 | **9** |
+| 0.5 % wrong pictures: passed | 0 | 9 | 0 | 9 |
+| 1 % wrong pictures: passed | 0 | 0 | 0 | 0 |
+
+- The 14 cases that today's check does not catch either: all 9 quiet stretches of real or simulated motion (the turning speeds agree there; too little turning is another check's job), and 5 jumps of the clock by 0.1 or 0.2 s in slowly turning recordings.
+- The board cut by the edge does not trouble today's check here (0.992 to 0.997). So the simulation does **not** show the rig's trouble with small pieces; only the single wrong picture shows a benefit.
