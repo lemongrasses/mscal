@@ -173,6 +173,9 @@ TEST(PoseViewTest, NothingIsWrittenOverAnythingElse) {
 TEST(PoseViewTest, TheWordsStayOffTheScaleLine) {
   ui_test::App app;
   put_on_look();
+  const ui_test::TypeOfHeight type(ui_test::kDesktopType);  // without a desktop Qt takes a larger one
+  SCOPED_TRACE("type " + type.text());
+  ASSERT_EQ(type.height, ui_test::kDesktopType);
   const auto passed = pose_validation(Outcome::Passed), weak = pose_validation(Outcome::Passed, model::CheckStatus::Failed);
   std::vector<engine::SensorPose> all;
   for (const char* kind : {"camera_imu", "lidar_imu", "camera_imu_rotation"}) {
@@ -191,13 +194,95 @@ TEST(PoseViewTest, TheWordsStayOffTheScaleLine) {
       most = std::max(most, w.size());
       for (std::size_t a = 0; a < w.size(); ++a) {
         if (size.height() > 240) EXPECT_TRUE(part.contains(w[a].at)) << w[a].text.toStdString() << " ends at " << w[a].at.bottom();
-        EXPECT_GE(w[a].size, 0.8);
+        EXPECT_GE(w[a].size, 1);  // never smaller than the rest of the page
         if (a > 0) EXPECT_GE(w[a].at.top(), w[a - 1].at.bottom()) << w[a].text.toStdString();
       }
     }
     EXPECT_EQ(most, 7u);
     view.set_pose(all[1]);
     keep(view, size.width() > 1000 ? "pose_words_1064" : size.width() > 700 ? "pose_words_739" : "pose_words_568");
+  }
+}
+
+// The scale line stands for 1, 2 or 5 times a power of ten: the smallest that is not less than the largest distance drawn and can be read;
+// where that has no room, the largest that has.
+TEST(PoseViewTest, TheScaleLineIsAsLongAsTheDistances) {
+  ui_test::App app;
+  put_on_look();
+  const auto passed = pose_validation(Outcome::Passed);
+  auto p = *engine::sensor_pose(pose_run("camera_imu"), &passed, false);
+  std::vector<double> units;  // [m], from small to large
+  for (int e = -5; e < 4; ++e) for (const double k : {1, 2, 5}) units.push_back(k * std::pow(10, e));
+  PoseView view;
+  int with_room = 0, without = 0;
+  for (const QSize size : {QSize(1081, 705), QSize(739, 308)}) {  // the page at 1850 x 1016 and 1280 x 640
+    view.resize(size);
+    for (const auto& o : std::vector<std::array<double, 3>>{{0.1, -0.25, 0.4}, {0.07, 0.05, -0.03}, {0.2, 0, 0}, {0.201, 0, 0}, {0, 0, -1.2}, {30, -15, 21}, {0.001, 0, 0}, {0, 0, 0}}) {
+      p.offset_m = o;
+      view.set_pose(p);
+      const auto line = view.words().back();
+      SCOPED_TRACE(line.text.toStdString() + " for " + std::to_string(o[0]) + " " + std::to_string(o[1]) + " " + std::to_string(o[2]) + ", " + std::to_string(size.width()) + " wide");
+      const auto parts = line.text.split(' ');
+      ASSERT_EQ(parts.size(), 2);
+      const double metres = parts[0].toDouble() * (parts[1] == "cm" ? 0.01 : 1), px = (view.place(0, {1, 0, 0}) - view.place(0, {})).x();
+      const auto it = std::find_if(units.begin(), units.end(), [&](double u) { return std::abs(u - metres) < 1e-6 * u; });
+      ASSERT_TRUE(it != units.begin() && it != units.end());
+      const double largest = std::max({std::abs(o[0]), std::abs(o[1]), std::abs(o[2])}), room = size.width() / 2.0 - 30 - 80;
+      const auto enough = [&](double u) { return u >= largest * (1 - 1e-6) && u * px >= 30 - 1e-6; };
+      EXPECT_LE(metres * px, room + 5);
+      EXPECT_GE(metres * px, 30 - 1e-6);
+      if (enough(metres)) {
+        EXPECT_FALSE(enough(*(it - 1)));
+        ++with_room;
+      } else {
+        EXPECT_GT(*(it + 1) * px, room - 5);
+        ++without;
+      }
+      EXPECT_NEAR(line.at.width() - 10 - QFontMetricsF(view.font()).horizontalAdvance(line.text), metres * px, 1);  // drawn as long as it says
+      if (o[2] == 0.4) {
+        EXPECT_EQ(line.text.toStdString(), "50 cm");
+      }
+    }
+  }
+  EXPECT_GT(with_room, 0);
+  EXPECT_GT(without, 0);
+}
+
+// Where the drawing calls itself whole, every view has all its words in it and none on another, with the most lines beside them; from
+// some height on it is whole, and never below.
+TEST(PoseViewTest, WholeFromTheHeightItNeedsOn) {
+  ui_test::App app;
+  put_on_look();
+  const auto passed = pose_validation(Outcome::Passed);
+  for (const char* kind : {"camera_imu", "lidar_imu", "camera_imu_rotation"}) {
+    auto p = *engine::sensor_pose(pose_run(kind), &passed, std::string(kind) == "lidar_imu");
+    for (const auto& o : std::vector<std::array<double, 3>>{{0.1, -0.25, 0.4}, {-0.123, 0.001, 0.0}, {0, 0.12, 0}, {0, 0, 0}, {0.278, -0.022, -0.131}}) {
+      p.offset_m = o;
+      PoseView view;
+      view.set_pose(p);
+      for (const int width : {568, 739, 1081}) {
+        SCOPED_TRACE(std::string(kind) + " " + std::to_string(o[0]) + " wide " + std::to_string(width));
+        EXPECT_FALSE(view.whole_at({width, 200}));
+        EXPECT_TRUE(view.whole_at({width, 640}));
+        bool was = false;
+        for (int height = 200; height <= 640; height += 10) {
+          const bool whole = view.whole_at({width, height});
+          EXPECT_TRUE(whole || !was) << height;
+          was = whole;
+          if (!whole) continue;
+          view.setMinimumSize(0, 0), view.resize(width, height);
+          const double w = width / 2.0, h = height / 2.0;
+          const QRectF parts[4] = {{0, 0, w, h}, {0, h, w, h}, {w, h, w, h}, {w, 0, w, h}};
+          for (std::size_t part = 0; part < 4; ++part) {
+            const auto all = part < 3 ? view.written(part) : view.words(true);
+            for (std::size_t a = 0; a < all.size(); ++a) {
+              EXPECT_TRUE(parts[part].contains(all[a].at)) << height << " " << all[a].text.toStdString();
+              for (std::size_t b = 0; b < a; ++b) EXPECT_FALSE(all[a].at.intersects(all[b].at)) << height << " " << all[a].text.toStdString() << " / " << all[b].text.toStdString();
+            }
+          }
+        }
+      }
+    }
   }
 }
 
@@ -311,6 +396,9 @@ TEST(PoseOnThePage, AResultInUseIsDrawnAndTheTerminalSaysTheSame) {
     EXPECT_NE(words.find(mscal::testing::kPoseWhere + std::string("LiDAR.")), std::string::npos) << words;
     EXPECT_NE(status.find("  " + drawn->pose()->sentence + "\n"), std::string::npos) << status;
     keep(w, "pose_advanced_lidar_camera");
+    w.resize(1280, 640);
+    keep(w, "pose_advanced_low");
+    EXPECT_TRUE(drawn->whole_at(drawn->size()));  // it has a height of its own there; the page scrolls
     w.close();
   }
   {  // the camera calibrated again: what was calculated with the old one is out of date, and drawn so

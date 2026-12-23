@@ -49,7 +49,7 @@ double turns_width(const QFont& f, const engine::CollectTurns& t) {
 
 CollectView::CollectView(QWidget* parent) : QWidget(parent), device_(new TurnPicture(this)), tour_(new BoardPicture(this)) {
   device_->hide(), tour_->hide();
-  setMinimumSize(360, 240);
+  setMinimumSize(360, kLeastHeight);
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 }
 
@@ -269,6 +269,22 @@ void CollectView::draw_map(QPainter& g, const QRectF& at) const {
   g.restore();
 }
 
+QFont CollectView::type_of_text(QRect& at) const {
+  at = rect().adjusted(40, 20, -40, -20);
+  QFont f = font();
+  for (const double size : {1.4, 1.2, 1.0, 0.9}) {
+    f.setPointSizeF(font().pointSizeF() * size);
+    if (at.contains(QFontMetrics(f).boundingRect(at, Qt::AlignCenter | Qt::TextWordWrap, text_))) break;
+  }
+  return f;
+}
+
+bool CollectView::text_fits() const {
+  QRect at;
+  const QFont f = type_of_text(at);
+  return text_.isEmpty() || at.contains(QFontMetrics(f).boundingRect(at, Qt::AlignCenter | Qt::TextWordWrap, text_));
+}
+
 void CollectView::paintEvent(QPaintEvent*) {
   QPainter g(this);
   g.fillRect(rect(), QColor("#202124"));
@@ -281,10 +297,10 @@ void CollectView::paintEvent(QPaintEvent*) {
     return;
   }
   if (image_.isNull() && !mapped) {
-    f.setPointSizeF(f.pointSizeF() * 1.4);
-    g.setFont(f);
+    QRect words;
+    g.setFont(type_of_text(words));
     g.setPen(QColor("#e8eaed"));
-    g.drawText(rect().adjusted(40, 20, -40, -20), Qt::AlignCenter | Qt::TextWordWrap, text_);
+    g.drawText(words, Qt::AlignCenter | Qt::TextWordWrap, text_);
     return;
   }
   // A line below the picture says what is drawn, and what was seen in it: over the picture it would hide a place.

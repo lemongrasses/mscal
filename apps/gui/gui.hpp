@@ -31,6 +31,7 @@ class QDoubleSpinBox;
 class QFormLayout;
 class QGroupBox;
 class QLabel;
+class QVBoxLayout;
 class QLineEdit;
 class QListWidget;
 class QPlainTextEdit;
@@ -652,6 +653,8 @@ class CollectView : public QWidget {
  public:
   explicit CollectView(QWidget* parent = nullptr);
   void set_text(const QString& text);  // removes the picture
+  static constexpr int kLeastHeight = 240;
+  bool text_fits() const;  // the text is whole at this size; also when something else is shown
   void show_tour(const QString& words);  // instead of the text, which becomes its tooltip; until something else is shown
   const BoardPicture& tour() const { return *tour_; }
   void show_turns_only() { turns_only_ = true; }  // the turning guide by itself, beside a picture shown elsewhere
@@ -684,6 +687,7 @@ class CollectView : public QWidget {
   BoardPicture* tour_;
   bool turns_only_ = false;
   QImage image_;
+  QFont type_of_text(QRect& at) const;  // the usual size, or as much smaller as it takes; `at`: where it is written
   QString text_, badge_;
   QColor color_;
 };
@@ -708,7 +712,11 @@ class PoseView : public QWidget {
     double size = 1;  // of the type
   };
   std::vector<Written> written(std::size_t side) const;
-  std::vector<Written> words() const;  // beside the views: how far to trust it, what the signs mean, and last the scale line with its length
+  // Beside the views: how far to trust it, what the signs mean, and last the scale line with its length. `most`: with every line there can be.
+  std::vector<Written> words(bool most = false) const;
+  // Whether the drawing would be whole at this size: every view with all that is drawn and written in it, nothing written on anything else
+  // written or on a title, and room for the most words there can be.
+  bool whole_at(const QSize& size) const;
 
  protected:
   void paintEvent(QPaintEvent* e) override;
@@ -720,6 +728,13 @@ class PoseView : public QWidget {
   std::array<QPointF, 2> origins(std::size_t side) const;  // of the reference and of the sensor, as drawn
   std::vector<QPolygonF> body(std::size_t side, const QPointF& at) const;  // the outline of the sensor's symbol
   void draw_side(QPainter& g, std::size_t side) const;
+  bool whole() const;  // as it is now
+  // [px] `symbol`: half of one. Of a view: where its title begins, what is left above and below the two sensors; `measure`: from the lower
+  // sensor to the line of its measure, `words`: from there to what is written on it.
+  struct Sizes {
+    double symbol = 0, title = 0, top = 0, bottom = 0, measure = 0, words = 0;
+  };
+  Sizes sizes() const;
   QRectF words_at() const;
   std::pair<double, QString> scale_line() const;  // how long it is drawn, and for what
   QFont type_of(const Written& w) const;
@@ -807,6 +822,7 @@ class SimplePage : public Page {
   // Both empty: nothing to show. `collected` empty while there is a result: not from a collection of this session.
   void show_bars(const std::vector<engine::CollectBar>& collected, const std::vector<engine::CollectBar>& result = {});
   void show_pose(const std::optional<engine::SensorPose>& pose);  // in place of the picture; none: the picture
+  void fit_pose();  // the drawing whole or, in a low window, not at all: then the page says so
   void set_details(const QStringList& lines);  // behind "Details"; none: no button
   // `details`: lines for behind "Details", below the sentence a picture stands for.
   void say(const QString& headline, Tone tone, const QString& hint, const QStringList& notes = {}, const engine::Instruction& ask = {},
@@ -845,7 +861,9 @@ class SimplePage : public Page {
   QStackedWidget* picture_;       // view_, or the drawing of the result
   PoseView* pose_;
   QLabel* pose_text_;
+  QLabel* pose_low_;              // that there is a drawing, where there is no room for it
   QPushButton* pose_switch_;      // to what the drawing covers, and back
+  QVBoxLayout* left_;             // of all these
   StatePanel* panel_;             // the headline, the hint and all below them
   BoardPicture* picture_of_hint_;
   Cautions* cautions_;

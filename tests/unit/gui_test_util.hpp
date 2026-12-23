@@ -6,9 +6,12 @@
 
 #include <functional>
 #include <iostream>
+#include <string>
 
 #include <QApplication>
 #include <QElapsedTimer>
+#include <QFontInfo>
+#include <QFontMetrics>
 #include <QPushButton>
 #include <QTabWidget>
 #include <QTimer>
@@ -24,6 +27,30 @@ struct App {
   char* argv[2] = {name, nullptr};
   QApplication app{argc, argv};
 };
+
+// The application's type at a height in pixels while this lives, whatever the family and the dots per inch are here: what fits in a window
+// depends on it. The largest size that has the height, the one that needs the most room. `height`: what it came to.
+struct TypeOfHeight {
+  explicit TypeOfHeight(int px) {
+    QFont f = was;
+    for (double pt = 4; pt <= 40; pt += 0.1) {
+      f.setPointSizeF(pt);
+      if (const int h = QFontMetrics(f).height(); h > px) break;
+      else size = pt, height = h;
+    }
+    f.setPointSizeF(size);
+    QApplication::setFont(f);
+  }
+  ~TypeOfHeight() { QApplication::setFont(was); }
+  TypeOfHeight(const TypeOfHeight&) = delete;
+  TypeOfHeight& operator=(const TypeOfHeight&) = delete;
+  std::string text() const { return QFontInfo(QApplication::font()).family().toStdString() + ", " + std::to_string(height) + " px high (" + std::to_string(size) + " pt)"; }
+
+  const QFont was = QApplication::font();
+  double size = 4;
+  int height = 0;
+};
+inline constexpr int kDesktopType = 17;  // [px] of an Ubuntu desktop: Ubuntu, 11 pt at 96 dpi
 
 inline QPushButton* button(QWidget* root, const QString& text) {
   for (auto* b : root->findChildren<QPushButton*>()) {
