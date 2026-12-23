@@ -332,11 +332,6 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   clock_sign_ = new ClockSign;
   clock_sign_->setObjectName("simple_clock_sign");
   panel_->add_sign(clock_sign_);
-  wait_sign_ = new StateSign(34);  // the ring with dots: the program is at work
-  wait_sign_->setObjectName("simple_wait_sign");
-  wait_sign_->set_tone(Tone::Busy);
-  wait_sign_->hide();
-  panel_->add_sign(wait_sign_);
   missing_ = new MissingPicture;
   missing_->setObjectName("simple_missing");
   panel_->add_sign(missing_);
@@ -366,14 +361,26 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   notes_->setObjectName("simple_notes");
   notes_->setWordWrap(true);
   notes_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  also_row_ = new QWidget;
+  also_missing_ = new MissingPicture;
+  also_missing_->setObjectName("simple_also_missing");
+  also_missing_->set_small(true);
+  also_ = new QLabel;
+  also_->setObjectName("simple_also");
+  also_->setWordWrap(true);
+  also_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  auto* also_line = new QHBoxLayout(also_row_);
+  also_line->setContentsMargins(0, 0, 0, 0), also_line->setSpacing(12);
+  also_line->addWidget(also_missing_, 0, Qt::AlignTop), also_line->addWidget(also_, 1);
+  also_row_->hide();
   cautions_ = new Cautions;
   command_ = new QPlainTextEdit;
   command_->setObjectName("simple_command");
   command_->setReadOnly(true);
   command_->setMaximumHeight(110);
   command_->hide();
-  panel_->also_large(cautions_), panel_->also_large(result_bars_), panel_->also_large(bars_), panel_->also_large(notes_), panel_->also_large(details_btn_);
-  sl->addWidget(cautions_), sl->addWidget(command_), sl->addWidget(result_bars_), sl->addWidget(bars_), sl->addWidget(notes_);
+  panel_->also_large(cautions_), panel_->also_large(result_bars_), panel_->also_large(bars_), panel_->also_large(also_row_), panel_->also_large(notes_), panel_->also_large(details_btn_);
+  sl->addWidget(cautions_), sl->addWidget(command_), sl->addWidget(result_bars_), sl->addWidget(bars_), sl->addWidget(also_row_), sl->addWidget(notes_);
   sl->addWidget(details_btn_), sl->addWidget(details_);
   set_details({});
   // Everything stays readable on a small screen: the side scrolls, it is never squeezed.
@@ -514,7 +521,6 @@ void SimplePage::say(const QString& headline, Tone tone, const QString& hint, co
   headline_->setText(headline);
   panel_->set_tone(tone);
   clock_sign_->show_for(ask.ask);
-  wait_sign_->setVisible(ask.ask == engine::Ask::HoldOn);
   missing_->show_for(BoardPicture::draws(ask) ? engine::Missing::Nothing : missing, ask.axis, engine::uses_lidar(kind_));
   panel_->set_hint(hint);
   hint_->setToolTip({});
@@ -522,6 +528,7 @@ void SimplePage::say(const QString& headline, Tone tone, const QString& hint, co
   panel_->show_picture(BoardPicture::draws(ask));
   notes_->setText(notes.join("\n\n"));
   notes_->setVisible(!notes.isEmpty());
+  also_row_->hide(), also_missing_->show_for(engine::Missing::Nothing);
   cautions_->show_lines({});
   command_->hide();
   asked_ = ask.ask;
@@ -856,6 +863,13 @@ void SimplePage::free_side() {
 // A drawing that alone would make the panel longer than the window is drawn small, and gives way to the sentence, which says it all, where
 // that is still too much.
 void SimplePage::fit_missing() {
+  // The one of the second advice gives way first.
+  if (also_missing_->shown() != engine::Missing::Nothing) {
+    also_missing_->show();
+    if (missing_->shown() != engine::Missing::Nothing) missing_->set_small(false), missing_->show(), panel_->set_hint(hint_->text());
+    if (too_long() <= 0) return free_side();
+    also_missing_->hide();
+  }
   if (missing_->shown() == engine::Missing::Nothing) return;
   const auto fits = [&](bool drawn, bool small = false) {
     missing_->set_small(small), missing_->setVisible(drawn), panel_->set_hint(hint_->text());
@@ -921,7 +935,9 @@ void SimplePage::poll() {
     QString badge = p.taken ? "✓ taken" : !p.detected ? "no board" : s.moving_too_fast ? "hold still" : s.too_similar ? "tilt differently" : "board found";
     QColor color(p.taken || (p.detected && !s.moving_too_fast && !s.too_similar) ? kGreen : kAmber);
     if (engine::uses_lidar(kind_)) badge = "newest scan, from above", color = QColor(kGray);
-    view_->set_preview(std::move(p), badge, color);
+    using Sign = CollectView::Sign;
+    const Sign sign = engine::uses_lidar(kind_) || p.taken ? Sign::None : !p.detected ? Sign::NoBoard : s.moving_too_fast ? Sign::HoldStill : s.too_similar ? Sign::TiltDifferently : Sign::Board;
+    view_->set_preview(std::move(p), badge, color, sign);
   }
   show_status(s);
   if (s.state == CollectState::Failed) {
@@ -972,7 +988,7 @@ void SimplePage::show_status(const engine::CollectStatus& s) {
   for (const auto& t : s.timed) timed << "• " + qs(t);
   // While it is collected only what moving on does not mend; the rest is asked for by a moving picture, or in words.
   engine::Missing missing = engine::missing_of(s.verdict.ask.ask);
-  if (s.state != CollectState::Ready && missing != engine::Missing::ImuWithoutGaps && missing != engine::Missing::CommonTime) missing = engine::Missing::Nothing;
+  if (s.state != CollectState::Ready && missing != engine::Missing::ImuWithoutGaps && missing != engine::Missing::CommonTime && missing != engine::Missing::BoardThatFits) missing = engine::Missing::Nothing;
   if (s.verdict.enough) return say("ENOUGH", Tone::Enough, qs(s.verdict.next), notes, s.verdict.ask, timed);
   if (s.state == CollectState::Ready) say("NOT ENOUGH", Tone::Attention, qs(s.verdict.next), notes, s.verdict.ask, timed, missing);
   else say("NOT ENOUGH YET", Tone::Open, qs(s.verdict.next), notes, s.verdict.ask, timed, missing);
@@ -1036,10 +1052,13 @@ void SimplePage::run_task(const std::string& id) {
   timer_.start();
 }
 
-void SimplePage::failed(const QString& hint, const QStringList& notes, engine::Missing missing) {
+void SimplePage::failed(const QString& hint, const QStringList& notes, engine::Missing missing, const QString& also, engine::Missing also_missing) {
   timer_.stop();
   set_stage(Stage::Failed);
   say("Did not pass", Tone::Failed, hint, notes, {}, {}, missing);
+  also_->setText(also);
+  also_missing_->show_for(also_missing != missing ? also_missing : engine::Missing::Nothing, {}, engine::uses_lidar(kind_));  // the same one says nothing more
+  also_row_->setVisible(!also.isEmpty());
   emit changed();
 }
 
@@ -1086,7 +1105,7 @@ void SimplePage::show_result(const model::Run& run, const model::Validation& val
   }
   if (!result.passed) {
     // One thing to do; what else there is follows smaller.
-    failed(advice.isEmpty() ? "Collect again." : advice.front(), (advice.size() > 1 ? QStringList{"Also: " + advice.mid(1, 2).join(" ")} : QStringList()) + notes, result.missing);
+    failed(advice.isEmpty() ? "Collect again." : advice.front(), notes, result.missing, advice.size() > 1 ? "Also: " + advice.mid(1, 2).join(" ") : QString(), result.also);
     show_pose(pose);
     warn(run, val, details);
     set_details(details);

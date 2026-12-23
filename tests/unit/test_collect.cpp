@@ -443,6 +443,17 @@ TEST(CollectResultTest, WhatIsMissingHasAName) {
   EXPECT_EQ(alike(imu, 0.5), is(Missing::WholeBoard));
   EXPECT_EQ(alike(imu, 0.49), is(Missing::Nothing));
   EXPECT_EQ(alike(lidar, 0.87), is(Missing::Nothing));  // no board there
+  // The second advice has its own name, in the order the advice stands in; none where there is only one, or where two checks ask for the same.
+  const auto also = [&](std::vector<const char*> ids) {
+    v.checks.clear();
+    for (const char* id : ids) add(id, S::Failed);
+    return static_cast<int>(collect_result(imu, {}, v).also);
+  };
+  EXPECT_EQ(also({"rotational_excitation"}), is(Missing::Nothing));
+  EXPECT_EQ(also({"rotational_excitation", "trajectory_scale"}), is(Missing::Pushing));
+  EXPECT_EQ(also({"trajectory_scale", "rotational_excitation"}), is(Missing::Turning));
+  EXPECT_EQ(also({"trajectory_scale", "segment_translation_diff"}), is(Missing::Nothing));
+  EXPECT_EQ(also({"trajectory_scale", "segment_translation_diff", "imu_support"}), is(Missing::ImuWithoutGaps));
   model::Run by_arrival;
   by_arrival.diagnostics["stream_times"] = Json::array({{{"sensor", "IMU"}, {"timed_by", "arrival"}, {"reason", "its ROS stamp stands still"}}});
   EXPECT_EQ(alike(imu, 0.87, by_arrival), is(Missing::Nothing));

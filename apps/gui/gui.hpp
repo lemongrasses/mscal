@@ -766,7 +766,9 @@ class CollectView : public QWidget {
   const RigTour& rig_tour() const { return *rig_tour_; }
   void show_turns_only() { turns_only_ = true; }  // the turning guide by itself, beside a picture shown elsewhere
   static int turns_height();
-  void set_preview(engine::CollectPreview p, const QString& badge, const QColor& color);
+  // The sign before the word of the badge. "✓ taken" has its own.
+  enum class Sign { None, NoBoard, Board, HoldStill, TiltDifferently };
+  void set_preview(engine::CollectPreview p, const QString& badge, const QColor& color, Sign sign = Sign::None);
   void set_map(const engine::CollectMap& m);  // an empty one removes it
   void settle(const engine::CollectMap& m);  // the collecting is over: the same, and what was said of the last picture goes
   const engine::CollectMap& map() const { return map_; }
@@ -802,6 +804,7 @@ class CollectView : public QWidget {
   QFont type_of_text(QRect& at) const;  // the usual size, or as much smaller as it takes; `at`: where it is written
   QString text_, badge_;
   QColor color_;
+  Sign sign_ = Sign::None;
 };
 
 // Where one sensor sits relative to the other, in three views along the axes of the latter (docs/direction.md): engine::SensorPose as
@@ -927,7 +930,8 @@ class SimplePage : public Page {
   void save_result();
   void poll();
   void poll_compute();
-  void failed(const QString& hint, const QStringList& notes, engine::Missing missing = engine::Missing::Nothing);
+  void failed(const QString& hint, const QStringList& notes, engine::Missing missing = engine::Missing::Nothing, const QString& also = {},
+              engine::Missing also_missing = engine::Missing::Nothing);
   bool make_request(engine::CollectRequest& req);
   const engine::UnfinishedCollection* unfinished() const;  // of the calibration chosen; nullptr: none
   bool make_task();                        // task_id_ over the recording just checked
@@ -985,8 +989,10 @@ class SimplePage : public Page {
   StatePanel* panel_;             // the headline, the hint and all below them
   BoardPicture* picture_of_hint_;
   ClockSign* clock_sign_;
-  StateSign* wait_sign_;  // the program is at work: nothing to do but hold on
   MissingPicture* missing_;
+  QWidget* also_row_;  // what else there is to do after a result, with a smaller drawing
+  MissingPicture* also_missing_;
+  QLabel* also_;
   Cautions* cautions_;
   QScrollArea* side_;             // around it
   QSize side_was_;                // when fit_side() looked last
