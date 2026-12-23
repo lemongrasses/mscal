@@ -2,6 +2,8 @@
 
 Research only, no code of the program. The first form [failed its test](aprilgrid_corner_proposal.md): where the small square does not touch the tag, the crossing lies in the middle of the gap. Asked for by the managing session on 2026-12-23. **Plan and limits, written 20:17 before anything of it is run; the simulated test comes before any real picture.**
 
+**T2b FAILED (21:08, 2026-12-23): two of its four limits are missed. No gap was estimated on a real picture. The result stands at the end.**
+
 ## The idea
 
 The crossing is fitted as before. Its place is the middle between the tag's corner and the small square's, so it lies **half the gap outwards of the tag's corner along both sides**. White bleeding moves both black corners apart alike and leaves the middle where it is.
@@ -49,3 +51,25 @@ The owner sent three close photos of the rig's AprilGrid. The managing session l
 **The estimate that will be committed:** g in mm for each of 170211, 165905 (the pictures of the program's solve), 170834 and 174713 (300 whole boards each, evenly over the recording); the value is the mean of the four, the uncertainty (one sigma) the larger of their scatter and the largest difference between the halves of a recording, divided by 2. The tag's size and spacing are the file's (66 mm, 0.30303).
 **"The two agree"** if they differ by at most twice the root of the summed squares of both uncertainties, **and** by at most 0.3 mm. **"The same on all recordings"** if the largest and the smallest of the four are at most 0.15 mm apart.
 **What it can and cannot settle:** at the usual distances 0.1 mm is about 0.13 px. So the photos cannot confirm or refute an effect of 0.13 px; they can only exclude gaps of the size that failed T2 (1 to 2 px, 0.7 to 1.5 mm). And g also takes up a tag printed a little too large or small, so a g that differs from the photo's gap may be that.
+
+## T2b: FAILED (21:08, 2026-12-23; simulation, 6048 pictures, 477 runs, `draw_corners.cpp` and `e58_gap_test.py`)
+
+| Limit | Not separated | Separated (as the rig) | |
+|---|---|---|---|
+| Kinds judged | 189 of 450 | 199 of 450 | |
+| **1.** Worse than today by over 0.02 px: none | 0 | 0 | met |
+| **2.** Blur 2.0 px: at most half of today's RMS | 0.956 to 0.056 px | 0.839 to 0.048 px | met |
+| **2.** Blur 2.4 px, the same | 0.890 to 0.063 px | 0.847 to 0.059 px | met |
+| **3.** Corner's place by the gap found against the true gap: at most 0.05 px in every run | over it in **85 of 189**; middle 0.042, largest 0.188 px | over it in **93 of 199**; middle 0.044, largest 0.171 px | **missed** |
+| **4.** Back to `edges`, sides of 55 px and more: at most a quarter | **168 of 353 (48 %)** | **126 of 324 (39 %)** | **missed** |
+
+The other 261 and 251 kinds fell back to `edges` or had hardly a board found; they are not in limits 1 to 3.
+
+**As decided before, nothing is estimated on the rig's recordings, and no number for the gap is given.** The managing session's number and the owner's photos were not asked for.
+
+- **What it does well, where it decides:** no kind is worse than today, and the corner error is 14 to 28 times smaller by blur. T2's fault, the middle of the gap taken for the corner, is gone.
+- **Limit 3:** the gap comes out too large where the white bleeds. In the mixed runs at 80 px, for example (separated, blur 1.5 px): true gap 1, bleeding 0, 0.5: 1.04, 1.20; true gap 0, bleeding 0, 0.5, 1: 0.00, 0.06, 0.14. So the plan's "bleeding cancels" holds only roughly.
+- **Limit 4:** most of what falls back does so because too few pictures of the run gave a gap (194 and 136 kinds). The fallbacks in the mixed runs are mostly those with a gap **and** bleeding, where the two black corners are far apart.
+- Expected had been: 1 met but for a few kinds (it is met in all), 2 and 3 met (3 is not). "A mixed run can tell gap from bleeding" is **not** shown either: by today's corners against the crossings the gap is off by up to 0.8 px at 80 px (separated; 2.5 not separated) where a value came out, and some runs gave none.
+
+**What stays (a proposal, nothing is started):** the limits are not moved after the fact, although an error of 0.17 px is small beside today's 0.8. A third try would need another way to handle bleeding, its own plan and new pictures. For the rig's board, whose small squares touch the tags by the owner's photos, the kinds with gap 0 are the ones that matter; to use a crossing only where a board is *stated* to have no gap would be a different, simpler proposal with a test of its own. That is for the managing session to weigh, not concluded here.
