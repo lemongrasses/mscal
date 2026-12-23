@@ -20,7 +20,6 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
-#include <QScreen>
 #include <QScrollBar>
 #include <QSpinBox>
 #include <QTabWidget>
@@ -589,37 +588,52 @@ TEST_F(GuiLook, TheDrawingIsWholeOrNotShown) {
 }
 
 // The low screen the page is held to has the drawing, with every result that has one, also with the longer sentence of one out of date.
-// In the type of an Ubuntu desktop, 11 points at 96 dpi: without a desktop Qt takes a larger one, and larger type needs a higher window.
+// In type as high as an Ubuntu desktop's; larger type needs a higher window, and how much larger still fits here is printed.
 TEST_F(GuiLook, ALowScreenHasTheDrawing) {
   put_on_look();
-  const QFont was = QApplication::font();
-  QFont desktop = was;
-  desktop.setPointSizeF(11.0 * 96 / QGuiApplication::primaryScreen()->logicalDotsPerInchY());
-  QApplication::setFont(desktop);
+  std::array<std::string, 2> of;  // the workspaces: in use, out of date
   for (const bool valid : {true, false}) {
-    window(workspace([&](Engine& e, CollectSettings&) {
+    of[valid ? 0 : 1] = workspace([&](Engine& e, CollectSettings&) {
       const std::string cam = e.add_sensor("cam0", model::SensorRole::Camera).value().id, imu = e.add_sensor("imu0", model::SensorRole::Imu).value().id;
       const std::string lidar = e.add_sensor("lidar0", model::SensorRole::Lidar).value().id;
-      for (const auto& of : {in_use(e, mscal::testing::pose_run("camera_imu"), {cam, imu}, {in_use(e, intrinsics(), {cam}, {})}),
-                             in_use(e, mscal::testing::pose_run("lidar_imu"), {lidar, imu}, {})}) {
-        if (!valid) no_longer_passes(e, of);
+      for (const auto& run : {in_use(e, mscal::testing::pose_run("camera_imu"), {cam, imu}, {in_use(e, intrinsics(), {cam}, {})}),
+                              in_use(e, mscal::testing::pose_run("lidar_imu"), {lidar, imu}, {})}) {
+        if (!valid) no_longer_passes(e, run);
       }
-    }, valid ? "valid" : "out"));
-    w_->resize(1280, 640);
-    for (const auto kind : {CollectKind::CameraImu, CollectKind::LidarImu}) {
-      page().choose(kind);
-      const std::string name = std::string("46_low_") + (kind == CollectKind::CameraImu ? "camera" : "lidar") + (valid ? "" : "_out_of_date");
-      look(name);
-      SCOPED_TRACE(name);
-      EXPECT_EQ(headline(), !valid ? "Out of date" : kind == CollectKind::CameraImu ? "Calibrated" : "Candidate in use");
-      EXPECT_EQ(w_->height(), 640);
-      const auto* drawing = page().findChild<PoseView*>("simple_pose");
-      EXPECT_TRUE(drawing->isVisible() && drawing->whole_at(drawing->size())) << drawing->height();
-      EXPECT_FALSE(page().findChild<QLabel*>("simple_pose_low")->isVisible());
-    }
+    }, valid ? "valid" : "out");
   }
-  w_.reset();
-  QApplication::setFont(was);
+  int most = 0;
+  for (int px = ui_test::kDesktopType; px <= 30; ++px) {
+    const ui_test::TypeOfHeight type(px);
+    const bool held = px == ui_test::kDesktopType;
+    if (held) ASSERT_EQ(type.height, px) << type.text();
+    if (type.height != px) continue;  // no size of this family is this high
+    bool all = true;
+    for (const bool valid : {true, false}) {
+      window(of[valid ? 0 : 1]);
+      w_->resize(1280, 640);
+      for (const auto kind : {CollectKind::CameraImu, CollectKind::LidarImu}) {
+        page().choose(kind);
+        settle();
+        const auto* drawing = page().findChild<PoseView*>("simple_pose");
+        const bool whole = w_->height() == 640 && drawing->isVisible() && drawing->whole_at(drawing->size());
+        all = all && whole;
+        if (!held) continue;
+        const std::string name = std::string("46_low_") + (kind == CollectKind::CameraImu ? "camera" : "lidar") + (valid ? "" : "_out_of_date");
+        look(name);
+        SCOPED_TRACE(name + ", type " + type.text());
+        EXPECT_EQ(headline(), !valid ? "Out of date" : kind == CollectKind::CameraImu ? "Calibrated" : "Candidate in use");
+        EXPECT_EQ(w_->height(), 640);
+        EXPECT_TRUE(whole) << "the drawing is " << drawing->height() << " high";
+        EXPECT_FALSE(page().findChild<QLabel*>("simple_pose_low")->isVisible());
+      }
+    }
+    w_.reset();
+    std::printf("%s at 1280 x 640 with type %s\n", all ? "whole" : "not whole", type.text().c_str());
+    if (!all) break;
+    most = px;
+  }
+  EXPECT_GE(most, ui_test::kDesktopType);
 }
 
 // Step 2 with a camera calibration that is there but that no run would take: a recording for it could not be computed.

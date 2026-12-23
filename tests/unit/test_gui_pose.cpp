@@ -10,7 +10,6 @@
 
 #include <QLabel>
 #include <QPushButton>
-#include <QScreen>
 
 #include "gui.hpp"
 #include "gui_test_util.hpp"
@@ -174,10 +173,9 @@ TEST(PoseViewTest, NothingIsWrittenOverAnythingElse) {
 TEST(PoseViewTest, TheWordsStayOffTheScaleLine) {
   ui_test::App app;
   put_on_look();
-  const QFont was = QApplication::font();
-  QFont desktop = was;  // of Ubuntu; without a desktop Qt takes a larger one
-  desktop.setPointSizeF(11.0 * 96 / QGuiApplication::primaryScreen()->logicalDotsPerInchY());
-  QApplication::setFont(desktop);
+  const ui_test::TypeOfHeight type(ui_test::kDesktopType);  // without a desktop Qt takes a larger one
+  SCOPED_TRACE("type " + type.text());
+  ASSERT_EQ(type.height, ui_test::kDesktopType);
   const auto passed = pose_validation(Outcome::Passed), weak = pose_validation(Outcome::Passed, model::CheckStatus::Failed);
   std::vector<engine::SensorPose> all;
   for (const char* kind : {"camera_imu", "lidar_imu", "camera_imu_rotation"}) {
@@ -204,7 +202,50 @@ TEST(PoseViewTest, TheWordsStayOffTheScaleLine) {
     view.set_pose(all[1]);
     keep(view, size.width() > 1000 ? "pose_words_1064" : size.width() > 700 ? "pose_words_739" : "pose_words_568");
   }
-  QApplication::setFont(was);
+}
+
+// The scale line stands for 1, 2 or 5 times a power of ten: the smallest that is not less than the largest distance drawn and can be read;
+// where that has no room, the largest that has.
+TEST(PoseViewTest, TheScaleLineIsAsLongAsTheDistances) {
+  ui_test::App app;
+  put_on_look();
+  const auto passed = pose_validation(Outcome::Passed);
+  auto p = *engine::sensor_pose(pose_run("camera_imu"), &passed, false);
+  std::vector<double> units;  // [m], from small to large
+  for (int e = -5; e < 4; ++e) for (const double k : {1, 2, 5}) units.push_back(k * std::pow(10, e));
+  PoseView view;
+  int with_room = 0, without = 0;
+  for (const QSize size : {QSize(1081, 705), QSize(739, 308)}) {  // the page at 1850 x 1016 and 1280 x 640
+    view.resize(size);
+    for (const auto& o : std::vector<std::array<double, 3>>{{0.1, -0.25, 0.4}, {0.07, 0.05, -0.03}, {0.2, 0, 0}, {0.201, 0, 0}, {0, 0, -1.2}, {30, -15, 21}, {0.001, 0, 0}, {0, 0, 0}}) {
+      p.offset_m = o;
+      view.set_pose(p);
+      const auto line = view.words().back();
+      SCOPED_TRACE(line.text.toStdString() + " for " + std::to_string(o[0]) + " " + std::to_string(o[1]) + " " + std::to_string(o[2]) + ", " + std::to_string(size.width()) + " wide");
+      const auto parts = line.text.split(' ');
+      ASSERT_EQ(parts.size(), 2);
+      const double metres = parts[0].toDouble() * (parts[1] == "cm" ? 0.01 : 1), px = (view.place(0, {1, 0, 0}) - view.place(0, {})).x();
+      const auto it = std::find_if(units.begin(), units.end(), [&](double u) { return std::abs(u - metres) < 1e-6 * u; });
+      ASSERT_TRUE(it != units.begin() && it != units.end());
+      const double largest = std::max({std::abs(o[0]), std::abs(o[1]), std::abs(o[2])}), room = size.width() / 2.0 - 30 - 80;
+      const auto enough = [&](double u) { return u >= largest * (1 - 1e-6) && u * px >= 30 - 1e-6; };
+      EXPECT_LE(metres * px, room + 5);
+      EXPECT_GE(metres * px, 30 - 1e-6);
+      if (enough(metres)) {
+        EXPECT_FALSE(enough(*(it - 1)));
+        ++with_room;
+      } else {
+        EXPECT_GT(*(it + 1) * px, room - 5);
+        ++without;
+      }
+      EXPECT_NEAR(line.at.width() - 10 - QFontMetricsF(view.font()).horizontalAdvance(line.text), metres * px, 1);  // drawn as long as it says
+      if (o[2] == 0.4) {
+        EXPECT_EQ(line.text.toStdString(), "50 cm");
+      }
+    }
+  }
+  EXPECT_GT(with_room, 0);
+  EXPECT_GT(without, 0);
 }
 
 // Where the drawing calls itself whole, every view has all its words in it and none on another, with the most lines beside them; from

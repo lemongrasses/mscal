@@ -308,15 +308,18 @@ void PoseView::draw_side(QPainter& g, std::size_t side) const {
   g.restore();
 }
 
-// The line the distances are measured by, and what it stands for: 1, 2 or 5 times a power of ten, as long as fits.
+// The line the distances are measured by, and what it stands for: the smallest of 1, 2 or 5 times a power of ten that is not smaller than
+// the largest distance drawn and long enough to be read; where that does not fit, the largest that does.
 std::pair<double, QString> PoseView::scale_line() const {
-  const double most = std::min(160.0, words_at().width() - 80) / scale();
-  double unit = std::pow(10.0, std::floor(std::log10(most)));
-  for (const double k : {5.0, 2.0}) {
-    if (k * unit <= most) {
-      unit *= k;
-      break;
-    }
+  constexpr double kReadable = 30;  // [px]
+  const double fits = (words_at().width() - 80) / scale();  // beside what it stands for
+  double wanted = kReadable / scale();
+  if (pose_ && pose_->has_position) for (const double o : pose_->offset_m) wanted = std::max(wanted, std::abs(o));
+  const double ten = std::pow(10.0, std::floor(std::log10(std::min(wanted, fits))));
+  double unit = ten;
+  for (const double k : {2.0, 5.0, 10.0, 20.0}) {
+    if (unit >= wanted * (1 - 1e-9) || k * ten > fits) break;
+    unit = k * ten;
   }
   return {unit * scale(), unit < 0.01 || unit >= 1 ? qs(engine::length_text(unit)) : QString("%1 cm").arg(qRound(100 * unit))};
 }
