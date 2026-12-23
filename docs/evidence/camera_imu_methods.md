@@ -1,7 +1,8 @@
 # Camera + IMU: which methods would make the rig pass honestly (research, begun 2026-12-22)
 
-Research on the branch `work/camimu-method`. **Nothing here is in the program, and no check or limit was changed.** To be discussed with
-the owner first. The scripts are in `research/camera_imu/`; they call the program's own functions where these exist.
+Research on the branch `work/camimu-method`, up to 2026-12-23 00:55. **When it was written nothing of it was in the program.** Since then, by the owner's decision of 2026-12-23, "gyro attitude" is in
+the program as a candidate (`camera_imu.gyro_attitude` 1.0.0, chosen by its name only); today's method is the default and unchanged, and no limit of it was changed. Both side by side, from the program,
+with what speaks against the new one: [the comparison](camera_imu_comparison.md). The numbers below are the research's, from the Python scripts, and were not calculated again. The scripts are in `research/camera_imu/`; they call the program's own functions where these exist.
 
 **In short**
 
@@ -356,7 +357,8 @@ breaks where the times are not (rig 2). Its IMU links have no protection against
 
 ## Proposals
 
-What it would take, and what would change for results that exist. Sizes are for the work, tests and evidence included.
+What it would take, and what would change for results that exist. Sizes are for the work, tests and evidence included. **State on 2026-12-23:** 1 is built, as an algorithm of its own beside today's and
+not as a new version of it. Of 2, that method says it as information without a limit; today's method does not say it. The others were not built with it.
 
 | | To build | Existing results |
 |---|---|---|
@@ -370,7 +372,8 @@ What it would take, and what would change for results that exist. Sizes are for 
 
 **Checks for 1.** Halves (rotation, time, lever arm) and scale stay as they are. Turning would be measured from the gyro over the stretches tied down by
 pictures: losses and rest do not lower it. The old correlation peak has no meaning there; the spread of picture against gyro takes its place. **The limits
-are not proposed here**: they need the recordings of the recipe first.
+are not proposed here**: they need the recordings of the recipe first. (As built, 2026-12-23: until then today's turning check and correlation peak stay and decide, and the new measures are shown
+without a limit.)
 
 **Turning measure (5).** Schneider et al. show that a still stretch adds nothing and takes nothing away when the covariance of the calibration is used.
 Here: rank correlation 0.75 with the true error on rig 1, against 0.58 for the weakest turning. Stated values need a factor of about 3.
