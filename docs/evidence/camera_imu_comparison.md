@@ -589,7 +589,8 @@ Noted beforehand, 2026-12-23, 16:58, from the owner:
 - **One recording, and with uneven times: the rule does not apply** (it asks for two). What comes is information, not a choice.
 
 **Section 6 of the rule and the camera calibration, settled before any recording of the day was read (17:29):** it says "the one in use when step 2 was recorded" and also "calibrations from the AprilGrid are not used for the choice". The one in use is an AprilGrid one, so the two pull apart. The managing session read it by the first at 17:29 and
-withdrew that; the second holds. For the choice: the checkerboard one with 2424 px. The owner's adopted one: extra rows, "not for the choice".
+withdrew that as a slip; the second holds. For the choice: the checkerboard calibration last in use before it, the one with 2424 px. The owner's adopted one: extra rows, "not for the choice". The reason: the AprilGrid was the board in doubt, and how flat it is after pressing is not measured.
+If 165905 shows the checkerboard, it serves for the comparison of the two boards only; it has no run, nothing of it was adopted, and it does not change this. By the managing session; the owner may read it otherwise.
 
 **What is expected, written before any of the recording is read (17:29).** Known by then: the result of today's method, that the IMU's stamps stood still, 10092 IMU samples, about 9 % of the pictures missing by the camera's stamps, pictures arriving in bursts (steps up to 0.41 s).
 

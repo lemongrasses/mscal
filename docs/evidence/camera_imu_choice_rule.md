@@ -70,6 +70,6 @@ By the managing session; the owner may read it otherwise. No limit changes.
 
 1. **Steady and uneven.** "Their own stamps" are the times the program reports as the stream's own: the stamps in the messages, as the driver gives them. A recording is uneven when the program reports "timed by arrival" for the camera or the IMU.
 2. **Camera calibration:** the one in use in the owner's workspace when the recordings of step 2 were made, the same for all methods and recordings. That is the checkerboard result of step 1 of that day if it passed and the owner pressed "Use this result", otherwise the one with 2424 px. Which it was is read from the
-   workspace's records. Calibrations from the AprilGrid are not used for the choice. Another calibration may be shown as an extra row, marked "not for the choice".
+   workspace's records. Calibrations from the AprilGrid are not used for the choice. *(Added 2026-12-23, 17:30, before any recording that counts:* if the one in use is from the AprilGrid, the choice uses the checkerboard calibration last in use before it.*)* Another calibration may be shown as an extra row, marked "not for the choice".
 3. **Program:** `next` as it stands when the recordings arrive, with default settings (tags at the picture's edge kept). Its commit is written down before the first look.
 4. **Which recordings count** is found with `research/camera_imu/e41_which_count.py`, which shows no result of a method. It is run on an old recording once before it is used on a new one.
