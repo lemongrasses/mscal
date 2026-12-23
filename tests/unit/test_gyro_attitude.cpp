@@ -401,7 +401,7 @@ TEST(GyroAttitudeChecks, ACandidateThatIsNotTheDefault) {
 
 TEST(GyroAttitudeChecks, TheSixSigmaRuleIsASettingAndOff) {
   const auto algo = Registry::builtin().algorithm("camera_imu.gyro_attitude");
-  EXPECT_EQ(algo->info().version, "1.1.0");
+  EXPECT_EQ(algo->info().version, "1.2.0");
   auto settings = algo->info().default_settings();
   EXPECT_EQ(settings.at("leave_out_beyond_6_sigma"), false);
   settings["target"] = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};

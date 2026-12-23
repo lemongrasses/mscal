@@ -85,6 +85,27 @@ TEST(Targets, APrintIsStatedOrDecidedAndSaysWhich) {
   EXPECT_EQ(print_note(nlohmann::json::object()), "");  // a run of an earlier version says nothing
 }
 
+// How near to the picture's edge a tag may be (KI-35): 4 px when nothing is said, also in a task stored before there was the setting.
+TEST(Targets, TheEdgeMarginIsKeptAndFourWhenMissing) {
+  const auto file = std::filesystem::temp_directory_path() / ("mscal_edge_" + std::to_string(::getpid()) + ".yaml");
+  const auto load = [&](const std::string& more) {
+    std::ofstream(file) << "target_type: 'aprilgrid'\ntagCols: 6\ntagRows: 6\ntagSize: 0.066\ntagSpacing: 0.3\n" << more;
+    return load_kalibr_yaml(file);
+  };
+  EXPECT_EQ(std::get<AprilGrid>(load("").value()).edge_margin_px, 4.0);
+  EXPECT_EQ(std::get<AprilGrid>(load("edgeMarginPx: 0\n").value()).edge_margin_px, 0.0);
+  EXPECT_FALSE(load("edgeMarginPx: -1\n").ok());
+  const auto stated = load("edgeMarginPx: 2.5\n").value();
+  std::filesystem::remove(file);
+  auto j = to_json(stated);
+  EXPECT_EQ(j["edge_margin_px"], 2.5);
+  EXPECT_EQ(std::get<AprilGrid>(from_json(j).value()).edge_margin_px, 2.5);
+  j.erase("edge_margin_px");
+  EXPECT_EQ(std::get<AprilGrid>(from_json(j).value()).edge_margin_px, 4.0);
+  j["edge_margin_px"] = -1;
+  EXPECT_FALSE(from_json(j).ok());
+}
+
 TEST(Targets, AprilGridObjectPointConvention) {
   AprilGrid g;
   g.tag_rows = 2;

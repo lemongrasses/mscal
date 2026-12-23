@@ -36,6 +36,9 @@ struct AprilGrid {
   std::string tag_family = "tag36h11";
   int min_detected_tags = 4;
   int subpix_window = 2;  // cornerSubPix half-window in px (0 = off; not applied after separate_corners)
+  // A tag is left out when one of its corners, as handed out, is nearer than this to the edge of the picture [px, from the centres of the
+  // outermost pixels]. A tag partly outside is still read, with corners put just inside (KI-35). 0 = off. Kalibr: minBorderDistance, 4.0.
+  double edge_margin_px = 4.0;
   // Black border width of each tag in bits: 1 (AprilTag standard), 2 (Kalibr's default
   // generator, e.g. EuRoC and TUM-VI), or 0 = auto. Calibration runs resolve auto once per
   // run by probing; a detector created with 0 tries 1 then 2 per image.
@@ -76,7 +79,8 @@ int board_of(const TargetConfig& t, int point_id);
 constexpr int set_point_id(int board, int row, int col) { return (board << 16) | (row << 8) | col; }
 
 // Kalibr-style target YAML (target_type/targetType: aprilgrid | checkerboard).
-// Optional besides Kalibr's own fields, how an AprilGrid is printed: tagBorderBits (1 or 2) and separateCorners (0 or 1).
+// Optional besides Kalibr's own fields, how an AprilGrid is printed: tagBorderBits (1 or 2) and separateCorners (0 or 1);
+// and edgeMarginPx, how near to the picture's edge a tag may be (0 = everywhere).
 Result<TargetConfig> load_kalibr_yaml(const std::filesystem::path& path);
 // JSON form stored in task settings: {"type": "aprilgrid", "tag_rows": 6, ...}.
 nlohmann::json to_json(const TargetConfig& t);

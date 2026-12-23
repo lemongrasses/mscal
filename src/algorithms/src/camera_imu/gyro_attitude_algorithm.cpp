@@ -18,7 +18,7 @@ namespace {
 using model::CheckClass;
 
 constexpr const char* kGyroAlgorithmId = "camera_imu.gyro_attitude";
-constexpr const char* kGyroAlgorithmVersion = "1.1.0";
+constexpr const char* kGyroAlgorithmVersion = "1.2.0";  // 1.2: AprilGrid tags at the edge of the picture are left out (KI-35); 1.1: the 6 sigma rule is a setting, off
 constexpr const char* kGyroValidatorId = "camera_imu.gyro_attitude.checks";
 constexpr const char* kGyroValidatorVersion = "1.0.0";
 constexpr double kGravity = 9.81;
