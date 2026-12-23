@@ -111,8 +111,41 @@ now is a regression guard.
 | EuRoC, own camera calibration: from the reference | under 0.3 deg, 10 mm | **0.360 deg: missed**; 8.6 mm | 0.5 deg (as for today's method), 10 mm |
 | TUM-VI, own camera calibration: from the reference | under 0.2 deg, 10 mm | 0.065 deg, 2.7 mm | 0.2 deg, 5 mm |
 
+## What the numbers so far show for each method (written 2026-12-23, before the remaining runs)
+
+Not a choice, and not final. "Program" is a result of the program, "research" one of the Python scripts ([the research](camera_imu_methods.md)), which the program has not repeated.
+
+| | Speaks for it | Speaks against it |
+|---|---|---|
+| **Today** | Nearest lever arm on both plain simulated recordings (program), and on TUM-VI with the program's own calibration (program) | Rig 3: halves 666 mm apart, scale 0.15 (program). With pictures lost and noise like the rig's, 2.5 to 6.9 deg off on TUM-VI (research) |
+| **Today, refined** | Nearest on EuRoC in turning and lever arm, with either calibration (program). Nearest lever arm on TUM-VI with the published one (program) | Uneven times: 49 cm on rig 2 by arrival, and it does not settle (research). Halves on EuRoC 10.7 mm apart (program) |
+| **Gyro attitude** | Nearest turning on both simulated recordings; halves 2.3 mm apart on EuRoC, against 10.8 and 10.7 (program). Holds when pictures are lost and noisy: 0.07 to 0.11 deg on TUM-VI (research) | Lever arm two to three times further off than today's on the simulated recordings (program); further on TUM-VI (both). Time shift on EuRoC -0.45 ms where about 0 is expected (program). Never used by anyone yet |
+
+Halves that agree do not prove a result right: an error that both halves share does not show in them.
+
+## The remaining runs, fixed before any of them (2026-12-23)
+
+Written down first, so that the results cannot choose what is shown. **Every run below is reported, whatever it gives**; one that fails or is refused is a row like the others, with its message.
+
+| Recording | Methods | Compared with |
+|---|---|---|
+| TUM-VI `calib-imu1` to `calib-imu4`, 1024 px | today, refined, gyro attitude; published intrinsics | published reference |
+| The same four at 512 px | the same | published reference |
+| Rig 1, 2 and 3, all calculated anew | the same, as the program reads their times by itself, no setting per recording | no truth: halves, and the recordings with each other |
+| The recipe of `docs/guide/collect.md`, simulated, 6 sessions | the same | the truth put in |
+| All recordings of the first table, again | the same | as there, and with the first table |
+
+- **One program for all:** the state of `next` at that time. Rig 3 is calculated anew too, as `next` has changed since in how recorded times are handed on (KI-28) and in other places. If a value of the first
+  table changes, both are shown.
+- **Measures:** distance from the reference in turning, lever arm and time shift; halves; scale; the program's verdict and the checks that fail; seconds needed.
+- **When one method is called nearer on TUM-VI:** only if it is in all four sequences at 1024 px. Otherwise "no difference shown". The 512 px pictures are the same recordings made smaller, so they are
+  shown beside them and are not four more cases. All four come from one device with one reference: an error of that reference is in all of them.
+- **On the recipe:** the same rule over the six sessions; the middle and the worst are shown. The research had 26 mm for today's method and 1.8 mm for gyro attitude there, with corners made directly. The program
+  starts from pictures, so pictures have to be drawn; what the drawing leaves out (blur, a rolling shutter, uneven times) will be said beside the result.
+- **On the rig** nothing is called nearer to the truth. A failed check stays failed.
+- No setting, limit or check is changed after a result is seen. If a fault in the program is found, it is reported, and the runs before and after are both kept.
+
 ## Still to be written
 
-- More recordings through the program: the other TUM-VI sequences, rig 1 and 2, the simulated recipe of the collecting guide.
-- What each is better at, and for which recordings.
-- The owner's new recordings.
+- The results of these runs, and from them the final form of the table "for and against".
+- The owner's new recordings. The choice waits for them.
