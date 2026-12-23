@@ -10,6 +10,13 @@ Run 2026-12-24, 01:49 to 01:57, by the lists in STAGE_C.md, written before the r
 |---|---|---|
 | **The rule** | **3.54 / 56.4, missed** | **0.51 / 13.3, missed** |
 
+## Correction of 2026-12-24, after run c: the scans had been corrected twice
+
+**What was wrong.** STAGE_C.md and `kitti.py` "untwist" every scan with the car's own motion. KITTI's `_extract` points are already corrected for it, so runs a and b did it a second time (without effect where the car stands, as in the board room).
+**Evidence:** `seam.py`, no calibration in it. A scan held as measured must jump by speed × turn time, 38 to 65 cm here, where it begins and ends. Looked for every 15°, the median jump is at most 0.3 cm at every line with at least 30 places (23 of 24 lines on 0005, 24 of 24 on 0035).
+**What is right:** the line "not untwisted", listed below as a control, was the right reading: 7.42 / 396.0 on 0005, 0.38 / 7.6 on 0035. **The verdict stays: NID misses the rule on 0005 by far.**
+The numbers below are left as they were. Two passages are struck, with the right one beside them. The whole list, repeated with the right reading, is in RESULTS_C2.md.
+
 ## The moment of the picture
 
 A first look read the 17 ms between the laser's forward moment and the picture's time stamp as driving time. KITTI's readme says that the cameras are triggered when the laser looks exactly forward, so the stamp is probably late. The main runs follow the readme; this was fixed before any fit.
@@ -59,14 +66,15 @@ Outside the rule, left camera. **Lines inside the limit here do not count and ar
 |---|---|---|
 | Far starts (5°, 20 cm) | 9.99 / 573.9, 6.64 / 334.8, 4.62 / 103.6, 6.29 / 280.7, 3.78 / 68.3 | 0.37 / 6.9, 1.74 / 86.2, 7.17 / 42.2, 0.41 / 7.5, 0.52 / 11.1 |
 | Control "late" (picture 17 ms after the forward moment) | 5.44 / 330.0 | 0.35 / 10.6 |
-| Control "not untwisted" | 7.42 / 396.0 | 0.38 / 7.6 |
+| ~~Control "not untwisted"~~ *Corrected 2026-12-24: the right reading of the scans* | 7.42 / 396.0 | 0.38 / 7.6 |
 | Turning left, turning right | 3.22 / 23.6, 0.07 / 8.3 | 0.41 / 14.2, 0.09 / 3.8 |
 | Left against right turns (0.3 / 5) | 3.26 / 29.2, refused | 0.36 / 13.0, refused |
 
 - The reach of the synthetic scene (5°, 20 cm) does not hold here: 0 of 5 and 2 of 5.
 - "Time offset not known" was needed on neither drive.
 - **Would a run have noticed?** Yes for the two whole-drive results: the halves refuse both. The other fits were not put through the checks. Run d (the 72 put in, the wrong inputs) is left out for NID: section 7 counts nothing when the own answer is refused.
-- **Could the car's motion explain the miss?** 0005: no sign of it, all three readings are wrong by degrees. 0035: possibly, they lie 7.6 to 13.3 cm off; but other starts scatter more than that, so it cannot be told apart. The car never stands on either drive (1.3 to 6.5 m/s). The owner's rig will stand still.
+- **Could the car's motion explain the miss?** ~~0005: no sign of it, all three readings are wrong by degrees. 0035: possibly, they lie 7.6 to 13.3 cm off; but other starts scatter more than that, so it cannot be told apart.~~ The car never stands on either drive (1.3 to 6.5 m/s). The owner's rig will stand still.
+  *Corrected 2026-12-24:* the reader's mistake can explain a part on 0035: the main fit lies inside without it (0.38 / 7.6) and outside with it (0.51 / 13.3). Being inside is not firm, though: with the right reading all five far starts end outside, four of them at 0.45 to 0.53 / 12.0 to 13.9. On 0005 NID is wrong by degrees either way.
 
 ## After the results: why
 

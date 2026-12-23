@@ -350,3 +350,36 @@ Sections 1 to 11 are unchanged. Public data against KITTI's reference. Tables: `
 
 **NID misses the rule of section 11 on both drives:** 0005 by 3.54° / 56.4 cm, 0035 by 0.51° / 13.3 cm (limit 0.5° / 10 cm). The halves refused both results, so a run would have noticed. The held-out drives stay closed; the picture-point method decides the rule.
 This does not settle the rig's main case: the car never stands on these drives.
+
+## 13. Stage C ends: picture points, a corrected reader, a standing rig (added 2026-12-24)
+
+Sections 1 to 12 are unchanged. Tables and which file ran: `research/lidar_camera/RESULTS_C2.md`.
+
+**Neither method meets the rule of section 11 on both drives. Stage C stops, the held-out drives stay closed, and nothing goes into the product.** Whole drive, left camera, public data against KITTI's reference (limit 0.5° / 10 cm):
+
+| | 0005 | 0035 |
+|---|---|---|
+| NID | 3.54° / 56.4 cm, missed | 0.51° / 13.3 cm, missed |
+| Picture points held to surfaces | 0.29° / 5.8 cm, met | 0.19° / 24.8 cm, missed |
+
+- On 0035 the halves refuse the picture points' answer, so a run would have noticed. On both drives left against right turns refuse, on 0005 a result that is right.
+- Five far starts (5°, 20 cm) all came back to the same answer, on 0035 to the same wrong one: agreement between starts does not show that a result is right.
+
+**A mistake of ours, found after these results.** KITTI's scans are already corrected for the car's motion; our reader did it again. Shown without any calibration (`seam.py`). Section 12 rests on the same reader.
+A **second look** with only that changed gives NID 7.42° / 396.0 cm and 0.38° / 7.6 cm, picture points 0.17° / 2.8 cm and 0.17° / 16.6 cm. Still neither on both, so the verdict stays. It is the same data again and no new evidence for a method.
+
+**The rest of the miss on 0035** lies along the driving direction, 16.2 cm (second look).
+
+- *Calculated by the managing session, not tested:* at a median 4.6 m/s this equals about 35 ms. On a car that only drives forward, a shift along the way, a time offset and an error of the reference cannot be told apart. This is the blind spot of section 11 in another form; left against right turns refused there. A rig standing at separate places does not have it.
+- *Looked at afterwards, no new fit:* one **fixed** time offset or reference error does not fit well. The slow half (3.2 m/s) is off by 24.1 cm along the way and the fast half (6.4 m/s) by 4.8 cm; 0005, with the same reference, by 1.0 cm the other way. The cause is not known.
+
+**For the rig, standing** (synthetic, an easy scene: it says what is too little, not what is enough; picture points):
+
+- **At least 8 places.** With 5 the answers were right, but the halves accepted only 5 of 20; with 8, 10, 15 and 20 all.
+- **The places must be really apart,** up to 0.8 m to the side in the scene. A pan head on one spot gave no right answer in 50 recordings. Turning on the spot about several axes worked only with near-perfect LiDAR motion.
+- **The LiDAR's motion between the places decides.** With errors of 0.05° / 1 cm the halves refuse nearly every right result, with 0.1° / 4 cm many results are wrong. What a standing Ouster reaches is not known.
+- No wrong result was accepted in the 400 recordings.
+
+**To the picture centre in section 11:** the 0.7 to 0.9° for 10 px belong to the synthetic camera, focal length 600 px. On the rig (about 2400 px) 10 px would be about 0.24° (*calculated by the managing session, not measured*).
+
+**What is open:** a recording of a rig that stands, 10 or more places, near and far things in view. Neither KITTI drive has one, so the rig's main case has not been tested on real data.
