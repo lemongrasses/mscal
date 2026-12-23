@@ -88,6 +88,11 @@ mscal task create --kind lidar_imu --sensor ouster --sensor imu0 --dataset lates
     `CollectTest.TheLiveViewDoesNotKeepAWrongGuessOfTheBoard` (at most 2000 rounds of 10 ms and a search each),
     the killed recording in `test_devices.cpp` (up to 2 s for its first file, then 1.5 s) and in `tests/e2e/test_record_recover.py`
     (2 s and 2 s, then over 200 IMU samples), and the limits of 60 to 300 s for a check to be ready.
+    `Gui.LidarImuTaskRunsThroughWidgets` is near its limit when emulated: it waits at most 120 s for its LiDAR + IMU run. Measured
+    on 2026-12-23, alone with 8 CPUs, six runs, all passed: that wait took 54 s at a load of 12 to 18 on the PC, and 68 to 111 s
+    at a load of 50 to 90 from other programs. Beside other tests (6 jobs) it failed once at the limit. On x86 the whole test
+    takes about 9 s. The simulated noise is not the cause: without and with the fixed order of the draws, in turns, 70 and 68 s,
+    then 110 and 111 s. "run did not finish" on a busy PC can therefore be the load; it still counts as a failure.
   - CPUs and jobs, measured on 2026-12-22 on 4922a9b on a quiet PC, all tests of each preset. ARM64 emulated: 16 CPUs and
     8 jobs 1077 s; 32 CPUs and 8 jobs 983 s; 32 CPUs with 12 and 16 jobs 844 s and 861 s, but with one failed test each
     (`GuiLook.NotEnoughAndFailed`, `GuiLook.EnoughPassedInUse`: a defect of the page, fixed in b5a33f0; not measured again). x86_64 with 8, 12 and 16 jobs: `headless` 166, 170 and 172 s,

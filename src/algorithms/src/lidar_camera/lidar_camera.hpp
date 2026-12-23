@@ -5,7 +5,7 @@
 namespace mscal::algorithms::lidar_camera {
 
 constexpr const char* kAlgorithmId = "lidar_camera.target_planes";
-constexpr const char* kAlgorithmVersion = "1.8.0";  // 1.8: AprilGrid tags at the edge of the picture are left out (KI-35); 1.7: AprilGrid corners without the half pixel (KI-18); 1.6: how an AprilGrid is printed is decided by how well its corners fit a flat board (KI-17)
+constexpr const char* kAlgorithmVersion = "1.8.0";  // 1.8: AprilGrid tags at the edge of the picture can be left out, a setting, off by default (KI-35); 1.7: AprilGrid corners without the half pixel (KI-18); 1.6: how an AprilGrid is printed is decided by how well its corners fit a flat board (KI-17)
 constexpr const char* kValidatorId = "lidar_camera.plane_checks";
 constexpr const char* kValidatorVersion = "1.5.0";
 

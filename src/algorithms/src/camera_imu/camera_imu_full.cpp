@@ -18,7 +18,7 @@ namespace {
 using model::CheckClass;
 
 constexpr const char* kFullAlgorithmId = "camera_imu.accel_lever_arm";
-constexpr const char* kFullAlgorithmVersion = "1.7.0";  // 1.7: AprilGrid tags at the edge of the picture are left out (KI-35); 1.6: AprilGrid corners without the half pixel (KI-18); 1.5: how an AprilGrid is printed is decided by how well its corners fit a flat board (KI-17); 1.4: each stream timed by its own clock where that runs; 1.3.1: a half without a time shift does not count as agreeing; 1.3: the motion across an IMU gap is left out instead of interpolated
+constexpr const char* kFullAlgorithmVersion = "1.7.0";  // 1.7: AprilGrid tags at the edge of the picture can be left out, a setting, off by default (KI-35); 1.6: AprilGrid corners without the half pixel (KI-18); 1.5: how an AprilGrid is printed is decided by how well its corners fit a flat board (KI-17); 1.4: each stream timed by its own clock where that runs; 1.3.1: a half without a time shift does not count as agreeing; 1.3: the motion across an IMU gap is left out instead of interpolated
 constexpr const char* kFullValidatorId = "camera_imu.checks";
 constexpr const char* kFullValidatorVersion = "1.5.0";  // 1.5: lever_arm_support (Advisory); 1.4: imu_support
 constexpr double kGravity = 9.81;
