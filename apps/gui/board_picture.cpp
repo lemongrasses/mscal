@@ -135,7 +135,22 @@ QFont BoardPicture::words_font() const {
   return f;
 }
 
+bool BoardPicture::beside() const { return !tour_ && height() < 6.5 * QFontMetricsF(words_font()).height(); }
+
+QRectF BoardPicture::frame_at() const {
+  if (beside()) {
+    const double high = std::min(height() - 12.0, 0.42 * width() / kFrame);
+    return {8, (height() - high) / 2, high * kFrame, high};
+  }
+  const double room = height() - words_at().height() - 16, high = std::max(10.0, std::min(room, (width() - 24) / kFrame));
+  return {(width() - high * kFrame) / 2, 8 + (room - high) / 2, high * kFrame, high};
+}
+
 QRectF BoardPicture::words_at() const {
+  if (beside()) {
+    const double left = frame_at().right() + 12;
+    return {left, 4, width() - left - 8, height() - 8.0};
+  }
   // Two lines, so that the drawing keeps its size from one instruction to the next; a third where the panel is narrow.
   const QFontMetricsF type(words_font());
   const double wide = width() - 16.0;
@@ -147,6 +162,18 @@ QRectF BoardPicture::words_at() const {
 bool BoardPicture::words_fit() const {
   const QRectF at = words_at(), need = QFontMetricsF(words_font()).boundingRect(at, Qt::AlignCenter | Qt::TextWordWrap, tour_ ? words_ : caption(ask_));
   return need.width() <= at.width() + 0.5 && need.height() <= at.height() + 0.5;
+}
+
+bool BoardPicture::all_words_fit(const QSize& size, const QFont& type) {
+  BoardPicture p;
+  p.setFont(type), p.resize(size);
+  for (int a = 0; a <= static_cast<int>(Ask::CameraFirst); ++a) {
+    for (int k = 0; k < 4; ++k) {  // the corners, and the sides
+      p.ask_ = {static_cast<Ask>(a), k, static_cast<engine::Side>(k)}, p.ask_.percent = 88;
+      if (draws(p.ask_) && !p.words_fit()) return false;
+    }
+  }
+  return true;
 }
 
 void BoardPicture::showEvent(QShowEvent* e) {
@@ -167,13 +194,11 @@ void BoardPicture::paintEvent(QPaintEvent*) {
   g.setRenderHint(QPainter::Antialiasing);
   const QColor orange("#f29900"), words("#e8eaed");
   g.setFont(words_font());
-  const double line = words_at().height();
   g.setPen(tour_ ? words : orange);
   g.drawText(words_at(), Qt::AlignCenter | Qt::TextWordWrap, tour_ ? words_ : caption(ask_));
 
   // The frame: the camera's picture.
-  const double room = height() - line - 16, high = std::max(10.0, std::min(room, (width() - 24) / kFrame));
-  const QRectF frame((width() - high * kFrame) / 2, 8 + (room - high) / 2, high * kFrame, high);
+  const QRectF frame = frame_at();
   g.fillRect(frame, QColor("#5f6368"));
 
   // Which step, and how far into it.

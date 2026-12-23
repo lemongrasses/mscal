@@ -16,6 +16,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSpinBox>
 #include <QStackedWidget>
 #include <QStorageInfo>
@@ -524,6 +525,7 @@ void SimplePage::say(const QString& headline, Tone tone, const QString& hint, co
   if (!behind.isEmpty() && details_btn_->isChecked()) details_->setText(behind.join("\n"));
   else if (behind.isEmpty() || details_->text() != behind.join("\n") || details_btn_->isHidden()) set_details(behind);
   mark_next();
+  fit_picture(), free_side();
 }
 
 void SimplePage::warn(const model::Run& run, const model::Validation& validation, QStringList& details) {
@@ -816,32 +818,56 @@ bool SimplePage::eventFilter(QObject* o, QEvent* e) {
 void SimplePage::fit_side() {
   // By the width with the scroll bar: larger type can bring the bar, and must not go again because of it.
   panel_->set_large(side_->width() >= 620);
-  panel_->set_room(side_->height());
   const auto m = panel_->layout()->contentsMargins();
   CollectBars::line_up({result_bars_, bars_}, side_->viewport()->width() - m.left() - m.right() - (panel_->width() - panel_->contentsRect().width()));
-  if (side_->size() != side_was_) fit_missing();  // not for a scroll bar: what the user unfolds never takes the drawing away
+  if (side_->size() == side_was_) return;  // a scroll bar came or went: what the user unfolds never takes a drawing away
+  side_was_ = side_->size();
+  fit_missing(), fit_picture();
+  QTimer::singleShot(0, this, &SimplePage::free_side);  // when the new size has reached all of it
+}
+
+// How much longer than the window the panel is, by the width without a scroll bar and without what the user unfolded.
+int SimplePage::too_long() const {
+  QWidget* all = side_->widget();
+  auto inside = all->findChildren<QWidget*>();  // a parent comes before what is in it
+  std::reverse(inside.begin(), inside.end());
+  for (auto* w : inside) {
+    if (w->layout()) w->layout()->activate();
+  }
+  all->layout()->activate();
+  const int unfolded = details_->isHidden() ? 0 : details_->heightForWidth(details_->width()) + panel_->layout()->spacing();
+  return all->heightForWidth(side_->width()) - unfolded - side_->height();
+}
+
+// Qt judges by the width beside a scroll bar that is still there from what was shown before, and may keep one that nothing needs.
+void SimplePage::free_side() {
+  if (side_->verticalScrollBar()->maximum() == 0 || !details_->isHidden() || too_long() > 0) return;
+  side_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff), side_->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
 }
 
 // A drawing that alone would make the panel longer than the window is drawn small, and gives way to the sentence, which says it all, where
 // that is still too much.
 void SimplePage::fit_missing() {
-  side_was_ = side_->size();
   if (missing_->shown() == engine::Missing::Nothing) return;
   const auto fits = [&](bool drawn, bool small = false) {
     missing_->set_small(small), missing_->setVisible(drawn), panel_->set_hint(hint_->text());
-    QWidget* all = side_->widget();
-    auto inside = all->findChildren<QWidget*>();  // a parent comes before what is in it
-    std::reverse(inside.begin(), inside.end());
-    for (auto* w : inside) {
-      if (w->layout()) w->layout()->activate();
-    }
-    all->layout()->activate();
-    const int unfolded = details_->isHidden() ? 0 : details_->heightForWidth(details_->width()) + panel_->layout()->spacing();
-    return all->heightForWidth(side_->width()) - unfolded <= side_->height();
+    return too_long() <= 0;
   };
   if (!fits(true) && !fits(true, true) && !fits(false, true)) return void(fits(true));  // it is longer in any case
-  // Qt judges by the width beside a scroll bar that is still there from what was shown before, and may keep one that nothing needs.
-  if (details_->isHidden()) side_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff), side_->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+  free_side();
+}
+
+// The moving picture is as high as the window leaves room for. Looked at once for each size of the window and each part of the work, not
+// while pictures are collected: it does not jump when a line comes or goes.
+void SimplePage::fit_picture() {
+  const auto now = std::pair(side_->size(), stage_);
+  if (!panel_->picture_asked() || picture_fits_ == now) return;
+  picture_fits_ = now;
+  panel_->set_picture_room(panel_->full_picture());
+  if (const int more = too_long(); more > 0) {
+    const int high = panel_->full_picture() - more, m = panel_->width() - picture_of_hint_->width();
+    panel_->set_picture_room(BoardPicture::all_words_fit({side_->width() - m, high}, picture_of_hint_->font()) ? high : 0);
+  }
 }
 
 void SimplePage::show_pose(const std::optional<engine::SensorPose>& pose) {

@@ -1530,6 +1530,69 @@ TEST_F(GuiSimple, ADrawingOfWhatIsMissingBringsNoScrollBar) {
   }
 }
 
+// The moving pictures of step 1 are as high as the window leaves room for: they bring no scroll bar where the words bring none. The height is
+// found once for a size of the window: a line that comes while pictures are collected does not make the picture jump.
+TEST_F(GuiSimple, ABoardPictureIsAsHighAsThereIsRoom) {
+  using engine::Ask;
+  const ui_test::TypeOfHeight desktop(ui_test::kDesktopType);
+  SCOPED_TRACE("type " + desktop.text());
+  ASSERT_EQ(desktop.height, ui_test::kDesktopType);
+  open_with_board();
+  auto* picture = page().findChild<BoardPicture*>("simple_hint_picture");
+  auto* panel = page().findChild<StatePanel*>("state_panel");
+  const auto* scroll = page().findChild<QScrollArea*>("simple_scroll")->verticalScrollBar();
+  const auto settle = [] { for (int k = 0; k < 10; ++k) QApplication::processEvents(); };
+  engine::CaptureCoverage places;
+  places.x = places.y = places.size = places.skew = 1, places.accepted = 30;
+  std::vector<engine::Instruction> all{{Ask::ShowBoard}, {Ask::Closer}, {Ask::TiltMore}, {Ask::TiltHere}};
+  for (const auto side : {engine::Side::Left, engine::Side::Right, engine::Side::Top, engine::Side::Bottom}) all.push_back({Ask::ToSide, {}, side});
+  for (int q = 0; q < 4; ++q) {
+    for (const auto ask : {Ask::IntoCorner, Ask::IntoCornerToo, Ask::CornerOnceMore}) all.push_back({ask, q});
+    all.push_back({Ask::FurtherInCorner, q, {}, {}, engine::RigTurn::Unknown, 12});
+  }
+  std::map<std::pair<int, int>, std::set<int>> high;  // by the window's size
+  const auto show = [&](const engine::Instruction& i, engine::CollectState state, std::vector<std::string> warnings = {}) {
+    engine::CollectStatus st;
+    st.state = state, st.verdict = engine::judge_intrinsics(places, {}, {24, true, 8.0, 0.3}), st.camera_hz = 20, st.elapsed_s = 20;
+    st.verdict.ask = i, st.verdict.next = engine::sentence(i), st.warnings = std::move(warnings);
+    page().show_status(st), settle();
+  };
+  for (const auto& [width, height] : {std::pair(1280, 670), std::pair(1280, 720), std::pair(1280, 860), std::pair(1016, 670), std::pair(1016, 760)}) {  // 1280 x 860: as it opens
+    w_->resize(width, height), settle();
+    for (const auto state : {engine::CollectState::Recording, engine::CollectState::Ready}) {
+      for (std::size_t k = 0; k < all.size(); ++k) {
+        SCOPED_TRACE(engine::sentence(all[k]) + " at " + std::to_string(width) + " x " + std::to_string(height));
+        show(all[k], state);
+        ASSERT_EQ(w_->height(), height);
+        const bool seen = picture->isVisible();
+        EXPECT_NE(seen, page().findChild<QLabel*>("simple_hint")->isVisible());
+        high[{width, height}].insert(seen ? picture->height() : 0);
+        if (seen) EXPECT_TRUE(picture->words_fit()) << picture->height();
+        const int with = scroll->maximum();
+        picture->show_at(0.6);
+        if (state == engine::CollectState::Recording) shot(("low_" + std::to_string(k) + "_" + std::to_string(height) + (width == 1280 ? "" : "_narrow")).c_str());
+        panel->show_picture(false), settle();
+        if (scroll->maximum() == 0) EXPECT_EQ(with, 0);
+        panel->show_picture(true), settle();
+      }
+    }
+    show(all[0], engine::CollectState::Recording);
+    const int before = picture->height();
+    EXPECT_EQ(picture->isVisible(), picture->moving());
+    show(all[0], engine::CollectState::Recording, {"The camera's pictures came late three times, by up to 0.4 s: close other programs."});
+    EXPECT_EQ(picture->height(), before);
+    show(all[0], engine::CollectState::Recording);  // the next size is looked at without that line
+  }
+  for (const auto& [size, heights] : high) {
+    printf("%d x %d: pictures of", size.first, size.second);
+    for (const int h : heights) printf(" %d", h);
+    printf(" px\n");
+    EXPECT_EQ(heights.size(), 1u);  // one height for a size of the window, or words for all
+    if (size.first == 1280) EXPECT_EQ(heights.count(0), 0u) << size.second;
+  }
+  EXPECT_EQ((high[{1280, 860}]), std::set<int>{220});
+}
+
 // The rig's recording of 2026-12-23: three checks failed, 306 s where 60 are asked for. Each thing to do is said once, and only what the
 // numbers call for.
 TEST_F(GuiSimple, AResultThatFailedSaysEachThingToDoOnce) {

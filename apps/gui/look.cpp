@@ -318,7 +318,7 @@ void StatePanel::fit() {
   for (auto* w : hint_signs_) size(w, hint_->font().pointSizeF() / pt, false);
   const int s = wide ? 56 : 40;
   if (sign_->width() != s) sign_->setFixedSize(s, s);
-  if (picture_) picture_->setFixedHeight(wide ? 330 : 220), size(picture_, wide ? 1.8 : 1.4, false);
+  if (picture_) picture_->setFixedHeight(std::clamp(room_, kLeastPicture, full_picture())), size(picture_, wide ? 1.8 : 1.4, false);
 }
 
 void StatePanel::set_picture(QWidget* w) {
@@ -337,13 +337,14 @@ void StatePanel::add_sign(QWidget* w) {
 // The words stay where they are, and are what one gets by pointing at the picture.
 void StatePanel::show_picture(bool on) {
   drawn_ = on;
-  const bool seen = on && picture_->maximumHeight() + (large_ ? 130 : 100) <= room_;  // with the headline above it
+  const bool seen = on && room_ >= kLeastPicture;
   picture_->setToolTip(hint_->text());
   picture_->setVisible(seen), hint_->setVisible(!seen);
 }
 
-void StatePanel::set_room(int height) {
+void StatePanel::set_picture_room(int height) {
   room_ = height;
+  fit();
   if (picture_) show_picture(drawn_);
 }
 

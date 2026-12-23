@@ -653,8 +653,11 @@ class BoardPicture : public QWidget {
   const engine::Instruction& instruction() const { return ask_; }
   bool moving() const { return timer_.isActive(); }
   void show_at(double phase);  // [0, 1) of the whole movement. Also used by tests.
+  QRectF frame_at() const;     // the camera's picture in it
+  bool beside() const;         // low: the words are beside the frame, not below it
   QRectF words_at() const;     // the room for the words ...
   bool words_fit() const;      // ... and whether all of them are in it
+  static bool all_words_fit(const QSize& size, const QFont& type);  // of every instruction there is a picture for
 
  protected:
   void paintEvent(QPaintEvent* e) override;
@@ -941,6 +944,9 @@ class SimplePage : public Page {
   bool eventFilter(QObject* o, QEvent* e) override;
   void fit_side();   // type and columns by the room there is
   void fit_missing();  // the drawing of what is missing, unless it alone would bring the scroll bar
+  void fit_picture();  // the moving picture of what to do with the board, as high as there is room
+  int too_long() const;
+  void free_side();
   void mark_next();  // the one step to take next, of the buttons as they are now
   engine::Ask asked_ = engine::Ask::Other;  // what the page asks for now
   void show_idle();
@@ -979,7 +985,8 @@ class SimplePage : public Page {
   MissingPicture* missing_;
   Cautions* cautions_;
   QScrollArea* side_;             // around it
-  QSize side_was_;                // when fit_missing() looked last
+  QSize side_was_;                // when fit_side() looked last
+  std::optional<std::pair<QSize, Stage>> picture_fits_;  // when fit_picture() looked last
   QLabel *headline_, *hint_, *notes_, *source_label_;
   QPlainTextEdit* command_;
   CollectBars *result_bars_, *bars_;
