@@ -23,6 +23,6 @@ One script does it: `research/camera_imu/new_recording.py` (it prints its usage)
 
 **Tried** on 170834 and 170211, whose results were known: the three methods give the afternoon's lever arms (64, 115 and 114 mm), the camera step the same numbers as before. 
 
-The step `push` was tried on a **simulated** recording (six minutes, a push of 20 cm forward and back in 2 s in every other turn): it finds the turns to the second and reads 0.69 m/s2 (calculated: 0.70) against 0.08. On 170834, which has no such turns, it rightly gives no answer. In the simulation the push does **not** make the lever arm better (2.2 against 2.1 mm from the rest). That is one simulated motion with a perfect camera calibration, so it says nothing yet about the rig.
+The step `push` was tried on a **simulated** recording (made by `research/camera_imu/e67_sim_push.py`; six minutes, a push of 20 cm forward and back in 2 s in every other turn): it finds the turns to the second and reads 0.69 m/s2 (calculated: 0.70) against 0.08. On 170834, which has no such turns, it rightly gives no answer. In the simulation the push does **not** make the lever arm better (2.2 against 2.1 mm from the rest). That is one simulated motion with a perfect camera calibration, so it says nothing yet about the rig.
 
 **How the alternating recording has to be made:** turning all the time, whole board in view; 30 s without and 30 s with the push, seven times each (six are needed). The push: 20 cm forward **and back again, together in about 2 s**, at the slowest 2.5 s. The changes need not be exact.
