@@ -52,3 +52,32 @@ a1 to a3 are met. a4 I am unsure of: in T2b many runs fell back, but mostly thos
 ## After a pass only
 
 T4 and T5 of the first proposal on 170211, 165905, 170834 and 174713, with the caveat above; the proof has to come from a **new** recording. Building anything in the program waits for the managing session's word.
+
+## Result: PASSED, with nothing to spare on the tolerance (23:14, 2026-12-23; simulation, 5628 pictures, `draw_corners.cpp` and `e62_stated.py`)
+
+| Limit | Not separated | Separated (as the rig) |
+|---|---|---|
+| Kinds of (a) taken / back to edges / board hardly found, of 175 | 120 / 28 / 27 | 122 / 8 / 45 |
+| a1: worse than today by over 0.02 px (none) | **0** | **0** |
+| a2: blur 2.0, today to crossing (half) | 1.057 to **0.061** px | 0.906 to **0.054** px |
+| a2: blur 2.4 | 1.009 to **0.050** | 0.919 to **0.049** |
+| a3: boards without squares taken (none) | **0** of 70 | **0** of 70 |
+| a4: sides of 55 px and more, back to edges (a quarter) | **8 of 118** | **5 of 118** |
+
+**(b) G = 0.1 mm.** Kinds that get worse, both searches together, by gap: 0 at -0.1, -0.05, 0, +0.05 and +0.1 mm; 2 at -0.2; 2 at +0.2; 7 at +0.3; 12 at +0.5. The rig's board may be stated only if G is at least 0.1 mm: **met exactly at the limit.** The next step tried, 0.2 mm, fails; what lies between was not drawn.
+
+| The crossing's error with a gap, separated, px | side 55 | 75 | 90 | 130 |
+|---|---|---|---|---|
+| +0.05 mm | 0.05 | 0.09 | 0.09 | 0.12 |
+| +0.10 mm | 0.07 | 0.13 | 0.14 | 0.19 |
+| +0.20 mm | 0.13 | 0.22 | 0.24 | 0.33 |
+
+These are averages over the bleedings; with a gap *and* bleeding the error is larger than the 0.14 px at 130 px calculated beforehand. Today's corner is still worse there, since bleeding harms it more. The two lie closest **without** bleeding: 0.13 against 0.19 px.
+
+**(c) A badly false statement is mostly taken in silence.** With a gap of 1 mm 29 of 32 kinds are taken, with 2 mm 15 of 32; of those taken 22 and 15 are worse than today, with an error of 0.6 to 2 px. The rule does not protect against a wrong statement. That is the price of trusting it. In the kinds taken at most 2.5 % of the corners are left out.
+
+**What it rests on for the rig:** the managing session's measurement, 0.0 +- 0.1 mm from seven junctions on three photos, has an uncertainty as large as the tolerance. This session has not checked it. A closer measurement would give the margin that is missing.
+
+**Expected and found:** a1 to a3 as expected; a4 easily met; G as expected.
+
+**Not shown:** a print whose gap differs from place to place, bleeding that differs from side to side, a bent board, motion blur. Error is counted on the corners where a crossing was found.
