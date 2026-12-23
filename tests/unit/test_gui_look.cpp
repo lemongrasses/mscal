@@ -725,6 +725,10 @@ TEST_F(GuiLook, AStoredResultThatWasChangedIsNotToBeUsed) {
 
 // KI-23: the note about a bent board, right after the check and with the result in use; its numbers stand under Details both times.
 TEST_F(GuiLook, ABentBoardIsSaidAndItsNumbersStayUnderDetails) {
+  put_on_look();
+  const ui_test::TypeOfHeight type(ui_test::kDesktopType);  // what is in view in a low window depends on it (KI-33)
+  SCOPED_TRACE("type " + type.text());
+  ASSERT_EQ(type.height, ui_test::kDesktopType);
   window(workspace());
   source([](ScriptedDevice& d) {
     d.images = bent_board_images(4.5, false), d.more = bent_board_images(4.5, true);
@@ -776,6 +780,7 @@ TEST_F(GuiLook, ABentBoardIsSaidAndItsNumbersStayUnderDetails) {
   w_->resize(was);
   b("simple_details")->click();
   look("19_bent_in_use_details");
+  w_.reset();
 }
 
 // Bent so much that the result does not pass: the warning is there too.

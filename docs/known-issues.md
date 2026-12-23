@@ -17,6 +17,19 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-33 With type larger than the desktop's the page does not hold everywhere — open, found 2026-12-23
+
+The page is laid out for the type of an Ubuntu desktop: Ubuntu, 11 pt at 96 dpi, a line 17 px high. Seen on the PC with larger type, in Ubuntu and in DejaVu Sans, the only family of the Jetson-like image:
+
+- **Where the sensors are** is not drawn at 1280×640 from 19 px on with Ubuntu (which has no size 18 px high) and from 18 px on with DejaVu Sans. The page then says "The drawing needs a higher window.", and the sentence with the numbers stays.
+- **A warning below the headline**, in the lowest window (1016 wide, about 459 high): its end lies below the edge and one has to scroll. By 7 px with DejaVu Sans at 19 px; by 42 px at 21 px, and there "The focal length may be wrong." is out of sight before "Use this result"
+  is pressed. The sign and the beginning stay in sight. With Ubuntu at 21 px too; at 20 px it fits.
+- **The words of the picture "tilt"** in the narrowest panel (318 px wide), with DejaVu Sans: a little higher than their place at 19 px, all of it still to be seen; at 21 px they take four lines, the lower edge of the last is cut, and the picture gets smaller. Nothing overlaps, and the words can be read.
+- The height is not all: with a wider family (DejaVu Math TeX Gyre) the drawing was not whole at 1280×640 even at 17 px.
+- **Not known: the type on the rig's own screen** (`docs/release-candidate.md`, B4d).
+- The tests of these places set type 17 px high themselves. So they show that the page holds on the desktop's type, and nothing about larger type.
+- Next: decided after B4d. If the rig's type is larger, the page has to hold with it before that version is used there.
+
 ## KI-31 The fisheye fit drops either no picture or a third of them, by tiny differences — open, found 2026-12-23
 
 - Seen: TUM-VI calib-cam1 at 1024 px, cam0: of 50 pictures either none is dropped, or 12 to 16. Default run and five subsets, with the program before and after KI-18: 50 pictures in some runs, 34 to 38 in the others.
