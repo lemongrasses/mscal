@@ -98,6 +98,8 @@ Test: whole boards in four equal groups by the tag's side in px, and the inward 
 
 ## What could be done (a proposal, nothing is changed)
 
+*Point 1 is done: [the focal length with the shift as an unknown](camera_focal_inwards.md). It costs the 2378 px about 10 to 20 px, not hundreds; standing still does not remove it.*
+
 1. Find the inward shift in the calibration's own pictures (170211), and what the focal length becomes with it as one more unknown. That is the direct question for the 2378 px, and so for the upper end of the owner's 6 to 10 cm.
 2. The earlier study of the two boards found that a wider refinement (4 and 6 px instead of 2) removes the shift (0.00 to 0.05 px). Whether that helps the small pieces is not tried. It is not the only word on it: the benchmark's A2 found no other window better by its own rule.
 3. Pictures with less blur: standing still or shorter exposure.
