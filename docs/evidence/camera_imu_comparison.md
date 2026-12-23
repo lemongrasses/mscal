@@ -135,12 +135,14 @@ Written down first, so that the results cannot choose what is shown. **Every run
 | The recipe of `docs/guide/collect.md`, simulated, 6 sessions | the same | the truth put in |
 | All recordings of the first table, again | the same | as there, and with the first table |
 
-- **One program for all:** the state of `next` at that time. Rig 3 is calculated anew too, as `next` has changed since in how recorded times are handed on (KI-28) and in other places. If a value of the first
-  table changes, both are shown.
+- **One program for all:** the state of `next` at that time. Rig 3 is calculated anew too, as `next` has changed since. If a value of the first table changes, both are shown. (KI-28, the stamps in a replay,
+  is not a reason: these runs open the recording itself and are no replay.)
+- **Which times:** beside every rig number stands what timed the camera and the IMU, as the run itself records it: the stamps handed on by the ROS driver, the device's own, or the time of arrival, and
+  why. For rig 3 in the first table it was the ROS driver's stamps for both, with every method.
 - **Measures:** distance from the reference in turning, lever arm and time shift; halves; scale; the program's verdict and the checks that fail; seconds needed.
-- **When one method is called nearer on TUM-VI:** only if it is in all four sequences at 1024 px. Otherwise "no difference shown". The 512 px pictures are the same recordings made smaller, so they are
+- **When one method is called nearer on TUM-VI:** only if it is in all four sequences at 1024 px. Otherwise "no difference shown". Either way the sizes stand beside the word, for every sequence, so that a reader sees how near it was. The 512 px pictures are the same recordings made smaller, so they are
   shown beside them and are not four more cases. All four come from one device with one reference: an error of that reference is in all of them.
-- **On the recipe:** the same rule over the six sessions; the middle and the worst are shown. The research had 26 mm for today's method and 1.8 mm for gyro attitude there, with corners made directly. The program
+- **On the recipe:** the same rule over the six sessions, each shown with its sizes. The research had 26 mm for today's method and 1.8 mm for gyro attitude there, with corners made directly. The program
   starts from pictures, so pictures have to be drawn; what the drawing leaves out (blur, a rolling shutter, uneven times) will be said beside the result.
 - **On the rig** nothing is called nearer to the truth. A failed check stays failed.
 - No setting, limit or check is changed after a result is seen. If a fault in the program is found, it is reported, and the runs before and after are both kept.
