@@ -5,6 +5,10 @@ mscal_add_test(test_pixel_format SOURCES test_pixel_format.cpp LIBS mscal::data 
 mscal_add_test(test_targets SOURCES test_targets.cpp LIBS mscal::targets opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_aprilgrid_corners SOURCES test_aprilgrid_corners.cpp
                LIBS mscal::engine mscal::targets apriltag::apriltag opencv_calib3d opencv_imgcodecs opencv_imgproc)
+# Research: draws simulated recordings with the board of the test above. Built with the tests, not a test, never installed.
+add_executable(mscal_draw_recipe ${PROJECT_SOURCE_DIR}/research/camera_imu/draw_recipe.cpp)
+target_include_directories(mscal_draw_recipe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mscal_draw_recipe PRIVATE mscal::model apriltag::apriltag opencv_calib3d opencv_imgcodecs opencv_imgproc)
 mscal_add_test(test_camera_intrinsics SOURCES test_camera_intrinsics.cpp
                LIBS mscal::algorithms mscal::targets mscal::data opencv_calib3d)
 target_include_directories(test_camera_intrinsics PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)
