@@ -84,6 +84,9 @@ Points 1 to 3 are from the Python reference (`research/camera_imu/e36_bad_triple
 
    (That build also still had a small function that nothing used, removed before 125afb5; it cannot change a number.)
 
+   Built again from this description on 2026-12-23 and run on rig 3: "with" and "without" each give what they gave before (219 values, 0 differ, apart from two ids that are new in every run); the two differ
+   from each other in 61.
+
    Tested in simulation, truth known, with the Python reference (`research/camera_imu/e37_six_sigma.py`, seeds 1 to 3, 120 s; the clean recordings are already 0.08 to 0.19 deg and 1.8 to 3.3 mm off,
    as every picture has an error of its own). The decision is below the tables.
 
@@ -164,7 +167,45 @@ Written down first, so that the results cannot choose what is shown. **Every run
 - **On the rig** nothing is called nearer to the truth. A failed check stays failed.
 - No setting, limit or check is changed after a result is seen. If a fault in the program is found, it is reported, and the runs before and after are both kept.
 
+## Results of the remaining runs (dataset replay, 2026-12-23)
+
+Program: merge 38ebf08, whose product code is that of `next` fa50db1; dev preset. "Refined" is today's method with `refine=ceres`.
+
+**The recordings of the first table, again:** no value changed, for any method (result, diagnostics and checks compared one by one; only the measured time differs).
+
+**TUM-VI, 1024 px**, published intrinsics, distance from the published reference. The board is found in every picture.
+
+| Sequence | Today | Today, refined | Gyro attitude |
+|---|---|---|---|
+| imu1, turning; lever arm | 0.034 deg; 2.9 mm | 0.043 deg; 2.4 mm | 0.035 deg; 3.6 mm |
+| imu2 | 0.035 deg; 2.1 mm | 0.047 deg; 1.4 mm | 0.035 deg; 2.2 mm |
+| imu3 | 0.049 deg; 1.4 mm | 0.016 deg; 1.9 mm | 0.018 deg; 3.9 mm |
+| imu4 | 0.043 deg; 1.3 mm | 0.021 deg; 2.1 mm | 0.029 deg; 3.1 mm |
+| Halves, lever arm, imu1 to 4 | 6.9 / 1.8 / 1.9 / 2.7 mm | 2.1 / 2.3 / 0.9 / 1.3 mm | 4.7 / 2.4 / 4.0 / 2.3 mm |
+| Time shift, imu1 to 4 | 0.21 / 0.24 / 0.21 / 0.22 ms | 0.13 / 0.10 / 0.15 / 0.15 ms | 0.20 / 0.23 / 0.29 / 0.20 ms |
+
+By the rule fixed before the runs:
+
+- **Lever arm: today's method is nearer than gyro attitude**, in all four, by 0.7 / 0.1 / 2.5 / 1.8 mm. **The refined form is nearer than gyro attitude** too, in all four, by 1.2 / 0.9 / 2.0 / 1.1 mm. Between today's two
+  forms no difference shown (2.9 and 2.4, 2.1 and 1.4, 1.4 and 1.9, 1.3 and 2.1 mm).
+- **Turning: no difference shown** between any two (gyro attitude against today's: the same within 0.001 deg on imu1 and imu2, nearer by 0.031 and 0.014 deg on imu3 and imu4).
+- No run has a check that fails. All stay inconclusive, as published intrinsics state no area of use.
+
+**The same four at 512 px: no method gives a result that passes.**
+
+| Sequence | Board found | Today | Today, refined | Gyro attitude |
+|---|---|---|---|---|
+| imu1 | 83 of 1038 pictures | failed (1) | failed (1) | failed (1) |
+| imu2 | 109 of 1061 | 0.390 deg, 13.7 mm; does not pass | 0.207 deg, 2.2 mm; does not pass | failed (2) |
+| imu3 | 288 of 972 | 1.158 deg, 11.7 mm; does not pass | 0.028 deg, 4.1 mm; does not pass | 0.147 deg, 6.7 mm; does not pass |
+| imu4 | 217 of 879 | 1.771 deg, 39.4 mm; does not pass | 0.027 deg, 4.7 mm; does not pass | 0.134 deg, 6.6 mm; does not pass |
+
+(1) "accelerometer fit failed: only 2 stretches of 1.0 s have camera poses and IMU data throughout (need >= 20)". (2) The same with 17 stretches.
+
+It is the search for the board, not the methods: at 512 px it finds the board in 8 to 30 % of the pictures (the "Board found" column), at 1024 px in all of the same ones. The settings were the same and were not changed afterwards.
+No method is called nearer here.
+
 ## Still to be written
 
-- The results of these runs, and from them the final form of the table "for and against".
+- The results of rig 1 to 3 and of the simulated recipe, and from all runs the final form of the table "for and against".
 - The owner's new recordings. The choice waits for them.
