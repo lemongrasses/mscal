@@ -498,7 +498,7 @@ The first set keeps its warning. The comparison rests on the public recordings w
   pictures up to 10 s apart to each other, so it meets these large errors; neighbouring pictures do not. **How much that harms its result on the rig is not measured.** This is reasoning, not a result.
 - *Limits of step 1:* it names no cause. Few degrees turned mostly means that the rig stood still, so pose, lens, board, focal length and the turning itself are not kept apart. It speaks against a drifting gyro bias as the main reason. That rig 2's error also grows with the speed was read off afterwards.
 
-**What would decide it: the owner's new recordings.** By what is known now, and not a rule:
+**What would decide it: the owner's new recordings**, by [the rule proposed before them](camera_imu_choice_rule.md), if the owner accepts it. In short, by what is known now:
 
 - Good recordings with steady times and enough turning that pass their checks with **today's refined form** would take away the main reason for a change: what speaks against it is above all rig 2, whose picture times were bad.
 - If times are again uneven or pictures lost, and only gyro attitude keeps its halves together, that speaks for it.
