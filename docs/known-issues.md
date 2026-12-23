@@ -17,7 +17,29 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
-## KI-41 A picture whose corners all lie on one line gets a pose that is not a number, and one such picture stops a camera + IMU run — open, found 2026-12-23
+## KI-42 A few badly wrong poses among thousands can pull the mandatory correlation check below its limit — open, the owner's decision, found 2026-12-23
+
+- What is checked: how well the turning speed between neighbouring pictures follows the gyro's, as one correlation coefficient over all pairs. At least 0.9 is mandatory for every camera + IMU method. It is an ordinary correlation: a pair counts by the square of its size, and nothing limits a single one.
+- **Synthetic:** one picture of 1361 with its pose 30 deg off takes the correlation from 0.960 to 0.400. The lever arm hardly changes (8.1 to 8.3 mm from the truth).
+- **On the rig's five recordings** (real hardware, the program's corners, calibration in use; `research/camera_imu/e61_correlation_pairs.py`): the pairs furthest from the gyro are taken away first. In the worst pairs the pictures say 4 to 7 rad/s where the gyro says about 1.
+
+| Recording | Pairs | As it is | without the worst 5 pairs | without the worst 1 % | the same 1 %, gyro 1 s beside its time (control) |
+|---|---|---|---|---|---|
+| 12-22, 1 | 2732 | **0.805** | 0.873 | 0.933 | 0.305 |
+| 12-22, 2 | 2193 | **0.870** | 0.900 | 0.937 | 0.597 |
+| 12-22, 3 | 1638 | 0.915 | 0.933 | 0.956 | 0.499 |
+| 12-23, 170834 | 1621 | 0.968 | 0.984 | 0.990 | 0.541 |
+| 12-23, 174713 | 5623 | **0.872** | **0.909** | 0.967 | 0.414 |
+
+  Taking away what does not fit helps any recording, so the numbers without the worst pairs prove nothing by themselves. The control shows that a gyro that really does not belong to the pictures stays far below 0.9.
+- As information, and with the caveat that this corner search failed its simulated test: 174713 reads 0.855 with the program's corners and 0.995 with corners taken at the crossings with the small black squares (2424 px), one picture on a line left out.
+- **What it means for a recording that "did not pass" for this:** the check says that some poses are badly wrong, or that camera and IMU do not belong together in time. It does not say which. With few wrong poses the recording may be good, and recording again need not help, as small pieces of the board come again. The verdict stands all the same: **the check is mandatory, and no recording is made to count by this entry.**
+- Two ways to make the measure robust, neither built, no limit touched:
+  1. **Leave out what the calculation leaves out.** The rotation is already solved without pairs that are far from the gyro. The same pairs could be left out of the correlation, at most a stated share (1 %, say), with the share shown. Simple and explainable. Its risk is that it is the gyro that says which pairs go, so it must keep a recording with a wrong clock failing.
+  2. **Weigh each pair by how well its two poses are known** from their corners. Small pieces of the board then count little, and nothing is chosen by the outcome. It does not help against a pose that is wrong and looks well known (a tag read with a wrong number, KI-36).
+- A change of a mandatory check changes which recordings pass, so it is the owner's decision. Before it, a test with recordings that must fail (clock beside its time, another recording's gyro, hardly any turning) and the limit fixed on other data than these five.
+
+## KI-41 A picture whose corners all lie on one line gets a pose that is not a number, and one such picture stops a camera + IMU run — in 0.1.0 (4922a9b, by reading), fixed in the next version, found 2026-12-23
 
 - Seen in a synthetic test, not on a recording. Corners on one line do not fix how the board is turned about that line. `camera_intrinsics::solve_pose` says "solved" all the same, with NaN in the pose (OpenCV's IPPE start). `camera_imu::target_pose` then compares the reprojection error, NaN too, with its limit: `NaN > 3` is false, so the picture is taken.
 - **Failing case, the gate:** a 6 x 6 AprilGrid seen by the rig's camera, 0.3 px of noise, the area of use cut so that only the 12 corners of the board's first line are inside it, 400 random poses. 395 came out as `Posed`, all 395 with NaN; 5 were refused. Expected: none posed.
@@ -29,7 +51,10 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - **A pose on one line that is finite** (any turn about the line fits the corners equally well; made by hand, 30 deg off): gyro attitude gives that picture no weight in the turning and is right; the lever arm moved by under 0.1 mm. Today's lever arm is as far from the truth as before (8.3 mm, 8.1 before), but its correlation falls from 0.960 to **0.400**, which is below the mandatory 0.9. `solve_pose` gave no such pose in the 400 cases.
 - When it can happen: 12 corners or more on one line and no others. The AprilGrid search hands out whole tags, so it takes the area of use to cut a board down to one line; a checkerboard with 12 inner corners or more in a line can be cut the same way. In the stored corners of the five camera + IMU recordings of the rig (12-22 and 12-23, 14474 pictures) there is none: at least 16 corners each, never on one line. Seen for the first time in a research script that leaves out single corners.
 - By reading, not tried: the collecting page counts with the same `target_pose`. The LiDAR + camera run has the same comparison (`rms > limit`) after `solve_pose`.
-- Proposed, not built: `solve_pose` says "not solved" when the object points lie on one line (second singular value of the centred points under a thousandth of the first) or when the pose is not finite; the comparisons are written so that NaN is refused; such pictures are counted in the diagnostics. Tests: the two failing cases above, and a narrow but sufficient view (one row of tags) that must stay solved.
+- **Fixed (2026-12-23, evening):** `solve_pose` says "not solved" when the object points lie on one line (their spread across it is under a thousandth of the spread along it) and when a pose is not finite. The comparisons after it in `target_pose` and in the LiDAR + camera run refuse an error that is not a number. The collecting page uses `target_pose` and needed nothing of its own; the LiDAR + camera page compared the right way round already.
+- Such pictures are left out, and every camera + IMU method says so in the run's message, also when the run fails for another reason: "1 picture left out: the corners there do not fix the pose of the board, as when all are on one line". LiDAR + camera says it of boards. No field was added to the stored records; no limit, check or verdict rule was changed.
+- Tests (synthetic), each failing before and passing after: lines in three directions, pinhole and fisheye, with and without noise, with one row of three tags that must stay solved; the gate with 100 pictures cut to one line, and one row of tags that must be posed; a whole recording through the engine with one such picture, for the four ways of calculating camera + IMU. Before the fix that recording failed with "the motion does not determine the lever arm" (today's and refined) and "the corners do not fix the pose of the pictures" (gyro attitude).
+- Not tried: a LiDAR + camera run with such a board. The synthetic scene has at most 5 corners in a line, and 12 are needed.
 
 ## KI-39 Timed by arrival, one short wait of the computer looks like an IMU gap; a test fails now and then because of it — open, found 2026-12-23
 
