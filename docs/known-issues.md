@@ -17,6 +17,16 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-34 An AprilGrid tag cut inside its black border can be read, with false corners — open, found 2026-12-23
+
+- Seen in simulation only: session 13 of the simulated recipe (camera + IMU comparison), pictures drawn with a cover over a part of the board, its edge white like the paper. In 20 of 1581 pictures the pose is more than 2 deg off,
+  the worst 14.7 deg; the middle picture is 0.20 deg off. In all 20 the edge of the cover runs just inside the black border of a row of tags.
+- What happens: the tag is still read with its right number, but its outer corners are taken at the edge of the cover instead of the edge of the tag. In the one picture examined, corners are up to 2.6 px off.
+- Not noticed: those poses pass the limit on the fit (`max_view_rms_px`, 3 px), and the check made on the simulated sessions (middle turning difference) does not see it, as it is a middle value and few pictures are hit.
+- What it needs in real use: an edge that runs along a whole row or column of tags, inside the black border (13 mm wide on the rig's board), and white like the paper beside it.
+- **Not checked in the rig's recordings or in the public calibration recordings.** Whether it occurs there is not known.
+- Next: look for it in real recordings. No fix yet. One idea, not tried: compare each tag with the board fitted to the others.
+
 ## KI-31 The fisheye fit drops either no picture or a third of them, by tiny differences — open, found 2026-12-23
 
 - Seen: TUM-VI calib-cam1 at 1024 px, cam0: of 50 pictures either none is dropped, or 12 to 16. Default run and five subsets, with the program before and after KI-18: 50 pictures in some runs, 34 to 38 in the others.
