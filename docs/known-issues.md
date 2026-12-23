@@ -17,6 +17,20 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-41 A picture whose corners all lie on one line gets a pose that is not a number, and one such picture stops a camera + IMU run — open, found 2026-12-23
+
+- Seen in a synthetic test, not on a recording. Corners on one line do not fix how the board is turned about that line. `camera_intrinsics::solve_pose` says "solved" all the same, with NaN in the pose (OpenCV's IPPE start). `camera_imu::target_pose` then compares the reprojection error, NaN too, with its limit: `NaN > 3` is false, so the picture is taken.
+- **Failing case, the gate:** a 6 x 6 AprilGrid seen by the rig's camera, 0.3 px of noise, the area of use cut so that only the 12 corners of the board's first line are inside it, 400 random poses. 395 came out as `Posed`, all 395 with NaN; 5 were refused. Expected: none posed.
+- **Failing case, the run:** 68 s of simulated turning, 1361 whole pictures; in one of them (number 600) only the 12 corners of one line are kept and solved by `solve_pose`. All three methods calculate the recording without that picture, and none with it:
+  - today's: no lever arm (`ok` = false). Its rotation and time shift still come out right.
+  - refined: Ceres refuses, "ParameterBlock ... has at least one invalid value".
+  - gyro attitude 1.2.0: stops with "the turning does not determine the rotation between camera and IMU: turn the rig about more than one axis". **That message is false** and sends the user back to record again.
+- No wrong result was seen from it: the run fails, for a reason it does not name.
+- **A pose on one line that is finite** (any turn about the line fits the corners equally well; made by hand, 30 deg off): gyro attitude gives that picture no weight in the turning and is right; the lever arm moved by under 0.1 mm. Today's lever arm is as far from the truth as before (8.3 mm, 8.1 before), but its correlation falls from 0.960 to **0.400**, which is below the mandatory 0.9. `solve_pose` gave no such pose in the 400 cases.
+- When it can happen: 12 corners or more on one line and no others. The AprilGrid search hands out whole tags, so it takes the area of use to cut a board down to one line; a checkerboard with 12 inner corners or more in a line can be cut the same way. In the stored corners of the five camera + IMU recordings of the rig (12-22 and 12-23, 14474 pictures) there is none: at least 16 corners each, never on one line. Seen for the first time in a research script that leaves out single corners.
+- By reading, not tried: the collecting page counts with the same `target_pose`. The LiDAR + camera run has the same comparison (`rms > limit`) after `solve_pose`.
+- Proposed, not built: `solve_pose` says "not solved" when the object points lie on one line (second singular value of the centred points under a thousandth of the first) or when the pose is not finite; the comparisons are written so that NaN is refused; such pictures are counted in the diagnostics. Tests: the two failing cases above, and a narrow but sufficient view (one row of tags) that must stay solved.
+
 ## KI-39 Timed by arrival, one short wait of the computer looks like an IMU gap; a test fails now and then because of it — open, found 2026-12-23
 
 - Seen: `LidarImuLive.TheRecordedStampsDoNotChangeTheVerdictOfAReplay` failed once in a suite on a loaded PC. It replays 8 s of a synthetic LiDAR + IMU recording twice at real speed, without and with the recorded
