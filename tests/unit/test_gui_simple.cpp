@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <set>
 
 #include <sys/wait.h>
 #include <unistd.h>
@@ -812,6 +813,60 @@ TEST(BoardPictures, EachInstructionHasItsOwnAndTheOthersKeepTheirWords) {
   EXPECT_EQ(small->toolTip(), "Tilt the board more");
   panel.set_hint("A sentence that was added later"), panel.show_picture(BoardPicture::draws({}));
   EXPECT_TRUE(hint->isVisible() && !small->isVisible() && !small->moving());
+}
+
+// How to collect in steps 2 and 3: each its own movement, which says what is done now; still when nobody sees it.
+TEST(RigTours, ShowTheTurnsAndTheStops) {
+  ui_test::App app;
+  put_on_look();
+  const ui_test::TypeOfHeight desktop(ui_test::kDesktopType);  // whether the words fit depends on it (KI-33)
+  SCOPED_TRACE("type " + desktop.text());
+  ASSERT_EQ(desktop.height, ui_test::kDesktopType);
+  CollectView view;
+  view.show();
+  auto* tour = view.findChild<RigTour*>();
+  ASSERT_NE(tour, nullptr);
+  const QString words = "Turn the rig like this, for about a minute.\nUse a short, fixed exposure: automatic exposure blurs the pictures and shifts their time.";
+  for (const auto kind : {engine::CollectKind::CameraImu, engine::CollectKind::LidarImu}) {
+    SCOPED_TRACE(engine::to_string(kind));
+    view.set_text("All of it in words."), view.show_tour(kind, words);
+    EXPECT_TRUE(view.touring() && tour->isVisible() && tour->moving() && !view.tour().isVisible());
+    EXPECT_EQ(tour->lidar(), engine::uses_lidar(kind));
+    EXPECT_EQ(tour->toolTip(), "All of it in words.");
+    for (const QSize size : {QSize(360, 240), QSize(740, 580), QSize(1100, 800)}) {
+      view.resize(size);
+      QApplication::processEvents();
+      EXPECT_EQ(tour->size(), size);
+      EXPECT_TRUE(tour->words_fit()) << size.width();
+    }
+    view.resize(740, 580);
+    std::set<QString> said;
+    std::vector<QImage> parts;
+    for (int i = 0; i < 60; ++i) {
+      tour->show_at(i / 60.0);
+      said.insert(tour->now());
+      const QImage p = tour->grab().toImage();
+      int green = 0;  // says that something is met: never in an example
+      for (int y = 0; y < p.height(); y += 2) {
+        for (int x = 0; x < p.width(); x += 2) {
+          const QColor c = p.pixelColor(x, y);
+          green += c.green() > c.red() + 30 && c.green() > c.blue() + 30;
+        }
+      }
+      EXPECT_EQ(green, 0) << i;
+      if (i % 20 == 5) parts.push_back(p);
+      if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir && i % 5 == 0) {
+        EXPECT_TRUE(p.save(QString("%1/tour_%2_%3.png").arg(dir, engine::to_string(kind)).arg(i, 2, 10, QChar('0'))));
+      }
+    }
+    EXPECT_EQ(said, engine::uses_lidar(kind) ? (std::set<QString>{"turn", "stop"}) : (std::set<QString>{"nod up and down", "turn left and right", "tilt sideways"}));
+    ASSERT_EQ(parts.size(), 3u);
+    EXPECT_TRUE(parts[0] != parts[1] && parts[1] != parts[2] && parts[0] != parts[2]);  // about another axis each time
+  }
+  view.set_text("Words.");
+  EXPECT_FALSE(view.touring() || tour->moving());
+  view.show_tour(engine::CollectKind::CameraIntrinsics, words);
+  EXPECT_TRUE(view.tour().isVisible() && !tour->isVisible());
 }
 
 // About a clock: a sign for the camera and one for the IMU, failed or being checked, each another one also without its colours; and the

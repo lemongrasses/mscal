@@ -646,6 +646,32 @@ class BoardPicture : public QWidget {
   QTimer timer_;
 };
 
+// How to collect with an IMU, before it begins: the camera turned in front of a board that stands, or the LiDAR turned between walls, with
+// stops. As BoardPicture it moves only while it is seen.
+class RigTour : public QWidget {
+  Q_OBJECT
+ public:
+  explicit RigTour(QWidget* parent = nullptr);
+  void show_tour(bool lidar, const QString& words);
+  bool lidar() const { return lidar_; }
+  bool moving() const { return timer_.isActive(); }
+  void show_at(double phase);  // [0, 1) of the whole movement. Also used by tests.
+  QString now() const;         // what is done at this moment, as it is written under the drawing
+  bool words_fit() const;
+
+ protected:
+  void paintEvent(QPaintEvent* e) override;
+  void showEvent(QShowEvent* e) override;
+  void hideEvent(QHideEvent* e) override;
+
+ private:
+  QRectF words_at(QFont& f) const;  // and in which type: as large as leaves room for the drawing
+  bool lidar_ = false;
+  QString words_;
+  double phase_ = 0;
+  QTimer timer_;
+};
+
 // The sensor whose clock failed or is being checked, beside the sentence that says so, never instead of it. Failed: the clock is orange and
 // struck through. Being checked: its ring is grey and dashed, and two arrows say to keep turning.
 class ClockSign : public QWidget {
@@ -680,8 +706,11 @@ class CollectView : public QWidget {
   void set_text(const QString& text);  // removes the picture
   static constexpr int kLeastHeight = 240;
   bool text_fits() const;  // the text is whole at this size; also when something else is shown
-  void show_tour(const QString& words);  // instead of the text, which becomes its tooltip; until something else is shown
+  // How to collect, moving, instead of the text, which becomes its tooltip; until something else is shown.
+  void show_tour(engine::CollectKind kind, const QString& words);
+  bool touring() const { return !tour_->isHidden() || !rig_tour_->isHidden(); }
   const BoardPicture& tour() const { return *tour_; }
+  const RigTour& rig_tour() const { return *rig_tour_; }
   void show_turns_only() { turns_only_ = true; }  // the turning guide by itself, beside a picture shown elsewhere
   static int turns_height();
   void set_preview(engine::CollectPreview p, const QString& badge, const QColor& color);
@@ -709,7 +738,9 @@ class CollectView : public QWidget {
   engine::CollectMap map_;
   std::optional<engine::CollectTurns> turns_;
   TurnPicture* device_;
+  void end_tour();
   BoardPicture* tour_;
+  RigTour* rig_tour_;
   bool turns_only_ = false;
   QImage image_;
   QFont type_of_text(QRect& at) const;  // the usual size, or as much smaller as it takes; `at`: where it is written
