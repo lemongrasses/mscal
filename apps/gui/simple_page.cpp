@@ -97,13 +97,17 @@ QString how_to_in_short(CollectKind k) {
   switch (k) {
     case CollectKind::CameraIntrinsics: return "Show the board like this. Hold it still each time: pictures are taken by themselves.";
     case CollectKind::CameraImu:
-      return "Fix the board and turn the rig like this, for about a minute. Keep the whole board in view.\n"
-             "Use a short, fixed exposure: automatic exposure blurs the pictures and shifts their time.";
+      return "Fix the board and turn the rig like this, for about a minute. Keep the whole board in view.";
     case CollectKind::LidarImu:
       return "Stand between walls and corners and turn the rig like this, for half a minute or more.\n"
              "Its result is a candidate: the checks can pass, its accuracy is not formally accepted.";
   }
   return {};
+}
+
+// Beside a sharp and a blurred board.
+QString exposure_in_short(CollectKind k) {
+  return k == CollectKind::CameraImu ? "Use a short, fixed exposure: automatic exposure blurs the pictures and shifts their time." : QString();
 }
 
 }  // namespace
@@ -332,6 +336,9 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   clock_sign_ = new ClockSign;
   clock_sign_->setObjectName("simple_clock_sign");
   panel_->add_sign(clock_sign_);
+  steps_sign_ = new StepsSign;
+  steps_sign_->setObjectName("simple_steps_sign");
+  panel_->add_sign(steps_sign_);
   missing_ = new MissingPicture;
   missing_->setObjectName("simple_missing");
   panel_->add_sign(missing_);
@@ -520,7 +527,7 @@ void SimplePage::say(const QString& headline, Tone tone, const QString& hint, co
                      const QStringList& details, engine::Missing missing) {
   headline_->setText(headline);
   panel_->set_tone(tone);
-  clock_sign_->show_for(ask.ask);
+  clock_sign_->show_for(ask.ask), steps_sign_->show_for(ask.ask);
   missing_->show_for(BoardPicture::draws(ask) ? engine::Missing::Nothing : missing, ask.axis, engine::uses_lidar(kind_));
   panel_->set_hint(hint);
   hint_->setToolTip({});
@@ -604,11 +611,13 @@ void SimplePage::show_idle() {
       return say("Which sensor?", Tone::Attention, qs(f.error().message));
     }
   }
-  if (stage_ == Stage::Idle && start_->isEnabled()) view_->show_tour(kind_, how_to_in_short(kind_));  // else something comes before it
+  if (stage_ == Stage::Idle && start_->isEnabled()) view_->show_tour(kind_, how_to_in_short(kind_), exposure_in_short(kind_));  // else something comes before it
   if (!s && camera_missing()) {
-    return say("Camera first", Tone::Attention,
-               !slot(CollectKind::CameraIntrinsics) ? "This step needs the camera's own calibration. Do step 1 and press “Use this result”."
-                                                    : "The camera's calibration is out of date. Do step 1 again and press “Use this result”.");
+    const bool none = !slot(CollectKind::CameraIntrinsics);
+    say("Camera first", Tone::Attention,
+        none ? "Do step 1 and press “Use this result”." : "The camera's calibration is out of date. Do step 1 again and press “Use this result”.", {}, {engine::Ask::CameraFirst});
+    if (none) hint_->setToolTip("This step needs the camera's own calibration.");  // what the sign stands for
+    return;
   }
   // After what is said of a result in use: its warnings, where its sensors are, and behind "Details" what stood there right after the check.
   const auto drawn = [&] {
@@ -803,7 +812,7 @@ void SimplePage::start_or_stop() {
   shown_ = 0, compute_next_ = false, was_enough_ = false;
   view_->set_text(how_to(kind_));
   // The rig's movement goes on until the first picture is there. For the camera the band has a moving picture by then: one at a time.
-  if (engine::uses_imu(kind_)) view_->show_tour(kind_, how_to_in_short(kind_));
+  if (engine::uses_imu(kind_)) view_->show_tour(kind_, how_to_in_short(kind_), exposure_in_short(kind_));
   set_stage(Stage::Collecting);
   timer_.start();
   poll();

@@ -130,9 +130,13 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   // Step 2 waits for step 1.
   b("simple_camera_imu")->click();
   EXPECT_EQ(headline(), "Camera first");
+  const auto* steps = page().findChild<StepsSign*>("simple_steps_sign");
+  EXPECT_TRUE(steps->isVisible());  // 1, then 2; one line of words stays beside it
+  EXPECT_EQ(text("simple_hint"), "Do step 1 and press “Use this result”.");
   EXPECT_FALSE(b("simple_start")->isEnabled());
   shot("2_step2_locked");
   b("simple_camera")->click();
+  EXPECT_FALSE(steps->isVisible());
   source([this](ScriptedDevice& d) {
     d.images = board_images_with_margin();
     d.repeats = 4;
@@ -842,9 +846,9 @@ TEST(RigTours, ShowTheTurnsAndTheStops) {
     SCOPED_TRACE(engine::to_string(kind));
     const QString words = engine::uses_lidar(kind) ? "Stand between walls and corners and turn the rig like this, for half a minute or more.\n"
                                                      "Its result is a candidate: the checks can pass, its accuracy is not formally accepted."
-                                                   : "Fix the board and turn the rig like this, for about a minute. Keep the whole board in view.\n"
-                                                     "Use a short, fixed exposure: automatic exposure blurs the pictures and shifts their time.";
-    view.set_text("All of it in words."), view.show_tour(kind, words);
+                                                   : "Fix the board and turn the rig like this, for about a minute. Keep the whole board in view.";
+    const QString exposure = engine::uses_lidar(kind) ? "" : "Use a short, fixed exposure: automatic exposure blurs the pictures and shifts their time.";
+    view.set_text("All of it in words."), view.show_tour(kind, words, exposure);
     EXPECT_TRUE(view.touring() && tour->isVisible() && tour->moving() && !view.tour().isVisible());
     EXPECT_EQ(tour->lidar(), engine::uses_lidar(kind));
     EXPECT_EQ(tour->toolTip(), "All of it in words.");
@@ -853,6 +857,8 @@ TEST(RigTours, ShowTheTurnsAndTheStops) {
       QApplication::processEvents();
       EXPECT_EQ(tour->size(), size);
       EXPECT_TRUE(tour->words_fit()) << size.width();
+      EXPECT_EQ(tour->boards_shown(), !engine::uses_lidar(kind) && size.width() > 360) << size.width();  // they give way, the words stay
+      if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) EXPECT_TRUE(tour->grab().save(QString("%1/tour_%2_wide%3.png").arg(dir, engine::to_string(kind)).arg(size.width())));
     }
     view.resize(740, 580);
     std::set<QString> said;

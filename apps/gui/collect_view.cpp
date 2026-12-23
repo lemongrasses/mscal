@@ -101,10 +101,10 @@ CollectView::CollectView(QWidget* parent) : QWidget(parent), device_(new TurnPic
 
 int CollectView::turns_height() { return static_cast<int>(kTurnsHeight) + 8; }
 
-void CollectView::show_tour(engine::CollectKind kind, const QString& words) {
+void CollectView::show_tour(engine::CollectKind kind, const QString& words, const QString& exposure) {
   end_tour();
   QWidget* shown = rig_tour_;
-  if (engine::uses_imu(kind)) rig_tour_->show_tour(engine::uses_lidar(kind), words);
+  if (engine::uses_imu(kind)) rig_tour_->show_tour(engine::uses_lidar(kind), words, exposure);
   else shown = tour_, tour_->show_tour(words);
   shown->setToolTip(text_), shown->setGeometry(rect()), shown->show();
 }

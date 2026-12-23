@@ -6,6 +6,7 @@
 #include <QDialog>
 #include <QImage>
 #include <QMainWindow>
+#include <QPixmap>
 #include <QScrollArea>
 #include <QTimer>
 #include <QWidget>
@@ -682,12 +683,14 @@ class RigTour : public QWidget {
   Q_OBJECT
  public:
   explicit RigTour(QWidget* parent = nullptr);
-  void show_tour(bool lidar, const QString& words);
+  // `exposure`: what is said of the camera's exposure, under the words, with a sharp and a blurred board beside it where there is room.
+  void show_tour(bool lidar, const QString& words, const QString& exposure = {});
   bool lidar() const { return lidar_; }
   bool moving() const { return timer_.isActive(); }
   void show_at(double phase);  // [0, 1) of the whole movement. Also used by tests.
   QString now() const;         // what is done at this moment, as it is written under the drawing
   bool words_fit() const;
+  bool boards_shown() const { return !places().boards.isEmpty(); }
 
  protected:
   void paintEvent(QPaintEvent* e) override;
@@ -695,9 +698,15 @@ class RigTour : public QWidget {
   void hideEvent(QHideEvent* e) override;
 
  private:
-  QRectF words_at(QFont& f) const;  // and in which type: as large as leaves room for the drawing
+  struct Places {
+    QFont type;  // as large as leaves room for the movement
+    QRectF words, exposure, boards;
+    bool fit = true;
+  };
+  Places places() const;
   bool lidar_ = false;
-  QString words_;
+  QString words_, exposure_;
+  QPixmap boards_;  // they stand still: drawn once for each size
   double phase_ = 0;
   QTimer timer_;
 };
@@ -724,6 +733,22 @@ class ClockSign : public QWidget {
  private:
   void fit();
   std::optional<What> what_;
+  double unit_ = 1;
+};
+
+// Step 1, still open, before step 2, which waits: beside the line of "Camera first".
+class StepsSign : public QWidget {
+  Q_OBJECT
+ public:
+  explicit StepsSign(QWidget* parent = nullptr);
+  void show_for(engine::Ask a);  // hidden for every other instruction
+
+ protected:
+  void paintEvent(QPaintEvent* e) override;
+  void changeEvent(QEvent* e) override;  // it is as large as the words beside it
+
+ private:
+  void fit();
   double unit_ = 1;
 };
 
@@ -760,7 +785,7 @@ class CollectView : public QWidget {
   static constexpr int kLeastHeight = 240;
   bool text_fits() const;  // the text is whole at this size; also when something else is shown
   // How to collect, moving, instead of the text, which becomes its tooltip; until something else is shown.
-  void show_tour(engine::CollectKind kind, const QString& words);
+  void show_tour(engine::CollectKind kind, const QString& words, const QString& exposure = {});
   bool touring() const { return !tour_->isHidden() || !rig_tour_->isHidden(); }
   const BoardPicture& tour() const { return *tour_; }
   const RigTour& rig_tour() const { return *rig_tour_; }
@@ -989,6 +1014,7 @@ class SimplePage : public Page {
   StatePanel* panel_;             // the headline, the hint and all below them
   BoardPicture* picture_of_hint_;
   ClockSign* clock_sign_;
+  StepsSign* steps_sign_;
   MissingPicture* missing_;
   QWidget* also_row_;  // what else there is to do after a result, with a smaller drawing
   MissingPicture* also_missing_;
