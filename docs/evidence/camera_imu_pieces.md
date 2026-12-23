@@ -93,10 +93,11 @@ Test: whole boards in four equal groups by the tag's side in px, and the inward 
 
 - **My prediction for C (under 10 px) is refuted:** here it is +106 and +293 px. B went down, not up as predicted.
 - **None of these numbers is a focal length to use.** The board is hardly tilted in these recordings, so the solve is soft; the same camera comes out between 2287 and 2331 with nothing changed. What they show is that corners 0.5 px inwards can move the focal length from such pictures by far more than the 1.9 % between 2378 and 2424 px, and here **upwards**.
-- So the two calibrations made with this AprilGrid, 2378 and 2424 px, may both be affected. **How much is not known**: their pictures are other ones, more tilted.
+- **Only the calibration in use, 2378 px, was made with this AprilGrid** (170211, after pressing); 2424 px is from the checkerboard and has no tags. So this can concern 2378 px. If it does as here, the true value would lie **above** 2378. **Whether and how much is not known:** its pictures are other ones.
+- **Against it speaks the earlier study** ([two boards](two_boards.md), 2026-12-11 and 12-16, the board still bulged): there a wider refinement took the shift away and the focal length hardly moved (2171 to 2178 flat, 2385 to 2391 with the shape free): "the corners explain the shift, not the focal length". The same study saw a **lens focused further away than the board**: 1.7 to 2.3 px of blur, more when nearer. That is a blur without turning, and fits the 0.4 to 0.7 px in the slow halves.
 
 ## What could be done (a proposal, nothing is changed)
 
-1. Find the inward shift in the calibration's own pictures (170211), and what the focal length becomes with it as one more unknown. That is the direct question behind the owner's 6 to 10 cm.
+1. Find the inward shift in the calibration's own pictures (170211), and what the focal length becomes with it as one more unknown. That is the direct question for the 2378 px, and so for the upper end of the owner's 6 to 10 cm.
 2. The earlier study of the two boards found that a wider refinement (4 and 6 px instead of 2) removes the shift (0.00 to 0.05 px). Whether that helps the small pieces is not tried. It is not the only word on it: the benchmark's A2 found no other window better by its own rule.
 3. Pictures with less blur: standing still or shorter exposure.
