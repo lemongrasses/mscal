@@ -70,6 +70,9 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   Never ENOUGH, a check or a result.
 - The note's second half, "the distance between camera and IMU only poorly", is not supported by this number, nor by one for each direction: on the
   rig's recordings such a number does not tell a good distance from a poor one (the research session's study, 2026-12-23).
+- What a number for each direction, with gravity taken out, can say (`docs/evidence/camera_imu_push_number.md`): in simulation it reads a push right (1.37 of 1.40 m/s²; the other
+  directions at most 0.005). Only *toward and away from the board* does it tell a push from turning: turning about a point 26 cm away reads 0.44 sideways and up and down by itself, 0.07 forward.
+- The rig's five recordings (real hardware) read 0.16 to 0.25 forward; the guide's recipe with its push, simulated, 0.56. So all five were pushed less than half as much as asked, and none can show whether a strong push helps.
 - Beside it, also calculated: pushing without turning lowers the mean of the turning. A weakest direction of 0.25 rad/s after 60 s is below the
   0.20 it needs after about 34 s of pushing alone, and ENOUGH is taken back. The moving picture therefore turns the rig after each push.
 - Open: whether to measure it for each direction with gravity taken out, and what the note may then say. Until then no number, no limit and no
