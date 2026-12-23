@@ -1087,7 +1087,8 @@ What limits it:
 - **TUM-VI was not tested.** Only 4 pictures were taken, too few for a trial. So nothing is known for a lens the trial's model does not fit.
 - **"Not solved" never happened.** That part of the guard is only tested with made-up results.
 - On the rig's AprilGrid of 12-11 19:24 the guard fell back at 50 of 51 pictures: its error is around 1 px. No gain there; it counts as evidence with one picture.
-- ENOUGH was said in 6 of the 12 recordings compared. The first trial is at the 10th picture, not the 8th: some are held out, and a trial needs 8 without them.
+- ENOUGH was said in 6 of the 12 runs compared (one recording is in there twice, and each EuRoC recording once per camera). The first trial is at the 10th picture, not the 8th: some are held out, and a trial needs 8 without them.
+- Row 9 uses the full fit of the pictures taken live. The check after Stop chooses its pictures anew from the recording, so that check itself was not run here. Row 9 did not fire in any control either: alone it shows little. What carries the result is that 1 to 4 are identical.
 - In the almost-alike run the counts 10 to 17 come twice: the way the AprilGrid is printed was decided anew, and pictures were dropped.
 
 Controls, fast fit made wrong on purpose; at pictures that kept the fast result:

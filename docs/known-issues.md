@@ -197,7 +197,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   overexposed board with small tags can be decided wrongly too (simulation).
 - Little evidence: two boards and two cameras. Numbers and limits: `docs/evidence/aprilgrid_print.md`.
 
-## KI-16 "Nearly there" can take long, and closing a collection waits for the trial fit — a much quicker trial fit since 2026-12-23 (next version), not measured on the Jetson, found 2026-12-22
+## KI-16 "Nearly there" can take long, and closing a collection waits for the trial fit — the trial fit is much quicker since 2026-12-23 (next version); open until the waiting is measured again, found 2026-12-22
 
 - Seen: camera step, EuRoC `cam_april` replayed in real time. "Nearly there: hold on" stood for 9 and 11 s on the PC and about
   16 s on the rig's Jetson (one run). With only the fit slowed five times it stood for 114 s, ten times: not over after 164 s.
@@ -211,9 +211,9 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Where the time goes: 97 to 99 % is OpenCV solving its equations by SVD. By LU, and without the uncertainties, one solve of 55 pictures takes 0.13 to 0.23 s
   and gives the same focal length to 0.0000001 px (measured on the PC, nine sets of pictures).
 - **Built 2026-12-23 for the next version:** the trial fit while collecting is solved that way: 0.25 s instead of 15 s with 55 pictures (PC). When it fails, or its error is above the limit, it is done again in full. The check after Stop stays full.
-  On 12 recordings ENOUGH, every bar and the pictures left out were the same at every picture. Rule (written first) and result: `docs/evidence/benchmark_plan.md`, amendment 9g.
+  In 12 runs over real recordings ENOUGH, every bar and the pictures left out were the same at every picture. Rule (written first) and result: `docs/evidence/benchmark_plan.md`, amendment 9g.
 - No gain where the error is above the limit, as on the rig's AprilGrid of 2026-12-11: then both are solved.
-- Not looked at: how long "Nearly there" stands on the page now, and closing a collection while a fit runs. A lens the trial's model does not fit was not tested.
+- Not measured again: how long "Nearly there" stands on the page now, and closing a collection while a fit runs. Nor anything on the Jetson. A lens the trial's model does not fit was not tested.
 - **What that guard does not cover:** a fast fit with a small error is not solved a second time. When LU cannot solve the equations it takes no step, and OpenCV ends as
   if it were done. The error shown is then still the true one of that camera, but tilt and principal point may not be the best ones, and nobody is told. (Read in OpenCV's
   source, 4.5.4 and 4.8.0.)
