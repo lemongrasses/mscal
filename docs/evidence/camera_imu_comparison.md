@@ -588,6 +588,28 @@ Noted beforehand, 2026-12-23, 16:58, from the owner:
   recording section 1 is not settled blind for today's method. Nothing is known of the two other methods.
 - **One recording, and with uneven times: the rule does not apply** (it asks for two). What comes is information, not a choice.
 
+**Two readings of section 6 about the camera calibration, open (17:29):** it says "the one in use when step 2 was recorded", which is the AprilGrid one, and also "calibrations from the AprilGrid are not used for the choice", which rules it out. The managing session, 17:29, reads it by the first; this document
+followed the second. No recording counts yet, so nothing hangs on it now: both are calculated and shown. It has to be settled before a recording that counts is looked at, and not by which one gives the nicer table.
+
+**What is expected, written before any of the recording is read (17:29).** Known by then: the result of today's method, that the IMU's stamps stood still, 10092 IMU samples, about 9 % of the pictures missing by the camera's stamps, pictures arriving in bursts (steps up to 0.41 s).
+
+*a. The IMU's stamps.* Expected: one frozen value, not zero, from the first sample to the last, as on 2026-12-16 and on rig 1 of 2026-12-22 (on rig 2 and 3 that day they ran). Only what the file shows is reported.
+
+*b. The scale of 0.665 and the halves 27.9 mm apart.* The candidates, and what would support each:
+
+| Candidate | What is looked at | Supports it if |
+|---|---|---|
+| The way today's method fits the scale: the noisy side is taken as the exact one, which pulls it towards 0 (KI-20) | the scale by gyro attitude, which weighs the pictures' errors, on the same pictures and times | it is within 0.03 of 1 while today's is not |
+| IMU timed by arrival | the steps between arrivals against 10 ms; then the IMU timed evenly by counting its samples (research script, an experiment, not the program's result) | today's scale moves towards 1 by at least 0.1 (a third of what is missing), or the halves come below 20 mm |
+| Boards seen in part | only pictures with the whole board | the same |
+| Pictures missing | the scale over stretches without a missing picture | the same |
+
+Expected: the first is the main cause, gyro attitude's scale 0.97 to 1.03. The IMU's arrivals spread by some milliseconds with single jumps of tens; counting moves today's scale by less than 0.1 and brings the halves nearer together. More than one can hold. What moves the result is a lead, not a proof.
+
+*c. The calibrations of step 1.* Known spread by the choice of pictures: 0.5 % in fx. So two calibrations are called different if fx differs by more than 1 %. The board's spacing 0.30303 against 0.3 "matters" if fx moves by more than 0.5 % or fx/fy by more than 0.1 %, same pictures.
+Expected: it does not matter (under 0.1 % in fx), as a board a little smaller overall changes distances and not the focal length. The flattened AprilGrid is expected nearer to the checkerboard than the 9 to 12 % of before; the calibration the owner adopted is already known to be 1.9 % below 2424 px.
+A comparison of the two boards on that day needs a checkerboard recording; whether 165905 is one is not known.
+
 ## Still to be written
 
 - The table "for and against" in its final form: a draft stands above.
