@@ -72,6 +72,24 @@ struct Instruction {
   std::string camera_clock{}, imu_clock{};  // why the stream is timed by arrival (data::StreamClock::reason); "": its clock did not fail
 };
 
+// What a recording or a result is short of, by one name for each reason, so that it can be drawn with that part marked. Nothing: there is no
+// drawing for it, the words are shown. Not stored, as Ask.
+enum class Missing {
+  Nothing,
+  Tilt,            // of the board
+  Corners,         // of the picture
+  Area,            // of the picture
+  BoardThatFits,   // its size as in Settings, and flat
+  FlatBoard,
+  Turning,         // about the IMU's axes
+  Pushing,         // along them
+  ImuWithoutGaps,
+  CommonTime,      // of the two sensors
+  WholeBoard,      // in every picture: seen in part it spoils what is known of the camera's motion
+};
+// Of what is asked for after Stop.
+Missing missing_of(Ask ask);
+
 // The one sentence for it, as the page and `mscal collect` say it. "" for Other, and for MoveAlongAxes, which so far is only a hint
 // beside a recording and has its own words there.
 std::string sentence(const Instruction& i);

@@ -43,6 +43,17 @@ Pose tilted_in_corner(int q) {
   return tilted(p, kTilt, 0);
 }
 
+Pose at_side(engine::Side s) {
+  const Pose left = in_corner(0), right = in_corner(2);
+  switch (s) {
+    case engine::Side::Left: return {left.x, 0.5};
+    case engine::Side::Right: return {right.x, 0.5};
+    case engine::Side::Top: return {0.5, left.y};
+    case engine::Side::Bottom: return {0.5, right.y};
+  }
+  return {};
+}
+
 std::vector<Step> steps_for(const engine::Instruction& i, bool tour) {
   const Pose middle;
   if (tour) {
@@ -51,6 +62,9 @@ std::vector<Step> steps_for(const engine::Instruction& i, bool tour) {
   }
   const Pose corner = in_corner(i.corner.value_or(0));
   switch (i.ask) {
+    case Ask::ShowBoard: return {{{1.02, 0.62}, false}, {middle}};  // from half outside the picture
+    case Ask::Closer: return {{{0.5, 0.5, 0.3}, false}, {{0.5, 0.5, 0.86}}};
+    case Ask::ToSide: return i.side ? std::vector<Step>{{middle, false}, {at_side(*i.side)}} : std::vector<Step>{};
     case Ask::TiltMore: return {{middle, false}, {tilted(middle, kTilt, 0)}, {middle, false}, {tilted(middle, 0, kTilt)}};
     case Ask::IntoCorner:
     case Ask::IntoCornerToo: return {{middle, false}, {corner}};
@@ -71,8 +85,12 @@ bool BoardPicture::draws(const engine::Instruction& i) { return !steps_for(i, fa
 // Read from two metres with the board in the hands: it has to say what to do by itself.
 QString BoardPicture::caption(const engine::Instruction& i) {
   const char* corners[4] = {"top left", "top right", "bottom right", "bottom left"};
+  const char* sides[4] = {"far left", "far right", "top", "bottom"};  // engine::Side
   const QString corner = corners[i.corner.value_or(0) & 3];
   switch (i.ask) {
+    case Ask::ShowBoard: return "Show the whole board and hold it still";
+    case Ask::Closer: return "Bring the board closer, until it nearly fills the picture";
+    case Ask::ToSide: return i.side ? QString("Move the board to the %1 of the picture").arg(sides[static_cast<int>(*i.side)]) : QString();
     case Ask::TiltMore: return "Tilt the board more: left side away, then the top\n20 to 40 degrees";
     case Ask::IntoCorner:
     case Ask::IntoCornerToo: return "Bring the board into the " + corner + " corner";
@@ -91,7 +109,7 @@ BoardPicture::BoardPicture(QWidget* parent) : QWidget(parent) {
 }
 
 void BoardPicture::show_instruction(const engine::Instruction& i) {
-  const bool same = !tour_ && i.ask == ask_.ask && i.corner == ask_.corner;
+  const bool same = !tour_ && i.ask == ask_.ask && i.corner == ask_.corner && i.side == ask_.side;
   tour_ = false, ask_ = i;
   if (!same) phase_ = 0;  // else the movement goes on
   update();
@@ -117,7 +135,22 @@ QFont BoardPicture::words_font() const {
   return f;
 }
 
+bool BoardPicture::beside() const { return !tour_ && height() < 6.5 * QFontMetricsF(words_font()).height(); }
+
+QRectF BoardPicture::frame_at() const {
+  if (beside()) {
+    const double high = std::min(height() - 12.0, 0.42 * width() / kFrame);
+    return {8, (height() - high) / 2, high * kFrame, high};
+  }
+  const double room = height() - words_at().height() - 16, high = std::max(10.0, std::min(room, (width() - 24) / kFrame));
+  return {(width() - high * kFrame) / 2, 8 + (room - high) / 2, high * kFrame, high};
+}
+
 QRectF BoardPicture::words_at() const {
+  if (beside()) {
+    const double left = frame_at().right() + 12;
+    return {left, 4, width() - left - 8, height() - 8.0};
+  }
   // Two lines, so that the drawing keeps its size from one instruction to the next; a third where the panel is narrow.
   const QFontMetricsF type(words_font());
   const double wide = width() - 16.0;
@@ -129,6 +162,18 @@ QRectF BoardPicture::words_at() const {
 bool BoardPicture::words_fit() const {
   const QRectF at = words_at(), need = QFontMetricsF(words_font()).boundingRect(at, Qt::AlignCenter | Qt::TextWordWrap, tour_ ? words_ : caption(ask_));
   return need.width() <= at.width() + 0.5 && need.height() <= at.height() + 0.5;
+}
+
+bool BoardPicture::all_words_fit(const QSize& size, const QFont& type) {
+  BoardPicture p;
+  p.setFont(type), p.resize(size);
+  for (int a = 0; a <= static_cast<int>(Ask::CameraFirst); ++a) {
+    for (int k = 0; k < 4; ++k) {  // the corners, and the sides
+      p.ask_ = {static_cast<Ask>(a), k, static_cast<engine::Side>(k)}, p.ask_.percent = 88;
+      if (draws(p.ask_) && !p.words_fit()) return false;
+    }
+  }
+  return true;
 }
 
 void BoardPicture::showEvent(QShowEvent* e) {
@@ -149,13 +194,11 @@ void BoardPicture::paintEvent(QPaintEvent*) {
   g.setRenderHint(QPainter::Antialiasing);
   const QColor orange("#f29900"), words("#e8eaed");
   g.setFont(words_font());
-  const double line = words_at().height();
   g.setPen(tour_ ? words : orange);
   g.drawText(words_at(), Qt::AlignCenter | Qt::TextWordWrap, tour_ ? words_ : caption(ask_));
 
   // The frame: the camera's picture.
-  const double room = height() - line - 16, high = std::max(10.0, std::min(room, (width() - 24) / kFrame));
-  const QRectF frame((width() - high * kFrame) / 2, 8 + (room - high) / 2, high * kFrame, high);
+  const QRectF frame = frame_at();
   g.fillRect(frame, QColor("#5f6368"));
 
   // Which step, and how far into it.
@@ -186,8 +229,8 @@ void BoardPicture::paintEvent(QPaintEvent*) {
     g.setPen(QPen(words, 2, Qt::DashLine)), g.setBrush(Qt::NoBrush);
     g.drawPolygon(quad({}, -0.53, -half - 0.03, 0.53, half + 0.03));
   }
-  const Pose& goal = steps.back().to;  // of a corner: where it is to go, and an arrow from where it was to there
-  const bool going = !tour_ && ask_.corner && !held;
+  const Pose& goal = steps.back().to;  // where it is to go, and an arrow from where it was to there when it goes to another place
+  const bool going = !tour_ && (ask_.corner || ask_.ask == Ask::ToSide || ask_.ask == Ask::Closer) && !held;
   if (going) g.setPen(QPen(orange, 2.5, Qt::DashLine)), g.setBrush(Qt::NoBrush), g.drawPolygon(quad(goal, -0.5, -half, 0.5, half));
   g.setPen(QPen(QColor("#202124"), 1)), g.setBrush(Qt::white);
   g.drawPolygon(quad(now, -0.5, -half, 0.5, half));
@@ -199,7 +242,7 @@ void BoardPicture::paintEvent(QPaintEvent*) {
   }
   // Where it is to be held the outline is whole. No green and no tick: those say that something was taken, and here nothing was.
   if (held) g.setPen(QPen(orange, 4, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin)), g.setBrush(Qt::NoBrush), g.drawPolygon(quad(now, -0.5, -half, 0.5, half));
-  if (going) {
+  if (going && ask_.ask != Ask::Closer) {
     const Pose& start = steps.front().to;
     const QPointF a(frame.left() + start.x * frame.width(), frame.top() + start.y * frame.height()), b(frame.left() + goal.x * frame.width(), frame.top() + goal.y * frame.height());
     QPointF way = b - a;

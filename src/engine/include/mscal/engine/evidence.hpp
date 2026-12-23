@@ -107,7 +107,12 @@ struct ResultEvidence {
 struct CheckAdvice {
   std::string full, brief;
 };
-CheckAdvice check_advice(const std::string& kind, const std::string& check_id);
+// What decides between two forms of a brief sentence.
+struct AdviceFacts {
+  bool too_short = false;    // the recording is shorter than its step asks for
+  bool far_too_low = false;  // camera + IMU, correlation_peak: so low that it is not the same motion
+};
+CheckAdvice check_advice(const std::string& kind, const std::string& check_id, const AdviceFacts& facts = {});
 
 Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id);
 

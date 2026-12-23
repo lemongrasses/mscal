@@ -42,6 +42,29 @@ std::string by_arrival(const std::string& camera, const std::string& imu, bool c
   return std::string("The ") + (camera.empty() ? "IMU " : "camera ") + (collecting ? "is timed by arrival now (" : "was timed by arrival (") + (camera.empty() ? imu : camera) + ")";
 }
 
+Missing missing_of(Ask ask) {
+  switch (ask) {
+    case Ask::TiltMore: return Missing::Tilt;
+    case Ask::IntoCorner:
+    case Ask::IntoCornerToo:
+    case Ask::CornerOnceMore:
+    case Ask::FurtherInCorner: return Missing::Corners;
+    case Ask::MorePlaces: return Missing::Area;
+    case Ask::CheckBoard: return Missing::BoardThatFits;
+    case Ask::TurnMore:
+    case Ask::TurnSlower:
+    case Ask::TurnFaster: return Missing::Turning;
+    case Ask::MoveAlongAxes: return Missing::Pushing;
+    case Ask::ImuBreaksOff:
+    case Ask::MoreWithoutGaps:
+    case Ask::MoreScansWithoutGaps: return Missing::ImuWithoutGaps;
+    case Ask::TimesApart:
+    case Ask::LidarTimesApart: return Missing::CommonTime;
+    case Ask::AgreeTooLittle: return Missing::WholeBoard;
+    default: return Missing::Nothing;
+  }
+}
+
 // Without a default: a new name without its sentence is a compile error (-Wswitch).
 std::string sentence(const Instruction& i) {
   switch (i.ask) {

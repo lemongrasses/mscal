@@ -165,7 +165,8 @@ const std::map<std::string, std::map<std::string, std::string>>& advice() {
   return a;
 }
 
-// The same in one plain sentence, for the simple page.
+// The same in one plain sentence, for the simple page. A check with "/too_short" or "/far_too_low" behind it: what is said when that is so
+// (AdviceFacts).
 const std::map<std::string, std::map<std::string, std::string>>& brief_advice() {
   static const std::map<std::string, std::map<std::string, std::string>> a = {
       {"camera_intrinsics",
@@ -181,13 +182,16 @@ const std::map<std::string, std::map<std::string, std::string>>& brief_advice() 
         {"max_view_rms_px", "One picture fits badly: hold the board still and keep it flat."}}},
       {"camera_imu",
        {{"rotational_excitation", "Turn the rig more, about every axis."},
-        {"correlation_peak", "Camera and IMU do not show the same motion well enough: turn more slowly and keep the whole board in view. Far too low: check that both are on the same rig."},
+        {"correlation_peak", "Camera and IMU do not show the same motion well enough: turn more slowly and keep the whole board in view."},
+        {"correlation_peak/far_too_low", "Camera and IMU do not show the same motion well enough: turn more slowly and keep the whole board in view. Far too low: check that both are on the same rig."},
         {"residual_rms", "Camera and IMU motion do not match well: check the IMU's timestamps and use a fixed, short exposure."},
         {"gravity_magnitude", "The IMU's acceleration does not fit: check its timestamps and move the rig smoothly."},
         {"trajectory_scale", "Move the rig more along every axis as well as turning it."},
-        {"segment_rotation_diff", "The two halves of the recording disagree: check the IMU's timestamps and record longer."},
+        {"segment_rotation_diff", "The two halves of the recording disagree: check the IMU's timestamps."},
+        {"segment_rotation_diff/too_short", "The two halves of the recording disagree: check the IMU's timestamps and record longer."},
         {"segment_timeshift_diff", "The time offset changed during the recording: check the IMU's timestamps."},
-        {"segment_translation_diff", "Move the rig more along every axis as well as turning it, and record longer."},
+        {"segment_translation_diff", "Move the rig more along every axis as well as turning it."},
+        {"segment_translation_diff/too_short", "Move the rig more along every axis as well as turning it, and record longer."},
         {"translation_std", "Move the rig more along every axis as well as turning it."},
         {"accel_residual_rms", "The IMU's acceleration does not fit the camera's motion: move smoothly and check the IMU's timestamps."},
         {"imu_support", "The IMU's data broke off again and again: check its cable and driver, close other programs and collect again."},
@@ -741,14 +745,18 @@ void lidar_camera(Ctx& c) {
 
 }  // namespace
 
-CheckAdvice check_advice(const std::string& kind, const std::string& check_id) {
-  const auto find = [&](const std::map<std::string, std::map<std::string, std::string>>& table) {
+CheckAdvice check_advice(const std::string& kind, const std::string& check_id, const AdviceFacts& facts) {
+  const auto find = [&](const std::map<std::string, std::map<std::string, std::string>>& table, const std::string& id) {
     const auto k = table.find(kind == "camera_imu_rotation" ? "camera_imu" : kind);
     if (k == table.end()) return std::string();
-    const auto c = k->second.find(check_id);
+    const auto c = k->second.find(id);
     return c == k->second.end() ? std::string() : c->second;
   };
-  return {find(advice()), find(brief_advice())};
+  CheckAdvice a{find(advice(), check_id), find(brief_advice(), check_id)};
+  for (const auto& [so, form] : {std::pair(facts.too_short, "/too_short"), std::pair(facts.far_too_low, "/far_too_low")}) {
+    if (const std::string s = so ? find(brief_advice(), check_id + form) : ""; !s.empty()) a.brief = s;
+  }
+  return a;
 }
 
 Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id) {

@@ -402,6 +402,60 @@ TEST(CollectVerdictTest, ASkippedCheckGivesItsOwnReason) {
 }
 
 // What a validated result says on the page: the numbers against their limits in plain words, the exact words apart.
+// The first advice has a name for what is missing, so that it can be drawn; from the check that failed, not from its words.
+TEST(CollectResultTest, WhatIsMissingHasAName) {
+  using S = model::CheckStatus;
+  model::Validation v;
+  v.outcome = model::Outcome::Failed;
+  const auto add = [&](const char* id, S st) {
+    model::CheckResult c;
+    c.id = id, c.status = st, c.value = 1.0, c.threshold = 2.0, c.comparator = ">=", c.reason = st == S::Passed ? "" : "why";
+    v.checks.push_back(c);
+  };
+  const auto missing = [&](CollectKind k) { return static_cast<int>(collect_result(k, {}, v).missing); };
+  const auto alone = [&](CollectKind k, const char* id, S st = S::Failed) { return v.checks.clear(), add(id, st), missing(k); };
+  const auto is = [](Missing m) { return static_cast<int>(m); };
+  const auto camera = CollectKind::CameraIntrinsics, imu = CollectKind::CameraImu, lidar = CollectKind::LidarImu;
+  EXPECT_EQ(alone(camera, "pose_diversity"), is(Missing::Tilt));
+  EXPECT_EQ(alone(camera, "radial_coverage"), is(Missing::Corners));
+  EXPECT_EQ(alone(camera, "distortion_monotonic"), is(Missing::Corners));
+  EXPECT_EQ(alone(camera, "coverage_fraction"), is(Missing::Area));
+  EXPECT_EQ(alone(camera, "rms_px"), is(Missing::BoardThatFits));
+  EXPECT_EQ(alone(camera, "holdout_rms_px"), is(Missing::FlatBoard));
+  EXPECT_EQ(alone(camera, "max_view_rms_px"), is(Missing::FlatBoard));
+  for (const auto k : {imu, lidar}) {
+    EXPECT_EQ(alone(k, "rotational_excitation"), is(Missing::Turning));
+    EXPECT_EQ(alone(k, "segment_translation_diff"), is(Missing::Pushing));
+    EXPECT_EQ(alone(k, "imu_support"), is(Missing::ImuWithoutGaps));
+  }
+  EXPECT_EQ(alone(imu, "trajectory_scale"), is(Missing::Pushing));
+  EXPECT_EQ(alone(lidar, "trajectory_scale"), is(Missing::Nothing));  // KI-4: pushing does not mend it
+  // Work on a driver, or on the setup: in words only.
+  for (const char* id : {"residual_rms", "gravity_magnitude", "segment_timeshift_diff", "timeshift_margin", "inlier_fraction", "min_views"}) {
+    EXPECT_EQ(alone(imu, id), is(Missing::Nothing)) << id;
+  }
+  // The same motion nearly enough: the board was cut. Far too low, or timed by arrival because a clock failed: another matter.
+  const auto alike = [&](CollectKind k, double value, const model::Run& run = {}) {
+    v.checks.clear(), add("correlation_peak", S::Failed), v.checks[0].value = value, v.checks[0].threshold = 0.9;
+    return static_cast<int>(collect_result(k, run, v).missing);
+  };
+  EXPECT_EQ(alike(imu, 0.87), is(Missing::WholeBoard));
+  EXPECT_EQ(alike(imu, 0.5), is(Missing::WholeBoard));
+  EXPECT_EQ(alike(imu, 0.49), is(Missing::Nothing));
+  EXPECT_EQ(alike(lidar, 0.87), is(Missing::Nothing));  // no board there
+  model::Run by_arrival;
+  by_arrival.diagnostics["stream_times"] = Json::array({{{"sensor", "IMU"}, {"timed_by", "arrival"}, {"reason", "its ROS stamp stands still"}}});
+  EXPECT_EQ(alike(imu, 0.87, by_arrival), is(Missing::Nothing));
+  EXPECT_EQ(alone(imu, "imu_support", S::Skipped), is(Missing::Nothing));  // nothing was measured
+  // Of several it is the first, whose words come first; a later one never speaks for it.
+  v.checks.clear(), add("rms_px", S::Passed), add("pose_diversity", S::Failed), add("coverage_fraction", S::Failed);
+  EXPECT_EQ(missing(camera), is(Missing::Tilt));
+  v.checks.clear(), add("min_views", S::Failed), add("pose_diversity", S::Failed);
+  EXPECT_EQ(missing(camera), is(Missing::Nothing));
+  v.outcome = model::Outcome::Passed;
+  EXPECT_EQ(alone(camera, "pose_diversity", S::Passed), is(Missing::Nothing));
+}
+
 TEST(CollectResultTest, AFailedCheckIsSaidInPlainWords) {
   const auto check = [](const char* id, model::CheckStatus st, Json value, Json limit, const char* cmp, const char* unit) {
     model::CheckResult c;
@@ -470,9 +524,33 @@ TEST(CollectResultTest, AFailedCheckIsSaidInPlainWords) {
   EXPECT_EQ(said("", "", 0.8), today);
   EXPECT_EQ(said("it has no times of its own", "as the setting asks", 0.8), today);
   EXPECT_EQ(said("its clock does what no table knows", "", 0.8), today);
-  EXPECT_EQ(said("its ROS stamp jumps", "", 0.3), today);  // that low is another motion
+  const std::string far = collect_advice(CollectKind::CameraImu, check("correlation_peak", S::Failed, 0.3, 0.9, ">=", ""));
+  EXPECT_EQ(far, today + " Far too low: check that both are on the same rig.");
+  EXPECT_EQ(today.find("Far too low"), std::string::npos);
+  EXPECT_EQ(said("its ROS stamp jumps", "", 0.3), far);  // that low is another motion
+  EXPECT_EQ(said("", "", 0.49), far);
+  EXPECT_EQ(said("", "", 0.5), today);
   run.diagnostics = Json::object();  // a run from before the streams' clocks were recorded
   EXPECT_EQ(collect_result(CollectKind::CameraImu, run, v).advice, std::vector<std::string>{today});
+
+  // Each thing to do once, the one that says more; "record longer" only of a recording that is shorter than asked for.
+  const auto to_do = [&](std::vector<const char*> failed, double seconds) {
+    v.checks.clear();
+    for (const char* id : failed) v.checks.push_back(check(id, S::Failed, 1.0, 0.1, "<=", ""));
+    return collect_result(CollectKind::CameraImu, run, v, judge_camera_imu({}, seconds).too_short).advice;
+  };
+  using Said = std::vector<std::string>;
+  const std::string push = "Move the rig more along every axis as well as turning it", turn = "The two halves of the recording disagree: check the IMU's timestamps";
+  for (const auto& both : {std::vector<const char*>{"trajectory_scale", "segment_translation_diff"}, {"segment_translation_diff", "trajectory_scale"}}) {
+    EXPECT_EQ(to_do(both, 306), Said{push + "."});
+    EXPECT_EQ(to_do(both, 60), Said{push + "."});
+    EXPECT_EQ(to_do(both, 59.9), Said{push + ", and record longer."});
+  }
+  EXPECT_EQ(to_do({"trajectory_scale"}, 40), Said{push + "."});
+  EXPECT_EQ(to_do({"segment_rotation_diff"}, 306), Said{turn + "."});
+  EXPECT_EQ(to_do({"segment_rotation_diff"}, 40), Said{turn + " and record longer."});
+  EXPECT_EQ(to_do({"trajectory_scale", "segment_rotation_diff", "segment_translation_diff"}, 40), (Said{push + ", and record longer.", turn + " and record longer."}));
+  EXPECT_EQ(collect_result(CollectKind::CameraImu, run, v).advice.size(), 2u);
 
   // Camera: the circles of the area of use, and the corners counted as while collecting.
   run.result = {{"width", 640}, {"height", 480}};

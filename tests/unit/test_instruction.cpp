@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <functional>
+#include <map>
 #include <set>
 
 #include "mscal/engine/collect.hpp"
@@ -216,6 +217,16 @@ TEST(Instruction, EverySentenceHasItsName) {
     const bool words_only = ask == Ask::Other || ask == Ask::MoveAlongAxes;
     EXPECT_EQ(sentence({ask}).empty(), words_only) << a;
     EXPECT_EQ(seen.count(ask), words_only ? 0u : 1u) << a;
+  }
+  // What is missing has a name only where moving the board or the rig, or the data itself, is the matter.
+  const std::map<Ask, Missing> missing{{Ask::TiltMore, Missing::Tilt}, {Ask::IntoCorner, Missing::Corners}, {Ask::IntoCornerToo, Missing::Corners},
+      {Ask::CornerOnceMore, Missing::Corners}, {Ask::FurtherInCorner, Missing::Corners}, {Ask::MorePlaces, Missing::Area}, {Ask::CheckBoard, Missing::BoardThatFits},
+      {Ask::TurnMore, Missing::Turning}, {Ask::TurnSlower, Missing::Turning}, {Ask::TurnFaster, Missing::Turning}, {Ask::MoveAlongAxes, Missing::Pushing},
+      {Ask::ImuBreaksOff, Missing::ImuWithoutGaps}, {Ask::MoreWithoutGaps, Missing::ImuWithoutGaps}, {Ask::MoreScansWithoutGaps, Missing::ImuWithoutGaps},
+      {Ask::TimesApart, Missing::CommonTime}, {Ask::LidarTimesApart, Missing::CommonTime}, {Ask::AgreeTooLittle, Missing::WholeBoard}};
+  for (int a = 0; a <= static_cast<int>(Ask::CameraFirst); ++a) {
+    const auto it = missing.find(static_cast<Ask>(a));
+    EXPECT_EQ(static_cast<int>(missing_of(static_cast<Ask>(a))), static_cast<int>(it == missing.end() ? Missing::Nothing : it->second)) << a;
   }
   // Nothing said: no picture either.
   EXPECT_EQ(static_cast<int>(CollectVerdict().ask.ask), static_cast<int>(Ask::Other));

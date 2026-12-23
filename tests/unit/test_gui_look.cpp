@@ -546,6 +546,9 @@ TEST_F(GuiLook, NotEnoughAndFailed) {
   b("simple_compute")->click();
   ASSERT_TRUE(computed("21"));
   EXPECT_EQ(headline(), "Did not pass");
+  const auto* missing = page().findChild<MissingPicture*>("simple_missing");
+  EXPECT_TRUE(missing->isVisible() && missing->shown() == engine::Missing::Tilt) << hint->text().toStdString();
+  EXPECT_NE(hint->text().toStdString().find("Tilt the board more"), std::string::npos) << hint->text().toStdString();
   look("22_failed");
   b("simple_details")->click();
   QApplication::processEvents();

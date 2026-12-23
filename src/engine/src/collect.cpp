@@ -248,6 +248,7 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
     v.bars.push_back(bar("correlation", "Same motion seen", std::max(0.0, s.correlation) / s.least_correlation(), false,
                          fmt("%.2f of %.2f", s.correlation, s.least_correlation())));
   }
+  v.too_short = duration_s < kMinCameraImuSeconds;
   v.bars.push_back(bar("time", "Time", duration_s / kMinCameraImuSeconds, duration_s >= kMinCameraImuSeconds,
                        fmt("%.0f of %.0f s", std::floor(duration_s), kMinCameraImuSeconds)));
   // Without the camera's calibration there are no poses, and what the run will count of the turning is not known.
@@ -271,7 +272,7 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
     turns.one_at_a_time = true;
   }
   else if (s.motions_differ()) tell(v, differing_motions(s));
-  else if (duration_s < kMinCameraImuSeconds) tell(v, {Ask::KeepTurning});
+  else if (v.too_short) tell(v, {Ask::KeepTurning});
   else if (!full && s.overlap_s <= 0) tell(v, {Ask::TimesApart});
   else if (!unbroken) tell(v, {Ask::MoreWithoutGaps});
   else if (!full) tell(v, {Ask::SeeBoardMore});
@@ -357,9 +358,14 @@ CollectVerdict judge_lidar_imu(const LidarImuCaptureStatus& s) {
   return v;
 }
 
-std::string collect_advice(CollectKind kind, const model::CheckResult& c) {
+// So low that camera and IMU did not make the same motion; above it they nearly agree.
+static bool another_motion(const model::CheckResult& c) {
+  return c.id == "correlation_peak" && c.value.is_number() && c.value.get<double>() < CameraImuCaptureStatus::kBelongTogether;
+}
+
+std::string collect_advice(CollectKind kind, const model::CheckResult& c, bool too_short) {
   if (c.status == model::CheckStatus::Skipped && !c.reason.empty()) return c.reason;
-  const CheckAdvice a = check_advice(to_string(kind), c.id);
+  const CheckAdvice a = check_advice(to_string(kind), c.id, {too_short, another_motion(c)});
   // LiDAR + IMU has no short wording of its own yet: its full advice is already one sentence.
   return a.brief.empty() && kind == CollectKind::LidarImu ? a.full : a.brief;
 }
@@ -424,7 +430,29 @@ double number_of(const Json& j, const char* key) {
 
 }  // namespace
 
-CollectResult collect_result(CollectKind kind, const model::Run& run, const model::Validation& validation) {
+// What a check that failed says is missing. One that was skipped measured nothing, so nothing is known to be missing.
+static Missing missing_of(CollectKind kind, const model::CheckResult& c) {
+  if (c.status != model::CheckStatus::Failed) return Missing::Nothing;
+  static const std::map<std::string, Missing> camera = {
+      {"pose_diversity", Missing::Tilt}, {"radial_coverage", Missing::Corners}, {"distortion_monotonic", Missing::Corners}, {"coverage_fraction", Missing::Area},
+      {"rms_px", Missing::BoardThatFits}, {"holdout_rms_px", Missing::FlatBoard}, {"max_view_rms_px", Missing::FlatBoard}};
+  static const std::map<std::string, Missing> with_imu = {
+      {"rotational_excitation", Missing::Turning}, {"segment_translation_diff", Missing::Pushing}, {"imu_support", Missing::ImuWithoutGaps}};
+  // With a LiDAR the scale is off for a reason of its own (KI-4), which pushing does not mend.
+  if (kind == CollectKind::CameraImu && c.id == "trajectory_scale") return Missing::Pushing;
+  // Where it is another motion the board is not the matter.
+  if (kind == CollectKind::CameraImu && c.id == "correlation_peak") return c.value.is_number() && !another_motion(c) ? Missing::WholeBoard : Missing::Nothing;
+  const auto& names = kind == CollectKind::CameraIntrinsics ? camera : with_imu;
+  const auto it = names.find(c.id);
+  return it == names.end() ? Missing::Nothing : it->second;
+}
+
+// Whether `a` says all that `b` says: word for word, but for the full stop where `b` ends and `a` may go on.
+static bool says_all_of(const std::string& a, const std::string& b) {
+  return a.find(!b.empty() && b.back() == '.' ? b.substr(0, b.size() - 1) : b) != std::string::npos;
+}
+
+CollectResult collect_result(CollectKind kind, const model::Run& run, const model::Validation& validation, bool too_short) {
   CollectResult r;
   r.passed = validation.outcome == model::Outcome::Passed;
   const Json area = validation.data.is_object() ? validation.data.value("area_of_use", Json::object()) : Json::object();
@@ -435,7 +463,8 @@ CollectResult collect_result(CollectKind kind, const model::Run& run, const mode
     const bool ok = c.status == model::CheckStatus::Passed;
     const PlainCheck* p = plain_check(c.id);
     if (!ok) {
-      std::string a = collect_advice(kind, c);
+      std::string a = collect_advice(kind, c, too_short);
+      Missing missing = missing_of(kind, c);
       if (c.id == "radial_coverage" && c.value.is_number() && c.threshold.is_number() && any_two > reached &&
           c.value.get<double>() + any_two - reached >= c.threshold.get<double>()) {
         a = "Bring the board into the corners of the picture more than once: the pictures that reach far enough are all from one moment.";
@@ -444,9 +473,19 @@ CollectResult collect_result(CollectKind kind, const model::Run& run, const mode
         CameraImuCaptureStatus s;  // as the page after Stop says it, when a clock failed
         s.correlation = c.value.get<double>();
         s.camera_clock = data::recorded_clock(run.diagnostics, "camera"), s.imu_clock = data::recorded_clock(run.diagnostics, "IMU");
-        if (const Instruction i = differing_motions(s); i.ask == Ask::AgreeTooLittleByArrival) a = sentence(i);
+        if (const Instruction i = differing_motions(s); i.ask == Ask::AgreeTooLittleByArrival) a = sentence(i), missing = Missing::Nothing;
       }
-      if (!r.passed && !a.empty() && std::find(r.advice.begin(), r.advice.end(), a) == r.advice.end()) r.advice.push_back(a);
+      if (!r.passed && !a.empty() && std::none_of(r.advice.begin(), r.advice.end(), [&](const std::string& said) { return says_all_of(said, a); })) {
+        // It stands where the first it says all of stood.
+        const auto at = std::find_if(r.advice.begin(), r.advice.end(), [&](const std::string& said) { return says_all_of(a, said); });
+        if (at == r.advice.begin()) r.missing = missing;
+        if (at == r.advice.end()) {
+          r.advice.push_back(a);
+        } else {
+          *at = a;
+          r.advice.erase(std::remove_if(at + 1, r.advice.end(), [&](const std::string& said) { return says_all_of(a, said); }), r.advice.end());
+        }
+      }
       r.details.push_back((c.title.empty() ? c.id : c.title) + (c.reason.empty() ? "" : ": " + c.reason));
     } else if (!p || !p->shown) {
       continue;
