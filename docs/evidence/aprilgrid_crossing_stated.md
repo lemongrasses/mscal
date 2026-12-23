@@ -82,6 +82,25 @@ These are averages over the bleedings; with a gap *and* bleeding the error is la
 
 **Not shown:** a print whose gap differs from place to place, bleeding that differs from side to side, a bent board, motion blur. Error is counted on the corners where a crossing was found.
 
+## T4 and T5 on the four known recordings (23:17; real-hardware recordings, `e54_crossings.py` and `e55_pieces_crossings.py` with the rule's limit of a quarter): T4 met, **T5 MISSED on 174713**
+
+| | Limit | 170211 | 165905 |
+|---|---|---|---|
+| T4, corner error, today's to crossing | 30 % lower | 0.756 to **0.286** px | 0.779 to **0.262** px |
+| T4, focal length by crossings | within 24 px of each other | 2385 px | 2393 px |
+| Shown: corners fitted; the tags' sides | | 87 %; 108 px | 92 %; 97 px |
+
+| T5, small pieces of the board | Limit | 170834 | 174713 |
+|---|---|---|---|
+| Badly wrong ones that come right | half | 36 of 63 (**57 %**) | 37 of 137 (**27 %, missed**) |
+| Middle difference to the gyro | -30 % | 2.14 to 0.69 deg (-68 %) | 1.03 to 0.74 deg (**-28 %, missed**) |
+| Newly wrong | a tenth | 0 of 118 | 0 of 462 |
+| Shown: crossings fitted; pieces with too few | | 56 %; 39 | 19 %; 365 |
+
+- The earlier numbers for the same pieces (56 of 63, 118 of 137) came from the fit **without** the limit on what may be left of the picture (a quarter of the half contrast). That limit belongs to the rule that passed in simulation, so **the rule that passed there and the fit that helped here are not the same one.**
+- The limit is not loosened to make 174713 pass. A changed limit is a new rule and needs a new plan and a new simulated test first.
+- The simulated pictures had no motion blur. Whether that is why so many crossings are lost is not shown yet.
+
 ## What will be read from the next recordings (written at 23:16 on 2026-12-23, before they exist)
 
 For the independent proof. The first new recording of each kind is used, as it is; a bad result is not answered with another recording. The rule is the one above, unchanged (sides of 40 px, 80 % fitted, what is left at most a quarter of the half contrast). First is said whether the rule takes the recording at all; if not, the crossing is **not usable there**, and the limits below are not met.
