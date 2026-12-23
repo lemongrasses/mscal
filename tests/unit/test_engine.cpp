@@ -275,7 +275,7 @@ TEST_F(EngineTest, AResultThatRestsOnOneHoldPassedBeforeAndIsNotTakenAway) {
   const auto run = run_task(engine_->create_task(spec).value().id);
   ASSERT_EQ(run.status, RunStatus::Succeeded) << run.message;
   const auto v = engine_->validate(run.id, ValidationMode::Acceptance).value();
-  EXPECT_EQ(v.validator_version, "1.4.0");
+  EXPECT_EQ(v.validator_version, "1.5.0");
   EXPECT_EQ(v.outcome, Outcome::Failed);
   const Json& area = v.data["area_of_use"];
   const double needed = area["radius_px"].get<double>() - 80;

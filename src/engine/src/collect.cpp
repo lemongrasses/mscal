@@ -476,6 +476,7 @@ CollectResult collect_result(CollectKind kind, const model::Run& run, const mode
     }
     r.bars.push_back(std::move(b));
   }
+  if (const std::string shape = board_shape_text(&validation); !shape.empty()) r.details.push_back("Board shape: " + shape);
   std::stable_partition(r.bars.begin(), r.bars.end(), [](const CollectBar& b) { return !b.ok; });
   r.notes = collect_result_notes(kind, run, validation);
   const Json centre = area.is_object() ? area.value("principal_point", Json()) : Json();

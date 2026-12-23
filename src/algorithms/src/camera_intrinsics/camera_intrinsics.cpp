@@ -1,4 +1,5 @@
 #include "camera_intrinsics.hpp"
+#include "board_shape.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -588,11 +589,30 @@ class ReprojectionValidator final : public Validator {
     if (calib.empty() || supported_px <= 0) push_skip("extrapolation_ratio", "fewer than two calibration frames from separate holds of the board");
     else push_numeric("extrapolation_ratio", use_px / supported_px);
 
+    // Validator 1.5 (KI-23): never decides. The record always has what was found, also when that is nothing.
+    std::optional<targets::TargetConfig> board;
+    if (auto t = targets::from_json(ctx.run.selection.contains("resolved_target") ? ctx.run.selection["resolved_target"] : ctx.run.settings.value("target", Json())); t.ok()) {
+      board = std::move(t).value();
+    }
+    const BoardShape shape = board_shape(cam, calib, board);
+    {
+      const CheckSpec c = spec(kBoardShapeCheck);
+      if (shape.state == BoardShape::State::Bent || shape.state == BoardShape::State::Quiet) {
+        push_numeric(kBoardShapeCheck, std::max(std::abs(shape.rows_mm), std::abs(shape.columns_mm)));
+        out.checks.back().status = shape.state == BoardShape::State::Bent ? model::CheckStatus::Failed : model::CheckStatus::Passed;
+      } else {
+        push_skip(kBoardShapeCheck, "");
+      }
+      const std::string numbers = shape.numbers();
+      out.checks.back().reason = (numbers.empty() ? "" : numbers + ". ") + shape.sentence;
+    }
+
     out.data = {{"calibration_views", calib.size()},
                 {"calibration_frames", distinct_frames(calib)},
                 {"evaluation_views", eval.size()},
                 {"evaluation_views_posed", posed},
                 {"evaluation_source", eval_source},
+                {kBoardShapeCheck, shape.to_json()},
                 {"area_of_use",
                  {{"radius_px", use_px},
                   {"source", declared ? "declared by the task (radial_coverage threshold)" : "valid image radius"},
@@ -1032,6 +1052,7 @@ AlgorithmInfo make_info() {
       {"aspect_ratio_deviation", "|fx/fy - 1|", CheckClass::Advisory, 0.05, "<=", "ratio", true, true},
       {"extrapolation_ratio", "Area-of-use radius / radius supported by the data (distortion used beyond the data)", CheckClass::Advisory,
        1.5, "<=", "ratio", true, true},
+      {kBoardShapeCheck, "Bend of the board, along its rows or its columns", CheckClass::Advisory, kBentBoardMm, "<=", "mm", false, true},
   };
   return info;
 }

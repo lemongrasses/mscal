@@ -1008,3 +1008,5 @@ All that cannot tell at 3 mm are TUM-VI subsets, eight of the eleven from the re
 **What the check does not see:** a twisted board, its corners alternately up and down, with rows and columns straight. The twist is solved but not judged.
 
 **Accepted by the managing session (2026-12-23), with the words above.** One addition: Details carries the numbers in every state in which there are any: rows and columns in mm with ± u, and the twist marked "not judged"; then the sentence of the state.
+
+**Built the same day** as `board_shape` in the intrinsics validator 1.5.0. Its own code, run on the stored corners: the same values and uncertainties as the table's to 0.0001 mm and the same state at 3 mm in all 138 runs; KITTI's 120 all "each board is seen in one position only". One sentence was added for a record that does not say which board it was.

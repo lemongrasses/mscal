@@ -114,6 +114,11 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
 // AprilGrid corners were up to half a pixel off before camera_intrinsics 1.3 (KI-18). Whole sentences where old and new corners meet:
 // a camera calibration from the old ones used by a run with the new ones, or checked with a recording searched the new way. Worked
 // out from the versions in the records each time; nothing is stored.
+// Also, of a camera calibration, that the board seems bent when its validation found that (KI-23): that one is in the record.
 std::vector<std::string> corner_notes(const store::WorkspaceStore& store, const model::Run& run, const model::Validation* validation);
+
+// What a validation of a camera calibration found about the board's shape: the numbers and what they say, whatever they are (KI-23).
+// Empty for validations before validator 1.5 and for other kinds.
+std::string board_shape_text(const model::Validation* validation);
 
 }  // namespace mscal::engine

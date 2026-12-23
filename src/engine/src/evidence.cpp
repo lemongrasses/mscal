@@ -8,6 +8,7 @@
 
 #include <opencv2/calib3d.hpp>
 
+#include "camera_intrinsics/board_shape.hpp"
 #include "camera_intrinsics/camera_intrinsics.hpp"  // camera model, views, projection (private)
 #include "mscal/core/fs.hpp"
 #include "mscal/data/dataset_reader.hpp"
@@ -812,7 +813,11 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
   else if (run.kind == "lidar_imu") lidar_imu(c);
   else if (run.kind == "lidar_camera") lidar_camera(c);
   if (const std::string print = targets::print_note(run.diagnostics); !print.empty()) ev.summary.push_back({"Board search", print.substr(print.find(':') + 2)});
-  for (const auto& n : corner_notes(engine.store(), run, val)) ev.summary.push_back({"Note", n});
+  const std::string shape = board_shape_text(val);
+  for (const auto& n : corner_notes(engine.store(), run, val)) {
+    if (shape.find(n) == std::string::npos) ev.summary.push_back({"Note", n});  // the bend is said below, with its numbers
+  }
+  if (!shape.empty()) ev.summary.push_back({"Board shape", shape});
 
   // Checks that did not pass, with advice for this kind.
   if (val) {
@@ -849,6 +854,12 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
   return ev;
 }
 
+std::string board_shape_text(const model::Validation* validation) {
+  if (!validation || validation->validator_id != algorithms::camera_intrinsics::kValidatorId) return {};
+  for (const auto& c : validation->checks) if (c.id == algorithms::camera_intrinsics::kBoardShapeCheck) return c.reason;
+  return {};
+}
+
 std::vector<std::string> corner_notes(const store::WorkspaceStore& store, const model::Run& run, const model::Validation* validation) {
   namespace ci = algorithms::camera_intrinsics;
   std::vector<std::string> out;
@@ -868,6 +879,10 @@ std::vector<std::string> corner_notes(const store::WorkspaceStore& store, const 
       validation->data.is_object() && validation->data.value("validation_data", Json::object()).value("mode", std::string()) == "dataset") {
     out.push_back("This result was calculated with AprilGrid corners up to half a pixel off (KI-18); the recording it is checked with is searched "
                   "without that error. Calibrate the camera again.");
+  }
+  if (validation && validation->validator_id == ci::kValidatorId && validation->data.is_object()) {
+    const Json shape = validation->data.value(ci::kBoardShapeCheck, Json::object());
+    if (shape.is_object() && shape.value("state", std::string()) == "bent") out.push_back(shape.value("sentence", std::string()));
   }
   return out;
 }

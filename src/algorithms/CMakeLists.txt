@@ -3,6 +3,7 @@ add_library(mscal_algorithms
   src/area_of_use.cpp
   src/camera_intrinsics/camera_intrinsics.cpp
   src/camera_intrinsics/camera_model.cpp
+  src/camera_intrinsics/board_shape.cpp
   src/imu_noise/allan.cpp
   src/imu_noise/imu_noise.cpp
   src/camera_imu/rotation_offset.cpp
