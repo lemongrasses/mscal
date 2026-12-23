@@ -508,6 +508,18 @@ Today's method 1.7.0, gyro attitude 1.2.0. The recordings were only read: 12870 
 - **Against the older rig table** (1.6.0 and 1.0.0, edge tags kept): today's method in both forms is unchanged at 0 px. **Gyro attitude changed on rig 2 between 1.0.0 and 1.2.0:** time shift -28.75 -> -30.00 ms, the halves' time shifts 0.59 -> 1.63 ms apart, lever arm moved by 1.7 mm. Its three recordings are now
   within 17.4 mm of each other, before 14.8. Rig 1 moved by 0.1 mm, rig 3 by 1.0 mm. The likely cause is the 6 sigma rule, off since 1.1.0; it was not tested on rig 2 by itself. So on rig 2 its time shift depends by more than a millisecond on how doubtful pictures are treated.
 
+### Is the 6 sigma rule why gyro attitude moved on rig 2? The test, written before it is run (2026-12-23, 16:44)
+
+Rig 2, 0 px, program f408d09 (gyro attitude 1.2.0), only this method. First twice with the rule off, for how far the same settings repeat (not measured on rig 2 before), then once with `leave_out_beyond_6_sigma` on. **The rule is the cause** if, with it on, all three come back to what 1.0.0 gave:
+
+| | 1.0.0 | 1.2.0, rule off | Back means within |
+|---|---|---|---|
+| Time shift | -28.75 ms | -30.00 ms | 0.05 ms |
+| Halves' time shifts apart | 0.59 ms | 1.63 ms | 0.05 ms |
+| Lever arm | - | 1.7 mm from 1.0.0's | 0.1 mm from 1.0.0's |
+
+The limits are about a twentieth of what moved. If the repeats differ by more than a limit, nothing can be said. If one of the three does not come back, **the cause is open**, and no second guess follows. Whatever comes out, the rule stays off by default: that was decided in simulation under a rule of its own, and one rig recording without a truth does not open it again.
+
 ## For and against (written 2026-12-23, 15:08; rig numbers brought up to version 1.2.0 the same day; a draft until the owner's new recordings are in)
 
 **No choice is made here.** It takes the place of the earlier table "What the numbers so far show", which is kept as it was. All numbers are the program's and stand in the tables above, unless "research" (Python) is written. "Distance" is from the truth or the published reference.
