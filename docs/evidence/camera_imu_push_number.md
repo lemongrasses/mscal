@@ -98,7 +98,7 @@ Asked for by the managing session: the guide's recipe with 20 cm each way in 2 s
 
 **First, was it pushed strongly?** Forward number at least 0.45 m/s2 (80 % of the simulated recipe's 0.56) over the recording. Below that it is not the recording that was asked for, and the question stays open.
 
-**One recording with pushing throughout cannot settle it alone.** Another day's hand, distance and blur differ too, and a better lever arm could come from any of these. What can settle it is **turning with and without the push in the same recording**, in turns of one minute: at least three minutes of each. That gives at least 6 pieces of 30 s of each kind.
+**One recording with pushing throughout cannot settle it alone.** Another day's hand, distance and blur differ too, and a better lever arm could come from any of these. What can settle it is **turning with and without the push in the same recording**, **changing every 30 s**, six minutes in all: 6 pieces of each kind, cut at the changes. (Not every minute: two neighbouring pieces would then share one turn and not count as two.)
 
 **What is compared:** for each piece, the lever arm's distance from that of the rest of the recording (gyro attitude), as in P3.
 
