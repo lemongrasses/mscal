@@ -47,21 +47,26 @@ double turns_width(const QFont& f, const engine::CollectTurns& t) {
 
 // ================================================================ view
 
-CollectView::CollectView(QWidget* parent) : QWidget(parent), device_(new TurnPicture(this)), tour_(new BoardPicture(this)) {
-  device_->hide(), tour_->hide();
+CollectView::CollectView(QWidget* parent) : QWidget(parent), device_(new TurnPicture(this)), tour_(new BoardPicture(this)), rig_tour_(new RigTour(this)) {
+  device_->hide(), end_tour();
   setMinimumSize(360, kLeastHeight);
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 }
 
 int CollectView::turns_height() { return static_cast<int>(kTurnsHeight) + 8; }
 
-void CollectView::show_tour(const QString& words) {
-  tour_->show_tour(words), tour_->setToolTip(text_);
-  tour_->setGeometry(rect()), tour_->show();
+void CollectView::show_tour(engine::CollectKind kind, const QString& words) {
+  end_tour();
+  QWidget* shown = rig_tour_;
+  if (engine::uses_imu(kind)) rig_tour_->show_tour(engine::uses_lidar(kind), words);
+  else shown = tour_, tour_->show_tour(words);
+  shown->setToolTip(text_), shown->setGeometry(rect()), shown->show();
 }
 
+void CollectView::end_tour() { tour_->hide(), rig_tour_->hide(); }
+
 void CollectView::set_text(const QString& text) {
-  tour_->hide();
+  end_tour();
   text_ = text;
   image_ = {};
   map_ = {};
@@ -81,7 +86,7 @@ void CollectView::set_preview(engine::CollectPreview p, const QString& badge, co
   p_ = std::move(p);
   image_ = QImage(p_.gray.data(), p_.width, p_.height, p_.width, QImage::Format_Grayscale8).copy();
   badge_ = badge, color_ = color;
-  tour_->hide();
+  end_tour();
   place_device();
   update();
 }
@@ -101,7 +106,7 @@ void CollectView::set_turns(const std::optional<engine::CollectTurns>& t) {
 
 void CollectView::resizeEvent(QResizeEvent* e) {
   QWidget::resizeEvent(e);
-  tour_->setGeometry(rect());
+  tour_->setGeometry(rect()), rig_tour_->setGeometry(rect());
   place_device();
 }
 

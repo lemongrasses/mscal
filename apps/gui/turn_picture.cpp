@@ -12,6 +12,7 @@
 #include <cmath>
 
 #include "gui.hpp"
+#include "rig_drawing.hpp"
 
 namespace mscal::gui {
 
@@ -20,16 +21,7 @@ constexpr int kFrameMs = 80;             // 12 pictures a second
 constexpr double kToAndFro = 2.0;        // seconds; a calm example, not the speed to copy
 constexpr double kSwing = 20;            // degrees to each side
 
-using V = std::array<double, 3>;  // the camera's axes: x right, y down, z the way it looks
-double dot(const V& a, const V& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
-V turned(const V& p, int axis, double angle) {
-  const int b = (axis + 1) % 3, c = (axis + 2) % 3;
-  V q = p;
-  q[b] = std::cos(angle) * p[b] - std::sin(angle) * p[c];
-  q[c] = std::sin(angle) * p[b] + std::cos(angle) * p[c];
-  return q;
-}
-V cross(const V& a, const V& b) { return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]}; }
+using rig::V;
 int axis_of(engine::RigTurn t) { return t == engine::RigTurn::Nod ? 0 : t == engine::RigTurn::LeftRight ? 1 : 2; }
 }  // namespace
 
@@ -95,16 +87,12 @@ void TurnPicture::paintEvent(QPaintEvent*) {
   g.drawText(QRectF(0, height() - line - 1, width(), line), Qt::AlignCenter, name(turn_));
 
   // Seen from its front and a little from above, where the lens shows what it is. To and fro is the same from both sides.
-  const double az = 32 * M_PI / 180, el = 20 * M_PI / 180;
-  const V into{std::sin(az) * std::cos(el), std::sin(el), -std::cos(az) * std::cos(el)};
-  const V down{-std::tan(el) * into[0], (1 - into[1] * into[1]) / std::cos(el), -std::tan(el) * into[2]};
-  const V right = cross(down, into);
+  const rig::Eye eye = rig::from_front(32 * M_PI / 180, 20 * M_PI / 180);
   const double scale = 0.48 * (height() - line);
   const QPointF centre(width() / 2.0, (height() - line) / 2.0 + (axis_of(turn_) == 1 ? -6 : 7));
-  const auto on = [&](const V& p) { return centre + scale * QPointF(dot(p, right), dot(p, down)); };
+  const auto on = [&](const V& p) { return centre + scale * QPointF(rig::dot(p, eye.right), rig::dot(p, eye.down)); };
   const int axis = axis_of(turn_);
   const double angle = kSwing * M_PI / 180 * std::sin(2 * M_PI * phase_);
-  const auto at = [&](double x, double y, double z) { return turned({x, y, z}, axis, angle); };
 
   // The IMU's axis, through the camera, with its letter.
   V tip{};
@@ -118,40 +106,7 @@ void TurnPicture::paintEvent(QPaintEvent*) {
   const QPointF letter = on(tip);  // left and right: clear of the camera's top, which would hide the tail of a y
   g.drawText(QRectF(letter.x() + (axis == 1 ? 20 : -7), letter.y() - (axis == 1 ? 7 : line), 14, line), Qt::AlignCenter, QString(QChar("xyz"[axis_])));
 
-  // The camera: a box, and nearer to us its lens.
-  const QPen edge(QColor("#202124"), 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
-  g.setPen(edge);
-  const auto ring = [&](double radius, double z) {
-    QPolygonF p;
-    for (int i = 0; i < 28; ++i) p << on(at(radius * std::cos(2 * M_PI * i / 28), radius * std::sin(2 * M_PI * i / 28), z));
-    return p;
-  };
-  QPainterPath lens;
-  lens.setFillRule(Qt::WindingFill);
-  const QPolygonF near = ring(0.36, 0.4), far = ring(0.40, 1.0);
-  for (int i = 0; i < 28; ++i) {
-    QPolygonF side;
-    side << near[i] << near[(i + 1) % 28] << far[(i + 1) % 28] << far[i];
-    lens.addPolygon(side), lens.closeSubpath();
-  }
-  const double w = 0.78, h = 0.5, d = 0.4;
-  const auto face = [&](const V& n, const std::array<V, 4>& c, const QColor& colour) {
-    if (dot(turned(n, axis, angle), into) >= 0) return;  // its back
-    QPolygonF p;
-    for (const V& v : c) p << on(turned(v, axis, angle));
-    g.setBrush(colour);
-    g.drawPolygon(p);
-  };
-  face({0, -1, 0}, {V{-w, -h, -d}, V{w, -h, -d}, V{w, -h, d}, V{-w, -h, d}}, QColor("#f1f3f4"));
-  face({0, 1, 0}, {V{-w, h, -d}, V{w, h, -d}, V{w, h, d}, V{-w, h, d}}, QColor("#80868b"));
-  face({1, 0, 0}, {V{w, -h, -d}, V{w, h, -d}, V{w, h, d}, V{w, -h, d}}, QColor("#9aa0a6"));
-  face({-1, 0, 0}, {V{-w, -h, -d}, V{-w, h, -d}, V{-w, h, d}, V{-w, -h, d}}, QColor("#9aa0a6"));
-  face({0, 0, 1}, {V{-w, -h, d}, V{w, -h, d}, V{w, h, d}, V{-w, h, d}}, QColor("#dadce0"));
-  g.fillPath(lens, QColor("#5f6368"));
-  g.setBrush(QColor("#80868b"));
-  g.drawPolygon(far);
-  g.setBrush(QColor("#202124"));
-  g.drawPolygon(ring(0.24, 1.0));
+  rig::draw_camera(g, on, eye, axis, angle);
 
   // One arrow around the axis, with a head at both ends: to and fro.
   const double middle = axis == 0 ? M_PI : axis == 1 ? 0 : -M_PI / 2, half = 42 * M_PI / 180, radius = axis == 1 ? 1.15 : 0.95;

@@ -191,10 +191,17 @@ class GuiLook : public ::testing::Test {
     const auto* view = page().findChild<CollectView*>();
     if (view->isVisible() && !view->has_picture()) {
       EXPECT_TRUE(view->text_fits());
-      EXPECT_EQ(view->visibleRegion().boundingRect().united(view->tour().isVisible() ? view->rect() : QRect()), view->rect()) << "cut off by what is around it";
+      EXPECT_EQ(view->visibleRegion().boundingRect().united(view->touring() ? view->rect() : QRect()), view->rect()) << "cut off by what is around it";
     }
     // One thing moves at a time, and what is written below it is whole.
     int moving = page().findChild<TurnPicture*>()->moving() ? 1 : 0;
+    if (view->touring()) EXPECT_TRUE(b("simple_start")->isEnabled()) << "shows what cannot be begun";
+    const RigTour& rig = view->rig_tour();
+    EXPECT_EQ(rig.moving(), rig.isVisible());
+    if (rig.isVisible()) {
+      ++moving;
+      EXPECT_TRUE(rig.words_fit());
+    }
     for (auto* x : page().findChildren<BoardPicture*>()) {
       EXPECT_EQ(x->moving(), x->isVisible());
       if (!x->isVisible()) continue;
@@ -384,6 +391,7 @@ TEST_F(GuiLook, BeforeCollecting) {
   look("02_camera_first");
   b("simple_lidar_imu")->click();
   EXPECT_EQ(headline(), "Choose a recording");
+  EXPECT_FALSE(page().findChild<CollectView*>()->touring());
   look("03_choose_recording");
   b("simple_camera")->click();
   b("simple_start")->click();
@@ -452,6 +460,7 @@ TEST_F(GuiLook, EnoughPassedInUse) {
   EXPECT_EQ(headline(), "Calibrated");
   look("16_in_use");
   b("simple_camera_imu")->click();
+  EXPECT_TRUE(page().findChild<CollectView*>()->rig_tour().isVisible());
   look("17_step2_start");
   ui_test::on_modal([&](QWidget* m) { keep("18_settings", m), m->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click(); });
   b("simple_settings")->click();
@@ -964,6 +973,7 @@ TEST_F(GuiLook, ACandidateFromStartToUse) {
     return devices::make_replay_device(seq, "auto", ro);
   });
   page().choose(CollectKind::LidarImu);
+  EXPECT_TRUE(page().findChild<CollectView*>()->rig_tour().isVisible() && page().findChild<CollectView*>()->rig_tour().lidar());
   look("40_lidar_start");
   b("simple_start")->click();
   ASSERT_TRUE(collected("41"));

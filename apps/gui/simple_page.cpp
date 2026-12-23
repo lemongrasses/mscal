@@ -91,6 +91,20 @@ QString how_to(CollectKind k) {
   return {};
 }
 
+// What stays in sight under the moving picture of the same: numbers, settings outside mscal and warnings have no picture.
+QString how_to_in_short(CollectKind k) {
+  switch (k) {
+    case CollectKind::CameraIntrinsics: return "Show the board like this. Hold it still each time: pictures are taken by themselves.";
+    case CollectKind::CameraImu:
+      return "Fix the board and turn the rig like this, for about a minute. Keep the whole board in view.\n"
+             "Use a short, fixed exposure: automatic exposure blurs the pictures and shifts their time.";
+    case CollectKind::LidarImu:
+      return "Stand between walls and corners and turn the rig like this, for half a minute or more.\n"
+             "Its result is a candidate: the checks can pass, its accuracy is not formally accepted.";
+  }
+  return {};
+}
+
 }  // namespace
 
 NotValid not_valid(engine::SlotIssue issue, const std::string& upstream_slot) {
@@ -314,6 +328,9 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   picture_of_hint_ = new BoardPicture;
   picture_of_hint_->setObjectName("simple_hint_picture");
   panel_->set_picture(picture_of_hint_);
+  clock_sign_ = new ClockSign;
+  clock_sign_->setObjectName("simple_clock_sign");
+  panel_->set_sign(clock_sign_);
   side->setObjectName("simple_side");
   auto* around = new QVBoxLayout(side);  // the panel ends where its text ends; below it is the page
   around->setContentsMargins(0, 0, 0, 0);
@@ -487,6 +504,7 @@ void SimplePage::say(const QString& headline, Tone tone, const QString& hint, co
                      const QStringList& details) {
   headline_->setText(headline);
   panel_->set_tone(tone);
+  clock_sign_->show_for(ask.ask);
   panel_->set_hint(hint);
   hint_->setToolTip({});
   picture_of_hint_->show_instruction(ask);
@@ -558,7 +576,6 @@ void SimplePage::show_idle() {
     return;
   }
   view_->set_text(how_to(kind_));
-  if (stage_ == Stage::Idle && kind_ == CollectKind::CameraIntrinsics) view_->show_tour("Show the board like this. Hold it still each time: pictures are taken by themselves.");
   for (const auto role : {model::SensorRole::Camera, model::SensorRole::Imu, model::SensorRole::Lidar}) {
     if (role == model::SensorRole::Camera && !engine::uses_camera(kind_)) continue;
     if (role == model::SensorRole::Imu && !engine::uses_imu(kind_)) continue;
@@ -568,6 +585,7 @@ void SimplePage::show_idle() {
       return say("Which sensor?", Tone::Attention, qs(f.error().message));
     }
   }
+  if (stage_ == Stage::Idle && start_->isEnabled()) view_->show_tour(kind_, how_to_in_short(kind_));  // else something comes before it
   if (!s && camera_missing()) {
     return say("Camera first", Tone::Attention,
                !slot(CollectKind::CameraIntrinsics) ? "This step needs the camera's own calibration. Do step 1 and press “Use this result”."
@@ -588,6 +606,10 @@ void SimplePage::show_idle() {
     notes_->setText(notes_->text() + (notes_->text().isEmpty() ? "" : "\n\n") + qs(pose->note));
     notes_->show();
   };
+  // The words the moving picture stands for.
+  const auto in_words = [&] {
+    if (view_->touring()) set_details({how_to(kind_)});
+  };
   const bool valid = s && s->reasons.empty();  // one that is not is spoken of first, below: whatever else there is to say is a note to it
   const auto cut_off = [](const engine::UnfinishedCollection& u) -> QString { return "The collection of " + qs(u.when) + (u.cut_off ? " was cut off." : " was closed before it was checked."); };
   if (engine::uses_lidar(kind_) && settings_.live && (!s || valid)) {
@@ -598,10 +620,6 @@ void SimplePage::show_idle() {
     }
     return say("Choose a recording", Tone::Attention, why);
   }
-  // The words the moving picture stands for.
-  const auto in_words = [&] {
-    if (view_->tour().isVisibleTo(view_)) set_details({how_to(kind_)});
-  };
   if (const auto* u = unfinished(); u && (!s || valid)) {
     QStringList notes{"It is checked with the board in Settings."};
     if (valid) notes << "The result in use stays in use.";

@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <set>
 
 #include <sys/wait.h>
 #include <unistd.h>
@@ -23,6 +24,8 @@
 #include <QPlainTextEdit>
 #include <QPainter>
 #include <QPushButton>
+#include <QScrollArea>
+#include <QScrollBar>
 #include <QSpinBox>
 
 #include "collect_scene.hpp"
@@ -812,6 +815,119 @@ TEST(BoardPictures, EachInstructionHasItsOwnAndTheOthersKeepTheirWords) {
   EXPECT_TRUE(hint->isVisible() && !small->isVisible() && !small->moving());
 }
 
+// How to collect in steps 2 and 3: each its own movement, which says what is done now; still when nobody sees it.
+TEST(RigTours, ShowTheTurnsAndTheStops) {
+  ui_test::App app;
+  put_on_look();
+  const ui_test::TypeOfHeight desktop(ui_test::kDesktopType);  // whether the words fit depends on it (KI-33)
+  SCOPED_TRACE("type " + desktop.text());
+  ASSERT_EQ(desktop.height, ui_test::kDesktopType);
+  CollectView view;
+  view.show();
+  auto* tour = view.findChild<RigTour*>();
+  ASSERT_NE(tour, nullptr);
+  const QString words = "Turn the rig like this, for about a minute.\nUse a short, fixed exposure: automatic exposure blurs the pictures and shifts their time.";
+  for (const auto kind : {engine::CollectKind::CameraImu, engine::CollectKind::LidarImu}) {
+    SCOPED_TRACE(engine::to_string(kind));
+    view.set_text("All of it in words."), view.show_tour(kind, words);
+    EXPECT_TRUE(view.touring() && tour->isVisible() && tour->moving() && !view.tour().isVisible());
+    EXPECT_EQ(tour->lidar(), engine::uses_lidar(kind));
+    EXPECT_EQ(tour->toolTip(), "All of it in words.");
+    for (const QSize size : {QSize(360, 240), QSize(740, 580), QSize(1100, 800)}) {
+      view.resize(size);
+      QApplication::processEvents();
+      EXPECT_EQ(tour->size(), size);
+      EXPECT_TRUE(tour->words_fit()) << size.width();
+    }
+    view.resize(740, 580);
+    std::set<QString> said;
+    std::vector<QImage> parts;
+    for (int i = 0; i < 60; ++i) {
+      tour->show_at(i / 60.0);
+      said.insert(tour->now());
+      const QImage p = tour->grab().toImage();
+      int green = 0;  // says that something is met: never in an example
+      for (int y = 0; y < p.height(); y += 2) {
+        for (int x = 0; x < p.width(); x += 2) {
+          const QColor c = p.pixelColor(x, y);
+          green += c.green() > c.red() + 30 && c.green() > c.blue() + 30;
+        }
+      }
+      EXPECT_EQ(green, 0) << i;
+      if (i % 20 == 5) parts.push_back(p);
+      if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir && i % 5 == 0) {
+        EXPECT_TRUE(p.save(QString("%1/tour_%2_%3.png").arg(dir, engine::to_string(kind)).arg(i, 2, 10, QChar('0'))));
+      }
+    }
+    EXPECT_EQ(said, engine::uses_lidar(kind) ? (std::set<QString>{"turn", "stop"}) : (std::set<QString>{"nod up and down", "turn left and right", "tilt sideways"}));
+    ASSERT_EQ(parts.size(), 3u);
+    EXPECT_TRUE(parts[0] != parts[1] && parts[1] != parts[2] && parts[0] != parts[2]);  // about another axis each time
+  }
+  view.set_text("Words.");
+  EXPECT_FALSE(view.touring() || tour->moving());
+  view.show_tour(engine::CollectKind::CameraIntrinsics, words);
+  EXPECT_TRUE(view.tour().isVisible() && !tour->isVisible());
+}
+
+// About a clock: a sign for the camera and one for the IMU, failed or being checked, each another one also without its colours; and the
+// sentence stays beside it, whole.
+TEST(ClockSigns, StandBesideTheSentenceAndNeverInstead) {
+  using engine::Ask;
+  ui_test::App app;
+  put_on_look();
+  const ui_test::TypeOfHeight desktop(ui_test::kDesktopType);  // whether the words fit depends on it (KI-33)
+  SCOPED_TRACE("type " + desktop.text());
+  ASSERT_EQ(desktop.height, ui_test::kDesktopType);
+  auto *headline = new QLabel("NOT ENOUGH YET"), *hint = new QLabel;
+  headline->setWordWrap(true), hint->setWordWrap(true);
+  StatePanel panel(headline, hint);
+  panel.set_picture(new BoardPicture);
+  auto* sign = new ClockSign;
+  panel.set_sign(sign);
+  panel.set_tone(Tone::Open);
+  panel.show();
+  std::vector<QImage> seen;
+  for (int a = 0; a <= static_cast<int>(Ask::CameraFirst); ++a) {
+    const Ask ask = static_cast<Ask>(a);
+    const std::string words = engine::sentence({ask});
+    SCOPED_TRACE(words);
+    const bool clock = words.find("clock") != std::string::npos;
+    sign->show_for(ask), panel.set_hint(QString::fromStdString(words)), panel.show_picture(BoardPicture::draws({ask}));
+    EXPECT_EQ(sign->isVisible(), clock);
+    if (!clock) continue;
+    ASSERT_TRUE(sign->shown().has_value());
+    EXPECT_EQ(sign->shown()->camera, words.find("camera's") != std::string::npos);
+    EXPECT_EQ(sign->shown()->failed, words.find("failed") != std::string::npos);
+    for (const int width : {400, 700}) {
+      panel.set_large(width == 700);
+      QApplication::processEvents();  // the layout takes the new type first
+      panel.resize(width, panel.heightForWidth(width));
+      QApplication::processEvents();
+      EXPECT_TRUE(hint->isVisible());
+      EXPECT_GE(hint->height(), hint->heightForWidth(hint->width()));
+      EXPECT_FALSE(hint->geometry().intersects(sign->geometry()));
+      if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) EXPECT_TRUE(panel.grab().save(QString("%1/clock_%2_%3.png").arg(dir).arg(a).arg(width)));
+    }
+    QImage p(sign->size(), QImage::Format_ARGB32);
+    p.fill(Qt::white);
+    sign->render(&p, QPoint(), QRegion(), QWidget::DrawChildren);
+    int orange = 0, green = 0;
+    for (int y = 0; y < p.height(); ++y) {
+      for (int x = 0; x < p.width(); ++x) {
+        const QColor c = p.pixelColor(x, y);
+        orange += c.red() > c.blue() + 60, green += c.green() > c.red() + 30 && c.green() > c.blue() + 30;
+      }
+    }
+    EXPECT_EQ(orange > 0, sign->shown()->failed);
+    EXPECT_EQ(green, 0);
+    if (ask == Ask::CameraClockCheckedStill || ask == Ask::ImuClockCheckedStill) continue;  // the same as before ENOUGH
+    const QImage grey = p.convertToFormat(QImage::Format_Grayscale8);
+    for (const auto& other : seen) EXPECT_NE(grey, other);
+    seen.push_back(grey);
+  }
+  EXPECT_EQ(seen.size(), 4u);
+}
+
 // What a sign of the legend looks like is what is drawn (docs/direction.md, rule 5): the badge beside it does not colour it.
 // The moving picture is there only when the engine names the turn it asks for, and then draws that one.
 TEST(CollectViewTurns, TheTurnAskedForIsShownWhenItIsKnown) {
@@ -1024,6 +1140,9 @@ TEST_F(GuiSimpleCorner, ShownTheSameWayAgainNotFarEnoughOut) { comes_back(28, "F
 
 // KI-21: what times each stream is under Details while collecting and after the check. Once opened it stays open while the numbers change.
 TEST_F(GuiSimple, DetailsSayWhatTimesTheCameraAndTheImu) {
+  const ui_test::TypeOfHeight desktop(ui_test::kDesktopType);  // whether all of it is in sight depends on it (KI-33)
+  SCOPED_TRACE("type " + desktop.text());
+  ASSERT_EQ(desktop.height, ui_test::kDesktopType);
   {
     auto e = Engine::create_workspace(root_ / "ws", "ws", model::WorkspaceKind::Project).value();
     CollectSettings s;
@@ -1060,6 +1179,25 @@ TEST_F(GuiSimple, DetailsSayWhatTimesTheCameraAndTheImu) {
     EXPECT_TRUE(b("simple_compute")->isEnabled());
     EXPECT_EQ(b("simple_compute")->property("role").toString().toStdString(), ask == engine::Ask::PressCompute ? "main" : "") << st.verdict.next;
     if (ask == engine::Ask::CameraClockCheckedStill) shot("ci_0_clock_checked");
+  }
+  // The sign of a clock takes room beside the sentence: in a low window all that stands below it stays in sight, "Details" and the note
+  // about the distance too.
+  w_->resize(1280, 670);  // what the bars of a desktop leave of a screen 720 high
+  engine::CameraImuCaptureStatus met;
+  met.frames_seen = met.frames_detected = met.frames_in_area = 900, met.rate_rms = {0.44, 0.52, 0.39}, met.excitation = {0.35, 0.4, 0.5};
+  met.intrinsics_adopted = met.enough = met.stretches_enough = true, met.imu_support = 1, met.correlation = 0.97;
+  for (const auto ask : {engine::Ask::CameraClockFailed, engine::Ask::ImuClockFailed, engine::Ask::CameraClockChecked, engine::Ask::ImuClockChecked,
+                         engine::Ask::CameraClockCheckedStill, engine::Ask::ImuClockCheckedStill}) {
+    st.verdict = engine::judge_camera_imu(met, 74);
+    ASSERT_EQ(st.verdict.notes.size(), 1u);
+    st.verdict.enough = ask == engine::Ask::CameraClockCheckedStill || ask == engine::Ask::ImuClockCheckedStill;
+    st.verdict.ask = {ask}, st.verdict.next = engine::sentence({ask});
+    st.camera_hz = 20, st.imu_hz = 200, st.elapsed_s = 74, st.timed = {"IMU: timed by arrival (its clock jumps)"};
+    page().show_status(st);
+    for (int i = 0; i < 8; ++i) QApplication::processEvents();
+    EXPECT_TRUE(page().findChild<ClockSign*>()->isVisible() && b("simple_details")->isVisible());
+    EXPECT_EQ(w_->height(), 670);
+    EXPECT_EQ(page().findChild<QScrollArea*>("simple_scroll")->verticalScrollBar()->maximum(), 0) << st.verdict.next;
   }
   const auto says_both = [&] {
     const std::string t = text("simple_details_text");
