@@ -17,6 +17,6 @@ An experiment on stored corners of the rig's recordings 170834 and 174713 of 202
 | **One bad tag**: blurred or wrongly placed corners | the pose without one tag, for each tag; the best by corner error | in at least half the pose without that tag is within 1 deg |
 | **Little hold**: few tags in a small part of the picture, so that small corner errors turn the board far | the pose's own uncertainty, from the corners' places and an error of 1 px | in at least half the difference is within 3 times that uncertainty, and neither of the two above applies |
 
-Expected: the twin is not the main cause. It needs a small picture of the board, and here a tag is large and the board near; the stored poses also come from a solver that tries both. I expect little hold for most and single bad tags for some. The share of badly wrong poses should fall with the number of tags, to nearly none for whole boards.
+Expected: the twin is not the main cause. It needs a small picture of the board, and here a tag is large and the board near; the program's solver for flat boards also finds both answers and goes on with the one that fits better (only that one is refined; so a twin could still win where the two fit nearly alike). I expect little hold for most and single bad tags for some. The share of badly wrong poses should fall with the number of tags, to nearly none for whole boards.
 If no line is met, the cause is open.
 
