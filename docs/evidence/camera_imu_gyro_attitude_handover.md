@@ -156,6 +156,10 @@ second answer possible, 6 mm away, and small things decide between the two. Abou
 | Rig 1 counted (no truth) | 1 | - / 5.4, 0.5 | **- / 5.4, 0.5** | - / 5.4, 0.5 | - / 218, 1.2 |
 | Rig 3 (no truth) | 1 | - / 16.5, 0.7 | **- / 17.0, 0.7** | - / 18.1, 0.7 | - / 666, 0.5 |
 
+- **Does the choice stand without the simulated rows, whose pictures are twice as wrong as the rig's? Yes:** it rests on TUM-VI (a turn of 0.05 deg moves the lever arm by up to 6.2 mm with leaving out, by 0.9 mm at most
+  with weighing down) and on the 24 of the 32 cases that use no simulation; the 8 simulated ones argued neither way (1.9 against 1.9 mm, 2.0 against 1.9). It is not opened.
+- **The 8 simulated cases again with 0.18 px. Rule written 2026-12-23, 10:59, before the run:** the choice is opened again only if weighing down is further from the truth than leaving out by more than 1 mm in the middle of the
+  8 cases, or if a turn of 0.05 deg moves its lever arm by more than 1 mm in any of them. Otherwise it stays, and the 0.18 px rows stand beside the 0.5 px rows.
 - Weighing down moves by 0.9 mm at most in all 32 cases (leaving out: 6.2). Its price: with wrong pictures **and** few of them its halves are worse than with leaving out (EuRoC, both: 14.2 against 9.5 mm).
 - Treating all alike is not robust: halves up to 27 mm with wrong pictures.
 - On TUM-VI today's method stays nearer to the reference in every case but the noisy one, by about 1 to 2.5 mm. **No cause known for that rest.**
