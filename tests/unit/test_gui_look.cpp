@@ -191,7 +191,12 @@ class GuiLook : public ::testing::Test {
     const auto* view = page().findChild<CollectView*>();
     if (view->isVisible() && !view->has_picture()) {
       EXPECT_TRUE(view->text_fits());
-      EXPECT_EQ(view->visibleRegion().boundingRect().united(view->touring() ? view->rect() : QRect()), view->rect()) << "cut off by what is around it";
+      // The moving picture covers the view: then it is the one that has to be whole.
+      const QWidget* shown = view;
+      if (view->tour().isVisible()) shown = &view->tour();
+      if (view->rig_tour().isVisible()) shown = &view->rig_tour();
+      EXPECT_EQ(shown->size(), view->size());
+      EXPECT_EQ(shown->visibleRegion().boundingRect(), shown->rect()) << "cut off by what is around it";
     }
     // One thing moves at a time, and what is written below it is whole.
     int moving = page().findChild<TurnPicture*>()->moving() ? 1 : 0;
