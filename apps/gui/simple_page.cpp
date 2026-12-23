@@ -558,15 +558,17 @@ void SimplePage::show_idle() {
                !slot(CollectKind::CameraIntrinsics) ? "This step needs the camera's own calibration. Do step 1 and press “Use this result”."
                                                     : "The camera's calibration is out of date. Do step 1 again and press “Use this result”.");
   }
-  // After what is said of a result in use: where its sensors are.
+  // After what is said of a result in use: where its sensors are, and behind "Details" the numbers that stood there right after the check.
   const auto drawn = [&] {
-    const auto pose = engine::sensor_pose(*engine_, s->run, &s->validation);
-    if (!pose) return;
-    show_pose(pose);
     QStringList numbers;
-    for (const auto& n : pose->numbers) numbers << "• " + qs(n);
-    set_details(numbers);
-    if (pose->note.empty()) return;
+    if (const std::string shape = engine::board_shape_text(&s->validation); !shape.empty()) numbers << "• Board shape: " + qs(shape);
+    const auto pose = engine::sensor_pose(*engine_, s->run, &s->validation);
+    if (pose) {
+      show_pose(pose);
+      for (const auto& n : pose->numbers) numbers << "• " + qs(n);
+    }
+    if (!numbers.isEmpty()) set_details(numbers);
+    if (!pose || pose->note.empty()) return;
     notes_->setText(notes_->text() + (notes_->text().isEmpty() ? "" : "\n\n") + qs(pose->note));
     notes_->show();
   };
