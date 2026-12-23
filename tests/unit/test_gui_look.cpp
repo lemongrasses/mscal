@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <fstream>
 #include <map>
 #include <set>
@@ -268,6 +269,7 @@ class GuiLook : public ::testing::Test {
     std::string last;
     int same = 0;
     const bool ok = wait_until([&] {
+      looked_at_ = page().looked_at();
       const std::string now = headline();
       if (now != last) last = now, same = 0;
       const bool over = done();
@@ -362,6 +364,7 @@ class GuiLook : public ::testing::Test {
 
   ui_test::App app_;
   fs::path root_;
+  std::atomic<std::size_t> looked_at_{0};  // for ScriptedDevice::looked_at, up to date while until() waits
   std::unique_ptr<MainWindow> w_;
   std::set<std::string> met_;
 };
@@ -735,16 +738,18 @@ TEST_F(GuiLook, ABentBoardIsSaidAndItsNumbersStayUnderDetails) {
   SCOPED_TRACE("type " + type.text());
   ASSERT_EQ(type.height, ui_test::kDesktopType);
   window(workspace());
-  source([](ScriptedDevice& d) {
-    d.images = bent_board_images(4.5, false), d.more = bent_board_images(4.5, true);
-    d.repeats = 4, d.finite = false, d.go_on = [] { return true; };
+  // Ends by itself and is in step: the same recording on every computer. At its own pace, until ENOUGH, a slow one took too few pictures
+  // and recorded thousands meanwhile.
+  source([this](ScriptedDevice& d) {
+    d.images = bent_board_images(4.5, false);
+    for (auto& img : bent_board_images(4.5, true)) d.images.push_back(img);
+    d.repeats = 4, d.looked_at = &looked_at_;
   });
   const auto notes = [&] { return page().findChild<QLabel*>("simple_notes")->text(); };
   const auto details = [&] { return page().findChild<QLabel*>("simple_details_text")->text(); };
   b("simple_start")->click();
-  ASSERT_TRUE(until("19", [&] { return headline() == "ENOUGH"; }));
-  b("simple_start")->click();
   ASSERT_TRUE(collected("19"));
+  ASSERT_EQ(headline(), "ENOUGH") << page().findChild<QLabel*>("simple_hint")->text().toStdString();
   b("simple_compute")->click();
   ASSERT_TRUE(computed("19"));
   ASSERT_EQ(headline(), "Passed") << details().toStdString();  // a note never decides
@@ -944,7 +949,7 @@ TEST(NotValidWords, EveryReasonIsSaidPlainly) {
 
 TEST_F(GuiLook, ACandidateFromStartToUse) {
   mscal::testing::LidarImuScene scene;
-  scene.beams = 32, scene.columns = 1024, scene.duration_s = 30;
+  scene.duration_s = 30;  // 16 beams of 512: a quarter of the points of GuiSimple's. Shorter ones pass only just, or not at all.
   scene.write(root_ / "seq", 7);
   const fs::path seq = root_ / "seq";
   window(workspace([&](Engine&, CollectSettings& s) { s.live = false, s.recording = seq.string(); }));
