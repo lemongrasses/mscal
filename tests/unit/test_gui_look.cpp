@@ -261,6 +261,12 @@ class GuiLook : public ::testing::Test {
     all[digit] = all[digit] == '9' ? '8' : static_cast<char>(all[digit] + 1);
     std::ofstream(file) << all;
   }
+  // A collection that was cut off, as its folder tells; test_gui_simple does it with a killed program.
+  static void cut_off(const fs::path& ws, const std::string& kind) {
+    const fs::path at = ws / "recordings" / ("20261222_101500_" + kind);
+    fs::create_directories(at / "mav0");
+    std::ofstream(at / "capture.json") << R"({"schema": "mscal.capture/4", "state": "recording"})";
+  }
   static model::Run intrinsics() {
     model::Run r;
     r.kind = "camera_intrinsics", r.algorithm_id = "camera_intrinsics.opencv", r.status = model::RunStatus::Succeeded;
@@ -300,10 +306,8 @@ TEST_F(GuiLook, BeforeCollecting) {
   b("simple_start")->click();
   ASSERT_TRUE(until("06", [&] { return page().stage() == Stage::Idle; }));
   look("06_nothing_recorded");
-  // A collection that was cut off, as its folder tells; test_gui_simple does it with a killed program.
   const fs::path cut = workspace({}, "cut");
-  fs::create_directories(cut / "recordings" / "20261222_101500_camera_intrinsics" / "mav0");
-  std::ofstream(cut / "recordings" / "20261222_101500_camera_intrinsics" / "capture.json") << R"({"schema": "mscal.capture/4", "state": "recording"})";
+  cut_off(cut, "camera_intrinsics");
   window(cut);
   EXPECT_EQ(headline(), "Not finished");
   look("09_not_finished");
@@ -538,7 +542,63 @@ TEST_F(GuiLook, AStoredResultThatWasChangedIsNotToBeUsed) {
   EXPECT_EQ(headline(), "Do not use this result");
   EXPECT_TRUE(page().findChild<QLabel*>("simple_notes")->text().contains("Do not use this result."));
   EXPECT_TRUE(b("simple_camera_imu")->text().contains("do not use"));
+  EXPECT_TRUE(b("simple_save")->isVisible() && !b("simple_save")->isEnabled());  // not handed on, and it says why
+  EXPECT_TRUE(b("simple_save")->toolTip().contains("not as they were saved"));
   look("35_do_not_use");
+}
+
+// KI-32: a stored result that is not valid any more is said first, whatever else there is to say.
+TEST_F(GuiLook, AResultThatIsNotValidIsSaidBeforeAnythingElse) {
+  std::string cam, imu;
+  const auto notes = [&] { return page().findChild<QLabel*>("simple_notes")->text(); };
+  // Rests on something that is no longer in use.
+  const auto replaced = [](const std::string& slot) {
+    model::InputBinding in;
+    in.name = "x", in.source = "active", in.slot_key = slot, in.run_id = "run_of_before";
+    return in;
+  };
+  const fs::path ws = workspace([&](Engine& e, CollectSettings& s) {
+    s.live = true;
+    cam = e.add_sensor("cam0", model::SensorRole::Camera).value().id, imu = e.add_sensor("imu0", model::SensorRole::Imu).value().id;
+    const std::string lidar = e.add_sensor("lidar0", model::SensorRole::Lidar).value().id;
+    const auto in = in_use(e, intrinsics(), {cam}, {replaced(model::slot_key("lidar_camera", {lidar, cam}))});
+    in_use(e, mscal::testing::pose_run("camera_imu"), {cam, imu}, {in});
+    in_use(e, mscal::testing::pose_run("lidar_imu"), {lidar, imu}, {replaced(model::slot_key("imu_noise", {imu}))});
+  });
+  // Live sensors are chosen, which a LiDAR cannot be collected from yet.
+  window(ws);
+  page().choose(CollectKind::LidarImu);
+  EXPECT_EQ(headline(), "Out of date");
+  EXPECT_TRUE(notes().startsWith("The result of the IMU noise calibration changed after this was computed.")) << notes().toStdString();
+  EXPECT_TRUE(notes().contains("Choose a recording in Settings."));
+  EXPECT_FALSE(b("simple_start")->isEnabled());
+  EXPECT_TRUE(b("simple_save")->isEnabled());  // out of date, but what was saved
+  look("36_candidate_out_of_date");
+  w_.reset();
+  // A collection of the same step was cut off: still offered, below.
+  cut_off(ws, "camera_intrinsics"), cut_off(ws, "camera_imu");
+  window(ws);
+  page().choose(CollectKind::CameraIntrinsics);
+  EXPECT_EQ(headline(), "Out of date");
+  EXPECT_TRUE(notes().startsWith("The result of the LiDAR + camera calibration changed")) << notes().toStdString();
+  EXPECT_TRUE(notes().contains("was cut off. Press “Check it”"));
+  EXPECT_TRUE(b("simple_check")->isVisible() && b("simple_leave")->isVisible());
+  look("37_out_of_date_and_not_finished");
+  // Step 2 cannot be checked before step 1 is done: no word of a button that is not there.
+  page().choose(CollectKind::CameraImu);
+  EXPECT_EQ(headline(), "Out of date");
+  EXPECT_FALSE(b("simple_check")->isVisible());
+  EXPECT_TRUE(notes().contains("was cut off. It can be checked after that.") && !notes().contains("Check it”")) << notes().toStdString();
+}
+
+// With a valid result the order is as it was, and it is said that the result stays.
+TEST_F(GuiLook, NotFinishedLeavesTheResultInUse) {
+  const fs::path ws = workspace([&](Engine& e, CollectSettings&) { in_use(e, intrinsics(), {e.add_sensor("cam0", model::SensorRole::Camera).value().id}, {}); });
+  cut_off(ws, "camera_intrinsics");
+  window(ws);
+  EXPECT_EQ(headline(), "Not finished");
+  EXPECT_TRUE(page().findChild<QLabel*>("simple_notes")->text().contains("The result in use stays in use."));
+  look("38_not_finished_with_a_result");
 }
 
 // Every code of the engine has words here, for whatever the result rests on; the engine's own stand under Details.

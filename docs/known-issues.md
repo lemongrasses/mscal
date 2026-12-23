@@ -41,6 +41,14 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Effect: the note about old AprilGrid corners (KI-18) cannot appear for it. A camera + IMU calculation then uses intrinsics with the half pixel together with corners without it, and nothing says so.
 - Until then: calibrate the camera again instead of importing an old AprilGrid result. Next: to be decided.
 
+## KI-32 A stored result that is not valid any more was not always spoken of first — in 0.1.0 (4922a9b, by reading), fixed in the next version
+
+- When: on step 3 with live sensors chosen in Settings, the page said "Choose a recording" and nothing of the result. On every step, "Not finished" came before the result.
+- What a user saw: the step's button said "out of date", but not why, nor what to do. No result was shown as better than it is.
+- Fix: such a result comes first with its reasons; the rest stands below as a note, and "Check it" is still offered. With a valid result the order is as before, and "Not finished" says that the
+  result in use stays in use. "Save result…" is off under "Do not use this result"; Advanced still exports it with the reasons, not as a formal result.
+  Tests: `GuiLook.AResultThatIsNotValidIsSaidBeforeAnythingElse`, `GuiLook.NotFinishedLeavesTheResultInUse`.
+
 ## KI-29 Step 2 could be started when it could not succeed — in 0.1.0 (4922a9b, by reading), fixed in the next version
 
 - When: the camera's calibration (step 1) is there but out of date, for example after stricter limits were applied to it under Advanced and it did not pass them.

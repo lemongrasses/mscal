@@ -525,7 +525,7 @@ void SimplePage::set_stage(Stage s) {
   compute_->setEnabled(s == Stage::Collected);
   compute_->setText("Compute");
   use_->setVisible(s == Stage::Passed);
-  save_->setVisible(s == Stage::InUse);
+  save_->setVisible(s == Stage::InUse), save_->setEnabled(true), save_->setToolTip({});
   const bool offer = !busy && !blocked && unfinished() && (s == Stage::Idle || s == Stage::InUse);
   check_->setVisible(offer), leave_->setVisible(offer);
   review_->setVisible(s == Stage::Collected ? kind_ == CollectKind::CameraIntrinsics : !busy && !task_to_review().empty());
@@ -570,9 +570,11 @@ void SimplePage::show_idle() {
     notes_->setText(notes_->text() + (notes_->text().isEmpty() ? "" : "\n\n") + qs(pose->note));
     notes_->show();
   };
-  if (engine::uses_lidar(kind_) && settings_.live) {
+  const bool valid = s && s->reasons.empty();  // one that is not is spoken of first, below: whatever else there is to say is a note to it
+  const auto cut_off = [](const engine::UnfinishedCollection& u) -> QString { return "The collection of " + qs(u.when) + (u.cut_off ? " was cut off." : " was closed before it was checked."); };
+  if (engine::uses_lidar(kind_) && settings_.live && (!s || valid)) {
     const QString why = "LiDAR from live sensors is not available yet. Choose a recording in Settings.";
-    if (s && s->reasons.empty()) {  // what is in use stays said; collecting again needs a recording
+    if (valid) {  // what is in use stays said; collecting again needs a recording
       say("Candidate in use", Tone::Candidate, qs(engine::describe_slot(*engine_, *s).label) + ".", {"To collect again: " + why});
       return drawn();
     }
@@ -582,11 +584,10 @@ void SimplePage::show_idle() {
   const auto in_words = [&] {
     if (view_->tour().isVisibleTo(view_)) set_details({how_to(kind_)});
   };
-  if (const auto* u = unfinished()) {
-    say("Not finished", Tone::Attention,
-               "The collection of " + qs(u->when) + (u->cut_off ? " was cut off." : " was closed before it was checked.") +
-                   " Press “Check it” to see whether it is enough, or start a new one.",
-               {"It is checked with the board in Settings."});
+  if (const auto* u = unfinished(); u && (!s || valid)) {
+    QStringList notes{"It is checked with the board in Settings."};
+    if (valid) notes << "The result in use stays in use.";
+    say("Not finished", Tone::Attention, cut_off(*u) + " Press “Check it” to see whether it is enough, or start a new one.", notes);
     return in_words();
   }
   if (!s) return say("Not calibrated yet", Tone::Waiting, "Press “Start collecting”."), in_words();
@@ -620,7 +621,12 @@ void SimplePage::show_idle() {
     if (!why.contains(x.second.why)) why << x.second.why;
   }
   for (const auto& r : s->reasons) said << qs(r);
+  if (engine::uses_lidar(kind_) && settings_.live) why << "To collect again: LiDAR from live sensors is not available yet. Choose a recording in Settings.";
+  if (const auto* u = unfinished()) {
+    why << cut_off(*u) + (check_->isHidden() ? " It can be checked after that." : " Press “Check it” to see whether it is enough. It is checked with the board in Settings.");
+  }
   const bool never = unusable(*s);
+  if (never) save_->setEnabled(false), save_->setToolTip("The stored files of this result are not as they were saved, or cannot be read: it is not handed on.");
   QString to_do = all.empty() ? QString("Collect and compute again.") : all.front().second.to_do;
   if (camera_missing()) to_do = not_valid(engine::SlotIssue::BlockedByUpstream, "camera_intrinsics").to_do;  // Start is off: nothing else can be done first
   say(never ? "Do not use this result" : "Out of date", never ? Tone::Failed : Tone::Attention, to_do, why);
