@@ -91,3 +91,20 @@ Pictures of the program's solve of 170211 (39) and 165905 (50); real-hardware re
 
 - The gap to the checkerboard's 2424 px stays: 2384 and 2392 px with crossings.
 - What the crossings do to today's camera + IMU results is **not calculated**. If it is, no recording is made to count by it: 174713 stays as it is.
+
+## A question to the managing session: what is a user told whose board has crossings, but who runs `edges`?
+
+Not decided here. (1) **Nothing:** quiet, but the user never learns why single poses are bad. (2) **A note** in the run's record and in the CLI: "this board has small black squares; the corners were read from the tags' outlines; `corner_search` = `crossing` is another way". (3) **An advisory row** with the shift that is left (B's number), for instance above 0.25 px: it says how much it matters in *this* run, and can also fire with `crossing`.
+What speaks for (3): on the rig it would have shown 0.45 px, on EuRoC 0.05 and TUM-VI -0.06. What speaks against it: one more row to understand, and its limit has no basis yet beyond five recordings.
+
+## T2, the simulated pictures: made exact before it is run (19:50, 2026-12-23)
+
+- **Pictures:** drawn by the test code's own scene (`tests/unit/aprilgrid_scene.hpp`), tag sides 25, 40, 60, 100, 180 px; blur 0.5, 0.7, 1.2, 1.8, 2.5 px; gaps between tag and small square 0, 1, 2, 4 px; facing and tilted by 40 deg both ways; three pictures each, noise as in A2. **New: white bleeding** 0, 0.5 and 1 px: black shrinks by that much on all sides. A2 had none of it, and there the corners searched *separated* showed no inward shift; so it is the likeliest reason for the rig's. Also boards **without** small squares, to see that they are recognised.
+- **Compared:** today's corner (*separated*: from the outline; *not separated*: with the 2 px refinement) against the crossing fitted from that corner, on the same corners. Error: distance from the drawn corner, RMS per kind of picture.
+- **The rule for using it, fixed now:** the tags' sides are at least 40 px in the middle, and at least 80 % of the corners can be fitted. A corner counts as fitted if the fit ends within 3 px of its start and what is left is at most a quarter of the half contrast. Kinds where the rule says no are shown, not judged.
+- **Passed if, for both searches:** in no judged kind the crossing is worse than today by more than 0.02 px; over all judged kinds of blur 1.8 and of blur 2.5 px its RMS is at most half of today's; and no board without small squares is taken.
+- **Expected:** with bleeding, clearly better than half. Without bleeding and *separated*, today's error is 0.2 px, and the crossing about 0.05 to 0.1. Danger: gaps of 4 px on small tags, where the crossing is no crossing any more, and strong blur on tags of 40 px. I do not expect every kind to pass.
+
+## The crossings in today's camera + IMU recordings: what is expected, before the numbers
+
+As information: 174713 does not count and is not made to count; the choice rule's program is `next` with today's search. All pictures of 170834 and 174713, crossings in place of the program's corners (kept: poses with at least 12), then the three methods by the research tool, with 2424 px and the adopted calibration. **Expected:** the correlation of 174713 rises above 0.95 and that of 170834 to about 0.99, as the badly wrong poses go. Today's scale rises from 0.38 and 0.60 to over 0.9, and its halves fall under 20 mm. Refined and gyro attitude change by a few mm, their halves stay under 10 mm. The focal length that the accelerometer finds stays within 10 px of 2389. The place along the view moves little: it hangs on the focal length, not on single corners. If today's method then comes to within 10 mm of the other two, the corner search was its main trouble on this rig.
