@@ -343,3 +343,10 @@ Everything above this heading is the note as recorded before any result (321 lin
 - "The held-out drives are touched only if at least one method is within 0.5 deg and 10 cm of KITTI's reference for the whole drive on BOTH 0005 and 0035. Otherwise stage C stops there and comes back to the managing session."
 - Going on to the held-out drives needs the managing session's word in any case. They are the three named in section 7: 2011_09_28_drive_0016, 2011_09_29_drive_0026, 2011_09_30_drive_0016.
 - Beside this rule and not part of it: five starts per building drive, 5° and 20 cm off, to see whether the reach found on the synthetic scene holds on real data.
+
+## 12. Stage C, NID on the building drives (added 2026-12-24)
+
+Sections 1 to 11 are unchanged. Public data against KITTI's reference. Tables: `research/lidar_camera/RESULTS_C.md`.
+
+**NID misses the rule of section 11 on both drives:** 0005 by 3.54° / 56.4 cm, 0035 by 0.51° / 13.3 cm (limit 0.5° / 10 cm). The halves refused both results, so a run would have noticed. The held-out drives stay closed; the picture-point method decides the rule.
+This does not settle the rig's main case: the car never stands on these drives.
