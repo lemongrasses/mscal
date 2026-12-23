@@ -99,7 +99,20 @@ These are averages over the bleedings; with a gap *and* bleeding the error is la
 
 - The earlier numbers for the same pieces (56 of 63, 118 of 137) came from the fit **without** the limit on what may be left of the picture (a quarter of the half contrast). That limit belongs to the rule that passed in simulation, so **the rule that passed there and the fit that helped here are not the same one.**
 - The limit is not loosened to make 174713 pass. A changed limit is a new rule and needs a new plan and a new simulated test first.
-- The simulated pictures had no motion blur. Whether that is why so many crossings are lost is not shown yet.
+- The simulated pictures had no motion blur, which was my first guess for the cause. The look below speaks against it.
+
+**Where the crossings are lost (23:42, a look, nothing is changed; every 20th or 40th picture):**
+
+| All pictures | 170834 | 174713 |
+|---|---|---|
+| Fitted and within the quarter | 90 % | **60 to 62 %** |
+| Refused by the quarter alone | about 9 % | about 35 % |
+| No fit at all; at the picture's edge | 1 %; under 1 % | 2 to 3 %; under 1 % |
+
+- **By the rule itself 174713 would go back to `edges` as a whole** (80 % asked for). T5 there is a miss, but the rule would not have used the crossings on that recording.
+- **Not the turning:** in 174713 the slowest quarter of the pictures (under 9.5 deg/s) passes 54 %, the 30 to 46 deg/s ones 75 %. In its small pieces alike: 7 % when slow, 21 to 25 % when fast. Only "no fit at all" grows with the turning (1 to 8 %, in pieces 6 to 38 %).
+- **The distance:** 83 % pass under 1.6 m, 73 % to 2.0 m, 55 and 51 % to 2.3 m, and **3 %** beyond. More tilt also passes less (61 to 73 % when facing, 37 % over 12 deg). 170834 was held between 1.6 and 2.25 m and shows nearly no change with distance, but the same with tilt (97 to 57 %).
+- So at a distance the picture differs from the fit's model by more than a quarter of the contrast, although the simulated tags of that size (55 to 75 px) passed. What differs is **not shown**: noise against a weaker contrast, focus, or the print's edges. The simulated pictures' noise and contrast were not taken from the rig's pictures.
 
 ## What will be read from the next recordings (written at 23:16 on 2026-12-23, before they exist)
 

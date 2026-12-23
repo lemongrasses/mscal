@@ -112,3 +112,25 @@ By reasoning only. M1 should win the single wrong picture (two pairs, under 1 % 
 - With a limit of 0.91 M1 and M3 would have met every condition. **That is seen afterwards and proves nothing:** a limit moved after the numbers needs recordings that neither set held.
 - The weights alone (M2) do not help against a wrong pose of a whole board.
 
+## The rig's five, read last (23:42, 2026-12-23; real-hardware recordings, calibration in use): INFORMATION ONLY
+
+None of the measures is proposed, so nothing follows from this table. 174713 does not count, by the rule in force.
+
+| | M0 (today) | M1 | M2 | M3 |
+|---|---|---|---|---|
+| 12-22, 1 | 0.805 | 0.930 | 0.937 | 0.969 |
+| 12-22, 2 | 0.870 | 0.933 | 0.942 | 0.966 |
+| 12-22, 3 | 0.915 | 0.955 | 0.979 | 0.987 |
+| 12-23, 170834 | 0.968 | 0.990 | 0.986 | 0.994 |
+| 12-23, 174713 | 0.871 | 0.962 | 0.954 | 0.984 |
+
+- M1's outcome was nearly known beforehand (KI-42). M2's was not: it never looks at the gyro for its weights and still reads over 0.93 on all five. That fits the finding that small pieces of the board are the trouble on the rig. Neither set A nor set B holds such a trouble, so no test here covers it.
+- **One axis only:** the turning speeds agree (0.997 to 1.000 in the 15 recordings that hold such a stretch), as expected. The other mandatory check reads 0.05 to 0.19 there, under its 0.2, and fails every one.
+- **A tag read with a wrong number (KI-36):** the pose's gate of 3 px takes out every such picture, in one or in 10 % of the pictures. The correlation never sees them.
+
+## In one line
+
+With M1 (at most 1 % of the pairs left out) and the limit 0.90, 121 of 146 must-fail cases fail (today's check: 122), one single wrong picture no longer fails a good recording (today it fails 15 of the 17, with M1 none), and the rig's five read 0.93 to 0.99 (today 0.81 to 0.97). **By the rule written before, that one lost case means: not proposed.** What is lost: a clock jump of 0.2 s that today's check catches only just.
+
+**If it is taken up again:** a plan with the limit 0.91 fixed beforehand, on recordings that neither set held, with simulated recordings that show the rig's trouble with small pieces.
+
