@@ -1431,6 +1431,30 @@ TEST_F(GuiSimpleAsks, OfStep3) {
         Ask::MoreScansWithoutGaps});
 }
 
+// The status comes several times a second. The same one again moves nothing, not even for the moment until the events are worked off.
+TEST_F(GuiSimple, TheSameStatusAgainDoesNotMoveThePanel) {
+  open_with_board();
+  auto* panel = page().findChild<StatePanel*>("state_panel");
+  for (const auto kind : {engine::CollectKind::CameraIntrinsics, engine::CollectKind::CameraImu, engine::CollectKind::LidarImu}) {
+    page().choose(kind);
+    for (int a = 0; a <= static_cast<int>(engine::Ask::CameraFirst); ++a) {
+      for (const bool timed : {false, true}) {
+        engine::CollectStatus st;
+        st.state = engine::CollectState::Recording;
+        st.verdict.ask = {static_cast<engine::Ask>(a)}, st.verdict.next = engine::sentence(st.verdict.ask);
+        if (timed) st.timed = {"Camera: timed by arrival (it has no times of its own)"};
+        SCOPED_TRACE(std::string(engine::to_string(kind)) + " " + std::to_string(a) + (timed ? " with details: " : ": ") + st.verdict.next);
+        page().show_status(st);
+        for (int i = 0; i < 10; ++i) QApplication::processEvents();
+        const int high = panel->height();
+        ASSERT_EQ(high, panel->heightForWidth(panel->width()));
+        page().show_status(st);
+        EXPECT_EQ(panel->height(), high);  // before any event
+      }
+    }
+  }
+}
+
 // A drawing takes room from the sentence beside it: in a low window it brings no scroll bar where the page had none without it.
 // Where there was one already it stays, and what it adds is printed.
 TEST_F(GuiSimple, ADrawingOfWhatIsMissingBringsNoScrollBar) {

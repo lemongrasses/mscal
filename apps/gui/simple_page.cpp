@@ -895,9 +895,11 @@ void SimplePage::fit_pose() {
 }
 
 void SimplePage::set_details(const QStringList& lines) {
-  details_->setText(lines.join("\n"));
-  details_btn_->setChecked(true);  // so that the next line always says it is closed
+  // Closed without being opened first: a part that is shown for a moment is laid out at once, and the panel would jump with every status.
   details_btn_->setChecked(false);
+  details_btn_->setText("▸ Details");
+  details_->hide();
+  details_->setText(lines.join("\n"));
   details_btn_->setVisible(!lines.isEmpty());
 }
 
