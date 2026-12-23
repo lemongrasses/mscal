@@ -155,6 +155,8 @@ TEST(TrialFitTest, WhoAsksForNothingGetsTheFullSolve) {
 }
 
 // By name, so that nobody turns the fast way on there without seeing this: the check after Stop decides, and it solves in full.
+// The source is in step with the live view. At its own pace it sent pictures past a slow one, which then saw each board only once, held none
+// of them still and took fewer than the 10 a fit needs: no fit in 300 s (emulated ARM64 under load; the same with the view slowed on purpose).
 TEST(TrialFitTest, TheCheckAfterStopKeepsTheFullFit) {
   const fs::path base = fs::temp_directory_path() / ("mscal_trial_" + new_id("t"));
   {
@@ -164,22 +166,28 @@ TEST(TrialFitTest, TheCheckAfterStopKeepsTheFullFit) {
     r.target = kBoard;
     r.camera_sensor = collect_sensor(*engine, model::SensorRole::Camera).value();
     r.min_free_bytes = 1 << 20;
-    std::atomic<bool> seen{false};  // a trial fit while collecting; the camera goes on until there is one
+    std::atomic<bool> seen{false};  // a trial fit while collecting; the camera goes on until there is one, 300 s at most: only against hanging
     const auto hang = std::chrono::steady_clock::now() + std::chrono::seconds(300);
     auto dev = std::make_unique<ScriptedDevice>();
     dev->images = board_images(20);
     dev->repeats = 2;
+    std::atomic<std::size_t> looked_at{0};
+    dev->looked_at = &looked_at;
     dev->go_on = [&seen, hang] { return !seen && std::chrono::steady_clock::now() < hang; };
     auto c = Collector::start(*engine, std::move(dev), r);
     ASSERT_TRUE(c.ok()) << c.error().to_string();
     How live = How::None;
+    std::size_t taken = 0;  // while collecting
     CollectStatus s;
     do {
       s = c.value()->status();
+      looked_at = s.analysed;
+      if (s.state == CollectState::Recording) taken = s.taken;
       if (s.state == CollectState::Recording && s.trial != How::None) live = s.trial, seen = true;
       std::this_thread::sleep_for(std::chrono::milliseconds(5));
     } while (s.state != CollectState::Ready && s.state != CollectState::Failed);
     ASSERT_EQ(s.state, CollectState::Ready) << s.error;
+    EXPECT_GE(taken, 10u) << "too few pictures for a fit: the live view did not see the boards held still";
     EXPECT_EQ(live, How::Fast);
     EXPECT_EQ(s.trial, How::Full);
   }

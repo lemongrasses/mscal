@@ -233,6 +233,8 @@ The page is laid out for the type of an Ubuntu desktop: Ubuntu, 11 pt at 96 dpi,
   either; the program had changed since and the reason was not looked into.
 - Closing in the middle, three each: once a full fit was running, and it took 0.9 s; with the quick one 0.05 s at most. The page's own window was not looked at.
 - Not measured: the Jetson.
+- On a slower computer the board must be held still longer before a picture is taken: the live view has to see it twice in the same place. On the rig's Jetson about
+  0.4 s, *calculated* from the replay log of 2026-12-22, not measured with a person.
 - **What that guard does not cover:** a fast fit with a small error is not solved a second time. When LU cannot solve the equations it takes no step, and OpenCV ends as
   if it were done. The error shown is then still the true one of that camera, but tilt and principal point may not be the best ones, and nobody is told. (Read in OpenCV's
   source, 4.5.4 and 4.8.0.)
