@@ -81,3 +81,29 @@ These are averages over the bleedings; with a gap *and* bleeding the error is la
 **Expected and found:** a1 to a3 as expected; a4 easily met; G as expected.
 
 **Not shown:** a print whose gap differs from place to place, bleeding that differs from side to side, a bent board, motion blur. Error is counted on the corners where a crossing was found.
+
+## What will be read from the next recordings (written at 23:16 on 2026-12-23, before they exist)
+
+For the independent proof. The first new recording of each kind is used, as it is; a bad result is not answered with another recording. The rule is the one above, unchanged (sides of 40 px, 80 % fitted, what is left at most a quarter of the half contrast). First is said whether the rule takes the recording at all; if not, the crossing is **not usable there**, and the limits below are not met.
+
+| Recording | What is read | It counts as proof only if |
+|---|---|---|
+| Camera calibration with the AprilGrid | corner error with the crossing against today's; focal length by both (T4) | the error at least **30 %** lower; the focal length within **24 px** of the mean of 170211 and 165905 by crossings (2389 px) |
+| Camera + IMU (step 2) | the small pieces of the board against the gyro, as for 170834 (T5) | at least **half** of the badly wrong ones (over 2 deg) come right, the middle difference falls by at least **30 %**, at most a **tenth** of the pieces is newly wrong. A piece with too few crossings counts as **not** come right |
+| Checkerboard of the same day (T6) | the focal length of both boards, with their ranges | the crossing's is no further from the checkerboard's than today's corner's is |
+
+- With fewer than 20 badly wrong pieces the camera + IMU recording decides nothing (too few), and this is said.
+- Shown without a limit: how many corners and pictures are left out, and the correlation, both ways.
+- Whether the step 2 recording **counts for the choice between the methods** is decided by the choice rule with today's corners alone. The crossing does not change that.
+- These proofs hold for the rig's board, stated without margin, until the gap is measured better.
+
+## A second reading of the managing session's three photos (written at 23:16, before I opened a photo or the script beside them)
+
+A second reading, not a replacement: G is known by now, so mine cannot give the missing margin, whatever comes out. From the files' names I know what they should show: a small square with one, two and four tags' corners.
+
+1. In every photo each junction of a small square and a tag of which at least 60 % of the square's side and an equal length of the tag's two edges are in view, is used. None is left out after it was measured; one that cannot be measured is listed with the reason.
+2. The four straight edges at the junction (two of the tag, two of the square) are fitted from the places where the brightness passes the middle between the local black and white, taken only from 15 % to 60 % of the square's side away from the junction, so that the junction itself has no say. Each edge: a straight line, sub-pixel.
+3. The corner of the tag and the corner of the square are where their two edges cross. The gap is the vector from one to the other, along the two directions of the board; positive if white lies between them.
+4. The scale is the small square's own side in the photo, taken as 0.3 of the tag's side (from the board's file); no lens correction.
+5. **The weak point:** bleeding or a wrong threshold moves all black edges by the same amount and looks like a gap (both corners move away from each other) or an overlap. So the reading is repeated with the threshold at 35 and 65 % between black and white; half of the difference is counted as uncertainty, beside the scatter of the junctions.
+6. Given are: each junction, the mean, the scatter, and the change with the threshold, in mm. **If the total uncertainty is above 0.1 mm, my reading says nothing** against or for the managing session's.
