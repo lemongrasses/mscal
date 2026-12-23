@@ -674,6 +674,13 @@ By the limits written before:
 - **The way the scale is fitted (KI-20): not supported by the letter, by a hair.** Gyro attitude in the program has 0.969, 0.0014 outside the limit.
 - **My expectation was wrong in its order:** I had put KI-20 first. The boards seen in part are the largest single cause that was tried. The two may be one thing: poses from part of a board are noisy, and noise is what pulls this scale towards 0. That is a **lead**; it was not separated.
 
+**c. The calibrations of step 1: how it is done, before it is run (17:45).** Both recordings show the AprilGrid; there is no checkerboard of the day. The limits written before stay: different = over 1 % in fx; the spacing matters = over 0.5 % in fx or 0.1 % in fx/fy.
+
+- Program cc513ba, default settings. 170211: the 49 pictures of the owner's run. 165905: the pictures the program picks with the spacing of the file. Then the same pictures with the spacing 0.3.
+- Compared with the checkerboard of 2026-12-11: 2424 px (program, in use before) and 2420 px (the study of the two boards). Another day and the same camera; that the lens was not touched since is assumed.
+- **How flat the board is now, as the pictures see it** (added now): `e31_board_shape.py`, as it was used before, on 170834, a recording of step 2. It called the bent board 2185 to 2294 px flat and 2397 to 2403 px with a free shape. Counted as "flat as far as this can see": edges within 2 mm of the middle
+  (its control on EuRoC is 1 to 2.5 mm wrong), and the flat and the free focal length within 1 %. Expected: under 2 mm. A ruler or straightedge is the proof, not this.
+
 ## Still to be written
 
 - The table "for and against" in its final form: a draft stands above.
