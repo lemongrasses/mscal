@@ -708,6 +708,7 @@ TEST_F(GuiLook, CameraFirstAlsoWhenItsCalibrationIsOutOfDate) {
   EXPECT_FALSE(b("simple_start")->isEnabled());
   EXPECT_EQ(headline(), "Camera first");
   EXPECT_TRUE(page().findChild<QLabel*>("simple_hint")->text().contains("out of date. Do step 1 again"));
+  EXPECT_TRUE(page().findChild<StepsSign*>("simple_steps_sign")->isVisible());
   look("33_camera_out_of_date");
   w_.reset();
   {  // with a result of step 2: that is what is spoken of, and step 1 comes first there too

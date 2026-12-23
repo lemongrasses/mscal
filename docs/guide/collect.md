@@ -69,6 +69,7 @@ the picture, turning about the IMU's axes or pushing along them, IMU data withou
 measure and a question mark: is its size the one in Settings? A bent board with a cross: keep it flat. There is a drawing only where one name says what is
 missing; for the rest, and in a window so low that even a smaller drawing would push something out of sight, read the sentence. It does not say how much is missing: that is in the bars. After a result
 that did not pass, the second thing to do ("Also: …") has a smaller drawing of its own when there is a name and room for it.
+Beside **Camera first** stand the two steps: 1 dashed, it is still open, and 2 with a lock, it waits for step 1.
 
 The blue button is the next step forward that the page advises. While you collect there is none until ENOUGH; then it is **Compute**. **Stop** ends
 the collecting and is never blue. "Compute anyway" is never blue, and "Use as a candidate"

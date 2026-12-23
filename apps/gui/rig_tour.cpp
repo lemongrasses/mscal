@@ -5,6 +5,7 @@
 #include <QHideEvent>
 #include <QPainter>
 #include <QPainterPath>
+#include <QPixmap>
 #include <QShowEvent>
 
 #include <algorithm>
@@ -167,6 +168,40 @@ void draw_between_walls(QPainter& g, const QRectF& room, const Moment& now) {
   g.setPen(QPen(kDark, 1.2)), g.setBrush(QColor("#f1f3f4"));
   g.drawPolygon(ring(-0.4));
 }
+
+// The board as a short exposure shows it, and as a long one does while the rig turns: smeared, and crossed out.
+void draw_boards(QPainter& g, const QRectF& room) {
+  const double wide = std::min(room.width() / 2.4, room.height() / 0.75), high = 0.7 * wide, smear = 0.2 * wide;
+  const auto board = [&](QPainter& on, const QRectF& at) {
+    on.setPen(Qt::NoPen), on.setBrush(Qt::white), on.drawRect(at);
+    on.setBrush(kDark);
+    constexpr int kAcross = 6, kDown = 4;
+    const double cell = 0.88 * at.width() / kAcross, x0 = at.center().x() - kAcross * cell / 2, y0 = at.center().y() - kDown * cell / 2;
+    for (int r = 0; r < kDown; ++r) {
+      for (int c = r % 2; c < kAcross; c += 2) on.drawRect(QRectF(x0 + c * cell, y0 + r * cell, cell, cell));
+    }
+  };
+  const QRectF sharp(room.left(), room.center().y() - high / 2, wide, high), second = sharp.translated(1.28 * wide, 0);
+  constexpr int kMoments = 13;
+  const double scale = g.device()->devicePixelRatioF();
+  for (int i = 0; i < kMoments; ++i) {  // the mean of all of them, each with its ground
+    QPixmap moment((room.size() * scale).toSize());
+    moment.setDevicePixelRatio(scale), moment.fill(kDark);
+    QPainter m(&moment);
+    m.setRenderHint(QPainter::Antialiasing);
+    m.translate(-room.topLeft());
+    board(m, sharp), board(m, second.translated((i / (kMoments - 1.0) - 0.5) * smear, 0));
+    m.end();
+    g.setOpacity(1.0 / (i + 1)), g.drawPixmap(room.topLeft(), moment);
+  }
+  g.setOpacity(1);
+  const QPointF c = second.bottomRight() - QPointF(0.1 * wide, 0.14 * wide);
+  const double k = 0.11 * wide;
+  for (const bool edge : {true, false}) {
+    g.setPen(QPen(edge ? kDark : kOrange, (edge ? 0.12 : 0.06) * wide, Qt::SolidLine, Qt::RoundCap));
+    g.drawLine(c + QPointF(-k, -k), c + QPointF(k, k)), g.drawLine(c + QPointF(-k, k), c + QPointF(k, -k));
+  }
+}
 }  // namespace
 
 RigTour::RigTour(QWidget* parent) : QWidget(parent) {
@@ -175,9 +210,9 @@ RigTour::RigTour(QWidget* parent) : QWidget(parent) {
   connect(&timer_, &QTimer::timeout, this, [this] { show_at(phase_ + kFrameMs / (1000 * 3 * kEachAxis)); });
 }
 
-void RigTour::show_tour(bool lidar, const QString& words) {
+void RigTour::show_tour(bool lidar, const QString& words, const QString& exposure) {
   if (lidar != lidar_) phase_ = 0;
-  lidar_ = lidar, words_ = words;
+  lidar_ = lidar, words_ = words, exposure_ = exposure;
   update();
 }
 
@@ -193,23 +228,36 @@ QString RigTour::now() const {
   return TurnPicture::name(m.axis == 0 ? engine::RigTurn::Nod : m.axis == 1 ? engine::RigTurn::LeftRight : engine::RigTurn::SidewaysTilt);
 }
 
-QRectF RigTour::words_at(QFont& f) const {
+// The boards give way before the type gets small, and the movement keeps more than half of the height.
+RigTour::Places RigTour::places() const {
   const double wide = width() - 32.0;
-  double need = 0;
-  for (const double size : {1.4, 1.2, 1.0, 0.9}) {
-    f = font(), f.setPointSizeF(font().pointSizeF() * size);
-    need = QFontMetricsF(f).boundingRect(QRectF(0, 0, wide, 10000), Qt::AlignCenter | Qt::TextWordWrap, words_).height();
-    if (need <= 0.42 * height()) break;
+  Places p;
+  for (const bool drawn : {true, false}) {
+    if (drawn && exposure_.isEmpty()) continue;
+    for (const double size : {1.4, 1.2, 1.0, 0.9}) {
+      if (drawn && size < 1.0) break;
+      p.type = font(), p.type.setPointSizeF(font().pointSizeF() * size);
+      const QFontMetricsF m(p.type);
+      const auto need = [&](const QString& text, double room, int flags) {
+        return text.isEmpty() ? QRectF() : m.boundingRect(QRectF(0, 0, room, 10000), flags | Qt::TextWordWrap, text);
+      };
+      const double boards = drawn ? 7.2 * m.height() : 0, gap = exposure_.isEmpty() ? 0 : 0.35 * m.height();
+      const QRectF above = need(words_, wide, Qt::AlignCenter);
+      const QRectF beside = need(exposure_, wide - (drawn ? boards + 14 : 0), drawn ? Qt::AlignLeft : Qt::AlignHCenter);
+      const double row = std::max(beside.height() + 2, drawn ? 2.6 * m.height() : 0), high = above.height() + 2 + (exposure_.isEmpty() ? 0 : gap + row);
+      p.fit = high <= 0.6 * height() && above.width() <= wide + 0.5 && beside.width() <= wide - (drawn ? boards + 14 : 0) + 0.5;
+      const double top = height() - std::min(high, 0.6 * height()) - 8;
+      p.words = QRectF(16, top, wide, above.height() + 2);
+      const double y = p.words.bottom() + gap, left = drawn ? 16 + (wide - boards - 14 - beside.width()) / 2 : 16;
+      p.boards = drawn ? QRectF(left, y, boards, row) : QRectF();
+      p.exposure = exposure_.isEmpty() ? QRectF() : drawn ? QRectF(left + boards + 14, y, beside.width() + 2, row) : QRectF(16, y, wide, row);
+      if (p.fit && high <= 0.42 * height()) return p;
+    }
   }
-  const double high = std::min(need + 2, 0.6 * height());
-  return {16, height() - high - 8, wide, high};
+  return p;
 }
 
-bool RigTour::words_fit() const {
-  QFont f;
-  const QRectF at = words_at(f), need = QFontMetricsF(f).boundingRect(at, Qt::AlignCenter | Qt::TextWordWrap, words_);
-  return need.width() <= at.width() + 0.5 && need.height() <= at.height() + 0.5;
-}
+bool RigTour::words_fit() const { return places().fit; }
 
 void RigTour::showEvent(QShowEvent* e) {
   QWidget::showEvent(e);
@@ -225,10 +273,23 @@ void RigTour::paintEvent(QPaintEvent*) {
   QPainter g(this);
   g.fillRect(rect(), kDark);
   g.setRenderHint(QPainter::Antialiasing);
-  QFont f;
-  const QRectF words = words_at(f);
+  const Places at = places();
+  const QRectF words = at.words;
+  QFont f = at.type;
   g.setFont(f), g.setPen(kWords);
   g.drawText(words, Qt::AlignCenter | Qt::TextWordWrap, words_);
+  if (!exposure_.isEmpty()) g.drawText(at.exposure, (at.boards.isEmpty() ? Qt::AlignCenter : Qt::AlignLeft | Qt::AlignVCenter) | Qt::TextWordWrap, exposure_);
+  if (!at.boards.isEmpty()) {
+    const QSize size = (at.boards.size() * devicePixelRatioF()).toSize();
+    if (boards_.size() != size) {
+      boards_ = QPixmap(size);
+      boards_.setDevicePixelRatio(devicePixelRatioF()), boards_.fill(kDark);
+      QPainter b(&boards_);
+      b.setRenderHint(QPainter::Antialiasing);
+      draw_boards(b, QRectF(QPointF(0, 0), at.boards.size()));
+    }
+    g.drawPixmap(at.boards.topLeft(), boards_);
+  }
   f.setBold(true);
   const double line = QFontMetricsF(f).height();
   const Moment m = moment(lidar_, phase_);
