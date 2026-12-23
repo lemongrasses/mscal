@@ -4,7 +4,7 @@ from collections import defaultdict
 def job(l):
     q = json.loads(l); im = cv2.imread(os.path.join(sys.argv[1], q["file"]), 0); out = []
     for s in ("not", "sep"):
-        D = np.array(q[s]).reshape(-1, 5); x, tr = D[:, 1:3], D[:, 3:]; new = np.full_like(x, np.nan); sides = []
+        D = np.array([z[:5] for z in q[s]]).reshape(-1, 5); x, tr = D[:, 1:3], D[:, 3:]; new = np.full_like(x, np.nan); sides = []
         for k in range(0, len(x) - 3, 4):
             for c in range(4):
                 d = [x[k + (c + e) % 4] - x[k + c] for e in (1, 3)]; side = np.mean([np.linalg.norm(v) for v in d]); sides.append(side); r = fit(im, x[k + c], d[0] / np.linalg.norm(d[0]), d[1] / np.linalg.norm(d[1]), side, .25)

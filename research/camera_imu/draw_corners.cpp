@@ -1,5 +1,6 @@
 // Research only (T2 of docs/evidence/aprilgrid_corner_proposal.md): simulated AprilGrids with known corners, drawn by the test code's scene.
-// draw_corners <folder> <threads>: for each kind and seed a picture (PGM) and one line of JSON with the true corners and what the program's detector gives.
+// draw_corners <folder> <threads> [jobs file]: jobs file, one per line: side blur gap[px] bleed[px] tilt seed run; without it the kinds of T2.
+// Output: for each kind and seed a picture (PGM) and one line of JSON with the true corners and what the program's detector gives.
 #include <atomic>
 #include <cstdio>
 #include <mutex>
@@ -11,17 +12,21 @@
 #include "mscal/targets/target.hpp"
 using namespace mscal;
 using Scene = testing::AprilGridScene;
-struct Job { double side, blur, gap, bleed; int tilt, seed; };
+struct Job { double side, blur, gap, bleed; int tilt, seed, run = -1; };
 int main(int argc, char** argv) {
   cv::setNumThreads(1);
   std::vector<Job> jobs;
-  for (double side : {25., 40., 60., 100., 180.}) for (double blur : {0.5, 0.7, 1.2, 1.8, 2.5}) for (double gap : {0., 1., 2., 4., -1.}) for (double bleed : {0., 0.5, 1.}) for (int tilt : {0, 1, 2}) for (int s = 0; s < 3; ++s) jobs.push_back({side, blur, gap, bleed, tilt, s});
+  if (argc > 3) {
+    std::FILE* f = std::fopen(argv[3], "r");
+    for (Job q; f && std::fscanf(f, "%lf %lf %lf %lf %d %d %d", &q.side, &q.blur, &q.gap, &q.bleed, &q.tilt, &q.seed, &q.run) == 7;) jobs.push_back(q);
+    if (f) std::fclose(f);
+  } else for (double side : {25., 40., 60., 100., 180.}) for (double blur : {0.5, 0.7, 1.2, 1.8, 2.5}) for (double gap : {0., 1., 2., 4., -1.}) for (double bleed : {0., 0.5, 1.}) for (int tilt : {0, 1, 2}) for (int s = 0; s < 3; ++s) jobs.push_back({side, blur, gap, bleed, tilt, s});
   std::atomic<std::size_t> next{0};
   std::mutex mu;
   const auto work = [&] {
     for (std::size_t j; (j = next++) < jobs.size();) {
       const Job q = jobs[j];
-      std::mt19937 rng(static_cast<unsigned>(5000 + j));
+      std::mt19937 rng(static_cast<unsigned>(q.run < 0 ? 5000 + j : 900000 + 1000 * q.run + q.seed));
       std::uniform_real_distribution<double> U(-1, 1);
       Scene sc;
       sc.checkerboard = false, sc.gap = q.gap < 0 ? Scene::kSpacing : q.gap / q.side;
@@ -48,7 +53,7 @@ int main(int argc, char** argv) {
       cv::imwrite(std::string(argv[1]) + "/" + name, gray);
       std::string out = "{\"file\":\"" + std::string(name) + "\"";
       char b[200];
-      std::snprintf(b, sizeof b, ",\"side\":%g,\"blur\":%g,\"gap\":%g,\"bleed\":%g,\"tilt\":%d", q.side, q.blur, q.gap, q.bleed, q.tilt), out += b;
+      std::snprintf(b, sizeof b, ",\"side\":%g,\"blur\":%g,\"gap\":%g,\"bleed\":%g,\"tilt\":%d,\"run\":%d", q.side, q.blur, q.gap, q.bleed, q.tilt, q.run), out += b;
       for (int sep : {0, 1}) {
         targets::AprilGrid a;
         a.tag_rows = a.tag_cols = 3, a.tag_size_m = 1, a.tag_spacing = Scene::kSpacing, a.tag_border_bits = 2, a.separate_corners = sep;
@@ -56,9 +61,9 @@ int main(int argc, char** argv) {
         out += sep ? ",\"sep\":[" : ",\"not\":[";
         for (std::size_t i = 0; i < det.ids.size(); ++i) {
           const int id = det.ids[i] / 4, row = id / 3, col = id % 3;
-          cv::Point2d best(1e9, 1e9), at;
-          for (int u : {0, 1}) for (int v : {0, 1}) { const auto c = Scene::at(H, col * Scene::kPitch + u, row * Scene::kPitch + v); const cv::Point2d e(det.image_points[i][0] - c.x, det.image_points[i][1] - c.y); if (cv::norm(e) < cv::norm(best)) best = e, at = c; }
-          std::snprintf(b, sizeof b, "%s[%d,%.5f,%.5f,%.5f,%.5f]", i ? "," : "", det.ids[i], det.image_points[i][0], det.image_points[i][1], at.x, at.y), out += b;
+          cv::Point2d best(1e9, 1e9), at, uv;
+          for (int u : {0, 1}) for (int v : {0, 1}) { const auto c = Scene::at(H, col * Scene::kPitch + u, row * Scene::kPitch + v); const cv::Point2d e(det.image_points[i][0] - c.x, det.image_points[i][1] - c.y); if (cv::norm(e) < cv::norm(best)) best = e, at = c, uv = {col * Scene::kPitch + u, row * Scene::kPitch + v}; }
+          std::snprintf(b, sizeof b, "%s[%d,%.5f,%.5f,%.5f,%.5f,%.6f,%.6f]", i ? "," : "", det.ids[i], det.image_points[i][0], det.image_points[i][1], at.x, at.y, uv.x, uv.y), out += b;
         }
         out += "]";
       }
