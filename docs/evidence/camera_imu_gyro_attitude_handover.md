@@ -55,7 +55,7 @@ The residual of picture i in stretch s, 3 numbers, with Q at t_i + shift:
 Weight: C_r = F C_turn Fᵀ + (0.02 deg / 0.5 px)² I with F = R0_sᵀ R_tc,i. The second part is **the least error the integrated gyro is given**; without it a picture's turning about the view axis is
 believed to 0.01 deg and small gyro errors are magnified. Whiten with the Cholesky factor of C_r: z.
 
-Robust: m = |z| / sqrt(3); sigma = median(m) / 0.888; weight min(1, 2 sigma / m), and 0 for m > 6 sigma. Gauss-Newton, Q and S integrated again in each step; 5 steps at least, 12 at most,
+Robust: m = |z| / sqrt(3); sigma = median(m) / 0.888; weight min(1, 2 sigma / m), and 0 for m > 6 sigma (only 1.0.0; since 1.1.0 a setting, off). Gauss-Newton, Q and S integrated again in each step; 5 steps at least, 12 at most,
 done when a and the shift move by less than 1e-7. The unknowns are 7 + 3 for each stretch; eliminate the stretches or solve densely (2 min: 43 unknowns).
 
 ### Step 2: the camera's place with that turning held

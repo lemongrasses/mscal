@@ -303,6 +303,8 @@ def gyro_attitude_camera_imu(cli, tgt, angle_from_ref, t_ref, label, guard_deg, 
     shift_ms = run["result"]["timeshift_cam_imu_s"] * 1e3
     d = run["diagnostics"]
     seg, own = d["segments"], d["gyro_attitude"]
+    # Which rule was used is said with the run; with the 6 sigma rule off no picture is left out, and none is spoken of.
+    check(own["leave_out_beyond_6_sigma"] is False and "left out" not in run["message"], run["message"])
     out = cli("validate", "latest")
     print(f"{label} turning from the gyro: rotation {angle:.3f} deg, translation {dt_mm:.1f} mm, timeshift {shift_ms:.2f} ms; "
           f"halves {seg['rotation_diff_deg']:.3f} deg / {seg['translation_diff_m'] * 1000:.1f} mm / {seg['timeshift_diff_ms']:.2f} ms; "

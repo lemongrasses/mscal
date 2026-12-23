@@ -285,10 +285,15 @@ TurnFit fit_turning(const GyroAttitudeInput& in, const GyroAttitudeParams& p) {
       }
       N = cv::Mat::zeros(nx, nx, CV_64F);
       g = cv::Mat::zeros(nx, 1, CV_64F);
-      f.inliers = 0;
+      f.inliers = f.beyond_6_sigma = 0;
       for (std::size_t k = 0; k < n; ++k) {
-        weight[k] = m[k] > 6 * f.sigma ? 0.0 : m[k] > 2 * f.sigma ? 2 * f.sigma / m[k] : 1.0;
-        if (!std::isfinite(m[k])) weight[k] = 0;
+        weight[k] = m[k] > 2 * f.sigma ? 2 * f.sigma / m[k] : 1.0;
+        if (!std::isfinite(m[k])) {
+          weight[k] = 0;
+        } else if (p.leave_out_beyond_6_sigma && m[k] > 6 * f.sigma) {
+          weight[k] = 0;
+          ++f.beyond_6_sigma;
+        }
         if (weight[k] <= 0) continue;
         ++f.inliers;
         const cv::Vec3d ws = W[k] * (at[k].Q * at[k].rate) * -1.0;
@@ -386,6 +391,10 @@ TurnFit fit_turning(const GyroAttitudeInput& in, const GyroAttitudeParams& p) {
     return f;
   }
   return f;  // not reached: the last round always returns
+}
+
+std::string left_out_note(const TurnFit& f, const GyroAttitudeParams& p) {
+  return p.leave_out_beyond_6_sigma ? "; " + std::to_string(f.beyond_6_sigma) + " pictures beyond 6 sigma left out" : "";
 }
 
 std::vector<CameraPlace> camera_places(const GyroAttitudeInput& in, const TurnFit& turn) {

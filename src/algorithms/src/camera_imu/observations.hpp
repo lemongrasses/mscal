@@ -29,6 +29,7 @@ struct Settings {
   double max_view_rms_px = 3.0;
   double window_s = 0.5;  // camera_imu only: pose spacing of the pre-integration triples
   bool refine_ceres = false;  // camera_imu only: refine = ceres (nonlinear batch refinement)
+  bool leave_out_beyond_6_sigma = false;  // camera_imu.gyro_attitude only
   bool own_times = true;      // stream_times = auto: each stream by its own clock where that runs; arrival: never
   double intrinsics_area_px = 0;  // declared area of use of the intrinsics [px]; 0 = none declared
 };

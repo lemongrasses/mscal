@@ -234,6 +234,46 @@ TEST(GyroAttitude, NoiseAndLostPictures) {
   }
 }
 
+// The board taken for one turned by 90 deg in every 20th picture: far beyond 6 sigma.
+GyroAttitudeInput with_turned_boards(const Truth& x) {
+  Recipe r;
+  r.corner_noise_px = 0.3, r.gyro_noise = 0.001, r.accel_noise = 0.01;
+  auto d = simulate(x, r);
+  for (std::size_t k = 7; k < d.poses.size(); k += 20) d.poses[k].R_ct = d.poses[k].R_ct * turn({0, 0, rad(90)});
+  return d;
+}
+
+TEST(GyroAttitude, BeyondSixSigmaNoPictureIsLeftOutUnlessAsked) {
+  const Truth x;
+  const auto d = with_turned_boards(x);
+  const auto o = calculate(x, d, {}, "boards turned, weights only");
+  ASSERT_TRUE(o.lever.ok);
+  EXPECT_EQ(o.turning.inliers, o.turning.pictures);
+  EXPECT_EQ(o.turning.beyond_6_sigma, 0u);
+  EXPECT_EQ(left_out_note(o.turning, {}), "");  // and nothing is said about it
+}
+
+TEST(GyroAttitude, WithTheSixSigmaRuleTheValuesOfVersion100ComeAgain) {
+  const Truth x;
+  const auto d = with_turned_boards(x);
+  GyroAttitudeParams p;
+  p.leave_out_beyond_6_sigma = true;
+  const auto o = calculate(x, d, p, "boards turned, 6 sigma rule");
+  ASSERT_TRUE(o.lever.ok);
+  EXPECT_GT(o.turning.beyond_6_sigma, 0u);
+  EXPECT_EQ(o.turning.inliers + o.turning.beyond_6_sigma, o.turning.pictures);
+  EXPECT_NE(left_out_note(o.turning, p).find(std::to_string(o.turning.beyond_6_sigma) + " pictures beyond 6 sigma"), std::string::npos);
+  // Calculated by the code of 1.0.0 on this same input (82db0ab, 2026-12-23), printed with nine digits; the room is for other processors.
+  EXPECT_EQ(o.turning.pictures, 1361u);
+  EXPECT_EQ(o.turning.inliers, 1293u);
+  EXPECT_NEAR(o.deg, 0.042904827, 1e-5);
+  EXPECT_NEAR(o.turning.shift_s, -0.020003732963, 1e-9);
+  EXPECT_NEAR(o.lever.t_ci[0], -0.049566747418, 1e-7);
+  EXPECT_NEAR(o.lever.t_ci[1], 0.030757008076, 1e-7);
+  EXPECT_NEAR(o.lever.t_ci[2], -0.070675037221, 1e-7);
+  EXPECT_NEAR(o.turning.sigma, 0.290333344, 1e-6);
+}
+
 // Pictures whose corners are all off in one direction put the camera some centimetres away from its place. The lever arm must
 // hold, and must follow a small turn of the rotation by a small step: no rule may switch between two answers.
 TEST(GyroAttitude, WrongPicturesNeitherMoveTheLeverArmNorMakeItJump) {
@@ -324,7 +364,7 @@ TEST(GyroAttitude, RefusesTooLittleData) {
 model::Run recorded_run() {
   model::Run run;
   run.algorithm_id = "camera_imu.gyro_attitude";
-  run.algorithm_version = "1.0.0";
+  run.algorithm_version = "1.1.0";
   run.status = model::RunStatus::Succeeded;
   run.result = {{"timeshift_cam_imu_s", -0.02}};
   run.diagnostics = {
@@ -357,6 +397,22 @@ TEST(GyroAttitudeChecks, ACandidateThatIsNotTheDefault) {
   EXPECT_FALSE(algo->info().caution.empty());
   EXPECT_FALSE(algo->info().default_for_kind);
   EXPECT_FALSE(algo->check_settings({{"target", {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}}}, {"refine", "ceres"}}).ok());
+}
+
+TEST(GyroAttitudeChecks, TheSixSigmaRuleIsASettingAndOff) {
+  const auto algo = Registry::builtin().algorithm("camera_imu.gyro_attitude");
+  EXPECT_EQ(algo->info().version, "1.1.0");
+  auto settings = algo->info().default_settings();
+  EXPECT_EQ(settings.at("leave_out_beyond_6_sigma"), false);
+  settings["target"] = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
+  EXPECT_TRUE(algo->check_settings(settings).ok());
+  settings["leave_out_beyond_6_sigma"] = true;
+  EXPECT_TRUE(algo->check_settings(settings).ok());
+  settings["leave_out_beyond_6_sigma"] = "yes";
+  EXPECT_FALSE(algo->check_settings(settings).ok());
+  auto before = recorded_run();  // a run of 1.0.0 is still judged
+  before.algorithm_version = "1.0.0";
+  EXPECT_EQ(model::compute_outcome(judge(before)), model::Outcome::Passed);
 }
 
 TEST(GyroAttitudeChecks, TodaysTurningCheckDecides) {

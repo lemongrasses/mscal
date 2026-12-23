@@ -18,7 +18,7 @@ namespace {
 using model::CheckClass;
 
 constexpr const char* kGyroAlgorithmId = "camera_imu.gyro_attitude";
-constexpr const char* kGyroAlgorithmVersion = "1.0.0";
+constexpr const char* kGyroAlgorithmVersion = "1.1.0";
 constexpr const char* kGyroValidatorId = "camera_imu.gyro_attitude.checks";
 constexpr const char* kGyroValidatorVersion = "1.0.0";
 constexpr double kGravity = 9.81;
@@ -57,6 +57,8 @@ AlgorithmInfo make_gyro_info() {
       {"max_detect_frames", "int", 0, {}, true, "Frames searched for the target (0 = all; consecutive frames are needed)"},
       {"max_view_rms_px", "number", 3.0, {}, true, "Discard poses whose reprojection RMS exceeds this"},
       {"max_gap_factor", "number", 1.6, {}, true, "For the start: split the trajectory where frames are further apart than factor x frame interval"},
+      {"leave_out_beyond_6_sigma", "bool", false, {}, true,
+       "Leave out pictures whose turning is more than 6 sigma from the gyro's, as version 1.0.0 did (false = only weigh them down)"},
       {"threads", "int", 0, {}, true, "Detection threads (0 = automatic)"},
       stream_times_setting_spec(),
       area_setting_spec(),
@@ -124,7 +126,8 @@ class GyroAttitudeAlgorithm final : public Algorithm {
     GyroAttitudeInput in;
     in.cam = obs.cam, in.poses = obs.poses, in.views = obs.views, in.imu = obs.imu;
     in.R_ci = start.rotation.R_cam_imu, in.gyro_bias = start.rotation.gyro_bias, in.shift_s = start.shift.shift_s;
-    const GyroAttitudeParams whole;
+    GyroAttitudeParams whole;
+    whole.leave_out_beyond_6_sigma = s.leave_out_beyond_6_sigma;
     ctx.progress({"turning", "fitting the gyro's attitude to all pictures", -1});
     const auto turning = fit_turning(in, whole);
     if (!turning.ok) return fail(out, turning.message + notes);
@@ -181,6 +184,7 @@ class GyroAttitudeAlgorithm final : public Algorithm {
                 {"pictures", turning.pictures},
                 {"pictures_inliers", turning.inliers},
                 {"pictures_left_out", turning.pictures_out},
+                {"leave_out_beyond_6_sigma", whole.leave_out_beyond_6_sigma},
                 {"held_s", turning.held_s},
                 {"span_s", turning.span_s},
                 {"sigma_px", turning.sigma},
@@ -209,7 +213,7 @@ class GyroAttitudeAlgorithm final : public Algorithm {
     char msg[220];
     std::snprintf(msg, sizeof(msg), "T_cam_imu (turning from the gyro), time shift %.2f ms; lever arm %.1f mm from %zu pose triples in %zu stretches",
                   turning.shift_s * 1e3, cv::norm(lever.t_ci) * 1e3, lever.triples, turning.stretches);
-    out.message = msg + times_suffix(out.diagnostics) + loss_suffix(obs.imu_columns);
+    out.message = msg + left_out_note(turning, whole) + times_suffix(out.diagnostics) + loss_suffix(obs.imu_columns);
     return out;
   }
 

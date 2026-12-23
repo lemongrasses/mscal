@@ -27,6 +27,7 @@ Result<Settings> parse_settings(const Json& j, const std::string& algorithm) {
     s.max_gap_factor = j.value("max_gap_factor", 1.6);
     s.max_view_rms_px = j.value("max_view_rms_px", 3.0);
     s.window_s = j.value("window_s", 0.5);
+    s.leave_out_beyond_6_sigma = j.value("leave_out_beyond_6_sigma", false);
     s.intrinsics_area_px = j.value("intrinsics_area_px", 0.0);
     const std::string times = j.value("stream_times", std::string("auto"));
     if (times != "auto" && times != "arrival") return make_error("settings.invalid", "stream_times must be auto or arrival");

@@ -44,6 +44,9 @@ struct GyroAttitudeParams {
   // recordings; on public data they help the rotation on EuRoC and cost about 1 mm of the lever arm on TUM-VI.
   double attitude_error_deg = 0.02;
   double velocity_error_m_s = 0.002;
+  // Step 1 leaves out a picture whose turning is more than 6 sigma from the gyro's, instead of only weighing it down. Until
+  // 1.0.0 always; no use shown at the rig's picture error (docs/evidence/camera_imu_comparison.md), so off.
+  bool leave_out_beyond_6_sigma = false;
   bool coning = true;                     // the axis turns between two samples; false only to show what it is worth
 };
 constexpr double kCornerErrorPx = 0.5;
@@ -61,6 +64,7 @@ struct TurnFit {
   double sigma = 0;                       // corner error in px the pictures' turning agrees with
   double median_error_deg = 0;            // between a picture's turning and the gyro's
   std::size_t pictures = 0, inliers = 0;
+  std::size_t beyond_6_sigma = 0;         // left out by that rule; 0 when it is off
   std::size_t pictures_out = 0;           // inside the window, but beside an IMU gap or in a stretch with too few
   std::size_t stretches = 0;
   double held_s = 0, span_s = 0;          // time inside stretches, and from the first to the last picture
@@ -71,6 +75,8 @@ struct TurnFit {
   std::vector<cv::Matx33d> R_ts;          // target <- start of the stretch's integration
 };
 TurnFit fit_turning(const GyroAttitudeInput& in, const GyroAttitudeParams& p);
+// For a run's message: how many pictures the 6 sigma rule left out; "" when it is off.
+std::string left_out_note(const TurnFit& f, const GyroAttitudeParams& p);
 
 // Step 2: one entry for each entry of TurnFit::index.
 struct CameraPlace {

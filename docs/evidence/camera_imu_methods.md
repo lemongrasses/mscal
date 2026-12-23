@@ -1,7 +1,7 @@
 # Camera + IMU: which methods would make the rig pass honestly (research, begun 2026-12-22)
 
 Research on the branch `work/camimu-method`, up to 2026-12-23 00:55. **When it was written nothing of it was in the program.** Since then, by the owner's decision of 2026-12-23, "gyro attitude" is in
-the program as a candidate (`camera_imu.gyro_attitude` 1.0.0, chosen by its name only); today's method is the default and unchanged, and no limit of it was changed. Both side by side, from the program,
+the program as a candidate (`camera_imu.gyro_attitude`, chosen by its name only); today's method is the default and unchanged, and no limit of it was changed. Both side by side, from the program,
 with what speaks against the new one: [the comparison](camera_imu_comparison.md). The numbers below are the research's, from the Python scripts, and were not calculated again. The rig's numbers contain the corners of tags that reach outside the picture (KI-35; about 4 % of the rig's pictures). The scripts are in `research/camera_imu/`; they call the program's own functions where these exist.
 
 **In short**

@@ -1,7 +1,7 @@
 # Camera + IMU: today's method and "gyro attitude" side by side
 
 **Begun 2026-12-23, not finished.** The owner chooses between the two methods from this document, after new recordings. It does not choose. Today's method (`camera_imu.accel_lever_arm` 1.6.0) is the
-default; "gyro attitude" (`camera_imu.gyro_attitude` 1.0.0) is a candidate, chosen by its name only.
+default; "gyro attitude" (`camera_imu.gyro_attitude`) is a candidate, chosen by its name only. Its numbers here are from version 1.0.0 unless a table says 1.1.0.
 
 ## Both methods in the program, on the same recordings (2026-12-23)
 
@@ -130,8 +130,10 @@ Points 1 to 3 are from the Python reference (`research/camera_imu/e36_bad_triple
 
    - **K2: holds for the lever arm** (largest step 0.118 mm; a tenth of the middle clean error is 0.158 mm) **and not for the turning** (0.0083 deg against 0.0069). The largest step is one of 8 pictures at once; the test brought 2 to 8
      together, not 2 to 4 as K2 says. Of the steps of 2 to 4 pictures the largest is 0.0059 deg and 0.050 mm, inside the limit. With weights only: at most 0.0001 deg and 0.0012 mm.
-   - **What follows, by the rule written before:** no use shown at the rig's noise, so the rule comes out of the method, as a versioned change with its tests. Until that is done the program (1.0.0) still has it. K2 does not matter
-     for that.
+   - **What follows, by the rule written before:** no use shown at the rig's noise, so the rule comes out of the method, as a versioned change with its tests. Done
+     in version 1.1.0: the setting `leave_out_beyond_6_sigma`, off by default. 1.0.0 always had the rule. K2 does not matter for that.
+   - **The rule is kept as a setting, and not for the 14 of 20.** The reason is the owner's word: keep the old one, do not cut it outright; different data may suit different algorithms. With the setting on, what 1.0.0 did can
+     be run again on the owner's new recordings.
 
    The first run, with the wrong picture error (0.5 px), kept as it was. Tested in simulation, truth known, with the Python reference (`research/camera_imu/e37_six_sigma.py`, seeds 1 to 3, 120 s; the clean recordings are already 0.08 to 0.19 deg and 1.8 to 3.3 mm off,
    as every picture has an error of its own). The decision is below the tables.
