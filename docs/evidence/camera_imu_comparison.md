@@ -611,6 +611,22 @@ Expected: the first is the main cause, gyro attitude's scale 0.97 to 1.03. The I
 Expected: it does not matter (under 0.1 % in fx), as a board a little smaller overall changes distances and not the focal length. The flattened AprilGrid is expected nearer to the checkerboard than the 9 to 12 % of before; the calibration the owner adopted is already known to be 1.9 % below 2424 px.
 A comparison of the two boards on that day needs a checkerboard recording; whether 165905 is one is not known.
 
+**Which recordings count (real-hardware recording, 17:33):** 170834 counts, as an **uneven** one: turning 0.217 (at least 0.2), correlation 0.967 (0.9), IMU without gaps 1.00 (0.5); camera by the driver's stamps, IMU by arrival as its stamp stands still. The board was found in 1780 of 1825 pictures.
+It is the only recording of step 2, so nothing is chosen.
+
+**a. The IMU's stamps (17:34; real-hardware recordings, stamps as recorded).** As expected: one frozen value from the first sample to the last.
+
+| Recording | Samples | The IMU's own stamp | Steps between arrivals: 5 %, middle, 95 %, longest | Arrivals against an even count: spread, from, to |
+|---|---|---|---|---|
+| 2026-12-16 (from the bag) | 9139 | one value, 315964782 s | not looked at | not looked at |
+| 2026-12-22, rig 1 | 21001 | one value, 315964782 s | 0.5, 14.7, 17.6, 42 ms | 4.6 ms, -9 to +32 |
+| 2026-12-22, rig 2 | 30668 | runs, 10 ms steps, none over 20 ms | 0.5, 14.7, 17.7, 34 ms | 7.0 ms, -19 to +26 |
+| 2026-12-22, rig 3 | 12010 | runs, 10 ms steps, none over 20 ms | 0.5, 14.7, 17.6, 35 ms | 6.9 ms, -19 to +27 |
+| **2026-12-23** | 10092 | **one value, 315964782 s** | 0.5, 14.7, 17.6, 34 ms | 4.6 ms, -9 to +22 |
+
+- The same value every time it stood still. As a time of a computer it is 18 s before 1980-01-06, 00:00, where GPS time begins; 18 s is the difference between GPS time and UTC. That is what the file shows; what the device does is not concluded from it.
+- **The IMU's arrivals are bunched, but no more than on the other days:** a third of the steps are under 1 ms, the usual one is 15 ms, none is over 35 ms. The large jumps of up to 0.41 s are the camera's arrivals, and the camera is not timed by them. The samples come evenly at 10.000 ms on the average.
+
 ## Still to be written
 
 - The table "for and against" in its final form: a draft stands above.
