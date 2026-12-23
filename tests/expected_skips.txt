@@ -20,6 +20,7 @@ no-datasets e2e_cli_datasets_euroc_camera_imu
 no-datasets e2e_cli_datasets_tum1024_camera_imu
 no-datasets e2e_cli_datasets_kitti_lidar_camera
 no-ros2 Ros2.TheListenerReceivesFromARunningDriver
+no-rosbags e2e_convert_rosbag1
 no-rosbags e2e_convert_rosbag2
 no-rosbags e2e_rig_system
 no-rosbags e2e_rosbag_params

@@ -19,9 +19,13 @@ target_include_directories(test_trial_fit PRIVATE ${PROJECT_SOURCE_DIR}/src/algo
 mscal_add_test(test_engine SOURCES test_engine.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_capture SOURCES test_capture.cpp LIBS mscal::engine mscal::algorithms mscal::targets opencv_calib3d opencv_imgcodecs)
 target_include_directories(test_capture PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)
-# The one test: up to 276 s emulated beside heavy tests, and it gives up after 300 s (README.md, CI).
+# In this order: up to 276 s emulated beside heavy tests, and it gives up after 300 s (README.md, CI); a replay at real speed, one time timed
+# by arrival; a disk that fills up by the clock; a recording that must run 200 ms after its start.
+set(timing CollectTest.APictureTheRunDropsSupportsNothing LidarImuLive.TheRecordedStampsDoNotChangeTheVerdictOfAReplay
+           CollectTest.TheDiskFillingUpIsSaidBeforeItStopsTheRecording CollectTest.FailuresSayWhatIsWrong)
+list(JOIN timing ":" timing)
 mscal_add_test(test_collect SOURCES test_collect.cpp LIBS mscal::engine mscal::devices mscal::targets opencv_calib3d opencv_imgcodecs
-               TIMING CollectTest.APictureTheRunDropsSupportsNothing)
+               TIMING ${timing})
 mscal_add_test(test_sensor_pose SOURCES test_sensor_pose.cpp LIBS mscal::engine)
 mscal_add_test(test_workflow SOURCES test_workflow.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_evidence SOURCES test_evidence.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
@@ -51,9 +55,14 @@ if(MSCAL_BUILD_GUI)
   mscal_add_test(test_gui_flow SOURCES test_gui_flow.cpp LIBS mscal_gui_lib opencv_calib3d opencv_imgcodecs
                  ENVIRONMENT QT_QPA_PLATFORM=offscreen
                  ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
+  # These replay a recording at real speed; the first also kills the program that does.
+  set(timing GuiSimple.AKilledCollectionIsOfferedAndCanBeUsed GuiSimple.ThePageTheReviewAndTheProgramAgree
+             GuiSimple.TheProgramReplaysAndComputes)
+  list(JOIN timing ":" timing)
   mscal_add_test(test_gui_simple SOURCES test_gui_simple.cpp LIBS mscal_gui_lib mscal::targets opencv_calib3d opencv_imgcodecs
                  ENVIRONMENT QT_QPA_PLATFORM=offscreen
-                 ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
+                 ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0"
+                 TIMING ${timing})
   target_compile_definitions(test_gui_simple PRIVATE MSCAL_CLI="$<TARGET_FILE:mscal_cli>")
   add_dependencies(test_gui_simple mscal_cli)
   mscal_add_test(test_gui_pose SOURCES test_gui_pose.cpp LIBS mscal_gui_lib
