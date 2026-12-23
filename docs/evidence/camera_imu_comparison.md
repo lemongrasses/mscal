@@ -274,6 +274,8 @@ No method is called nearer here.
 | Rig 2 and 3 | 0.93 deg, 336 mm | 0.71 deg, 421 mm | 0.18 deg, 14.8 mm |
 
 - **Results that agree are not thereby right.** All three recordings share the camera's calibration, the board and its bend; an error of those is in all of them and does not show here.
+- **Corners of tags that reach outside the picture (KI-35) are in all the rig numbers of this document.** Such a tag is still read, with its corners put just inside the picture: 435 of 9963 pictures of the rig's recordings, about 4 %
+  (counted by another session over the rig's recordings together, not for each). All methods got these corners; whether it favours one is not known. The three recordings are to be calculated again with these tags left out and not, all methods, in one table.
 - Rig 1 and 3: the refined form agrees best. Rig 2, whose pictures are timed by arrival: only gyro attitude agrees with the others.
 
 **Beside a tape measure. A sanity check, no truth, and no ground for accepting a result; a failed check stays failed.** From two photos of the opened rig of 2026-12-22 the camera is at about (+7, +5, -3) cm from the
@@ -302,4 +304,5 @@ For planning only, measured beside other work on the PC: 1.36 MB a picture, abou
 ## Still to be written
 
 - The results of the simulated recipe, and from all runs the final form of the table "for and against".
+- Rig 1 to 3 with the tags at the picture's edge left out and not (KI-35), once that setting is in the program. For each simulated session, how many tags reach outside the picture.
 - The owner's new recordings. The choice waits for them.

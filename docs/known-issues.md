@@ -26,8 +26,9 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   (the half pixel of KI-18 taken off, which the corners used here still had; it changes no count).
 - Not noticed: those poses pass the limit on the fit (`max_view_rms_px`, 3 px), and the check made on the simulated sessions (middle turning difference) does not see it, as it is a middle value and few pictures are hit.
 - What it needs in real use: an edge that runs along a whole row or column of tags, inside the black border (13 mm wide on the rig's board), and white like the paper beside it.
-- **Not checked in the rig's recordings or in the public calibration recordings.** Whether it occurs there is not known.
-- Next: look for it in real recordings. No fix yet. One idea, not tried: compare each tag with the board fitted to the others.
+- **Looked for in real recordings (2026-12-23, rule 9h of the benchmark plan), none found:** in about 26 000 pictures with the board (rig 12-11, 12-16 and three of 12-22; EuRoC; TUM-VI) 257 tags were marked, and none was cut by a
+  cover, a hand, glare or the edge of the board. Hardly anything is held in front of the board in them, so they say little about covers. A tag partly outside the picture is another matter: KI-35.
+- Next: stays open. No fix yet. One idea, not tried: compare each tag with the board fitted to the others.
 
 ## KI-31 The fisheye fit drops either no picture or a third of them, by tiny differences — open, found 2026-12-23
 
