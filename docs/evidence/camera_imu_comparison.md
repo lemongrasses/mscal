@@ -568,6 +568,14 @@ The same settings repeat to every digit shown. On this recording the rule leaves
 - If times are again uneven or pictures lost, and only gyro attitude keeps its halves together, that speaks for it.
 - Both can stay side by side, for different recordings; the old one is not removed in either case.
 
+## The new recordings (to be described here when they are on the PC)
+
+Noted beforehand, 2026-12-23, 16:58, from the owner:
+
+- **The board is not the same as before.** The AprilGrid's middle was bulging; the owner has pressed it back before recording. The recordings of 2026-12-11, 2026-12-16 and 2026-12-22 were made with the bulging board, the new ones with the flattened one. They are not to be compared as if nothing had changed. How much it bulged and
+  how flat it is now has been asked and is not known yet.
+- **Measured with a ruler:** 494 mm across and 495 mm down, from the first tag's outer edge to the last one's. The board's file gives 496 mm. Whether that was before or after pressing is not known yet. A ruler reads to about 1 mm there.
+
 ## Still to be written
 
 - The table "for and against" in its final form: a draft stands above.
