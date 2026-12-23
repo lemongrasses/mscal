@@ -209,10 +209,15 @@ TEST_F(OldCorners, AWorkspaceFromBeforeSaysNothing) {
   EXPECT_TRUE(engine::corner_notes(engine_->store(), run, nullptr).empty());
   run.algorithm_version = "1.6.0";  // the same, calculated by this version
   EXPECT_EQ(engine::corner_notes(engine_->store(), run, nullptr).size(), 1u);
+  EXPECT_EQ(engine::result_notes(engine_->store(), run, nullptr).at(0).brief,
+            "The camera calibration used has AprilGrid corners up to half a pixel off. Calibrate the camera again, then this.");
   model::Run gyro = run;  // the second method has had the right corners from its first version on
   gyro.algorithm_id = "camera_imu.gyro_attitude", gyro.algorithm_version = algorithms::Registry::builtin().algorithm(gyro.algorithm_id)->info().version;
   EXPECT_EQ(engine::corner_notes(engine_->store(), gyro, nullptr).size(), 1u);
-  v.validator_version = "1.4.0", v.data["validation_data"]["mode"] = "split";
+  v.validator_version = "1.4.0";
+  EXPECT_EQ(engine::result_notes(engine_->store(), engine_->store().run(up.id).value(), &v).at(0).brief,
+            "Calculated with AprilGrid corners up to half a pixel off. Calibrate the camera again.");
+  v.data["validation_data"]["mode"] = "split";
   EXPECT_TRUE(engine::corner_notes(engine_->store(), engine_->store().run(up.id).value(), &v).empty());
 }
 

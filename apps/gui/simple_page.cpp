@@ -336,13 +336,14 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   notes_->setObjectName("simple_notes");
   notes_->setWordWrap(true);
   notes_->setTextInteractionFlags(Qt::TextSelectableByMouse);
+  cautions_ = new Cautions;
   command_ = new QPlainTextEdit;
   command_->setObjectName("simple_command");
   command_->setReadOnly(true);
   command_->setMaximumHeight(110);
   command_->hide();
-  panel_->also_large(result_bars_), panel_->also_large(bars_), panel_->also_large(notes_), panel_->also_large(details_btn_);
-  sl->addWidget(command_), sl->addWidget(result_bars_), sl->addWidget(bars_), sl->addWidget(notes_);
+  panel_->also_large(cautions_), panel_->also_large(result_bars_), panel_->also_large(bars_), panel_->also_large(notes_), panel_->also_large(details_btn_);
+  sl->addWidget(cautions_), sl->addWidget(command_), sl->addWidget(result_bars_), sl->addWidget(bars_), sl->addWidget(notes_);
   sl->addWidget(details_btn_), sl->addWidget(details_);
   set_details({});
   // Everything stays readable on a small screen: the side scrolls, it is never squeezed.
@@ -488,6 +489,7 @@ void SimplePage::say(const QString& headline, Tone tone, const QString& hint, co
   panel_->show_picture(BoardPicture::draws(ask));
   notes_->setText(notes.join("\n\n"));
   notes_->setVisible(!notes.isEmpty());
+  cautions_->show_lines({});
   command_->hide();
   asked_ = ask.ask;
   // The full sentence a picture stands for: also under Details. One that is open stays open while the sentence changes.
@@ -496,6 +498,15 @@ void SimplePage::say(const QString& headline, Tone tone, const QString& hint, co
   if (!behind.isEmpty() && details_btn_->isChecked()) details_->setText(behind.join("\n"));
   else if (behind.isEmpty() || details_->text() != behind.join("\n") || details_btn_->isHidden()) set_details(behind);
   mark_next();
+}
+
+void SimplePage::warn(const model::Run& run, const model::Validation& validation, QStringList& details) {
+  QStringList brief;
+  for (const auto& n : engine::result_notes(engine_->store(), run, &validation)) {
+    brief << qs(n.brief);
+    if (!details.join("\n").contains(qs(n.full))) details << "• " + qs(n.full);
+  }
+  cautions_->show_lines(brief);
 }
 
 // One button at most is the next step, and only when it can be pressed. What the page does not advise is never marked.
@@ -558,10 +569,11 @@ void SimplePage::show_idle() {
                !slot(CollectKind::CameraIntrinsics) ? "This step needs the camera's own calibration. Do step 1 and press “Use this result”."
                                                     : "The camera's calibration is out of date. Do step 1 again and press “Use this result”.");
   }
-  // After what is said of a result in use: where its sensors are, and behind "Details" the numbers that stood there right after the check.
+  // After what is said of a result in use: its warnings, where its sensors are, and behind "Details" what stood there right after the check.
   const auto drawn = [&] {
     QStringList numbers;
     if (const std::string shape = engine::board_shape_text(&s->validation); !shape.empty()) numbers << "• Board shape: " + qs(shape);
+    warn(s->run, s->validation, numbers);
     const auto pose = engine::sensor_pose(*engine_, s->run, &s->validation);
     if (pose) {
       show_pose(pose);
@@ -599,7 +611,6 @@ void SimplePage::show_idle() {
   if (!s->notices.empty()) {
     newer << "Checked by an older program. It stays in use. To apply the newer checks: check it again (Advanced) or collect again.";
   }
-  for (const auto& n : engine::corner_notes(engine_->store(), s->run, &s->validation)) newer << qs(n);
   if (s->reasons.empty() && engine::uses_lidar(kind_)) {  // the engine's own words for a candidate
     say("Candidate in use", Tone::Candidate, qs(engine::describe_slot(*engine_, *s).label) + (when.isEmpty() ? QString() : ", since " + when) + ".", newer);
     hint_->setToolTip(qs(s->active.at));  // as it is stored
@@ -624,13 +635,18 @@ void SimplePage::show_idle() {
   }
   for (const auto& r : s->reasons) said << qs(r);
   if (engine::uses_lidar(kind_) && settings_.live) why << "To collect again: LiDAR from live sensors is not available yet. Choose a recording in Settings.";
-  if (const auto* u = unfinished()) {
-    why << cut_off(*u) + (check_->isHidden() ? " It can be checked after that." : " Press “Check it” to see whether it is enough. It is checked with the board in Settings.");
-  }
+  const auto* waiting = unfinished();
+  const bool offered = waiting && !check_->isHidden();
+  if (waiting) why << cut_off(*waiting) + (offered ? " It is checked with the board in Settings." : " It can be checked after that.");
   const bool never = unusable(*s);
   if (never) save_->setEnabled(false), save_->setToolTip("The stored files of this result are not as they were saved, or cannot be read: it is not handed on.");
-  QString to_do = all.empty() ? QString("Collect and compute again.") : all.front().second.to_do;
+  const QString again = "Collect and compute again.";
+  QString to_do = all.empty() ? again : all.front().second.to_do;
   if (camera_missing()) to_do = not_valid(engine::SlotIssue::BlockedByUpstream, "camera_intrinsics").to_do;  // Start is off: nothing else can be done first
+  if (offered) {  // the blue button is "Check it", so that is what is said; what else would help is not lost
+    if (to_do != again) why << to_do;
+    to_do = "Press “Check it” to see whether the collection of " + qs(waiting->when) + " is enough, or collect again.";
+  }
   say(never ? "Do not use this result" : "Out of date", never ? Tone::Failed : Tone::Attention, to_do, why);
   if (!never) {
     drawn();
@@ -944,7 +960,6 @@ void SimplePage::poll_compute() {
   view_->set_turns(std::nullopt);
   QStringList notes, advice, details;
   for (const auto& n : result.notes) notes << qs(n);
-  for (const auto& n : engine::corner_notes(engine_->store(), run.value(), &val)) notes << qs(n);
   for (const auto& a : result.advice) advice << qs(a);
   for (const auto& d : result.details) details << "• " + qs(d);
   if (!run.value().message.empty()) details << "• " + qs(run.value().message);
@@ -957,6 +972,7 @@ void SimplePage::poll_compute() {
     // One thing to do; what else there is follows smaller.
     failed(advice.isEmpty() ? "Collect again." : advice.front(), (advice.size() > 1 ? "Also: " + advice.mid(1, 2).join("\n") : QString()).split('\n', Qt::SkipEmptyParts) + notes);
     show_pose(pose);
+    warn(run.value(), val, details);
     return set_details(details);
   }
   timer_.stop();
@@ -973,6 +989,7 @@ void SimplePage::poll_compute() {
     mark_next();
   }
   show_pose(pose);
+  warn(run.value(), val, details);
   set_details(details);
   emit changed();
 }

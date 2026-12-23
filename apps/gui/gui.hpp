@@ -51,6 +51,7 @@ namespace mscal::gui {
 class CollectView;  // below
 class Bar;  // look.hpp, as are the next two
 class StatePanel;
+class Cautions;
 class StateSign;
 enum class Tone;
 
@@ -805,6 +806,9 @@ class SimplePage : public Page {
   // `details`: lines for behind "Details", below the sentence a picture stands for.
   void say(const QString& headline, Tone tone, const QString& hint, const QStringList& notes = {}, const engine::Instruction& ask = {},
            const QStringList& details = {});
+  // What the engine warns of with a result: the short sentence with a sign right below the headline, above every bar; the whole one goes
+  // to the lines for behind "Details", unless it stands there already. After say(), which takes the last ones away.
+  void warn(const model::Run& run, const model::Validation& validation, QStringList& details);
   bool eventFilter(QObject* o, QEvent* e) override;
   void fit_side();   // type and columns by the room there is
   void mark_next();  // the one step to take next, of the buttons as they are now
@@ -839,6 +843,7 @@ class SimplePage : public Page {
   QPushButton* pose_switch_;      // to what the drawing covers, and back
   StatePanel* panel_;             // the headline, the hint and all below them
   BoardPicture* picture_of_hint_;
+  Cautions* cautions_;
   QScrollArea* side_;             // around it
   QLabel *headline_, *hint_, *notes_, *source_label_;
   QPlainTextEdit* command_;

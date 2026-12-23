@@ -282,11 +282,11 @@ class GuiLook : public ::testing::Test {
   // A result in use, as if it had been computed and adopted.
   static model::InputBinding in_use(Engine& e, model::Run r, const std::vector<std::string>& sensors, const std::vector<model::InputBinding>& inputs,
                                     const std::function<void(model::Validation&)>& change = {}) {
-    r.id = new_id("run"), r.sensors = sensors, r.inputs = inputs;
+    r.id = new_id("run"), r.task_id = new_id("task"), r.sensors = sensors, r.inputs = inputs;
     EXPECT_TRUE(e.store().begin_run(r).ok());
     r = e.store().seal_run(r).value();
     auto v = mscal::testing::pose_validation(model::Outcome::Passed);
-    v.run_id = r.id;
+    v.run_id = r.id, v.task_id = r.task_id, v.acceptance_revision = 1;
     if (change) change(v);
     v = e.store().add_validation(v).value();
     model::AdoptionEvent ev;
@@ -295,6 +295,41 @@ class GuiLook : public ::testing::Test {
     model::InputBinding in;
     in.name = "intrinsics", in.source = "active", in.slot_key = ev.slot_key, in.run_id = r.id, in.validation_id = v.id;
     return in;
+  }
+  // Its limits were changed since, and with them it did not pass: what makes a result that rests on nothing out of date.
+  static void no_longer_passes(Engine& e, const model::InputBinding& of) {
+    const auto run = e.store().run(of.run_id).value();
+    model::Task t;
+    t.id = run.task_id, t.name = "t", t.kind = run.kind, t.sensors = run.sensors, t.algorithm_id = run.algorithm_id, t.acceptance.revision = 2;
+    EXPECT_TRUE(e.store().save_task(t).ok());
+    auto v = mscal::testing::pose_validation(model::Outcome::Failed);
+    v.run_id = run.id, v.task_id = run.task_id, v.acceptance_revision = 2;
+    EXPECT_TRUE(e.store().add_validation(v).ok());
+  }
+  // Every warning with a result: sign and words whole and in view without scrolling, above the bars, with the buttons in view too.
+  void warnings_in_view(int how_many, const char* button) {
+    settle();
+    SCOPED_TRACE(headline() + " at " + std::to_string(w_->width()) + "x" + std::to_string(w_->height()));
+    const auto* scroll = page().findChild<QScrollArea*>("simple_scroll");
+    EXPECT_EQ(scroll->verticalScrollBar()->value(), 0);
+    const auto at = [&](const QWidget* x) { return QRect(x->mapTo(w_.get(), QPoint(0, 0)), x->size()); };
+    const QRect seen = at(scroll->viewport());
+    const auto rows = page().findChildren<QFrame*>("simple_caution_row");
+    ASSERT_EQ(rows.size(), how_many);
+    for (auto* row : rows) {
+      const auto* words = row->findChild<QLabel*>("simple_caution");
+      const auto* sign = row->findChild<QWidget*>("simple_caution_sign");
+      ASSERT_TRUE(row->isVisible() && words && words->isVisible() && sign && sign->isVisible());
+      EXPECT_FALSE(words->text().isEmpty());
+      EXPECT_GE(words->height(), words->heightForWidth(words->width())) << "cut off";
+      EXPECT_GE(sign->width(), words->fontMetrics().height());
+      for (const QWidget* x : {static_cast<const QWidget*>(row), static_cast<const QWidget*>(words), sign}) {
+        EXPECT_TRUE(seen.contains(at(x))) << x->objectName().toStdString() << " ends at " << at(x).bottom() << ", what is seen at " << seen.bottom();
+      }
+      for (auto* bars : page().findChildren<CollectBars*>()) if (bars->isVisible()) EXPECT_LT(at(row).bottom(), at(bars).top());
+    }
+    ASSERT_TRUE(b(button)->isVisible());
+    EXPECT_TRUE(w_->rect().contains(at(b(button))));
   }
   // Another number in a stored result, as by a hand or a bad disk.
   static void change_a_digit(const fs::path& file) {
@@ -507,20 +542,16 @@ TEST_F(GuiLook, CameraFirstAlsoWhenItsCalibrationIsOutOfDate) {
   std::string cam, imu;
   const fs::path ws = workspace([&](Engine& e, CollectSettings&) {
     cam = e.add_sensor("cam0", model::SensorRole::Camera).value().id, imu = e.add_sensor("imu0", model::SensorRole::Imu).value().id;
-    // It rests on something that has been replaced since: out of date.
-    auto old = in_use(e, mscal::testing::pose_run("lidar_camera"), {"x", cam}, {});
-    old.run_id = "run_of_before";
-    in_use(e, intrinsics(), {cam}, {old});
+    no_longer_passes(e, in_use(e, intrinsics(), {cam}, {}));
     const auto all = e.active_slots(false);
     const auto it = std::find_if(all.begin(), all.end(), [&](const auto& s) { return s.slot_key == model::slot_key("camera_intrinsics", {cam}); });
     ASSERT_NE(it, all.end());
     EXPECT_FALSE(engine::usable_as_input(*it));
-    ASSERT_EQ(it->upstream.size(), it->issues.size());
-    EXPECT_EQ(it->upstream.front(), old.slot_key);
+    EXPECT_EQ(it->issues, std::vector<engine::SlotIssue>{engine::SlotIssue::FailedReevaluation});
   });
   window(ws);
-  EXPECT_EQ(headline(), "Out of date");  // step 1 itself; what it rests on is no step of this page and not called one
-  EXPECT_EQ(page().findChild<QLabel*>("simple_notes")->text(), "The result of the LiDAR + camera calibration changed after this was computed.");
+  EXPECT_EQ(headline(), "Out of date");  // step 1 itself
+  EXPECT_EQ(page().findChild<QLabel*>("simple_notes")->text(), "This result did not pass with the limits that now apply to it.");
   page().choose(CollectKind::CameraImu);
   EXPECT_FALSE(b("simple_start")->isEnabled());
   EXPECT_EQ(headline(), "Camera first");
@@ -609,7 +640,15 @@ TEST_F(GuiLook, ABentBoardIsSaidAndItsNumbersStayUnderDetails) {
   b("simple_compute")->click();
   ASSERT_TRUE(computed("19"));
   ASSERT_EQ(headline(), "Passed") << details().toStdString();  // a note never decides
-  EXPECT_TRUE(notes().contains("The board seems bent: along its rows the two ends lie")) << notes().toStdString() << "\n" << details().toStdString();
+  const auto warned = [&] {  // the short sentence, without the marks that hold its numbers together
+    const auto* x = page().findChild<QLabel*>("simple_caution");
+    return x ? QString(x->text()).replace(QChar(0xa0), ' ') : QString();
+  };
+  const auto whole = [&] { return details().count("The board seems bent: along its rows the two ends lie"); };
+  const QString brief = warned();
+  EXPECT_TRUE(brief.startsWith("The board seems bent: ") && brief.endsWith(" along its rows, more than 3 mm. The focal length may be wrong.")) << brief.toStdString();
+  EXPECT_FALSE(notes().contains("bent")) << notes().toStdString();
+  EXPECT_EQ(whole(), 1) << details().toStdString();  // once, and nowhere else
   const auto shape = [&] {
     for (const auto& line : details().split('\n')) if (line.startsWith("• Board shape: ")) return line;
     return QString();
@@ -617,16 +656,43 @@ TEST_F(GuiLook, ABentBoardIsSaidAndItsNumbersStayUnderDetails) {
   const QString numbers = shape();
   EXPECT_FALSE(numbers.isEmpty());
   look("19_bent_passed");
+  // The smallest the window gets, and a low screen: nobody puts it into use without having had the warning in view.
+  const QSize was = w_->size();
+  for (const auto& [name, size] : {std::pair{"19_bent_passed_low", QSize(1280, 640)}, {"19_bent_passed_small", QSize(1016, 436)}}) {
+    w_->resize(size), look(name);
+    warnings_in_view(1, "simple_use");
+  }
+  w_->resize(was);
   b("simple_use")->click();
   EXPECT_EQ(headline(), "Calibrated");
-  EXPECT_TRUE(notes().contains("The board seems bent"));
+  EXPECT_EQ(warned(), brief);
+  EXPECT_FALSE(notes().contains("bent"));
+  EXPECT_EQ(whole(), 1);
   EXPECT_EQ(shape(), numbers);
   look("19_bent_in_use");
-  const QSize was = w_->size();
-  for (const auto& [name, size] : {std::pair{"19_bent_low", QSize(1280, 640)}, {"19_bent_small", QSize(1016, 436)}}) w_->resize(size), look(name);
+  for (const auto& [name, size] : {std::pair{"19_bent_low", QSize(1280, 640)}, {"19_bent_small", QSize(1016, 436)}}) {
+    w_->resize(size), look(name);
+    warnings_in_view(1, "simple_save");
+  }
   w_->resize(was);
   b("simple_details")->click();
   look("19_bent_in_use_details");
+}
+
+// Bent so much that the result does not pass: the warning is there too.
+TEST_F(GuiLook, ABentBoardIsSaidWithAResultThatDidNotPass) {
+  window(workspace());
+  source([](ScriptedDevice& d) { d.images = bent_board_images(12, false), d.repeats = 4; });
+  b("simple_start")->click();
+  ASSERT_TRUE(collected("19f"));
+  ASSERT_TRUE(b("simple_compute")->isEnabled()) << headline();
+  b("simple_compute")->click();
+  ASSERT_TRUE(computed("19f"));
+  EXPECT_EQ(headline(), "Did not pass");
+  const auto* words = page().findChild<QLabel*>("simple_caution");
+  ASSERT_NE(words, nullptr);
+  EXPECT_TRUE(words->isVisible() && words->text().startsWith("The board seems bent: ")) << words->text().toStdString();
+  look("19_bent_did_not_pass");
 }
 
 // With nothing to warn of too, and when the check could not tell; a validation from before the check has nothing to show.
@@ -654,33 +720,62 @@ TEST_F(GuiLook, TheBoardsNumbersStandUnderDetailsInEveryState) {
     if (*c.reason) EXPECT_EQ(text->text(), QString("• Board shape: ") + c.reason);
     else EXPECT_TRUE(text->text().isEmpty()) << text->text().toStdString();
     EXPECT_EQ(b("simple_details")->isVisible(), *c.reason != 0);
-    EXPECT_FALSE(page().findChild<QLabel*>("simple_notes")->text().contains("bent"));
+    EXPECT_EQ(page().findChild<QLabel*>("simple_caution"), nullptr);
   }
+}
+
+// A warning stays with a result that is out of date, and goes with one whose stored files were changed: its numbers may not be its own.
+TEST_F(GuiLook, AWarningStaysWithAResultThatIsOutOfDate) {
+  model::InputBinding of;
+  const fs::path ws = workspace([&](Engine& e, CollectSettings&) {
+    model::Run r = intrinsics();
+    r.result["translation"] = {1.5};  // something to change below
+    of = in_use(e, r, {e.add_sensor("cam0", model::SensorRole::Camera).value().id}, {}, [&](model::Validation& v) {
+      v.validator_id = e.registry().algorithm("camera_intrinsics.opencv")->info().validator_id;
+      v.validator_version = e.registry().validator(v.validator_id)->version();
+      v.data["board_shape"] = {{"state", "bent"}, {"limit_mm", 3}, {"sentence", "The board seems bent: along its columns the middle lies so."}, {"columns_mm", -4.2}, {"columns_u_mm", 0.6}};
+    });
+  });
+  const auto in_details = [&] { return page().findChild<QLabel*>("simple_details_text")->text().count("The board seems bent: along its columns"); };
+  window(ws);
+  EXPECT_EQ(headline(), "Calibrated");
+  warnings_in_view(1, "simple_save");
+  EXPECT_EQ(in_details(), 1);  // here no other line has it
+  w_.reset();
+  { no_longer_passes(*Engine::open_workspace(ws).value(), of); }
+  window(ws);
+  EXPECT_EQ(headline(), "Out of date");
+  w_->resize(1016, 436);
+  look("39_bent_and_out_of_date");
+  warnings_in_view(1, "simple_save");
+  EXPECT_EQ(in_details(), 1);
+  w_.reset();
+  change_a_digit(ws / "runs" / of.run_id / "run.json");
+  window(ws);
+  EXPECT_EQ(headline(), "Do not use this result");
+  EXPECT_EQ(page().findChild<QLabel*>("simple_caution"), nullptr);
 }
 
 // KI-32: a stored result that is not valid any more is said first, whatever else there is to say.
 TEST_F(GuiLook, AResultThatIsNotValidIsSaidBeforeAnythingElse) {
   std::string cam, imu;
   const auto notes = [&] { return page().findChild<QLabel*>("simple_notes")->text(); };
-  // Rests on something that is no longer in use.
-  const auto replaced = [](const std::string& slot) {
-    model::InputBinding in;
-    in.name = "x", in.source = "active", in.slot_key = slot, in.run_id = "run_of_before";
-    return in;
-  };
+  const auto hint = [&] { return page().findChild<QLabel*>("simple_hint")->text(); };
+  const QString limits = "This result did not pass with the limits that now apply to it.";
   const fs::path ws = workspace([&](Engine& e, CollectSettings& s) {
     s.live = true;
     cam = e.add_sensor("cam0", model::SensorRole::Camera).value().id, imu = e.add_sensor("imu0", model::SensorRole::Imu).value().id;
     const std::string lidar = e.add_sensor("lidar0", model::SensorRole::Lidar).value().id;
-    const auto in = in_use(e, intrinsics(), {cam}, {replaced(model::slot_key("lidar_camera", {lidar, cam}))});
+    const auto in = in_use(e, intrinsics(), {cam}, {});
     in_use(e, mscal::testing::pose_run("camera_imu"), {cam, imu}, {in});
-    in_use(e, mscal::testing::pose_run("lidar_imu"), {lidar, imu}, {replaced(model::slot_key("imu_noise", {imu}))});
+    no_longer_passes(e, in), no_longer_passes(e, in_use(e, mscal::testing::pose_run("lidar_imu"), {lidar, imu}, {}));
   });
   // Live sensors are chosen, which a LiDAR cannot be collected from yet.
   window(ws);
   page().choose(CollectKind::LidarImu);
   EXPECT_EQ(headline(), "Out of date");
-  EXPECT_TRUE(notes().startsWith("The result of the IMU noise calibration changed after this was computed.")) << notes().toStdString();
+  EXPECT_TRUE(notes().startsWith(limits)) << notes().toStdString();
+  EXPECT_EQ(hint(), "Collect and compute again.");
   EXPECT_TRUE(notes().contains("Choose a recording in Settings."));
   EXPECT_FALSE(b("simple_start")->isEnabled());
   EXPECT_TRUE(b("simple_save")->isEnabled());  // out of date, but what was saved
@@ -691,18 +786,23 @@ TEST_F(GuiLook, AResultThatIsNotValidIsSaidBeforeAnythingElse) {
   window(ws);
   page().choose(CollectKind::CameraIntrinsics);
   EXPECT_EQ(headline(), "Out of date");
-  EXPECT_TRUE(notes().startsWith("The result of the LiDAR + camera calibration changed")) << notes().toStdString();
-  EXPECT_TRUE(notes().contains("was cut off. Press “Check it”"));
+  EXPECT_TRUE(notes().startsWith(limits)) << notes().toStdString();
+  EXPECT_TRUE(notes().contains("was cut off. It is checked with the board in Settings.") && !notes().contains("Check it”")) << notes().toStdString();
   EXPECT_TRUE(b("simple_check")->isVisible() && b("simple_leave")->isVisible());
+  // The line under the headline and the blue button say the same.
+  EXPECT_TRUE(hint().startsWith("Press “Check it” to see whether the collection of 2026-12-22") && hint().endsWith(" is enough, or collect again.")) << hint().toStdString();
+  EXPECT_EQ(b("simple_check")->property("role").toString(), "main");
   look("37_out_of_date_and_not_finished");
   // Step 2 cannot be checked before step 1 is done: no word of a button that is not there.
   page().choose(CollectKind::CameraImu);
   EXPECT_EQ(headline(), "Out of date");
   EXPECT_FALSE(b("simple_check")->isVisible());
   EXPECT_TRUE(notes().contains("was cut off. It can be checked after that.") && !notes().contains("Check it”")) << notes().toStdString();
+  EXPECT_EQ(hint(), "Do step 1 again first, then this step.");
 }
 
-// With a valid result the order is as it was, and it is said that the result stays.
+// With a valid result the order is as it was, and it is said that the result stays. Its warnings are left out here on purpose: they would
+// be read as said of the collection, which may be of another board. They are back once the collection is checked or left.
 TEST_F(GuiLook, NotFinishedLeavesTheResultInUse) {
   const fs::path ws = workspace([&](Engine& e, CollectSettings&) { in_use(e, intrinsics(), {e.add_sensor("cam0", model::SensorRole::Camera).value().id}, {}); });
   cut_off(ws, "camera_intrinsics");

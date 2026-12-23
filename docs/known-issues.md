@@ -45,7 +45,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 
 - When: on step 3 with live sensors chosen in Settings, the page said "Choose a recording" and nothing of the result. On every step, "Not finished" came before the result.
 - What a user saw: the step's button said "out of date", but not why, nor what to do. No result was shown as better than it is.
-- Fix: such a result comes first with its reasons; the rest stands below as a note, and "Check it" is still offered. With a valid result the order is as before, and "Not finished" says that the
+- Fix: such a result comes first with its reasons; the rest stands below as a note, and "Check it" is still offered; the line under the headline then names it. With a valid result the order is as before, and "Not finished" says that the
   result in use stays in use. "Save result…" is off under "Do not use this result"; Advanced still exports it with the reasons, not as a formal result.
   Tests: `GuiLook.AResultThatIsNotValidIsSaidBeforeAnythingElse`, `GuiLook.NotFinishedLeavesTheResultInUse`.
 
@@ -115,6 +115,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   warns in all five recordings, on the rig's checkerboard not. Method, controls and every run: `docs/evidence/benchmark_plan.md`, amendments 9e and 9f.
 - **Quiet does not mean flat.** 3 mm is what the method can tell from flat on the public boards, not what harms a result: in simulation 2 mm already cost 1.3 to 1.6 % of the focal length. A twisted board (corners alternately up and down) is not judged.
 - Method and limit were fixed after seeing the data. The ruler on the rig's two boards is the first independent check. Expected: AprilGrid about 6 to 7 mm at both ends along the middle row, about 2 mm along the middle column (less certain); checkerboard under 1 mm along rows and columns.
+- On the simple page the warning stands with a sign right below the headline, above the bars, in one short sentence; the whole one is under Details.
 - Where: Advisory `board_shape` of the intrinsics validator 1.5.0. The bend along rows and columns with its uncertainty, and the twist (not judged), are always in the record and in Details; without a value they say why. Older validations do not have it.
 - The program's own code gives the values of the table on all 138 runs, to 0.0001 mm, and no value on KITTI's 120. It takes 20 ms on the PC for a run of about 50 pictures, 65 ms at most. Not measured on the Jetson.
 - Next: the ruler; a flat AprilGrid. `docs/evidence/two_boards.md`.

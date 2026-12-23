@@ -301,8 +301,13 @@ TEST_F(GuiSimple, AResultOnOldAprilGridCornersSaysSo) {
     ASSERT_TRUE(open(version));
     page().choose(CollectKind::CameraImu);
     EXPECT_EQ(headline(), "Calibrated") << text("simple_hint");
-    const bool said = text("simple_notes").find("half a pixel off (KI-18)") != std::string::npos;
-    EXPECT_EQ(said, std::string(version) == "1.2.0") << version << ": " << text("simple_notes");
+    // In short beside a sign, the whole sentence under Details.
+    const bool old = std::string(version) == "1.2.0";
+    const auto short_ones = page().findChildren<QLabel*>("simple_caution");
+    ASSERT_EQ(short_ones.size(), old ? 1 : 0) << version;
+    if (old) EXPECT_TRUE(short_ones[0]->isVisible() && short_ones[0]->text().contains("AprilGrid corners up to half a pixel off. Calibrate the camera again"));
+    EXPECT_EQ(text("simple_details_text").find("half a pixel off (KI-18)") != std::string::npos, old) << version << ": " << text("simple_details_text");
+    EXPECT_EQ(text("simple_notes").find("half a pixel"), std::string::npos) << text("simple_notes");
   }
 }
 
