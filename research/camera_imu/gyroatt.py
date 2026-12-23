@@ -68,7 +68,7 @@ def at(D, M, S, b, tq):  # attitude, integral and rate at the times tq
     Q = M[k] @ Rot.from_rotvec((0.5 * (D.w[k] + w) - b) * h[:, None]).as_matrix()
     return Q, S[k] + 0.5 * (M[k] + Q) * h[:, None, None], w - b
 
-def fit_attitude(D, Rci, b, shift, seg=10.0, iters=12, huber=2.0, sel=None, bridge=True, floor_deg=None):
+def fit_attitude(D, Rci, b, shift, seg=10.0, iters=12, huber=2.0, sel=None, bridge=True, floor_deg=None, hold_R=False):  # hold_R: R_ci is given, only bias, shift and the segments' attitudes are found
     floor_deg = ROT_FLOOR if floor_deg is None else floor_deg
     ok = (D.t + shift > D.ti[0] + 0.15) & (D.t + shift < D.ti[-1] - 0.15)
     if sel is not None: ok &= sel
@@ -87,7 +87,8 @@ def fit_attitude(D, Rci, b, shift, seg=10.0, iters=12, huber=2.0, sel=None, brid
         J = np.zeros((len(I), 3, 7 + 3 * ns)); J[:, :, :3] = Q; J[:, :, 3:6] = Si - 0; J[:, :, 6] = -np.einsum("nij,nj->ni", Q, w)
         J[np.arange(len(I))[:, None], :, 7 + 3 * g[:, None] + np.arange(3)] = -np.eye(3)
         Jw = (np.einsum("nij,njk->nik", Lw, J) * np.sqrt(wt)[:, None, None]).reshape(-1, J.shape[2]); zw = (z * np.sqrt(wt)[:, None]).reshape(-1)
-        N = Jw.T @ Jw; dx = -np.linalg.solve(N + 1e-12 * np.eye(len(N)), Jw.T @ zw)
+        if hold_R: Jw[:, :3] = 0
+        N = Jw.T @ Jw + (np.diag(np.r_[np.ones(3), np.zeros(4 + 3 * ns)]) if hold_R else 0); dx = -np.linalg.solve(N + 1e-12 * np.eye(len(N)), Jw.T @ zw)
         Rci = Rci @ Rot.from_rotvec(dx[:3]).as_matrix(); b += dx[3:6]; shift += np.clip(dx[6], -.01, .01)
         R0 = R0 @ Rot.from_rotvec(dx[7:].reshape(-1, 3)).as_matrix()
         if it > 3 and np.abs(dx[:3]).max() < 1e-7 and abs(dx[6]) < 1e-7: break
@@ -110,7 +111,7 @@ def place(D, fit):  # the camera's place with the attitude held; covariance in t
         p[k] = q; C[k] = np.linalg.inv(H); rms[k] = np.sqrt((r ** 2).mean())
     return p, C, rms
 
-def lever(D, fit, p, C, window=0.5, weight="cov", scale=None, sel=None, same_seg=True, floor=None):
+def lever(D, fit, p, C, window=0.5, weight="cov", scale=None, sel=None, same_seg=True, floor=None, raw=False):
     """scale: None (held at 1), "camera" (as mscal: on the measured path), "imu" (the other way round)."""
     floor = (LEVER_FLOOR if floor is None else floor) / PX
     t, sh, b, I = D.t[fit["I"]], fit["shift_s"], fit["bias"], fit["I"]
@@ -158,6 +159,7 @@ def lever(D, fit, p, C, window=0.5, weight="cov", scale=None, sel=None, same_seg
             fk = f_[k] + (f_[k + 1] - f_[k]) * u; pq = p_[k] + v_[k] * h1 + (2 * f_[k] + fk) / 6 * h1 ** 2
             cols.append(ap((pq[ic] - pq[ib]) / D2_ - (pq[ib] - pq[ia]) / D1_))
         A = np.concatenate([A, -np.stack(cols, 2)], 2)
+    if raw: return dict(A=A, y=y, ta=t[ia], tb=t[ib], tc=t[ic], turn=np.degrees(Rot.from_matrix(Rtc[ia].transpose(0, 2, 1) @ Rtc[ic]).magnitude()))
     if weight == "cov":
         c1, c2 = 1 / D1, 1 / D2; s = lambda v: (v ** 2)[:, None, None]
         Cy = s(c1) * C[ia] + s(c1 + c2) * C[ib] + s(c2) * C[ic] + floor ** 2 * np.eye(3)

@@ -13,7 +13,7 @@ Nothing becomes "passed" by this and no limit moves. What comes out is a candida
 
 **Accepted by the managing session on 2026-12-23, before any of it was run.** The points marked "added" below were written after that and also before any run: the managing session's three additions, and what a review of the plan found open.
 
-**Already seen, so not blind:** the distances of the three methods on 170834 with both calibrations (2424 px: today 150, refined 11, gyro attitude 12 mm; 2378 px: 103, 19, 18), and what whole boards only do there. On 174713 only the lever arm's length by today's method. So I know that 2424 px lies nearer to the CAD on 170834. **Added:** on 174713 the places of variants 1 to 6 are being calculated now, but the table script now holds back place, tape and CAD until the deciding number is in. The number that decides was chosen to be one I have not looked at.
+**Already seen, so not blind:** the distances of the three methods on 170834 with both calibrations (2424 px: today 150, refined 11, gyro attitude 12 mm; 2378 px: 103, 19, 18), and what whole boards only do there. On 174713 only the lever arm's length by today's method. So I know that 2424 px lies nearer to the CAD on 170834. **Added:** on 174713 the places of variants 1 to 6 are being calculated now, but the table script now holds back place, tape and CAD until the deciding number is in. The number that decides was chosen to be one I have not looked at. The managing session has read the rig's own two results of the day (today's method, 2378 px, the installed program 4922a9b), the place included, and gave them to the owner. That is one of the six cells per recording. It has not passed on the one of 174713, as far as this session knows.
 
 ### The variants of kind (a)
 
@@ -63,3 +63,26 @@ At the top of the result: that the distances on 170834 were known beforehand, an
 Kind (a) or (b); the camera's place in the IMU's axes; the rotation against the one with exactly parallel axes (x = +Y, y = +Z, z = +X); time shift; halves; the program's checks that fail; the number that decides; and last, the distance to the CAD stretch and the tape's point. And one sentence on how to defend it to someone who does not know the CAD.
 
 **Expected:** 2, 3 and 7 to 12 lie close together at 2424 px, about 1 to 2 cm from the CAD. The rule for bad poses helps today's method much and the others little. 2424 and 2378 px will not be told apart, or only just. 12 is the least certain, as it needs a push forward and one to the side. In b1 the error grows by little.
+
+## Result 1: can the number see the camera's place? Yes, from about 20 mm on along x and y, 40 mm along z
+
+Real-hardware recordings, 2424 px, script `research/camera_imu/e47_held.py new1 new2`, before any variant is scored. It is the check on one estimate (the Python reference of gyro attitude); no place was printed.
+
+| | 170834's extrinsic on 174713 | 174713's extrinsic on 170834 |
+|---|---|---|
+| Stretches (2 x 0.5 s, whole boards) / blocks of 10 s | 1569 / 26 | 733 / 10 |
+| Turning in a stretch: middle, 90 % below | 5.4, 15.8 deg | 6.5, 18.7 deg |
+| The number, 95 % range | 9.70 (6.99 to 12.48) mm/s | 5.27 (3.92 to 7.94) mm/s |
+
+Change of the number (mm/s) when the camera's place is moved along an IMU axis; `*`: the 95 % range of the change does not hold 0.
+
+| Axis | Held on | -40 mm | -20 | -10 | +10 | +20 | +40 |
+|---|---|---|---|---|---|---|---|
+| x (along the view) | 174713 | +3.68* | +1.32* | +0.51 | +0.05 | +0.96* | +3.61* |
+| x | 170834 | +3.17* | +0.63* | -0.11 | +0.89* | +2.20* | +4.44* |
+| y | 174713 | +4.13* | +1.78* | +0.73 | +0.97* | +2.50* | +4.68* |
+| y | 170834 | +2.83* | +0.78* | +0.31 | +0.83* | +2.02* | +4.47* |
+| z | 174713 | +1.20* | +0.22 | +0.07 | -0.06 | +0.33 | +1.31* |
+| z | 170834 | +2.20* | +0.71 | +0.17 | +0.53* | +1.10* | +2.61* |
+
+So 40 mm shows on every axis in both directions, and the number may be used. Differences of 10 mm are mostly **not** seen, so variants that lie that close together will come out as "not decided by this". 170834 has only 10 blocks, so its ranges are coarse.
