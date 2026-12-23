@@ -105,6 +105,16 @@ void camera_imu() {
   s.frames_seen = 100, s.frames_detected = s.frames_in_area = 90;
   expect(judge_camera_imu(s, 70), Ask::PressCompute, "Press Compute.");
   expect(judge_camera_imu(s, 30), Ask::KeepTurning, "Good. Keep turning about every axis until the time is full.");
+  // Turned but hardly pushed: ENOUGH all the same, with a note and the name of what it is about.
+  for (const double accel : {0.1, 1.0}) {
+    auto o = s;
+    o.accel_dynamic_rms = accel;
+    const auto v = judge_camera_imu(o, 70), early = judge_camera_imu(o, 30);
+    EXPECT_TRUE(v.enough);
+    EXPECT_EQ(v.notes.size(), accel < 0.2 ? 1u : 0u);
+    EXPECT_EQ(static_cast<int>(v.short_of), static_cast<int>(accel < 0.2 ? Missing::Pushing : Missing::Nothing));
+    EXPECT_EQ(static_cast<int>(early.short_of), static_cast<int>(Missing::Nothing));
+  }
   const auto but = [&](const std::function<void(CameraImuCaptureStatus&)>& change) {
     auto other = s;
     change(other);

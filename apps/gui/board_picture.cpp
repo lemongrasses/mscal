@@ -75,6 +75,8 @@ std::vector<Step> steps_for(const engine::Instruction& i, bool tour) {
       return {{near, false}, {tilted_in_corner(i.corner.value_or(0))}};
     }
     case Ask::TiltHere: return {{middle, false}, {tilted(middle, kTilt, 0)}, {middle, false}, {tilted(middle, 0, kTilt)}};
+    // An example of other places, near and far: which ones are still open is hatched in the live picture.
+    case Ask::MorePlaces: return {{in_corner(0)}, {{0.68, 0.5, 0.6}}, {{0.36, 0.7, 0.3}}, {{0.5, 0.3, 0.42}}};
     default: return {};
   }
 }
@@ -97,6 +99,7 @@ QString BoardPicture::caption(const engine::Instruction& i) {
     case Ask::CornerOnceMore: return "Once more into the " + corner + " corner, with the board tilted";
     case Ask::FurtherInCorner: return QString("%1 % further into the %2 corner, with the board tilted").arg(i.percent).arg(corner);
     case Ask::TiltHere: return "This one is taken: tilt the board another way";
+    case Ask::MorePlaces: return "Keep going: show the board in a few more places";
     default: return {};
   }
 }

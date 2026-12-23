@@ -19,7 +19,10 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
    orange: mscal cannot tell yet which turn that is. The axis is still asked for.
    The same place shows the other things the page asks for while you collect: the turns one after the other with a rest between them (one axis
    at a time), one after the other without a rest (keep turning until the time is full), or an orange frame that moves around a board (keep the
-   board in the middle of the picture). After **Stop** nothing moves there.
+   board in the middle of the picture). When it is ENOUGH but the rig was hardly moved, a camera is pushed there in front of a board:
+   push it **forward and back**, **left and right** and **up and down** while you keep turning. It is an example of all three: mscal does not
+   know which of them is missing. The note beside it looks mainly at up and down today (KI-40), so it can stay after you pushed the other two
+   ways well. Do not push without turning because of it: that lowers what the turning has reached. After **Stop** nothing moves there.
 4. **3 LiDAR + IMU** (from a recording for now: choose it in **Settings…**). Record where walls and corners are around the
    LiDAR, turning the rig back and forth about every axis and starting and stopping the turns, for half a minute or more.
    The picture shows the newest scan from above, with the same rings as step 2. How the IMU lies on the rig is not known here, so the small

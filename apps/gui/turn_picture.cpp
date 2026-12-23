@@ -23,6 +23,8 @@ constexpr double kToAndFro = 2.0;        // seconds; a calm example, not the spe
 constexpr double kSlower = 5.0, kFaster = 1.1;  // ... and beside it what is slower and faster
 constexpr double kRest = 0.9;            // between one axis and the next
 constexpr double kWithStops = 3.6;       // one axis, now fast, now slow
+constexpr double kPushRest = 0.3;        // between a push and the turn after it
+constexpr double kPush = 0.55;           // to each side, in the camera's lengths (rig::draw_camera)
 const QColor kOrange("#f29900"), kQuiet("#9aa0a6"), kWords("#e8eaed"), kDark("#202124");
 
 using rig::V;
@@ -32,16 +34,25 @@ constexpr std::array<engine::RigTurn, 3> kTurnOf{engine::RigTurn::Nod, engine::R
 
 double eased(double u) { return u = std::clamp(u, 0.0, 1.0), u * u * (3 - 2 * u); }
 
-double each_axis(Does d) { return d == Does::OneByOne ? kToAndFro + kRest : d == Does::StopsAndTurns ? kWithStops : kToAndFro; }
+double each_axis(Does d) {
+  return d == Does::OneByOne ? kToAndFro + kRest : d == Does::Push ? kToAndFro + kPushRest : d == Does::StopsAndTurns ? kWithStops : kToAndFro;
+}
 
 struct Moment {
   int axis = 0;          // which of the three, where all have their turn
-  double angle = 0;      // share of the swing, -1 to 1
+  double angle = 0;      // share of the swing, or of the push, -1 to 1
   bool turning = true;
+  bool push = false;  // along `axis`, not about it
 };
 
 Moment moment(Does d, double phase) {
   if (d == Does::Turn || d == Does::Slower || d == Does::Faster) return {0, std::sin(2 * M_PI * phase), true};
+  if (d == Does::Push) {  // a push, a turn, the next push: pushing alone would lower what the turning has reached
+    const int k = std::min(5, static_cast<int>(6 * phase));
+    const double t = (6 * phase - k) * each_axis(d);
+    const bool push = k % 2 == 0;
+    return {push ? (k / 2 + 2) % 3 : k / 2, t < kToAndFro ? std::sin(2 * M_PI * t / kToAndFro) : 0, true, push};  // towards the board first
+  }
   const int n = std::min(2, static_cast<int>(3 * phase));
   const double t = (3 * phase - n) * each_axis(d);
   if (d != Does::StopsAndTurns) return {n, t < kToAndFro ? std::sin(2 * M_PI * t / kToAndFro) : 0, t < kToAndFro};
@@ -185,7 +196,58 @@ void draw_board_in_middle(QPainter& g, const QRectF& room, const Moment& m) {
   g.drawRect(seen);
   g.restore();
 }
-const QString kInMiddle = "board in the middle", kNext = "then the next";
+
+// Past the camera at the board, which stands; the camera is pushed along its own axes, one after the other, and turned in between.
+void draw_push(QPainter& g, const QRectF& room, const Moment& m) {
+  constexpr double kFar = 3.3, kWide = 1.15, kHigh = 0.8, kFoot = 1.25, kUnder = 0.95, kBeside = -1.2;
+  const rig::Eye eye = rig::from_behind(48 * M_PI / 180, 16 * M_PI / 180);
+  const auto flat = [&](const V& p) { return QPointF(rig::dot(p, eye.right), rig::dot(p, eye.down)); };
+  // All that is ever drawn, so that nothing jumps from one push to the next.
+  QPolygonF all;
+  for (const double s : {-1.0, 1.0}) {
+    all << flat({s * kWide, -kHigh, kFar}) << flat({s * kWide, kFoot, kFar});
+    for (const double y : {-0.5 - kPush, 0.5 + kPush}) all << flat({s * 0.78, y, -0.4}) << flat({s * 0.78, y, 0.4});
+    for (const double x : {-0.78 - kPush, 0.78 + kPush}) all << flat({x, s * 0.5, -0.4});
+    all << flat({0, kUnder, s * 1.1}) << flat({s * 0.95, kUnder, -0.4}) << flat({kBeside, s * 0.95, -0.4});
+  }
+  all << flat({-0.78, -0.5, -0.4 - kPush}) << flat({-0.78, 0.5, -0.4 - kPush});
+  const auto along = [&](double u) {  // the arrows stand: the camera moves along them
+    V p = m.axis == 1 ? V{kBeside, 0, -0.4} : V{0, kUnder, m.axis == 0 ? -0.4 : 0.0};
+    return p[static_cast<std::size_t>(m.axis)] = 0.75 * u, p;
+  };
+  const auto around = [](int axis, double u) {  // on the side towards us
+    const double w = (axis == 0 ? -M_PI / 2 : axis == 1 ? M_PI : -M_PI / 2) + 42 * M_PI / 180 * u;
+    const auto a = static_cast<std::size_t>(axis);
+    V p{};
+    p[a] = axis == 0 ? 1.0 : axis == 1 ? 0.8 : -0.6, p[(a + 1) % 3] = 0.95 * std::cos(w), p[(a + 2) % 3] = 0.95 * std::sin(w);
+    return p;
+  };
+  for (int axis = 0; axis < 3; ++axis) {
+    for (const double u : {-1.0, -0.5, 0.0, 0.5, 1.0}) all << flat(around(axis, u));
+  }
+  const QRectF box = all.boundingRect(), in = room.adjusted(6, 4, -6, -4);
+  const double scale = std::min(in.width() / box.width(), in.height() / box.height());
+  const auto on = [&](const V& p) { return in.center() + scale * (flat(p) - box.center()); };
+  const auto quad = [&](double xa, double ya, double xb, double yb) {
+    return QPolygonF(QVector<QPointF>{on({xa, ya, kFar}), on({xb, ya, kFar}), on({xb, yb, kFar}), on({xa, yb, kFar})});
+  };
+  g.setPen(QPen(kQuiet, 3, Qt::SolidLine, Qt::FlatCap));  // what holds the board
+  g.drawLine(on({0, kHigh, kFar}), on({0, kFoot, kFar}));
+  g.drawLine(on({-0.6, kFoot, kFar}), on({0.6, kFoot, kFar}));
+  g.setPen(QPen(kDark, 1)), g.setBrush(Qt::white);
+  g.drawPolygon(quad(-kWide, -kHigh, kWide, kHigh));
+  g.setPen(Qt::NoPen), g.setBrush(kDark);
+  constexpr double cell = 0.33;
+  for (int r = 0; r < 4; ++r) {
+    for (int c = r % 2; c < 6; c += 2) g.drawPolygon(quad((c - 3) * cell, (r - 2) * cell, (c - 2) * cell, (r - 1) * cell));
+  }
+  V moved{};
+  if (m.push) moved[static_cast<std::size_t>(m.axis)] = kPush * m.angle;
+  rig::draw_camera(g, [&](const V& p) { return on({p[0] + moved[0], p[1] + moved[1], p[2] + moved[2]}); }, eye, m.axis, m.push ? 0 : kSwing * M_PI / 180 * m.angle);
+  draw_to_and_fro(g, [&](double u) { return on(m.push ? along(u) : around(m.axis, u)); });
+}
+const QString kInMiddle = "board in the middle", kNext = "then the next", kKeepTurning = "keep turning";
+constexpr std::array<const char*, 3> kPushed{"push left and right", "push up and down", "push forward and back"};  // along the camera's x, y, z
 QString about(int axis) { return QString("turn about %1").arg(QChar("xyz"[axis])); }
 }  // namespace
 
@@ -199,7 +261,7 @@ QString TurnPicture::name(engine::RigTurn t) {
   return {};
 }
 
-TurnPicture::What TurnPicture::what(const engine::CollectTurns& t, engine::Ask ask, engine::CollectKind kind) {
+TurnPicture::What TurnPicture::what(const engine::CollectTurns& t, engine::Ask ask, engine::CollectKind kind, engine::Missing short_of) {
   using engine::Ask;
   What w;
   w.axes_only = !engine::uses_camera(kind);
@@ -212,12 +274,15 @@ TurnPicture::What TurnPicture::what(const engine::CollectTurns& t, engine::Ask a
     else if (w.turn = t.turn[static_cast<std::size_t>(t.next)]; w.turn != engine::RigTurn::Unknown) w.does = ask == Ask::TurnSlower ? Does::Slower : Does::Turn;
   } else if (ask == Ask::OneAxisAtATime) {
     w.does = Does::OneByOne;
-  } else if (ask == Ask::KeepTurning || ask == Ask::KeepTurningForScans) {
+  } else if (ask == Ask::KeepTurning || ask == Ask::KeepTurningForScans || (ask == Ask::KeepMoving && w.axes_only)) {
     w.does = Does::EveryAxis;
   } else if (ask == Ask::ChangeSpeed) {
     w.does = Does::StopsAndTurns;
-  } else if (ask == Ask::KeepBoardInMiddle) {
+  } else if (ask == Ask::KeepBoardInMiddle || (ask == Ask::SeeBoardMore && !w.axes_only)) {
     w.does = Does::BoardInMiddle;
+  } else if (ask == Ask::PressCompute && short_of == engine::Missing::Pushing && !w.axes_only) {
+    w.does = Does::Push;  // while a clock is checked the page asks to keep turning: then the words of the note only
+    w.letter = {-1, -1, -1};
   }
   return w.does == Does::Nothing ? What{} : w;
 }
@@ -226,7 +291,8 @@ int TurnPicture::width_for(const QFont& f) {
   QFont bold = f;
   bold.setBold(true);
   double w = 150;
-  for (const QString& words : {name(engine::RigTurn::Nod), name(engine::RigTurn::LeftRight), name(engine::RigTurn::SidewaysTilt), kInMiddle, kNext, about(1)}) {
+  for (const QString& words : {name(engine::RigTurn::Nod), name(engine::RigTurn::LeftRight), name(engine::RigTurn::SidewaysTilt), kInMiddle, kNext, kKeepTurning, about(1),
+                               QString(kPushed[0]), QString(kPushed[1]), QString(kPushed[2])}) {
     w = std::max(w, QFontMetricsF(bold).horizontalAdvance(words) + 12);
   }
   return static_cast<int>(std::ceil(w));
@@ -254,6 +320,7 @@ double TurnPicture::seconds() const {
     case Does::EveryAxis:
     case Does::StopsAndTurns:
     case Does::BoardInMiddle: return 3 * each_axis(what_.does);
+    case Does::Push: return 6 * each_axis(what_.does);
     case Does::Nothing:
     case Does::Turn: break;
   }
@@ -273,6 +340,7 @@ QString TurnPicture::now() const {
     case Does::Slower: return name(what_.turn);
     case Does::Faster: return about(what_.axis);
     case Does::BoardInMiddle: return kInMiddle;
+    case Does::Push: return m.push ? QString(kPushed[static_cast<std::size_t>(m.axis)]) : kKeepTurning;
     case Does::StopsAndTurns: return m.turning ? "turn" : "stop";
     case Does::OneByOne:
       if (!m.turning) return kNext;
@@ -310,6 +378,7 @@ void TurnPicture::paintEvent(QPaintEvent*) {
   if (what_.does == Does::Faster) g.drawText(QRectF(0, 0, width() - 4, line), Qt::AlignRight | Qt::AlignVCenter, "faster");
   const QRectF room(0, 0, width(), height() - line);
   if (what_.does == Does::BoardInMiddle) return draw_board_in_middle(g, room, m);
+  if (what_.does == Does::Push) return draw_push(g, room, m);
   const bool one = what_.does == Does::Turn || what_.does == Does::Slower || what_.does == Does::Faster;
   if (what_.axes_only) return draw_axes_turn(g, room, font(), one ? what_.axis : m.axis, m);
   const int axis = one ? axis_of(what_.turn) : m.axis;

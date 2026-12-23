@@ -58,6 +58,23 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - **A deliberate exception, not an oversight (decided by the managing session, 2026-12-23):** the *check* of a camera calibration poses its held-out pictures with `solve_pose`, so it, too, now leaves out one with all corners on a line, and its validator version stays 1.6.0 all the same. A raised version would put "validated with ... 1.6.0; this build has ... (changed checks): validate again" on every stored result, also on the one in use, for a case that cannot change any stored validation whose `holdout_rms_px` is a number. By reading: a stored validation that did meet the case shows it, as `holdout_rms_px` has failed there with "value is not finite".
 - Not tried: a LiDAR + camera run with such a board. The synthetic scene has at most 5 corners in a line, and 12 are needed.
 
+## KI-40 The number behind "hardly moved" sees pushes up and down, but hardly the level ones — open, found 2026-12-23
+
+- What it is: `accel_dynamic_rms`, the RMS of the length of the measured acceleration minus gravity (its median length), over all of the
+  recording in which the board is in view (`src/engine/src/camera_imu_capture.cpp`). Gravity stands across a level push, so the push changes the length only at second order.
+- Calculated, not measured, for a rig that is only pushed, 20 cm to each side, there and back in 2 s: 1.40 m/s² up and down, 0.07 m/s² level.
+  With 10 cm: 0.70 and 0.02. The note "The rig was turned but hardly moved" is said below 0.2.
+- So the note can stay although the rig was pushed forward and back and sideways as it should be, and pushing only up and down takes it away
+  although the other two ways are missing. It is a mean over the whole recording, so it also goes away late.
+- What it decides: only that note with its moving picture, a hint and a line of the older capture window, and the line "translation" of the CLI.
+  Never ENOUGH, a check or a result.
+- The note's second half, "the distance between camera and IMU only poorly", is not supported by this number, nor by one for each direction: on the
+  rig's recordings such a number does not tell a good distance from a poor one (the research session's study, 2026-12-23).
+- Beside it, also calculated: pushing without turning lowers the mean of the turning. A weakest direction of 0.25 rad/s after 60 s is below the
+  0.20 it needs after about 34 s of pushing alone, and ENOUGH is taken back. The moving picture therefore turns the rig after each push.
+- Open: whether to measure it for each direction with gravity taken out, and what the note may then say. Until then no number, no limit and no
+  sentence is changed.
+
 ## KI-39 Timed by arrival, one short wait of the computer looks like an IMU gap; a test fails now and then because of it — open, found 2026-12-23
 
 - Seen: `LidarImuLive.TheRecordedStampsDoNotChangeTheVerdictOfAReplay` failed once in a suite on a loaded PC. It replays 8 s of a synthetic LiDAR + IMU recording twice at real speed, without and with the recorded
