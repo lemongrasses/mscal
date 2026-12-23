@@ -88,3 +88,42 @@ Change of the number (mm/s) when the camera's place is moved along an IMU axis; 
 | z | 170834 | +2.20* | +0.71 | +0.17 | +0.53* | +1.10* | +2.61* |
 
 So 40 mm shows on every axis in both directions, and the number may be used. Differences of 10 mm are mostly **not** seen, so variants that lie that close together will come out as "not decided by this". 170834 has only 10 blocks, so its ranges are coarse.
+
+## Result 2: the number that decides (18:59, 2026-12-23; no distance to CAD or tape read off yet)
+
+Real-hardware recordings; `e48_twelve.py`, 1569 stretches in 26 blocks on 174713, 733 in 10 blocks on 170834. Lower is better. "Against 5": the mean difference to the lowest and its 95 % range.
+
+| No. | Variant | On 174713 | On 170834 | Mean, mm/s | Against 5 | |
+|---|---|---|---|---|---|---|
+| 1 | today, 2424 px | 40.42 | 15.38 | 27.90 | +21.0 (+15.9 to +26.8) | **worse** |
+| 2 | refined, 2424 | 9.53 | 5.13 | 7.33 | +0.42 (-0.19 to +1.82) | not told apart |
+| 3 | gyro attitude, 2424 | 9.61 | 5.31 | 7.46 | +0.56 (-0.26 to +1.33) | not told apart |
+| 4 | today, 2378 px | 36.25 | 16.18 | 26.21 | +19.3 (+14.9 to +23.8) | **worse** |
+| 5 | refined, 2378 | 9.45 | 4.35 | **6.90** | | the lowest |
+| 6 | gyro attitude, 2378 | 9.80 | 4.51 | 7.15 | +0.25 (-0.92 to +0.90) | not told apart |
+| 7 | today, least number of tags | 25.53 | 11.94 | 18.73 | +11.8 (+8.0 to +19.9) | **worse** |
+| 8 | refined, least number of tags | 9.36 | 5.19 | 7.28 | +0.38 (-0.36 to +1.27) | not told apart |
+| 9 | gyro attitude, least number of tags | 9.76 | 5.18 | 7.47 | +0.57 (-0.70 to +1.53) | not told apart |
+| 10 | gyro attitude, 170834 counted evenly | 10.05 | 5.27 | 7.66 | +0.76 (-0.66 to +1.60) | not told apart |
+| 11 | gyro attitude, focal length unknown | 8.95 | 4.89 | 6.92 | +0.02 (-1.04 to +0.87) | not told apart |
+| 12 | the same, board's size unknown too | 9.65 | 4.91 | 7.28 | +0.38 (-1.12 to +1.28) | not told apart |
+
+7 to 9: the quantity of the rule was chosen on both recordings, of the same rig, board and day.
+
+- **Today's method is worse than the others, in all three forms (1, 4, 7).** It predicts the other recording three to four times worse; with the rule for bad poses about 2.7 times.
+- **Between the other nine: not decided by this.** That includes 2424 against 2378 px. They are all carried on. One estimate predicts better here, not that a method is better.
+- **A lead, not a decision, on the focal length.** Variant 11 finds, from the accelerometer, that 2424 px is too long by 1.29 % (+-0.66) on 170834 and 1.46 % (+-0.11) on 174713, so about 2389 px. That is nearer to the adopted 2378 than to 2424 px. The stated errors are those of the fit only. On 170834 it was 2424 px that lay nearer to the CAD, so this speaks **against** taking 2424 because of the CAD.
+- Variant 12 finds the board smaller than its file by 0.33 % (+-0.15) on 174713, which is 494.4 mm for 496 (the owner's ruler: 494 x 495). On 170834 it finds 2.8 % (+-0.6), which the ruler excludes. So 12 is not to be relied on for 170834.
+
+Halves, for the variants not in the program's table:
+
+| No. | 170834 | 174713 |
+|---|---|---|
+| 7 | 0.60 deg, 48.6 mm, 1.21 ms | 0.39 deg, 55.5 mm, 0.31 ms |
+| 8 | 0.13 deg, 10.5 mm, 0.88 ms | 0.09 deg, 6.3 mm, 0.01 ms |
+| 9 | 0.22 deg, 6.6 mm, 0.23 ms | 0.26 deg, 8.3 mm, 0.05 ms |
+| 10 | 0.43 deg, 6.0 mm, 0.21 ms | 0.21 deg, 8.7 mm, 0.05 ms |
+| 11 | 0.23 deg, 27.6 mm, 0.18 ms | 0.21 deg, 10.9 mm, 0.05 ms |
+| 12 | 0.23 deg, 51.1 mm, 0.18 ms | 0.21 deg, 9.6 mm, 0.05 ms |
+
+What I had expected and was wrong about: the rule for bad poses helps today's method only partly.
