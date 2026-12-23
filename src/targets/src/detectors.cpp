@@ -191,8 +191,8 @@ class AprilGridDetector final : public Detector {
     return out;
   }
 
-  // Without the tags that have a corner too near to the edge of the picture: partly outside it, a tag is still read, and its corners
-  // are put just inside (KI-35). Judged on the corners as handed out; the others do not change.
+  // A setting, off by default. Without the tags that have a corner too near to the edge of the picture: partly outside it, a tag is
+  // still read, and its corners are put just inside (KI-35). Judged on the corners as handed out; the others do not change.
   Detection away_from_the_edge(Detection all, cv::Size size) const {
     if (grid_.edge_margin_px <= 0) return all;
     Detection out;

@@ -227,7 +227,7 @@ Result<TargetConfig> from_json(const nlohmann::json& j) {
       a.tag_family = j.value("tag_family", std::string("tag36h11"));
       a.min_detected_tags = j.value("min_detected_tags", 4);
       a.subpix_window = j.value("subpix_window", 2);
-      a.edge_margin_px = j.value("edge_margin_px", 4.0);
+      a.edge_margin_px = j.value("edge_margin_px", 0.0);
       a.tag_border_bits = j.value("tag_border_bits", 0);
       a.upsample = j.value("upsample", 1);
       a.separate_corners = j.value("separate_corners", -1);

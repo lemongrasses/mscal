@@ -97,7 +97,7 @@ TEST(AprilGridCorners, AreWhereTheBoardIsInXAndInY) {
   }
 }
 
-// ---- tags at the edge of the picture (KI-35)
+// ---- tags at the edge of the picture (KI-35): what the setting does when it is set, and that nothing is left out when it is not
 
 // Nine tags of 60 px, 18 px apart, straight in front of the camera; the first tag's corner at (x, y).
 cv::Mat tags_at(double x, double y, cv::Size size) {
@@ -141,8 +141,8 @@ TEST(AprilGridEdge, ATagPartlyOutsideIsLeftOutAndTheOthersDoNotChange) {
         for (const int tag : tags_of(all)) outside_read[how] += static_cast<int>(outside.count(tag));
         for (const int tag : outside) EXPECT_EQ(left.count(tag), 0u) << tag;
         EXPECT_GE(left.size(), 4u);
-        EXPECT_EQ(unsaid.ids, kept.ids);
-        EXPECT_EQ(unsaid.image_points, kept.image_points);
+        EXPECT_EQ(unsaid.ids, all.ids);
+        EXPECT_EQ(unsaid.image_points, all.image_points);
         std::map<int, std::array<double, 2>> before;
         for (std::size_t i = 0; i < all.ids.size(); ++i) before[all.ids[i]] = all.image_points[i];
         for (std::size_t i = 0; i < kept.ids.size(); ++i) EXPECT_EQ(kept.image_points[i], before.at(kept.ids[i])) << kept.ids[i];
@@ -158,14 +158,15 @@ TEST(AprilGridEdge, ATagInsideStaysUnlessItIsNearerThanTheMargin) {
   const double extent = 3 * 60 + 2 * 18;
   for (const int separate : {0, 1}) {
     SCOPED_TRACE(separate);
-    EXPECT_EQ(tags_of(search(tags_at(5, 30, {400, 300}), separate, {}, false)), nine);
-    EXPECT_EQ(tags_of(search(tags_at(3, 30, {400, 300}), separate, {}, false)), without_left);
+    EXPECT_EQ(tags_of(search(tags_at(5, 30, {400, 300}), separate, 4, false)), nine);
+    EXPECT_EQ(tags_of(search(tags_at(3, 30, {400, 300}), separate, 4, false)), without_left);
     EXPECT_EQ(tags_of(search(tags_at(3, 30, {400, 300}), separate, 2, false)), nine);
+    EXPECT_EQ(tags_of(search(tags_at(3, 30, {400, 300}), separate, {}, false)), nine);  // not set: off
     // The other three edges: 5 px and 3 px from the last pixel's centre.
-    EXPECT_EQ(tags_of(search(tags_at(399 - 5 - extent, 30, {400, 300}), separate, {}, false)), nine);
-    EXPECT_EQ(tags_of(search(tags_at(399 - 3 - extent, 30, {400, 300}), separate, {}, false)), (std::set<int>{0, 1, 3, 4, 6, 7}));
-    EXPECT_EQ(tags_of(search(tags_at(60, 3, {400, 300}), separate, {}, false)), (std::set<int>{3, 4, 5, 6, 7, 8}));
-    EXPECT_EQ(tags_of(search(tags_at(60, 299 - 3 - extent, {400, 300}), separate, {}, false)), (std::set<int>{0, 1, 2, 3, 4, 5}));
+    EXPECT_EQ(tags_of(search(tags_at(399 - 5 - extent, 30, {400, 300}), separate, 4, false)), nine);
+    EXPECT_EQ(tags_of(search(tags_at(399 - 3 - extent, 30, {400, 300}), separate, 4, false)), (std::set<int>{0, 1, 3, 4, 6, 7}));
+    EXPECT_EQ(tags_of(search(tags_at(60, 3, {400, 300}), separate, 4, false)), (std::set<int>{3, 4, 5, 6, 7, 8}));
+    EXPECT_EQ(tags_of(search(tags_at(60, 299 - 3 - extent, {400, 300}), separate, 4, false)), (std::set<int>{0, 1, 2, 3, 4, 5}));
   }
 }
 
