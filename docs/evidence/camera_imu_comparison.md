@@ -392,9 +392,25 @@ Three numbers are tuned: A, the size of the part that follows the pose; L, over 
 *What the simulation then still does not have:* the rig's real bend and real lens error (the function is random, only its size and smoothness are matched); errors that grow with the turning speed (blur); a rolling shutter; uneven times; an error of the focal length or
 of the board's size; tags outside the picture beyond the few that occur. The program calculates with the exact lens and board.
 
+*And boards seen in part are far better than on the rig.* Turning from one picture to the next against the gyro's, middle, by the number of corners (of 144) in the poorer of the two pictures; "few" is 12 to 59, "whole" all 144 in both. Measured with the same script, simulated without any added error:
+
+| | Rig 1 | Rig 2 | Rig 3 | Simulated, session 21 |
+|---|---|---|---|---|
+| Whole | 0.022 deg | 0.049 deg | 0.040 deg | 0.014 deg |
+| Few | **1.34 deg** | **1.81 deg** | **1.41 deg** | 0.10 deg |
+
+In the simulation a cover also comes and goes at random from picture to picture, half of the pictures have one; so a slow error, too, makes the pose jump.
+
 **4. Tuning.** On session 21, which is not judged, on its first 600 pictures, drawn and read as all others. Only the five numbers are looked at; **no method is run**. Each round is one set of A, L and F; every round is recorded with its five numbers. The best is the one with
 the smallest sum of squares of log(simulated / aimed at) among those inside the band. At most 10 rounds. Then all of session 21 is drawn and measured once: it must lie inside the band. After that the three numbers are not touched. **If no round lies inside, or the whole
 session does not, nothing more is drawn** and it goes to the managing session with the numbers; noise that remembers is not used instead without a new rule.
+
+**Added at 14:20, after round 4 of the tuning and before anything of sessions 11 to 16 was drawn**, decided by the managing session on the notice that the turning condition may fail although the band holds:
+
+- After the tuning has ended, gyro attitude 1.0.0 is run **once** on the whole of session 21, and only two numbers are read: the middle turning difference and the correlation. Its calibration is not reported, and nothing is tuned on it.
+- The turning condition (0.15 to 0.35 deg) is not loosened. Errors that change over many seconds are what the methods that work from the attitude feel, and the five numbers do not show them. A set with the band right and half the rig's turning difference would be unfair the
+  other way round.
+- If session 21 holds all three conditions, sessions 11 to 16 are drawn. If not, nothing of them is drawn; another set then needs an amendment accepted before any drawing.
 
 **5. The same as in the first set:** program 38ebf08 (gyro attitude 1.0.0, no guard at the picture's edge) and the same settings; sessions 11 to 16 with the same motion, IMU data, lost pictures, covers and grey noise. The random numbers for the pose part come from a
 generator of their own, so the others stay as they were. This is checked before drawing: poses, times and covers against the kept files of the first set, value for value; the IMU data against the first set's script. If the 6 sigma rule leaves pictures out, 1.1.0 is
