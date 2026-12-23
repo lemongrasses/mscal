@@ -87,7 +87,7 @@ By reasoning only. M1 should win the single wrong picture (two pairs, under 1 % 
 | 0.5 % wrong pictures: passed | 0 | 9 | 0 | 9 |
 | 1 % wrong pictures: passed | 0 | 0 | 0 | 0 |
 
-- The 14 cases that today's check does not catch either: all 9 quiet stretches of real or simulated motion (the turning speeds agree there; too little turning is another check's job), and 5 jumps of the clock by 0.1 or 0.2 s in slowly turning recordings.
+- The 14 cases that today's check does not catch either: all 8 quiet stretches cut from real or simulated motion (the turning speeds agree there; too little turning is another check's job), and 6 jumps of the clock by 0.1 or 0.2 s in slowly turning recordings.
 - The board cut by the edge does not trouble today's check here (0.992 to 0.997). So the simulation does **not** show the rig's trouble with small pieces; only the single wrong picture shows a benefit.
 
 ## Set B (23:40, 2026-12-23; dataset replay and simulation; written before the rig's five were read): by the rule NONE of the three is worth proposing
