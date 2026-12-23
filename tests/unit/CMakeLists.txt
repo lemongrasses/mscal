@@ -8,6 +8,8 @@ mscal_add_test(test_aprilgrid_corners SOURCES test_aprilgrid_corners.cpp
 mscal_add_test(test_camera_intrinsics SOURCES test_camera_intrinsics.cpp
                LIBS mscal::algorithms mscal::targets mscal::data opencv_calib3d)
 target_include_directories(test_camera_intrinsics PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)
+mscal_add_test(test_board_shape SOURCES test_board_shape.cpp LIBS mscal::engine mscal::algorithms mscal::targets opencv_calib3d)
+target_include_directories(test_board_shape PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)
 mscal_add_test(test_engine SOURCES test_engine.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_capture SOURCES test_capture.cpp LIBS mscal::engine mscal::algorithms mscal::targets opencv_calib3d opencv_imgcodecs)
 target_include_directories(test_capture PRIVATE ${PROJECT_SOURCE_DIR}/src/algorithms/src)

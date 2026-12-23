@@ -20,9 +20,9 @@ double quantile(std::vector<double>& v, double q) {
   return *at;
 }
 
-std::string clock_fault(const std::vector<double>& host, const std::vector<double>& device, bool small_jumps) {
+std::optional<ByArrival> clock_fault(const std::vector<double>& host, const std::vector<double>& device, bool small_jumps) {
   const std::size_t n = device.size();
-  if (n < 10) return "has too few samples to tell";
+  if (n < 10) return ByArrival::TooFew;
   std::vector<double> dt;
   std::size_t same = 0, back = 0;
   for (std::size_t i = 1; i < n; ++i) {
@@ -30,11 +30,11 @@ std::string clock_fault(const std::vector<double>& host, const std::vector<doubl
     same += dt.back() == 0 ? 1 : 0;
     back += dt.back() < 0 ? 1 : 0;
   }
-  if (2 * same > n) return "stands still";
-  if (back > 0) return "goes back";
-  if (same > 0) return "repeats a time";
+  if (2 * same > n) return ByArrival::StandsStill;
+  if (back > 0) return ByArrival::GoesBack;
+  if (same > 0) return ByArrival::RepeatsATime;
   const double host_span = host.back() - host.front();
-  if (std::abs(device.back() - device.front() - host_span) > 0.5 + 0.01 * host_span) return "does not keep the computer's pace";
+  if (std::abs(device.back() - device.front() - host_span) > 0.5 + 0.01 * host_span) return ByArrival::OffPace;
   const double usual = quantile(dt, 0.5);
   // How late a sample came is known but for a constant. Where the host saw the pause too, samples were lost. Where it did
   // not, they were lost among samples that came late together, or the clock stepped: then the least late samples after
@@ -57,17 +57,17 @@ std::string clock_fault(const std::vector<double>& host, const std::vector<doubl
     const double lost = d - usual;
     if (lost > 0.5 * usual && late(i) - late(i + 1) > 0.5 * lost && moved > std::max(0.5 * lost, kDrift) &&
         moved < 1.5 * lost + kDrift) {
-      return "jumps";  // moved by more: a queue that empties
+      return ByArrival::Jumps;  // moved by more: a queue that empties
     }
     if (!small_jumps) continue;
     // What is left of the interval beside whole samples, either way: the lateness changes by the same, and stays so.
     const double part = d - std::max(1.0, std::round(d / usual)) * usual, by = part > 0 ? 1 : -1;
     if (std::abs(part) > kDrift && by * (late(i) - late(i + 1)) > 0.5 * std::abs(part) &&
         by * moved > std::max(0.5 * std::abs(part), kDrift) && by * moved < 1.5 * std::abs(part) + kDrift) {
-      return "jumps";
+      return ByArrival::Jumps;
     }
   }
-  return "";
+  return std::nullopt;
 }
 
 namespace {
@@ -138,7 +138,7 @@ bool time_by_stamps(const std::vector<std::int64_t>& written, const std::vector<
                     bool past_a_jump, StreamTimes& out) {
   StreamClock& c = out.clock;
   if (without > 0 || own.empty()) {
-    c.reason = own.empty() ? "it has no times of its own" : "some samples have no time of its own";
+    time_by_arrival(c, own.empty() ? ByArrival::NoStamps : ByArrival::SomeWithout);
     return false;
   }
   std::vector<double> host, dev;
@@ -150,16 +150,17 @@ bool time_by_stamps(const std::vector<std::int64_t>& written, const std::vector<
   for (std::size_t i = 1; i < dev.size(); ++i) steps.push_back(dev[i] - dev[i - 1]);
   bool jumps = false;
   const auto fault_of = [&](bool small_jumps) {
-    std::string f = clock_fault(host, dev, small_jumps);
-    if (f != "jumps") return f;
+    auto f = clock_fault(host, dev, small_jumps);
+    if (f != ByArrival::Jumps) return f;
     jumps = true;
-    return past_a_jump ? std::string() : f;
+    if (past_a_jump) f.reset();
+    return f;
   };
-  std::string fault = fault_of(false);
-  if (fault.empty() && unevenness(dev) > std::max(unevenness(host), 0.1 * quantile(steps, 0.5))) fault = "is less even than the arrival";
-  if (fault.empty() && !jumps) fault = fault_of(true);
-  if (!fault.empty()) {
-    c.reason = (ros_stamps ? "its ROS stamp " : "its clock ") + fault;
+  auto fault = fault_of(false);
+  if (!fault && unevenness(dev) > std::max(unevenness(host), 0.1 * quantile(steps, 0.5))) fault = ByArrival::LessEven;
+  if (!fault && !jumps) fault = fault_of(true);
+  if (fault) {
+    time_by_arrival(c, *fault, ros_stamps);
     return jumps;
   }
   const Line l = earliest_line(host, dev);
@@ -181,24 +182,26 @@ bool time_by_stamps(const std::vector<std::int64_t>& written, const std::vector<
 
 }  // namespace
 
+std::unordered_map<std::int64_t, std::optional<std::int64_t>> parse_device_stamps(std::string_view text) {
+  std::unordered_map<std::int64_t, std::optional<std::int64_t>> out;
+  each_line(text, [&](std::string_view line) {
+    const auto a = line.find(','), b = a == std::string_view::npos ? a : line.find(',', a + 1);
+    if (b == std::string_view::npos) return;
+    if (const auto w = parse_int64(line.substr(0, a))) out.emplace(*w, parse_int64(line.substr(a + 1, b - a - 1)));
+  });
+  return out;
+}
+
 StreamTimes recorded_stream_times(const fs::path& root, const fs::path& stream_dir, bool ros_stamps) {
   StreamTimes out;
   StreamClock& c = out.clock;
-  c.timed_by = "arrival";
+  time_by_arrival(c, ByArrival::NoStamps);
   const auto text = read_file(stream_dir / "device_stamps.csv");
-  if (!text.ok()) {
-    c.reason = "it has no times of its own";
-    return out;
-  }
+  if (!text.ok()) return out;
+  c.reason.clear();
   c.file = (stream_dir / "device_stamps.csv").lexically_relative(root).generic_string();
   c.sha256 = sha256_hex(text.value());
-  std::unordered_map<std::int64_t, std::int64_t> device;
-  each_line(text.value(), [&](std::string_view line) {
-    const auto a = line.find(','), b = a == std::string_view::npos ? a : line.find(',', a + 1);
-    if (b == std::string_view::npos) return;
-    const auto w = parse_int64(line.substr(0, a)), d = parse_int64(line.substr(a + 1, b - a - 1));
-    if (w && d) device.emplace(*w, *d);
-  });
+  const auto device = parse_device_stamps(text.value());
   const auto data = read_file(stream_dir / "data.csv");
   std::vector<std::int64_t> written, own;
   std::size_t without = 0;
@@ -207,8 +210,8 @@ StreamTimes recorded_stream_times(const fs::path& root, const fs::path& stream_d
       const auto w = parse_int64(line.substr(0, line.find(',')));
       if (!w) return;
       const auto it = device.find(*w);
-      if (it == device.end()) ++without;
-      else written.push_back(*w), own.push_back(it->second);
+      if (it == device.end() || !it->second) ++without;
+      else written.push_back(*w), own.push_back(*it->second);
     });
   }
   time_by_stamps(written, own, without, ros_stamps, false, out);
@@ -226,14 +229,13 @@ void LiveStreamTimes::add(std::int64_t host_ns, const std::optional<std::int64_t
 
 const StreamTimes& LiveStreamTimes::count() {
   times_ = {};
-  times_.clock.timed_by = "arrival";
   constexpr auto kLeast_ns = static_cast<std::int64_t>(kLeast_s * 1e9);
   if (without_ == host_.size()) {
-    times_.clock.reason = "it has no times of its own";
+    time_by_arrival(times_.clock, ByArrival::NoStamps);
     return times_;
   }
   if (host_.back() - host_.front() < kLeast_ns) {
-    times_.clock.reason = "too little has come to tell";
+    time_by_arrival(times_.clock, ByArrival::TooLittleYet);
     return times_;
   }
   const bool believed = jump_since_ && host_.back() - *jump_since_ >= kLeast_ns;
@@ -278,6 +280,50 @@ void StreamTimes::apply(ImuColumns& c) const {
     worst = std::max(worst, std::abs(d - c.dt_mean_s));
   }
   c.dt_max_dev_ratio = c.dt_mean_s > 0 ? worst / c.dt_mean_s : 0;
+}
+
+const std::vector<ArrivalReason>& arrival_reasons() {
+  static const std::vector<ArrivalReason> all = {
+      // No clock that failed: there is none, or it could not be told.
+      {ByArrival::NoStamps, "it has no times of its own", "it has no times of its own", false},
+      {ByArrival::SomeWithout, "some samples have no time of its own", "some samples have no time of its own", false},
+      {ByArrival::TooLittleYet, "too little has come to tell", "too little has come to tell", false},
+      {ByArrival::AsTheSettingAsks, "as the setting asks", "as the setting asks", false},
+      {ByArrival::TooFew, "its clock has too few samples to tell", "its ROS stamp has too few samples to tell", false},
+      // Stamps for every sample, and they cannot be used.
+      {ByArrival::StandsStill, "its clock stands still", "its ROS stamp stands still", true},
+      {ByArrival::GoesBack, "its clock goes back", "its ROS stamp goes back", true},
+      {ByArrival::RepeatsATime, "its clock repeats a time", "its ROS stamp repeats a time", true},
+      {ByArrival::OffPace, "its clock does not keep the computer's pace", "its ROS stamp does not keep the computer's pace", true},
+      {ByArrival::Jumps, "its clock jumps", "its ROS stamp jumps", true},
+      {ByArrival::LessEven, "its clock is less even than the arrival", "its ROS stamp is less even than the arrival", true},
+  };
+  return all;
+}
+
+void time_by_arrival(StreamClock& c, ByArrival why, bool ros_stamps) {
+  c.timed_by = "arrival", c.reason.clear(), c.failed = false;
+  for (const auto& r : arrival_reasons()) {
+    if (r.why != why) continue;
+    c.reason = ros_stamps ? r.ros : r.own, c.failed = r.failed;
+    return;
+  }
+}
+
+StreamClock recorded_clock(const nlohmann::json& diagnostics, const std::string& sensor) {
+  StreamClock c;
+  if (!diagnostics.is_object() || !diagnostics.contains("stream_times") || !diagnostics["stream_times"].is_array()) return c;
+  const auto text = [](const nlohmann::json& e, const char* key) { return e.contains(key) && e[key].is_string() ? e[key].get<std::string>() : std::string(); };
+  for (const auto& e : diagnostics["stream_times"]) {
+    if (!e.is_object() || text(e, "sensor") != sensor) continue;
+    if (const std::string by = text(e, "timed_by"); !by.empty()) c.timed_by = by;
+    c.reason = text(e, "reason");
+    for (const auto& r : arrival_reasons()) {
+      if (c.timed_by == "arrival" && (c.reason == r.own || c.reason == r.ros)) c.failed = r.failed;
+    }
+    break;
+  }
+  return c;
 }
 
 nlohmann::json to_json(const StreamClock& c) {

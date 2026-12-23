@@ -35,6 +35,13 @@ const char* on_the_rig(RigTurn t) {
 
 }  // namespace
 
+std::string by_arrival(const std::string& camera, const std::string& imu, bool collecting) {
+  if (!camera.empty() && !imu.empty()) {
+    return "The camera (" + camera + ") and the IMU (" + imu + ") " + (collecting ? "are timed by arrival now" : "were timed by arrival");
+  }
+  return std::string("The ") + (camera.empty() ? "IMU " : "camera ") + (collecting ? "is timed by arrival now (" : "was timed by arrival (") + (camera.empty() ? imu : camera) + ")";
+}
+
 // Without a default: a new name without its sentence is a compile error (-Wswitch).
 std::string sentence(const Instruction& i) {
   switch (i.ask) {
@@ -74,6 +81,8 @@ std::string sentence(const Instruction& i) {
       return "The camera and the IMU do not show the same motion. Check that both are fixed to this rig, and that the right camera and the right IMU are chosen in Settings.";
     case Ask::AgreeTooLittle:
       return "The board's motion and the IMU's agree too little. Collect again: turn more slowly and keep the whole board in the picture.";
+    case Ask::AgreeTooLittleByArrival:
+      return by_arrival(i.camera_clock, i.imu_clock, false) + ", which is less exact, and the board's motion and the IMU's agree too little. Collect again.";
     case Ask::TimesApart: return "Camera and IMU times do not overlap.";
     case Ask::LidarTimesApart: return "LiDAR and IMU times do not overlap.";
     case Ask::NoTimes: return "The IMU or the scans have no times of their own: LiDAR and IMU cannot be matched.";
@@ -81,6 +90,8 @@ std::string sentence(const Instruction& i) {
     case Ask::ImuClockFailed: return "The IMU's clock failed, so ENOUGH is taken back. Keep turning until it returns, or stop and collect again.";
     case Ask::CameraClockChecked: return "Nearly there: keep turning while the camera's clock is checked.";
     case Ask::ImuClockChecked: return "Nearly there: keep turning while the IMU's clock is checked.";
+    case Ask::CameraClockCheckedStill: return "Keep turning about 10 s more while the camera's clock is checked, then press Compute.";
+    case Ask::ImuClockCheckedStill: return "Keep turning about 10 s more while the IMU's clock is checked, then press Compute.";
     case Ask::CameraFirst: return "Stop here and calibrate the camera first: only then can the turning be counted.";
   }
   return {};

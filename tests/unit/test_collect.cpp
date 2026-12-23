@@ -449,6 +449,31 @@ TEST(CollectResultTest, AFailedCheckIsSaidInPlainWords) {
   EXPECT_EQ(r.map.width, 0);
   EXPECT_EQ(turning->same_as, "");  // no bar of the recording measures it
 
+  // The two agree too little: a clock that failed is named as after Stop, else the advice is on how to turn. The words of `stream_times` are
+  // those of runs over the rig's recordings of 2026-12-22, made before this was read from them: 1 with the IMU's, 2 with the camera's clock.
+  const auto said = [&](const char* camera, const char* imu, double correlation) {
+    run.diagnostics = Json::object();
+    for (const auto& [sensor, reason] : {std::pair("camera", camera), std::pair("IMU", imu)}) {
+      Json j = {{"sensor", sensor}, {"timed_by", *reason ? "arrival" : "ros_header"}};
+      if (*reason) j["reason"] = reason;
+      run.diagnostics["stream_times"].push_back(j);
+    }
+    v.checks = {check("correlation_peak", S::Failed, correlation, 0.9, ">=", "")};
+    const auto shown = collect_result(CollectKind::CameraImu, run, v).advice;
+    return shown.size() == 1 ? shown[0] : std::string("not one advice");
+  };
+  const std::string little = ", which is less exact, and the board's motion and the IMU's agree too little. Collect again.";
+  const std::string today = collect_advice(CollectKind::CameraImu, check("correlation_peak", S::Failed, 0.8, 0.9, ">=", ""));
+  EXPECT_NE(today.find("turn more slowly"), std::string::npos) << today;
+  EXPECT_EQ(said("", "its ROS stamp stands still", 0.8), "The IMU was timed by arrival (its ROS stamp stands still)" + little);
+  EXPECT_EQ(said("its ROS stamp jumps", "", 0.8), "The camera was timed by arrival (its ROS stamp jumps)" + little);
+  EXPECT_EQ(said("", "", 0.8), today);
+  EXPECT_EQ(said("it has no times of its own", "as the setting asks", 0.8), today);
+  EXPECT_EQ(said("its clock does what no table knows", "", 0.8), today);
+  EXPECT_EQ(said("its ROS stamp jumps", "", 0.3), today);  // that low is another motion
+  run.diagnostics = Json::object();  // a run from before the streams' clocks were recorded
+  EXPECT_EQ(collect_result(CollectKind::CameraImu, run, v).advice, std::vector<std::string>{today});
+
   // Camera: the circles of the area of use, and the corners counted as while collecting.
   run.result = {{"width", 640}, {"height", 480}};
   v.data = {{"area_of_use", {{"radius_px", 400.0}, {"supported_radius_px", 250.0}, {"principal_point", {321.0, 239.0}}}}};
@@ -574,6 +599,28 @@ TEST(CollectVerdictTest, CameraAndImuMustShowTheSameMotion) {
     EXPECT_EQ(v.next.find("Settings"), std::string::npos);
   }
   EXPECT_TRUE(at(0.92, false).enough);
+  // A clock that failed: it is named, and while collecting all below the check's limit is said, because the check times that stream by arrival too.
+  s.camera_clock.timed_by = "arrival", s.camera_clock.failed = true, s.camera_clock.reason = "its clock jumps";
+  for (const auto& [c, number] : {std::pair(0.7, "0.70"), std::pair(0.85, "0.85")}) {
+    const auto v = at(c, true);
+    EXPECT_TRUE(v.enough);
+    EXPECT_EQ(v.next, "Press Compute.");
+    EXPECT_EQ(v.notes, std::vector<std::string>{std::string("The camera is timed by arrival now (its clock jumps), and the board's motion and the IMU's agree only partly so far (") +
+                                                number + "; the result needs 0.90). The check after Stop decides."});
+    EXPECT_NE(at(c, false).next.find("The camera was timed by arrival (its clock jumps)"), std::string::npos) << at(c, false).next;
+    EXPECT_FALSE(at(c, false).enough);
+  }
+  EXPECT_TRUE(at(0.92, true).notes.empty());
+  EXPECT_TRUE(at(0.92, false).enough);
+  // Refused for something else: today's advice.
+  s.frames_in_area = 30;
+  EXPECT_EQ(at(0.85, false).next, "Keep the board in the middle of the picture while you turn the rig.");
+  s.frames_in_area = 90;
+  // By arrival because it has no stamps is no failed clock: as without.
+  s.camera_clock.failed = false, s.camera_clock.reason = "it has no times of its own";
+  EXPECT_TRUE(at(0.85, true).notes.empty());
+  EXPECT_NE(at(0.85, false).next.find("turn more slowly"), std::string::npos);
+  s.camera_clock = {};
   // With little turning the number says nothing: the turning is asked for.
   s.excitation[0] = 0.05, s.rate_rms[1] = 0.05;
   EXPECT_FALSE(has_bar(at(0.1, true)));
@@ -747,6 +794,95 @@ TEST(LidarImuLive, FromAReplayToATask) {
   EXPECT_EQ(t.value().kind, "lidar_imu");
   EXPECT_EQ(t.value().sensors, (std::vector<std::string>{r.lidar_sensor, r.imu_sensor}));
   EXPECT_NE(s.folder.filename().string().find("_lidar_imu"), std::string::npos);
+  c.value().reset();
+  engine.reset();
+  fs::remove_all(base);
+}
+
+// KI-28: LiDAR + IMU is matched by arrival (KI-21 left it so). A replay with the recorded stamps gives the same verdict as one without.
+TEST(LidarImuLive, TheRecordedStampsDoNotChangeTheVerdictOfAReplay) {
+  const fs::path base = fs::temp_directory_path() / ("mscal_li_stamps_" + new_id("t"));
+  const fs::path seq = lidar_imu_recording(base / "seq", 8);
+  devices::ReplayOptions rig;  // each sensor with its own clock and delay
+  rig.speed = 0, rig.streams = {"lidar0", "imu0"};
+  rig.clocks["lidar0"] = {50, 20, 0, 0.012, 0.002};
+  rig.clocks["imu0"] = {900, -30, 0, 0.001, 0.0002};
+  RecordRequest rec;
+  rec.options.out_dir = base / "rec", rec.options.wait_when_full = true, rec.options.min_free_bytes = 1 << 20;
+  ASSERT_TRUE(record(*devices::make_replay_device(seq, "auto", rig).value(), rec).ok());
+  auto engine = Engine::create_workspace(base / "ws", "li", model::WorkspaceKind::Project).value();
+  CollectRequest r;
+  r.kind = CollectKind::LidarImu;
+  r.lidar_sensor = collect_sensor(*engine, model::SensorRole::Lidar).value();
+  r.imu_sensor = collect_sensor(*engine, model::SensorRole::Imu).value();
+  r.min_free_bytes = 1 << 20;
+  std::vector<CollectStatus> got;
+  for (const bool stamps : {false, true}) {
+    devices::ReplayOptions ro;
+    ro.speed = 1, ro.streams = {"lidar0", "imu0"}, ro.recorded_stamps = stamps;
+    auto c = Collector::start(*engine, devices::make_replay_device(base / "rec", "auto", ro).value(), r);
+    ASSERT_TRUE(c.ok()) << c.error().to_string();
+    CollectStatus s;
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(120);
+    do {
+      s = c.value()->status();
+      std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    } while (s.state != CollectState::Ready && s.state != CollectState::Failed && std::chrono::steady_clock::now() < end);
+    ASSERT_EQ(s.state, CollectState::Ready) << s.error;
+    std::printf("  %s:", stamps ? "recorded stamps" : "without");
+    for (const auto& b : s.verdict.bars) std::printf(" %s %.4f (%s)", b.id.c_str(), b.progress, b.text.c_str());
+    std::printf("; %zu scans, %zu IMU samples, %s\n", s.lidar_scans, s.imu_samples, s.verdict.next.c_str());
+    got.push_back(s);
+  }
+  EXPECT_EQ(got[0].lidar_scans, got[1].lidar_scans);
+  EXPECT_EQ(got[0].imu_samples, got[1].imu_samples);
+  EXPECT_EQ(got[0].verdict.enough, got[1].verdict.enough);
+  EXPECT_EQ(got[0].verdict.next, got[1].verdict.next);
+  EXPECT_EQ(got[0].warnings, got[1].warnings);
+  ASSERT_EQ(got[0].verdict.bars.size(), got[1].verdict.bars.size());
+  // Without them each sample is timed when it is handed on, which the computer does a little late; with them exactly as recorded.
+  for (std::size_t i = 0; i < got[0].verdict.bars.size(); ++i) EXPECT_NEAR(got[0].verdict.bars[i].progress, got[1].verdict.bars[i].progress, 0.02) << got[0].verdict.bars[i].id;
+  engine.reset();
+  fs::remove_all(base);
+}
+
+TEST(LidarImuLive, AnImuClockThatStandsStillIsSaidOfTheLidar) {
+  const fs::path base = fs::temp_directory_path() / ("mscal_li_still_" + new_id("t"));
+  const fs::path seq = lidar_imu_recording(base / "seq", 3);
+  RecordRequest rec;
+  rec.options.out_dir = base / "rec", rec.options.wait_when_full = true, rec.options.min_free_bytes = 1 << 20;
+  devices::ReplayOptions ro;
+  ro.speed = 0, ro.streams = {"lidar0", "imu0"};
+  ro.clocks["lidar0"] = {0, 0, 0, 0.012, 0.002}, ro.clocks["imu0"] = {0, 0, 0, 0.001, 0.0002};
+  ASSERT_TRUE(record(*devices::make_replay_device(seq, "auto", ro).value(), rec).ok());
+  const fs::path stamps = base / "rec" / "mav0" / "imu0" / "device_stamps.csv";
+  std::istringstream in(read_file(stamps).value());
+  std::ostringstream still;
+  for (std::string l; std::getline(in, l);) {
+    const auto a = l.find(','), b = a == std::string::npos ? a : l.find(',', a + 1);
+    still << (l.empty() || l[0] == '#' || b == std::string::npos ? l : l.substr(0, a + 1) + "315964782000000000" + l.substr(b)) << "\n";
+  }
+  std::ofstream(stamps) << still.str();
+  auto engine = Engine::create_workspace(base / "ws", "li", model::WorkspaceKind::Project).value();
+  CollectRequest r;
+  r.kind = CollectKind::LidarImu;
+  r.lidar_sensor = collect_sensor(*engine, model::SensorRole::Lidar).value();
+  r.imu_sensor = collect_sensor(*engine, model::SensorRole::Imu).value();
+  r.min_free_bytes = 1 << 20;
+  ro = {}, ro.speed = 0, ro.streams = {"lidar0", "imu0"}, ro.recorded_stamps = true;
+  auto c = Collector::start(*engine, devices::make_replay_device(base / "rec", "auto", ro).value(), r);
+  ASSERT_TRUE(c.ok()) << c.error().to_string();
+  CollectStatus s;
+  const auto end = std::chrono::steady_clock::now() + std::chrono::seconds(120);
+  do {
+    s = c.value()->status();
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+  } while (s.state != CollectState::Ready && s.state != CollectState::Failed && std::chrono::steady_clock::now() < end);
+  ASSERT_EQ(s.state, CollectState::Ready) << s.error;
+  std::string all;
+  for (const auto& w : s.warnings) all += w + "\n";
+  EXPECT_NE(all.find("timestamps stand still, so the time its data arrived is used. The time offset between LiDAR and IMU will be inexact."), std::string::npos) << all;
+  EXPECT_EQ(all.find("camera"), std::string::npos) << all;
   c.value().reset();
   engine.reset();
   fs::remove_all(base);
@@ -1347,6 +1483,7 @@ TEST_F(CollectTest, ALateSampleIsNotAMissingOne) {
     for (const auto& w : s.warnings) all += w + "\n";
     EXPECT_EQ(all.find("IMU data is missing") != std::string::npos, k.missing) << all;
     EXPECT_EQ(all.find("timestamps stand still") != std::string::npos, k.frozen) << all;
+    EXPECT_EQ(all.find("The time offset between camera and IMU will be inexact.") != std::string::npos, k.frozen) << all;
     if (k.gap_s > 0) {
       const auto at = all.find("about ");
       ASSERT_NE(at, std::string::npos) << all;
@@ -1481,9 +1618,22 @@ TEST(CollectVerdictTest, EnoughWhileAClockIsUnsure) {
   EXPECT_FALSE(judge_camera_imu(unsure, 70).enough);
   EXPECT_FALSE(judge_camera_imu(unsure, 30).enough);  // nor does what the session said before the time was full count
   EXPECT_EQ(judge_camera_imu(unsure, 30).next, "Good. Keep turning about every axis until the time is full.");
-  EXPECT_TRUE(judge_camera_imu(unsure, 70, true).enough);
   auto left = s;
   left.camera_clock.timed_by = "arrival";
+  // ENOUGH stays while the clock is suspected, and what to do changes: before, and after the clock is believed or left, it is "Press Compute.".
+  for (const CameraImuCaptureStatus* after : {&s, &left}) {
+    ClockWatch w;
+    bool said = false;
+    using Step = std::pair<const CameraImuCaptureStatus*, Ask>;
+    for (const auto& [status, ask] : {Step(&s, Ask::PressCompute), Step(&unsure, Ask::CameraClockCheckedStill), Step(after, Ask::PressCompute)}) {
+      auto now = judge_camera_imu(*status, 70, said);
+      w.watch(*status, said, now);
+      EXPECT_TRUE(now.enough);
+      EXPECT_EQ(static_cast<int>(now.ask.ask), static_cast<int>(ask)) << now.next;
+      EXPECT_EQ(now.notes, std::vector<std::string>{});
+      said = now.enough;
+    }
+  }
   ClockWatch watch;
   auto v = judge_camera_imu(s, 70);
   watch.watch(s, false, v);

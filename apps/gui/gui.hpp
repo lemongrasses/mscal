@@ -782,6 +782,7 @@ class SimplePage : public Page {
   void leave_unfinished();
   void review();  // the pictures of the calibration shown; a changed choice is calculated at once
   void set_source(std::function<Result<std::unique_ptr<devices::Device>>(engine::CollectKind)> f) { source_ = std::move(f); }
+  void show_status(const engine::CollectStatus& s);  // what the page says of a collection
   std::size_t looked_at() const { return collector_ ? collector_->status().analysed : 0; }  // pictures of this collection
 
  signals:
@@ -792,7 +793,6 @@ class SimplePage : public Page {
   void save_result();
   void poll();
   void poll_compute();
-  void show_status(const engine::CollectStatus& s);
   bool make_request(engine::CollectRequest& req);
   const engine::UnfinishedCollection* unfinished() const;  // of the calibration chosen; nullptr: none
   bool make_task();                        // task_id_ over the recording just checked
@@ -808,6 +808,7 @@ class SimplePage : public Page {
   bool eventFilter(QObject* o, QEvent* e) override;
   void fit_side();   // type and columns by the room there is
   void mark_next();  // the one step to take next, of the buttons as they are now
+  engine::Ask asked_ = engine::Ask::Other;  // what the page asks for now
   void show_idle();
   void show_gate(const engine::LiveGate& g);
   void set_stage(Stage s);

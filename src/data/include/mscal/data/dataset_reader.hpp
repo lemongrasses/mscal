@@ -108,6 +108,8 @@ struct StreamClock {
   std::string timed_by = "recording";
   std::string reason;                  // "arrival": why not its own, e.g. "its clock stands still"
   std::string file, sha256;            // the device stamps read (relative to the dataset), whether used or not
+  bool failed = false;                 // "arrival": there are stamps for every sample, and that clock cannot be used
+  std::string failure() const { return failed ? reason : std::string(); }
   bool by_stamps() const { return timed_by == "own" || timed_by == "ros_header"; }
   // by_stamps() only: time = host_ns + (stamp - device_ns) / (1 + drift).
   double drift_ppm = 0, drift_std_ppm = 0;  // the device's clock against the computer's; standard deviation
@@ -145,7 +147,23 @@ class LiveStreamTimes {
   std::optional<std::int64_t> jump_since_;  // host time from which a jump was seen, or could have been
   StreamTimes times_;
 };
+// Why a stream is timed by arrival. The words for each stand in one table (arrival_reasons()), which writes them and reads them back: a
+// record holds only the words, and from them it is told whether the stream's clock failed.
+enum class ByArrival { NoStamps, SomeWithout, TooLittleYet, AsTheSettingAsks, TooFew, StandsStill, GoesBack, RepeatsATime, OffPace, Jumps, LessEven };
+struct ArrivalReason {
+  ByArrival why;
+  const char* own;  // of the device's stamps
+  const char* ros;  // of ROS header stamps
+  bool failed;      // StreamClock::failed
+};
+// The first row of a reason is what is written. When its words change, the old ones stay as a further row: old records have them.
+const std::vector<ArrivalReason>& arrival_reasons();
+void time_by_arrival(StreamClock& clock, ByArrival why, bool ros_stamps = false);
+
 nlohmann::json to_json(const StreamClock& clock);
+// Of one stream ("camera", "IMU") from a run's diagnostics: what times it, the reason and whether its clock failed. Words that are not in
+// the table, or none, are no failed clock. As a default StreamClock when the run does not say (older runs).
+StreamClock recorded_clock(const nlohmann::json& diagnostics, const std::string& sensor);
 // "by its own clock", "by arrival (its clock stands still)"; "" where there was no choice.
 std::string timed_by_text(const StreamClock& clock);
 // "Timed: camera by its own clock, IMU by arrival (its clock stands still)", from a run's diagnostics: "stream_times" is
@@ -175,6 +193,12 @@ class DatasetReader {
   virtual StreamTimes stream_times(const std::string& stream) const {
     (void)stream;
     return {};
+  }
+  // The stamps the devices gave the samples of a stream, by the time in the data; nullopt for a sample that came without one. No map:
+  // not a recording by mscal on host receive time, or one without them. They are as recorded: whether that clock runs is stream_times().
+  virtual std::optional<std::unordered_map<std::int64_t, std::optional<std::int64_t>>> device_stamps(const std::string& stream) const {
+    (void)stream;
+    return std::nullopt;
   }
   // Every file this reader consumes (for fingerprinting), absolute paths.
   virtual std::vector<fs::path> files() const = 0;

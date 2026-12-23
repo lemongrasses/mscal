@@ -58,7 +58,12 @@ struct CameraImuCaptureStatus {
   double least_correlation() const { return collecting && required_correlation > kBelongTogether ? kBelongTogether : required_correlation; }
   bool turned_enough() const { return as_the_run && pairs_looked_at >= kMinPairs && excitation[0] >= required_rad_s; }
   bool motions_differ() const { return turned_enough() && correlation < least_correlation(); }
-  bool agree_only_partly() const { return collecting && turned_enough() && !motions_differ() && correlation < kAgreeWell && correlation < required_correlation; }
+  // A stream whose clock failed is timed by arrival now and after Stop, so the number is of the same kind as the check's: then all below its
+  // limit is said. Otherwise it comes out lower than the check's, and only what is well below.
+  bool clock_failed() const { return camera_clock.failed || imu_clock.failed; }
+  bool agree_only_partly() const {
+    return collecting && turned_enough() && !motions_differ() && correlation < required_correlation && (clock_failed() || correlation < kAgreeWell);
+  }
   // While collecting: which turn each IMU axis is, only when how the IMU lies against the camera is sure enough (kSureDeg) and the
   // camera is upright; Unknown otherwise. It names a turn and decides nothing.
   std::array<RigTurn, 3> turn{};
@@ -94,6 +99,9 @@ struct CameraImuCaptureStatus {
   std::size_t frames_in_area = 0;
   std::size_t corners_in_area = 0, corners_beyond = 0;
 };
+
+// For motions_differ(): what is asked for then. A clock that failed is named instead of how the rig was turned.
+Instruction differing_motions(const CameraImuCaptureStatus& s);
 
 struct CameraImuReviewOptions {
   // As the camera_imu task will have them; a given task's values are used when these are left empty / 0.

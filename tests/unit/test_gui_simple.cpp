@@ -1031,6 +1031,18 @@ TEST_F(GuiSimple, DetailsSayWhatTimesTheCameraAndTheImu) {
     d.images = board_images(40), d.with_imu = true, d.finite = false;
     d.go_on = [] { return true; };  // until Stop
   });
+  // ENOUGH while a clock is checked: Compute can be pressed, but is marked as the next step only before and after.
+  engine::CollectStatus st;
+  st.state = engine::CollectState::Recording, st.verdict.enough = true;
+  for (const auto ask : {engine::Ask::PressCompute, engine::Ask::CameraClockCheckedStill, engine::Ask::PressCompute, engine::Ask::ImuClockCheckedStill, engine::Ask::PressCompute}) {
+    st.verdict.ask = {ask}, st.verdict.next = engine::sentence({ask});
+    page().show_status(st);
+    EXPECT_EQ(headline(), "ENOUGH");
+    EXPECT_EQ(text("simple_hint"), st.verdict.next);
+    EXPECT_TRUE(b("simple_compute")->isEnabled());
+    EXPECT_EQ(b("simple_compute")->property("role").toString().toStdString(), ask == engine::Ask::PressCompute ? "main" : "") << st.verdict.next;
+    if (ask == engine::Ask::CameraClockCheckedStill) shot("ci_0_clock_checked");
+  }
   const auto says_both = [&] {
     const std::string t = text("simple_details_text");
     return t.find("• Camera: timed by arrival (it has no times of its own)") != std::string::npos && t.find("• IMU: timed by ") != std::string::npos;

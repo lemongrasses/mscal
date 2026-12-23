@@ -253,7 +253,7 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   // Without the camera's calibration there are no poses, and what the run will count of the turning is not known.
   const bool calibrated = s.intrinsics_adopted && !s.intrinsics_stale;
   const bool full = s.enough && std::all_of(v.bars.begin(), v.bars.end(), [](const CollectBar& b) { return b.ok; });
-  const bool wait = full && (s.camera_unsure || s.imu_unsure) && !said_enough;
+  const bool unsure = s.camera_unsure || s.imu_unsure, wait = full && unsure && !said_enough;
   v.enough = full && calibrated && !wait;
   const auto weakest = std::min_element(s.rate_rms.begin(), s.rate_rms.end());
   CollectTurns turns;
@@ -270,22 +270,24 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
     tell(v, {Ask::OneAxisAtATime});
     turns.one_at_a_time = true;
   }
-  else if (s.motions_differ() && s.correlation < CameraImuCaptureStatus::kBelongTogether) {
-    tell(v, {Ask::NotTheSameMotion});
-  } else if (s.motions_differ()) {
-    tell(v, {Ask::AgreeTooLittle});
-  } else if (duration_s < kMinCameraImuSeconds) tell(v, {Ask::KeepTurning});
+  else if (s.motions_differ()) tell(v, differing_motions(s));
+  else if (duration_s < kMinCameraImuSeconds) tell(v, {Ask::KeepTurning});
   else if (!full && s.overlap_s <= 0) tell(v, {Ask::TimesApart});
   else if (!unbroken) tell(v, {Ask::MoreWithoutGaps});
   else if (!full) tell(v, {Ask::SeeBoardMore});
   else if (!calibrated) tell(v, {Ask::CameraFirst});
   else if (wait) tell(v, {s.camera_unsure ? Ask::CameraClockChecked : Ask::ImuClockChecked});
+  // ENOUGH stays, but the page does not send the user on yet: if the clock did jump, the check after Stop times that stream by arrival.
+  else if (unsure) tell(v, {s.camera_unsure ? Ask::CameraClockCheckedStill : Ask::ImuClockCheckedStill});
   else tell(v, {Ask::PressCompute});
   if (s.frames_seen > 0) v.turns = turns;
   if (s.resting && s.pairs_looked_at > 0) v.notes.push_back("Keep turning until you press Stop: standing still lowers what has been measured.");
   if (!s.intrinsics_adopted) v.notes.push_back("Calibrate the camera first: this step needs its result.");
   else if (s.intrinsics_stale) v.notes.push_back("The camera calibration in use is out of date: calibrate the camera again first.");
-  if (v.enough && s.agree_only_partly()) {
+  if (v.enough && s.agree_only_partly() && s.clock_failed()) {
+    v.notes.push_back(by_arrival(s.camera_clock.failure(), s.imu_clock.failure(), true) + ", and the board's motion and the IMU's agree only partly so far (" +
+                      fmt("%.2f; the result needs %.2f", s.correlation, s.required_correlation) + "). The check after Stop decides.");
+  } else if (v.enough && s.agree_only_partly()) {
     v.notes.push_back("The board's motion and the IMU's agree only partly so far (" + fmt("%.2f; the result needs %.2f", s.correlation, s.required_correlation) +
                       "). Turn more slowly and keep the whole board in the picture. The check after Stop decides.");
   }
@@ -438,6 +440,12 @@ CollectResult collect_result(CollectKind kind, const model::Run& run, const mode
           c.value.get<double>() + any_two - reached >= c.threshold.get<double>()) {
         a = "Bring the board into the corners of the picture more than once: the pictures that reach far enough are all from one moment.";
       }
+      if (kind == CollectKind::CameraImu && c.id == "correlation_peak" && c.status == model::CheckStatus::Failed && c.value.is_number()) {
+        CameraImuCaptureStatus s;  // as the page after Stop says it, when a clock failed
+        s.correlation = c.value.get<double>();
+        s.camera_clock = data::recorded_clock(run.diagnostics, "camera"), s.imu_clock = data::recorded_clock(run.diagnostics, "IMU");
+        if (const Instruction i = differing_motions(s); i.ask == Ask::AgreeTooLittleByArrival) a = sentence(i);
+      }
       if (!r.passed && !a.empty() && std::find(r.advice.begin(), r.advice.end(), a) == r.advice.end()) r.advice.push_back(a);
       r.details.push_back((c.title.empty() ? c.id : c.title) + (c.reason.empty() ? "" : ": " + c.reason));
     } else if (!p || !p->shown) {
@@ -468,6 +476,7 @@ CollectResult collect_result(CollectKind kind, const model::Run& run, const mode
     }
     r.bars.push_back(std::move(b));
   }
+  if (const std::string shape = board_shape_text(&validation); !shape.empty()) r.details.push_back("Board shape: " + shape);
   std::stable_partition(r.bars.begin(), r.bars.end(), [](const CollectBar& b) { return !b.ok; });
   r.notes = collect_result_notes(kind, run, validation);
   const Json centre = area.is_object() ? area.value("principal_point", Json()) : Json();
@@ -574,6 +583,7 @@ Result<std::unique_ptr<devices::Device>> replay_source(const fs::path& dataset, 
   if (!ds.ok()) return ds.error();
   devices::ReplayOptions ro;
   ro.speed = 1;
+  ro.recorded_stamps = true;
   const auto take = [&](const char* of) {
     for (const auto& s : ds.value().streams) {
       if (s.kind == of) return ro.streams.push_back(s.name), true;
@@ -1238,8 +1248,8 @@ struct Collector::Impl final : RecordObserver {
   std::vector<std::string> data_warnings() const {  // under mu
     std::vector<std::string> w;
     if (imu_device_stamps > 50 && imu_device_stuck * 2 > imu_device_stamps) {
-      w.push_back("The IMU's own timestamps stand still, so the time its data arrived is used. The time offset between camera and IMU "
-                  "will be inexact. A GNSS-timed IMU does this until it has satellite time.");
+      w.push_back(std::string("The IMU's own timestamps stand still, so the time its data arrived is used. The time offset between ") +
+                  (uses_lidar(req.kind) ? "LiDAR" : "camera") + " and IMU will be inexact. A GNSS-timed IMU does this until it has satellite time.");
     }
     const auto missing = [&](std::size_t lost, std::size_t got, const char* what) {
       if (lost == 0) return;

@@ -8,8 +8,10 @@
 #include <fstream>
 #include <iterator>
 #include <mutex>
+#include <optional>
 #include <random>
 #include <thread>
+#include <unordered_map>
 
 #include <opencv2/core.hpp>
 #include <opencv2/imgcodecs.hpp>
@@ -71,7 +73,8 @@ struct ReplayEvent {
   std::int64_t t = 0;   // dataset time [ns] (0: unknown)
   int kind = 0;         // 0 image, 1 imu, 2 cloud
   std::size_t stream = 0, index = 0;
-  std::int64_t host_rel = 0, device = 0;  // simulated clocks: host receive time since the start, device stamp
+  std::int64_t host_rel = 0;  // simulated clocks, recorded stamps: host receive time since the start
+  std::optional<std::int64_t> device{};  // and the device stamp
 };
 
 class ReplayDevice final : public ThreadedDevice {
@@ -80,6 +83,7 @@ class ReplayDevice final : public ThreadedDevice {
       : reader_(std::move(reader)), path_(std::move(path)), opt_(std::move(opt)) {}
 
   Status load() {
+    if (opt_.recorded_stamps && !opt_.clocks.empty()) return make_error("device.replay", "a replay has the recorded stamps or simulated clocks, not both");
     const std::string clock = "dataset:" + path_.filename().string();
     for (const auto& si : reader_->streams()) {
       if (si.kind != "images" && si.kind != "imu" && si.kind != "lidar") continue;
@@ -117,6 +121,7 @@ class ReplayDevice final : public ThreadedDevice {
     }
     std::stable_sort(events_.begin(), events_.end(), [](const ReplayEvent& a, const ReplayEvent& b) { return a.t < b.t; });
     if (!opt_.clocks.empty()) simulate_clocks();
+    if (opt_.recorded_stamps) take_recorded_stamps();
     for (auto& d : streams_) {
       std::size_t n = 0;
       std::int64_t first = 0, last = 0;
@@ -142,6 +147,7 @@ class ReplayDevice final : public ThreadedDevice {
                                        {"latency_s", c.latency_s}, {"latency_jitter_s", c.latency_jitter_s}};
     }
     if (!opt_.clocks.empty()) out["seed"] = opt_.seed;
+    if (opt_.recorded_stamps) out["recorded_stamps"] = simulated_;
     return out;
   }
 
@@ -177,6 +183,29 @@ class ReplayDevice final : public ThreadedDevice {
     simulated_ = true;
   }
 
+  // The events are in the order they arrived in already.
+  void take_recorded_stamps() {
+    const auto first = std::find_if(events_.begin(), events_.end(), [](const ReplayEvent& e) { return e.t != 0; });
+    if (first == events_.end()) return;
+    const std::int64_t t0 = first->t;
+    std::vector<std::optional<std::unordered_map<std::int64_t, std::optional<std::int64_t>>>> stamps;
+    for (auto& d : streams_) {
+      stamps.push_back(reader_->device_stamps(d.name));
+      if (stamps.back()) d.device_clock = "unknown", simulated_ = true;  // no longer the dataset's time
+    }
+    if (!simulated_) return;
+    for (auto& e : events_) {
+      if (e.t == 0) continue;
+      e.host_rel = e.t - t0;
+      const auto& s = stamps[e.stream];
+      if (!s) {
+        e.device = e.t;
+      } else if (const auto it = s->find(e.t); it != s->end()) {
+        e.device = it->second;
+      }
+    }
+  }
+
   void run(StreamSink& sink) override {
     const std::int64_t start = steady_now_ns();
     std::int64_t t0 = 0;
@@ -192,7 +221,7 @@ class ReplayDevice final : public ThreadedDevice {
       }
       Stamp st;
       st.host_ns = simulated_ && e.t != 0 ? start + e.host_rel : steady_now_ns();
-      if (e.t != 0) st.device_ns = simulated_ ? e.device : e.t;
+      if (e.t != 0) st.device_ns = simulated_ ? e.device : std::optional<std::int64_t>(e.t);
       const std::string& name = streams_[e.stream].name;
       if (e.kind == 0) emit_image(sink, name, st, images_.at(e.stream)[e.index].path);
       else if (e.kind == 1) {
@@ -236,7 +265,7 @@ class ReplayDevice final : public ThreadedDevice {
   ReplayOptions opt_;
   std::vector<StreamDesc> streams_;
   std::vector<ReplayEvent> events_;
-  bool simulated_ = false;
+  bool simulated_ = false;  // host_rel and device of the events say when each comes and with which stamp
   std::map<std::size_t, std::vector<data::ImageFrame>> images_;
   std::map<std::size_t, data::ImuColumns> imu_;
   std::map<std::size_t, std::vector<data::CloudFrame>> clouds_;

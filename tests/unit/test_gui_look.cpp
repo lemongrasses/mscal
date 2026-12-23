@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <fstream>
 #include <map>
@@ -59,6 +60,51 @@ const std::map<std::string, Tone> kTones{
     {"Passed", Tone::Passed}, {"Calibrated", Tone::Passed},  // only these two
     {"Passed, as a candidate", Tone::Candidate}, {"Candidate in use", Tone::Candidate},
     {"Cannot start", Tone::Failed}, {"Stopped", Tone::Failed}, {"Nothing recorded", Tone::Failed}, {"Did not pass", Tone::Failed}, {"Cannot compute", Tone::Failed}, {"Do not use this result", Tone::Failed}};
+
+// The pictures of board_images_with_margin(), or four that reach far out, of a board whose two ends lie `bend_mm` behind its middle along
+// the rows: every ray of the camera meets the curved board, not a plane.
+std::vector<cv::Mat> bent_board_images(double bend_mm, bool far_out) {
+  const cv::Size size(640, 480);
+  const double square = 0.03, w = 8 * square, h = 5 * square;
+  auto poses = far_out ? mscal::testing::random_poses(400, w, h, 22) : mscal::testing::random_poses(65, w, h, 21);
+  if (far_out) {
+    mscal::testing::push_to_edges(poses, w, h, mscal::testing::kK, size, 1);
+    poses = {poses[25], poses[35], poses[139], poses[176]};
+  } else {
+    mscal::testing::push_to_edges(poses, w, h, mscal::testing::kK, size);
+    std::copy(poses.begin() + 60, poses.end(), poses.begin() + 15);
+    poses.resize(45);
+  }
+  // The board as mscal::testing::render_checkerboard paints it, seen straight on: `px` pixels a square, one square of white around.
+  constexpr int px = 40;
+  cv::Mat paint(9 * px, 12 * px, CV_8U, cv::Scalar(255));
+  for (int r = 0; r < 7; ++r) for (int c = 0; c < 10; ++c) if ((r + c) % 2 == 0) cv::rectangle(paint, cv::Rect((c + 1) * px, (r + 1) * px, px, px), cv::Scalar(0), cv::FILLED);
+  std::vector<cv::Mat> out;
+  for (const auto& p : poses) {
+    cv::Matx33d R;
+    cv::Rodrigues(p.rvec, R);
+    const cv::Vec3d eye = R.t() * (p.tvec * -1.0);  // the camera, from the board
+    const cv::Matx33d back = R.t() * mscal::testing::kK.inv();
+    cv::Mat x(size, CV_32F), y(size, CV_32F);
+    for (int v = 0; v < size.height; ++v) {
+      for (int u = 0; u < size.width; ++u) {
+        const cv::Vec3d ray = back * cv::Vec3d(u, v, 1);
+        double z = 0;
+        cv::Vec3d at;
+        for (int k = 0; k < 6; ++k) {
+          at = eye + ray * ((z - eye[2]) / ray[2]);
+          const double along = std::clamp(2 * at[0] / w - 1, -2.0, 2.0);
+          z = 1e-3 * bend_mm * along * along;
+        }
+        x.at<float>(v, u) = static_cast<float>((at[0] / square + 2) * px - 0.5), y.at<float>(v, u) = static_cast<float>((at[1] / square + 2) * px - 0.5);
+      }
+    }
+    cv::Mat img;
+    cv::remap(paint, img, x, y, cv::INTER_LINEAR, cv::BORDER_CONSTANT, cv::Scalar(128));
+    out.push_back(img);
+  }
+  return out;
+}
 
 class GuiLook : public ::testing::Test {
  protected:
@@ -261,6 +307,12 @@ class GuiLook : public ::testing::Test {
     all[digit] = all[digit] == '9' ? '8' : static_cast<char>(all[digit] + 1);
     std::ofstream(file) << all;
   }
+  // A collection that was cut off, as its folder tells; test_gui_simple does it with a killed program.
+  static void cut_off(const fs::path& ws, const std::string& kind) {
+    const fs::path at = ws / "recordings" / ("20261222_101500_" + kind);
+    fs::create_directories(at / "mav0");
+    std::ofstream(at / "capture.json") << R"({"schema": "mscal.capture/4", "state": "recording"})";
+  }
   static model::Run intrinsics() {
     model::Run r;
     r.kind = "camera_intrinsics", r.algorithm_id = "camera_intrinsics.opencv", r.status = model::RunStatus::Succeeded;
@@ -300,10 +352,8 @@ TEST_F(GuiLook, BeforeCollecting) {
   b("simple_start")->click();
   ASSERT_TRUE(until("06", [&] { return page().stage() == Stage::Idle; }));
   look("06_nothing_recorded");
-  // A collection that was cut off, as its folder tells; test_gui_simple does it with a killed program.
   const fs::path cut = workspace({}, "cut");
-  fs::create_directories(cut / "recordings" / "20261222_101500_camera_intrinsics" / "mav0");
-  std::ofstream(cut / "recordings" / "20261222_101500_camera_intrinsics" / "capture.json") << R"({"schema": "mscal.capture/4", "state": "recording"})";
+  cut_off(cut, "camera_intrinsics");
   window(cut);
   EXPECT_EQ(headline(), "Not finished");
   look("09_not_finished");
@@ -538,7 +588,128 @@ TEST_F(GuiLook, AStoredResultThatWasChangedIsNotToBeUsed) {
   EXPECT_EQ(headline(), "Do not use this result");
   EXPECT_TRUE(page().findChild<QLabel*>("simple_notes")->text().contains("Do not use this result."));
   EXPECT_TRUE(b("simple_camera_imu")->text().contains("do not use"));
+  EXPECT_TRUE(b("simple_save")->isVisible() && !b("simple_save")->isEnabled());  // not handed on, and it says why
+  EXPECT_TRUE(b("simple_save")->toolTip().contains("not as they were saved"));
   look("35_do_not_use");
+}
+
+// KI-23: the note about a bent board, right after the check and with the result in use; its numbers stand under Details both times.
+TEST_F(GuiLook, ABentBoardIsSaidAndItsNumbersStayUnderDetails) {
+  window(workspace());
+  source([](ScriptedDevice& d) {
+    d.images = bent_board_images(4.5, false), d.more = bent_board_images(4.5, true);
+    d.repeats = 4, d.finite = false, d.go_on = [] { return true; };
+  });
+  const auto notes = [&] { return page().findChild<QLabel*>("simple_notes")->text(); };
+  const auto details = [&] { return page().findChild<QLabel*>("simple_details_text")->text(); };
+  b("simple_start")->click();
+  ASSERT_TRUE(until("19", [&] { return headline() == "ENOUGH"; }));
+  b("simple_start")->click();
+  ASSERT_TRUE(collected("19"));
+  b("simple_compute")->click();
+  ASSERT_TRUE(computed("19"));
+  ASSERT_EQ(headline(), "Passed") << details().toStdString();  // a note never decides
+  EXPECT_TRUE(notes().contains("The board seems bent: along its rows the two ends lie")) << notes().toStdString() << "\n" << details().toStdString();
+  const auto shape = [&] {
+    for (const auto& line : details().split('\n')) if (line.startsWith("• Board shape: ")) return line;
+    return QString();
+  };
+  const QString numbers = shape();
+  EXPECT_FALSE(numbers.isEmpty());
+  look("19_bent_passed");
+  b("simple_use")->click();
+  EXPECT_EQ(headline(), "Calibrated");
+  EXPECT_TRUE(notes().contains("The board seems bent"));
+  EXPECT_EQ(shape(), numbers);
+  look("19_bent_in_use");
+  const QSize was = w_->size();
+  for (const auto& [name, size] : {std::pair{"19_bent_low", QSize(1280, 640)}, {"19_bent_small", QSize(1016, 436)}}) w_->resize(size), look(name);
+  w_->resize(was);
+  b("simple_details")->click();
+  look("19_bent_in_use_details");
+}
+
+// With nothing to warn of too, and when the check could not tell; a validation from before the check has nothing to show.
+TEST_F(GuiLook, TheBoardsNumbersStandUnderDetailsInEveryState) {
+  struct Case {
+    const char *name, *reason;
+    model::CheckStatus status;
+  };
+  for (const auto& c : {Case{"quiet", "along the rows +0.4 mm: no bend above 3 mm found.", model::CheckStatus::Passed},
+                        Case{"unsure", "not checked: fewer than 8 pictures.", model::CheckStatus::Skipped}, Case{"before", "", model::CheckStatus::Passed}}) {
+    SCOPED_TRACE(c.name);
+    window(workspace([&](Engine& e, CollectSettings&) {
+      in_use(e, intrinsics(), {e.add_sensor("cam0", model::SensorRole::Camera).value().id}, {}, [&](model::Validation& v) {
+        v.validator_id = e.registry().algorithm("camera_intrinsics.opencv")->info().validator_id;
+        v.validator_version = e.registry().validator(v.validator_id)->version();
+        v.checks.clear();
+        if (!*c.reason) return;
+        model::CheckResult r;
+        r.id = "board_shape", r.check_class = model::CheckClass::Advisory, r.status = c.status, r.reason = c.reason;
+        v.checks = {r};
+      });
+    }, c.name));
+    EXPECT_EQ(headline(), "Calibrated");
+    const auto* text = page().findChild<QLabel*>("simple_details_text");
+    if (*c.reason) EXPECT_EQ(text->text(), QString("• Board shape: ") + c.reason);
+    else EXPECT_TRUE(text->text().isEmpty()) << text->text().toStdString();
+    EXPECT_EQ(b("simple_details")->isVisible(), *c.reason != 0);
+    EXPECT_FALSE(page().findChild<QLabel*>("simple_notes")->text().contains("bent"));
+  }
+}
+
+// KI-32: a stored result that is not valid any more is said first, whatever else there is to say.
+TEST_F(GuiLook, AResultThatIsNotValidIsSaidBeforeAnythingElse) {
+  std::string cam, imu;
+  const auto notes = [&] { return page().findChild<QLabel*>("simple_notes")->text(); };
+  // Rests on something that is no longer in use.
+  const auto replaced = [](const std::string& slot) {
+    model::InputBinding in;
+    in.name = "x", in.source = "active", in.slot_key = slot, in.run_id = "run_of_before";
+    return in;
+  };
+  const fs::path ws = workspace([&](Engine& e, CollectSettings& s) {
+    s.live = true;
+    cam = e.add_sensor("cam0", model::SensorRole::Camera).value().id, imu = e.add_sensor("imu0", model::SensorRole::Imu).value().id;
+    const std::string lidar = e.add_sensor("lidar0", model::SensorRole::Lidar).value().id;
+    const auto in = in_use(e, intrinsics(), {cam}, {replaced(model::slot_key("lidar_camera", {lidar, cam}))});
+    in_use(e, mscal::testing::pose_run("camera_imu"), {cam, imu}, {in});
+    in_use(e, mscal::testing::pose_run("lidar_imu"), {lidar, imu}, {replaced(model::slot_key("imu_noise", {imu}))});
+  });
+  // Live sensors are chosen, which a LiDAR cannot be collected from yet.
+  window(ws);
+  page().choose(CollectKind::LidarImu);
+  EXPECT_EQ(headline(), "Out of date");
+  EXPECT_TRUE(notes().startsWith("The result of the IMU noise calibration changed after this was computed.")) << notes().toStdString();
+  EXPECT_TRUE(notes().contains("Choose a recording in Settings."));
+  EXPECT_FALSE(b("simple_start")->isEnabled());
+  EXPECT_TRUE(b("simple_save")->isEnabled());  // out of date, but what was saved
+  look("36_candidate_out_of_date");
+  w_.reset();
+  // A collection of the same step was cut off: still offered, below.
+  cut_off(ws, "camera_intrinsics"), cut_off(ws, "camera_imu");
+  window(ws);
+  page().choose(CollectKind::CameraIntrinsics);
+  EXPECT_EQ(headline(), "Out of date");
+  EXPECT_TRUE(notes().startsWith("The result of the LiDAR + camera calibration changed")) << notes().toStdString();
+  EXPECT_TRUE(notes().contains("was cut off. Press “Check it”"));
+  EXPECT_TRUE(b("simple_check")->isVisible() && b("simple_leave")->isVisible());
+  look("37_out_of_date_and_not_finished");
+  // Step 2 cannot be checked before step 1 is done: no word of a button that is not there.
+  page().choose(CollectKind::CameraImu);
+  EXPECT_EQ(headline(), "Out of date");
+  EXPECT_FALSE(b("simple_check")->isVisible());
+  EXPECT_TRUE(notes().contains("was cut off. It can be checked after that.") && !notes().contains("Check it”")) << notes().toStdString();
+}
+
+// With a valid result the order is as it was, and it is said that the result stays.
+TEST_F(GuiLook, NotFinishedLeavesTheResultInUse) {
+  const fs::path ws = workspace([&](Engine& e, CollectSettings&) { in_use(e, intrinsics(), {e.add_sensor("cam0", model::SensorRole::Camera).value().id}, {}); });
+  cut_off(ws, "camera_intrinsics");
+  window(ws);
+  EXPECT_EQ(headline(), "Not finished");
+  EXPECT_TRUE(page().findChild<QLabel*>("simple_notes")->text().contains("The result in use stays in use."));
+  look("38_not_finished_with_a_result");
 }
 
 // Every code of the engine has words here, for whatever the result rests on; the engine's own stand under Details.

@@ -12,6 +12,7 @@
 
 #include <opencv2/imgcodecs.hpp>
 
+#include "mscal/core/fs.hpp"
 #include "mscal/core/hash.hpp"
 #include "mscal/core/parse.hpp"
 #include "mscal/core/time.hpp"
@@ -121,6 +122,13 @@ class EurocAslReader final : public DatasetReader {
     const auto base = time_base();
     if (base.value("data_csv", "") != "host_receive") return {};
     return detail::recorded_stream_times(root_, mav0_ / stream, base.value("adapter", "") == "ros2");
+  }
+
+  std::optional<std::unordered_map<std::int64_t, std::optional<std::int64_t>>> device_stamps(const std::string& stream) const override {
+    if (time_base().value("data_csv", "") != "host_receive") return std::nullopt;
+    const auto text = read_file(mav0_ / stream / "device_stamps.csv");
+    if (!text.ok()) return std::nullopt;
+    return detail::parse_device_stamps(text.value());
   }
 
   std::vector<fs::path> files() const override {

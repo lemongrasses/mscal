@@ -41,6 +41,14 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Effect: the note about old AprilGrid corners (KI-18) cannot appear for it. A camera + IMU calculation then uses intrinsics with the half pixel together with corners without it, and nothing says so.
 - Until then: calibrate the camera again instead of importing an old AprilGrid result. Next: to be decided.
 
+## KI-32 A stored result that is not valid any more was not always spoken of first — in 0.1.0 (4922a9b, by reading), fixed in the next version
+
+- When: on step 3 with live sensors chosen in Settings, the page said "Choose a recording" and nothing of the result. On every step, "Not finished" came before the result.
+- What a user saw: the step's button said "out of date", but not why, nor what to do. No result was shown as better than it is.
+- Fix: such a result comes first with its reasons; the rest stands below as a note, and "Check it" is still offered. With a valid result the order is as before, and "Not finished" says that the
+  result in use stays in use. "Save result…" is off under "Do not use this result"; Advanced still exports it with the reasons, not as a formal result.
+  Tests: `GuiLook.AResultThatIsNotValidIsSaidBeforeAnythingElse`, `GuiLook.NotFinishedLeavesTheResultInUse`.
+
 ## KI-29 Step 2 could be started when it could not succeed — in 0.1.0 (4922a9b, by reading), fixed in the next version
 
 - When: the camera's calibration (step 1) is there but out of date, for example after stricter limits were applied to it under Advanced and it did not pass them.
@@ -50,13 +58,14 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Fix: one rule in the engine (`usable_as_input`) for the page, for judging the recording and for starting the run. The page says "Camera first" and Start is off. A calibration that was only
   checked by an older program is still taken. Tests: `GuiLook.CameraFirstAlsoWhenItsCalibrationIsOutOfDate`, `GuiLook.ACameraCheckedByAnOlderProgramIsStillTaken`.
 
-## KI-28 A replay does not hand on the stamps a recording was made with — open, found 2026-12-23
+## KI-28 A replay did not hand on the stamps a recording was made with — in 0.1.0, resolved for the next version
 
-- Seen: `mscal collect --replay` and the page's "Recording" source give each sample the time it arrived at in the recording as its device stamp. The recording's
-  `device_stamps.csv` is not read, so a stream looks as if its clock always ran well.
-- Effect: a replay cannot show what the sensors' own stamps do while collecting (KI-21), nor how a clock that jumps or stands still is treated. Runs and the check of the
-  original recording are not affected: they read the file.
-- Next: hand on the recorded stamps where there are any. Not built.
+- Seen: `mscal collect --replay` and the page's "Recording" source gave each sample the time it arrived at in the recording as its device stamp, so every clock looked as if it ran well.
+- Fix: both hand on the stamps in `device_stamps.csv`, and each sample comes as late as it came when it was recorded. A sample without a stamp comes without one. Datasets that
+  have none are played as before. `mscal record --replay` is unchanged.
+- The other two steps: the camera's own step does not read the stamps; it judges "held still" by the arrival times, which are now exactly those recorded. For LiDAR + IMU the IMU's stamps
+  decide only what is said about lost samples and about a clock that stands still, as for the original recording; the matching goes by arrival as before.
+- Differs from live: the delays are the recording's, not new ones; samples lost before the recording stay lost; ROS header stamps are called "its own clock" in a replay.
 
 ## KI-24 A picture that OpenCV refuses ended the program in the search — resolved 2026-12-23
 
@@ -95,14 +104,20 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Found by two look tests on emulated ARM64, reproduced on the PC with another font. 0.1.0 has the same code as far as read; not tested on that version.
 - Fix: the name may go on to the next line at a "_" (b5a33f0). The look test has a long name of its own.
 
-## KI-23 A bent board gives a wrong focal length, and no check sees it — open, found 2026-12-22
+## KI-23 A bent board gives a wrong focal length — a check says so since 2026-12-23, open until the ruler, found 2026-12-22
 
 - Seen: the rig's AprilGrid gives 2173 px, the checkerboard 2420 px. The AprilGrid is bent: its edges 7 mm (left, right) and 3 mm (top, bottom) behind the middle, as
   far as pictures of three days tell. With that shape it gives 2383 to 2401 px. The ruler has not confirmed it yet.
 - Cause: every calculation takes the board as flat. In a simulation 4 mm cost 80 px of 2420.
 - Effect: intrinsics and distances from that board are wrong. The error shown stays under 1 px. The intrinsics in use come from the checkerboard. That one is
   probably twisted by about 1 mm, worth 0.3 % of the focal length; the method is good to 1 to 2.5 mm.
-- Next: the ruler; a flat AprilGrid. Then a warning in the program when a board seems bent by more than 3 mm. `docs/evidence/two_boards.md`.
+- **Built 2026-12-23 for the next version, a candidate until the ruler:** a note in the program when a board seems bent by more than 3 mm along its rows or columns. It never fails a result. On the public boards it does not warn (22 default results, 110 subsets; 11 subsets cannot tell). On the rig's AprilGrid it
+  warns in all five recordings, on the rig's checkerboard not. Method, controls and every run: `docs/evidence/benchmark_plan.md`, amendments 9e and 9f.
+- **Quiet does not mean flat.** 3 mm is what the method can tell from flat on the public boards, not what harms a result: in simulation 2 mm already cost 1.3 to 1.6 % of the focal length. A twisted board (corners alternately up and down) is not judged.
+- Method and limit were fixed after seeing the data. The ruler on the rig's two boards is the first independent check. Expected: AprilGrid about 6 to 7 mm at both ends along the middle row, about 2 mm along the middle column (less certain); checkerboard under 1 mm along rows and columns.
+- Where: Advisory `board_shape` of the intrinsics validator 1.5.0. The bend along rows and columns with its uncertainty, and the twist (not judged), are always in the record and in Details; without a value they say why. Older validations do not have it.
+- The program's own code gives the values of the table on all 138 runs, to 0.0001 mm, and no value on KITTI's 120. It takes 20 ms on the PC for a run of about 50 pictures, 65 ms at most. Not measured on the Jetson.
+- Next: the ruler; a flat AprilGrid. `docs/evidence/two_boards.md`.
 
 ## KI-22 On the rig's AprilGrid pictures the corners are in effect not refined — open, cause measured 2026-12-22
 
@@ -150,6 +165,10 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Closed: the page, `mscal collect` and `mscal review camera-imu` judge the correlation too, once the turning is enough: from 0.5 while collecting, with the
   run's own limit after Stop and in the review. 0.5 rests on four recordings (`docs/evidence/camera_imu_live.md`).
 - Open: between 0.5 and 0.9 ENOUGH can be taken back after Stop. Below 0.8 it carries a note; between 0.8 and 0.9 it says nothing. KI-21 narrows this.
+- Observed 2026-12-23 (half simulated, one run, build 95b38ca): EuRoC with the rig's delays, the camera's clock set forward by 0.3 s at 65 s, after ENOUGH. The page stayed at ENOUGH, "Press
+  Compute." without a note until the end at 72 s. The check then timed the camera by arrival and refused: 0.80 of 0.9, with the advice to turn more slowly, which was not the cause.
+- Narrowed for the next version: while the clock is checked the page asks for about 10 s more. Once a clock has failed, the note names it and shows for all below what the result needs, and the
+  advice after Stop, in the review of a recording and beside a result that failed for it names it too. Not changed: ENOUGH is still said from 0.5, so such a recording is still refused after Stop.
 - Open, wording: with that note the page still says "Press Compute." under ENOUGH, above a note that the check after Stop will probably refuse it. Two messages that pull apart; look at it with KI-21.
 
 ## KI-18 AprilGrid corners were off by half a pixel — in 0.1.0, corrected for the next version 2026-12-23

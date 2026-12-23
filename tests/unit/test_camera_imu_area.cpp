@@ -216,10 +216,10 @@ class CameraImuAreaTest : public ::testing::Test {
   }
 
   // The review session (GUI "Review recording…", `mscal review camera-imu`) over every frame of the rig recording.
-  CameraImuCaptureStatus review(const CameraImuReviewOptions& opt = {}) {
+  CameraImuCaptureStatus review(const CameraImuReviewOptions& opt = {}, const model::Task* task = nullptr) {
     auto s = CameraImuCaptureSession::open(*engine_, rig_, "cam0", "imu0",
                                            {{"type", "checkerboard"}, {"rows", kRows}, {"cols", kCols}, {"square_size_m", kSquare}},
-                                           nullptr, opt);
+                                           task, opt);
     EXPECT_TRUE(s.ok()) << s.error().to_string();
     for (std::size_t i = 0; i < s.value()->frame_count(); ++i) EXPECT_TRUE(s.value()->frame(i).ok());
     return s.value()->status();
@@ -479,6 +479,11 @@ TEST_F(CameraImuAreaTest, EachStreamIsTimedByItsOwnClockWhereThatRuns) {
   const auto by_arrival = run_camera_imu({{"stream_times", "arrival"}}, ext);
   ASSERT_EQ(by_arrival.status, model::RunStatus::Succeeded) << by_arrival.message;
   EXPECT_LT(answer(by_arrival)[3], own[3]);
+  for (const char* sensor : {"camera", "IMU"}) {  // asked for: no clock failed
+    const auto c = data::recorded_clock(by_arrival.diagnostics, sensor);
+    EXPECT_EQ(c.reason, "as the setting asks");
+    EXPECT_FALSE(c.failed);
+  }
   const Json times = run.diagnostics["stream_times"];
   ASSERT_EQ(times.size(), 2u);
   EXPECT_EQ(times[0]["timed_by"], "own");
@@ -488,6 +493,20 @@ TEST_F(CameraImuAreaTest, EachStreamIsTimedByItsOwnClockWhereThatRuns) {
 
   // The review after Stop looks at the motion at the same times.
   EXPECT_TRUE(review({{{"intrinsics", ext}}, 0.0}).enough);
+  // What it says when the two agree too little. Here they agree well, so the task of this test alone sets its limit just above what they reach; the product's 0.9 stays.
+  const auto refused = [&](const model::Run& of, double agree) {
+    auto task = engine_->store().task(of.task_id).value();
+    task.acceptance.thresholds["correlation_peak"] = (1 + agree) / 2;
+    const auto st = review({{{"intrinsics", ext}}, 0.0}, &task);
+    EXPECT_TRUE(st.motions_differ()) << st.correlation;
+    std::string said;
+    for (std::size_t i = 0; i < st.hints.size(); ++i) {
+      if (st.asks[i].ask == Ask::AgreeTooLittle || st.asks[i].ask == Ask::AgreeTooLittleByArrival) said += st.hints[i];
+    }
+    return said;
+  };
+  const std::string slower = refused(run, own[3]);
+  EXPECT_NE(slower.find("turn more slowly"), std::string::npos) << slower;
 
   // Validated as it is; an edit of the stamps alone, which the fingerprint does not cover, is noticed.
   auto v = engine_->validate(run.id, model::ValidationMode::Acceptance).value();
@@ -522,8 +541,15 @@ TEST_F(CameraImuAreaTest, EachStreamIsTimedByItsOwnClockWhereThatRuns) {
   const auto mixed = run_camera_imu(Json::object(), ext);
   ASSERT_EQ(mixed.status, model::RunStatus::Succeeded) << mixed.message;
   std::printf("  IMU samples late by %.2f ms on average\n", usual_ms);
-  EXPECT_NEAR(answer(mixed)[2], usual_ms - 30.0, 2.0);  // from the camera's shortest delay to the IMU's usual one
+  const auto part = answer(mixed);
+  EXPECT_NEAR(part[2], usual_ms - 30.0, 2.0);  // from the camera's shortest delay to the IMU's usual one
   EXPECT_NE(mixed.message.find("camera by its own clock, IMU by arrival (its clock stands still)"), std::string::npos) << mixed.message;
+  EXPECT_FALSE(data::recorded_clock(mixed.diagnostics, "camera").failed);
+  EXPECT_TRUE(data::recorded_clock(mixed.diagnostics, "IMU").failed);
+  // The review names that clock too, not how the rig was turned.
+  const std::string named = refused(mixed, part[3]);
+  EXPECT_EQ(named.find("The IMU was timed by arrival (its clock stands still), which is less exact, and the board's motion and the IMU's agree too little. "
+                       "Collect again. (Correlation "), 0u) << named;
 }
 
 TEST_F(CameraImuAreaTest, ExternalIntrinsicsAreNeverFormallyValidatedEvenWithADeclaredArea) {

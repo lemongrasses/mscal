@@ -27,7 +27,8 @@ constexpr const char* kValidatorId = "camera_intrinsics.reprojection";
 // 1.1: independent frames, pose diversity, distortion range. 1.2 (KI-7): area of use (valid image radius),
 // radial coverage, distortion monotonic over the area of use. 1.3 (KI-15): the reach counts one hold of the board once.
 // 1.4 (KI-18): the pictures of an independent recording are searched without the half pixel of AprilGrid corners.
-constexpr const char* kValidatorVersion = "1.4.0";
+// 1.5 (KI-23): Advisory board_shape, whether the board seems bent.
+constexpr const char* kValidatorVersion = "1.5.0";
 
 // Camera model as stored in Run results.
 //   pinhole-radtan: dist = [k1, k2, p1, p2]          (Kalibr "radtan", OpenCV with k3 = 0)

@@ -199,7 +199,8 @@ struct LiveGate {
 LiveGate live_gate();
 // Refused while a gate is closed. The camera alone for the intrinsics.
 Result<std::unique_ptr<devices::Device>> live_source(const RosSource& source, CollectKind kind);
-// A recorded dataset played in real time, with the streams this calibration needs.
+// A recorded dataset played in real time, with the streams this calibration needs. A recording by mscal comes with the stamps and
+// the delays it was made with.
 Result<std::unique_ptr<devices::Device>> replay_source(const fs::path& dataset, CollectKind kind);
 
 struct CollectRequest {
