@@ -12,9 +12,16 @@ also reads bz2/lz4-compressed chunks.
 Points stay in the message frame (no transform); returns closer than --min-range are dropped.
 Header stamps are used throughout (the bag's receive time is not).
 
+Time of each point: the field `t` (uint32 ns) or `time` (float32 s) of the cloud. A cloud with neither needs an
+option, or the conversion stops before anything is written: --point-column FIELD --columns-per-turn N --sweep-s S
+(a spinning LiDAR that numbers its columns: time = column / N * S, so the header stamp is taken as the time of
+column 0), or --point-time-zero (0 for every point, i.e. the motion during a sweep is not known to mscal).
+The options are not used for a cloud that has a time field.
+
 usage: python3 -I scripts/convert/rosbag1_lidar_imu.py --pkgs <dir with rosbags> --bag <bag> --out <dir>
          --lidar /os_cloud_node/points=lidar0 --imu /alphasense/imu=imu0 [--imu /os_cloud_node/imu=imu1]
          [--start 10] [--duration 60] [--min-range 0.3]
+         [--point-column colIdx --columns-per-turn 2048 --sweep-s 0.1 | --point-time-zero]
 """
 import argparse
 import hashlib
@@ -23,7 +30,7 @@ import os
 import sys
 import time
 
-CONVERTER = "rosbag1_lidar_imu 1.0"
+CONVERTER = "rosbag1_lidar_imu 1.1"
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--pkgs", help="directory with the rosbags package (prepended to sys.path)")
@@ -34,7 +41,18 @@ ap.add_argument("--imu", action="append", default=[], help="topic=stream (sensor
 ap.add_argument("--start", type=float, default=0.0, help="seconds after the first message")
 ap.add_argument("--duration", type=float, default=0.0, help="seconds (0 = to the end)")
 ap.add_argument("--min-range", type=float, default=0.3)
+ap.add_argument("--point-column", metavar="FIELD", help="cloud without a time field: the field with the column number")
+ap.add_argument("--columns-per-turn", type=int, help="columns in one full turn (with --point-column)")
+ap.add_argument("--sweep-s", type=float, help="seconds for one full turn (with --point-column)")
+ap.add_argument("--point-time-zero", action="store_true", help="cloud without a time field: write 0 for every point")
 args = ap.parse_args()
+column_opts = [args.point_column is not None, args.columns_per_turn is not None, args.sweep_s is not None]
+if any(column_opts) and not all(column_opts):
+    ap.error("--point-column, --columns-per-turn and --sweep-s go together")
+if any(column_opts) and args.point_time_zero:
+    ap.error("--point-column and --point-time-zero exclude each other")
+if all(column_opts) and not (args.columns_per_turn > 0 and 0 < args.sweep_s < float("inf")):
+    ap.error("--columns-per-turn and --sweep-s must be above 0")
 if args.pkgs:
     sys.path.insert(0, args.pkgs)
 
@@ -42,7 +60,8 @@ import numpy as np  # noqa: E402
 from rosbags.rosbag1 import Reader  # noqa: E402
 from rosbags.typesys import Stores, get_typestore  # noqa: E402
 
-FLOAT32, FLOAT64, UINT32 = 7, 8, 6
+FLOAT32, UINT32 = 7, 6
+INTEGERS = {1: np.int8, 2: np.uint8, 3: np.int16, 4: np.uint16, 5: np.int32, 6: np.uint32}
 
 
 def pairs(items):
@@ -67,6 +86,37 @@ def stamp_ns(header):
     return int(header.stamp.sec) * 1_000_000_000 + int(header.stamp.nanosec)
 
 
+def column(m, name, np_t):
+    buf = np.frombuffer(m.data, np.uint8).reshape(-1, m.point_step)
+    offset = next(f.offset for f in m.fields if f.name == name)
+    return buf[:, offset:offset + np.dtype(np_t).itemsize].copy().view(np_t).ravel()
+
+
+def point_times(m, topic):
+    """Seconds from the header stamp for every point, and where they come from; stops when that is not known."""
+    types = {f.name: f.datatype for f in m.fields}
+    if types.get("t") == UINT32:  # Ouster: ns from the header stamp
+        return column(m, "t", np.uint32).astype(np.float64) * 1e-9, "field t (uint32 ns from header stamp)"
+    if types.get("time") == FLOAT32:  # Velodyne driver convention: s from the stamp
+        return column(m, "time", np.float32).astype(np.float64), "field time (float32 s from header stamp)"
+    fields = ", ".join(types)
+    if args.point_time_zero:
+        return np.zeros(m.width * m.height), "none (0 for every point, --point-time-zero)"
+    if args.point_column is None:
+        sys.exit(f"{topic}: no known time field (t as uint32 ns, or time as float32 s) in the cloud; its fields: {fields}. "
+                 "If one of them numbers the columns of a turn, give --point-column FIELD --columns-per-turn N --sweep-s S; "
+                 "to write 0 for every point, give --point-time-zero.")
+    if types.get(args.point_column) not in INTEGERS:
+        sys.exit(f"{topic}: --point-column {args.point_column} is not a whole-number field of the cloud; "
+                 f"its fields: {fields}")
+    c = column(m, args.point_column, INTEGERS[types[args.point_column]]).astype(np.float64)
+    if len(c) and not (c.min() >= 0 and c.max() < args.columns_per_turn):
+        sys.exit(f"{topic}: {args.point_column} goes from {c.min():.0f} to {c.max():.0f}, "
+                 f"outside 0..{args.columns_per_turn - 1} (--columns-per-turn {args.columns_per_turn})")
+    return (c / args.columns_per_turn * args.sweep_s,
+            f"field {args.point_column} / {args.columns_per_turn} columns per turn * {args.sweep_s:g} s from header stamp")
+
+
 lidars, imus = pairs(args.lidar), pairs(args.imu)
 mav0 = os.path.join(args.out, "mav0")
 if os.path.exists(mav0):
@@ -82,6 +132,11 @@ with Reader(args.bag) as r:
         sys.exit(f"topics not in the bag: {sorted(missing)}")
     t0 = r.start_time + int(args.start * 1e9)
     t1 = t0 + int(args.duration * 1e9) if args.duration > 0 else r.end_time + 1
+    for c in conns:  # the first cloud of each LiDAR, before anything is written
+        if c.topic in lidars:
+            for _, _, raw in r.messages(connections=[c], start=t0, stop=t1):
+                point_times(ts.deserialize_ros1(raw, c.msgtype), c.topic)
+                break
     files, counts, info = {}, {}, {}
     for topic, stream in {**lidars, **imus}.items():
         d = os.path.join(mav0, stream)
@@ -102,20 +157,10 @@ with Reader(args.bag) as r:
             w, a = m.angular_velocity, m.linear_acceleration
             files[topic].write(f"{ns},{w.x!r},{w.y!r},{w.z!r},{a.x!r},{a.y!r},{a.z!r}\n")
         else:
-            fo = {f.name: (f.offset, f.datatype) for f in m.fields}
-            buf = np.frombuffer(m.data, np.uint8).reshape(-1, m.point_step)
-            col = lambda name, dt, np_t: buf[:, fo[name][0]:fo[name][0] + np.dtype(np_t).itemsize].copy().view(np_t).ravel()
-            xyz = np.stack([col(k, FLOAT32, np.float32) for k in "xyz"], axis=1)
-            inten = col("intensity", FLOAT32, np.float32) if "intensity" in fo else np.zeros(len(xyz), np.float32)
-            if "t" in fo and fo["t"][1] == UINT32:  # Ouster: ns from the header stamp
-                tt = col("t", UINT32, np.uint32).astype(np.float64) * 1e-9
-                info[topic]["point_time"] = "field t (uint32 ns from header stamp)"
-            elif "time" in fo and fo["time"][1] == FLOAT32:  # Velodyne driver convention: s from the stamp
-                tt = col("time", FLOAT32, np.float32).astype(np.float64)
-                info[topic]["point_time"] = "field time (float32 s from header stamp)"
-            else:
-                tt = np.zeros(len(xyz))
-                info[topic]["point_time"] = "none (0 for every point)"
+            xyz = np.stack([column(m, k, np.float32) for k in "xyz"], axis=1)
+            has_intensity = any(f.name == "intensity" for f in m.fields)
+            inten = column(m, "intensity", np.float32) if has_intensity else np.zeros(len(xyz), np.float32)
+            tt, info[topic]["point_time"] = point_times(m, topic)
             keep = np.isfinite(xyz).all(axis=1) & (np.linalg.norm(xyz, axis=1) >= args.min_range)
             rec = np.empty((int(keep.sum()), 5), np.float32)
             rec[:, :3], rec[:, 3], rec[:, 4] = xyz[keep], inten[keep], tt[keep]
@@ -139,5 +184,5 @@ with Reader(args.bag) as r:
 meta["bag_sha256"] = sha256(args.bag)
 with open(os.path.join(args.out, "sequence.json"), "w") as f:
     json.dump(meta, f, indent=1)
-print(json.dumps({s: {k: v for k, v in i.items() if k in ("topic", "frame_id", "messages", "rate_hz")}
+print(json.dumps({s: {k: v for k, v in i.items() if k in ("topic", "frame_id", "messages", "rate_hz", "point_time")}
                   for s, i in meta["streams"].items()}, indent=1))

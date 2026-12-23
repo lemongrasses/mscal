@@ -6,7 +6,9 @@ ROS 1 bags are converted outside mscal by `scripts/convert/rosbag1_lidar_imu.py`
 `rosbags` Python package, which reads the bz2/lz4 chunks) into the EuRoC-ASL layout:
 `mav0/<imu>/data.csv`, `mav0/<lidar>/data.csv` + `data/<ns>.xyzit` (float32 x y z intensity t, t in
 seconds after the scan timestamp), `sequence.json` (bag, sha256, topics, frame ids, window). Points
-stay in the message frame. The `euroc_asl` reader treats a stream whose files are point clouds as a
+stay in the message frame. The time of each point comes from the cloud's field `t` or `time`; a cloud with
+neither needs the option for the column number (time = column / columns per turn × sweep time) or the one
+that asks for 0, otherwise the converter stops and writes nothing. The `euroc_asl` reader treats a stream whose files are point clouds as a
 LiDAR stream.
 
 Hilti SLAM Challenge 2021 `UZH_Tracking_Area_Run_2.bag` (CC BY-NC-SA, outside the repository),
