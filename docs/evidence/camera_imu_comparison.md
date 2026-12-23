@@ -627,6 +627,15 @@ It is the only recording of step 2, so nothing is chosen.
 - The same value every time it stood still. As a time of a computer it is 18 s before 1980-01-06, 00:00, where GPS time begins; 18 s is the difference between GPS time and UTC. That is what the file shows; what the device does is not concluded from it.
 - **The IMU's arrivals are bunched, but no more than on the other days:** a third of the steps are under 1 ms, the usual one is 15 ms, none is over 35 ms. The large jumps of up to 0.41 s are the camera's arrivals, and the camera is not timed by them. The samples come evenly at 10.000 ms on the average.
 
+**A second reference beside the tape, defined before any distance from it is calculated (17:42). "CAD reference, IMU placement inferred, not confirmed by the owner".** Read from the owner's STEP file of the rig by the managing session's helper, not by this session. The camera and the IMU are not in the file: the camera's place
+follows from its bracket (about 0.5 mm, if the rig was built like that), the IMU's is inferred from four empty posts that fit its evaluation board. The camera seen from the IMU's marked navigation centre, in the IMU's axes:
+
+- sensor centre (+58.7, +60.1, -19.9) mm, 10 mm in front of the lens flange (+86.2, +60.1, -19.9) mm. The point the calibration finds lies somewhere between, as the lens is not known.
+- **"Distance from the CAD stretch"** = the shortest distance from the result (the camera's place in the IMU's axes, -R^T t) to the straight line between these two points.
+- If the sensing point is the middle of the module instead, the stretch lies 17 mm further back and 15.5 mm less to the side. So the reference itself is open by about 23 mm, and by 2.5 mm in z.
+
+It changes nothing in the rule, whose reference stays the tape's point (+70, +50, -30) mm, 20 mm on each axis. No result is fitted to it, and it is not a truth.
+
 ## Still to be written
 
 - The table "for and against" in its final form: a draft stands above.
