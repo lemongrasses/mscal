@@ -226,11 +226,27 @@ No method is called nearer here.
 | Rig 1 and 2 | 0.79 deg, 225 mm | 0.84 deg, 419 mm | 0.29 deg, 9.7 mm |
 | Rig 1 and 3 | 0.95 deg, 116 mm | 0.37 deg, 3.6 mm | 0.32 deg, 9.1 mm |
 | Rig 2 and 3 | 0.93 deg, 336 mm | 0.71 deg, 421 mm | 0.18 deg, 14.8 mm |
-| Camera in the IMU's axes, rig 1 / 2 / 3, cm | (-8.8, 4.0, -0.5) / (-31.0, 2.3, -3.8) / (2.0, 8.1, -1.5) | (5.8, 4.9, -1.4) / (47.7, 6.5, -1.5) / (5.6, 5.0, -1.1) | (5.3, 5.0, -1.4) / (6.1, 4.9, -1.9) / (5.3, 5.9, -1.1) |
 
 - **Results that agree are not thereby right.** All three recordings share the camera's calibration, the board and its bend; an error of those is in all of them and does not show here.
 - Rig 1 and 3: the refined form agrees best. Rig 2, whose pictures are timed by arrival: only gyro attitude agrees with the others.
-- The owner's tape measure gave about (+7, +5, -3) cm, +-2: a sanity check, too coarse to rank the results that lie near it.
+
+**Beside a tape measure. A sanity check, no truth, and no ground for accepting a result; a failed check stays failed.** From two photos of the opened rig of 2026-12-22 the camera is at about (+7, +5, -3) cm from the
+IMU, in the IMU's axes, each within about 2 cm. That was fixed before any of these runs. The results in the same frame (the camera's place in the IMU's axes, -R^T t of `T_cam_imu`), in cm, and the distance to the tape's point:
+
+| | Today | Today, refined | Gyro attitude |
+|---|---|---|---|
+| Rig 1 | (-8.8, +4.0, -0.5); 16.1 cm | (+5.8, +4.9, -1.4); 2.0 cm | (+5.3, +5.0, -1.4); 2.4 cm |
+| Rig 2 | (-31.0, +2.3, -3.8); 38.1 cm | (+47.7, +6.5, -1.5); 40.8 cm | (+6.1, +4.9, -1.9); 1.4 cm |
+| Rig 3 | (+2.0, +8.1, -1.5); 6.1 cm | (+5.6, +5.0, -1.1); 2.4 cm | (+5.3, +5.9, -1.1); 2.7 cm |
+
+The tape's own 2 cm on each axis are up to 3.5 cm together, so results that lie within that cannot be ranked by it.
+
+**The simulated recipe: a first attempt that failed (2026-12-23), and why.** Session 11 failed with all three methods, "only 0 consecutive posed frame pairs (need >= 50)": the board was found in all 1651 pictures and
+every pose was thrown out for its fit. The fault was in the drawing, not in the program: the rows of tags were numbered from the top, and Kalibr and the program number them from the bottom. The check made before had
+compared the places of the corners only, 0.005 px off on average; it could not see which tag stands where. The drawing was put right (63de33d; `tests/unit/aprilgrid_scene.hpp` with SHA-256 8e308f44745f0cc9... is the file
+the sessions below are drawn with), a test now asks that the board fits the program's own, and all six sessions are drawn anew. No setting of a method was changed.
+
+For planning only, measured beside other work on the PC: 1.36 MB a picture, about 2.1 GB and 6 to 8 minutes of drawing a session.
 
 ## Still to be written
 
