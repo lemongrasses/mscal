@@ -655,6 +655,25 @@ Real-hardware recording, no truth. **One recording, with the IMU timed by arriva
 - **Refined and gyro attitude agree with each other:** 1.8 mm and 0.17 to 0.21 deg, with either calibration. Today's plain form is 14 to 15 cm away from both. Agreeing is not being right.
 - **The camera calibration moves the result far more than the method does:** from 2424 to 2378 px (1.9 %) the camera goes 38 mm forward along its view, with both methods. The tape and the CAD reference are both nearer to the results with 2424 px. That is a **lead** for 2424 px, not a proof: the tape is good to 20 mm on each axis and the CAD reference is itself open by about 23 mm.
 
+**b. Why today's scale is far from 1 and the halves are apart (17:44; real-hardware recording 170834, 2424 px).** An experiment on stored corners, `research/camera_imu/e42_new_scale.py`: today's method by the research tool, gyro attitude by the Python reference. **Not results of the program.** Unchanged, the tool gives what the program gives,
+or nearly (today's scale 0.375 against 0.376, halves 36.0 against 38.1 mm; gyro attitude 0.972 against 0.969, 5.9 against 9.9 mm).
+
+| Pictures and times used | Pictures | Today: scale | Today: halves | Gyro attitude: scale | its halves | its spread (sigma) |
+|---|---|---|---|---|---|---|
+| As the program | 1780 | 0.375 | 36.0 mm | 0.972 | 5.9 mm | 1.61 |
+| IMU timed evenly by counting | 1780 | 0.373 | 32.9 mm | 0.985 | 6.0 mm | **0.91** |
+| **Whole boards only** | 1195 | **0.967** | 46.3 mm | 0.977 | 28.5 mm | 1.45 |
+| Rows of at least 0.5 s without a missing picture | 1312 | 0.547 | 15.5 mm | 0.957 | 5.9 mm | 1.63 |
+| Added afterwards: whole boards and counting | 1195 | 0.968 | 44.7 mm | 0.992 | 8.8 mm | 0.78 |
+
+By the limits written before:
+
+- **Boards seen in part: supported for the scale, strongly** (0.375 -> 0.967). Not for the halves, which get worse. The camera's place by today's method is still wrong with whole boards (-1 cm along the view, where the others have +6). So the scale check would be nearly met and the result still not usable.
+- **IMU timed by arrival: not supported** for today's method (scale 0.002 further off, halves 33 mm). It does cost gyro attitude: counted evenly, its spread falls by nearly half, as on rig 1 of 2026-12-22.
+- **Missing pictures: supported by the letter** (scale + 0.17, halves 15.5 mm). The rows have nearly the same share of boards seen in part (31 against 33 %), so that alone does not explain it; boards with under 60 corners are fewer (4.4 against 6.2 %). The second half's scale did not move (0.32). Weaker than the whole boards.
+- **The way the scale is fitted (KI-20): not supported by the letter, by a hair.** Gyro attitude in the program has 0.969, 0.0014 outside the limit.
+- **My expectation was wrong in its order:** I had put KI-20 first. The boards seen in part are the largest single cause that was tried. The two may be one thing: poses from part of a board are noisy, and noise is what pulls this scale towards 0. That is a **lead**; it was not separated.
+
 ## Still to be written
 
 - The table "for and against" in its final form: a draft stands above.
