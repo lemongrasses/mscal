@@ -720,6 +720,9 @@ TEST(BoardPictures, EachInstructionHasItsOwnAndTheOthersKeepTheirWords) {
   using engine::Ask;
   ui_test::App app;
   put_on_look();
+  const ui_test::TypeOfHeight desktop(ui_test::kDesktopType);  // whether the words fit depends on it (KI-33)
+  SCOPED_TRACE("type " + desktop.text());
+  ASSERT_EQ(desktop.height, ui_test::kDesktopType);
   BoardPicture picture;
   picture.resize(318, 220);  // as in the narrowest panel, in its type
   QFont type = QApplication::font();

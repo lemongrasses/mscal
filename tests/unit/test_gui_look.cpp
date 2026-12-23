@@ -453,6 +453,10 @@ TEST_F(GuiLook, EnoughPassedInUse) {
 }
 
 TEST_F(GuiLook, NotEnoughAndFailed) {
+  put_on_look();
+  const ui_test::TypeOfHeight type(ui_test::kDesktopType);  // how many lines a hint takes depends on it (KI-33)
+  SCOPED_TRACE("type " + type.text());
+  ASSERT_EQ(type.height, ui_test::kDesktopType);
   window(workspace());
   source([](ScriptedDevice& d) {
     for (int i = 0; i < 24; ++i) {  // the board always flat to the camera
@@ -507,6 +511,7 @@ TEST_F(GuiLook, NotEnoughAndFailed) {
   for (const auto& [name, size] : {std::pair{"25_small", QSize(1016, 436)}, {"26_large", QSize(1850, 1016)}, {"27_small_again", QSize(1016, 436)}}) w_->resize(size), look(name);
   w_->resize(was);
   advanced("61_failed");
+  w_.reset();
 }
 
 TEST_F(GuiLook, ResultsInUseAndOutOfDate) {
@@ -725,6 +730,10 @@ TEST_F(GuiLook, AStoredResultThatWasChangedIsNotToBeUsed) {
 
 // KI-23: the note about a bent board, right after the check and with the result in use; its numbers stand under Details both times.
 TEST_F(GuiLook, ABentBoardIsSaidAndItsNumbersStayUnderDetails) {
+  put_on_look();
+  const ui_test::TypeOfHeight type(ui_test::kDesktopType);  // what is in view in a low window depends on it (KI-33)
+  SCOPED_TRACE("type " + type.text());
+  ASSERT_EQ(type.height, ui_test::kDesktopType);
   window(workspace());
   source([](ScriptedDevice& d) {
     d.images = bent_board_images(4.5, false), d.more = bent_board_images(4.5, true);
@@ -776,6 +785,7 @@ TEST_F(GuiLook, ABentBoardIsSaidAndItsNumbersStayUnderDetails) {
   w_->resize(was);
   b("simple_details")->click();
   look("19_bent_in_use_details");
+  w_.reset();
 }
 
 // Bent so much that the result does not pass: the warning is there too.
@@ -825,6 +835,10 @@ TEST_F(GuiLook, TheBoardsNumbersStandUnderDetailsInEveryState) {
 
 // A warning stays with a result that is out of date, and goes with one whose stored files were changed: its numbers may not be its own.
 TEST_F(GuiLook, AWarningStaysWithAResultThatIsOutOfDate) {
+  put_on_look();
+  const ui_test::TypeOfHeight type(ui_test::kDesktopType);  // what is in view in a low window depends on it (KI-33)
+  SCOPED_TRACE("type " + type.text());
+  ASSERT_EQ(type.height, ui_test::kDesktopType);
   model::InputBinding of;
   const fs::path ws = workspace([&](Engine& e, CollectSettings&) {
     model::Run r = intrinsics();
@@ -853,6 +867,7 @@ TEST_F(GuiLook, AWarningStaysWithAResultThatIsOutOfDate) {
   window(ws);
   EXPECT_EQ(headline(), "Do not use this result");
   EXPECT_EQ(page().findChild<QLabel*>("simple_caution"), nullptr);
+  w_.reset();
 }
 
 // KI-32: a stored result that is not valid any more is said first, whatever else there is to say.

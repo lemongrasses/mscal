@@ -30,6 +30,20 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   cover, a hand, glare or the edge of the board. Hardly anything is held in front of the board in them, so they say little about covers. A tag partly outside the picture is another matter: KI-35.
 - Next: stays open. No fix yet. One idea, not tried: compare each tag with the board fitted to the others.
 
+## KI-33 With type larger than the desktop's the page does not hold everywhere — open, found 2026-12-23
+
+The page is laid out for the type of an Ubuntu desktop: Ubuntu, 11 pt at 96 dpi, a line 17 px high. Seen on the PC with larger type, in Ubuntu and in DejaVu Sans, the only family of the Jetson-like image:
+
+- **Where the sensors are** is not drawn at 1280×640 from 19 px on with Ubuntu (which has no size 18 px high) and from 18 px on with DejaVu Sans. The page then says "The drawing needs a higher window.", and the sentence with the numbers stays.
+- **A warning below the headline**, in the lowest window (1016 wide, about 459 high): its end lies below the edge and one has to scroll. By 7 px with DejaVu Sans at 19 px; by 42 px at 21 px, and there "The focal length may be wrong." is out of sight before "Use this result"
+  is pressed. The sign and the beginning stay in sight. With Ubuntu at 21 px too; at 20 px it fits.
+- **The words of the picture "tilt"** in the narrowest panel (318 px wide), with DejaVu Sans: a little higher than their place at 19 px, all of it still to be seen; at 21 px they take four lines, the lower edge of the last is cut, and the picture gets smaller. Nothing overlaps, and the words can be read.
+- **At 110 dpi**, 21 px with Ubuntu and 22 px with DejaVu Sans: the warning with a result that is out of date ends 26 and 31 px below the edge in the lowest window. The longest hints take four lines instead of three, with DejaVu Sans only.
+- The height is not all: with a wider family (DejaVu Math TeX Gyre) the drawing was not whole at 1280×640 even at 17 px.
+- **Not known: the type on the rig's own screen** (`docs/release-candidate.md`, B4d).
+- The tests of these places set type 17 px high themselves. So they show that the page holds on the desktop's type, and nothing about larger type.
+- Next: decided after B4d. If the rig's type is larger, the page has to hold with it before that version is used there.
+
 ## KI-31 The fisheye fit drops either no picture or a third of them, by tiny differences — open, found 2026-12-23
 
 - Seen: TUM-VI calib-cam1 at 1024 px, cam0: of 50 pictures either none is dropped, or 12 to 16. Default run and five subsets, with the program before and after KI-18: 50 pictures in some runs, 34 to 38 in the others.
@@ -232,6 +246,8 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   either; the program had changed since and the reason was not looked into.
 - Closing in the middle, three each: once a full fit was running, and it took 0.9 s; with the quick one 0.05 s at most. The page's own window was not looked at.
 - Not measured: the Jetson.
+- On a slower computer the board must be held still longer before a picture is taken: the live view has to see it twice in the same place. On the rig's Jetson about
+  0.4 s, *calculated* from the replay log of 2026-12-22, not measured with a person.
 - **What that guard does not cover:** a fast fit with a small error is not solved a second time. When LU cannot solve the equations it takes no step, and OpenCV ends as
   if it were done. The error shown is then still the true one of that camera, but tilt and principal point may not be the best ones, and nobody is told. (Read in OpenCV's
   source, 4.5.4 and 4.8.0.)
