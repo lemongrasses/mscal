@@ -33,3 +33,14 @@ An experiment on stored corners of the rig's recordings 170834 and 174713 of 202
 **Limits known beforehand:** both recordings are of the same board and day. The pattern of whole boards hides what a pose can take up itself. Where pieces lie and whole boards do not, there is no pattern; the share of such corners is given. A, B and C are partly alike, so one can pass for another. 165905 (the AprilGrid recording for the camera, the same board and day) is not used; it is the reserve if two patterns come out alike.
 
 **Expected:** D for most. Of the patterns B more than A, C least. A clear single cause would surprise me.
+
+## Added after the first result, before its test is run (19:32)
+
+Pattern C is large and the same on both recordings: every corner lies **inwards** along both sides of its tag, by 0.5 to 0.6 px (170834) and 0.7 px (174713). Two explanations:
+
+| Explanation | Along whole boards, by the tag's side in the picture | On EuRoC and TUM-VI (other boards and cameras) |
+|---|---|---|
+| **P. The printed tag is narrower than 66 mm**, with the distance from tag to tag as in the file | the shift is a fixed **share** of the side: twice the side, twice the pixels | nothing |
+| **S. The search finds corners too far inwards** (blur, KI-22) | a fixed number of **pixels**, or more with blur; the share falls with the side | also there, or nothing if the refinement works there |
+
+Test: whole boards in four equal groups by the tag's side in px, and the inward shift in each, in px and as a share. **P** if from the smallest to the largest group the share changes by less than a quarter of what a fixed number of pixels would make it change, on both recordings; **S** if by more than three quarters; else open. Also by turning speed, in two halves, at like side: more shift when fast speaks for blur.
