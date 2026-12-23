@@ -176,7 +176,11 @@ The deciding number against the free place of the *other* recording (mm/s; range
 | b2 y and z only | +0.70 (+0.23 to +1.36) **worse**; x comes out +62.2 | +1.28 (+0.77 to +2.40) **worse**; x comes out +99.1 |
 | b3 weighted | 0.00, not told apart; place (+61.3, +49.8, -14.5) | -0.03, not told apart; place (+96.7, +46.9, -31.9) |
 
-So the recordings speak against the CAD's exact place, with both calibrations, by more than chance. b3 changes nothing, as the solve trusts itself far more than the CAD (its stated error is too small, see above). Rotation and shift are those of (a) by construction.
+**What this does and does not say.** The CAD's place predicts worse than a place found the same day with the same board and calibration. The latter shares those errors with the recording it is scored on, the CAD does not, and the ranges only measure chance within a recording. So this does **not** show whether the CAD or a shared error is off. (b) was not run near the 2389 px of variant 11 either.
+
+**Control, added after the results** (`e50_control.py`): the place found on 2026-12-22, another day, scored the same way: with 2424 px +0.40 (+0.05 to +1.01), also "worse"; with 2378 px +0.05 (-0.14 to +0.69), not told apart. So with 2424 px a mere change of day is enough for "worse". The CAD's loss is larger than the control's in both (+1.11 and +2.15), but that is a hint and not proof.
+
+b3 is **uninformative**: the solve states 0.3 to 0.5 mm, which swamps the CAD's weight, while the recordings differ by 5 to 14 mm. Rotation and shift are those of (a) by construction.
 
 ### Information: gyro attitude on the three recordings of 2026-12-22 together (the board bulged then, so it says less)
 
@@ -190,11 +194,38 @@ So the recordings speak against the CAD's exact place, with both calibrations, b
 | 11 | (+76.4, +56.8, -13.8), 0.98 % shorter | 6.9 / 18.7 | 0.24 deg, 8.3 mm | 0.38 deg, 19.9 mm |
 | 12 | (+71.5, +56.8, -13.6), 0.86 %, board 1.07 % smaller | 7.1 / 17.8 | 0.24 deg, 8.4 mm | 0.38 deg, 19.2 mm |
 
+### Rotation, shift, halves and failed checks per recording
+
+Each cell: 170834 / 174713. The program's checks exist only for 1 to 6 (170834: cc513ba, 174713: 87dc65d). On 174713 the mandatory correlation fails for all six; it is not repeated here. Halves of 7 to 12: Result 2.
+
+| No. | From exactly parallel, deg | Shift, ms | Halves, place, mm | Failed checks |
+|---|---|---|---|---|
+| 1 | 1.22 / 1.04 | -14.37 / -23.61 | 38.1 / 51.9 | scale, halves in place, stated error / the same, and halves in shift |
+| 2 | 0.91 / 0.94 | -13.87 / -21.65 | 11.8 / 4.4 | scale (of its start), corner error, stated error / the same |
+| 3 | 1.08 / 1.04 | -13.22 / -21.59 | 9.9 / 7.0 | scale (0.0314 against 0.03) / none other |
+| 4 | 1.41 / 1.24 | -14.36 / -22.54 | 28.8 / 25.4 | scale, halves in place, stated error / the same |
+| 5 | 0.99 / 0.97 | -13.87 / -21.74 | 9.0 / 3.1 | scale (of its start), corner error, stated error / the same |
+| 6 | 1.17 / 1.12 | -13.22 / -21.57 | 8.7 / 3.4 | **none** / none other |
+| 7 | 1.19 / 1.01 | -13.55 / -21.57 | 48.6 / 55.5 | |
+| 8 | 0.94 / 0.91 | -13.96 / -21.93 | 10.5 / 6.3 | |
+| 9 | 1.16 / 0.95 | -13.23 / -21.61 | 6.6 / 8.3 | |
+| 10 | 1.20 / 1.00 | -13.36 / -21.61 | 6.0 / 8.7 | |
+| 11 | 1.14 / 1.00 | -13.24 / -21.61 | 27.6 / 10.9 | |
+| 12 | 1.14 / 1.00 | -13.24 / -21.61 | 51.1 / 9.6 | |
+
 ## What this answers
 
-1. **Yes: without using the CAD, today's recordings come out about 10 to 21 mm from where the CAD says**, with nine of the twelve ways of calculating. The one that does not is today's method (57 to 150 mm).
+1. **Yes: without using the CAD, today's recordings come out about 10 to 21 mm from where the CAD says**, with nine of the twelve ways of calculating. This distance is to a line of 27.5 mm along x, so it does not see an error in x as long as x is on that line. The one that does not is today's method (57 to 150 mm).
 2. **Which of the nine is right along the view (x) is not decided:** +61 mm with 2424 px, +97 mm with 2378 px, +86 mm when the accelerometer finds the focal length. The CAD cannot decide it either: its own stretch is 27.5 mm long in x, because it does not say where in the lens the camera's centre is. What decides it is a camera calibration that can be trusted.
-3. **Across the view, y hardly depends on the variant, z only on the calibration:** y is +47 to +50 mm (both recordings together) where the CAD says +60; z is -13 to -15 mm with 2424 px and -32 with 2378 px, where the CAD says -20. The gap in y is open. One candidate is the CAD's IMU: if the sensing point is the middle of the module, the CAD's y would be 15.5 mm less, +44.6. That is **not** taken as an explanation here, only as the question to ask the owner.
+3. **Across the view, y hardly depends on the variant, z only on the calibration:** y is +47 to +50 mm (both recordings together) where the CAD says +60; z is -13 to -15 mm with 2424 px and -32 with 2378 px, where the CAD says -20. But **the y of the rig is not that well known**: on 2026-12-22 the same variants gave +55 to +57 mm (2424 px) and +53 (2378), so y moved by 6 to 7 mm between the days (the board bulged on the 22nd). The gap to the CAD is 10 to 13 mm on one day and 3 to 7 on the other, so it is no steady offset.
+   **The question for the owner is the IMU's sensing point.** If it is the middle of the module, the CAD's place moves by 17 mm in x *and* 15.5 mm in y, to x +42 to +69, y +44.6. The distances then become 7.5 mm (variant 3), 8.0 (9), 8.7 (10), 30.2 (6), 18.9 (11), 18.0 (12), instead of 12, 11, 12, 21, 11, 11. So the answer changes which focal length *looks* nearer to the CAD, one more reason not to pick the calibration by it.
 4. **The rotation is about 1 deg from exactly parallel axes, nearly all of it about the IMU's x axis**, in every variant left and on both days.
 
-**How each would be defended to someone who does not know the CAD:** 3, 6, 9, 10: "found on one recording, it predicts the accelerometer on the other as well as any other we tried, and the halves agree within 2 to 6 mm". 2, 5, 8: the same, from a different calculation on the same corners. 11, 12: "the focal length was found by the accelerometer, the same within its error on both recordings", but two more unknowns and less steady halves. (b): not defensible as a measurement of the place; it is the CAD's.
+**How each would be defended to someone who does not know the CAD:**
+- 2, 3, 5, 6, 8 to 12, from one recording: "found on one recording, it predicts the accelerometer on the other as well as any other we tried". One estimate predicts better here than today's, not that a method is better. Halves in place: refined 3 to 12 mm, gyro attitude 3 to 10; 11 and 12 up to 28 and 51 mm on 170834.
+- The values from **both recordings together** have no recording left that they could be tested on. For them there are only the halves (2 to 8 mm) and the 5 to 14 mm between the two recordings. A third recording would be the test.
+- 11: also "the accelerometer finds the same focal length on both recordings, within its error". 12: weak, as its board size on 170834 is excluded by the ruler.
+- 1, 4, 7 (today's method): **not defensible**, they predict the other recording 2.7 to 4 times worse.
+- (b): not defensible as a measurement of the place; it is the CAD's.
+
+**What would settle it:** the owner's word on where the IMU sits and where its sensing point is, and a camera calibration that can be trusted (for x). Refined on the recordings of 2026-12-22 (2, 5, 8, information only) is still being calculated.
