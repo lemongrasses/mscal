@@ -1,7 +1,7 @@
 """The recipe of docs/guide/collect.md as pictures, for the program itself: the sessions of e22_recipe.py (same motion, lens, lost pictures, part of the board covered,
 smooth error of each picture), written as a recording. Simulation; the truth is written beside it.
-Not as there: no 0.3 px of noise on each corner, the corners are found in noisy pictures instead. Lost pictures are left out, not blurred. No rolling shutter, no uneven times.
-The smooth error is .18 px, as in the research: it gives the turning error of the rig. (.5, the default of e22_recipe.py, gives twice that.)
+Not as there: no 0.3 px of noise on each corner, the corners are found in noisy pictures instead. A cover hides whole tags only. Lost pictures are left out, not blurred. No rolling shutter, no uneven times.
+The smooth error is .18 px, as in the research: it gives the turning error of the rig. (.5, its default until 2026-12-23, gives twice that.)
 usage: recipe_pictures.py <session> <recording folder> <truth.json>   then: mscal_draw_recipe <recording folder>/session.json <recording folder>/mav0/cam0/data <threads>"""
 import sys, os, json
 S, OUT, TRUTH = int(sys.argv[1]), sys.argv[2], sys.argv[3]

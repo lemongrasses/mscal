@@ -29,6 +29,11 @@ struct AprilGridSceneOf {
   double spacing = kSpacing;  // between two tags, in tag sides
   bool first_row_below = false;  // tag 0 at the bottom left, as Kalibr prints it: needed for a pose; false: at the top left
 
+  // The part of the tags' extent that a cover leaves free, along x (0) or y (1), as shares of it. A tag shows whole or not at all: cut inside its
+  // black border it would still be read, with its corners at the edge of the cover.
+  int cover_axis = 0;
+  double free_from = 0, free_to = 1;
+
   AprilGridSceneOf() {
     apriltag_family_t* f = tag36h11_create();
     for (int id = 0; id < kTags * kTags; ++id) {
@@ -50,7 +55,11 @@ struct AprilGridSceneOf {
     if (u >= 0 && v >= 0) {
       const int c = static_cast<int>(u / pitch), r = static_cast<int>(v / pitch);
       const double a = u - c * pitch, b = v - r * pitch;
-      if (c < kTags && r < kTags && a < 1 && b < 1) return !white_[(first_row_below ? kTags - 1 - r : r) * kTags + c][std::min(9, static_cast<int>(b * 10))][std::min(9, static_cast<int>(a * 10))];
+      if (c < kTags && r < kTags && a < 1 && b < 1) {
+        const double extent = kTags * pitch - spacing, first = (cover_axis == 0 ? c : r) * pitch;
+        if (first < free_from * extent - 1e-9 || first + 1 > free_to * extent + 1e-9) return false;
+        return !white_[(first_row_below ? kTags - 1 - r : r) * kTags + c][std::min(9, static_cast<int>(b * 10))][std::min(9, static_cast<int>(a * 10))];
+      }
     }
     const double x = (u - kBoardX) / kSquare, y = (v - kBoardY) / kSquare;
     return checkerboard && x >= 0 && y >= 0 && x < kCols + 1 && y < kRows + 1 && (static_cast<int>(x) + static_cast<int>(y)) % 2 == 0;

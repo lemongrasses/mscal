@@ -237,6 +237,35 @@ TEST(AprilGridScene, WithTheFirstRowBelowItIsTheBoardOfTheProgram) {
   EXPECT_LT(largest_misfit(), 0.5);
 }
 
+// A cover whose edge runs inside the black border of a row of tags: each tag is whole or not there. Drawn to the edge, a cut tag is read all the
+// same, with false corners.
+TEST(AprilGridScene, ACoverLeavesWholeTagsOnly) {
+  testing::AprilGridSceneOf<6> scene;
+  scene.checkerboard = false;
+  const cv::Matx33d H(60, 2, 50, -3, 61, 60, 0, 0, 1);
+  auto g = grid(1, 1);
+  g.tag_rows = g.tag_cols = 6;
+  const double extent = 6 * 1.3 - 0.3;
+  for (const int axis : {0, 1}) {
+    for (const auto& [from, to] : std::vector<std::pair<double, double>>{{0, (1.3 * 2 + 0.96) / extent}, {(1.3 * 3 + 0.04) / extent, 1}}) {
+      scene.cover_axis = axis, scene.free_from = from, scene.free_to = to;
+      const auto d = targets::make_detector(targets::TargetConfig{g}).value()->detect(scene.render(H, {620, 620}, 0.7, 2, 1));
+      EXPECT_EQ(d.ids.size(), 4u * 12u);  // two of the six rows are whole
+      for (std::size_t i = 0; i < d.ids.size(); ++i) {
+        const int tag = d.ids[i] / 4, r = tag / 6, c = tag % 6;
+        double nearest = 1e9;
+        for (const int a : {0, 1}) {
+          for (const int b : {0, 1}) {
+            const auto p = scene.at(H, c * 1.3 + a, r * 1.3 + b);
+            nearest = std::min(nearest, std::hypot(d.image_points[i][0] - p.x, d.image_points[i][1] - p.y));
+          }
+        }
+        EXPECT_LT(nearest, 0.5) << "corner " << d.ids[i];
+      }
+    }
+  }
+}
+
 // ---- what is said about results with the old corners
 
 class OldCorners : public ::testing::Test {

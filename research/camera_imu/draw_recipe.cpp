@@ -71,8 +71,8 @@ int main(int argc, char** argv) {
       const cv::Vec3d t = -(R * c);
       const cv::Matx33d back = cv::Matx33d(R(0, 0), R(0, 1), t[0], R(1, 0), R(1, 1), t[1], R(2, 0), R(2, 1), t[2]).inv();
       const bool covered = !p.at("cover").is_null();
-      const int axis = covered ? p["cover"].at("axis").get<int>() : 0;
-      const double from = covered ? p["cover"].at("from").get<double>() : 0, to = covered ? p["cover"].at("to").get<double>() : 1;  // seen, as shares of the tags' extent
+      Board shown = board;
+      if (covered) shown.cover_axis = p["cover"].at("axis"), shown.free_from = p["cover"].at("from"), shown.free_to = p["cover"].at("to");
       const auto plane = [&](double x, double y) {
         const cv::Point2d r = lens.ray(x, y);
         const cv::Vec3d q = back * cv::Vec3d(r.x, r.y, 1);
@@ -86,8 +86,7 @@ int main(int argc, char** argv) {
         double dx = 0, dy = 0;
         for (int a = 0; a < 5; ++a) dx += b[a] * e[a][0], dy += b[a] * e[a][1];
         q = plane(x - dx, y - dy) / side;
-        const double share = (axis == 0 ? q.x : q.y) / extent;
-        return share >= from && share <= to && board.black(q.x, q.y);
+        return shown.black(q.x, q.y);
       };
       const std::filesystem::path f = out / (std::to_string(p.at("ns").get<std::int64_t>()) + ".png");
       if (!cv::imwrite(f.string(), Board::render_by(black, size, blur, noise, s.at("seed").get<std::uint64_t>() * 100000 + i))) {
