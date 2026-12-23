@@ -224,7 +224,8 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   ASSERT_TRUE(wait_until([&] { return text("simple_notes").find("stand still") != std::string::npos; }, 20000)) << text("simple_notes");
   EXPECT_NE(page().findChild<QWidget*>("bar_rate_x"), nullptr);
   // Step 2 draws the turns about the IMU's axes (their values: CollectVerdictTest.TheTurnsAreTheBarsThatDecide).
-  EXPECT_TRUE(view->turns().has_value());
+  // They come with the first picture that was looked at; the warning above needs none, so on a slow computer it is there first.
+  ASSERT_TRUE(wait_until([&] { return view->turns().has_value(); }, kHang));
   wait_until([] { return false; }, 800);
   shot("7_step2_collecting");
   b("simple_start")->click();
