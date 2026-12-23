@@ -707,6 +707,21 @@ By the limits written before:
 - **What can be said: most of the bulge across is gone** (by 5 to 6 mm in either model). How much is left, 1 or 3 mm, the pictures do not tell: the board was tilted by 7 deg in the middle and never over 15, and the focal lengths of the three sets scatter by 70 px.
 - A rest of 1 to 3 mm could be what still separates 2380 from 2424 px: in simulation each mm makes fx about 1 % too short. A **lead**. A straightedge across the board and a checkerboard recording of the same day would settle it.
 
+**d. Do refined and gyro attitude need boards seen in part left out? Written before it is run (17:56).** The question of the managing session is one for the next version: a setting that leaves such pictures out, or not. An experiment on the stored corners of 170834, 2424 px, `research/camera_imu/e43_whole_boards.py`: refined by the research tool,
+gyro attitude by the Python reference. All 1780 pictures; the 1195 with the whole board; and as a control three random draws of 1195, as fewer pictures alone change a result too.
+
+**Already known, so not blind:** gyro attitude with whole boards (table b): scale 0.977 instead of 0.972, halves **28.5 instead of 5.9 mm**. Not known: its place against the references, the control, and everything of refined.
+
+| Called | If, with whole boards only |
+|---|---|
+| **Needs it** | a check that failed is met (scale within 0.03, for refined that of its start is not counted; halves 1 deg, 20 mm, 5 ms; corner error 1 px), or the camera's place moves by more than 20 mm; and no check that was met fails |
+| **Does not need it** | no check that failed is met, and the place moves by less than 10 mm and 0.2 deg |
+| **Is harmed** | a check that was met fails, and that in at most one of the three random draws |
+| Open | anything else |
+
+"Harmed" goes before the others. Expected: gyro attitude does not need it and is harmed in its halves, as its weighing already takes care of poor poses and it loses the pictures that show the largest turning. Refined does not need it: it works from the corners, where a board seen in part simply counts less; its place moves by under 10 mm.
+Whatever comes out, the table of the three methods stays as it is. No result of the program is replaced by a filtered one, and a filtered pass is not a pass.
+
 ## Still to be written
 
 - The table "for and against" in its final form: a draft stands above.
