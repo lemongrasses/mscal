@@ -82,6 +82,12 @@ mscal task create --kind lidar_imu --sensor ouster --sensor imu0 --dataset lates
     `CollectTest.APictureTheRunDropsSupportsNothing` runs there too: 203 s alone and 250 to 420 s beside others when emulated
     (9 to 18 s on x86, 30 s on the Jetson), and it gives up after 300 s. By reading the test, not measured: its scripted camera
     searches every picture itself and then waits for a multiple of that time. Making it cheaper is open.
+    A test that waits for something the live view does has its scripted camera in step with it (`ScriptedDevice::looked_at`):
+    at its own pace the camera sends boards past a slow live view. These still wait a fixed time that a very slow computer could
+    miss (read in the code, no such failure seen): `CollectTest.FailuresSayWhatIsWrong` (recording 200 ms after the start),
+    `CollectTest.TheLiveViewDoesNotKeepAWrongGuessOfTheBoard` (at most 2000 rounds of 10 ms and a search each),
+    the killed recording in `test_devices.cpp` (up to 2 s for its first file, then 1.5 s) and in `tests/e2e/test_record_recover.py`
+    (2 s and 2 s, then over 200 IMU samples), and the limits of 60 to 300 s for a check to be ready.
   - CPUs and jobs, measured on 2026-12-22 on 4922a9b on a quiet PC, all tests of each preset. ARM64 emulated: 16 CPUs and
     8 jobs 1077 s; 32 CPUs and 8 jobs 983 s; 32 CPUs with 12 and 16 jobs 844 s and 861 s, but with one failed test each
     (`GuiLook.NotEnoughAndFailed`, `GuiLook.EnoughPassedInUse`: a defect of the page, fixed in b5a33f0; not measured again). x86_64 with 8, 12 and 16 jobs: `headless` 166, 170 and 172 s,

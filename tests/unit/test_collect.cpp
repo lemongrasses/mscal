@@ -1279,9 +1279,11 @@ TEST_F(CollectTest, TheRecordingDecidesAgainstTheLiveView) {
   dev->repeats = 2;
   dev->stamps_stop_after = 10;
   // The camera goes on until the live view has said ENOUGH, however long its fit takes here; if it never does, this fails.
+  // It is in step with the live view: at its own pace it sent boards past a slow one, and those never came again.
   std::atomic<bool> live{false};
-  std::atomic<std::size_t> sent{0};
+  std::atomic<std::size_t> sent{0}, looked_at{0};
   dev->count = &sent;
+  dev->looked_at = &looked_at;
   const auto hang = std::chrono::steady_clock::now() + std::chrono::seconds(300);
   dev->go_on = [&live, hang] { return !live && std::chrono::steady_clock::now() < hang; };
   auto r = request(CollectKind::CameraIntrinsics);
@@ -1291,6 +1293,7 @@ TEST_F(CollectTest, TheRecordingDecidesAgainstTheLiveView) {
   CollectStatus s;
   do {
     s = c.value()->status();
+    looked_at = s.analysed;
     if (s.state == CollectState::Recording || s.state == CollectState::Checking) live = s.verdict.enough;
     std::this_thread::sleep_for(std::chrono::milliseconds(5));
   } while (s.state != CollectState::Ready && s.state != CollectState::Failed);
