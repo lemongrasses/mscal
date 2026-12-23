@@ -25,6 +25,8 @@ Same program, same pictures, same intrinsics (published ones; the simulated ones
 | | today, refined | - | 0.11 deg, 14.2 mm | -21.38 ms | 0.152 |
 | | gyro attitude | - | 0.32 deg, 17.8 mm | -21.16 ms | 0.982 |
 
+Built from (dev preset): today's method in both forms from b3361bd; "gyro attitude" from the state just before 125afb5, whose files under `src/` are those of 125afb5.
+
 With the camera calibration that the program itself makes from the recording set (the program's dataset tests), distance from the reference:
 
 | | today | today, refined | gyro attitude |
@@ -67,6 +69,20 @@ Points 1 to 3 are from the Python reference (`research/camera_imu/e36_bad_triple
    | simulated, EuRoC, TUM-VI | 0 | the same, value for value |
    | simulated with IMU gaps | 0; in the first half some | the same; halves 6.51 -> 6.48 mm |
    | rig 3 | 43 of 1678 | moves by 0.032 deg, 1.0 mm, 0.007 ms; halves 17.8 -> 17.9 mm (limit 20); no verdict changes. Which is nearer to the truth is not known |
+
+   "With the rule" was built as the first table says. "Without" is the same with this one line changed; it was never committed, and is 125afb5 after `git apply` of:
+
+   ```diff
+   --- a/src/algorithms/src/camera_imu/gyro_attitude.cpp
+   +++ b/src/algorithms/src/camera_imu/gyro_attitude.cpp
+   @@ -289,3 +289,3 @@
+          for (std::size_t k = 0; k < n; ++k) {
+   -        weight[k] = m[k] > 6 * f.sigma ? 0.0 : m[k] > 2 * f.sigma ? 2 * f.sigma / m[k] : 1.0;
+   +        weight[k] = m[k] > 2 * f.sigma ? 2 * f.sigma / m[k] : 1.0;
+            if (!std::isfinite(m[k])) weight[k] = 0;
+   ```
+
+   (That build also still had a small function that nothing used, removed before 125afb5; it cannot change a number.)
 
    Tested in simulation, truth known, with the Python reference (`research/camera_imu/e37_six_sigma.py`, seeds 1 to 3, 120 s; the clean recordings are already 0.08 to 0.19 deg and 1.8 to 3.3 mm off,
    as every picture has an error of its own). The decision is below the tables.
