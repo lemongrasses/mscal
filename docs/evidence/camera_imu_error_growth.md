@@ -94,3 +94,42 @@ be neither supported nor refuted this way. An error of many per cent would be se
 - Rotation, bias and shift: those the comparison used for its pair errors; for the rig the gyro attitude's own result, for the simulation the truth. The rig's were fitted to the same pictures, which can only make its error look smaller.
 - A class with fewer than 100 pairs shows no number. All boards and whole boards (144 corners) each get a table; **the verdict is read from all boards**, whole boards beside it.
 - Already known: the error against the pictures apart, without the angle (the comparison, "How it went"). Not known: the angle.
+
+## Step 1: on the rig the error follows the angle, not the time (15:06; Rig: replay, no truth; sessions: Simulation)
+
+Run as committed in ff39bbf. All boards, partial rank correlation, the other held:
+
+| Recording | With the angle | With the time | By the plan's limit | Whole boards: angle, time |
+|---|---|---|---|---|
+| Rig 1 | **+0.62** | -0.06 | **angle** | +0.70, +0.08: angle |
+| Rig 2 | **+0.78** | -0.34 | **angle** | +0.64, -0.26: angle |
+| Rig 3 | **+0.50** | +0.08 | **angle** | +0.36, +0.26: angle, by 0.003 over the limit |
+| Session 13, independent errors | 0.00 | 0.00 | neither | +0.01, 0.00: neither |
+| Session 21, errors that follow the pose | +0.15 | +0.03 | neither | +0.41, +0.16: angle |
+
+Three of three, two were asked for. The middle error in deg, all boards (pairs in the class; "-": under 100):
+
+| Recording | Turned, deg | 0 to 0.25 s | 0.25 to 1 s | 1 to 3 s | 3 to 8 s |
+|---|---|---|---|---|---|
+| Rig 1 | 0 to 2 | 0.039 (6190) | 0.033 (3153) | 0.041 (1099) | - |
+| | 2 to 5 | 0.259 (1452) | 0.133 (2518) | 0.172 (1511) | 0.257 (542) |
+| | 5 to 10 | 0.305 (388) | 0.339 (1790) | 0.269 (2029) | 0.291 (1655) |
+| | over 10 | 0.411 (157) | 0.598 (2183) | 0.687 (4064) | 0.692 (3938) |
+| Rig 2 | 0 to 2 | 0.068 (5665) | 0.051 (3775) | 0.058 (2075) | 0.093 (754) |
+| | 2 to 5 | 0.601 (580) | 0.260 (1222) | 0.209 (1092) | 0.165 (1129) |
+| | 5 to 10 | 1.276 (455) | 0.597 (525) | 0.402 (594) | 0.488 (576) |
+| | over 10 | 1.678 (447) | 1.509 (1637) | 1.164 (2247) | 0.981 (2258) |
+| Rig 3 | 0 to 2 | 0.063 (3019) | 0.085 (1304) | 0.116 (746) | 0.268 (247) |
+| | 2 to 5 | 0.170 (1205) | 0.192 (1523) | 0.222 (1324) | 0.288 (766) |
+| | 5 to 10 | 0.291 (331) | 0.299 (1364) | 0.302 (1402) | 0.389 (956) |
+| | over 10 | 0.537 (256) | 0.559 (1765) | 0.633 (2356) | 0.663 (2055) |
+| Session 13 | all classes | 0.300 to 0.312 | 0.303 to 0.337 | 0.308 to 0.312 | 0.300 to 0.316 |
+| Session 21 | all classes | 0.094 to 0.110 | 0.135 to 0.149 | 0.103 to 0.164 | 0.106 to 0.156 |
+
+- **The error does not grow by waiting.** With less than 2 deg between the pictures rig 1 has 0.04 deg after 1 to 3 s as after a tenth of that, and rig 2 less than 0.1 deg even after 3 to 8 s. With more than 10 deg it is 0.4 to 1.7 deg within any time. "It grows over seconds" was the angle, which grows with the time in these recordings (+0.53 to +0.68).
+  Rig 3 is the exception in part: at under 2 deg it does rise, from 0.06 to 0.27 deg.
+- **In rig 2 it is also the speed.** For the same angle the error is the larger the *shorter* the time (5 to 10 deg: 1.28 deg within 0.25 s, 0.49 deg after 3 to 8 s). That is what a time stamp that is not steady, or blur, would do; rig 2 has its pictures timed by arrival because the camera's stamps jump. Seen in the table afterwards, not a rule fixed before.
+- **What cannot be kept apart here:** few degrees between two pictures mostly means the rig stood still, so the same picture and no blur. "Follows the angle" therefore covers the pose, the lens, the board, the focal length and the turning itself. **It names no cause.** What it speaks against is a gyro bias that drifts as the main reason.
+- **Whole boards** have a half to a quarter of the error of all boards at over 10 deg, the same picture otherwise.
+- **The simulation does not have this.** Session 21 at over 10 deg: 0.15 to 0.16 deg, the rig 0.4 to 1.7.
+- *Not the numbers of the comparison document:* 8 s apart is 0.515 / 0.504 / 0.461 deg here and 0.430 / 0.539 / 0.406 there. Checked: there pairs were counted in pictures found, up to 1.3 times the time, so stretches with lost pictures drop out; here by the time. The 4 px at the edge change it by 0.011 deg at most.

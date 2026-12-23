@@ -466,6 +466,9 @@ By the rule nothing of sessions 11 to 16 was drawn, and no limit was moved.
 **Decided by the managing session, 2026-12-23, 14:57: no second set and no amendment. It is closed.** This simulation cannot be made like the rig in these respects, with the numbers above. A drift of unknown cause, added until the numbers come out, would say nothing about the methods.
 The first set keeps its warning. The comparison rests on the public recordings with a reference, on the rig, and on the owner's new recordings. What makes the error grow on the rig is looked at by itself: [the plan](camera_imu_error_growth.md).
 
+**What the simulated sets did not have, for the table "for and against"** ([step 1](camera_imu_error_growth.md), Rig, replay): on the rig the turning error follows the net angle turned, not the time (all three recordings); in rig 2 also how fast it was turned. In the simulated sessions it hardly does.
+It names no cause. It speaks against a drifting gyro bias as the main reason.
+
 ## Still to be written
 
 - From all runs the final form of the table "for and against".
