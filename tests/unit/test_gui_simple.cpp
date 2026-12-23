@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
+#include <map>
 #include <set>
 
 #include <sys/wait.h>
@@ -887,7 +888,7 @@ TEST(ClockSigns, StandBesideTheSentenceAndNeverInstead) {
   StatePanel panel(headline, hint);
   panel.set_picture(new BoardPicture);
   auto* sign = new ClockSign;
-  panel.set_sign(sign);
+  panel.add_sign(sign);
   panel.set_tone(Tone::Open);
   panel.show();
   std::vector<QImage> seen;
@@ -1270,6 +1271,247 @@ TEST_F(GuiSimple, TheProgramComputesOnlyWhatIsEnoughUnlessAsked) {
 // 342 px. All are refused as not new (novelty 0 and 0.12; over 0.2 is new), and in the corner asked for the page says what to
 // change. The source is in step with the page: at its own pace the page skipped other pictures on every computer, and on slow ones
 // the hint never came. The four corners are alike and no other picture reaches further: it does not matter which is asked for.
+// What is missing is drawn beside the sentence, which stays whole: no green, no two alike, and it does not move.
+TEST(MissingPictures, StandBesideTheSentenceAndNeverInstead) {
+  using engine::Missing;
+  ui_test::App app;
+  put_on_look();
+  const ui_test::TypeOfHeight desktop(ui_test::kDesktopType);  // whether the words fit depends on it (KI-33)
+  SCOPED_TRACE("type " + desktop.text());
+  ASSERT_EQ(desktop.height, ui_test::kDesktopType);
+  auto *headline = new QLabel("Did not pass"), *hint = new QLabel;
+  headline->setWordWrap(true), hint->setWordWrap(true);
+  StatePanel panel(headline, hint);
+  auto* drawing = new MissingPicture;
+  panel.add_sign(drawing);
+  panel.set_tone(Tone::Failed);
+  panel.show();
+  struct Case {
+    const char* name;
+    Missing missing;
+    const char* words;
+    std::optional<int> axis{};
+    bool lidar = false;
+  };
+  const char* turning = "Turn the rig back and forth more about the IMU's y axis: nod it up and down.";
+  std::vector<QImage> seen;
+  for (const Case& c : {Case{"nothing", Missing::Nothing, "Collect again."}, {"tilt", Missing::Tilt, "Tilt the board more, in every direction: the pictures show it too flat to the camera."},
+                        {"corners", Missing::Corners, "Bring the board right into the corners and edges of the picture."},
+                        {"area", Missing::Area, "Move the board over more of the picture."},
+                        {"board", Missing::BoardThatFits, "The corners do not fit well: check the board size in Settings, keep the board flat and hold it still."},
+                        {"flat", Missing::FlatBoard, "Some pictures do not fit the rest: hold the board still and keep it flat."},
+                        {"turning", Missing::Turning, "Turn the rig more, about every axis."}, {"turning_y", Missing::Turning, turning, 1},
+                        {"pushing", Missing::Pushing, "Move the rig more along every axis as well as turning it."},
+                        {"gaps", Missing::ImuWithoutGaps, "The IMU's data keeps breaking off. Stop, check its cable and driver, close other programs and collect again."},
+                        {"whole_board", Missing::WholeBoard, "Camera and IMU do not show the same motion well enough: turn more slowly and keep the whole board in view. Far too low: check that both are on the same rig."},
+                        {"times", Missing::CommonTime, "Camera and IMU times do not overlap."}, {"times_lidar", Missing::CommonTime, "LiDAR and IMU times do not overlap.", {}, true}}) {
+    SCOPED_TRACE(c.name);
+    drawing->show_for(c.missing, c.axis, c.lidar), panel.set_hint(c.words);
+    EXPECT_EQ(drawing->isVisible(), c.missing != Missing::Nothing);
+    if (c.missing == Missing::Nothing) continue;
+    for (const int width : {400, 700}) {
+      panel.set_large(width == 700);
+      QApplication::processEvents();  // the layout takes the new type first
+      panel.resize(width, panel.heightForWidth(width));
+      QApplication::processEvents();
+      EXPECT_TRUE(hint->isVisible());
+      EXPECT_EQ(hint->text(), c.words);
+      EXPECT_GE(hint->height(), hint->heightForWidth(hint->width()));
+      EXPECT_FALSE(hint->geometry().intersects(drawing->geometry()));
+      EXPECT_TRUE(hint->parentWidget()->rect().contains(drawing->geometry()));
+      if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) EXPECT_TRUE(panel.grab().save(QString("%1/missing_%2_%3.png").arg(dir, c.name).arg(width)));
+    }
+    const QImage p = drawing->grab().toImage();
+    int orange = 0, green = 0;
+    for (int y = 0; y < p.height(); ++y) {
+      for (int x = 0; x < p.width(); ++x) {
+        const QColor k = p.pixelColor(x, y);
+        orange += k.red() > 200 && k.blue() < 60, green += k.green() > k.red() + 30 && k.green() > k.blue() + 30;
+      }
+    }
+    EXPECT_GT(orange, 40);  // what is missing
+    EXPECT_EQ(green, 0);
+    const QImage grey = p.convertToFormat(QImage::Format_Grayscale8);
+    for (const auto& other : seen) EXPECT_NE(grey, other);
+    seen.push_back(grey);
+    QApplication::processEvents();
+    EXPECT_EQ(p, drawing->grab().toImage());
+  }
+}
+
+// Every instruction of steps 2 and 3 as the page shows it: the sentence always, the moving picture only while it is collected, and after Stop
+// what is missing as a still drawing.
+class GuiSimpleAsks : public GuiSimple {
+ protected:
+  void walk(engine::CollectKind kind, const std::map<engine::Ask, TurnPicture::Does>& moving, const std::vector<engine::Ask>& asks) {
+    using engine::Ask;
+    using engine::Missing;
+    const ui_test::TypeOfHeight type(ui_test::kDesktopType);
+    open_with_board();
+    page().choose(kind);
+    auto* view = page().findChild<CollectView*>();
+    const auto* still = page().findChild<MissingPicture*>("simple_missing");
+    engine::CollectPreview p;
+    p.width = 960, p.height = 600;
+    p.gray.assign(960 * 600, 128);
+    view->set_preview(p, "", QColor(Qt::gray));
+    for (const auto ask : asks) {
+      engine::CollectStatus st;
+      auto& v = st.verdict;
+      v.ask = {ask}, v.turns = engine::CollectTurns();
+      const bool about_one = ask == Ask::TurnMore || ask == Ask::TurnSlower || ask == Ask::TurnFaster;
+      if (about_one) v.ask.axis = v.turns->next = 1;
+      if (kind == engine::CollectKind::CameraImu) v.turns->turn = {engine::RigTurn::SidewaysTilt, engine::RigTurn::Nod, engine::RigTurn::LeftRight};
+      v.next = engine::sentence(v.ask);
+      SCOPED_TRACE(v.next);
+      const auto does = moving.find(ask);
+      const Missing missing = engine::missing_of(ask);
+      const bool of_the_data = missing == Missing::ImuWithoutGaps || missing == Missing::CommonTime;
+      for (const auto state : {engine::CollectState::Recording, engine::CollectState::Checking, engine::CollectState::Ready}) {
+        const bool now = state == engine::CollectState::Recording, over = state == engine::CollectState::Ready;
+        SCOPED_TRACE(now ? "recording" : over ? "after Stop" : "checking");
+        st.state = state;
+        if (!now) v.turns->turn = {};  // as the engine: how the IMU lies is known only while it is collected
+        page().show_status(st);
+        QApplication::processEvents();
+        EXPECT_EQ(headline(), now ? "NOT ENOUGH YET" : over ? "NOT ENOUGH" : "Checking…");
+        if (now || over) {
+          EXPECT_EQ(text("simple_hint"), v.next);
+          EXPECT_TRUE(page().findChild<QLabel*>("simple_hint")->isVisible());
+        }
+        const auto& picture = view->turn_picture();
+        EXPECT_EQ(picture.moving(), now && does != moving.end());
+        if (now && does != moving.end()) {
+          EXPECT_EQ(static_cast<int>(picture.shown().does), static_cast<int>(does->second));
+          EXPECT_EQ(picture.shown().axes_only, kind == engine::CollectKind::LidarImu);
+        }
+        const bool drawn = missing != Missing::Nothing && (over || (now && of_the_data));
+        EXPECT_EQ(still->isVisible(), drawn);
+        if (drawn) EXPECT_EQ(static_cast<int>(still->shown()), static_cast<int>(missing));
+        EXPECT_FALSE(picture.moving() && still->isVisible());  // one drawing at a time says what to do
+        if (now || over) shot((std::string("ask_") + engine::to_string(kind) + "_" + std::to_string(static_cast<int>(ask)) + (now ? "_now" : "_stop")).c_str());
+      }
+    }
+  }
+};
+
+TEST_F(GuiSimpleAsks, OfStep2) {
+  using engine::Ask;
+  using Does = TurnPicture::Does;
+  walk(engine::CollectKind::CameraImu,
+       {{Ask::KeepBoardInMiddle, Does::BoardInMiddle}, {Ask::TurnMore, Does::Turn}, {Ask::TurnSlower, Does::Slower}, {Ask::OneAxisAtATime, Does::OneByOne}, {Ask::KeepTurning, Does::EveryAxis}},
+       {Ask::PointAtBoard, Ask::KeepBoardInMiddle, Ask::TurnMore, Ask::TurnSlower, Ask::OneAxisAtATime, Ask::KeepTurning, Ask::SeeBoardMore, Ask::MoreWithoutGaps, Ask::ImuBreaksOff,
+        Ask::NotTheSameMotion, Ask::AgreeTooLittle, Ask::TimesApart, Ask::CameraFirst});
+}
+
+TEST_F(GuiSimpleAsks, OfStep3) {
+  using engine::Ask;
+  using Does = TurnPicture::Does;
+  walk(engine::CollectKind::LidarImu,
+       {{Ask::TurnFaster, Does::Faster}, {Ask::OneAxisAtATime, Does::OneByOne}, {Ask::ChangeSpeed, Does::StopsAndTurns}, {Ask::KeepTurningForScans, Does::EveryAxis}},
+       {Ask::PointAtWalls, Ask::NoTimes, Ask::LidarTimesApart, Ask::ImuBreaksOff, Ask::KeepMoving, Ask::TurnFaster, Ask::OneAxisAtATime, Ask::ChangeSpeed, Ask::KeepTurningForScans,
+        Ask::MoreScansWithoutGaps});
+}
+
+// A drawing takes room from the sentence beside it: in a low window it brings no scroll bar where the page had none without it.
+// Where there was one already it stays, and what it adds is printed.
+TEST_F(GuiSimple, ADrawingOfWhatIsMissingBringsNoScrollBar) {
+  using engine::Ask;
+  using engine::Missing;
+  using K = engine::CollectKind;
+  const ui_test::TypeOfHeight desktop(ui_test::kDesktopType);
+  SCOPED_TRACE("type " + desktop.text());
+  ASSERT_EQ(desktop.height, ui_test::kDesktopType);
+  open_with_board();
+  auto* still = page().findChild<MissingPicture*>("simple_missing");
+  auto* panel = page().findChild<StatePanel*>("state_panel");
+  const auto* scroll = page().findChild<QScrollArea*>("simple_scroll")->verticalScrollBar();
+  const auto* hint = page().findChild<QLabel*>("simple_hint");
+  struct Seen {
+    int all = 0, gave_way = 0, longer = 0, grew = 0;  // `longer`: with a scroll bar without a drawing too, and the most one grew
+  };
+  std::map<int, Seen> seen;  // by the window's height
+  const auto settle = [] { for (int i = 0; i < 10; ++i) QApplication::processEvents(); };
+  // `show` puts the state on the page; without the drawing it is laid out as it was before there were any.
+  const auto check = [&](const std::string& name, const std::function<void()>& show) {
+    for (const int height : {670, 720}) {
+      w_->resize(1280, height);
+      show(), settle();
+      if (still->shown() == Missing::Nothing) continue;
+      ASSERT_EQ(w_->height(), height);
+      EXPECT_TRUE(hint->isVisible()) << name;
+      const bool drawn = !still->isHidden();
+      const int as_it_is = scroll->maximum();
+      const auto length = [&](bool on) { return still->setVisible(on), panel->set_hint(hint->text()), settle(), scroll->maximum(); };
+      shot(("scroll_" + name + "_" + std::to_string(height)).c_str());
+      const int without = length(false), with = length(true);
+      EXPECT_EQ(as_it_is, drawn ? with : without) << name << " at " << height;
+      // It gives way only where it alone would bring the scroll bar.
+      EXPECT_EQ(drawn, with == 0 || without > 0) << name << " at " << height << ": " << with << " px too long, without the drawing " << without;
+      auto& n = seen[height];
+      ++n.all, n.gave_way += !drawn;
+      if (without > 0) ++n.longer, n.grew = std::max(n.grew, with - without);
+      if (with > 0) printf("%s at 1280 x %d: too long by %d px, without the drawing %d px: %s\n", name.c_str(), height, with, without, drawn ? "drawn" : "in words only");
+    }
+  };
+  engine::CameraImuCaptureStatus met;
+  met.frames_seen = met.frames_detected = met.frames_in_area = 900, met.rate_rms = {0.44, 0.52, 0.39}, met.excitation = {0.35, 0.4, 0.5};
+  met.intrinsics_adopted = met.enough = met.stretches_enough = true, met.imu_support = 1, met.correlation = 0.97;
+  engine::LidarImuCaptureStatus walls;
+  engine::CaptureCoverage places;
+  places.x = places.y = places.size = places.skew = 1, places.accepted = 30;
+  const auto recording = [&](K kind) {
+    return kind == K::CameraImu ? engine::judge_camera_imu(met, 74) : kind == K::LidarImu ? engine::judge_lidar_imu(walls) : engine::judge_intrinsics(places, {}, {24, true, 8.0, 0.3});
+  };
+  struct Check {
+    const char* id;
+    double good, bad, limit;
+    const char* comparator;
+  };
+  const std::vector<Check> camera = {{"pose_diversity", 8, 3, 5, ">="}, {"radial_coverage", 420, 300, 400, ">="}, {"coverage_fraction", 0.8, 0.4, 0.6, ">="},
+                                     {"rms_px", 0.3, 1.4, 1, "<="}, {"holdout_rms_px", 0.4, 1.6, 1, "<="}, {"max_view_rms_px", 0.6, 3, 2, "<="}};
+  const std::vector<Check> with_imu = {{"rotational_excitation", 0.35, 0.1, 0.2, ">="}, {"correlation_peak", 0.97, 0.87, 0.9, ">="}, {"residual_rms", 0.02, 0.3, 0.1, "<="},
+                                       {"refined_reprojection_rms", 0.4, 3, 1, "<="}, {"trajectory_scale", 0.01, 0.402, 0.03, "<="},
+                                       {"segment_translation_diff", 0.008, 0.027, 0.02, "<="}, {"imu_support", 1, 0.7, 0.9, ">="}};
+  for (const auto kind : {K::CameraIntrinsics, K::CameraImu, K::LidarImu}) {
+    page().choose(kind);
+    const std::string step = engine::to_string(kind);
+    for (int a = 0; a <= static_cast<int>(Ask::CameraFirst); ++a) {
+      const Ask ask = static_cast<Ask>(a);
+      if (engine::missing_of(ask) == Missing::Nothing) continue;
+      for (const auto state : {engine::CollectState::Recording, engine::CollectState::Ready}) {
+        engine::CollectStatus st;
+        st.state = state, st.verdict = recording(kind), st.verdict.enough = false, st.camera_hz = 20, st.imu_hz = 200, st.elapsed_s = 74;
+        st.verdict.ask = {ask}, st.verdict.next = engine::sentence({ask});
+        if (kind == K::CameraImu) st.timed = {"Camera: timed by arrival (it has no times of its own)", "IMU: timed by its own clock"};
+        check(step + "_ask" + std::to_string(a) + (state == engine::CollectState::Ready ? "_stop" : "_now"), [&] { page().show_status(st); });
+      }
+    }
+    const auto& checks = kind == K::CameraIntrinsics ? camera : with_imu;
+    const auto result = [&](const std::string& name, const std::set<std::string>& fail) {
+      model::Validation v;
+      v.outcome = model::Outcome::Failed;
+      for (const auto& c : checks) {
+        const bool bad = fail.count(c.id) > 0;
+        model::CheckResult r;
+        r.id = c.id, r.value = bad ? c.bad : c.good, r.threshold = c.limit, r.comparator = c.comparator;
+        r.status = bad ? model::CheckStatus::Failed : model::CheckStatus::Passed, r.reason = bad ? "outside its limit" : "";
+        v.checks.push_back(r);
+      }
+      engine::CollectStatus st;
+      st.state = engine::CollectState::Ready, st.verdict = recording(kind), st.elapsed_s = 306;
+      check(step + "_" + name, [&] { page().show_status(st), page().show_result(mscal::testing::pose_run(engine::to_string(kind)), v); });
+    };
+    for (const auto& c : checks) result(c.id, {c.id});
+    if (kind == K::CameraImu) result("as_on_the_rig", {"correlation_peak", "trajectory_scale", "segment_translation_diff"});
+  }
+  ASSERT_EQ(seen.size(), 2u);
+  for (const auto& [height, n] : seen) {
+    printf("1280 x %d: %d states, %d in words only; %d have a scroll bar without the drawing too, and it adds %d px at most\n", height, n.all, n.gave_way, n.longer, n.grew);
+    EXPECT_GT(n.all, 40);
+  }
+}
+
 class GuiSimpleCorner : public GuiSimple {
  protected:
   void comes_back(double from_the_edge, const std::string& says, const char* picture) {

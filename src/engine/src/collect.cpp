@@ -424,6 +424,25 @@ double number_of(const Json& j, const char* key) {
 
 }  // namespace
 
+// What a check that failed says is missing. One that was skipped measured nothing, so nothing is known to be missing.
+static Missing missing_of(CollectKind kind, const model::CheckResult& c) {
+  if (c.status != model::CheckStatus::Failed) return Missing::Nothing;
+  static const std::map<std::string, Missing> camera = {
+      {"pose_diversity", Missing::Tilt}, {"radial_coverage", Missing::Corners}, {"distortion_monotonic", Missing::Corners}, {"coverage_fraction", Missing::Area},
+      {"rms_px", Missing::BoardThatFits}, {"holdout_rms_px", Missing::FlatBoard}, {"max_view_rms_px", Missing::FlatBoard}};
+  static const std::map<std::string, Missing> with_imu = {
+      {"rotational_excitation", Missing::Turning}, {"segment_translation_diff", Missing::Pushing}, {"imu_support", Missing::ImuWithoutGaps}};
+  // With a LiDAR the scale is off for a reason of its own (KI-4), which pushing does not mend.
+  if (kind == CollectKind::CameraImu && c.id == "trajectory_scale") return Missing::Pushing;
+  // Nearly enough. Far too low it is another motion, and there the board is not the matter.
+  if (kind == CollectKind::CameraImu && c.id == "correlation_peak" && c.value.is_number() && c.value.get<double>() >= CameraImuCaptureStatus::kBelongTogether) {
+    return Missing::WholeBoard;
+  }
+  const auto& names = kind == CollectKind::CameraIntrinsics ? camera : with_imu;
+  const auto it = names.find(c.id);
+  return it == names.end() ? Missing::Nothing : it->second;
+}
+
 CollectResult collect_result(CollectKind kind, const model::Run& run, const model::Validation& validation) {
   CollectResult r;
   r.passed = validation.outcome == model::Outcome::Passed;
@@ -436,6 +455,7 @@ CollectResult collect_result(CollectKind kind, const model::Run& run, const mode
     const PlainCheck* p = plain_check(c.id);
     if (!ok) {
       std::string a = collect_advice(kind, c);
+      Missing missing = missing_of(kind, c);
       if (c.id == "radial_coverage" && c.value.is_number() && c.threshold.is_number() && any_two > reached &&
           c.value.get<double>() + any_two - reached >= c.threshold.get<double>()) {
         a = "Bring the board into the corners of the picture more than once: the pictures that reach far enough are all from one moment.";
@@ -444,8 +464,9 @@ CollectResult collect_result(CollectKind kind, const model::Run& run, const mode
         CameraImuCaptureStatus s;  // as the page after Stop says it, when a clock failed
         s.correlation = c.value.get<double>();
         s.camera_clock = data::recorded_clock(run.diagnostics, "camera"), s.imu_clock = data::recorded_clock(run.diagnostics, "IMU");
-        if (const Instruction i = differing_motions(s); i.ask == Ask::AgreeTooLittleByArrival) a = sentence(i);
+        if (const Instruction i = differing_motions(s); i.ask == Ask::AgreeTooLittleByArrival) a = sentence(i), missing = Missing::Nothing;
       }
+      if (!r.passed && !a.empty() && r.advice.empty()) r.missing = missing;
       if (!r.passed && !a.empty() && std::find(r.advice.begin(), r.advice.end(), a) == r.advice.end()) r.advice.push_back(a);
       r.details.push_back((c.title.empty() ? c.id : c.title) + (c.reason.empty() ? "" : ": " + c.reason));
     } else if (!p || !p->shown) {

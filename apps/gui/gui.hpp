@@ -722,6 +722,27 @@ class ClockSign : public QWidget {
   double unit_ = 1;
 };
 
+// What a recording or a result is short of: a still drawing with that part marked in orange, dashed, beside the sentence and never instead
+// of it. It draws the engine's name for it (engine::Missing) and says nothing about how much is missing.
+class MissingPicture : public QWidget {
+  Q_OBJECT
+ public:
+  explicit MissingPicture(QWidget* parent = nullptr);
+  // axis: of the IMU, when one is named; else every axis is marked. Hidden when nothing is to be drawn.
+  void show_for(engine::Missing m, std::optional<int> axis = {}, bool lidar = false);
+  engine::Missing shown() const { return what_; }
+
+ protected:
+  void paintEvent(QPaintEvent* e) override;
+  void changeEvent(QEvent* e) override;  // it is as large as the words beside it
+
+ private:
+  void fit();
+  engine::Missing what_ = engine::Missing::Nothing;
+  std::optional<int> axis_;
+  bool lidar_ = false;
+};
+
 // The newest picture with the board's corners, or a text while there is none. Over it, for the camera, the map of the
 // places covered (docs/direction.md): drawn from the verdict as it is, nothing is decided here.
 class CollectView : public QWidget {
@@ -887,6 +908,7 @@ class SimplePage : public Page {
   void review();  // the pictures of the calibration shown; a changed choice is calculated at once
   void set_source(std::function<Result<std::unique_ptr<devices::Device>>(engine::CollectKind)> f) { source_ = std::move(f); }
   void show_status(const engine::CollectStatus& s);  // what the page says of a collection
+  void show_result(const model::Run& run, const model::Validation& val);  // and of a result that was checked
   std::size_t looked_at() const { return collector_ ? collector_->status().analysed : 0; }  // pictures of this collection
 
  signals:
@@ -897,6 +919,7 @@ class SimplePage : public Page {
   void save_result();
   void poll();
   void poll_compute();
+  void failed(const QString& hint, const QStringList& notes, engine::Missing missing = engine::Missing::Nothing);
   bool make_request(engine::CollectRequest& req);
   const engine::UnfinishedCollection* unfinished() const;  // of the calibration chosen; nullptr: none
   bool make_task();                        // task_id_ over the recording just checked
@@ -909,12 +932,13 @@ class SimplePage : public Page {
   void set_details(const QStringList& lines);  // behind "Details"; none: no button
   // `details`: lines for behind "Details", below the sentence a picture stands for.
   void say(const QString& headline, Tone tone, const QString& hint, const QStringList& notes = {}, const engine::Instruction& ask = {},
-           const QStringList& details = {});
+           const QStringList& details = {}, engine::Missing missing = engine::Missing::Nothing);
   // What the engine warns of with a result: the short sentence with a sign right below the headline, above every bar; the whole one goes
   // to the lines for behind "Details", unless it stands there already. After say(), which takes the last ones away.
   void warn(const model::Run& run, const model::Validation& validation, QStringList& details);
   bool eventFilter(QObject* o, QEvent* e) override;
   void fit_side();   // type and columns by the room there is
+  void fit_missing();  // the drawing of what is missing, unless it alone would bring the scroll bar
   void mark_next();  // the one step to take next, of the buttons as they are now
   engine::Ask asked_ = engine::Ask::Other;  // what the page asks for now
   void show_idle();
@@ -950,8 +974,10 @@ class SimplePage : public Page {
   StatePanel* panel_;             // the headline, the hint and all below them
   BoardPicture* picture_of_hint_;
   ClockSign* clock_sign_;
+  MissingPicture* missing_;
   Cautions* cautions_;
   QScrollArea* side_;             // around it
+  QSize side_was_;                // when fit_missing() looked last
   QLabel *headline_, *hint_, *notes_, *source_label_;
   QPlainTextEdit* command_;
   CollectBars *result_bars_, *bars_;

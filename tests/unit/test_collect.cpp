@@ -402,6 +402,60 @@ TEST(CollectVerdictTest, ASkippedCheckGivesItsOwnReason) {
 }
 
 // What a validated result says on the page: the numbers against their limits in plain words, the exact words apart.
+// The first advice has a name for what is missing, so that it can be drawn; from the check that failed, not from its words.
+TEST(CollectResultTest, WhatIsMissingHasAName) {
+  using S = model::CheckStatus;
+  model::Validation v;
+  v.outcome = model::Outcome::Failed;
+  const auto add = [&](const char* id, S st) {
+    model::CheckResult c;
+    c.id = id, c.status = st, c.value = 1.0, c.threshold = 2.0, c.comparator = ">=", c.reason = st == S::Passed ? "" : "why";
+    v.checks.push_back(c);
+  };
+  const auto missing = [&](CollectKind k) { return static_cast<int>(collect_result(k, {}, v).missing); };
+  const auto alone = [&](CollectKind k, const char* id, S st = S::Failed) { return v.checks.clear(), add(id, st), missing(k); };
+  const auto is = [](Missing m) { return static_cast<int>(m); };
+  const auto camera = CollectKind::CameraIntrinsics, imu = CollectKind::CameraImu, lidar = CollectKind::LidarImu;
+  EXPECT_EQ(alone(camera, "pose_diversity"), is(Missing::Tilt));
+  EXPECT_EQ(alone(camera, "radial_coverage"), is(Missing::Corners));
+  EXPECT_EQ(alone(camera, "distortion_monotonic"), is(Missing::Corners));
+  EXPECT_EQ(alone(camera, "coverage_fraction"), is(Missing::Area));
+  EXPECT_EQ(alone(camera, "rms_px"), is(Missing::BoardThatFits));
+  EXPECT_EQ(alone(camera, "holdout_rms_px"), is(Missing::FlatBoard));
+  EXPECT_EQ(alone(camera, "max_view_rms_px"), is(Missing::FlatBoard));
+  for (const auto k : {imu, lidar}) {
+    EXPECT_EQ(alone(k, "rotational_excitation"), is(Missing::Turning));
+    EXPECT_EQ(alone(k, "segment_translation_diff"), is(Missing::Pushing));
+    EXPECT_EQ(alone(k, "imu_support"), is(Missing::ImuWithoutGaps));
+  }
+  EXPECT_EQ(alone(imu, "trajectory_scale"), is(Missing::Pushing));
+  EXPECT_EQ(alone(lidar, "trajectory_scale"), is(Missing::Nothing));  // KI-4: pushing does not mend it
+  // Work on a driver, or on the setup: in words only.
+  for (const char* id : {"residual_rms", "gravity_magnitude", "segment_timeshift_diff", "timeshift_margin", "inlier_fraction", "min_views"}) {
+    EXPECT_EQ(alone(imu, id), is(Missing::Nothing)) << id;
+  }
+  // The same motion nearly enough: the board was cut. Far too low, or timed by arrival because a clock failed: another matter.
+  const auto alike = [&](CollectKind k, double value, const model::Run& run = {}) {
+    v.checks.clear(), add("correlation_peak", S::Failed), v.checks[0].value = value, v.checks[0].threshold = 0.9;
+    return static_cast<int>(collect_result(k, run, v).missing);
+  };
+  EXPECT_EQ(alike(imu, 0.87), is(Missing::WholeBoard));
+  EXPECT_EQ(alike(imu, 0.5), is(Missing::WholeBoard));
+  EXPECT_EQ(alike(imu, 0.49), is(Missing::Nothing));
+  EXPECT_EQ(alike(lidar, 0.87), is(Missing::Nothing));  // no board there
+  model::Run by_arrival;
+  by_arrival.diagnostics["stream_times"] = Json::array({{{"sensor", "IMU"}, {"timed_by", "arrival"}, {"reason", "its ROS stamp stands still"}}});
+  EXPECT_EQ(alike(imu, 0.87, by_arrival), is(Missing::Nothing));
+  EXPECT_EQ(alone(imu, "imu_support", S::Skipped), is(Missing::Nothing));  // nothing was measured
+  // Of several it is the first, whose words come first; a later one never speaks for it.
+  v.checks.clear(), add("rms_px", S::Passed), add("pose_diversity", S::Failed), add("coverage_fraction", S::Failed);
+  EXPECT_EQ(missing(camera), is(Missing::Tilt));
+  v.checks.clear(), add("min_views", S::Failed), add("pose_diversity", S::Failed);
+  EXPECT_EQ(missing(camera), is(Missing::Nothing));
+  v.outcome = model::Outcome::Passed;
+  EXPECT_EQ(alone(camera, "pose_diversity", S::Passed), is(Missing::Nothing));
+}
+
 TEST(CollectResultTest, AFailedCheckIsSaidInPlainWords) {
   const auto check = [](const char* id, model::CheckStatus st, Json value, Json limit, const char* cmp, const char* unit) {
     model::CheckResult c;

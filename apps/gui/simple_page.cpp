@@ -330,7 +330,10 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   panel_->set_picture(picture_of_hint_);
   clock_sign_ = new ClockSign;
   clock_sign_->setObjectName("simple_clock_sign");
-  panel_->set_sign(clock_sign_);
+  panel_->add_sign(clock_sign_);
+  missing_ = new MissingPicture;
+  missing_->setObjectName("simple_missing");
+  panel_->add_sign(missing_);
   side->setObjectName("simple_side");
   auto* around = new QVBoxLayout(side);  // the panel ends where its text ends; below it is the page
   around->setContentsMargins(0, 0, 0, 0);
@@ -501,10 +504,11 @@ void SimplePage::choose(CollectKind kind) {
 }
 
 void SimplePage::say(const QString& headline, Tone tone, const QString& hint, const QStringList& notes, const engine::Instruction& ask,
-                     const QStringList& details) {
+                     const QStringList& details, engine::Missing missing) {
   headline_->setText(headline);
   panel_->set_tone(tone);
   clock_sign_->show_for(ask.ask);
+  missing_->show_for(BoardPicture::draws(ask) ? engine::Missing::Nothing : missing, ask.axis, engine::uses_lidar(kind_));
   panel_->set_hint(hint);
   hint_->setToolTip({});
   picture_of_hint_->show_instruction(ask);
@@ -815,6 +819,28 @@ void SimplePage::fit_side() {
   panel_->set_room(side_->height());
   const auto m = panel_->layout()->contentsMargins();
   CollectBars::line_up({result_bars_, bars_}, side_->viewport()->width() - m.left() - m.right() - (panel_->width() - panel_->contentsRect().width()));
+  if (side_->size() != side_was_) fit_missing();  // not for a scroll bar: what the user unfolds never takes the drawing away
+}
+
+// The sentence says it all: a drawing that alone would make the panel longer than the window gives way to it.
+void SimplePage::fit_missing() {
+  side_was_ = side_->size();
+  if (missing_->shown() == engine::Missing::Nothing) return;
+  const auto fits = [&](bool drawn) {
+    missing_->setVisible(drawn), panel_->set_hint(hint_->text());
+    QWidget* all = side_->widget();
+    auto inside = all->findChildren<QWidget*>();  // a parent comes before what is in it
+    std::reverse(inside.begin(), inside.end());
+    for (auto* w : inside) {
+      if (w->layout()) w->layout()->activate();
+    }
+    all->layout()->activate();
+    const int unfolded = details_->isHidden() ? 0 : details_->heightForWidth(details_->width()) + panel_->layout()->spacing();
+    return all->heightForWidth(side_->width()) - unfolded <= side_->height();
+  };
+  if (!fits(true) && !fits(false)) return void(fits(true));  // it is longer in any case
+  // Qt judges by the width beside a scroll bar that is still there from what was shown before, and may keep one that nothing needs.
+  if (details_->isHidden()) side_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff), side_->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
 }
 
 void SimplePage::show_pose(const std::optional<engine::SensorPose>& pose) {
@@ -905,9 +931,13 @@ void SimplePage::show_status(const engine::CollectStatus& s) {
   }
   QStringList timed;
   for (const auto& t : s.timed) timed << "• " + qs(t);
-  if (s.verdict.enough) say("ENOUGH", Tone::Enough, qs(s.verdict.next), notes, s.verdict.ask, timed);
-  else if (s.state == CollectState::Ready) say("NOT ENOUGH", Tone::Attention, qs(s.verdict.next), notes, s.verdict.ask, timed);
-  else say("NOT ENOUGH YET", Tone::Open, qs(s.verdict.next), notes, s.verdict.ask, timed);
+  // While it is collected only what moving on does not mend; the rest is asked for by a moving picture, or in words.
+  engine::Missing missing = engine::missing_of(s.verdict.ask.ask);
+  if (s.state != CollectState::Ready && missing != engine::Missing::ImuWithoutGaps && missing != engine::Missing::CommonTime) missing = engine::Missing::Nothing;
+  if (s.verdict.enough) return say("ENOUGH", Tone::Enough, qs(s.verdict.next), notes, s.verdict.ask, timed);
+  if (s.state == CollectState::Ready) say("NOT ENOUGH", Tone::Attention, qs(s.verdict.next), notes, s.verdict.ask, timed, missing);
+  else say("NOT ENOUGH YET", Tone::Open, qs(s.verdict.next), notes, s.verdict.ask, timed, missing);
+  fit_missing();
 }
 
 void SimplePage::compute() {
@@ -967,13 +997,14 @@ void SimplePage::run_task(const std::string& id) {
   timer_.start();
 }
 
+void SimplePage::failed(const QString& hint, const QStringList& notes, engine::Missing missing) {
+  timer_.stop();
+  set_stage(Stage::Failed);
+  say("Did not pass", Tone::Failed, hint, notes, {}, {}, missing);
+  emit changed();
+}
+
 void SimplePage::poll_compute() {
-  const auto failed = [this](const QString& hint, const QStringList& notes) {
-    timer_.stop();
-    set_stage(Stage::Failed);
-    say("Did not pass", Tone::Failed, hint, notes);
-    emit changed();
-  };
   if (run_) {
     if (!run_->finished()) {
       const auto p = run_->progress();
@@ -996,7 +1027,11 @@ void SimplePage::poll_compute() {
   const auto& val = v.value();
   auto run = engine_->store().run(val.run_id);
   if (!run.ok()) return failed(qs(run.error().message), {});
-  const auto result = engine::collect_result(kind_, run.value(), val);
+  show_result(run.value(), val);
+}
+
+void SimplePage::show_result(const model::Run& run, const model::Validation& val) {
+  const auto result = engine::collect_result(kind_, run, val);
   show_bars(collected_, result.bars);
   view_->settle(result.map);
   view_->set_turns(std::nullopt);
@@ -1004,23 +1039,24 @@ void SimplePage::poll_compute() {
   for (const auto& n : result.notes) notes << qs(n);
   for (const auto& a : result.advice) advice << qs(a);
   for (const auto& d : result.details) details << "• " + qs(d);
-  if (!run.value().message.empty()) details << "• " + qs(run.value().message);
-  const auto pose = engine::sensor_pose(*engine_, run.value(), &val);
+  if (!run.message.empty()) details << "• " + qs(run.message);
+  const auto pose = engine::sensor_pose(*engine_, run, &val);
   if (pose) {
     for (const auto& n : pose->numbers) details << "• " + qs(n);
     if (const QString n = qs(pose->note); !n.isEmpty() && !notes.contains(n)) notes << n;
   }
   if (!result.passed) {
     // One thing to do; what else there is follows smaller.
-    failed(advice.isEmpty() ? "Collect again." : advice.front(), (advice.size() > 1 ? "Also: " + advice.mid(1, 2).join("\n") : QString()).split('\n', Qt::SkipEmptyParts) + notes);
+    failed(advice.isEmpty() ? "Collect again." : advice.front(), (advice.size() > 1 ? "Also: " + advice.mid(1, 2).join("\n") : QString()).split('\n', Qt::SkipEmptyParts) + notes, result.missing);
     show_pose(pose);
-    warn(run.value(), val, details);
-    return set_details(details);
+    warn(run, val, details);
+    set_details(details);
+    return fit_missing();
   }
   timer_.stop();
   validation_id_ = val.id;
   set_stage(Stage::Passed);
-  if (const auto caution = engine::describe_run(*engine_, run.value()).caution; !caution.empty()) {  // a candidate, in the engine's words
+  if (const auto caution = engine::describe_run(*engine_, run).caution; !caution.empty()) {  // a candidate, in the engine's words
     say("Passed, as a candidate", Tone::Candidate, "Its checks passed, but it is a " + QString(engine::kCheckedNotAccepted) + ". Press “Use as a candidate”.",
         QStringList{qs(caution)} + notes);
     use_->setText("Use as a candidate");
@@ -1031,7 +1067,7 @@ void SimplePage::poll_compute() {
     mark_next();
   }
   show_pose(pose);
-  warn(run.value(), val, details);
+  warn(run, val, details);
   set_details(details);
   emit changed();
 }

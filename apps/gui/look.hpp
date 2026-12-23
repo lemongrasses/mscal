@@ -97,7 +97,7 @@ class StatePanel : public QFrame {
   Tone tone() const { return tone_; }
   void set_picture(QWidget* w);      // below the headline: stands for the hint while it is shown
   void show_picture(bool on);        // off: the hint in words
-  void set_sign(QWidget* w);         // beside the hint in words; who made it shows and hides it, before set_hint()
+  void add_sign(QWidget* w);         // beside the hint in words, one at a time; who made it shows and hides it, before set_hint()
   void set_room(int height);         // what is seen without scrolling: too low for the picture with its words, and the hint is in words
   void set_hint(const QString& text);  // a long one, or one beside a sign, in smaller type, so that the band stays about as high
   void set_large(bool on) { large_ = on, fit(); }  // said by who knows the room: with large type the panel itself would not get narrow again
@@ -109,7 +109,8 @@ class StatePanel : public QFrame {
   std::vector<QWidget*> larger_;
   QFrame* band_;
   QHBoxLayout* hint_row_;
-  QWidget *picture_ = nullptr, *hint_sign_ = nullptr;
+  QWidget* picture_ = nullptr;
+  std::vector<QWidget*> hint_signs_;
   bool drawn_ = false;
   int room_ = 100000;
   StateSign* sign_;

@@ -310,12 +310,12 @@ void StatePanel::fit() {
     f.setPointSizeF(pt * k), f.setBold(bold);
     if (w->font().pointSizeF() != f.pointSizeF() || w->font().bold() != bold) w->setFont(f);
   };
-  size(headline_, wide ? 3.0 : 2.1, true), size(hint_, (wide ? 1.8 : 1.4) * (hint_->text().size() > 100 || (hint_sign_ && !hint_sign_->isHidden()) ? 0.8 : 1), false);
+  size(headline_, wide ? 3.0 : 2.1, true), size(hint_, (wide ? 1.8 : 1.4) * (hint_->text().size() > 100 || std::any_of(hint_signs_.begin(), hint_signs_.end(), [](const QWidget* w) { return !w->isHidden(); }) ? 0.8 : 1), false);
   for (auto* w : larger_) {
     size(w, wide ? 1.4 : 1.0, false);
     for (auto* c : w->findChildren<QWidget*>()) size(c, wide ? 1.4 : 1.0, false);
   }
-  if (hint_sign_) size(hint_sign_, hint_->font().pointSizeF() / pt, false);
+  for (auto* w : hint_signs_) size(w, hint_->font().pointSizeF() / pt, false);
   const int s = wide ? 56 : 40;
   if (sign_->width() != s) sign_->setFixedSize(s, s);
   if (picture_) picture_->setFixedHeight(wide ? 330 : 220), size(picture_, wide ? 1.8 : 1.4, false);
@@ -328,8 +328,8 @@ void StatePanel::set_picture(QWidget* w) {
   fit();
 }
 
-void StatePanel::set_sign(QWidget* w) {
-  hint_sign_ = w;
+void StatePanel::add_sign(QWidget* w) {
+  hint_signs_.push_back(w);
   hint_row_->insertWidget(0, w, 0, Qt::AlignTop);
   fit();
 }
