@@ -113,6 +113,8 @@ As information: 174713 does not count and is not made to count; the choice rule'
 
 ### The numbers (21:02, 2026-12-23; real-hardware recordings, research scripts): INFORMATION ONLY
 
+**Corrected at 21:27.** The first version (c2d8e13) gave 174713's correlation as 0.937 and 0.776 and called the second one unexplained. Both came from **one picture of 5695**, at 238.33 s: its 12 crossings lie on one line, so its attitude is arbitrary about that line (turned by 30 and 67 deg against its neighbours, which differ by 1 deg). Without it the correlation is 0.995 with either calibration. It was my research tool that let the picture in; the program's own search hands out whole tags. The rows of today's method and refined for 174713 are now without it, as gyro attitude's were.
+
 **174713 still does not count, no calibration is chosen, and the way the corners were found here has failed its simulated test T2 (below).** The program is unchanged. Where 174713's correlation is above 0.9, that is a fact about the corner search and nothing more. Crossings were kept for 99.0 % of the corners in 170834 (1779 of 1780 poses) and 96.9 % in 174713 (5695 of 5706).
 
 | Recording, calibration | Method | Correlation, before to now | Scale, before to now | Halves, before to now | Camera seen from the IMU, mm | From the CAD stretch (*) / the tape |
@@ -123,14 +125,14 @@ As information: 174713 does not count and is not made to count; the choice rule'
 | 170834, 2378 px | today | now 0.998 | 0.337 to 0.851 | 29 to 18 mm | (+33, +49, -20) | 28 / 38 |
 | | refined | | | 9 to 10 mm | (+73, +50, -26) | 12 / 5 |
 | | gyro attitude | | 0.974 to 0.973 | 9 to 5 mm | (+97, +49, -32) | 20 / 27 |
-| 174713, 2424 px | today | 0.855 to **0.937** | 0.603 to 0.904 | 52 to **73 mm** | (+29, +52, -8) | 33 / 46 |
-| | refined | | | 4 to 8 mm | (+59, +52, -14) | 11 / 20 |
-| | gyro attitude (**) | | 0.988 to 0.997 | 7 to 9 mm | (+61, +51, -16) | 10 / 16 |
-| 174713, 2378 px | today | 0.871 to **0.776** | 0.604 to 0.944 | 25 to **52 mm** | (+53, +49, -28) | 15 / 18 |
-| | refined | | | 3 to 5 mm | (+92, +50, -30) | 15 / 22 |
-| | gyro attitude (**) | | 0.995 to 0.998 | 3 to 4 mm | (+97, +48, -34) | 21 / 27 |
+| 174713, 2424 px (**) | today | 0.855 to **0.995** | 0.603 to 0.905 | 52 to **73 mm** | (+28, +52, -7) | 34 / 48 |
+| | refined | | | 4 to 7 mm | (+58, +52, -14) | 11 / 20 |
+| | gyro attitude | | 0.988 to 0.997 | 7 to 9 mm | (+61, +51, -16) | 10 / 16 |
+| 174713, 2378 px (**) | today | 0.871 to **0.996** | 0.604 to 0.945 | 25 to **51 mm** | (+52, +49, -25) | 14 / 18 |
+| | refined | | | 3 to 5 mm | (+90, +50, -30) | 15 / 20 |
+| | gyro attitude | | 0.995 to 0.998 | 3 to 4 mm | (+97, +48, -34) | 21 / 27 |
 
-(*) CAD reference, IMU placement inferred, not confirmed by the owner. (**) One pose of 5695 left out, at 238.33 s: its 12 corners lie on one line of the board, which does not fix an attitude; the method stopped there. Today's and refined kept it. "Before" is the program's own run, "now" the research tool on the same recording.
+(*) CAD reference, IMU placement inferred, not confirmed by the owner. (**) One pose of 5695 left out, at 238.33 s, as said above. "Before" is the program's own run, "now" the research tool on the same recording.
 
 Corner error of refined: 0.39 and 0.35 px on 170834, 0.38 and 0.34 px on 174713; before 1.0 and 1.25 px. Focal length by the accelerometer: 2394 +-14 and 2401 +-14 px from 170834, 2392 +-3 and 2391 +-3 px from 174713.
 
@@ -139,16 +141,18 @@ Corner error of refined: 0.39 and 0.35 px on 170834, 0.38 and 0.34 px on 174713;
 | Expected | Came out |
 |---|---|
 | 170834's correlation about 0.99 | Yes, 0.998 |
-| 174713's above 0.95 | **No:** 0.937, and with 2378 px it **fell** to 0.776 |
-| Today's scale over 0.9 | Only on 174713 (0.904, 0.944); 170834 0.785 and 0.851 |
+| 174713's above 0.95 | Yes, 0.995 and 0.996, once the one picture on a line is left out; with it 0.937 and 0.776 |
+| Today's scale over 0.9 | Only on 174713 (0.905, 0.945); 170834 0.785 and 0.851 |
 | Today's halves under 20 mm | **No,** in one of four only; on 174713 they got worse |
 | Refined and gyro attitude move by a few mm, halves under 10 mm | Gyro attitude yes. Refined **no** on 170834: it moved 21 and 27 mm, halves 14 and 10 mm |
 | Focal length within 10 px of 2389 | Three of four; the fourth is 12 px off, inside its own +-14 |
 | Today's within 10 mm of the other two, if the corner search was its main trouble | **No:** 31 to 65 mm away. The corner search was not its main trouble |
 
-- The pictures are matched much better (a third of the corner error), and the three methods do **not** agree better for it. On 170834 refined and gyro attitude were 2 mm apart and are now 20 and 25 mm apart; on 174713 3 and 6 mm.
+- The pictures are matched much better (a third of the corner error), and the three methods do **not** agree better for it. On 170834 refined and gyro attitude were 2 mm apart and are now 20 and 25 mm apart; on 174713 4 and 8 mm.
 - Gyro attitude hardly moves with the corners, on both recordings. That is steadiness, not proof of being right.
-- Why 174713's correlation falls with 2378 px, and why refined moves on 170834, is **not explained**; nothing is guessed here.
+- **One wrong picture in 5695 can decide the correlation check:** it took 0.995 to 0.776. The number is a mean over products of turning speeds, and one false jump between two pictures outweighs thousands of right ones. That says something about the measure. The limit of 0.9, the rule and the verdict on 174713 are not touched by it.
+- **Where the attitudes change between the two corner sets** (`e60_attitude_change.py`): in the small pieces, not in the whole boards. 170834: 1195 whole boards change by 0.10 deg in the middle, 0.34 at most; 86 pictures of 8 to 15 tags by 2.1; 31 of under 8 tags by 6.4, up to 10. 174713 alike: 3115 whole boards 0.53 deg at most; 159 of under 8 tags 3.0 in the middle, 35 for the picture on a line and 15 for the next.
+- Whether those small pieces are what moves refined on 170834 is **not shown** by this: refined fits the corners themselves, and the whole boards' small common shift is in them too. That move stays unexplained.
 
 ## T2: FAILED (20:02, 2026-12-23; simulation, 3375 pictures, `draw_corners.cpp` and `e56_simulated_corners.py`)
 
