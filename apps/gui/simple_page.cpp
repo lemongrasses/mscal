@@ -291,12 +291,16 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   pose_switch_->setCheckable(true);
   set_role(pose_switch_, "fold");
   connect(pose_switch_, &QPushButton::toggled, this, [this](bool covered) {
-    picture_->setCurrentWidget(covered ? static_cast<QWidget*>(view_) : pose_);
+    fit_pose();
     pose_switch_->setText(covered ? "◂ Show where the sensors are" : view_->has_picture() ? "▸ Show the last picture" : "▸ How to collect");
   });
-  auto* left = new QVBoxLayout;
-  left->addWidget(picture_, 1), left->addWidget(pose_text_), left->addWidget(pose_switch_);
-  middle->addLayout(left, 3);
+  pose_->setMinimumHeight(0);  // where it has no room it is not shown; the window need not be higher for it
+  pose_low_ = new QLabel("The drawing needs a higher window.");
+  pose_low_->setObjectName("simple_pose_low");
+  set_role(pose_low_, "yes", "quiet");
+  left_ = new QVBoxLayout;
+  left_->addWidget(picture_, 1), left_->addWidget(pose_text_), left_->addWidget(pose_low_), left_->addWidget(pose_switch_);
+  middle->addLayout(left_, 3);
   show_pose(std::nullopt);
   auto* side = new QWidget;
   side->setMinimumWidth(380);
@@ -356,7 +360,7 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   scroll->setMinimumWidth(400);
   middle->addWidget(scroll, 2);
   side_ = scroll;
-  scroll->viewport()->installEventFilter(this);
+  scroll->viewport()->installEventFilter(this), picture_->installEventFilter(this);
   lay->addLayout(middle, 1);
 
   auto* bottom = new QHBoxLayout;
@@ -783,6 +787,7 @@ void SimplePage::show_bars(const std::vector<engine::CollectBar>& collected, con
 
 bool SimplePage::eventFilter(QObject* o, QEvent* e) {
   if (o == side_->viewport() && e->type() == QEvent::Resize) fit_side();  // the window, or a scroll bar that came or went
+  if (o == picture_ && e->type() == QEvent::Resize) fit_pose();
   return Page::eventFilter(o, e);
 }
 
@@ -797,10 +802,25 @@ void SimplePage::fit_side() {
 void SimplePage::show_pose(const std::optional<engine::SensorPose>& pose) {
   pose_->set_pose(pose);
   pose_text_->setText(pose ? qs(pose->sentence) : QString());
-  pose_text_->setVisible(pose.has_value()), pose_switch_->setVisible(pose.has_value());
+  pose_text_->setVisible(pose.has_value());
   pose_switch_->setChecked(true);  // so that the next line always says what the button does
   pose_switch_->setChecked(false);
-  if (!pose) picture_->setCurrentWidget(view_);
+  fit_pose();
+}
+
+// The room is reckoned as with the drawing on show, whatever is on show now: so it does not go back and forth.
+void SimplePage::fit_pose() {
+  const bool any = pose_->pose().has_value();
+  const int width = picture_->width();
+  pose_text_->setMinimumHeight(0);  // or it would be measured with it
+  const int sentence = pose_text_->heightForWidth(width);
+  const int room = left_->geometry().height() - sentence - pose_switch_->sizeHint().height() - 2 * left_->spacing();
+  const bool whole = any && pose_->whole_at({width, room});
+  picture_->setCurrentWidget(whole && !pose_switch_->isChecked() ? static_cast<QWidget*>(pose_) : view_);
+  pose_low_->setVisible(any && !whole), pose_switch_->setVisible(whole);
+  // The sentence keeps the lines it has here. A window counts it with fewer, and would take the rest from the picture above, which is then cut off.
+  pose_text_->setMinimumHeight(any ? sentence : 0);
+  view_->setMinimumHeight(any ? 170 : CollectView::kLeastHeight);  // in a low window only its text is there, which gets smaller where it has to
 }
 
 void SimplePage::set_details(const QStringList& lines) {

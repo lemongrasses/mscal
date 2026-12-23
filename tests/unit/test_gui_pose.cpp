@@ -201,6 +201,44 @@ TEST(PoseViewTest, TheWordsStayOffTheScaleLine) {
   }
 }
 
+// Where the drawing calls itself whole, every view has all its words in it and none on another, with the most lines beside them; from
+// some height on it is whole, and never below.
+TEST(PoseViewTest, WholeFromTheHeightItNeedsOn) {
+  ui_test::App app;
+  put_on_look();
+  const auto passed = pose_validation(Outcome::Passed);
+  for (const char* kind : {"camera_imu", "lidar_imu", "camera_imu_rotation"}) {
+    auto p = *engine::sensor_pose(pose_run(kind), &passed, std::string(kind) == "lidar_imu");
+    for (const auto& o : std::vector<std::array<double, 3>>{{0.1, -0.25, 0.4}, {-0.123, 0.001, 0.0}, {0, 0.12, 0}, {0, 0, 0}, {0.278, -0.022, -0.131}}) {
+      p.offset_m = o;
+      PoseView view;
+      view.set_pose(p);
+      for (const int width : {568, 739, 1081}) {
+        SCOPED_TRACE(std::string(kind) + " " + std::to_string(o[0]) + " wide " + std::to_string(width));
+        EXPECT_FALSE(view.whole_at({width, 200}));
+        EXPECT_TRUE(view.whole_at({width, 640}));
+        bool was = false;
+        for (int height = 200; height <= 640; height += 10) {
+          const bool whole = view.whole_at({width, height});
+          EXPECT_TRUE(whole || !was) << height;
+          was = whole;
+          if (!whole) continue;
+          view.setMinimumSize(0, 0), view.resize(width, height);
+          const double w = width / 2.0, h = height / 2.0;
+          const QRectF parts[4] = {{0, 0, w, h}, {0, h, w, h}, {w, h, w, h}, {w, 0, w, h}};
+          for (std::size_t part = 0; part < 4; ++part) {
+            const auto all = part < 3 ? view.written(part) : view.words(true);
+            for (std::size_t a = 0; a < all.size(); ++a) {
+              EXPECT_TRUE(parts[part].contains(all[a].at)) << height << " " << all[a].text.toStdString();
+              for (std::size_t b = 0; b < a; ++b) EXPECT_FALSE(all[a].at.intersects(all[b].at)) << height << " " << all[a].text.toStdString() << " / " << all[b].text.toStdString();
+            }
+          }
+        }
+      }
+    }
+  }
+}
+
 // Dashed says one thing, trust the distance less, and only where the note says why; what did not pass is grey, not dashed.
 TEST(PoseViewTest, OnlyADistanceToTrustLessIsDashed) {
   ui_test::App app;

@@ -309,7 +309,7 @@ std::pair<double, QString> PoseView::scale_line() const {
 QRectF PoseView::words_at() const { return cell(3).adjusted(18, 12, -12, -4); }
 
 // Below each other, the scale line last. In a low view the lines move together, and only then the type gets smaller: nothing is left out.
-std::vector<PoseView::Written> PoseView::words() const {
+std::vector<PoseView::Written> PoseView::words(bool most) const {
   const auto& p = *pose_;
   const QRectF at = words_at();
   std::vector<Written> all;
@@ -321,9 +321,9 @@ std::vector<PoseView::Written> PoseView::words() const {
   }
   add(QString("The %1 in the %2's own axes").arg(qs(p.sensor), qs(p.reference)), kWords, true);
   if (!p.has_position) add("Where it sits is not known: it is drawn beside the other only to show how it is turned.", kWords, false);
-  else if (!p.note.empty()) add("- - -  dashed: trust the distance less", kWords, false);
+  else if (most || !p.note.empty()) add("- - -  dashed: trust the distance less", kWords, false);
   add("axes:  ⊙ towards you   ⊗ away", kQuiet, false);
-  if (p.sensor == "camera") add("▲ the top of its picture", kQuiet, false);
+  if (most || p.sensor == "camera") add("▲ the top of its picture", kQuiet, false);
   if (p.has_position) add("Distances are to scale, the sensors' size is not.", kQuiet, false), add(scale_line().second, kWords, false);
   std::vector<Written> out;
   for (const auto& [gap, size] : {std::pair{7.0, 1.0}, {4.0, 1.0}, {1.0, 1.0}, {1.0, 0.9}, {0.0, 0.8}}) {
@@ -340,6 +340,36 @@ std::vector<PoseView::Written> PoseView::words() const {
     if (out.back().at.bottom() <= at.bottom()) break;
   }
   return out;
+}
+
+bool PoseView::whole_at(const QSize& size) const {
+  if (!pose_) return true;
+  PoseView other;
+  other.setMinimumSize(0, 0), other.setFont(font());
+  other.pose_ = pose_;
+  other.resize(size);
+  return other.whole();
+}
+
+bool PoseView::whole() const {
+  for (std::size_t side = 0; side < engine::kPoseSides.size(); ++side) {
+    const auto all = written(side);  // the title first
+    const QRectF inside = cell(side).adjusted(5, 5, -5, -5);
+    for (std::size_t a = 0; a < all.size(); ++a) {
+      if (!inside.contains(all[a].at)) return false;
+      for (std::size_t b = 0; b < a; ++b) if (all[a].at.intersects(all[b].at)) return false;
+    }
+    const auto [ref, at] = origins(side);
+    const auto drawn = [&](const QRectF& r) { return inside.contains(r) && !r.intersects(all.front().at); };
+    const double arm = 1.75 * kSymbol;
+    if (!drawn(QRectF(ref.x() - 0.75 * kSymbol, ref.y() - arm, 0.75 * kSymbol + arm, arm + 0.75 * kSymbol))) return false;
+    for (const auto& part : body(side, at)) if (!drawn(part.boundingRect())) return false;
+    const auto& s = engine::kPoseSides.at(side);
+    for (const auto& a : pose_->axes) {
+      if (const QPointF d(a.direction[s.right], -a.direction[s.up]); std::hypot(d.x(), d.y()) >= kSeen && !drawn(QRectF(at, at + 1.6 * kSymbol * d).normalized().adjusted(-1, -1, 1, 1))) return false;
+    }
+  }
+  return words(true).back().at.bottom() <= words_at().bottom();
 }
 
 QFont PoseView::type_of(const Written& w) const {

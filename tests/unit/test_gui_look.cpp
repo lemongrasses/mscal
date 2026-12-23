@@ -186,6 +186,12 @@ class GuiLook : public ::testing::Test {
     for (auto* x : panel->findChildren<QLabel*>()) {
       if (x->isVisible() && x->wordWrap()) EXPECT_GE(x->height(), x->heightForWidth(x->width())) << x->text().toStdString() << " is cut off";
     }
+    // The guide in the picture's place is whole.
+    const auto* view = page().findChild<CollectView*>();
+    if (view->isVisible() && !view->has_picture()) {
+      EXPECT_TRUE(view->text_fits());
+      EXPECT_EQ(view->visibleRegion().boundingRect().united(view->tour().isVisible() ? view->rect() : QRect()), view->rect()) << "cut off by what is around it";
+    }
     // One thing moves at a time, and what is written below it is whole.
     int moving = page().findChild<TurnPicture*>()->moving() ? 1 : 0;
     for (auto* x : page().findChildren<BoardPicture*>()) {
@@ -535,6 +541,50 @@ TEST_F(GuiLook, ResultsInUseAndOutOfDate) {
   EXPECT_EQ(why, "The result of step 1 (Camera) changed after this was computed.");
   EXPECT_TRUE(page().findChild<QLabel*>("simple_details_text")->text().contains("stale: upstream camera_intrinsics:" + qs(cam)));  // the engine's own words
   EXPECT_TRUE(b("simple_start")->isEnabled());  // the camera's new result can be taken
+}
+
+// The drawing of where the sensors are: whole, or in a low window not at all, and then the page says that there is one.
+TEST_F(GuiLook, TheDrawingIsWholeOrNotShown) {
+  window(workspace([&](Engine& e, CollectSettings&) {
+    const std::string cam = e.add_sensor("cam0", model::SensorRole::Camera).value().id, imu = e.add_sensor("imu0", model::SensorRole::Imu).value().id;
+    in_use(e, mscal::testing::pose_run("camera_imu"), {cam, imu}, {in_use(e, intrinsics(), {cam}, {})});
+  }));
+  page().choose(CollectKind::CameraImu);
+  auto* drawing = page().findChild<PoseView*>("simple_pose");
+  const auto* low = page().findChild<QLabel*>("simple_pose_low");
+  const auto* sentence = page().findChild<QLabel*>("simple_pose_text");
+  for (const int width : {1016, 1280, 1850}) {
+    int lowest = 0;
+    bool was = false;
+    for (int height = 430; height <= 1010; height += 10) {
+      w_->resize(width, height), settle();
+      SCOPED_TRACE(std::to_string(width) + "x" + std::to_string(height) + ", is " + std::to_string(w_->height()) + " high");
+      const bool shown = drawing->isVisible();
+      if (shown) {
+        EXPECT_TRUE(drawing->whole_at(drawing->size()));
+        EXPECT_EQ(drawing->visibleRegion().boundingRect(), drawing->rect());  // nothing cut off by what is around it
+      }
+      EXPECT_TRUE(shown || !was);  // a higher window never takes it away
+      EXPECT_EQ(low->isVisible(), !shown);
+      EXPECT_EQ(b("simple_pose_switch")->isVisible(), shown);
+      EXPECT_TRUE(shown || page().findChild<CollectView*>()->text_fits());
+      EXPECT_TRUE(sentence->isVisible());
+      EXPECT_GE(sentence->height(), sentence->heightForWidth(sentence->width())) << "the sentence is cut off";
+      if (shown && !was) lowest = w_->height();
+      was = shown;
+    }
+    EXPECT_GT(lowest, 0);
+    std::printf("the drawing is whole from %d x %d on\n", width, lowest);
+  }
+  // What the switch covers stays covered, also through a low window.
+  b("simple_pose_switch")->click();
+  for (const int height : {436, 1010}) {
+    w_->resize(1280, height), settle();
+    EXPECT_FALSE(drawing->isVisible());
+  }
+  b("simple_pose_switch")->click();
+  EXPECT_TRUE(drawing->isVisible());
+  for (const auto& [name, size] : {std::pair{"45_drawing_large", QSize(1850, 1016)}, {"45_drawing_low", QSize(1280, 640)}, {"45_drawing_small", QSize(1016, 436)}}) w_->resize(size), look(name);
 }
 
 // Step 2 with a camera calibration that is there but that no run would take: a recording for it could not be computed.
