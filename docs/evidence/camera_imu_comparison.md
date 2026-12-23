@@ -791,6 +791,18 @@ Expected: they are not, or a small part. The table of the three methods stays as
 - **Camera calibration for the choice:** the checkerboard one with 2424 px, as before. The one in use is still the owner's AprilGrid one, adopted 17:07:59 (the workspace's list of adoptions has no later entry): extra rows, "not for the choice".
 - **Order:** which recordings count, then the three methods with both calibrations, then stop. Nothing is called a choice here. The owner has not answered yet whether the rule holds.
 
+**Does it count? No (18:13; real-hardware recording, by `e41_which_count.py`, 2424 px, before any result was known).**
+
+| | 174713 | Limit | |
+|---|---|---|---|
+| Turning about the weakest axis | 0.250 rad/s | 0.2 | passes, the most of any rig recording so far |
+| **Correlation of camera and IMU** | **0.855** | 0.9 | **fails** |
+| IMU without gaps | 1.00 | 0.5 | passes |
+| Timed by | the driver's stamps, both: **steady**, the IMU's ran | | |
+| Board found | 5706 of 6106 pictures (93 %) | none | |
+
+So of the day's two recordings one counts, as uneven (170834), and this steady one does not. **There are not two of a kind; the rule chooses nothing.** The limit is not lowered. What follows of it is information.
+
 ## Still to be written
 
 - The table "for and against" in its final form: a draft stands above.
