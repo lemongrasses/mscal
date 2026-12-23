@@ -588,8 +588,8 @@ Noted beforehand, 2026-12-23, 16:58, from the owner:
   recording section 1 is not settled blind for today's method. Nothing is known of the two other methods.
 - **One recording, and with uneven times: the rule does not apply** (it asks for two). What comes is information, not a choice.
 
-**Two readings of section 6 about the camera calibration, open (17:29):** it says "the one in use when step 2 was recorded", which is the AprilGrid one, and also "calibrations from the AprilGrid are not used for the choice", which rules it out. The managing session, 17:29, reads it by the first; this document
-followed the second. No recording counts yet, so nothing hangs on it now: both are calculated and shown. It has to be settled before a recording that counts is looked at, and not by which one gives the nicer table.
+**Section 6 of the rule and the camera calibration, settled before any recording of the day was read (17:29):** it says "the one in use when step 2 was recorded" and also "calibrations from the AprilGrid are not used for the choice". The one in use is an AprilGrid one, so the two pull apart. The managing session read it by the first at 17:29 and
+withdrew that; the second holds. For the choice: the checkerboard one with 2424 px. The owner's adopted one: extra rows, "not for the choice".
 
 **What is expected, written before any of the recording is read (17:29).** Known by then: the result of today's method, that the IMU's stamps stood still, 10092 IMU samples, about 9 % of the pictures missing by the camera's stamps, pictures arriving in bursts (steps up to 0.41 s).
 
