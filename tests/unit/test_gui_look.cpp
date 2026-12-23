@@ -20,6 +20,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QScreen>
 #include <QScrollBar>
 #include <QSpinBox>
 #include <QTabWidget>
@@ -574,7 +575,7 @@ TEST_F(GuiLook, TheDrawingIsWholeOrNotShown) {
       was = shown;
     }
     EXPECT_GT(lowest, 0);
-    std::printf("the drawing is whole from %d x %d on\n", width, lowest);
+    std::printf("the drawing is whole from %d x %d on, with type %d px high\n", width, lowest, page().fontMetrics().height());
   }
   // What the switch covers stays covered, also through a low window.
   b("simple_pose_switch")->click();
@@ -585,6 +586,40 @@ TEST_F(GuiLook, TheDrawingIsWholeOrNotShown) {
   b("simple_pose_switch")->click();
   EXPECT_TRUE(drawing->isVisible());
   for (const auto& [name, size] : {std::pair{"45_drawing_large", QSize(1850, 1016)}, {"45_drawing_low", QSize(1280, 640)}, {"45_drawing_small", QSize(1016, 436)}}) w_->resize(size), look(name);
+}
+
+// The low screen the page is held to has the drawing, with every result that has one, also with the longer sentence of one out of date.
+// In the type of an Ubuntu desktop, 11 points at 96 dpi: without a desktop Qt takes a larger one, and larger type needs a higher window.
+TEST_F(GuiLook, ALowScreenHasTheDrawing) {
+  put_on_look();
+  const QFont was = QApplication::font();
+  QFont desktop = was;
+  desktop.setPointSizeF(11.0 * 96 / QGuiApplication::primaryScreen()->logicalDotsPerInchY());
+  QApplication::setFont(desktop);
+  for (const bool valid : {true, false}) {
+    window(workspace([&](Engine& e, CollectSettings&) {
+      const std::string cam = e.add_sensor("cam0", model::SensorRole::Camera).value().id, imu = e.add_sensor("imu0", model::SensorRole::Imu).value().id;
+      const std::string lidar = e.add_sensor("lidar0", model::SensorRole::Lidar).value().id;
+      for (const auto& of : {in_use(e, mscal::testing::pose_run("camera_imu"), {cam, imu}, {in_use(e, intrinsics(), {cam}, {})}),
+                             in_use(e, mscal::testing::pose_run("lidar_imu"), {lidar, imu}, {})}) {
+        if (!valid) no_longer_passes(e, of);
+      }
+    }, valid ? "valid" : "out"));
+    w_->resize(1280, 640);
+    for (const auto kind : {CollectKind::CameraImu, CollectKind::LidarImu}) {
+      page().choose(kind);
+      const std::string name = std::string("46_low_") + (kind == CollectKind::CameraImu ? "camera" : "lidar") + (valid ? "" : "_out_of_date");
+      look(name);
+      SCOPED_TRACE(name);
+      EXPECT_EQ(headline(), !valid ? "Out of date" : kind == CollectKind::CameraImu ? "Calibrated" : "Candidate in use");
+      EXPECT_EQ(w_->height(), 640);
+      const auto* drawing = page().findChild<PoseView*>("simple_pose");
+      EXPECT_TRUE(drawing->isVisible() && drawing->whole_at(drawing->size())) << drawing->height();
+      EXPECT_FALSE(page().findChild<QLabel*>("simple_pose_low")->isVisible());
+    }
+  }
+  w_.reset();
+  QApplication::setFont(was);
 }
 
 // Step 2 with a camera calibration that is there but that no run would take: a recording for it could not be computed.

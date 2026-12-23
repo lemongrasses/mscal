@@ -10,6 +10,7 @@
 
 #include <QLabel>
 #include <QPushButton>
+#include <QScreen>
 
 #include "gui.hpp"
 #include "gui_test_util.hpp"
@@ -173,6 +174,10 @@ TEST(PoseViewTest, NothingIsWrittenOverAnythingElse) {
 TEST(PoseViewTest, TheWordsStayOffTheScaleLine) {
   ui_test::App app;
   put_on_look();
+  const QFont was = QApplication::font();
+  QFont desktop = was;  // of Ubuntu; without a desktop Qt takes a larger one
+  desktop.setPointSizeF(11.0 * 96 / QGuiApplication::primaryScreen()->logicalDotsPerInchY());
+  QApplication::setFont(desktop);
   const auto passed = pose_validation(Outcome::Passed), weak = pose_validation(Outcome::Passed, model::CheckStatus::Failed);
   std::vector<engine::SensorPose> all;
   for (const char* kind : {"camera_imu", "lidar_imu", "camera_imu_rotation"}) {
@@ -191,7 +196,7 @@ TEST(PoseViewTest, TheWordsStayOffTheScaleLine) {
       most = std::max(most, w.size());
       for (std::size_t a = 0; a < w.size(); ++a) {
         if (size.height() > 240) EXPECT_TRUE(part.contains(w[a].at)) << w[a].text.toStdString() << " ends at " << w[a].at.bottom();
-        EXPECT_GE(w[a].size, 0.8);
+        EXPECT_GE(w[a].size, 1);  // never smaller than the rest of the page
         if (a > 0) EXPECT_GE(w[a].at.top(), w[a - 1].at.bottom()) << w[a].text.toStdString();
       }
     }
@@ -199,6 +204,7 @@ TEST(PoseViewTest, TheWordsStayOffTheScaleLine) {
     view.set_pose(all[1]);
     keep(view, size.width() > 1000 ? "pose_words_1064" : size.width() > 700 ? "pose_words_739" : "pose_words_568");
   }
+  QApplication::setFont(was);
 }
 
 // Where the drawing calls itself whole, every view has all its words in it and none on another, with the most lines beside them; from
@@ -349,6 +355,9 @@ TEST(PoseOnThePage, AResultInUseIsDrawnAndTheTerminalSaysTheSame) {
     EXPECT_NE(words.find(mscal::testing::kPoseWhere + std::string("LiDAR.")), std::string::npos) << words;
     EXPECT_NE(status.find("  " + drawn->pose()->sentence + "\n"), std::string::npos) << status;
     keep(w, "pose_advanced_lidar_camera");
+    w.resize(1280, 640);
+    keep(w, "pose_advanced_low");
+    EXPECT_TRUE(drawn->whole_at(drawn->size()));  // it has a height of its own there; the page scrolls
     w.close();
   }
   {  // the camera calibrated again: what was calculated with the old one is out of date, and drawn so

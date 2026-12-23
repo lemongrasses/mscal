@@ -729,6 +729,12 @@ class PoseView : public QWidget {
   std::vector<QPolygonF> body(std::size_t side, const QPointF& at) const;  // the outline of the sensor's symbol
   void draw_side(QPainter& g, std::size_t side) const;
   bool whole() const;  // as it is now
+  // [px] `symbol`: half of one. Of a view: where its title begins, what is left above and below the two sensors; `measure`: from the lower
+  // sensor to the line of its measure, `words`: from there to what is written on it.
+  struct Sizes {
+    double symbol = 0, title = 0, top = 0, bottom = 0, measure = 0, words = 0;
+  };
+  Sizes sizes() const;
   QRectF words_at() const;
   std::pair<double, QString> scale_line() const;  // how long it is drawn, and for what
   QFont type_of(const Written& w) const;
