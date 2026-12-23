@@ -1,12 +1,12 @@
 """Leaving triples out against only weighing them down, where triples are really wrong; and today's lever arm under the same small turns.
 Each case: distance from the truth or reference, halves, and how far the lever arm moves when R_ci is turned by 0.05 deg in twelve directions.
 "wrong": in 5 % of the pictures all corners are 10 to 30 px off in one direction (a place some cm wrong), PnP solved again.
-The simulated sessions have a smooth error of .5 px here, about twice the rig's turning error; kept, as the tables of the hand-over were made so.
+The simulated sessions have a smooth error of .5 px here, about twice the rig's turning error; kept as the default, as the first tables of the hand-over were made so. SMOOTH_PX=.18 gives the rig's.
 usage: e36_bad_triples.py sim <seed> <wrong 0|1> | public <tum_ref|euroc_ref|tum_own|euroc_own> <losses|none> <noise px> <wrong> <seed> | rig <rig1_count|rig3>"""
 import sys, os
 a = sys.argv[1:]
 if a[0] == "sim":
-    sys.argv = ["x", ".2", ".45", "rig3", "0", "1", "1", "120", ".5"]; s = open("e22_recipe.py").read().split("    cam = copy.deepcopy(CAM)")[0] + "    return dict(camera=copy.deepcopy(CAM), frame_dt=.05, frame_t=[], diagnostics={}, imu=np.c_[t[s], gy, ac].tolist(), poses=P)\n"; exec(s)
+    sys.argv = ["x", ".2", ".45", "rig3", "0", "1", "1", "120", os.environ.get("SMOOTH_PX", ".5")]; s = open("e22_recipe.py").read().split("    cam = copy.deepcopy(CAM)")[0] + "    return dict(camera=copy.deepcopy(CAM), frame_dt=.05, frame_t=[], diagnostics={}, imu=np.c_[t[s], gy, ac].tolist(), poses=P)\n"; exec(s)
 from lab import *
 import gyroatt as ga, degrade
 def spoil(d, seed):

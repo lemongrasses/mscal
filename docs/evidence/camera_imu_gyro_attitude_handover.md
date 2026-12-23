@@ -160,6 +160,14 @@ second answer possible, 6 mm away, and small things decide between the two. Abou
   with weighing down) and on the 24 of the 32 cases that use no simulation; the 8 simulated ones argued neither way (1.9 against 1.9 mm, 2.0 against 1.9). It is not opened.
 - **The 8 simulated cases again with 0.18 px. Rule written 2026-12-23, 10:59, before the run:** the choice is opened again only if weighing down is further from the truth than leaving out by more than 1 mm in the middle of the
   8 cases, or if a turn of 0.05 deg moves its lever arm by more than 1 mm in any of them. Otherwise it stays, and the 0.18 px rows stand beside the 0.5 px rows.
+  **Result (simulation, Python reference, 2026-12-23): it stays.** Middle of the 8 cases: weighing down 1.65 mm from the truth, leaving out 1.75. The largest move is 0.5 mm. The rows, as in the table above:
+
+  | 0.18 px | cases | leaving out | **weighing down** | all alike | today's method |
+  |---|---|---|---|---|---|
+  | Simulated recipe | 4 sessions | 1.8 / 3.2, 0.5 | **1.8 / 3.2, 0.5** | 1.8 / 3.1, 0.5 | 31.4 / 21.2, 0.3 |
+  | Simulated recipe, wrong | 4 sessions | 1.8 / 3.9, 0.5 | **1.6 / 4.2, 0.5** | 2.6 / 6.9, 0.5 | 32.8 / 23.5, 0.3 |
+
+  The errors of these pictures are independent from picture to picture, unlike the rig's: too hard on today's method ([the comparison](camera_imu_comparison.md)).
 - Weighing down moves by 0.9 mm at most in all 32 cases (leaving out: 6.2). Its price: with wrong pictures **and** few of them its halves are worse than with leaving out (EuRoC, both: 14.2 against 9.5 mm).
 - Treating all alike is not robust: halves up to 27 mm with wrong pictures.
 - On TUM-VI today's method stays nearer to the reference in every case but the noisy one, by about 1 to 2.5 mm. **No cause known for that rest.**

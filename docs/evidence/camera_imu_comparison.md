@@ -301,10 +301,59 @@ favours "gyro attitude". They are made again with 0.18 px, the same numbers 11 t
 pictures' turning and the gyro's (`median_difference_deg`) is compared with the rig's 0.20 to 0.25 deg; outside 0.15 to 0.35 deg the session does not count. (Limit of my own, fixed at 10:42, before any of the new
 sessions was looked at. The first set had 0.54 to 0.55.)
 
-For planning only, measured beside other work on the PC: 1.36 MB a picture, about 2.1 GB and 6 to 8 minutes of drawing a session.
+**The six sessions, 0.18 px (simulation, drawn pictures, truth known; 2026-12-23, 12:40 to 13:39). All six count.** Methods: program 38ebf08 (gyro attitude 1.0.0); drawing program 82db0ab. Distance from the truth, turning; lever arm:
+
+| Session | Pictures | Today | Today, refined | Gyro attitude 1.0.0 | Turning difference; correlation |
+|---|---|---|---|---|---|
+| 11 | 1651 | 0.410 deg; 13.0 mm | 0.014 deg; 2.3 mm | 0.126 deg; 2.6 mm | 0.197 deg; 0.891 |
+| 12 | 1568 | 0.360 deg; 14.5 mm | 0.007 deg; 2.6 mm | 0.015 deg; 1.2 mm | 0.206 deg; 0.895 |
+| 13 | 1581 | 0.120 deg; 7.3 mm | 0.024 deg; 3.2 mm | 0.014 deg; 2.2 mm | 0.197 deg; 0.902 |
+| 14 | 1644 | 0.248 deg; 15.4 mm | 0.031 deg; 2.0 mm | 0.057 deg; 1.9 mm | 0.198 deg; 0.893 |
+| 15 | 1566 | 0.280 deg; 14.9 mm | 0.011 deg; 2.2 mm | 0.104 deg; 1.9 mm | 0.195 deg; 0.908 |
+| 16 | 1747 | 0.359 deg; 13.9 mm | 0.020 deg; 2.3 mm | 0.033 deg; 0.5 mm | 0.202 deg; 0.893 |
+| Middle | | 0.320 deg; 14.2 mm | 0.017 deg; 2.3 mm | 0.045 deg; 1.9 mm | |
+| Time shift off by, middle (largest) | | 2.50 (7.04) ms | 0.04 (0.08) ms | 0.03 (0.07) ms | |
+| Halves, lever arm, middle (largest) | | 15.7 (27.0) mm | 5.6 (9.9) mm | 2.4 (4.5) mm | |
+| Seconds to calculate, middle, beside other work | | 27 | 215 | 32 | |
+
+By the rule fixed before (nearer only if nearer in all six):
+
+- **Gyro attitude and the refined form are each nearer than today's method**, in turning, lever arm and time shift. **Read the next paragraph with it: the simulation is too hard on today's method.**
+- **Gyro attitude against the refined form: no difference shown.** Lever arm: gyro attitude nearer in 5 of 6, by 0.2 to 1.8 mm, and further by 0.3 mm in one. Turning: the refined form nearer in 5 of 6, by 0.01 to 0.11 deg.
+- **No result passes, with any method.** `residual_rms` fails in all six (0.125 to 0.135 rad/s, limit 0.05), `correlation_peak` in four. Today's method fails up to three more, the refined form one or two more.
+
+**What is wrong with this simulation, found after the results were read.** Each picture has an error of its own, independent of the picture before. On the rig neighbouring pictures err alike. The turning between two pictures against the gyro's,
+middle of all pairs (from stored corners; session 13 of the set with cut tags, the only one whose pictures were kept):
+
+| Pictures apart | 1 | 2 | 5 | 10 | 20 |
+|---|---|---|---|---|---|
+| Rig 1 | 0.047 deg | 0.063 | 0.100 | 0.146 | 0.227 |
+| Rig 2 | 0.089 deg | 0.100 | 0.114 | 0.123 | 0.144 |
+| Rig 3 | 0.071 deg | 0.105 | 0.185 | 0.257 | 0.266 |
+| Simulated | **0.302 deg** | 0.302 | 0.318 | 0.314 | 0.321 |
+
+From one picture to the next the simulation is 3 to 6 times worse than the rig. Today's method takes the turning from picture to picture, so this is expected to harm it, and the refined form and gyro attitude less; how much is not measured.
+It is also why `residual_rms` fails here (on the rig 0.020 to 0.035). The two conditions for counting could not see it: one looks at each picture alone. **So the 14 mm of today's method are not to be read as what it would do on the rig with this recipe.**
+The research's simulation (26 against 1.8 mm) and the test of the 6 sigma rule have the same independent errors.
+
+*1.0.0 against 1.1.0.* The 6 sigma rule left out no picture in any of the six. Session 11 calculated again with 1.1.0 (e33b523): the same, value for value.
+
+*Tags that reach outside the picture (KI-35), counted from the drawn poses:* none in sessions 11 and 13; 9 tags in 2 pictures in session 12, 9 in 2 in 14, 4 in 2 in 15, 9 in 3 in 16. Too few to say anything about KI-35. No tag at the picture's edge was left out in these runs.
+
+*Three sets were made; only this one counts.* The first had the wrong picture error (0.5 px, above). The second had covers that cut tags inside their border (KI-34); it was stopped after session 13, before any method's result was read, as the correlation was
+0.43 and 0.52. Since then a session counts only with a correlation of at least 0.75 as well (set by the managing session before this set was drawn). Sessions 11 to 13 are among sessions 10 to 13 of the research's test of the side push; nothing was chosen on them.
+
+**1.1.0 on the recordings where the rule had acted** (e33b523 against 38ebf08; the corners at the picture's edge as before):
+
+| Recording | Version | Lever arm, halves | Change of the result |
+|---|---|---|---|
+| Simulated with IMU gaps | 1.0.0 / 1.1.0 | 6.51 / 6.48 mm | none; only the first half changes |
+| Rig 3 (no truth) | 1.0.0 / 1.1.0 | 17.80 / 17.88 mm | 0.032 deg, 1.0 mm, 0.007 ms. No verdict changes: the turning check fails with both |
+
+For planning only, measured beside other work on the PC: 1.36 MB a picture, about 2.1 GB and 4.5 to 7 minutes of drawing a session.
 
 ## Still to be written
 
-- The results of the simulated recipe, and from all runs the final form of the table "for and against".
-- Rig 1 to 3 with the tags at the picture's edge left out and not (KI-35), once that setting is in the program. For each simulated session, how many tags reach outside the picture.
+- From all runs the final form of the table "for and against".
+- Rig 1 to 3 with the tags at the picture's edge left out and not (KI-35).
 - The owner's new recordings. The choice waits for them.
