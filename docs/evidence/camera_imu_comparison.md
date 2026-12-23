@@ -466,11 +466,46 @@ By the rule nothing of sessions 11 to 16 was drawn, and no limit was moved.
 **Decided by the managing session, 2026-12-23, 14:57: no second set and no amendment. It is closed.** This simulation cannot be made like the rig in these respects, with the numbers above. A drift of unknown cause, added until the numbers come out, would say nothing about the methods.
 The first set keeps its warning. The comparison rests on the public recordings with a reference, on the rig, and on the owner's new recordings. What makes the error grow on the rig is looked at by itself: [the plan](camera_imu_error_growth.md).
 
-**What the simulated sets did not have, for the table "for and against"** ([step 1](camera_imu_error_growth.md), Rig, replay): on the rig the turning error follows the net angle turned, not the time (all three recordings); in rig 2 also how fast it was turned. In the simulated sessions it hardly does.
-It names no cause. It speaks against a drifting gyro bias as the main reason.
+## For and against (written 2026-12-23, 15:08; draft until the rig runs with 4 px and 0 px and the owner's new recordings are in)
+
+**No choice is made here.** It takes the place of the earlier table "What the numbers so far show", which is kept as it was. All numbers are the program's and stand in the tables above, unless "research" (Python) is written. "Distance" is from the truth or the published reference.
+
+**What each did best, by kind of recording**
+
+| Recording | Nearest | How sure |
+|---|---|---|
+| TUM-VI 1024 px, clean, steady times: lever arm | **Today, both forms**: 1.3 to 2.9 mm, gyro attitude 2.2 to 3.9 mm | Four of four, but one device and one reference; 0.1 to 2.5 mm |
+| The same: turning | No difference shown | |
+| EuRoC | **Today, refined**: 0.021 deg, 5.5 mm; gyro attitude 0.158 deg, 6.0 mm; today 0.253 deg, 9.5 mm | One recording. The turning speaks clearly, half a millimetre does not |
+| Two plain simulated recordings: lever arm | **Today**: 2.8 and 2.1 mm; gyro attitude 6.2 and 4.8 mm | One motion, one set of noise |
+| Six simulated sessions of the guide's recipe | Gyro attitude (0.045 deg, 1.9 mm) and today refined (0.017 deg, 2.3 mm): no difference shown between them. Today: 0.320 deg, 14.2 mm | Six of six against today's plain form, **in a simulation that is too hard on it** |
+| Rig 1 to 3 | **Cannot be said: no truth.** None of the results is accepted | |
+| 512 px, few boards found | None passes | |
+
+**For and against each**
+
+| | For | Against |
+|---|---|---|
+| **Today** | Nearest or near it on the clean recordings with a reference. The one used so far. Quick (27 s for a simulated session) | On all three rig recordings the halves are 219 to 666 mm apart and the scale is 0.15 to 0.17 where 1 is right; more checks fail than with gyro attitude. The least exact turning on EuRoC |
+| **Today, refined** | Nearest on EuRoC. Not shown worse than gyro attitude in any recording with a reference, and nearer in the lever arm on TUM-VI. Rig 1 and rig 3 agree best with it: 3.6 mm | **Rig 2, timed by arrival: halves 525 mm apart**, 42 cm from the other two, 41 cm from the tape. The scale is that of its start, so the check fails on the rig. Slowest (215 s against 27 and 32) |
+| **Gyro attitude** | The only one that holds on all three rig recordings: halves 9.9 to 17.8 mm, scale 0.98 to 1.00, the three within 15 mm of each other, 1.4 to 2.7 cm from the tape. Fails only the checks on turning and correlation, which the recordings fail with all methods (correlation on rig 1 and 2) | Further than today's in the lever arm on TUM-VI (four of four) and on the plain simulated recordings (twice as far). Further than the refined form in turning on EuRoC. Time shift on EuRoC -0.45 ms where about 0 is expected. New; its settings were tuned on some of the simulated data; never used by anyone yet |
+
+**How far to trust it**
+
+- **Agreeing is not being right.** Everything for gyro attitude on the rig is agreement: halves, recordings with each other, and a tape good to 2 cm. All rig recordings share one camera calibration and one board, which is probably bent.
+- **The simulated sessions lean towards gyro attitude, probably in two ways.** (1) Their errors are independent from picture to picture, 0.30 deg against the rig's 0.05 to 0.09, and today's method works from neighbouring pictures.
+  (2) On the rig the turning error **follows the net angle turned, not the time**, in all three recordings ([step 1](camera_imu_error_growth.md); Rig, replay): under 2 deg turned mostly below 0.1 deg, over 10 deg turned 0.4 to 1.7 deg. The simulated sessions hardly have this. Gyro attitude fits
+  pictures up to 10 s apart to each other, so it meets these large errors; neighbouring pictures do not. **How much that harms its result on the rig is not measured.** This is reasoning, not a result.
+- *Limits of step 1:* it names no cause. Few degrees turned mostly means that the rig stood still, so pose, lens, board, focal length and the turning itself are not kept apart. It speaks against a drifting gyro bias as the main reason. That rig 2's error also grows with the speed was read off afterwards.
+
+**What would decide it: the owner's new recordings.** By what is known now, and not a rule:
+
+- Good recordings with steady times and enough turning that pass their checks with **today's refined form** would take away the main reason for a change: what speaks against it is above all rig 2, whose picture times were bad.
+- If times are again uneven or pictures lost, and only gyro attitude keeps its halves together, that speaks for it.
+- Both can stay side by side, for different recordings; the old one is not removed in either case.
 
 ## Still to be written
 
-- From all runs the final form of the table "for and against".
+- The table "for and against" in its final form: a draft stands above.
 - Rig 1 to 3 with the tags at the picture's edge left out and not (KI-35).
 - The owner's new recordings. The choice waits for them.
