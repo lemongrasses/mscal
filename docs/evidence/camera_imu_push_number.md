@@ -94,7 +94,16 @@ All five were pushed forward less than half as much as the guide's recipe asks. 
 
 ## What a strongly pushed recording would be read for (written at 22:10 on 2026-12-23, before one exists)
 
-Asked for by the managing session: the guide's recipe with 20 cm each way in 2 s toward and away from the board, turning at the same time, whole board in view.
+Asked for by the managing session: the guide's recipe with its push toward and away from the board, turning at the same time, whole board in view.
+
+**Corrected at 00:15 on 2026-12-24, before such a recording exists: the push is 20 cm forward and back again, both together in about 2 s, as the guide says.** This text and my message said "20 cm each way in 2 s", which is half as fast and would miss limit 1 below, however well it is done. No limit is changed. By calculation, for an even swing (m/s2 forward):
+
+| There and back in | 2 s | 2.5 s | 3 s | 4 s |
+|---|---|---|---|---|
+| 20 cm from end to end | 0.70 | 0.45 | 0.31 | 0.17 |
+| 40 cm from end to end | 1.40 | 0.89 | 0.62 | 0.35 |
+
+So 20 cm need 2.5 s at the most, 40 cm 3.5 s. (P1a above, 1.40, is the 40 cm one in 2 s.)
 
 **First, was it pushed strongly?** Forward number at least 0.45 m/s2 (80 % of the simulated recipe's 0.56) over the recording. Below that it is not the recording that was asked for, and the question stays open.
 

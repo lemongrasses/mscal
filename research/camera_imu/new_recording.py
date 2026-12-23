@@ -59,15 +59,16 @@ def push(name):
     ga.ROT_FLOOR, ga.LEVER_FLOOR = .02, .002; argv, sys.argv = sys.argv, ["x", "none"]; src = open(HERE + "/e63_push.py").read().split('if sys.argv[1] == "sim"')[0]; E = {}; exec(src, E); sys.argv = argv
     d = even(load(name)); s = solve(name, threads=8)["linear"]; D = ga.Data(d); t, w, a, R, b = D.ti, D.w, D.a, np.array(s["R_ci"]), np.array(s["gyro_bias"]); tp = D.t + s["shift_s"]; i = np.clip(np.searchsorted(tp, t), 1, len(tp) - 1); view = np.minimum(np.abs(tp[i] - t), np.abs(tp[i - 1] - t)) <= d["frame_dt"] / 2; Q = ga.attitude(t, w, b)[0]
     def forward(A, Z): q = (t >= A) & (t < Z); return E["number"](t[q], w[q], a[q], b, R, view[q], Q[q])[2] if view[q].sum() > 500 else np.nan
-    best = (-1, None)
+    found = []
     for length in np.arange(27, 36.1, 1):  # where the changes lie: found from the push alone, the lever arm is not looked at
-        for start in np.arange(t[0], t[0] + 2 * length, 2.):
+        for start in np.arange(t[0], t[0] + 2 * length, 1.):
             n = int((t[-1] - start) // length)
             if n < 8 or t[-1] - start - n * length > 2 * length: continue
-            v = np.array([forward(start + k * length + 2, start + (k + 1) * length - 2) for k in range(n)]); gap = abs(np.nanmedian(v[::2]) - np.nanmedian(v[1::2])) - np.nanstd(v[::2]) - np.nanstd(v[1::2])
-            if gap > best[0]: best = gap, (start, length, v)
-    if best[1] is None: return print("no turns with and without a push are found in this recording: nothing is decided")
-    start, length, v = best[1]; pushed = np.arange(len(v)) % 2 == (0 if np.nanmedian(v[::2]) > np.nanmedian(v[1::2]) else 1); dist, turn = np.full(len(v), np.inf), np.full(len(v), np.nan); print(f"turns of {length:.0f} s from {start - t[0]:.0f} s on; 2 s at each change are left out"); place = lambda x: np.array(x["R_ci"]).T @ x["t_ci"]
+            v = np.array([forward(start + k * length, start + (k + 1) * length) for k in range(n)]); gap = abs(np.nanmedian(v[::2]) - np.nanmedian(v[1::2])) - np.nanstd(v[::2]) - np.nanstd(v[1::2])
+            if gap > 0: found.append((gap, start, length))
+    if not found: return print("no turns with and without a push are found in this recording: nothing is decided")
+    top = max(x[0] for x in found); _, start, length = min((x for x in found if x[0] >= .97 * top), key=lambda x: (round((x[1] - t[0]) / x[2]), -x[0]))  # of equally good ones the earliest, so that no turn is lost
+    v = np.array([forward(start + k * length + 2, start + (k + 1) * length - 2) for k in range(int((t[-1] - start) // length))]); pushed = np.arange(len(v)) % 2 == (0 if np.nanmedian(v[::2]) > np.nanmedian(v[1::2]) else 1); dist, turn = np.full(len(v), np.inf), np.full(len(v), np.nan); print(f"turns of {length:.0f} s from {start - t[0]:.0f} s on; 2 s at each change are left out"); place = lambda x: np.array(x["R_ci"]).T @ x["t_ci"]
     for k in range(len(v)):
         A, Z = start + k * length + 2, start + (k + 1) * length - 2; sel = (tp >= A) & (tp < Z); q = view & (t >= A) & (t < Z); turn[k] = np.sqrt(np.linalg.eigvalsh((w[q] - b).T @ (w[q] - b) / max(1, q.sum()))[0])
         try: dist[k] = 1e3 * np.linalg.norm(place(ga.run(D, s, sel=sel)) - place(ga.run(D, s, sel=~sel)))
