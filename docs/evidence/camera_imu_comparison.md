@@ -752,6 +752,33 @@ the tags within 4 px of the edge are left out and the pose is solved again (`res
 
 Expected: they are not, or a small part. The table of the three methods stays as it is; the rows with the value 4 stand beside it as "edge 4". Whether the value becomes the default is the owner's decision and stays open.
 
+**Result of e (18:04; real-hardware recording 170834): the cut tags are not the cause.** Criteria and script from f57fff3.
+
+*What the value 4 removes:* 284 of 56930 tags, 0.5 %, in 262 of 1780 pictures (stored corners); in the program four pictures are no longer used (1776).
+
+| Corner error of a picture (pose solved from those corners) | Pictures | Middle | 90 % below |
+|---|---|---|---|
+| Whole boards | 1195 | 0.79 px | 1.25 px |
+| Boards seen in part, all tags | 585 | 1.14 px | 1.88 px |
+| the same, cut tags left out | 585 | 1.10 px | 1.87 px |
+| Boards seen in part that have no cut tag at all | 339 | **1.15 px** | 2.00 px |
+
+| Program cc513ba, 2424 px | Halves | Shift | Scale | Corner error | From the tape's point / CAD stretch (*) | Checks that fail |
+|---|---|---|---|---|---|---|
+| Today, edge 0 | 0.71 deg, 38.1 mm, 0.44 ms | -14.37 ms | 0.376 | - | 162 / 150 mm | scale, halves (lever arm), stated error |
+| Today, edge 4 | 0.64 deg, 21.3 mm, 0.44 ms | -13.78 ms | 0.399 | - | 175 / 163 mm | the same |
+| Refined, edge 0 | 0.16 deg, 11.8 mm, 0.92 ms | -13.87 ms | 0.376 | 1.017 px | 21 / 11 mm | scale (of its start), corner error, stated error |
+| Refined, edge 4 | 0.16 deg, 11.2 mm, 0.84 ms | -13.96 ms | 0.399 | 1.012 px | 21 / 11 mm | the same |
+| Gyro attitude, edge 0 | 0.51 deg, 9.9 mm, 0.11 ms | -13.22 ms | 0.969 | - | 21 / 12 mm | scale (0.0314, limit 0.03) |
+| Gyro attitude, edge 4 | 0.47 deg, 10.3 mm, 0.12 ms | -13.22 ms | 0.969 | - | 21 / 12 mm | scale (0.0305) |
+
+(*) CAD reference, IMU placement inferred, not confirmed by the owner. The rows with edge 0 are those of the table of the three methods, which stays as it is.
+
+- **Both conditions for "they are not" are met:** today's scale rises by 0.023 (under 0.10), and the corner error of boards seen in part comes 11 % of the way to that of whole boards (under a quarter). As expected.
+- The clearest sign: boards seen in part **without** any cut tag have corners as bad as the others.
+- **For the default of the edge value (KI-35, the owner's decision, open):** on this recording it changes no check of any method. Today's halves gain (38 -> 21 mm) and still fail; its place gets no better.
+- Why boards seen in part have worse corners stays **open**. No further guess is tried here.
+
 ## Still to be written
 
 - The table "for and against" in its final form: a draft stands above.
