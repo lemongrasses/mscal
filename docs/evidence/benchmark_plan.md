@@ -1227,3 +1227,102 @@ Stop signs:
 
 **A stop sign means:** the guard is not made the default; it is reported and nothing is adjusted. Fits may keep other pictures by tiny differences (KI-31): then the run is repeated on one fixed list of pictures and reported beside it; the sign stays fired. What the managing session decides after that is marked as decided after the numbers.
 **No sign:** default 4 px, also when the results do not get better. That is said as it is.
+
+#### Result of 9i (2026-12-23, 14:57)
+
+**Stop signs fired in part 1 (one) and part 2 (7 rows, 5 separate cases). Parts 0, 3 and 4: none.** Nothing was adjusted, no other margin was tried. "A -> B" is always without -> with the guard. What the text above left open was written down before the numbers it concerns; where it was later, it says so.
+
+**0. Proof that it is only this** (rig: real-hardware recording; EuRoC, TUM-VI: public recordings).
+
+- Pictures compared, each at full and half size: rig 2026-12-16 1826, EuRoC `cam_april` cam0 1450, TUM-VI calib-cam1 1024 px cam0 436. With 0 all are as with the program without the setting. With 4 every kept tag has identical corners.
+- Tags left out, full size: rig 174 of 62463, EuRoC 314 of 18465, TUM-VI 18 of 13554.
+- Default (then 4) and explicit 4: identical in 175 of 175 runs. With and without the guard: 117 identical, 58 differ. 56 of the 58 have a picture that loses a tag. The other two, TUM-VI calib-imu2 1024 px cam0 with own intrinsics, lose none; the difference comes through the intrinsics of calib-cam1 (with published intrinsics the case is identical). Accepted by the managing session.
+
+**1. Simulation** (synthetic: 800 drawn boards, sharp and blurred, each searched four ways; error of the whole rotation against the drawn pose, over the pictures that lose a tag). A sign counted in each of the eight groups and in all together; that was written before the run.
+
+| blur, search | pictures | median [deg] | 95 % [deg] |
+|---|---|---|---|
+| blur 0.8 px, full, not separated | 243 | 0.046 -> 0.032 | 0.537 -> 0.182 |
+| blur 0.8 px, half, not separated | 226 | 0.048 -> 0.032 | 0.431 -> 0.168 |
+| blur 0.8 px, full, separated | 234 | 0.057 -> 0.047 | 0.323 -> 0.219 |
+| blur 0.8 px, half, separated | 221 | 0.059 -> 0.050 | 0.301 -> 0.213 |
+| blur 1.9 px, full, not separated | 224 | 0.125 -> 0.116 | 0.642 -> 0.617 |
+| blur 1.9 px, half, not separated | 212 | 0.134 -> 0.123 | 0.641 -> 0.648 |
+| blur 1.9 px, full, separated | 230 | 0.060 -> 0.046 | 0.397 -> 0.220 |
+| blur 1.9 px, half, separated | 220 | 0.058 -> 0.045 | 0.319 -> 0.203 |
+| all together | 1810 | 0.072 -> 0.057 | 0.450 -> 0.331 |
+
+- **The sign:** blur 1.9 px, half size, not separated, the 95 % value 0.641 -> 0.648 deg.
+- No tag wholly inside and more than 5 px from the edge was lost, no board was lost.
+- Smaller in 981, larger in 826 of the 1810 searches. Where a cut tag had been read (1135): median 0.093 -> 0.061. Where only whole tags were lost (675): median 0.045 -> 0.052.
+- Cut tags read 1349, left out 1339, staying 10, all at half size, not separated; worst corner of these 11.8 px off.
+
+*Added after the sign, at the managing session's request; it does not un-fire it:*
+
+- In the group that fired, picture by picture: smaller in 112, larger in 100 of 212, median difference -0.003 deg. The 95 % value lies between the 201st and the 202nd picture. With the pictures redrawn 20000 times, 95 % of its changes lie between -0.12 and +0.11 deg.
+- Of the 11 worst pictures there with the guard, a cut tag stays in 1; in 4 every cut tag read was left out; in 6 only whole tags were lost.
+- A second set of 800 other boards, one set, fixed before it was drawn: no sign; that group 0.161 -> 0.141 (median) and 0.727 -> 0.603 deg (95 %), smaller in 106, larger in 115 of 221. Cut tags read 1490, left out 1479, staying 11: 9 at half size, one at full size with separated corners, and one tag read with a wrong number (KI-36).
+- Against the guard there: the 95 % value of the position, blurred, not separated, 0.079 -> 0.083 (full) and 0.075 -> 0.080 tag sides (half); 95 % of the rotation where only whole tags were lost, 0.326 -> 0.364 deg.
+- Half size is used only in the live view while collecting (pictures 1400 px wide or more) and by `mscal detect` when asked for. No result comes from it.
+
+**2. Public recordings against the reference.** a, b, c: not fired. d and e fired:
+
+| sign | case | value | limit |
+|---|---|---|---|
+| d | EuRoC, own intrinsics, time (two rows: two time settings) | 0.163 -> 0.237 ms | 0.163 |
+| d | EuRoC, published intrinsics, time | 0.117 -> 0.167 ms | 0.163 |
+| d | TUM-VI calib-imu1 1024 px cam0, own, rotation (two rows) | 0.0740 -> 0.0745 deg | 0.0740 |
+| d | TUM-VI calib-imu2 1024 px cam1, published, time | 0.2600 -> 0.2603 ms | 0.2600 |
+| e | calib-cam8 512 px cam0, default run, `extrapolation_ratio` (Advisory) | 1.36 -> 1.51 | 1.5 |
+
+In the case of e one picture loses a tag lying wholly inside, 1.5 px from the edge; the fit then throws the picture out and the reach falls from 316 to 288 px. The verdict was failed before and stays failed.
+
+Repeated on one fixed list of pictures (those both arms had kept):
+
+- EuRoC time, own intrinsics: 0.166 -> 0.249 ms. calib-cam8: 1.52 in both, which says nothing on the sign, because the picture concerned is not on the list.
+- calib-imu1: not repeated, its camera run had used the same 50 pictures. With published intrinsics no pictures are chosen.
+
+| EuRoC camera, 12 runs (k3 apart) | as run | fixed list |
+|---|---|---|
+| model difference, median [px] | 3.73 -> 2.69, smaller in 11 | 3.48 -> 3.00, smaller in 9 |
+| cam0 alone, median [px] | 3.05 -> 1.92 | 2.95 -> 2.33 |
+| cam0, default run [px] | 2.32 -> 0.83 | 1.34 -> 1.57 |
+| focal length error larger with the guard | 8 of 12 | 8 of 12 |
+| k3, cam0 / cam1 [px] | 1.80 -> 1.86 / 1.08 -> 1.55 | 1.66 -> 1.97 / 1.63 -> 1.77 |
+
+- EuRoC camera + IMU, own intrinsics: rotation error 0.347 -> 0.211 deg, lever arm 8.9 -> 5.8 mm; fixed list 0.108 -> 0.128 deg, 6.7 -> 5.6 mm. Published: 0.253 -> 0.247 deg, 9.5 -> 8.3 mm.
+- TUM-VI camera, 1024 px: 3 runs better, 4 worse, 5 the same; 512 px: 1 better, 4 worse, 91 the same, the largest change calib-cam8 cam0 default 1.34 -> 2.13 px.
+- TUM-VI calib-imu3 512 px cam1, own: rotation 3.47 -> 3.91 deg, time 8.42 -> 10.21 ms.
+- *Deviation:* the reference named for EuRoC cam1 holds no camera values. Used instead, fixed before any comparison was seen: the dataset's values as quoted in OpenVINS. Sign c does not depend on it (cam0 alone).
+
+**3. Rig** (real-hardware recordings; no reference, nothing claimed). No run fails, no camera verdict changes; `board_shape` fails in all ten AprilGrid runs, with and without.
+
+| recording | focal length [px] | moves | bend along the rows [mm] | pictures in both arms |
+|---|---|---|---|---|
+| 12-11 19:24 | 2137.0 -> 2133.2 | -0.18 % | 7.01 -> 7.01 | 49 of 49 |
+| 12-16 | 2180.8 -> 2183.1 | +0.11 % | 6.39 -> 6.38 | 50 of 50 |
+| 12-22, first | 2102.0 -> 2102.0 | 0 | 7.00 -> 7.00 | 44 of 44 |
+| 12-22, second | 1920.9 -> 1935.4 | +0.75 % | 7.18 -> 7.10 | 48 of 49 / 48 |
+| 12-22, third | 1999.3 -> 2029.4 | +1.51 % | 6.02 -> 6.25 | 23 of 50 |
+
+- The checkerboard of 12-11 gives 2412.3 px and no bend above 3 mm. On a fixed list (added): second +0.86 %, third +0.08 %.
+- Camera + IMU, three of 12-22 and 12-16, the checkerboard's camera in both arms: `gyro_alignment` moves by 0.06 to 0.16 deg and up to 1.0 ms, `accel_lever_arm` by 1.5 to 9.9 mm, `gyro_attitude` by up to 0.044 deg, 0.01 ms and 0.2 mm. All 24 validations fail, with and without. What an AprilGrid camera would add is not measured.
+- The three recordings of 12-22 are unchanged (file list before and after).
+
+**4. Collecting, by replay,** the camera in step with the view and every trial waited for, each arm twice with identical output, so the load plays no part.
+
+| | ENOUGH, s of recording (picture) | pictures taken | cells covered of 48 | reach in the four quarters [px] |
+|---|---|---|---|---|
+| EuRoC cam0 | 53.0 (1062) -> 58.3 (1167) | 55 -> 52 | 48 -> 48 | 411, 397, 385, 383 -> 392, 389, 384, 381 |
+| rig 12-22, first | 80.9 (1619) -> 40.2 (805) | 60 -> 58 | 48 -> 48 | 958, 1007, 1059, 1014 -> 954, 1044, 1092, 1009 |
+| rig 12-22, second | never -> 103.4 (2069) | 45 -> 47 | 46 -> 46 | 996, 964, 1102, 998 -> 988, 971, 1109, 1007 |
+| rig 12-22, third | never -> never | 29 -> 32 | 39 -> 40 | 971, 967, 1110, 1059 -> 1037, 950, 1093, 1074 |
+
+- The fitted centre moves too, so not all of the change in reach is the guard. The earlier ENOUGH on the rig is not traced to a cause.
+- "Nearly there" came in none of the replays. With every trial waited for it hardly can, so its delay in the real live view is not measured.
+
+**Decision (managing session, 2026-12-23, 14:59, made after the result): the guard is not made the default.** A fired sign means that, by the rule above. The setting stays in the program, 0 = off, with 4 px as the value the guide names. KI-35 stays open.
+Its reasons, as given: two of the signs are too small to mean anything (0.0740 -> 0.0745 deg, 0.2600 -> 0.2603 ms) and the one of part 1 lies within the draw; but EuRoC's time error grows with own and with published intrinsics and on the fixed list, and a whole tag near the edge is lost and takes a picture and an Advisory check with it. On the other side the results with a reference do not get clearly better.
+
+**What the guard does not catch:** cut tags read with every corner more than 4 px inside, see part 1 and KI-35.
+**What could come next, not built, a question for the owner:** a guard that leaves out only the tags that are cut, not the whole tags near the edge. In part 1 the gain is in the first and the price in the second.

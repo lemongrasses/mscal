@@ -17,20 +17,47 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
-## KI-35 An AprilGrid tag partly outside the picture is read, with false corners — in 0.1.0, guard built for the next version, found 2026-12-23
+## KI-37 A line of the board file with another indentation is dropped without a word — open, found 2026-12-23
+
+- Seen: EuRoC's `april_6x6.yaml` has all its fields indented by two blanks. A line `edgeMarginPx: 0` added at its end without the blanks was not read. There was no error and no warning; the default was used: 4 px at that time, instead of the 0 stated in the file.
+- Seen with this one field. That every optional field (`tagBorderBits`, `separateCorners`) behaves the same is a reading, not tried.
+- What it does to a user: a stated setting has no effect. The run's record shows the value that was used (`resolved_target`), the page does not point to it.
+- Next: no fix yet.
+
+## KI-36 An AprilGrid tag can be read with a wrong number — open, seen once in a simulation, found 2026-12-23
+
+- Seen once in 6400 searches of drawn boards (9i, board 784, blur 1.9 px, search at half size, corners not separated): tag 7 was read at (405, 91). Its true place is 721 px away, outside the picture. By calculation (405, 91) lies beside the board, above its top row, where there is no tag.
+- What it does: that picture's pose is turned by 65 deg, the other 22 tags being right. `solve_pose` takes all corners read, without a check for one that does not fit. Camera + IMU then drops a picture whose fit is worse than `max_view_rms_px` (3 px), and the camera calibration drops outlying pictures; whether they catch such a case was not tried.
+- The same picture searched at full size, not separated: tag 7 is not read, the 22 others are right (pose 0.07 deg off). Half size with separated corners: tag 7 is read too, but at its own place at the edge, 12 px off (KI-35).
+- The search runs with `max_hamming` 2 (up to two wrong bits are allowed); a run may state another value. The cause was not looked into.
+- **Real recordings, 2026-12-23, none found.** Rule written before the count: a tag is far when its worst corner is more than half a tag side from where the board's pose puts it. Rig (five recordings, 9963 pictures, 310470 tags) and EuRoC (three, 3138 pictures,
+  83658 tags), full size: no far tag. Half size, rig 12-16 and EuRoC `cam_april` cam0 (87973 tags): three far tags, all partly outside the picture (40 to 48 px off, KI-35), none with a wrong number. The three rig recordings of 12-22 were not searched at half size for this.
+  Control, on paper: a wrong number given to one tag in 300 pictures of each recording is found as far in 2397 of 2400 (full size); the three missed are in pictures with 4 or 5 tags.
+- Where it could matter: half size is used only in the live view while collecting, on pictures 1400 px wide or more, and by `mscal detect` when asked for. Runs and validations search at full size.
+- Next: no fix yet.
+
+## KI-35 An AprilGrid tag partly outside the picture is read, with false corners — open, in 0.1.0 and in the next version unless a setting is used, found 2026-12-23
 
 - Seen: rig recordings, and EuRoC. The tag at the picture's edge is still read, and its corners are put just inside the picture. The program has no check there.
 - How often, by the rule of 9h (both corners of a side): 105 tags in 75 pictures of the rig's five recordings: 2026-12-11 10 tags in 6 of 1154 pictures, 2026-12-16 16 in 13 of 1820, 2026-12-22 33 in 27 of 2889,
   6 in 4 of 2418, 40 in 25 of 1682. The side is 1.4 to 6.9 px too far inside. EuRoC: 12 tags in three recordings. TUM-VI: none.
 - An *estimate* from the board's calculated place, added after the marks had been seen, that also counts tags with one corner outside: 455 tags in 435 of the rig's 9963 pictures. Worst corner 4.5 px off in the middle, 14 px at most.
-- The released 0.1.0 has it. A recording made with 0.1.0 can be calculated again with a later version. **The effect on a camera or camera + IMU result is not measured yet.**
+- The released 0.1.0 has it. A recording made with 0.1.0 can be calculated again with a later version. What leaving such tags out changes in a result: below.
 - Checkerboard: no. The search needs the whole board, and OpenCV gives none back when an inner corner is 8 px or nearer to the edge (tried on a drawn board with OpenCV 4.5.4 in Python, not through mscal; at half size, as while collecting, between 16 and 20 px).
-- **Guard for the next version (2026-12-23):** a tag is left out when one of its corners, as handed out, is nearer than 4 px to the edge of the picture. Board setting `edge_margin_px`, in the board file `edgeMarginPx`; 0 is the old way.
-  A task stored before has no such setting and gets the 4 px when it is run again. The 4 px were chosen after the numbers of 9h had been seen. The before/after on results (9i) is still to come.
-- **It does not catch every such tag** (synthetic scan, drawn boards turned by 0 to 45 degrees and moved over the edge). Searched at full size with separated corners none of the tags read stayed in. With corners not separated, and in the search at half
-  size used while collecting, a few large or little turned tags are read with every corner 4 to 7 px inside, and stay. Their corners can be more than 10 px off.
+- **A guard is in the next version, off by default (2026-12-23):** a tag is left out when one of its corners, as handed out, is nearer than a distance to the edge of the picture. Board setting `edge_margin_px`, in the board file
+  `edgeMarginPx`; 0, or no such line, uses every tag. A task stored before calculates as before. The value tried is 4 px, as Kalibr's; it was chosen after the numbers of 9h had been seen.
+- **Why off:** the before/after (9i) had stop signs, one in the simulation and five cases on public recordings, and its rule then keeps the guard from being the default. Decided by the managing session on 2026-12-23 at 14:59, after the result. Both
+  sides, not weighed here:
+  - With the guard, simulation: rotation error of the board's pose, middle value 0.072 -> 0.057 deg, 95 % 0.450 -> 0.331, over the searches that lose a tag. Where a cut tag had been read 0.093 -> 0.061, where only whole tags were lost 0.045 -> 0.052 (middle values).
+  - EuRoC camera, 12 runs: model difference to the reference 3.73 -> 2.69 px (middle value), smaller in 11; focal length error larger in 8. TUM-VI camera: 4 runs better, 8 worse, 96 the same.
+  - EuRoC camera + IMU: time error 0.163 -> 0.237 ms (own intrinsics) and 0.117 -> 0.167 ms (published); lever arm error 8.9 -> 5.8 and 9.5 -> 8.3 mm.
+  - One whole tag, 1.5 px inside the edge, was lost at TUM-VI calib-cam8; the fit then threw its picture out, and an Advisory check went from passed to failed.
+  - Rig, no reference: the AprilGrid's focal length moves by -0.18, +0.11, 0, +0.75 and +1.51 %, the board's bend by 0.23 mm at most.
+- **Set to 4 it does not catch every such tag** (synthetic scan, drawn boards turned by 0 to 45 degrees and moved over the edge). Searched at full size with separated corners none of the tags read stayed in. With corners not separated, and in the search at half
+  size used while collecting, a few large or little turned tags are read with every corner 4 to 7 px inside, and stay. Their corners can be more than 10 px off. In 9i's two sets of drawn boards 20 of 2838 cut tags read stayed: 19 at half size, one at full size with separated corners.
+- **What could come next, not built, a question for the owner:** a guard that leaves out only the tags that are cut, not the whole tags near the edge. In the simulation the gain is in the first and the price in the second.
 - Kalibr has the same guard: `minBorderDistance`, 4.0 px by default, a tag is dropped when one corner is nearer (read in its source, `GridCalibrationTargetAprilgrid.hpp`; it checks before the corners are refined, mscal checks them as handed out).
-- Table and numbers: `docs/evidence/benchmark_plan.md`, 9h.
+- Table and numbers: `docs/evidence/benchmark_plan.md`, 9h and 9i.
 
 ## KI-34 An AprilGrid tag cut inside its black border can be read, with false corners — open, found 2026-12-23
 
