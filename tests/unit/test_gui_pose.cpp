@@ -113,6 +113,10 @@ TEST(PoseViewTest, SmallAndLargeOffsetsAreVisibleAndFit) {
 // have the sign the result has.
 TEST(PoseViewTest, NothingIsWrittenOverAnythingElse) {
   ui_test::App app;
+  put_on_look();
+  const ui_test::TypeOfHeight type(ui_test::kDesktopType);
+  SCOPED_TRACE("type " + type.text());
+  ASSERT_EQ(type.height, ui_test::kDesktopType);
   const auto passed = pose_validation(Outcome::Passed);
   PoseView view;
   const auto known = *engine::sensor_pose(pose_run("camera_imu"), &passed, false);
@@ -253,6 +257,9 @@ TEST(PoseViewTest, TheScaleLineIsAsLongAsTheDistances) {
 TEST(PoseViewTest, WholeFromTheHeightItNeedsOn) {
   ui_test::App app;
   put_on_look();
+  const ui_test::TypeOfHeight type(ui_test::kDesktopType);
+  SCOPED_TRACE("type " + type.text());
+  ASSERT_EQ(type.height, ui_test::kDesktopType);
   const auto passed = pose_validation(Outcome::Passed);
   for (const char* kind : {"camera_imu", "lidar_imu", "camera_imu_rotation"}) {
     auto p = *engine::sensor_pose(pose_run(kind), &passed, std::string(kind) == "lidar_imu");

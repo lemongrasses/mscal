@@ -71,7 +71,7 @@ double PoseView::left() const {
   for (const auto& s : engine::kPoseSides) {
     if (pose_ && pose_->has_position) w = std::max(w, QFontMetricsF(heavy).horizontalAdvance("z " + qs(engine::signed_length_text(pose_->offset_m[s.up]))));
   }
-  return w + 2 * sizes().symbol + 18;
+  return w + sizes().symbol + 38;  // the symbol, 20 to the line, 6 to the measure, and the edge
 }
 
 double PoseView::scale() const {
