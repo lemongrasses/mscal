@@ -7,10 +7,12 @@
 #include <QFrame>
 #include <QProgressBar>
 #include <QString>
+#include <QStringList>
 
 #include <vector>
 
 class QLabel;
+class QVBoxLayout;
 
 namespace mscal::gui {
 
@@ -60,6 +62,22 @@ class StateSign : public QWidget {
 
  private:
   Tone tone_ = Tone::Waiting;
+};
+
+// Warnings that stand by a result and do not change its state: each a sentence with the sign and the ground of Attention.
+class Cautions : public QWidget {
+ public:
+  explicit Cautions(QWidget* parent = nullptr);
+  void show_lines(const QStringList& lines);  // none: hidden
+
+ protected:
+  void changeEvent(QEvent* e) override;  // the sign is as large as its words
+
+ private:
+  void fit();
+  QStringList lines_;
+  std::vector<StateSign*> signs_;
+  QVBoxLayout* rows_;
 };
 
 // A name such as 20261223_024414_camera_intrinsics may go on to the next line at a "_": as one word it can be wider than the

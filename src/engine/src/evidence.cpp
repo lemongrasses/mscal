@@ -860,9 +860,30 @@ std::string board_shape_text(const model::Validation* validation) {
   return {};
 }
 
+namespace {
+
+// "4.5 mm (± 0.5)" stays on one line. A record without what is needed for it: the whole sentence, so that the warning is never lost.
+std::string short_bend(const Json& shape, const std::string& whole) {
+  const bool rows = whole.find("along its rows ") != std::string::npos, columns = whole.find("along its columns ") != std::string::npos;
+  if (rows == columns) return whole;
+  const std::string name = rows ? "rows" : "columns";
+  const Json value = shape.value(name + "_mm", Json()), u = shape.value(name + "_u_mm", Json()), limit = shape.value("limit_mm", Json());
+  if (!value.is_number() || !u.is_number() || !limit.is_number()) return whole;
+  return "The board seems bent: " + fmt(std::abs(value.get<double>()), 1) + "\u00a0mm (±\u00a0" + fmt(u.get<double>(), 1) + ") along its " + name + ", more than " +
+         fmt_g(limit.get<double>()) + "\u00a0mm. The focal length may be wrong.";
+}
+
+}  // namespace
+
 std::vector<std::string> corner_notes(const store::WorkspaceStore& store, const model::Run& run, const model::Validation* validation) {
-  namespace ci = algorithms::camera_intrinsics;
   std::vector<std::string> out;
+  for (auto& n : result_notes(store, run, validation)) out.push_back(std::move(n.full));
+  return out;
+}
+
+std::vector<ResultNote> result_notes(const store::WorkspaceStore& store, const model::Run& run, const model::Validation* validation) {
+  namespace ci = algorithms::camera_intrinsics;
+  std::vector<ResultNote> out;
   // The first versions with the corners where they are.
   const std::map<std::string, int> corrected = {{"camera_imu_rotation.gyro_alignment", 5}, {"camera_imu.accel_lever_arm", 6}, {"camera_imu.gyro_attitude", 0},
                                                 {"lidar_camera.target_planes", 7}};
@@ -871,18 +892,23 @@ std::vector<std::string> corner_notes(const store::WorkspaceStore& store, const 
       if (in.source != "active") continue;
       const auto up = store.run(in.run_id);
       if (up.ok() && ci::from_shifted_corners(up.value())) {
-        out.push_back("The camera calibration used was calculated with AprilGrid corners up to half a pixel off (KI-18). Calibrate the camera again, then this.");
+        out.push_back({"The camera calibration used has AprilGrid corners up to half a pixel off. Calibrate the camera again, then this.",
+                       "The camera calibration used was calculated with AprilGrid corners up to half a pixel off (KI-18). Calibrate the camera again, then this."});
       }
     }
   }
   if (validation && ci::from_shifted_corners(run) && validation->validator_id == ci::kValidatorId && !ci::before(validation->validator_version, 1, 4) &&
       validation->data.is_object() && validation->data.value("validation_data", Json::object()).value("mode", std::string()) == "dataset") {
-    out.push_back("This result was calculated with AprilGrid corners up to half a pixel off (KI-18); the recording it is checked with is searched "
-                  "without that error. Calibrate the camera again.");
+    out.push_back({"Calculated with AprilGrid corners up to half a pixel off. Calibrate the camera again.",
+                   "This result was calculated with AprilGrid corners up to half a pixel off (KI-18); the recording it is checked with is searched "
+                  "without that error. Calibrate the camera again."});
   }
   if (validation && validation->validator_id == ci::kValidatorId && validation->data.is_object()) {
     const Json shape = validation->data.value(ci::kBoardShapeCheck, Json::object());
-    if (shape.is_object() && shape.value("state", std::string()) == "bent") out.push_back(shape.value("sentence", std::string()));
+    if (shape.is_object() && shape.value("state", std::string()) == "bent") {
+      const std::string whole = shape.value("sentence", std::string());
+      out.push_back({short_bend(shape, whole), whole});
+    }
   }
   return out;
 }

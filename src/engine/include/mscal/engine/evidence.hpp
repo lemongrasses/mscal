@@ -117,6 +117,13 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
 // Also, of a camera calibration, that the board seems bent when its validation found that (KI-23): that one is in the record.
 std::vector<std::string> corner_notes(const store::WorkspaceStore& store, const model::Run& run, const model::Validation* validation);
 
+// The same notes in the same order, each also in one short sentence: for beside a warning sign, where the whole one stands elsewhere.
+// Of a bent board it has the numbers of the record, for the direction the whole sentence names.
+struct ResultNote {
+  std::string brief, full;  // full: as corner_notes() gives it
+};
+std::vector<ResultNote> result_notes(const store::WorkspaceStore& store, const model::Run& run, const model::Validation* validation);
+
 // What a validation of a camera calibration found about the board's shape: the numbers and what they say, whatever they are (KI-23).
 // Empty for validations before validator 1.5 and for other kinds.
 std::string board_shape_text(const model::Validation* validation);

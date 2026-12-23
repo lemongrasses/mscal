@@ -263,11 +263,40 @@ TEST_F(BoardShapeRecord, ABentBoardIsANoteAndNeverDecides) {
   ASSERT_EQ(notes(bent).size(), 1u);
   EXPECT_EQ(notes(bent)[0], bent.data["board_shape"]["sentence"].get<std::string>());
   EXPECT_TRUE(in_details(bent, "along the rows +"));
+  const auto brief = engine::result_notes(engine_->store(), run_, &bent);
+  ASSERT_EQ(brief.size(), 1u);
+  EXPECT_EQ(brief[0].full, notes(bent)[0]);
+  EXPECT_EQ(brief[0].brief.rfind("The board seems bent: ", 0), 0u) << brief[0].brief;
+  EXPECT_NE(brief[0].brief.find(" along its rows, more than 3\u00a0mm. The focal length may be wrong."), std::string::npos) << brief[0].brief;
   for (const auto& b : engine::collect_result(engine::CollectKind::CameraIntrinsics, run_, bent).bars) EXPECT_NE(b.id, kBoardShapeCheck);
 
   bent.validator_version = "1.4.0", bent.checks = without, bent.data.erase("board_shape");  // as validator 1.4 wrote it
   EXPECT_TRUE(notes(bent).empty());
   EXPECT_TRUE(engine::board_shape_text(&bent).empty());
+}
+
+// The short sentence: the numbers of the record, for the direction the whole one names, and no line can end inside a number.
+TEST_F(BoardShapeRecord, TheShortSentenceSaysWhatTheWholeOneNames) {
+  model::Validation v;
+  v.validator_id = kValidatorId, v.validator_version = "1.5.0";
+  const auto brief = [&](double rows, double rows_u, double columns, double columns_u) {
+    BoardShape s;
+    s.rows_mm = rows, s.rows_u_mm = rows_u, s.columns_mm = columns, s.columns_u_mm = columns_u;
+    judge(s);
+    v.data[kBoardShapeCheck] = s.to_json();
+    const auto n = engine::result_notes(engine_->store(), run_, &v);
+    return n.empty() ? std::string() : n[0].brief;
+  };
+  EXPECT_EQ(brief(4.5, 0.5, 0.2, 0.5), "The board seems bent: 4.5\u00a0mm (±\u00a00.5) along its rows, more than 3\u00a0mm. The focal length may be wrong.");
+  EXPECT_EQ(brief(0.2, 0.5, -4.04, 0.7), "The board seems bent: 4.0\u00a0mm (±\u00a00.7) along its columns, more than 3\u00a0mm. The focal length may be wrong.");
+  EXPECT_NE(brief(4, 0.5, -6, 0.6).find("6.0\u00a0mm (±\u00a00.6) along its columns,"), std::string::npos);  // both: the whole sentence names the larger one
+  EXPECT_EQ(brief(0.2, 0.5, 0.1, 0.5), "");
+  // A record without the numbers: the warning is there all the same, in its own words.
+  brief(4.5, 0.5, 0.2, 0.5);
+  v.data[kBoardShapeCheck].erase("rows_u_mm");
+  const auto n = engine::result_notes(engine_->store(), run_, &v);
+  ASSERT_EQ(n.size(), 1u);
+  EXPECT_EQ(n[0].brief, n[0].full);
 }
 
 TEST_F(BoardShapeRecord, WithoutAValueTheRecordAndTheDetailsSayWhy) {

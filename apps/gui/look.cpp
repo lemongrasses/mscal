@@ -89,6 +89,7 @@ QString sheet() {
     QScrollArea#simple_scroll, QWidget#simple_side { background: transparent; border: none; }
     QFrame#state_panel { background: @panel; border: 1px solid @line; border-radius: 10px; }
     QFrame#state_band { border-radius: 4px; }
+    QFrame#simple_caution_row { background: @soft; border-left: 6px solid @careful; border-radius: 4px; }
     QPlainTextEdit#simple_command { background: @off; border: 1px solid @line; border-radius: 6px; padding: 6px; }
   )";
   for (const auto& s : {kGreen, kAmber, kRed, kGray}) {
@@ -97,7 +98,7 @@ QString sheet() {
   }
   const std::pair<const char*, const char*> names[] = {  // the longer of two that begin alike comes first
       {"@accentsoft", kAccentSoft}, {"@accent", kAccent}, {"@offwords", kOffWords}, {"@off", kOff}, {"@page", kPage}, {"@panel", kPanel},
-      {"@line", kLine}, {"@words", kWords}, {"@quiet", kQuiet}, {"@hover", kHover}};
+      {"@line", kLine}, {"@words", kWords}, {"@quiet", kQuiet}, {"@hover", kHover}, {"@soft", kAmber.soft}, {"@careful", kAmber.ink}};
   for (const auto& [k, v] : names) q.replace(k, v);
   return q;
 }
@@ -188,6 +189,51 @@ void StateSign::paintEvent(QPaintEvent*) {
       break;
     }
   }
+}
+
+Cautions::Cautions(QWidget* parent) : QWidget(parent), rows_(new QVBoxLayout(this)) {
+  setObjectName("simple_cautions");
+  rows_->setContentsMargins(0, 0, 0, 0), rows_->setSpacing(8);
+  hide();
+}
+
+void Cautions::show_lines(const QStringList& lines) {
+  if (lines == lines_) return;
+  lines_ = lines;
+  signs_.clear();
+  while (auto* item = rows_->takeAt(0)) {
+    delete item->widget();
+    delete item;
+  }
+  for (const auto& line : lines) {
+    auto* row = new QFrame;
+    row->setObjectName("simple_caution_row");
+    auto* r = new QHBoxLayout(row);
+    r->setContentsMargins(8, 6, 8, 6), r->setSpacing(8);
+    auto* sign = new StateSign(20);
+    sign->setObjectName("simple_caution_sign");
+    sign->set_tone(Tone::Attention);
+    signs_.push_back(sign);
+    auto* words = new QLabel(line);
+    words->setObjectName("simple_caution");
+    words->setWordWrap(true);
+    words->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    words->setFont(font());
+    r->addWidget(sign, 0, Qt::AlignTop), r->addWidget(words, 1);
+    rows_->addWidget(row);
+  }
+  fit();
+  setVisible(!lines.isEmpty());
+}
+
+void Cautions::changeEvent(QEvent* e) {
+  QWidget::changeEvent(e);
+  if (e->type() == QEvent::FontChange) fit();
+}
+
+void Cautions::fit() {
+  const int s = fontMetrics().height() * 5 / 4;
+  for (auto* x : signs_) if (x->width() != s) x->setFixedSize(s, s);
 }
 
 Bar::Bar(int top, QWidget* parent) : QProgressBar(parent) {
