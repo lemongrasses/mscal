@@ -463,6 +463,9 @@ By the rule nothing of sessions 11 to 16 was drawn, and no limit was moved.
 - On the rig the error goes on growing over many seconds. An error that follows the pose cannot do that here, as the recipe comes back to the same poses about every second. What makes it grow on the rig is not known; pictures and gyro both are in this measure.
 - In the simulation the cover changes with every picture, so an error that is the same on the board turns the pose by another amount each time.
 
+**Decided by the managing session, 2026-12-23, 14:57: no second set and no amendment. It is closed.** This simulation cannot be made like the rig in these respects, with the numbers above. A drift of unknown cause, added until the numbers come out, would say nothing about the methods.
+The first set keeps its warning. The comparison rests on the public recordings with a reference, on the rig, and on the owner's new recordings. What makes the error grow on the rig is looked at by itself: [the plan](camera_imu_error_growth.md).
+
 ## Still to be written
 
 - From all runs the final form of the table "for and against".
