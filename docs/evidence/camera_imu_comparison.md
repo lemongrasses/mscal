@@ -87,6 +87,16 @@ Points 1 to 3 are from the Python reference (`research/camera_imu/e36_bad_triple
    Built again from this description on 2026-12-23 and run on rig 3: "with" and "without" each give what they gave before (219 values, 0 differ, apart from two ids that are new in every run); the two differ
    from each other in 61.
 
+   > **UNDER RE-CHECK since 2026-12-23, 10:42. The decision below is open again.** The two tables below were made with a simulated picture error of 0.5 px, the default of the script; the value the research chose for the
+   > rig is 0.18 px. The pictures were about twice as wrong as the rig's (0.55 deg of turning error in the program, the rig has 0.20 to 0.25). The numbers hold for what was simulated, not for the rig's noise.
+   > The run is made again with 0.18 px. **The rule for the decision, by the managing session, written at 10:42 before any number of the new run was seen:**
+   >
+   > - The run: `e37_six_sigma.py` with 0.18 px, seeds 1 to 10, 5 % and 15 % grossly wrong pictures (the board taken for one turned by 90 deg): 20 cases. The 1 % row and the case with all corners pushed are reported, not judged.
+   > - **K1, use:** the lever arm is nearer to the truth with the rule in at least 15 of the 20 cases. (A tie counts as not nearer.)
+   > - **K2, harm:** the largest step of the result when pictures cross the limit, one picture or 2 to 4 together, is at most a tenth of the error the clean recordings have at that noise, in turning and in lever arm.
+   >   (Read as: the largest step of all ten seeds against a tenth of the middle clean error of the ten.)
+   > - K1 and K2 hold: the rule stays. K1 does not hold: the rule comes out of the method (weights only). K1 holds and K2 does not: decided afterwards, and marked so.
+
    Tested in simulation, truth known, with the Python reference (`research/camera_imu/e37_six_sigma.py`, seeds 1 to 3, 120 s; the clean recordings are already 0.08 to 0.19 deg and 1.8 to 3.3 mm off,
    as every picture has an error of its own). The decision is below the tables.
 
@@ -110,7 +120,7 @@ Points 1 to 3 are from the Python reference (`research/camera_imu/e36_bad_triple
 
    So the rule does make the result jump, by far less than the error the result has anyway. Not tried: many pictures crossing at exactly the same moment, and short recordings, where one picture weighs more.
 
-   **Decided 2026-12-23 by the managing session: the rule stays.** Its jump (at most 0.009 deg and 0.19 mm in this simulation) is far below the error that is there anyway, and with 5 and 15 % wrong
+   **Decided 2026-12-23 by the managing session: the rule stays. (Open again since the same day, see UNDER RE-CHECK above; the numbers in this paragraph are those of the wrong picture error.)** Its jump (at most 0.009 deg and 0.19 mm in this simulation) is far below the error that is there anyway, and with 5 and 15 % wrong
    pictures the lever arm was nearer with it in six of six cases. This is unlike KI-31, where a third of the pictures goes by a tiny difference and a verdict turns. What was not tried stays open.
 
 ## What the tests of "gyro attitude" were predicted to give, and gave (synthetic and dataset replay, 2026-12-23)
@@ -245,6 +255,11 @@ The tape's own 2 cm on each axis are up to 3.5 cm together, so results that lie 
 every pose was thrown out for its fit. The fault was in the drawing, not in the program: the rows of tags were numbered from the top, and Kalibr and the program number them from the bottom. The check made before had
 compared the places of the corners only, 0.005 px off on average; it could not see which tag stands where. The drawing was put right (63de33d; `tests/unit/aprilgrid_scene.hpp` with SHA-256 8e308f44745f0cc9... is the file
 the sessions below are drawn with), a test now asks that the board fits the program's own, and all six sessions are drawn anew. No setting of a method was changed.
+
+**The six sessions were then made with the wrong picture error, 0.5 px instead of 0.18, and are not counted.** Same mistake as in the 6 sigma test above. It makes every picture about twice as wrong as the rig's and
+favours "gyro attitude". They are made again with 0.18 px, the same numbers 11 to 16, and both sets will stand here. So that this is caught: before the results of a session are read, the difference between the
+pictures' turning and the gyro's (`median_difference_deg`) is compared with the rig's 0.20 to 0.25 deg; outside 0.15 to 0.35 deg the session does not count. (Limit of my own, fixed at 10:42, before any of the new
+sessions was looked at. The first set had 0.54 to 0.55.)
 
 For planning only, measured beside other work on the PC: 1.36 MB a picture, about 2.1 GB and 6 to 8 minutes of drawing a session.
 
