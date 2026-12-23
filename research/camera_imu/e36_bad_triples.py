@@ -1,6 +1,7 @@
 """Leaving triples out against only weighing them down, where triples are really wrong; and today's lever arm under the same small turns.
 Each case: distance from the truth or reference, halves, and how far the lever arm moves when R_ci is turned by 0.05 deg in twelve directions.
 "wrong": in 5 % of the pictures all corners are 10 to 30 px off in one direction (a place some cm wrong), PnP solved again.
+The simulated sessions have a smooth error of .5 px here, about twice the rig's turning error; kept, as the tables of the hand-over were made so.
 usage: e36_bad_triples.py sim <seed> <wrong 0|1> | public <tum_ref|euroc_ref|tum_own|euroc_own> <losses|none> <noise px> <wrong> <seed> | rig <rig1_count|rig3>"""
 import sys, os
 a = sys.argv[1:]

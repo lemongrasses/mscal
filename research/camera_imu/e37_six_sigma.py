@@ -5,7 +5,7 @@
 usage: e37_six_sigma.py <session seed> [2: only part 2]"""
 import sys
 seed = int(sys.argv[1]); ONLY2 = "2" in sys.argv[2:]
-sys.argv = ["x", ".2", ".45", "rig3", "0", "1", "1", "120", ".5"]; s = open("e22_recipe.py").read().split("    cam = copy.deepcopy(CAM)")[0] + "    return dict(camera=copy.deepcopy(CAM), frame_dt=.05, frame_t=[], diagnostics={}, imu=np.c_[t[s], gy, ac].tolist(), poses=P)\n"; exec(s)
+sys.argv = ["x", ".2", ".45", "rig3", "0", "1", "1", "120", ".18"]; s = open("e22_recipe.py").read().split("    cam = copy.deepcopy(CAM)")[0] + "    return dict(camera=copy.deepcopy(CAM), frame_dt=.05, frame_t=[], diagnostics={}, imu=np.c_[t[s], gy, ac].tolist(), poses=P)\n"; exec(s)
 from lab import *
 import degrade
 src = open("gyroatt.py").read(); CUT, OUT = "; w[e > 5 * m] = 0", "; wt[m > 6 * sig] = 0"; assert src.count(CUT) == 1 and src.count(OUT) == 1

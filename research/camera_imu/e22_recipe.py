@@ -1,7 +1,7 @@
 """Simulation: the recipe of docs/guide/collect.md (circle 10 s, tilt 7 s with a push), today's solve against "gyro attitude" on the same corners,
 and whether a focal length wrong on purpose is found. The motion follows camimu-live's motion4.py; here the CORNERS are made from the true motion (that one
 puts noise on the finished pose), half of the boards are seen in part, and each picture gets a smooth error of its own, set so that the turning
-error is the rig's (about 0.3 deg). No rolling shutter, no uneven times, no losses of IMU. usage: e22_recipe.py <push m> <push Hz> <losses> <focal error %> <seeds> [jobs] [seconds] [smooth px] [board larger than stated, %] [first seed] [push to the side as well, m] [accelerometer scale error on x, %]"""
+error is the rig's (about 0.3 deg). No rolling shutter, no uneven times, no losses of IMU. usage: e22_recipe.py <push m> <push Hz> <losses> <focal error %> <seeds> [jobs] [seconds] [smooth px, .18: the turning error of the rig, about .28 deg] [board larger than stated, %] [first seed] [push to the side as well, m] [accelerometer scale error on x, %]"""
 import sys, os
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 from lab import *
@@ -9,7 +9,7 @@ import gyroatt as ga, degrade
 from scipy.ndimage import gaussian_filter1d as gf
 ga.ROT_FLOOR, ga.LEVER_FLOOR = .02, .002  # chosen in e24_floor.py
 push, hz, losses, ferr, seeds = float(sys.argv[1]), float(sys.argv[2]), sys.argv[3], float(sys.argv[4]) / 100, int(sys.argv[5])
-jobs = int(sys.argv[6]) if len(sys.argv) > 6 else 2; T = float(sys.argv[7]) if len(sys.argv) > 7 else 120; smooth_px = float(sys.argv[8]) if len(sys.argv) > 8 else .5
+jobs = int(sys.argv[6]) if len(sys.argv) > 6 else 2; T = float(sys.argv[7]) if len(sys.argv) > 7 else 120; smooth_px = float(sys.argv[8]) if len(sys.argv) > 8 else .18
 size = 1 + float(sys.argv[9]) / 100 if len(sys.argv) > 9 else 1.0; side = float(sys.argv[11]) if len(sys.argv) > 11 else 0.0; ACX = 1 + float(sys.argv[12]) / 100 if len(sys.argv) > 12 else 1.0; first = int(sys.argv[10]) if len(sys.argv) > 10 else 0
 R3 = load("rig3"); CAM = R3["camera"]; K = CAM["intrinsics"]; DI = CAM["distortion"]["coefficients"]
 pitch = .066 * 1.30303; X = np.array([(c * pitch + a, r * pitch + b, 0) for r in range(6) for c in range(6) for a, b in ((0, 0), (.066, 0), (.066, .066), (0, .066))]); MID = (X.max(0) + X.min(0)) / 2
