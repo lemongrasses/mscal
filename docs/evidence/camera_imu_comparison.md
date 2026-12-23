@@ -352,7 +352,7 @@ The research's simulation (26 against 1.8 mm) and the test of the 6 sigma rule h
 
 For planning only, measured beside other work on the PC: 1.36 MB a picture, about 2.1 GB and 4.5 to 7 minutes of drawing a session.
 
-## A second set of the six sessions, with errors that carry over: the rule, written before any picture is drawn (2026-12-23, 13:49; draft until the managing session accepts it)
+## A second set of the six sessions, with errors that carry over: the rule, written before any picture is drawn (2026-12-23, 13:49; accepted by the managing session at 13:51 with three changes: the aim, the second draw, the room on the disk)
 
 **Why there is one.** This set was added **after the results of the first set had been read**. The first set's pictures err independently of each other, the rig's do not, and that is expected to harm today's method most. It was noticed because
 `residual_rms` failed in all six sessions, not because of which method was nearer. The first set stays in this document with its warning, whatever this one gives.
@@ -372,10 +372,14 @@ For planning only, measured beside other work on the PC: 1.36 MB a picture, abou
 |---|---|---|---|---|---|
 | Rig 1 / 2 / 3, deg | 0.046 / 0.089 / 0.071 | 0.063 / 0.100 / 0.105 | 0.098 / 0.114 / 0.185 | 0.146 / 0.123 / 0.257 | 0.225 / 0.144 / 0.266 |
 | **Band** | **0.046 to 0.089** | **0.063 to 0.105** | **0.098 to 0.185** | **0.123 to 0.257** | **0.144 to 0.266** |
-| Aimed at (middle of the three) | 0.071 | 0.100 | 0.114 | 0.146 | 0.225 |
+| Aimed at: sqrt(smallest x largest) | 0.064 | 0.081 | 0.135 | 0.178 | 0.196 |
 
-A session counts only if **all three** hold: all five numbers inside the band; middle turning difference 0.15 to 0.35 deg; correlation at least 0.75. All three are checked for each session before any method's result is read. A session that does not count is shown
-with its five numbers and is not drawn again.
+A session counts only if **all three** hold: all five numbers inside the band; middle turning difference 0.15 to 0.35 deg; correlation at least 0.75. All three are checked for each session before any method's result is read. 
+The aim is the middle of the band in the log, not the middle of the three recordings: that one lies near the band's edge (0.100 with the limit at 0.105 for 2 apart), and a session would fall outside by a little for no reason of its own.
+
+**One more draw.** A session that fails the band, and only the band, is drawn once more: same motion, IMU data, lost pictures, covers and grey noise, another seed for the part that follows the pose. That seed is 1000 + the number of the session, and
+1100 + the number for the second draw. Whether the second counts is decided on the three conditions alone, before any method's result of that session is read; if it does not count either, the session does not count. Both draws are shown with their five numbers.
+A session that fails the turning difference or the correlation is not drawn again.
 
 **3. How the error is made.** Not noise that remembers. As before it is a smooth bend of the corners over the board (five terms for each axis), but its size now follows from **where the board is seen**, by a smooth random function fixed for each session:
 
@@ -395,6 +399,8 @@ session does not, nothing more is drawn** and it goes to the managing session wi
 **5. The same as in the first set:** program 38ebf08 (gyro attitude 1.0.0, no guard at the picture's edge) and the same settings; sessions 11 to 16 with the same motion, IMU data, lost pictures, covers and grey noise. The random numbers for the pose part come from a
 generator of their own, so the others stay as they were. This is checked before drawing: poses, times and covers against the kept files of the first set, value for value; the IMU data against the first set's script. If the 6 sigma rule leaves pictures out, 1.1.0 is
 calculated beside it as before; judged is 1.0.0.
+
+*Room on the disk:* never more than three sessions' pictures at one time; those of a session are removed once its corners are read and checked and its runs are through. What was kept is said with the results.
 
 **6. How it is judged.** As before: a method is nearer than another only if it is nearer in all six sessions, for turning, lever arm and time shift each by itself; otherwise "no difference shown". If fewer than six sessions count, nothing is called nearer. The sizes always stand
 beside it. What this document will then say:
