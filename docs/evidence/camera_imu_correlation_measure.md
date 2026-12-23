@@ -63,6 +63,14 @@ If more than one is worth proposing, the one with the larger distance between th
 
 **Then the rig's five are read with it,** and nothing follows for them: 174713 does not count by the rule in force.
 
+## Details the script settles (`e65_measures.py`, 22:16, before it was run)
+
+- "One single picture turned by 30 deg": 21 pictures drawn one after the other, the middle of the 21 results counts.
+- s is taken along the direction of the turning, from the two pictures' corners by the plain least-squares pose.
+- Simulated motion: sums of three strokes per axis with periods of 0.7 to 1.7 s, about all three axes (up to 6, 6 and 13 deg), board at 1.9 m (whole) or 1.5 m with an aim that wanders by up to 13 deg sideways and 9 deg up and down (cut); chosen by the turning (0.19 to 0.33 rad/s in the smallest direction; two of the twelve, the cut ones 1 and 5, are just under the 0.2 of the other check) and by how much of the board is seen, before any correlation was calculated; whole tags only, at least four; the rig's camera values, 20 pictures/s, 100 gyro samples/s with 0.002 rad/s noise, camera 12 ms beside the gyro, two minutes.
+- The four measures are written again in Python. **M0 must agree with the program's own number to 0.001 on the public dumps,** or nothing else is run.
+- The gyro of "another recording" is the next one's in the set, public with public, simulated with simulated.
+
 ## Expected
 
 By reasoning only. M1 should win the single wrong picture (two pairs, under 1 % of any recording with over 200 pairs), and break between 0.5 and 1 % wrong pictures. M2 should win the board cut by the edge, if that is a trouble of small pieces, and not the wrong pose of a whole board, as its corners look good. So M3 is the likeliest. F4 is the danger: with little turning, noise decides, and the weights change what counts as noise. For the errors of time I expect no loss: leaving out 1 % cannot hide an error that touches every pair. The rig's five are read by a separate command, only after L is written here and committed.
