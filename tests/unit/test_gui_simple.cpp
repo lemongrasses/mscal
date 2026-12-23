@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <atomic>
 #include <csignal>
 #include <cstdio>
 #include <cstdlib>
@@ -91,6 +92,11 @@ class GuiSimple : public ::testing::Test {
       return std::unique_ptr<devices::Device>(std::move(d));
     });
   }
+  // A camera with ScriptedDevice::looked_at = &looked_at_ goes on while this waits. At its own pace a slow computer took too few pictures
+  // for ENOUGH, however long it waited.
+  bool wait_in_step(const std::function<bool()>& done) {
+    return wait_until([&] { return looked_at_ = page().looked_at(), done(); }, kHang);
+  }
   // Runs `f` on the review window, once its pictures are open.
   void review(std::function<void(CaptureWindow&)> f) {
     on_modal([this, f](QWidget* m) {
@@ -106,6 +112,7 @@ class GuiSimple : public ::testing::Test {
   }
   ui_test::App app_;
   fs::path root_;
+  std::atomic<std::size_t> looked_at_{0};
   std::unique_ptr<MainWindow> w_;
 };
 
@@ -120,11 +127,12 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   EXPECT_FALSE(b("simple_start")->isEnabled());
   shot("2_step2_locked");
   b("simple_camera")->click();
-  source([](ScriptedDevice& d) {
+  source([this](ScriptedDevice& d) {
     d.images = board_images_with_margin();
     d.repeats = 4;
     d.finite = false;
     d.go_on = [] { return true; };  // until Stop or Compute
+    d.looked_at = &looked_at_;
   });
   // The first time it asks which board.
   on_modal([&](QWidget* m) {
@@ -139,7 +147,7 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   EXPECT_FALSE(b("simple_settings")->isEnabled());
   ASSERT_TRUE(wait_until([&] { return page().findChild<QWidget*>("bar_tilt") != nullptr && page().findChild<CollectView*>()->has_picture(); }, 10000));
   EXPECT_EQ(headline(), "NOT ENOUGH YET");
-  wait_until([] { return false; }, 2500);
+  ASSERT_TRUE(wait_in_step([&] { return looked_at_ >= 40; }));  // the camera waits here
   shot("4_collecting");
   const auto* view = page().findChild<CollectView*>();
   EXPECT_EQ(view->map().width, 640);
@@ -148,7 +156,7 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   EXPECT_TRUE(std::any_of(view->map().cells.begin(), view->map().cells.end(), [](const auto& c) { return c.covered; }));
   EXPECT_FALSE(view->turns().has_value());  // the turning guide is of step 2 only
   // Compute becomes available with ENOUGH; one press closes, checks, computes and validates.
-  ASSERT_TRUE(wait_until([&] { return headline() == "ENOUGH"; }, kHang)) << text("simple_hint");
+  ASSERT_TRUE(wait_in_step([&] { return headline() == "ENOUGH"; })) << text("simple_hint");
   shot("5_enough");
   ASSERT_TRUE(b("simple_compute")->isEnabled());
   b("simple_compute")->click();
@@ -924,15 +932,16 @@ TEST(CollectViewLegend, TheBoxesKeepTheirOwnColourBesideABadge) {
 // were. The clock of the source is set back in the middle, so most of what the live view saw is not in the recording.
 TEST_F(GuiSimple, ComputeWaitsForTheRecordingToBeEnough) {
   open_with_board();
-  source([](ScriptedDevice& d) {
+  source([this](ScriptedDevice& d) {
     d.images = board_images_with_margin();
     d.repeats = 4;
     d.finite = false;
     d.go_on = [] { return true; };  // until Stop or Compute
+    d.looked_at = &looked_at_;
     d.clock_back_after = 40;
   });
   b("simple_start")->click();
-  ASSERT_TRUE(wait_until([&] { return b("simple_compute")->isEnabled(); }, kHang)) << headline() << text("simple_hint");
+  ASSERT_TRUE(wait_in_step([&] { return b("simple_compute")->isEnabled(); })) << headline() << text("simple_hint");
   EXPECT_EQ(headline(), "ENOUGH");
   b("simple_compute")->click();
   ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, kHang));

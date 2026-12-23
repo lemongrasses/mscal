@@ -424,10 +424,13 @@ TEST_F(GuiLook, ACollectionThatStops) {
 
 TEST_F(GuiLook, EnoughPassedInUse) {
   window(workspace());
-  source([](ScriptedDevice& d) { d.images = mscal::testing::board_images_with_margin(), d.repeats = 4, d.finite = false, d.go_on = [] { return true; }; });
+  // In step: at its own pace a slow computer took too few pictures for ENOUGH, however long it waited.
+  source([this](ScriptedDevice& d) {
+    d.images = mscal::testing::board_images_with_margin(), d.repeats = 4, d.finite = false, d.go_on = [] { return true; }, d.looked_at = &looked_at_;
+  });
   b("simple_start")->click();
   ASSERT_TRUE(until("10_a", [&] { return page().findChild<CollectView*>()->map().width > 0 && page().findChild<CollectView*>()->has_picture(); }));
-  wait_until([] { return false; }, 2500);
+  ASSERT_TRUE(until("10_b", [&] { return looked_at_ >= 40; }));  // the camera waits here
   look("11_collecting");
   ASSERT_TRUE(until("11", [&] { return headline() == "ENOUGH"; }));
   wait_until([&] { return b("simple_compute")->isEnabled(); }, 2000);
