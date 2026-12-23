@@ -140,6 +140,21 @@ A second reading, not a replacement: G is known by now, so mine cannot give the 
 5. **The weak point:** bleeding or a wrong threshold moves all black edges by the same amount and looks like a gap (both corners move away from each other) or an overlap. So the reading is repeated with the threshold at 35 and 65 % between black and white; half of the difference is counted as uncertainty, beside the scatter of the junctions.
 6. Given are: each junction, the mean, the scatter, and the change with the threshold, in mm. **If the total uncertainty is above 0.1 mm, my reading says nothing** against or for the managing session's.
 
+### What I read (23:43; the owner's three photos, `e66_photo_gap.py`)
+
+Seven junctions are in the photos. By rule 1 (60 % of the square's side on every edge) **four count**; at the other three one edge of the tag runs out of the photo after 48 to 59 %. Positive: white between square and tag.
+
+| mm | Across | Down |
+|---|---|---|
+| Four that count: mean (from, to) | **-0.035** (-0.065 to -0.009) | **-0.010** (-0.071 to +0.037) |
+| Scatter; change with the threshold (half) | 0.026; 0.033 | 0.049; 0.039 |
+| **Uncertainty of one junction, both together** | **0.04** | **0.06** |
+| The three that do not count, shown: mean | -0.022 | -0.052 |
+
+- Every single value lies between -0.074 and +0.037 mm. **The small squares touch the tags, or overlap them by a few hundredths of a millimetre.** This agrees with the managing session's reading (0.0 +- 0.1 mm; means -0.02 and 0.00).
+- My uncertainty is under the 0.1 mm at which the reading would have said nothing. It does **not** give the missing margin: it was made after G was known, and on the same photos. The board stays "may be stated, without margin".
+- Not covered: lens distortion, the scale's change with perspective, and the rest of the board; the photos show three places.
+
 ## How it would be built (not built: T5 missed on 174713)
 
 From reading the code. The managing session keeps this plan and does not act on it until a rule passes both the simulated test and T5.

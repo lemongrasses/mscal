@@ -9,3 +9,5 @@ Not part of the program, not built or tested with it. Results and what they mean
 4. `python3 e1_baseline.py` and so on. Each says in its first lines what it does. `lab.py`, `gyroatt.py` and `degrade.py` are shared.
 
 At most 8 jobs at once are used. Everything is written below `build/`.
+
+**A new recording of the rig:** `new_recording.py`; what is run in which order, and the limits: `docs/evidence/when_new_recordings_arrive.md`.

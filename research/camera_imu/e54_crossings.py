@@ -25,12 +25,13 @@ def one(a):
         d = [x[at[4 * t + m]] - x[k] for m in n]; side = np.mean([np.linalg.norm(q) for q in d]); d = [q / np.linalg.norm(q) for q in d]; r = fit(im, x[k], d[0], d[1], side, LEFT)
         if r is None: continue
         new[k], ok[k] = r[0], True; s = np.linalg.solve(np.stack(d, 1), new[k] - x[k]); out.append(-s); blur.append(r[1] / np.sqrt(2))
-    q = dict(p, x=new[ok], X=p["X"][ok], ids=ids[ok]); return q, dict(p, x=x[ok], X=p["X"][ok], ids=ids[ok]), np.array(out), np.array(blur), len(ids)
+    q = dict(p, x=new[ok], X=p["X"][ok], ids=ids[ok]); return q, dict(p, x=x[ok], X=p["X"][ok], ids=ids[ok]), np.array(out).reshape(-1, 2), np.array(blur), len(ids)
+def calibration(x, ex, S, c):  # T4: the program's corners and the crossings, each solved; S: pictures, c: camera to start from
+    N = picture_names(x); R = list(ex.map(one, [(p, N[p["f"]]) for p in S])); O = np.concatenate([r[2] for r in R]); B = np.concatenate([r[3] for r in R]); new, old = [r[0] for r in R if len(r[0]["ids"]) >= 12], [r[1] for r in R if len(r[1]["ids"]) >= 12]
+    print(f"{x}: the tags' sides {np.median([np.linalg.norm(p['x'][k + 1] - p['x'][k]) for p in S for k in range(len(p['ids']) - 1) if p['ids'][k] % 4 == 0 and p['ids'][k + 1] == p['ids'][k] + 1]):.0f} px in the middle")
+    print(f"{x}: {len(O)} of {sum(r[4] for r in R)} corners fitted; the crossing lies outwards along the two sides by {np.median(O, 0).round(2)} px (middle half {np.percentile(O, 25):.2f} to {np.percentile(O, 75):.2f}); blur {np.median(B):.2f} px")
+    for tag, Q in (("program's corners", old), ("crossings", new)):
+        for kind in (0, 1, 2): r = solve(Q, c, kind); print(f"  {tag}, M{kind}: fx {r['c'][0]:.1f} fy {r['c'][1]:.1f}, inwards {r['s']:+.3f} px, edges {(1e3 * r['h']).round(2)} mm, error {r['rms']:.3f} px", flush=True)
 if __name__ == "__main__":
     with ProcessPoolExecutor(8) as ex:
-        for x in REC:
-            P, c, S, *_ = read(x); N = picture_names(x); R = list(ex.map(one, [(p, N[p["f"]]) for p in S])); O = np.concatenate([r[2] for r in R]); B = np.concatenate([r[3] for r in R]); new, old = [r[0] for r in R if len(r[0]["ids"]) >= 12], [r[1] for r in R if len(r[1]["ids"]) >= 12]
-            print(f"{x}: the tags' sides {np.median([np.linalg.norm(p['x'][k + 1] - p['x'][k]) for p in S for k in range(len(p['ids']) - 1) if p['ids'][k] % 4 == 0 and p['ids'][k + 1] == p['ids'][k] + 1]):.0f} px in the middle")
-            print(f"{x}: {len(O)} of {sum(r[4] for r in R)} corners fitted; the crossing lies outwards along the two sides by {np.median(O, 0).round(2)} px (middle half {np.percentile(O, 25):.2f} to {np.percentile(O, 75):.2f}); blur {np.median(B):.2f} px")
-            for tag, Q in (("program's corners", old), ("crossings", new)):
-                for kind in (0, 1, 2): r = solve(Q, c, kind); print(f"  {tag}, M{kind}: fx {r['c'][0]:.1f} fy {r['c'][1]:.1f}, inwards {r['s']:+.3f} px, edges {(1e3 * r['h']).round(2)} mm, error {r['rms']:.3f} px", flush=True)
+        for x in REC: _, c, S, *_ = read(x); calibration(x, ex, S, c)
