@@ -646,6 +646,31 @@ class BoardPicture : public QWidget {
   QTimer timer_;
 };
 
+// The sensor whose clock failed or is being checked, beside the sentence that says so, never instead of it. Failed: the clock is orange and
+// struck through. Being checked: its ring is grey and dashed, and two arrows say to keep turning.
+class ClockSign : public QWidget {
+  Q_OBJECT
+ public:
+  explicit ClockSign(QWidget* parent = nullptr);
+  struct What {
+    bool camera = true;  // else the IMU
+    bool failed = false;
+    bool operator==(const What&) const = default;
+  };
+  static std::optional<What> what(engine::Ask a);  // none: the instruction is not about a clock
+  void show_for(engine::Ask a);                    // hidden when there is none
+  const std::optional<What>& shown() const { return what_; }
+
+ protected:
+  void paintEvent(QPaintEvent* e) override;
+  void changeEvent(QEvent* e) override;  // it is as large as the words beside it
+
+ private:
+  void fit();
+  std::optional<What> what_;
+  double unit_ = 1;
+};
+
 // The newest picture with the board's corners, or a text while there is none. Over it, for the camera, the map of the
 // places covered (docs/direction.md): drawn from the verdict as it is, nothing is decided here.
 class CollectView : public QWidget {
@@ -866,6 +891,7 @@ class SimplePage : public Page {
   QVBoxLayout* left_;             // of all these
   StatePanel* panel_;             // the headline, the hint and all below them
   BoardPicture* picture_of_hint_;
+  ClockSign* clock_sign_;
   Cautions* cautions_;
   QScrollArea* side_;             // around it
   QLabel *headline_, *hint_, *notes_, *source_label_;

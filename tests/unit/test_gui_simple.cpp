@@ -812,6 +812,65 @@ TEST(BoardPictures, EachInstructionHasItsOwnAndTheOthersKeepTheirWords) {
   EXPECT_TRUE(hint->isVisible() && !small->isVisible() && !small->moving());
 }
 
+// About a clock: a sign for the camera and one for the IMU, failed or being checked, each another one also without its colours; and the
+// sentence stays beside it, whole.
+TEST(ClockSigns, StandBesideTheSentenceAndNeverInstead) {
+  using engine::Ask;
+  ui_test::App app;
+  put_on_look();
+  const ui_test::TypeOfHeight desktop(ui_test::kDesktopType);  // whether the words fit depends on it (KI-33)
+  SCOPED_TRACE("type " + desktop.text());
+  ASSERT_EQ(desktop.height, ui_test::kDesktopType);
+  auto *headline = new QLabel("NOT ENOUGH YET"), *hint = new QLabel;
+  headline->setWordWrap(true), hint->setWordWrap(true);
+  StatePanel panel(headline, hint);
+  panel.set_picture(new BoardPicture);
+  auto* sign = new ClockSign;
+  panel.set_sign(sign);
+  panel.set_tone(Tone::Open);
+  panel.show();
+  std::vector<QImage> seen;
+  for (int a = 0; a <= static_cast<int>(Ask::CameraFirst); ++a) {
+    const Ask ask = static_cast<Ask>(a);
+    const std::string words = engine::sentence({ask});
+    SCOPED_TRACE(words);
+    const bool clock = words.find("clock") != std::string::npos;
+    panel.set_hint(QString::fromStdString(words)), panel.show_picture(BoardPicture::draws({ask})), sign->show_for(ask);
+    EXPECT_EQ(sign->isVisible(), clock);
+    if (!clock) continue;
+    ASSERT_TRUE(sign->shown().has_value());
+    EXPECT_EQ(sign->shown()->camera, words.find("camera's") != std::string::npos);
+    EXPECT_EQ(sign->shown()->failed, words.find("failed") != std::string::npos);
+    for (const int width : {400, 700}) {
+      panel.set_large(width == 700);
+      QApplication::processEvents();  // the layout takes the new type first
+      panel.resize(width, panel.heightForWidth(width));
+      QApplication::processEvents();
+      EXPECT_TRUE(hint->isVisible());
+      EXPECT_GE(hint->height(), hint->heightForWidth(hint->width()));
+      EXPECT_FALSE(hint->geometry().intersects(sign->geometry()));
+      if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) EXPECT_TRUE(panel.grab().save(QString("%1/clock_%2_%3.png").arg(dir).arg(a).arg(width)));
+    }
+    QImage p(sign->size(), QImage::Format_ARGB32);
+    p.fill(Qt::white);
+    sign->render(&p, QPoint(), QRegion(), QWidget::DrawChildren);
+    int orange = 0, green = 0;
+    for (int y = 0; y < p.height(); ++y) {
+      for (int x = 0; x < p.width(); ++x) {
+        const QColor c = p.pixelColor(x, y);
+        orange += c.red() > c.blue() + 60, green += c.green() > c.red() + 30 && c.green() > c.blue() + 30;
+      }
+    }
+    EXPECT_EQ(orange > 0, sign->shown()->failed);
+    EXPECT_EQ(green, 0);
+    if (ask == Ask::CameraClockCheckedStill || ask == Ask::ImuClockCheckedStill) continue;  // the same as before ENOUGH
+    const QImage grey = p.convertToFormat(QImage::Format_Grayscale8);
+    for (const auto& other : seen) EXPECT_NE(grey, other);
+    seen.push_back(grey);
+  }
+  EXPECT_EQ(seen.size(), 4u);
+}
+
 // What a sign of the legend looks like is what is drawn (docs/direction.md, rule 5): the badge beside it does not colour it.
 // The moving picture is there only when the engine names the turn it asks for, and then draws that one.
 TEST(CollectViewTurns, TheTurnAskedForIsShownWhenItIsKnown) {

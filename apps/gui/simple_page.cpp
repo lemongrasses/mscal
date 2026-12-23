@@ -314,6 +314,9 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   picture_of_hint_ = new BoardPicture;
   picture_of_hint_->setObjectName("simple_hint_picture");
   panel_->set_picture(picture_of_hint_);
+  clock_sign_ = new ClockSign;
+  clock_sign_->setObjectName("simple_clock_sign");
+  panel_->set_sign(clock_sign_);
   side->setObjectName("simple_side");
   auto* around = new QVBoxLayout(side);  // the panel ends where its text ends; below it is the page
   around->setContentsMargins(0, 0, 0, 0);
@@ -491,6 +494,7 @@ void SimplePage::say(const QString& headline, Tone tone, const QString& hint, co
   hint_->setToolTip({});
   picture_of_hint_->show_instruction(ask);
   panel_->show_picture(BoardPicture::draws(ask));
+  clock_sign_->show_for(ask.ask);
   notes_->setText(notes.join("\n\n"));
   notes_->setVisible(!notes.isEmpty());
   cautions_->show_lines({});

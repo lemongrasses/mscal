@@ -292,7 +292,10 @@ StatePanel::StatePanel(QLabel* headline, QLabel* hint, QWidget* parent) : QFrame
   auto* row = new QHBoxLayout;
   row->setSpacing(12);
   row->addWidget(sign_, 0, Qt::AlignVCenter), row->addWidget(headline, 1);
-  b->addLayout(row), b->addWidget(hint);
+  hint_row_ = new QHBoxLayout;
+  hint_row_->setSpacing(12);
+  hint_row_->addWidget(hint, 1);
+  b->addLayout(row), b->addLayout(hint_row_);
   all->addWidget(band_);
   set_role(band_, shade(tone_).name, "shade"), set_role(headline_, shade(tone_).name, "shade");
   fit();
@@ -312,6 +315,7 @@ void StatePanel::fit() {
     size(w, wide ? 1.4 : 1.0, false);
     for (auto* c : w->findChildren<QWidget*>()) size(c, wide ? 1.4 : 1.0, false);
   }
+  if (hint_sign_) size(hint_sign_, hint_->font().pointSizeF() / pt, false);
   const int s = wide ? 56 : 40;
   if (sign_->width() != s) sign_->setFixedSize(s, s);
   if (picture_) picture_->setFixedHeight(wide ? 330 : 220), size(picture_, wide ? 1.8 : 1.4, false);
@@ -321,6 +325,12 @@ void StatePanel::set_picture(QWidget* w) {
   picture_ = w;
   static_cast<QVBoxLayout*>(band_->layout())->insertWidget(1, w);
   w->hide();
+  fit();
+}
+
+void StatePanel::set_sign(QWidget* w) {
+  hint_sign_ = w;
+  hint_row_->insertWidget(0, w, 0, Qt::AlignTop);
   fit();
 }
 
