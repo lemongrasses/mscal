@@ -4,7 +4,7 @@ from e53_focal import *
 from scipy.special import erf
 from scipy.optimize import least_squares
 def picture_names(x): r = f"{sys.argv[1]}/links_{x}/mav0/cam0/"; return [r + "data/" + l.split(",")[1].strip() for l in open(r + "data.csv") if l[0].isdigit()]
-def fit(im, q, d1, d2, side):
+def fit(im, q, d1, d2, side, left=None):  # left: most that may be left of the picture after the fit, as a share of the half contrast
     a = int(np.clip(round(.12 * side), 4, 9)); u, v = np.round(q).astype(int)
     if min(u, v) < a or u + a >= im.shape[1] or v + a >= im.shape[0]: return None
     w = im[v - a:v + a + 1, u - a:u + a + 1].astype(float); Y, X = np.mgrid[-a:a + 1, -a:a + 1]; m = np.hypot(X, Y) <= a + .5; X, Y, w = X[m], Y[m], w[m]; lo, hi = np.percentile(w, [5, 95]); z = q - [u, v]
@@ -14,6 +14,7 @@ def fit(im, q, d1, d2, side):
     s1 = -inn[0] * np.sin(a1) + inn[1] * np.cos(a1); s2 = -inn[0] * np.sin(a2) + inn[1] * np.cos(a2); sg = np.sign(s1 * s2)
     r = least_squares(f, [z[0], z[1], a1, a2, 2.0, (lo + hi) / 2, (hi - lo) / 2], loss="soft_l1", f_scale=(hi - lo) / 10, max_nfev=60); p = r.x
     if not r.success or np.hypot(*(p[:2] - z)) > 3 or not .3 < p[4] < 8: return None
+    if left is not None and (p[6] <= 0 or np.sqrt(np.mean(f(p) ** 2)) > left * p[6]): return None
     return np.array([u + p[0], v + p[1]]), p[4]
 def one(a):
     p, name = a; im = cv2.imread(name, 0); x, ids = p["x"], p["ids"]; new, ok, out, blur = x.copy(), np.zeros(len(x), bool), [], []; at = {j: k for k, j in enumerate(ids)}
