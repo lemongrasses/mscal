@@ -576,6 +576,18 @@ Noted beforehand, 2026-12-23, 16:58, from the owner:
   how flat it is now has been asked and is not known yet.
 - **Measured with a ruler:** 494 mm across and 495 mm down, from the first tag's outer edge to the last one's. The board's file gives 496 mm. Whether that was before or after pressing is not known yet. A ruler reads to about 1 mm there.
 
+**Fixed before anything is computed (2026-12-23, 17:28; real-hardware recording; read from the workspace's records only, no recording opened):**
+
+- **Recordings of 2026-12-23, by the owner with the installed 0.1.0:** two for the camera (names ending 165905, 2068 pictures, and 170211, 1687 pictures), one for camera + IMU (170834, 1825 pictures).
+- **Program for the comparison:** `next` = cc513ba, default settings, tags at the picture's edge kept.
+- **In use when step 2 was calculated:** `run_01MAH2FF4KXHKFAY7STQNYYZH7`, adopted 2026-12-23T09:07:59Z (17:07:59 here); the record of step 2 (`run_01MAH2T25753M9ZY7V64JWD6TC`, 17:13) names it as its input. fx 2377.61, fy 2382.52, cx 937.00, cy 581.17, radtan (-0.08465, 0.23925, -0.00260, -0.00010), 39 pictures, rms 0.808 px, held back 0.782 px.
+  **It was made with the AprilGrid, not with the checkerboard:** its record has the target `aprilgrid`, 6 x 6, 0.066 m, spacing 0.30303, from the recording 170211.
+- **So for the choice it is not used.** By section 6 of [the rule](camera_imu_choice_rule.md) calibrations from the AprilGrid are not used for the choice, and without a checkerboard result of that day it is the one with 2424 px: `run_01M9WDBR479B1TKFBTSYMX4CTY`, checkerboard, adopted 2026-12-16, in use until 17:07:59
+  (fx 2423.73, fy 2430.31, cx 944.31, cy 619.04). The one the owner adopted is shown as extra rows, "not for the choice". It stays the one in use; nothing is changed there.
+- **What was already known when this was written:** the result of today's method on the rig, with 0.1.0 and the AprilGrid calibration, was sent to this session with the message about the recordings: turning 0.219 and correlation 0.969 pass, scale 0.665 and the halves' lever arms 27.9 mm apart do not; IMU timed by arrival. So for this
+  recording section 1 is not settled blind for today's method. Nothing is known of the two other methods.
+- **One recording, and with uneven times: the rule does not apply** (it asks for two). What comes is information, not a choice.
+
 ## Still to be written
 
 - The table "for and against" in its final form: a draft stands above.
