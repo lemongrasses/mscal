@@ -113,7 +113,7 @@ As information: 174713 does not count and is not made to count; the choice rule'
 
 ### The numbers (21:02, 2026-12-23; real-hardware recordings, research scripts): INFORMATION ONLY
 
-**Corrected at 21:27.** The first version (c2d8e13) gave 174713's correlation as 0.937 and 0.776 and called the second one unexplained. Both came from **one picture of 5695**, at 238.33 s: its 12 crossings lie on one line, so its attitude is arbitrary about that line (turned by 30 and 67 deg against its neighbours, which differ by 1 deg). Without it the correlation is 0.995 with either calibration. It was my research tool that let the picture in; the program's own search hands out whole tags. The rows of today's method and refined for 174713 are now without it, as gyro attitude's were.
+**Corrected at 21:24.** The first version (c2d8e13) gave 174713's correlation as 0.937 and 0.776 and called the second one unexplained. Both came from **one picture of 5695**, at 238.33 s: its 12 crossings lie on one line, so its attitude is arbitrary about that line (turned by 30 and 67 deg against its neighbours, which differ by 1 deg). Without it the correlation is 0.995 with either calibration. It was my research tool that let the picture in; the program's own search hands out whole tags. The rows of today's method and refined for 174713 are now without it, as gyro attitude's were.
 
 **174713 still does not count, no calibration is chosen, and the way the corners were found here has failed its simulated test T2 (below).** The program is unchanged. Where 174713's correlation is above 0.9, that is a fact about the corner search and nothing more. Crossings were kept for 99.0 % of the corners in 170834 (1779 of 1780 poses) and 96.9 % in 174713 (5695 of 5706).
 
