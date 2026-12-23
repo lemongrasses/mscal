@@ -513,7 +513,7 @@ Reach reach_of(double cx, double cy, const std::vector<View>& views, cv::Size si
 
 namespace {
 
-SolveResult solve_radtan(cv::Size size, std::vector<View>& views, bool estimate_k3) {
+SolveResult solve_radtan(cv::Size size, std::vector<View>& views, bool estimate_k3, Effort effort) {
   SolveResult res;
   std::vector<std::vector<cv::Point3f>> obj;
   std::vector<std::vector<cv::Point2f>> img;
@@ -523,10 +523,14 @@ SolveResult solve_radtan(cv::Size size, std::vector<View>& views, bool estimate_
   }
   cv::Mat K, D, std_intr, std_extr, per_view;
   std::vector<cv::Mat> rvecs, tvecs;
+  const int flags = estimate_k3 ? 0 : cv::CALIB_FIX_K3;
+  const cv::TermCriteria until(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 100, 1e-9);
   try {
-    cv::calibrateCamera(obj, img, size, K, D, rvecs, tvecs, std_intr, std_extr, per_view,
-                        estimate_k3 ? 0 : cv::CALIB_FIX_K3,
-                        cv::TermCriteria(cv::TermCriteria::COUNT + cv::TermCriteria::EPS, 100, 1e-9));
+    if (effort == Effort::Fast) {
+      cv::calibrateCamera(obj, img, size, K, D, rvecs, tvecs, flags | cv::CALIB_USE_LU, until);
+    } else {
+      cv::calibrateCamera(obj, img, size, K, D, rvecs, tvecs, std_intr, std_extr, per_view, flags, until);
+    }
   } catch (const cv::Exception& e) {
     res.message = std::string("calibrateCamera failed: ") + e.what();
     return res;
@@ -668,8 +672,8 @@ SolveResult solve_equi(cv::Size size, std::vector<View>& views) {
 
 }  // namespace
 
-SolveResult solve(const std::string& model, cv::Size size, std::vector<View>& views, bool estimate_k3) {
-  SolveResult res = model == "pinhole-equi" ? solve_equi(size, views) : solve_radtan(size, views, estimate_k3);
+SolveResult solve(const std::string& model, cv::Size size, std::vector<View>& views, bool estimate_k3, Effort effort) {
+  SolveResult res = model == "pinhole-equi" ? solve_equi(size, views) : solve_radtan(size, views, estimate_k3, effort);
   if (!res.ok) return res;
   const auto finite = [](double x) { return std::isfinite(x); };
   const auto& c = res.camera;

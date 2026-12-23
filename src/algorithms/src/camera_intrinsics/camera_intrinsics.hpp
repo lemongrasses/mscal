@@ -89,9 +89,13 @@ struct SolveResult {
   Json std_devs;                   // parameter standard deviations, if the solver provides them
 };
 
+// Full: as every result is solved. Fast (pinhole-radtan only, the fisheye model does not know it): the equations by LU instead of
+// SVD, and no std_devs; many times quicker with many views. On equations it cannot solve, LU stops early without saying so: `rms` is
+// then still that of the camera returned, but the camera may not be the best one. For a trial while collecting, never for a result (KI-16).
+enum class Effort { Full, Fast };
 // Solves intrinsics (and per-view poses, written back into `views`).
 SolveResult solve(const std::string& model, cv::Size image_size, std::vector<View>& views,
-                  bool estimate_k3 = false);
+                  bool estimate_k3 = false, Effort effort = Effort::Full);
 
 // Fraction of an 8x6 grid of image cells containing at least one observed corner.
 double coverage_fraction(const std::vector<View>& views, cv::Size image_size);

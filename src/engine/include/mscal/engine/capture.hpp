@@ -16,6 +16,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -132,7 +133,12 @@ struct TrialFit {
   double rms_px = 0;
   double cx = 0, cy = 0;   // principal point
   std::vector<std::size_t> used, dropped;  // its frames, and those it left out as outliers, as the run will
+  // How it was solved. FullAfter...: the fast fit was not solved, or its error was above the limit given, so it was done again in full.
+  enum class How { None, Full, Fast, FullAfterNotSolved, FullAfterError };
+  How how = How::None;     // None: fewer than 8 views
 };
+// Whether a fast trial fit counts (How::Fast), or why it has to be done again in full. An error that is not a number does not count.
+TrialFit::How judge_fast_fit(const TrialFit& fast, double up_to_px);
 
 struct CaptureOptions {
   double min_novelty = 0.2;
@@ -212,7 +218,9 @@ class CaptureSession {
   bool board_settled() const;
   // The trial calibration of the frames accepted now. The job holds copies: it may run on another thread while
   // the session goes on (it takes from a fraction of a second to a few seconds).
-  std::function<TrialFit()> trial_job() const;
+  // `fast_up_to_px`: solve it the fast way (KI-16), and in full after all when that fails or its error is above this. Only for the
+  // trial that is repeated while collecting: whatever decides afterwards takes the full one.
+  std::function<TrialFit()> trial_job(std::optional<double> fast_up_to_px = {}) const;
   // Area of use the task will declare (radial_coverage threshold, px); 0 = the lit image radius.
   void set_declared_area(double radius_px);
   std::vector<std::size_t> accepted() const;
