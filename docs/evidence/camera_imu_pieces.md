@@ -44,3 +44,59 @@ Pattern C is large and the same on both recordings: every corner lies **inwards*
 | **S. The search finds corners too far inwards** (blur, KI-22) | a fixed number of **pixels**, or more with blur; the share falls with the side | also there, or nothing if the refinement works there |
 
 Test: whole boards in four equal groups by the tag's side in px, and the inward shift in each, in px and as a share. **P** if from the smallest to the largest group the share changes by less than a quarter of what a fixed number of pixels would make it change, on both recordings; **S** if by more than three quarters; else open. Also by turning speed, in two halves, at like side: more shift when fast speaks for blur.
+
+## Result 1: by the limits "several together, none alone"; the corners in the tag (C) carry most
+
+`e51_pieces.py`; each recording with the pattern learnt on whole boards of the other. Real-hardware recordings.
+
+| | 170834: 118 pieces with a judge (of 142), 63 badly wrong, middle 2.14 deg | 174713: 462 (of 617), 137 badly wrong, middle 1.03 deg | Limits met |
+|---|---|---|---|
+| A lens | right again 27 (43 %), middle -54 %, newly wrong 1 | 26 (19 %), -7 %, 7 | no |
+| B shape | 0, **+25 %**, 14 | 12 (9 %), **+38 %**, 58 | no, it makes them worse |
+| **C corners in the tag** | **44 (70 %), -61 %, 0** | **59 (43 %)**, -37 %, 1 | on 170834 yes; on 174713 **no** (43 of the 50 % needed) |
+| **A, B, C together** | 53 (84 %), -73 %, 0 | 71 (52 %), -32 %, 2 | **yes on both**, on 174713 barely |
+| A mirrored (control) | 16 (25 %), -28 %, 0 | 14 (10 %), +3 %, 4 | |
+| B mirrored (control) | 0, +18 %, 10 | 13 (9 %), +19 %, 41 | |
+| D linked by chance: within 3 times | badly wrong 43 %, others 95 % | 21 %, 87 % | no |
+| E wrong end of the solver | 0 % | 0 % | no |
+
+- The mirrored A does about half as well as the true one, so A counts for little by itself. B alone probably picks up what belongs to C.
+- No control was planned for C or for the three together. That is a gap.
+- About half of the bad pieces of 174713 stay unexplained.
+- **My expectation (D) was wrong.**
+
+## Result 2: the corners lie inwards because of the search, not the print
+
+`e52_inwards.py`, whole boards. "Share": by how much the tags would have to be smaller to fit best.
+
+| Recording | Inwards at each corner, along a side | Share, smallest to largest tags in the picture | Of what a fixed number of px would change |
+|---|---|---|---|
+| 170834 | 0.48 px | 1.60 to 1.08 % | 300 % (the sides differ little, 76 to 85 px, so weak) |
+| 174713 | 0.69 px | 2.02 to 1.39 % (69 to 99 px) | 104 % |
+| 12-22, first | 0.23 px | 0.71 to 0.62 % | 75 % |
+| 12-22, third | 0.41 px | 1.67 to 0.67 % | 167 % |
+| EuRoC | 0.05 px | 0.44 to 0.37 % | 51 % |
+| TUM-VI | -0.06 px | -0.26 to -0.09 % | 205 % (the shift is next to nothing) |
+
+- **By the rule: S, the search**, on both recordings of today. The print cannot do it alone either: the same board gives 0.23 to 0.69 px on four recordings.
+- **It grows with the turning speed:** in all four size groups of both recordings, and in all eight of 12-22, the faster half lies further inwards (174713, second group: 0.45 against 0.71 px). That fits **blur**. But 0.4 to 0.7 px are also there in the slow halves of today, so blur by turning is not all of it.
+- EuRoC and TUM-VI hardly have it. That fits KI-22: there the refinement works, on the rig it does not.
+
+## What it does to the focal length (a check, not deciding)
+
+60 whole boards of each recording, without and with the other recording's pattern; fx in px:
+
+| | None | A | B | C | A, B, C | Corner error, none / C |
+|---|---|---|---|---|---|---|
+| 170834 | 2287 | 2219 | 2004 | **2580** | 2495 | 0.85 / **0.51** px |
+| 174713 | 2331 | 2332 | 2130 | **2437** | 2369 | 1.12 / **0.57** px |
+
+- **My prediction for C (under 10 px) is refuted:** here it is +106 and +293 px. B went down, not up as predicted.
+- **None of these numbers is a focal length to use.** The board is hardly tilted in these recordings, so the solve is soft; the same camera comes out between 2287 and 2331 with nothing changed. What they show is that corners 0.5 px inwards can move the focal length from such pictures by far more than the 1.9 % between 2378 and 2424 px, and here **upwards**.
+- So the two calibrations made with this AprilGrid, 2378 and 2424 px, may both be affected. **How much is not known**: their pictures are other ones, more tilted.
+
+## What could be done (a proposal, nothing is changed)
+
+1. Find the inward shift in the calibration's own pictures (170211), and what the focal length becomes with it as one more unknown. That is the direct question behind the owner's 6 to 10 cm.
+2. The earlier study of the two boards found that a wider refinement (4 and 6 px instead of 2) removes the shift (0.00 to 0.05 px). Whether that helps the small pieces is not tried. It is not the only word on it: the benchmark's A2 found no other window better by its own rule.
+3. Pictures with less blur: standing still or shorter exposure.
