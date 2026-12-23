@@ -30,6 +30,8 @@ Nothing becomes "passed" by this and no limit moves. What comes out is a candida
 
 **The rule of 7 to 9** may use: the pose's own uncertainty, its corner error, the number of tags, the ratio of its two answers. The gyro only labels the bad poses on the recording where the limit is worked out; on the other one only camera quantities are used. **Added:** the exact form of the rule, and how its limit is set, is committed after the bad-pose study and before 7 to 9 are run. Its limit is worked out on 170834 and applied to 174713, and the other way round; the result on a recording is always with the limit from the other one.
 
+**Fixed by the managing session before 7 to 9 ran (18:38):** the rule is the one committed in 6e5c88a: a least number of tags, 22 on 174713 and 17 on 170834. If a variant of 7 to 9 is left, both 17 and 22 are run on the recordings of 2026-12-22 and shown side by side; neither is picked afterwards. Every table says of 7 to 9: **the quantity was chosen on both recordings, of the same rig, board and day.**
+
 ### The number that decides, without CAD and tape
 
 **How well the extrinsic found on one recording predicts the acceleration in the other.** Rotation and lever arm from 170834 are held on 174713 (and the other way round); only what belongs to a recording is fitted there: gravity's direction, the biases, the time shift. The number is the middle error between the accelerometer and the camera's path, in m/s over 0.5 s,
