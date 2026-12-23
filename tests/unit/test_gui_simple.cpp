@@ -792,6 +792,14 @@ TEST(BoardPictures, EachInstructionHasItsOwnAndTheOthersKeepTheirWords) {
   for (int q = 0; q < 4; ++q) check({Ask::IntoCorner, q}, corner[q]);
   check({Ask::CornerOnceMore, 1}, "once_more");
   check({Ask::FurtherInCorner, 1, {}, {}, engine::RigTurn::Unknown, 6}, "further");
+  check({Ask::ShowBoard}, "whole_board");
+  check({Ask::Closer}, "closer");
+  for (const auto& [side, name] : {std::pair(engine::Side::Left, "far left"), std::pair(engine::Side::Right, "far right"), std::pair(engine::Side::Top, "top"), std::pair(engine::Side::Bottom, "bottom")}) {
+    const engine::Instruction i{Ask::ToSide, {}, side};
+    check(i, (std::string("side_") + name).c_str());
+    EXPECT_NE(engine::sentence(i).find(name), std::string::npos);  // the picture's words name the side the sentence names
+    EXPECT_TRUE(BoardPicture::caption(i).contains(name));
+  }
   for (int a = 0; a <= static_cast<int>(Ask::CameraFirst); ++a) {
     const engine::Instruction i{static_cast<Ask>(a)};
     EXPECT_EQ(BoardPicture::draws(i), !BoardPicture::caption(i).isEmpty()) << a;
