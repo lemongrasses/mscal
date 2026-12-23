@@ -67,7 +67,8 @@ The band at the top of the panel says how things stand. Each kind of state has a
 Beside the sentence of **NOT ENOUGH** or **Did not pass** a small still drawing shows what is missing, dashed or hatched in orange: tilt, the corners or a part of
 the picture, turning about the IMU's axes or pushing along them, IMU data without gaps, a time that both sensors have in common, the part of the board that is outside the picture. A board with an orange
 measure and a question mark: is its size the one in Settings? A bent board with a cross: keep it flat. There is a drawing only where one name says what is
-missing; for the rest, and in a window so low that even a smaller drawing would push something out of sight, read the sentence. It does not say how much is missing: that is in the bars.
+missing; for the rest, and in a window so low that even a smaller drawing would push something out of sight, read the sentence. It does not say how much is missing: that is in the bars. After a result
+that did not pass, the second thing to do ("Also: …") has a smaller drawing of its own when there is a name and room for it.
 
 The blue button is the next step forward that the page advises. While you collect there is none until ENOUGH; then it is **Compute**. **Stop** ends
 the collecting and is never blue. "Compute anyway" is never blue, and "Use as a candidate"

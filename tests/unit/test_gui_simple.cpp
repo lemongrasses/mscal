@@ -1464,22 +1464,52 @@ TEST_F(GuiSimple, TheStartPictureStaysUntilTheFirstPicture) {
   }
 }
 
-// Nothing to do but wait: the ring with dots beside the sentence, for that sentence only.
-TEST_F(GuiSimple, HoldOnHasTheSignOfTheProgramAtWork) {
-  open_with_board();
-  const auto* sign = page().findChild<StateSign*>("simple_wait_sign");
-  ASSERT_NE(sign, nullptr);
-  for (int a = 0; a <= static_cast<int>(engine::Ask::CameraFirst); ++a) {
-    engine::CollectStatus st;
-    st.state = engine::CollectState::Recording;
-    st.verdict.ask = {static_cast<engine::Ask>(a)}, st.verdict.next = engine::sentence(st.verdict.ask);
-    page().show_status(st);
+// A sign of its own shape before each word of the badge, also without its colour; the word stays.
+TEST(CollectViewBadges, EachHasItsOwnSign) {
+  using Sign = CollectView::Sign;
+  ui_test::App app;
+  const ui_test::TypeOfHeight type(ui_test::kDesktopType);
+  CollectView view;
+  view.resize(760, 560);
+  view.show();
+  engine::CollectPreview p;
+  p.width = 960, p.height = 600;
+  p.gray.assign(960 * 600, 128);
+  const auto shown = [&](const char* word, Sign sign) {
+    view.set_preview(p, word, QColor("#b06000"), sign);
     QApplication::processEvents();
-    EXPECT_EQ(sign->isVisible(), st.verdict.ask.ask == engine::Ask::HoldOn) << st.verdict.next;
-    if (!sign->isVisible()) continue;
+    return view.grab().toImage();
+  };
+  std::vector<QImage> seen{shown("board", Sign::None)};
+  for (const auto& [word, sign] : {std::pair("no board", Sign::NoBoard), std::pair("board found", Sign::Board), std::pair("hold still", Sign::HoldStill), std::pair("tilt differently", Sign::TiltDifferently)}) {
+    const QImage same_word = shown("board", sign);
+    for (const auto& other : seen) EXPECT_NE(same_word, other) << word;
+    seen.push_back(same_word);
+    const QImage now = shown(word, sign);
+    if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) EXPECT_TRUE(now.save(QString("%1/badge_%2.png").arg(dir, QString(word).replace(' ', '_'))));
+  }
+}
+
+// The pictures do not fit together: the drawing of the board stands beside the words already while it is collected.
+TEST_F(GuiSimple, CheckBoardIsDrawnWhileCollecting) {
+  const ui_test::TypeOfHeight type(ui_test::kDesktopType);
+  open_with_board();
+  const auto* still = page().findChild<MissingPicture*>("simple_missing");
+  engine::CaptureCoverage places;
+  places.x = places.y = places.size = places.skew = 1, places.accepted = 30;
+  engine::CollectStatus st;
+  st.state = engine::CollectState::Recording, st.elapsed_s = 74;
+  st.verdict = engine::judge_intrinsics(places, {}, {24, true, 8.0, 1.4});
+  st.verdict.ask = {engine::Ask::CheckBoard}, st.verdict.next = engine::sentence(st.verdict.ask);
+  for (const int height : {860, 720, 670}) {
+    w_->resize(1280, height);
+    page().show_status(st);
+    for (int i = 0; i < 10; ++i) QApplication::processEvents();
+    EXPECT_TRUE(still->isVisible()) << height;
+    EXPECT_EQ(static_cast<int>(still->shown()), static_cast<int>(engine::Missing::BoardThatFits));
     EXPECT_TRUE(page().findChild<QLabel*>("simple_hint")->isVisible());
-    EXPECT_EQ(headline(), "NOT ENOUGH YET");
-    shot("hold_on");
+    EXPECT_NE(text("simple_notes").find("1.40 px (at most 1.00)"), std::string::npos) << text("simple_notes");  // the numbers stay
+    shot(("check_board_" + std::to_string(height)).c_str());
   }
 }
 
@@ -1733,13 +1763,19 @@ TEST_F(GuiSimple, AResultThatFailedSaysEachThingToDoOnce) {
   };
   const std::string slowly = "Camera and IMU do not show the same motion well enough: turn more slowly and keep the whole board in view.";
   const std::string push = "Also: Move the rig more along every axis as well as turning it";
-  const auto notes = [&] { return text("simple_notes"); };
+  const auto notes = [&] { return text("simple_also") + "\n" + text("simple_notes"); };
+  const auto* second = page().findChild<MissingPicture*>("simple_also_missing");
   for (const int height : {670, 720, 1000}) {
     w_->resize(height == 1000 ? 1800 : 1280, height);
     show(306, 0.87);
     shot(("rig_" + std::to_string(height)).c_str());
     EXPECT_EQ(text("simple_hint"), slowly);
     EXPECT_EQ(notes().substr(0, notes().find("\n")), push + ".");
+    EXPECT_TRUE(page().findChild<QLabel*>("simple_also")->isVisible());
+    EXPECT_EQ(static_cast<int>(second->shown()), static_cast<int>(engine::Missing::Pushing));  // as the engine names it
+    EXPECT_TRUE(second->small());
+    if (height == 1000) EXPECT_TRUE(second->isVisible());
+    EXPECT_EQ(page().findChild<QScrollArea*>("simple_scroll")->verticalScrollBar()->maximum() > 0 && second->isVisible(), false);  // it gives way first
     EXPECT_EQ(notes().find("longer"), std::string::npos) << notes();
     EXPECT_EQ(notes().find("Move the rig", push.size()), std::string::npos) << notes();
   }
@@ -1747,6 +1783,12 @@ TEST_F(GuiSimple, AResultThatFailedSaysEachThingToDoOnce) {
   EXPECT_EQ(text("simple_hint"), slowly + " Far too low: check that both are on the same rig.");
   EXPECT_EQ(notes().substr(0, notes().find("\n")), push + ", and record longer.");
   shot("rig_short");
+  {  // the next thing said takes it away
+    engine::CollectStatus st;
+    st.state = engine::CollectState::Ready, st.verdict = engine::judge_camera_imu(met, 74);
+    page().show_status(st), QApplication::processEvents();
+    EXPECT_FALSE(second->isVisible() || page().findChild<QLabel*>("simple_also")->isVisible());
+  }
   w_->resize(1280, 670);  // where the bars are shortest
   show(306, 0.87);
   // The limit is marked on every bar: at the end where full is the goal, and before it for an error.

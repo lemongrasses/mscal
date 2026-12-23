@@ -459,6 +459,7 @@ CollectResult collect_result(CollectKind kind, const model::Run& run, const mode
   const Json area = validation.data.is_object() ? validation.data.value("area_of_use", Json::object()) : Json::object();
   const double any_two = number_of(area, "supported_radius_any_two_px");
   const double reached = number_of(area, "supported_radius_px");
+  std::vector<Missing> about;  // of each advice
   for (const auto& c : validation.checks) {
     if (c.check_class == model::CheckClass::Advisory || !c.enabled) continue;
     const bool ok = c.status == model::CheckStatus::Passed;
@@ -479,12 +480,14 @@ CollectResult collect_result(CollectKind kind, const model::Run& run, const mode
       if (!r.passed && !a.empty() && std::none_of(r.advice.begin(), r.advice.end(), [&](const std::string& said) { return says_all_of(said, a); })) {
         // It stands where the first it says all of stood.
         const auto at = std::find_if(r.advice.begin(), r.advice.end(), [&](const std::string& said) { return says_all_of(a, said); });
-        if (at == r.advice.begin()) r.missing = missing;
         if (at == r.advice.end()) {
-          r.advice.push_back(a);
+          r.advice.push_back(a), about.push_back(missing);
         } else {
-          *at = a;
-          r.advice.erase(std::remove_if(at + 1, r.advice.end(), [&](const std::string& said) { return says_all_of(a, said); }), r.advice.end());
+          const auto k = static_cast<std::size_t>(at - r.advice.begin());
+          r.advice[k] = a, about[k] = missing;
+          for (std::size_t i = r.advice.size() - 1; i > k; --i) {
+            if (says_all_of(a, r.advice[i])) r.advice.erase(r.advice.begin() + static_cast<std::ptrdiff_t>(i)), about.erase(about.begin() + static_cast<std::ptrdiff_t>(i));
+          }
         }
       }
       r.details.push_back((c.title.empty() ? c.id : c.title) + (c.reason.empty() ? "" : ": " + c.reason));
@@ -516,6 +519,8 @@ CollectResult collect_result(CollectKind kind, const model::Run& run, const mode
     }
     r.bars.push_back(std::move(b));
   }
+  if (!about.empty()) r.missing = about[0];
+  if (about.size() > 1) r.also = about[1];
   if (const std::string shape = board_shape_text(&validation); !shape.empty()) r.details.push_back("Board shape: " + shape);
   std::stable_partition(r.bars.begin(), r.bars.end(), [](const CollectBar& b) { return !b.ok; });
   r.notes = collect_result_notes(kind, run, validation);

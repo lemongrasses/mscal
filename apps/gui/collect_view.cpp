@@ -39,6 +39,56 @@ double turns_width(const QFont& f, const engine::CollectTurns& t, bool pictured)
   return 1.9 * kTurnsHeight + std::max(QFontMetricsF(f).horizontalAdvance(kTurnsTitle), QFontMetricsF(bold).horizontalAdvance(turns_foot(t, ink))) + 24 +
          (pictured ? TurnPicture::width_for(f) : 0);
 }
+
+// In white on the badge's colour, told apart by its shape: read from two metres beside the word.
+void draw_sign(QPainter& g, const QRectF& r, CollectView::Sign sign, const QColor& ground) {
+  using Sign = CollectView::Sign;
+  const double w = std::max(2.0, r.height() / 8);
+  const QPen line(Qt::white, w, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+  const auto squares = [&](const QRectF& b) {
+    g.setPen(Qt::NoPen), g.setBrush(Qt::white);
+    for (int k = 0; k < 6; ++k) {
+      if ((k / 3 + k % 3) % 2 == 0) g.drawRect(QRectF(b.left() + (k % 3) * b.width() / 3, b.top() + (k / 3) * b.height() / 2, b.width() / 3, b.height() / 2));
+    }
+  };
+  const QRectF board = r.adjusted(w / 2, w / 2, -w / 2, -w / 2);
+  g.save();
+  g.setPen(line), g.setBrush(Qt::NoBrush);
+  switch (sign) {
+    case Sign::None: break;
+    case Sign::Board:
+      g.drawRect(board);
+      squares(board.adjusted(w, w, -w, -w));
+      break;
+    case Sign::NoBoard:  // its outline only, struck through
+      g.drawRect(board);
+      g.setPen(QPen(ground, 3 * w, Qt::SolidLine, Qt::FlatCap)), g.drawLine(r.bottomLeft(), r.topRight());
+      g.setPen(line), g.drawLine(r.bottomLeft(), r.topRight());
+      break;
+    case Sign::HoldStill:  // as the pause of a player
+      g.setPen(Qt::NoPen), g.setBrush(Qt::white);
+      for (const double x : {0.28, 0.56}) g.drawRect(QRectF(r.left() + x * r.width(), r.top(), 0.16 * r.width(), r.height()));
+      break;
+    case Sign::TiltDifferently: {  // the board leaning back, its top away, and the way it is turned
+      const double x = r.left(), y = r.top(), W = r.width(), H = r.height();
+      const auto on_board = [&](double u, double v) { return QPointF(x + W * (0.35 + (u - 0.5) * (0.4 + 0.3 * v)), y + H * (0.08 + 0.84 * v)); };
+      const auto part = [&](double u0, double v0, double u1, double v1) {
+        return QPolygonF(QVector<QPointF>{on_board(u0, v0), on_board(u1, v0), on_board(u1, v1), on_board(u0, v1)});
+      };
+      g.drawPolygon(part(0, 0, 1, 1));
+      g.setPen(Qt::NoPen), g.setBrush(Qt::white);
+      for (int k = 0; k < 6; k += 2) g.drawPolygon(part((k % 3) / 3.0, (k / 3) / 2.0, (k % 3 + 1) / 3.0, (k / 3 + 1) / 2.0));
+      g.drawPolygon(QPolygonF(QVector<QPointF>{{x + 0.76 * W, y + 0.62 * H}, {x + 1.06 * W, y + 0.62 * H}, {x + 0.88 * W, y + H}}));
+      QPainterPath way;
+      way.moveTo(x + 0.68 * W, y + 0.08 * H);
+      way.quadTo(x + 0.93 * W, y + 0.14 * H, x + 0.91 * W, y + 0.66 * H);
+      g.setPen(QPen(Qt::white, 1.2 * w, Qt::SolidLine, Qt::FlatCap)), g.setBrush(Qt::NoBrush);
+      g.drawPath(way);
+      break;
+    }
+  }
+  g.restore();
+}
 }  // namespace
 
 // ================================================================ view
@@ -78,10 +128,10 @@ void CollectView::set_map(const engine::CollectMap& m) {
   update();
 }
 
-void CollectView::set_preview(engine::CollectPreview p, const QString& badge, const QColor& color) {
+void CollectView::set_preview(engine::CollectPreview p, const QString& badge, const QColor& color, Sign sign) {
   p_ = std::move(p);
   image_ = QImage(p_.gray.data(), p_.width, p_.height, p_.width, QImage::Format_Grayscale8).copy();
-  badge_ = badge, color_ = color;
+  badge_ = badge, color_ = color, sign_ = sign;
   end_tour();
   place_device();
   update();
@@ -322,13 +372,15 @@ void CollectView::paintEvent(QPaintEvent*) {
     bf.setBold(true);
     bf.setPointSizeF(f.pointSizeF() * 1.2);
     g.setFont(bf);
-    const QRectF box = g.fontMetrics().boundingRect(badge_).adjusted(0, 0, 24, 8);
+    const double word = g.fontMetrics().height(), sign = sign_ == Sign::None ? 0 : 1.65 * word;
+    const QRectF box = QRectF(g.fontMetrics().boundingRect(badge_)).adjusted(0, 0, 24 + sign, 8);
     badge = QRectF(at.right() - box.width() - 4, below + (legend - box.height()) / 2, box.width(), box.height());
     g.setPen(Qt::NoPen);
     g.setBrush(color_);
     g.drawRoundedRect(badge, 6, 6);
     g.setPen(Qt::white);
-    g.drawText(badge, Qt::AlignCenter, badge_);
+    g.drawText(badge.adjusted(sign, 0, 0, 0), Qt::AlignCenter, badge_);
+    if (sign > 0) draw_sign(g, QRectF(badge.left() + 10, badge.center().y() - 0.48 * word, 1.35 * word, 0.96 * word), sign_, color_);
   }
   if (turns_) draw_turns(g, turns_at());
   if (mapped) {

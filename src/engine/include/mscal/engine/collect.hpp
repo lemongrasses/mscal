@@ -172,6 +172,7 @@ struct CollectResult {
   std::vector<std::string> details;  // the exact words of the checks that did not pass
   CollectMap map;                    // camera only
   Missing missing = Missing::Nothing;  // what the first of `advice` is about, when there is a name for it
+  Missing also = Missing::Nothing;     // and the second
 };
 CollectResult collect_result(CollectKind kind, const model::Run& run, const model::Validation& validation, bool too_short = false);
 
