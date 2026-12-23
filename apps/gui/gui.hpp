@@ -705,8 +705,10 @@ class PoseView : public QWidget {
     QString text;
     QColor colour;
     bool bold = false;
+    double size = 1;  // of the type
   };
   std::vector<Written> written(std::size_t side) const;
+  std::vector<Written> words() const;  // beside the views: how far to trust it, what the signs mean, and last the scale line with its length
 
  protected:
   void paintEvent(QPaintEvent* e) override;
@@ -718,7 +720,10 @@ class PoseView : public QWidget {
   std::array<QPointF, 2> origins(std::size_t side) const;  // of the reference and of the sensor, as drawn
   std::vector<QPolygonF> body(std::size_t side, const QPointF& at) const;  // the outline of the sensor's symbol
   void draw_side(QPainter& g, std::size_t side) const;
-  void draw_words(QPainter& g, const QRectF& at) const;
+  QRectF words_at() const;
+  std::pair<double, QString> scale_line() const;  // how long it is drawn, and for what
+  QFont type_of(const Written& w) const;
+  void draw_words(QPainter& g) const;
   std::optional<engine::SensorPose> pose_;
 };
 

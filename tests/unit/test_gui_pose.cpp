@@ -13,6 +13,7 @@
 
 #include "gui.hpp"
 #include "gui_test_util.hpp"
+#include "look.hpp"
 #include "mscal/core/ids.hpp"
 #include "pose_scene.hpp"
 
@@ -165,6 +166,39 @@ TEST(PoseViewTest, NothingIsWrittenOverAnythingElse) {
   for (const auto& w : view.written(0)) words += w.text.toStdString() + "\n";
   EXPECT_NE(words.find("x +10.0 cm\n"), std::string::npos) << words;
   EXPECT_NE(words.find("y −25.0 cm\n"), std::string::npos) << words;
+}
+
+// The words beside the views, in the views the page has at 1850 x 1016, 1280 x 640 and 1016 x 436: all of them there, none on another,
+// and the scale line by itself. In the last one, the lowest there is, they do not all end above the view below: it is too low for this drawing.
+TEST(PoseViewTest, TheWordsStayOffTheScaleLine) {
+  ui_test::App app;
+  put_on_look();
+  const auto passed = pose_validation(Outcome::Passed), weak = pose_validation(Outcome::Passed, model::CheckStatus::Failed);
+  std::vector<engine::SensorPose> all;
+  for (const char* kind : {"camera_imu", "lidar_imu", "camera_imu_rotation"}) {
+    for (const auto* v : {&passed, &weak}) all.push_back(*engine::sensor_pose(pose_run(kind), v, std::string(kind) == "lidar_imu"));
+  }
+  EXPECT_TRUE(std::any_of(all.begin(), all.end(), [](const auto& p) { return p.has_position && !p.note.empty(); }));  // the most lines
+  PoseView view;
+  for (const QSize size : {QSize(1064, 640), QSize(739, 308), QSize(568, 240)}) {
+    view.resize(size);
+    const QRectF part(size.width() / 2.0, 0, size.width() / 2.0, size.height() / 2.0);
+    std::size_t most = 0;
+    for (const auto& p : all) {
+      SCOPED_TRACE(p.sensor + " " + p.note + " " + std::to_string(size.width()));
+      view.set_pose(p);
+      const auto w = view.words();
+      most = std::max(most, w.size());
+      for (std::size_t a = 0; a < w.size(); ++a) {
+        if (size.height() > 240) EXPECT_TRUE(part.contains(w[a].at)) << w[a].text.toStdString() << " ends at " << w[a].at.bottom();
+        EXPECT_GE(w[a].size, 0.8);
+        if (a > 0) EXPECT_GE(w[a].at.top(), w[a - 1].at.bottom()) << w[a].text.toStdString();
+      }
+    }
+    EXPECT_EQ(most, 7u);
+    view.set_pose(all[1]);
+    keep(view, size.width() > 1000 ? "pose_words_1064" : size.width() > 700 ? "pose_words_739" : "pose_words_568");
+  }
 }
 
 // Dashed says one thing, trust the distance less, and only where the note says why; what did not pass is grey, not dashed.

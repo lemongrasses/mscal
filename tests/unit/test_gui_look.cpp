@@ -775,8 +775,8 @@ TEST_F(GuiLook, AResultThatIsNotValidIsSaidBeforeAnythingElse) {
   page().choose(CollectKind::LidarImu);
   EXPECT_EQ(headline(), "Out of date");
   EXPECT_TRUE(notes().startsWith(limits)) << notes().toStdString();
-  EXPECT_EQ(hint(), "Collect and compute again.");
-  EXPECT_TRUE(notes().contains("Choose a recording in Settings."));
+  EXPECT_EQ(hint(), "Choose a recording in Settings, then collect and compute again.");  // what can be done now, once
+  EXPECT_TRUE(notes().contains("LiDAR from live sensors is not available yet.") && !notes().contains("Settings")) << notes().toStdString();
   EXPECT_FALSE(b("simple_start")->isEnabled());
   EXPECT_TRUE(b("simple_save")->isEnabled());  // out of date, but what was saved
   look("36_candidate_out_of_date");
