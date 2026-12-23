@@ -119,7 +119,7 @@ Not a choice, and not final. "Program" is a result of the program, "research" on
 |---|---|---|
 | **Today** | Nearest lever arm on both plain simulated recordings (program), and on TUM-VI with the program's own calibration (program) | Rig 3: halves 666 mm apart, scale 0.15 (program). With pictures lost and noise like the rig's, 2.5 to 6.9 deg off on TUM-VI (research) |
 | **Today, refined** | Nearest on EuRoC in turning and lever arm, with either calibration (program). Nearest lever arm on TUM-VI with the published one (program) | Uneven times: 49 cm on rig 2 by arrival, and it does not settle (research). Halves on EuRoC 10.7 mm apart (program) |
-| **Gyro attitude** | Nearest turning on both simulated recordings; halves 2.3 mm apart on EuRoC, against 10.8 and 10.7 (program). Holds when pictures are lost and noisy: 0.07 to 0.11 deg on TUM-VI (research) | Lever arm two to three times further off than today's on the simulated recordings (program); further on TUM-VI (both). Time shift on EuRoC -0.45 ms where about 0 is expected (program). Never used by anyone yet |
+| **Gyro attitude** | Nearest turning on both simulated recordings; halves 2.3 mm apart on EuRoC, against 10.8 and 10.7 (program). Holds when pictures are lost and noisy: 0.07 to 0.11 deg on TUM-VI (research) | Lever arm a little over twice as far off as today's on the simulated recordings (program); further on TUM-VI (both). Time shift on EuRoC -0.45 ms where about 0 is expected (program). Never used by anyone yet |
 
 Halves that agree do not prove a result right: an error that both halves share does not show in them.
 
