@@ -23,3 +23,71 @@ Pictures of the program's solve of 170211 (39) and 165905 (50); real-hardware re
 - fx with the crossings is given, and picks nothing. Expected: that of M1, 2388 and 2392 px, within 5.
 
 **Added at 19:47, after that check and before this one is run:** the small pieces of the board on the camera + IMU recordings 170834 and 174713, solved with the crossings. Limits as for the patterns in [pieces](camera_imu_pieces.md): at least half of the badly wrong ones come right, the middle difference to the gyro falls by at least 30 %, at most a tenth newly wrong, on both recordings. Expected: met on 170834; on 174713 better than the pattern C (43 %), as the crossing also takes out what differs from corner to corner.
+
+## Results of the two checks (real-hardware recordings, 2026-12-23; research scripts, the program is unchanged)
+
+**1. The calibration pictures** (`e54_crossings.py`; over 99 % of the corners fitted; blur 1.80 and 1.67 px):
+
+| | 170211: corner error, fx | 165905: corner error, fx |
+|---|---|---|
+| Program's corners, plain solve | 0.755 px, 2379 px | 0.770 px, 2382 px |
+| **B:** program's corners, shift as an unknown | 0.466 px, 2388 | 0.433 px, 2392 |
+| **A:** crossings, plain solve | **0.287 px**, 2384 | **0.267 px**, 2392 |
+| A and B together | 0.223 px, 2382 (shift left: 0.13 px **outwards**) | 0.207 px, 2390 (0.12 px outwards) |
+
+| Limit written before | 170211 | 165905 |
+|---|---|---|
+| The crossing lies outwards by the shift, within 0.1 px | 0.54 against 0.43: **missed by 0.01** | 0.55 against 0.47: met |
+| Under 0.1 px of shift is left | 0.13: **missed** | 0.12: **missed** |
+| The corner error falls as far as with B | met, much further | met, much further |
+| B does as well (within 5 %) | **no**, A is 38 % lower | **no**, 38 % lower |
+
+**By the letter "the cause and not only a correlate" is not shown**, as the crossings lie 0.12 to 0.13 px too far out; why is not known (the print of the small squares, or the fit). What is shown: the crossing takes away three quarters of the shift **and** a scatter from corner to corner that no common shift describes (middle half of the differences: 0.03 to 1.00 px).
+
+**2. The small pieces of the board** (`e55_pieces_crossings.py`; 87 to 89 % of their corners fitted):
+
+| | 170834: right again of 63 / middle / newly wrong | 174713: of 137 / middle / newly wrong |
+|---|---|---|
+| B, as the pattern C of the other recording | 44 (70 %), 2.14 to 0.83 deg, 0 | 59 (43 %), 1.03 to 0.65 deg, 1 |
+| **A, crossings** | **56 (89 %)**, 2.14 to **0.63** deg, 0 | **118 (86 %)**, 1.03 to **0.42** deg, 0 |
+
+**All limits met on both recordings.** So the corner search is the main cause of the badly wrong poses, by the limits set for a cause.
+
+## The two ways
+
+| | A. Find the crossing | B. The shift as an unknown |
+|---|---|---|
+| What it is | Fit two blurred edges crossing at the corner, tag and small square together, in the picture as it is | One number for a run, in the solve for the camera |
+| For it | Takes away shift and scatter; helps the calibration **and** each single pose of camera + IMU; needs no tilt | Small change, no picture is searched again; needs no small squares |
+| What it cannot do | Boards without small squares; tags so small that blur fills the window (EuRoC's have sides of 26 to 39 px, a window of 3 to 4 px); corners at the picture's edge (11 to 13 % on the pieces) | A shift that differs with distance, blur, turning (0.4 to 0.6 px) or from corner to corner. Camera + IMU has no solve for the camera, so the number would have to be carried over from the calibration, where it may differ (0.45 against 0.5 to 0.7 px) |
+| The danger | A crossing of a badly printed square is off, too (0.13 px left here) | When the board is hardly tilted, the shift passes for focal length: +106 and +293 px on whole boards of the camera + IMU recordings. It must not be used there; with the tilts of the two calibrations the control was passed |
+
+**I propose A, and B only as a check:** after A, the shift that is left is worked out and shown. What is left tells whether the corners can be trusted (here 0.13 instead of 0.45 px).
+
+## What would change in the program
+
+1. **`src/targets`:** a new setting of the AprilGrid, `corner_search`: `edges` (as today, **the default**) or `crossing`. `AprilGridDetector::detect` gets one more step after the push outwards, on the picture **before** thinning. Today's way stays, selectable, unchanged.
+2. **When it applies:** only for boards with small squares. Decided once per run and written into the record, never corner by corner: two kinds of corners in one run would have two kinds of errors. A corner whose fit fails is left out, not replaced by today's.
+3. **To be looked into before building:** whether later steps rely on tags having all four corners; the time per picture (not measured; it matters for the live count, which can stay with `edges`); a tag's real print (one tag's width by ruler or caliper).
+4. **Versioned:** the target's record gets the field, and records without it are read as `edges`. The algorithm versions of all steps that take an AprilGrid go up by a minor number (camera intrinsics, both camera + IMU methods, others that use the detector). Sealed runs are not touched. A calibration records which search made it, and camera + IMU says so when its own differs.
+5. **B:** a diagnostic number in the camera calibration, no unknown of the result and no limit at first.
+
+## Which tests would show that nothing gets worse (limits before any code)
+
+| | Data | Limit |
+|---|---|---|
+| T1 | All existing tests and the public runs with `edges` | the same results, value for value |
+| T2, simulated | the 461 kinds of pictures of the benchmark's A2, those with small squares; also blur of 0.5 to 2.5 px and white bleeding of 0 to 1 px | in no kind worse than today by more than 0.02 px; at blur 1.5 px and more at most half of today's error |
+| T3, public | EuRoC `cam_april`, TUM-VI 512 and 1024 px, intrinsics and camera + IMU, where the rule for using it says yes; and shown, not judged, where it says no | the signs and margins of the benchmark's addendum 9 and 9d: none fires |
+| T4, own | 170211, 165905 | corner error at least 30 % below today's; the two focal lengths within 24 px |
+| T5, own | small pieces of 170834, 174713, and of a **new** recording | at least half of the badly wrong right, at most a tenth newly wrong |
+| T6 | a checkerboard recording of the same day | the AprilGrid's focal length no further from the checkerboard's than today, both with their ranges |
+
+- **What decides between A and B:** T4 and T5, where A has the better numbers already, and T2, where the truth is known. If A fails T2 or T3, B alone stays as a diagnostic.
+- **What speaks against A so far:** the earlier test A2 found every wider `cornerSubPix` window worse, wherever black squares were near. This is another fit (it knows that there are two edges and four quadrants) and another kind of board search, but it has **not** been through that test. T2 is the first one to run.
+- 170211, 165905, 170834 and 174713 were used to find this out, so T4 and T5 on them are no independent proof. The new recordings are.
+
+## What is not claimed
+
+- The gap to the checkerboard's 2424 px stays: 2384 and 2392 px with crossings.
+- What the crossings do to today's camera + IMU results is **not calculated**. If it is, no recording is made to count by it: 174713 stays as it is.

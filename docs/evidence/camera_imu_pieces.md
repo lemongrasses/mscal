@@ -98,6 +98,8 @@ Test: whole boards in four equal groups by the tag's side in px, and the inward 
 
 ## What could be done (a proposal, nothing is changed)
 
+**Later the same evening:** solved with the *crossings* of tag and small square instead of the program's corners, 89 and 86 % of the badly wrong pieces come right, none newly wrong. So the corner search is the main cause: [proposal](aprilgrid_corner_proposal.md).
+
 *Point 1 is done: [the focal length with the shift as an unknown](camera_focal_inwards.md). It costs the 2378 px about 10 to 20 px, not hundreds; standing still does not remove it.*
 
 1. Find the inward shift in the calibration's own pictures (170211), and what the focal length becomes with it as one more unknown. That is the direct question for the 2378 px, and so for the upper end of the owner's 6 to 10 cm.
