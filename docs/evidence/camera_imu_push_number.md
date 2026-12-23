@@ -91,3 +91,25 @@ All five were pushed forward less than half as much as the guide's recipe asks. 
 1. **The second half of the note has no support here:** "the distance between camera and IMU only poorly". It should not be said on the strength of this number, neither today's nor the new one.
 2. If the page is to say literally that the rig was hardly moved *toward and away from the board*, the forward number can say it: **0.2 m/s2**, the geometric middle between turning only (0.07) and the guide's push (0.56), both simulated. The rig's recordings read 0.16 to 0.25, so they lie around it. It is a description, not a measure of quality.
 3. Sideways and up/down cannot be judged, as turning alone looks the same.
+
+## What a strongly pushed recording would be read for (written at 22:10 on 2026-12-23, before one exists)
+
+Asked for by the managing session: the guide's recipe with 20 cm each way in 2 s toward and away from the board, turning at the same time, whole board in view.
+
+**First, was it pushed strongly?** Forward number at least 0.45 m/s2 (80 % of the simulated recipe's 0.56) over the recording. Below that it is not the recording that was asked for, and the question stays open.
+
+**One recording with pushing throughout cannot settle it alone.** Another day's hand, distance and blur differ too, and a better lever arm could come from any of these. What can settle it is **turning with and without the push in the same recording**, in turns of one minute: at least three minutes of each. That gives at least 6 pieces of 30 s of each kind.
+
+**What is compared:** for each piece, the lever arm's distance from that of the rest of the recording (gyro attitude), as in P3.
+
+| "Pushing helps the lever arm" only if all hold | |
+|---|---|
+| 1. The pushed pieces read at least 0.45 forward, the others at most 0.25 | the two kinds are truly different |
+| 2. The turning in its smallest direction differs by at most 20 % between the kinds' medians | else it may be the turning |
+| 3. The median distance of the pushed pieces is at most half that of the others | |
+| 4. At most 1 in 100 of all ways to deal the pieces to the two kinds gives as large a ratio | |
+
+- 1 or 2 missed: undecided. 3 or 4 missed with 1 and 2 met: **no help shown**, and that is said so.
+- If the recording is pushed throughout, its pieces are only set beside the 29 above, as information; no verdict.
+- Beside it, without a limit: the same for the scale left free (focal length or board size), where the equations expect the push to act, and the share of pictures with the whole board, as pushing may cost corners.
+- Nothing here chooses a calibration or makes a recording count.
