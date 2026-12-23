@@ -722,6 +722,25 @@ gyro attitude by the Python reference. All 1780 pictures; the 1195 with the whol
 "Harmed" goes before the others. Expected: gyro attitude does not need it and is harmed in its halves, as its weighing already takes care of poor poses and it loses the pictures that show the largest turning. Refined does not need it: it works from the corners, where a board seen in part simply counts less; its place moves by under 10 mm.
 Whatever comes out, the table of the three methods stays as it is. No result of the program is replaced by a filtered one, and a filtered pass is not a pass.
 
+**Result of d (17:59; experiment on stored corners of a real-hardware recording, not results of the program; e43 as committed with this text, criteria from 49a6f26).**
+
+| Method | Pictures | Halves | Scale | Corner error | From the tape's point / CAD stretch (*) | Moved from all pictures |
+|---|---|---|---|---|---|---|
+| Refined | all 1780 | 0.16 deg, 11.2 mm, 0.86 ms | 0.375 (start's) | 1.018 px | 20.2 / 11.2 mm | - |
+| | **whole boards, 1195** | 0.18 deg, 18.9 mm, 1.06 ms | 0.967 (start's) | **0.901 px** | 20.5 / 10.8 mm | 0.096 deg, 5.9 mm |
+| | random 1195, three draws | 0.19 to 0.22 deg, 10.8 to 14.7 mm, 0.82 to 1.11 ms | 0.329 to 0.634 (start's) | 1.013 to 1.017 px | 19.5 to 20.3 / 10.5 to 11.5 mm | 0.026 to 0.040 deg, 1.0 to 2.6 mm |
+| Gyro attitude | all 1780 | 0.23 deg, 5.9 mm, 0.18 ms | 0.972 | - | 18.7 / 10.7 mm | - |
+| | **whole boards, 1195** | 0.82 deg, **28.5 mm**, 0.16 ms | 0.977 | - | 18.6 / 12.0 mm | 0.083 deg, 1.7 mm |
+| | random 1195, three draws | 0.25 to 0.39 deg, 5.8 to 9.6 mm, 0.01 to 0.27 ms | 0.969 to 0.976 | - | 17.9 to 19.6 / 10.4 to 11.1 mm | 0.007 to 0.119 deg, 0.4 to 1.4 mm |
+
+(*) CAD reference, IMU placement inferred, not confirmed by the owner.
+
+- **Gyro attitude: harmed**, by the limits. Its halves go from 5.9 to 28.5 mm (limit 20), in none of the random draws. As expected. Its result over the whole recording hardly moves.
+- **Refined: "needs it" by the letter**, against what I expected: the corner error falls from 1.018 to 0.901 px and so meets its limit of 1, in none of the random draws, and nothing that was met fails.
+  **In substance that is weak:** its place moves by 5.9 mm only, no nearer to the tape's point and 0.4 mm to the CAD stretch, and its halves go from 11.2 to 18.9 mm, near the limit. Leaving out the pictures with the worst corners lowers the mean corner error by itself.
+- **For the next version: no ground here to leave boards seen in part out by default.** One method is harmed, the other gains a check and not a better result; only today's plain form gains its scale, and its place stays wrong (b). One recording; a rule for all would need more.
+- **A lead instead:** the corners of boards seen in part are worse. Why was not looked at. Tags cut by the picture's edge (KI-35), which are kept by default, are one candidate.
+
 ## Still to be written
 
 - The table "for and against" in its final form: a draft stands above.
