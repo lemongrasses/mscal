@@ -158,7 +158,8 @@ Written down first, so that the results cannot choose what is shown. **Every run
 - **Measures:** distance from the reference in turning, lever arm and time shift; halves; scale; the program's verdict and the checks that fail; seconds needed.
 - **When one method is called nearer on TUM-VI:** only if it is in all four sequences at 1024 px. Otherwise "no difference shown". Either way the sizes stand beside the word, for every sequence, so that a reader sees how near it was. The 512 px pictures are the same recordings made smaller, so they are
   shown beside them and are not four more cases. All four come from one device with one reference: an error of that reference is in all of them.
-- **On the recipe:** the same rule over the six sessions, each shown with its sizes. The research had 26 mm for today's method and 1.8 mm for gyro attitude there, with corners made directly. The program
+- **On the recipe:** the same rule over the six sessions, each shown with its sizes. The sessions are number 11 to 16 of `e22_recipe.py`, not the research's first six (fixed 2026-12-23, before anything was drawn):
+  the least errors of "gyro attitude" were chosen on sessions 1 to 5, and that would favour it. The push is the guide's, 20 cm forward and back, none to the side. The research had 26 mm for today's method and 1.8 mm for gyro attitude there, with corners made directly. The program
   starts from pictures, so pictures have to be drawn; what the drawing leaves out (blur, a rolling shutter, uneven times) will be said beside the result.
 - **On the rig** nothing is called nearer to the truth. A failed check stays failed.
 - No setting, limit or check is changed after a result is seen. If a fault in the program is found, it is reported, and the runs before and after are both kept.
