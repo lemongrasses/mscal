@@ -1010,3 +1010,97 @@ All that cannot tell at 3 mm are TUM-VI subsets, eight of the eleven from the re
 **Accepted by the managing session (2026-12-23), with the words above.** One addition: Details carries the numbers in every state in which there are any: rows and columns in mm with ± u, and the twist marked "not judged"; then the sentence of the state.
 
 **Built the same day** as `board_shape` in the intrinsics validator 1.5.0. Its own code, run on the stored corners: the same values and uncertainties as the table's to 0.0001 mm and the same state at 3 mm in all 138 runs; KITTI's 120 all "each board is seen in one position only". One sentence was added for a record that does not say which board it was.
+
+### Amendment 9g (2026-12-23): the fast trial fit while collecting (KI-16), written before any side-by-side number exists
+
+A first version (08:28 the same day) was replaced before any run: it counted pictures where the guard falls back, and there both sides agree by construction.
+
+**What changes.** While collecting, the page keeps a trial calibration of the pictures taken so far. It gets the choice *fast*: OpenCV solves its equations by LU instead of SVD and leaves out the uncertainties, which the trial does not use. The check after Stop and the run keep the *full* fit of today.
+Both start from zero every time. Known so far: single solves of nine sets of pictures agree to 0.0000001 px in the focal length (measured the same morning). Not known: whether ENOUGH stays the same.
+
+**The guard.** When the fast trial is not solved, or its error is above the limit ENOUGH has while collecting (0.95 times that of `rms_px`), the whole trial is done again in full, and that one counts.
+
+**How it runs.** The pictures of a recording go in order of time through the page's own code: the live session, a picture taken when the board is held still and is new. After every picture taken, from the 8th on to the 80th or the end of the recording, the trial is made twice from the same pictures, full and fast with the guard. Each side keeps its own memory
+of whether ENOUGH was said. Every picture of the recording is looked at; the page leaves some out when the computer is busy.
+
+**Compared after every picture:**
+
+| | What | Rule |
+|---|---|---|
+| 1 | solved or not | the same |
+| 2 | the pictures used and the pictures left out | the same |
+| 3 | every bar met or not, by the limits themselves, by the stricter ones while collecting, and by the latter with only the pictures in the fit | the same |
+| 4 | the verdict: ENOUGH by each of the three, and as the page says it | the same |
+| 5 | error, tilt, principal point (x, y), the reach worked out with that trial (with two holds and with three) | the largest difference is reported, not judged |
+| 6 | what the page asks for next | how often it differs is reported, not judged |
+| 7 | the guard | how often it fell back, and why: not solved, or error above the limit; reported |
+| 8 | the fast trial as it came, before the guard, on 1 to 5 | reported, not judged |
+| 9 | the page's ENOUGH against the full fit by the plain limits, which is what the check after Stop uses | the fast side never says ENOUGH where that says no, unless today's full side does so at the same picture; both counts reported |
+
+**What counts as evidence.** Where the guard fell back, both sides are the full fit and agree by construction. So only pictures that kept the fast result count, and their number is given for each recording. A recording with none is "not tested by this", not "the same". Where the guard falls back the trial costs both fits, so nothing is gained there.
+
+**The same** means: 1 to 4 identical at every picture of every recording, and 9 holds. **If not,** the fast choice is not turned on while collecting, nothing is adjusted, and it is reported. One case where the fast side says ENOUGH and the full side does not is named by itself.
+
+**Recordings:**
+
+- EuRoC `cam_april` and `cam_checkerboard`, both cameras.
+- The own checkerboard (smoke_002; its pictures have no times, so each new one is taken as held still), and the rig's checkerboard of 2026-12-11 19:16.
+- The rig's AprilGrid of 2026-12-11 19:24 and of 2026-12-16.
+- The rig's three of 2026-12-22, read only: files listed before and after, no check run on them, nothing written beside them.
+- Two hard cases: TUM-VI `calib-cam2_512` cam0, whose fisheye lens the trial's model does not fit; and EuRoC `cam_april` cam0 with pictures taken that are almost alike (novelty 0.02 instead of 0.2).
+
+**Controls, or the comparison does not count.** The same again, guard on and fallbacks counted, with a fast fit made wrong on purpose (test builds only), on EuRoC `cam_april` cam0 and `cam_checkerboard` cam0:
+
+- the principal point held at the picture's middle;
+- the solve stopped after 5 steps, and after 10 (today: at most 100). This is like the risk named below.
+
+At least one of 1 to 4 has to differ in at least one of these controls, at a picture that kept the fast result. A control where every picture fell back is void. If none differs, the comparison is too blind to prove anything, and the fast choice stays off.
+
+**What it cannot show.** A fast trial that passes the guard is not solved a second time. Its error is honest: it is worked out afterwards from the camera and poses that came back. But when the equations cannot be solved, LU takes no step, and OpenCV ends as if it were done; a fit that stopped early with a small error would have a tilt and a principal point
+that are not the best ones. The comparison sees that only where it happens in these recordings. The check after Stop, in full, decides in any case.
+The two sides are compared in step, picture by picture. On the page the trial runs beside the collecting, so a quicker one is fresher and ENOUGH may come some pictures earlier than today. That is expected and not measured here.
+
+**After the build:** the full suite, then this, then the whole trial timed once more with the PC alone (55 pictures, EuRoC AprilGrid cam0; 15.0 s in full by its parts), and QR beside LU at 55 pictures, for the record. The Jetson is not measured.
+
+**Result of 9g (2026-12-23, 08:53 to 09:10): the same.** On the PC, OpenCV 4.5.4, real recordings; 8 runs at a time, one core each, the data folders mounted read-only. The three recordings of 12-22 were listed before and after: unchanged. The code is that of the commit with this choice.
+
+| Recording | pictures taken | compared | kept fast | fell back (error) | 1 to 4 differ | ENOUGH said, full / fast | error, largest difference | tilt | principal point | reach |
+|---|---|---|---|---|---|---|---|---|---|---|
+| EuRoC `cam_april` cam0 | 54 | 45 | 45 | 0 | 0, 0, 0, 0 | 21 / 21 | 7e-09 px | 1e-08° | 4e-06 px | 3e-06 px |
+| EuRoC `cam_april` cam1 | 51 | 42 | 42 | 0 | 0, 0, 0, 0 | 25 / 25 | 1e-08 px | 8e-09° | 7e-07 px | 9e-07 px |
+| EuRoC `cam_checkerboard` cam0 | 67 | 58 | 58 | 0 | 0, 0, 0, 0 | 48 / 48 | 8e-09 px | 4e-08° | 5e-07 px | 4e-07 px |
+| EuRoC `cam_checkerboard` cam1 | 28 | 19 | 19 | 0 | 0, 0, 0, 0 | 9 / 9 | 0e+00 px | 7e-08° | 4e-07 px | 4e-07 px |
+| own checkerboard, smoke_002 | 14 | 5 | 5 | 0 | 0, 0, 0, 0 | 0 / 0 | 1e-09 px | 3e-08° | 8e-07 px | 4e-07 px |
+| rig checkerboard, 12-11 19:16 | 44 | 35 | 35 | 0 | 0, 0, 0, 0 | 0 / 0 | 3e-09 px | 6e-10° | 3e-06 px | 2e-06 px |
+| rig AprilGrid, 12-11 19:24 | 60 | 51 | 1 | 50 | 0, 0, 0, 0 | 0 / 0 | 0e+00 px | 9e-09° | 4e-06 px | 3e-06 px |
+| rig AprilGrid, 12-16 | 45 | 36 | 36 | 0 | 0, 0, 0, 0 | 0 / 0 | 3e-08 px | 2e-08° | 8e-06 px | 5e-06 px |
+| rig, 12-22, first | 60 | 51 | 51 | 0 | 0, 0, 0, 0 | 27 / 27 | 1e-08 px | 5e-08° | 4e-06 px | 5e-06 px |
+| rig, 12-22, second | 45 | 36 | 36 | 0 | 0, 0, 0, 0 | 0 / 0 | 1e-08 px | 1e-07° | 3e-06 px | 3e-06 px |
+| rig, 12-22, third | 29 | 20 | 20 | 0 | 0, 0, 0, 0 | 0 / 0 | 4e-08 px | 6e-08° | 7e-06 px | 7e-06 px |
+| hard: `cam_april` cam0, almost alike | 80 | 79 | 71 | 8 | 0, 0, 0, 0 | 5 / 5 | 9e-09 px | 2e-08° | 1e-06 px | 1e-06 px |
+| hard: TUM-VI `calib-cam2_512` cam0 | 4 | 0 | 0 | 0 | not tested by this | 0 / 0 |  | | |  |
+
+Compared at 477 pictures; 419 kept the fast result, and there and everywhere else 1 to 4 were identical. What the page asks for next never differed. The fast trial before the guard gave no difference in 1 to 4 either. Row 9: neither side ever said ENOUGH where the full fit by the plain limits says no.
+
+What limits it:
+
+- **TUM-VI was not tested.** Only 4 pictures were taken, too few for a trial. So nothing is known for a lens the trial's model does not fit.
+- **"Not solved" never happened.** That part of the guard is only tested with made-up results.
+- On the rig's AprilGrid of 12-11 19:24 the guard fell back at 50 of 51 pictures: its error is around 1 px. No gain there; it counts as evidence with one picture.
+- ENOUGH was said in 6 of the 12 recordings compared. The first trial is at the 10th picture, not the 8th: some are held out, and a trial needs 8 without them.
+- In the almost-alike run the counts 10 to 17 come twice: the way the AprilGrid is printed was decided anew, and pictures were dropped.
+
+Controls, fast fit made wrong on purpose; at pictures that kept the fast result:
+
+| Control | compared | kept fast | differ in 1, 2, 3, 4 |
+|---|---|---|---|
+| principal point held, `cam_april` | 45 | 45 | 0, 9, 5, 5 |
+| 5 steps, `cam_april` | 45 | 13 | 0, 8, 4, 4 |
+| 10 steps, `cam_april` | 45 | 31 | 0, 1, 0, 0 |
+| principal point held, `cam_checkerboard` | 58 | 58 | 0, 15, 3, 1 |
+| 5 steps, `cam_checkerboard` | 58 | 40 | 0, 21, 3, 1 |
+| 10 steps, `cam_checkerboard` | 58 | 58 | 0, 14, 11, 9 |
+
+All six differ, none is void: the comparison sees a wrong fit. The guard alone would not have caught them: with the principal point held it never fell back.
+
+The whole trial, 55 pictures, PC alone, median of 5: EuRoC `cam_april` cam0 14.95 s in full, 0.25 s fast (two solves each); `cam_checkerboard` cam0 12.83 s and 0.23 s. QR instead of LU, one solve: 0.57 s and 0.72 s against 0.13 s and 0.23 s. Not measured on the Jetson.
