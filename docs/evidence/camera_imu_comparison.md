@@ -829,6 +829,25 @@ More than one can hold. If none does, the cause is open. Expected: boards seen i
 - The worst minute, 180 to 240 s, has the fewest whole boards but one stretch (0.42 and 0.37), and most of the missing pictures.
 - The shifts of single stretches say little where the correlation is poor.
 
+### 174713 with the three methods: INFORMATION, NOT A CHOICE
+
+**The recording does not count** (correlation 0.855, below 0.9; the choice rule). Real-hardware recording, replay by the program at 87dc65d, 18:14 to 18:50 on 2026-12-23; the recording's folder is unchanged. **Place, tape and CAD are left out on purpose:** these six results are variants 1 to 6 of [the CAD question](camera_imu_towards_cad.md) and are read off only after the number that decides there. They are added here then.
+
+| Calibration | Method | Halves: rotation, place, shift | Shift | Scale | Failed checks |
+|---|---|---|---|---|---|
+| 2424 px | today | 0.30 deg, **51.9 mm**, 5.56 ms | -23.61 ms | 0.603 | correlation 0.855 (mandatory); scale; halves in place and in shift; stated error 6.2 mm (advisory) |
+| | refined | 0.04 deg, 4.4 mm, 0.02 ms | -21.65 ms | 0.603 (of its start) | correlation; scale (of its start); corner error 1.254 px; stated error (advisory) |
+| | gyro attitude | 0.11 deg, 7.0 mm, 0.03 ms | -21.59 ms | 0.988 | **correlation only** |
+| 2378 px, adopted | today | 0.30 deg, 25.4 mm, 3.07 ms | -22.54 ms | 0.604 | correlation 0.871 (mandatory); scale; halves in place; stated error 5.4 mm (advisory) |
+| | refined | 0.06 deg, 3.1 mm, 0.01 ms | -21.74 ms | 0.604 (of its start) | correlation; scale (of its start); corner error 1.237 px; stated error (advisory) |
+| | gyro attitude | 0.19 deg, 3.4 mm, 0.02 ms | -21.57 ms | 0.995 | **correlation only** |
+
+Between the methods, with the same calibration: refined and gyro attitude are **3.0 mm and 0.14 deg** apart (2424 px), 1.4 mm and 0.15 deg (2378 px). Today's method is 85 to 93 mm and 0.3 to 0.4 deg from both.
+
+- No method passes, and none can on this recording: the correlation is measured before any of them and is mandatory.
+- Refined and gyro attitude agree with each other and with themselves. They use the same corners, calibration and IMU, so an error in those would not show in this agreement.
+- Today's method fails here as on 170834: its scale is far from 1, and its halves are far apart.
+
 ## Still to be written
 
 - The table "for and against" in its final form: a draft stands above.
