@@ -770,7 +770,12 @@ RadialReach CaptureSession::radial_reach(const TrialFit* trial, bool fitted_only
   return r;
 }
 
-std::function<TrialFit()> CaptureSession::trial_job() const {
+TrialFit::How judge_fast_fit(const TrialFit& fast, double up_to_px) {
+  if (!fast.solved) return TrialFit::How::FullAfterNotSolved;
+  return fast.rms_px <= up_to_px ? TrialFit::How::Fast : TrialFit::How::FullAfterError;
+}
+
+std::function<TrialFit()> CaptureSession::trial_job(std::optional<double> fast_up_to_px) const {
   namespace ci = algorithms::camera_intrinsics;
   std::vector<ci::View> views;
   for (std::size_t i : impl_->calibration_frames()) {
@@ -785,32 +790,43 @@ std::function<TrialFit()> CaptureSession::trial_job() const {
     }
     views.push_back(std::move(v));
   }
-  return [views = std::move(views), given = impl_->calibration_frames(), size = cv::Size(impl_->width, impl_->height)]() mutable {
+  const auto fit = [given = impl_->calibration_frames(), size = cv::Size(impl_->width, impl_->height)](std::vector<ci::View> in, ci::Effort effort) {
     TrialFit t;
-    if (views.size() < 8) return t;
-    t.views = views.size();
+    t.views = in.size();
     const auto posed = [](std::vector<ci::View>& v) {
       v.erase(std::remove_if(v.begin(), v.end(), [](const ci::View& x) { return !x.has_pose; }), v.end());
     };
-    auto sr = ci::solve("pinhole-radtan", size, views);
-    if (!sr.ok || sr.per_view_rms.size() != views.size()) return t;
-    auto kept = ci::without_outliers(views, sr.per_view_rms, ci::kOutlierFactor);  // as the run
-    if (kept.size() >= 6 && kept.size() < views.size()) {
-      views = std::move(kept);
-      sr = ci::solve("pinhole-radtan", size, views);
+    auto sr = ci::solve("pinhole-radtan", size, in, false, effort);
+    if (!sr.ok || sr.per_view_rms.size() != in.size()) return t;
+    auto kept = ci::without_outliers(in, sr.per_view_rms, ci::kOutlierFactor);  // as the run
+    if (kept.size() >= 6 && kept.size() < in.size()) {
+      in = std::move(kept);
+      sr = ci::solve("pinhole-radtan", size, in, false, effort);
       if (!sr.ok) return t;
     }
-    posed(views);
-    if (views.size() < 6) return t;
-    t.views = views.size();
+    posed(in);
+    if (in.size() < 6) return t;
+    t.views = in.size();
     for (const std::size_t i : given) {
-      if (std::none_of(views.begin(), views.end(), [&](const ci::View& v) { return v.frame_index == static_cast<int>(i); })) t.dropped.push_back(i);
+      if (std::none_of(in.begin(), in.end(), [&](const ci::View& v) { return v.frame_index == static_cast<int>(i); })) t.dropped.push_back(i);
       else t.used.push_back(i);
     }
     t.solved = true;
-    t.tilt_deg = ci::tilt_spread_deg(views);
-    t.rms_px = ci::rms_error(sr.camera, views, nullptr);
+    t.tilt_deg = ci::tilt_spread_deg(in);
+    t.rms_px = ci::rms_error(sr.camera, in, nullptr);
     t.cx = sr.camera.cx, t.cy = sr.camera.cy;
+    return t;
+  };
+  return [fit, views = std::move(views), fast_up_to_px]() {
+    if (views.size() < 8) return TrialFit();
+    auto how = TrialFit::How::Full;
+    if (fast_up_to_px) {
+      auto t = fit(views, ci::Effort::Fast);
+      how = t.how = judge_fast_fit(t, *fast_up_to_px);
+      if (how == TrialFit::How::Fast) return t;
+    }
+    auto t = fit(views, ci::Effort::Full);
+    t.how = how;
     return t;
   };
 }

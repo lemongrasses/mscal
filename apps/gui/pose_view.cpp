@@ -293,47 +293,76 @@ void PoseView::draw_side(QPainter& g, std::size_t side) const {
   g.restore();
 }
 
-void PoseView::draw_words(QPainter& g, const QRectF& all) const {
+// The line the distances are measured by, and what it stands for: 1, 2 or 5 times a power of ten, as long as fits.
+std::pair<double, QString> PoseView::scale_line() const {
+  const double most = std::min(160.0, words_at().width() - 80) / scale();
+  double unit = std::pow(10.0, std::floor(std::log10(most)));
+  for (const double k : {5.0, 2.0}) {
+    if (k * unit <= most) {
+      unit *= k;
+      break;
+    }
+  }
+  return {unit * scale(), unit < 0.01 || unit >= 1 ? qs(engine::length_text(unit)) : QString("%1 cm").arg(qRound(100 * unit))};
+}
+
+QRectF PoseView::words_at() const { return cell(3).adjusted(18, 12, -12, -4); }
+
+// Below each other, the scale line last. In a low view the lines move together, and only then the type gets smaller: nothing is left out.
+std::vector<PoseView::Written> PoseView::words() const {
   const auto& p = *pose_;
-  const QRectF at = all.adjusted(18, 12, -12, -10);
-  QFont f = font(), bold = font();
-  bold.setBold(true);
-  double y = at.top();
-  const auto text = [&](const QString& t, const QColor& colour, const QFont& font) {
-    g.setFont(font);
-    g.setPen(colour);
-    const QRectF r = g.boundingRect(QRectF(at.left(), y, at.width(), at.bottom() - y), Qt::TextWordWrap, t);
-    g.drawText(r.adjusted(0, 0, 2, 2), Qt::TextWordWrap, t);
-    y = r.bottom() + 7;
-  };
+  const QRectF at = words_at();
+  std::vector<Written> all;
+  const auto add = [&](const QString& t, const QColor& colour, bool bold, double size = 1) { all.push_back({{}, t, colour, bold, size}); };
   {  // how far to trust it: with a sign and in words, not by colour alone
-    QFont big = bold;
-    big.setPointSizeF(font().pointSizeF() * 1.15);
     const char* sign = p.standing == PoseStanding::Passed ? "✓ " : p.standing == PoseStanding::NotPassed ? "✗ " : "⚠ ";
     const QColor colour(p.standing == PoseStanding::Passed ? "#81c995" : p.standing == PoseStanding::NotPassed ? "#f28b82" : "#fdd663");
-    text(sign + qs(p.standing_text), colour, big);
+    add(sign + qs(p.standing_text), colour, true, 1.15);
   }
-  text(QString("The %1 in the %2's own axes").arg(qs(p.sensor), qs(p.reference)), kWords, bold);
-  if (!p.has_position) text("Where it sits is not known: it is drawn beside the other only to show how it is turned.", kWords, f);
-  else if (!p.note.empty()) text("- - -  dashed: trust the distance less", kWords, f);
-  text("axes:  ⊙ towards you   ⊗ away", kQuiet, f);
-  if (p.sensor == "camera") text("▲ the top of its picture", kQuiet, f);
-  if (p.has_position) text("Distances are to scale, the sensors' size is not.", kQuiet, f);
-  if (p.has_position) {  // 1, 2 or 5 times a power of ten, as long as fits
-    const double most = std::min(160.0, at.width() - 80) / scale();
-    double unit = std::pow(10.0, std::floor(std::log10(most)));
-    for (const double k : {5.0, 2.0}) {
-      if (k * unit <= most) {
-        unit *= k;
-        break;
-      }
+  add(QString("The %1 in the %2's own axes").arg(qs(p.sensor), qs(p.reference)), kWords, true);
+  if (!p.has_position) add("Where it sits is not known: it is drawn beside the other only to show how it is turned.", kWords, false);
+  else if (!p.note.empty()) add("- - -  dashed: trust the distance less", kWords, false);
+  add("axes:  ⊙ towards you   ⊗ away", kQuiet, false);
+  if (p.sensor == "camera") add("▲ the top of its picture", kQuiet, false);
+  if (p.has_position) add("Distances are to scale, the sensors' size is not.", kQuiet, false), add(scale_line().second, kWords, false);
+  std::vector<Written> out;
+  for (const auto& [gap, size] : {std::pair{7.0, 1.0}, {4.0, 1.0}, {1.0, 1.0}, {1.0, 0.9}, {0.0, 0.8}}) {
+    out = all;
+    double y = at.top();
+    for (std::size_t i = 0; i < out.size(); ++i) {
+      auto& w = out[i];
+      w.size *= size;
+      const QFontMetricsF type(type_of(w));
+      if (p.has_position && i + 1 == out.size()) w.at = {at.left(), y, scale_line().first + 8 + type.horizontalAdvance(w.text) + 2, std::max(12.0, type.height())};
+      else w.at = type.boundingRect(QRectF(at.left(), y, at.width(), 1000), Qt::TextWordWrap, w.text);
+      y = w.at.bottom() + gap;
     }
-    const double w = unit * scale(), by = std::min(y + 10, at.bottom() - 6);
-    g.setPen(QPen(kWords, 2));
-    g.drawLine(QPointF(at.left(), by), QPointF(at.left() + w, by));
-    for (const double x : {at.left(), at.left() + w}) g.drawLine(QPointF(x, by - 5), QPointF(x, by + 5));
-    g.setFont(f);
-    g.drawText(QRectF(at.left() + w + 8, by - 10, 100, 20), Qt::AlignVCenter | Qt::AlignLeft, unit < 0.01 || unit >= 1 ? qs(engine::length_text(unit)) : QString("%1 cm").arg(qRound(100 * unit)));
+    if (out.back().at.bottom() <= at.bottom()) break;
+  }
+  return out;
+}
+
+QFont PoseView::type_of(const Written& w) const {
+  QFont f = font();
+  f.setBold(w.bold), f.setPointSizeF(font().pointSizeF() * w.size);
+  return f;
+}
+
+void PoseView::draw_words(QPainter& g) const {
+  const auto all = words();
+  for (std::size_t i = 0; i < all.size(); ++i) {
+    const auto& w = all[i];
+    g.setFont(type_of(w));
+    if (pose_->has_position && i + 1 == all.size()) {
+      const double x = w.at.left(), end = x + scale_line().first, y = w.at.center().y();
+      g.setPen(QPen(w.colour, 2));
+      g.drawLine(QPointF(x, y), QPointF(end, y));
+      for (const double k : {x, end}) g.drawLine(QPointF(k, y - 5), QPointF(k, y + 5));
+      g.drawText(w.at.adjusted(end - x + 8, -2, 4, 2), Qt::AlignVCenter | Qt::AlignLeft, w.text);
+    } else {
+      g.setPen(w.colour);
+      g.drawText(w.at.adjusted(0, 0, 2, 2), Qt::TextWordWrap, w.text);
+    }
   }
 }
 
@@ -343,7 +372,7 @@ void PoseView::paintEvent(QPaintEvent*) {
   if (!pose_) return;
   g.setRenderHint(QPainter::Antialiasing);
   for (std::size_t side = 0; side < engine::kPoseSides.size(); ++side) draw_side(g, side);
-  draw_words(g, cell(3));
+  draw_words(g);
 }
 
 }  // namespace mscal::gui

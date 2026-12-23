@@ -663,7 +663,8 @@ struct Collector::Impl final : RecordObserver {
     if (n < 8 || n == trial_of || now < trial_next) return;
     trial_of = n;
     trial_next = now;
-    trial_run = std::async(std::launch::async, camera->trial_job());
+    // The fast way (KI-16), up to the error ENOUGH allows here. The check after Stop solves its own, in full.
+    trial_run = std::async(std::launch::async, camera->trial_job(limits.rms_px * kLiveMargin.rms));
   }
 
   Impl(Engine& e, std::unique_ptr<devices::Device> d, CollectRequest r) : engine(e), device(std::move(d)), req(std::move(r)) {}
@@ -895,7 +896,7 @@ struct Collector::Impl final : RecordObserver {
       std::lock_guard<std::mutex> lock(mu);
       ++st.analysed;
       st.with_target += f.value().detected ? 1 : 0;
-      if (camera) st.taken = camera->accepted().size();
+      if (camera) st.taken = camera->accepted().size(), st.trial = trial.how;
       st.moving_too_fast = too_fast;
       st.too_similar = too_similar;
       said_enough = v.enough;
@@ -1236,10 +1237,11 @@ struct Collector::Impl final : RecordObserver {
         return fail(seen ? "The board was never held still, so there is no sharp picture to use. Hold it still for a moment at each place."
                          : "The board was not found in any picture. Check the board in Settings.", true);
       }
-      const TrialFit fit = s.value()->trial_job()();
+      const TrialFit fit = s.value()->trial_job()();  // in full: this one decides
       v = judge_intrinsics(s.value()->coverage(), s.value()->radial_reach(&fit), fit, limits);
       std::lock_guard<std::mutex> lock(mu);
       st.taken = s.value()->accepted().size();
+      st.trial = fit.how;
     }
     decide(std::move(v), id);
   }

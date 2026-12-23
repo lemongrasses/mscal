@@ -634,7 +634,6 @@ void SimplePage::show_idle() {
     if (!why.contains(x.second.why)) why << x.second.why;
   }
   for (const auto& r : s->reasons) said << qs(r);
-  if (engine::uses_lidar(kind_) && settings_.live) why << "To collect again: LiDAR from live sensors is not available yet. Choose a recording in Settings.";
   const auto* waiting = unfinished();
   const bool offered = waiting && !check_->isHidden();
   if (waiting) why << cut_off(*waiting) + (offered ? " It is checked with the board in Settings." : " It can be checked after that.");
@@ -643,6 +642,11 @@ void SimplePage::show_idle() {
   const QString again = "Collect and compute again.";
   QString to_do = all.empty() ? again : all.front().second.to_do;
   if (camera_missing()) to_do = not_valid(engine::SlotIssue::BlockedByUpstream, "camera_intrinsics").to_do;  // Start is off: nothing else can be done first
+  if (engine::uses_lidar(kind_) && settings_.live) {  // "Collect again" is off: what can be done now comes first
+    const QString none = "LiDAR from live sensors is not available yet.";
+    why << (to_do == again ? none : "To collect again: " + none + " Choose a recording in Settings.");
+    if (to_do == again) to_do = "Choose a recording in Settings, then collect and compute again.";
+  }
   if (offered) {  // the blue button is "Check it", so that is what is said; what else would help is not lost
     if (to_do != again) why << to_do;
     to_do = "Press “Check it” to see whether the collection of " + qs(waiting->when) + " is enough, or collect again.";

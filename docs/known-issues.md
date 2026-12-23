@@ -118,6 +118,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - On the simple page the warning stands with a sign right below the headline, above the bars, in one short sentence; the whole one is under Details.
 - Where: Advisory `board_shape` of the intrinsics validator 1.5.0. The bend along rows and columns with its uncertainty, and the twist (not judged), are always in the record and in Details; without a value they say why. Older validations do not have it.
 - The program's own code gives the values of the table on all 138 runs, to 0.0001 mm, and no value on KITTI's 120. It takes 20 ms on the PC for a run of about 50 pictures, 65 ms at most. Not measured on the Jetson.
+- Through the program itself, two rig recordings of 2026-12-11 (rig recordings, without a known truth until the ruler): AprilGrid +7.0 ± 0.5 mm along the rows and +2.4 ± 0.5 mm along the columns, said to be bent; checkerboard -0.6 ± 0.6 and +0.3 ± 0.5 mm, quiet. Both fail the validation, for other reasons.
 - Next: the ruler; a flat AprilGrid. `docs/evidence/two_boards.md`.
 
 ## KI-22 On the rig's AprilGrid pictures the corners are in effect not refined — open, cause measured 2026-12-22
@@ -196,17 +197,27 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   overexposed board with small tags can be decided wrongly too (simulation).
 - Little evidence: two boards and two cameras. Numbers and limits: `docs/evidence/aprilgrid_print.md`.
 
-## KI-16 "Nearly there" can take long, and closing a collection waits for the trial fit — open, measured 2026-12-22
+## KI-16 "Nearly there" can take long, and closing a collection waits for the trial fit — the trial fit is much quicker since 2026-12-23 (next version); open until the waiting is measured again, found 2026-12-22
 
 - Seen: camera step, EuRoC `cam_april` replayed in real time. "Nearly there: hold on" stood for 9 and 11 s on the PC and about
   16 s on the rig's Jetson (one run). With only the fit slowed five times it stood for 114 s, ten times: not over after 164 s.
 - Cause: ENOUGH waits for a trial fit that has the newest pictures, so for the rest of the running fit and usually one more. A
-  fit takes about 0.8 s with 20 pictures, 3 to 5 s with 40, 7 s with 55 (PC).
+  fit takes 0.3 to 0.6 s with 20 pictures, 3 to 5 s with 40, 9 to 15 s with 55 (measured 2026-12-23, PC alone, three recordings; the 15 s
+  hold a second solve without the outliers). The day before, 7 s were noted for 55: other pictures; the reason was not looked into.
 - Effect: ENOUGH comes late, not wrongly. Stop is always possible, and the check of the recording decides: six replays stopped
   before the page had said ENOUGH were all enough.
 - Also, from reading the code and not measured: a collection that is closed, or replaced by a new one, while a fit runs waits
   for that fit, and the page stands still meanwhile.
-- Next: a cheaper trial fit, for example one that starts from the last solution. Not tried.
+- Where the time goes: 97 to 99 % is OpenCV solving its equations by SVD. By LU, and without the uncertainties, one solve of 55 pictures takes 0.13 to 0.23 s
+  and gives the same focal length to 0.0000001 px (measured on the PC, nine sets of pictures).
+- **Built 2026-12-23 for the next version:** the trial fit while collecting is solved that way: 0.25 s instead of 15 s with 55 pictures (PC). When it fails, or its error is above the limit, it is done again in full. The check after Stop stays full.
+  In 12 runs over real recordings ENOUGH, every bar and the pictures left out were the same at every picture. Rule (written first) and result: `docs/evidence/benchmark_plan.md`, amendment 9g.
+- **The gain depends on the error being under ENOUGH's limit (0.95 px while collecting).** Above it both are solved, which takes as long as before and a little more. So on the
+  rig's AprilGrid of 2026-12-11 (the board that seems bent, error around 1 px): 50 of 51 pictures. And on TUM-VI's fisheye lens, which the trial's model does not fit: all 85, with the same answer both ways.
+- Not measured again: how long "Nearly there" stands on the page now, and closing a collection while a fit runs. Nor anything on the Jetson.
+- **What that guard does not cover:** a fast fit with a small error is not solved a second time. When LU cannot solve the equations it takes no step, and OpenCV ends as
+  if it were done. The error shown is then still the true one of that camera, but tilt and principal point may not be the best ones, and nobody is told. (Read in OpenCV's
+  source, 4.5.4 and 4.8.0.)
 
 ## KI-15 A corner is asked for, and its pictures are refused as not new — explained on the page since 2026-12-22; the check counts holds since the same day
 

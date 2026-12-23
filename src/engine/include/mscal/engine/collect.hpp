@@ -243,6 +243,7 @@ struct CollectStatus {
   // Intrinsics: frames for the calibration. While it records, what the live view would take; then, what was chosen
   // from the recording.
   std::size_t taken = 0;
+  TrialFit::How trial = TrialFit::How::None;  // intrinsics: how the trial fit behind `verdict` was solved. Not shown, not stored
   double camera_hz = 0, imu_hz = 0, lidar_hz = 0;
   bool moving_too_fast = false;  // intrinsics: the last frame with the board was skipped for that
   bool too_similar = false;      // intrinsics: in the corner asked for, but one like it is taken already (ask_for_another_pose)
