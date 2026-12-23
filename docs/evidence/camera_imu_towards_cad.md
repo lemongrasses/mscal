@@ -217,7 +217,7 @@ Each cell: 170834 / 174713. The program's checks exist only for 1 to 6 (170834: 
 
 1. **Yes: without using the CAD, today's recordings come out about 10 to 21 mm from where the CAD says**, with nine of the twelve ways of calculating. This distance is to a line of 27.5 mm along x, so it does not see an error in x as long as x is on that line. The one that does not is today's method (57 to 150 mm).
 2. **Which of the nine is right along the view (x) is not decided:** +61 mm with 2424 px, +97 mm with 2378 px, +86 mm when the accelerometer finds the focal length. The CAD cannot decide it either: its own stretch is 27.5 mm long in x, because it does not say where in the lens the camera's centre is. What decides it is a camera calibration that can be trusted.
-3. **Across the view, y hardly depends on the variant, z only on the calibration:** y is +47 to +50 mm (both recordings together) where the CAD says +60; z is -13 to -15 mm with 2424 px and -32 with 2378 px, where the CAD says -20. But **the y of the rig is not that well known**: on 2026-12-22 the same variants gave +55 to +57 mm (2424 px) and +53 (2378), so y moved by 6 to 7 mm between the days (the board bulged on the 22nd). The gap to the CAD is 10 to 13 mm on one day and 3 to 7 on the other, so it is no steady offset.
+3. **Across the view, y hardly depends on the variant, z only on the calibration:** y is +47 to +50 mm (both recordings together) where the CAD says +60; z is -13 to -15 mm with 2424 px and -32 with 2378 px, where the CAD says -20. But **the y of the rig is not that well known**: on 2026-12-22 the same variants gave +55 to +57 mm (2424 px) and +53 (2378), so y moved by 6 to 7 mm between the days (the board bulged on the 22nd). The gap to the CAD is 10 to 13 mm on one day and 3 to 7 on the other, so it is no steady offset. *(Corrected at the end of this document: true for gyro attitude only.)*
    **The question for the owner is the IMU's sensing point.** If it is the middle of the module, the CAD's place moves by 17 mm in x *and* 15.5 mm in y, to x +42 to +69, y +44.6. The distances then become 7.5 mm (variant 3), 8.0 (9), 8.7 (10), 30.2 (6), 18.9 (11), 18.0 (12), instead of 12, 11, 12, 21, 11, 11. So the answer changes which focal length *looks* nearer to the CAD, one more reason not to pick the calibration by it.
 4. **The rotation is about 1 deg from exactly parallel axes, nearly all of it about the IMU's x axis**, in every variant left and on both days.
 
@@ -228,4 +228,18 @@ Each cell: 170834 / 174713. The program's checks exist only for 1 to 6 (170834: 
 - 1, 4, 7 (today's method): **not defensible**, they predict the other recording 2.7 to 4 times worse.
 - (b): not defensible as a measurement of the place; it is the CAD's.
 
-**What would settle it:** the owner's word on where the IMU sits and where its sensing point is, and a camera calibration that can be trusted (for x). Refined on the recordings of 2026-12-22 (2, 5, 8, information only) is still being calculated.
+**What would settle it:** the owner's word on where the IMU sits and where its sensing point is, and a camera calibration that can be trusted (for x). Refined on the recordings of 2026-12-22: at the end of this document.
+
+## Added at the end: 2026-12-22 recording by recording (information only; the board bulged)
+
+Refined by the research tool (2, 5, 8), gyro attitude by the Python reference (3, 6). Places in mm; CAD distance in brackets for refined.
+
+| Recording of 12-22 | 2 refined, 2424 | 5 refined, 2378 | 8 refined, N = 17 | 8 refined, N = 22 | 3 gyro att., 2424 | 6 gyro att., 2378 |
+|---|---|---|---|---|---|---|
+| first | (+59, +49, -14) (12.5) | (+96, +48, -32) (19.4) | (+52, +51, -18) (11.4) | (+53, +51, -17) (11.4) | (+52, +54, -15) | (+91, +51, -33) |
+| second | **(+492, +67, -16) (406)** | **(+274, +83, -12) (189)** | **(-26, +46, -18) (86)** | (+37, +49, -19) (23.9) | (+53, +55, -19) | (+96, +52, -37) |
+| third | (+56, +49, -11) (14.3) | (+95, +46, -37) (23.6) | (+57, +49, -12) (14.0) | (+57, +48, -11) (14.8) | (+57, +61, -12) | (+102, +56, -40) |
+
+- **Refined breaks down on the second recording**, with both calibrations. As known from the rig's table, its result hangs there on its start, today's method. Fewer bad poses make it less wrong, not right. Both N are shown and none is picked. Gyro attitude does not break down on it.
+- **This corrects point 3 of the answer above.** There y "moved by 6 to 7 mm between the days". That is so for gyro attitude only. Refined gives +46 to +51 mm on the first and third recording, the same as on 12-23. On the same recording the two methods are up to 12 mm apart in y (third, 2424 px). So whether y moved is **not known**; it is known to about 1 cm across these recordings, and the gap to the CAD's +60 is of that size.
+- The place along the view goes with the focal length on this day too: about +52 to +59 mm with 2424 px, +91 to +102 with 2378 (without the runs that broke down).
