@@ -1,0 +1,52 @@
+# Crossings only for a board stated to have no gap: third try for AprilGrid corners
+
+**Plan and limits, written at 21:42 on 2026-12-23 before any picture of it was drawn.** Research only, no program code. Asked for by the managing session after [T2](aprilgrid_corner_proposal.md) and [T2b](aprilgrid_crossing_gap.md) **failed**. Both failures stay as they are.
+
+## The idea
+
+The corner is taken where the tag's corner and the small black square touch: two edges crossing, sharp in both directions, and white bleeding into black from both sides does not move it. T2 failed only on boards with a gap of 1 or 2 px between the two, where the fit finds the middle of the gap. T2b tried to find the gap from the pictures and could not do so well enough. So here the program does not guess: **a person states in the board's file that the small squares touch the tags.** Without that statement nothing changes, `edges` stays the default.
+
+## What is known already, so this is no blind test
+
+- T2: none of the kinds that got worse had a gap of 0. So (a) below is likely to pass. New values, seeds and one more tilt are used, and small tags are in.
+- The rig's board, measured by the managing session on three close photos of the owner: at seven junctions the small squares touch; gap 0.0 +- 0.1 mm. This session has not looked at the photos.
+- The rig's own recordings were used to find the crossings. They prove nothing new.
+
+## The rule for using it
+
+Decided **once for a run**, never corner by corner:
+1. The board's file says that the squares touch, and the board has small squares.
+2. In the run's pictures the tags' sides are at least 40 px in the middle, and at least 80 % of the corners can be fitted (T2's rule).
+3. Then all corners of the run are crossings. **A corner whose crossing is not found is left out**, not replaced; a picture with fewer than 12 left is left out, and the count is said.
+4. If 2 is not met, the whole run uses `edges`, **and says so with the reason**. Never a mix.
+
+## The simulated test
+
+Drawn as for T2b (noise, both searches: separated and not). Error: distance from the drawn corner, RMS over a kind.
+
+**(a) Boards without a gap.** Sides 30, 45, 55, 75, 90, 130, 170 px; blur 0.6, 1.0, 1.5, 2.0, 2.4 px; bleeding 0, 0.25, 0.5, 0.75, 1 px; facing, and tilted by 40 deg both ways; 12 pictures for each kind.
+
+| Limit | |
+|---|---|
+| a1, T2's | in no kind that the rule takes worse than today by more than 0.02 px |
+| a2, T2's | over all kinds taken of blur 2.0, and of 2.4 px: at most half of today's RMS |
+| a3, T2's | no board without small squares is taken, even when it is stated to have touching ones |
+| a4 | of the kinds with sides of 55 px and more, at most a quarter go back to `edges` |
+
+**(b) What a wrong statement costs.** The gap, in mm of a 66 mm tag: -0.2, -0.1, -0.05 (squares overlap the tags), 0.05, 0.1, 0.2, 0.3, 0.5; sides 55, 75, 90, 130 px; blur 1.0, 2.0 px; bleeding 0, 0.5, 1 px. By calculation the corner is off along the diagonal by 0.71 times the gap: 0.1 mm is 0.06 px at a side of 55 px and 0.14 px at 130.
+
+- **The tolerance G** is the largest gap, up to which (and down to minus which) a1 holds in every kind.
+- **The rig's board may be stated only if G is at least 0.1 mm**, the uncertainty of the managing session's measurement. If G is smaller, the measurement has to become better first, and nothing is used on the rig.
+- Shown as well: the offset in px at the rig's distances, whatever G is.
+
+**(c) When no crossing is found.** Shown: how many corners are left out by side, blur and bleeding; how many runs go back; and whether a badly false statement (gaps of 1 and 2 mm) is noticed by the rule or taken in silence. No limit on the last: it is the price of trusting a statement, and will be named as such.
+
+**A miss of a1 to a4 is a failure.** Then no real picture is looked at and this way is closed too.
+
+## Expected
+
+a1 to a3 are met. a4 I am unsure of: in T2b many runs fell back, but mostly those with a gap *and* bleeding. For (b), with bleeding of 0 today's outline is good (0.06 to 0.3 px), so a gap of 0.2 mm at 130 px (0.29 px off) should already break a1 there: I expect G to be 0.1 mm or just under, and that decides.
+
+## After a pass only
+
+T4 and T5 of the first proposal on 170211, 165905, 170834 and 174713, with the caveat above; the proof has to come from a **new** recording. Building anything in the program waits for the managing session's word.
