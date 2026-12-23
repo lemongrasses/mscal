@@ -352,6 +352,63 @@ The research's simulation (26 against 1.8 mm) and the test of the 6 sigma rule h
 
 For planning only, measured beside other work on the PC: 1.36 MB a picture, about 2.1 GB and 4.5 to 7 minutes of drawing a session.
 
+## A second set of the six sessions, with errors that carry over: the rule, written before any picture is drawn (2026-12-23, 13:49; draft until the managing session accepts it)
+
+**Why there is one.** This set was added **after the results of the first set had been read**. The first set's pictures err independently of each other, the rig's do not, and that is expected to harm today's method most. It was noticed because
+`residual_rms` failed in all six sessions, not because of which method was nearer. The first set stays in this document with its warning, whatever this one gives.
+
+**1. The measurement**, one script for the rig and the simulation (`research/camera_imu/e38_neighbours.py`; its first lines say how):
+
+- Corners: read from the pictures by the same search (`camimu_tool dump`, build of 2026-12-23 02:22; its corners still have the half pixel of KI-18, on both sides alike). Intrinsics: the rig's in use, the same file for both. Poses: the program's.
+- Gyro: less its bias, straight between two samples, turned up in steps of at most 5 ms, over the two pictures' times plus the time shift.
+- Pairs of pictures 1, 2, 5, 10 and 20 apart, at most 1.3 times the nominal time apart. No pair is left out as wrong. The number is the angle left between the two turnings, middle of all pairs.
+- **One difference that cannot be avoided:** the calibration used (R_ci, bias, shift) is the truth for the simulation and the result of gyro attitude 1.0.0 for the rig, which has no truth. Checked on session 13 of the old set: with the truth and with the result
+  the five numbers agree within 0.001 deg. With the shift moved by 2 or 6 ms to either side no number of rig 1 to 3 gets smaller by more than 0.005 deg (only on rig 2, to one side), so the
+  shift in use is not what makes the rig's numbers.
+
+**2. What "matches the rig" means.** The band is from the smallest to the largest of rig 1 to 3, not widened:
+
+| Pictures apart | 1 | 2 | 5 | 10 | 20 |
+|---|---|---|---|---|---|
+| Rig 1 / 2 / 3, deg | 0.046 / 0.089 / 0.071 | 0.063 / 0.100 / 0.105 | 0.098 / 0.114 / 0.185 | 0.146 / 0.123 / 0.257 | 0.225 / 0.144 / 0.266 |
+| **Band** | **0.046 to 0.089** | **0.063 to 0.105** | **0.098 to 0.185** | **0.123 to 0.257** | **0.144 to 0.266** |
+| Aimed at (middle of the three) | 0.071 | 0.100 | 0.114 | 0.146 | 0.225 |
+
+A session counts only if **all three** hold: all five numbers inside the band; middle turning difference 0.15 to 0.35 deg; correlation at least 0.75. All three are checked for each session before any method's result is read. A session that does not count is shown
+with its five numbers and is not drawn again.
+
+**3. How the error is made.** Not noise that remembers. As before it is a smooth bend of the corners over the board (five terms for each axis), but its size now follows from **where the board is seen**, by a smooth random function fixed for each session:
+
+- each of the ten terms is a sum of 64 waves, cos(w . q + phase), over the six numbers q of the pose: the camera's rotation against the board (3) and its place (3). w is drawn once for each session, normal, 1 / L for the rotation in degrees; 3 cm of place count as much as 1 deg;
+- so the error carries over because the pose changes little from picture to picture, comes back when the pose comes back, and does not average out. That is how a bent board and a lens model that is slightly wrong behave;
+- a small part of its own for each picture stays, as before.
+
+Three numbers are tuned: A, the size of the part that follows the pose; L, over how many degrees it changes; F, the size of the part of its own.
+
+*What the simulation then still does not have:* the rig's real bend and real lens error (the function is random, only its size and smoothness are matched); errors that grow with the turning speed (blur); a rolling shutter; uneven times; an error of the focal length or
+of the board's size; tags outside the picture beyond the few that occur. The program calculates with the exact lens and board.
+
+**4. Tuning.** On session 21, which is not judged, on its first 600 pictures, drawn and read as all others. Only the five numbers are looked at; **no method is run**. Each round is one set of A, L and F; every round is recorded with its five numbers. The best is the one with
+the smallest sum of squares of log(simulated / aimed at) among those inside the band. At most 10 rounds. Then all of session 21 is drawn and measured once: it must lie inside the band. After that the three numbers are not touched. **If no round lies inside, or the whole
+session does not, nothing more is drawn** and it goes to the managing session with the numbers; noise that remembers is not used instead without a new rule.
+
+**5. The same as in the first set:** program 38ebf08 (gyro attitude 1.0.0, no guard at the picture's edge) and the same settings; sessions 11 to 16 with the same motion, IMU data, lost pictures, covers and grey noise. The random numbers for the pose part come from a
+generator of their own, so the others stay as they were. This is checked before drawing: poses, times and covers against the kept files of the first set, value for value; the IMU data against the first set's script. If the 6 sigma rule leaves pictures out, 1.1.0 is
+calculated beside it as before; judged is 1.0.0.
+
+**6. How it is judged.** As before: a method is nearer than another only if it is nearer in all six sessions, for turning, lever arm and time shift each by itself; otherwise "no difference shown". If fewer than six sessions count, nothing is called nearer. The sizes always stand
+beside it. What this document will then say:
+
+| Outcome, against today's method | What is written |
+|---|---|
+| Gyro attitude (or the refined form) nearer in all six | "Nearer also with errors like the rig's", with the new sizes. The first set's sizes are not quoted without its warning |
+| No difference shown | "With errors like the rig's, today's method is as near as the others in this simulation; the first set's difference came from its independent errors" |
+| Today's method nearer in all six | The same, and "today's method is nearer with the recipe"; it goes into the table of what does not speak for gyro attitude |
+| Different for turning, lever arm and shift | Each is said by itself; none stands for the others |
+| Gyro attitude against the refined form | Judged and written in the same way, whatever today's method does |
+
+The results stay a simulation. They choose no method, change no limit, and a check that fails stays failed.
+
 ## Still to be written
 
 - From all runs the final form of the table "for and against".
