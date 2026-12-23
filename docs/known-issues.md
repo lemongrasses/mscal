@@ -17,6 +17,20 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-39 Timed by arrival, one short wait of the computer looks like an IMU gap; a test fails now and then because of it — open, found 2026-12-23
+
+- Seen: `LidarImuLive.TheRecordedStampsDoNotChangeTheVerdictOfAReplay` failed once in a suite on a loaded PC. It replays 8 s of a synthetic LiDAR + IMU recording twice at real speed, without and with the recorded
+  stamps, and compares. Without them one or two scans fewer counted (72 or 73 of 75; 74 with them), and the bar "IMU without gaps" was there (97 or 98 % of the scans): seven bars against six. ENOUGH was the same.
+- Cause, by reading the code: without stamps a sample is timed when it is handed on. When the program has to wait over 50 ms there (`data::kImuGapS`), that counts as an IMU gap, and each pair of scans across it is
+  left out. The bar is there only when a pair was left out. No sample was missing: 3201 both times.
+- Measured on this PC under load, 2026-12-23, the test alone again and again on four cores that it shared: beside seven of the longest tests 0 failures in 30 runs (load of the PC 17 to 40), beside the
+  tests that ran next to it when it first failed 0 in 40 (17 to 36), beside one test of the timing pass 1 in 30 (12 to 42; 37 at the failure). So the timing pass does not make it steady. What made the program wait was
+  not measured.
+- It is how the product counts times of arrival, not only the test. A replay with the recorded stamps does not have it: those times are the recording's (KI-28). KI-14 is the same question, late or lost, for what is
+  *said* about missing samples; there the device's stamps decide. The gaps that leave out pairs are those of the times used for calculating: with arrival times a wait counts there.
+- Not measured: whether it happens on the Jetson while recording. LiDAR + IMU cannot be collected live yet.
+- Open: a steady test needs a change of its body, or of how arrival times are taken.
+
 ## KI-37 A line of the board file with another indentation is dropped without a word — open, found 2026-12-23
 
 - Seen: EuRoC's `april_6x6.yaml` has all its fields indented by two blanks. A line `edgeMarginPx: 0` added at its end without the blanks was not read. There was no error and no warning; the default was used: 4 px at that time, instead of the 0 stated in the file.
