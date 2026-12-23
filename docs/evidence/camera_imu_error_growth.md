@@ -1,4 +1,4 @@
-# What makes the turning error of the rig grow over seconds: the plan, written before anything of it is computed (2026-12-23, 14:57; draft until the managing session accepts it)
+# What makes the turning error of the rig grow over seconds: the plan, written before anything of it is computed (2026-12-23, 14:57; accepted by the managing session as written, 2026-12-23, 15:00)
 
 **A lead, whatever comes out.** It was found by looking at stored data after the second simulated set had been stopped ([the comparison](camera_imu_comparison.md), "How it went"): the turning between two pictures against the gyro's is
 0.05 to 0.09 deg from one picture to the next on the rig, and 0.41 to 0.54 deg at 8 s apart. Nothing in use changes by it: the intrinsics with 2424 px stay until the owner has recorded again. Rig data, replay, no truth, and simulation with truth, each named.
@@ -43,3 +43,16 @@ foreshortened, and that hardly depends on the focal length. So the size to expec
 | The expected size is under the floor on a recording | "This recording cannot tell", and it does not count for either side |
 
 No focal length found here is put into use, and no result of the methods is corrected by it.
+
+## Details of step 4, fixed before its first number (2026-12-23, 15:01)
+
+Open in the plan and settled here. Script: `research/camera_imu/e39_error_growth.py`. They are not changed after a result; the same go for the rig.
+
+- **What was known before:** this is not the first look at the focal length on the rig. [The methods page](camera_imu_methods.md) has it from the distances along the view (rig 3: 1.15 % too long, rig 1: 1.0 %; "a lead, not proven"), and results with one 1.2 % shorter. The turning by axis has not been looked at.
+- **Edge:** a tag with any corner within 4 px of the picture's edge is left out whole. A picture needs 16 corners after that.
+- **Pairs:** each picture with those 0.5, 1.0, 1.5 and 2.0 s later, to within 25 ms.
+- **Fit:** camera turning = scale x gyro turning, by axis of the camera at the first picture. Huber, its size fixed at 0.3 deg for each axis. It starts 0.5 deg off about each axis, 5 ms off, and with no bias, not at the truth.
+- **What to expect** is calculated with the same pairs, corners and unknowns; only the corners are exact, and the turning of the poses they were made from stands in for the gyro's. It is written to a file before anything is measured.
+- **Reading the grid:** x and y each have to be 1 at exactly one place, straight between the steps, and each within 2 % of the truth. The grid goes from the wrong value given, so the truth is at -9.1 % (given +10 %) and +11.1 % (given -10 %). No crossing, or more than one, is a fail. A range that reaches the grid's end is open there; the grid is not widened.
+- **An empty check is called one:** if the scales to expect are within 0.02 of 1, "within 0.01 of the expected" says little, and only the 2 % counts as evidence.
+- Session 21's errors follow the pose and may look like a scale. If it fails by that, it is a stop.
