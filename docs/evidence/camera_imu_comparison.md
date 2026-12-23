@@ -466,7 +466,49 @@ By the rule nothing of sessions 11 to 16 was drawn, and no limit was moved.
 **Decided by the managing session, 2026-12-23, 14:57: no second set and no amendment. It is closed.** This simulation cannot be made like the rig in these respects, with the numbers above. A drift of unknown cause, added until the numbers come out, would say nothing about the methods.
 The first set keeps its warning. The comparison rests on the public recordings with a reference, on the rig, and on the owner's new recordings. What makes the error grow on the rig is looked at by itself: [the plan](camera_imu_error_growth.md).
 
-## For and against (written 2026-12-23, 15:08; draft until the rig runs with 4 px and 0 px and the owner's new recordings are in)
+## Rig 1 to 3 with tags at the picture's edge left out, and not (Rig, replay, **no truth**; 2026-12-23, 16:43)
+
+**Made with program f408d09, not with `next`, and the edge value was set in every run** (`edge_margin_px` 4 or 0; read back from each run's record). In `next` it is off by default. "4 px" leaves out tags with a corner within 4 px of the picture's edge (KI-35); "0 px" keeps them.
+Today's method 1.7.0, gyro attitude 1.2.0. The recordings were only read: 12870 files and folders listed before and after, the same names, sizes and times. The timing is as in the table of the rig above: rig 1's IMU and rig 2's camera by arrival, all else by the ROS driver's stamps.
+
+**No result is accepted, with any method, at either value.**
+
+| Recording | Method | Edge | Halves | Shift | Scale | From the tape's point | Checks that fail | Result moves, 4 against 0 px |
+|---|---|---|---|---|---|---|---|---|
+| **Rig 1** | Today | 4 px | 0.52 deg, 200.6 mm, 0.27 ms | -13.62 ms | 0.179 | 14.7 cm | turning, correlation, stated error, scale, halves (lever arm) | 0.222 deg, 14.1 mm, 1.13 ms |
+| | | 0 px | 1.04 deg, 219.1 mm, 1.05 ms | -12.48 ms | 0.152 | 16.1 cm | the same, and halves (turning) | |
+| | Refined | 4 px | 0.41 deg, 10.7 mm, 0.41 ms | -16.45 ms | 0.179 | 2.0 cm | turning, correlation, stated error, scale | 0.013 deg, 1.1 mm, 0.07 ms |
+| | | 0 px | 0.34 deg, 9.1 mm, 0.38 ms | -16.39 ms | 0.152 | 2.0 cm | the same | |
+| | Gyro attitude | 4 px | 0.42 deg, 12.5 mm, 0.56 ms | -15.91 ms | 0.999 | 2.4 cm | turning, correlation | 0.009 deg, 0.1 mm, 0.00 ms |
+| | | 0 px | 0.44 deg, 9.9 mm, 0.56 ms | -15.91 ms | 0.999 | 2.4 cm | the same | |
+| **Rig 2** | Today | 4 px | 1.56 deg, 223.0 mm, 8.07 ms | -32.50 ms | 0.181 | 37.9 cm | turning, correlation, stated error, scale, halves (all three) | 0.301 deg, 2.4 mm, 0.37 ms |
+| | | 0 px | 1.92 deg, 232.4 mm, 8.51 ms | -32.13 ms | 0.168 | 38.1 cm | the same | |
+| | Refined | 4 px | 2.36 deg, 518.2 mm, 8.49 ms | -33.65 ms | 0.181 | 28.3 cm | turning, correlation, stated error, scale, halves (all three) | **0.198 deg, 124.9 mm, 1.24 ms** |
+| | | 0 px | 2.40 deg, 524.8 mm, 8.38 ms | -32.41 ms | 0.168 | 40.8 cm | the same, and gravity | |
+| | Gyro attitude | 4 px | 0.11 deg, 13.7 mm, 1.63 ms | -30.00 ms | 0.977 | 1.3 cm | turning, correlation | 0.005 deg, 0.1 mm, 0.00 ms |
+| | | 0 px | 0.14 deg, 13.7 mm, 1.63 ms | -30.00 ms | 0.977 | 1.3 cm | the same | |
+| **Rig 3** | Today | 4 px | 0.82 deg, 685.4 mm, 3.83 ms | -20.38 ms | 0.147 | 6.2 cm | turning, stated error, gravity, scale, halves (lever arm) | 0.039 deg, 3.0 mm, 0.08 ms |
+| | | 0 px | 0.59 deg, 665.6 mm, 3.69 ms | -20.46 ms | 0.152 | 6.1 cm | the same | |
+| | Refined | 4 px | 0.11 deg, 14.4 mm, 0.05 ms | -21.38 ms | 0.147 | 2.4 cm | turning, stated error, scale | 0.005 deg, 0.3 mm, 0.01 ms |
+| | | 0 px | 0.11 deg, 14.2 mm, 0.05 ms | -21.38 ms | 0.152 | 2.4 cm | the same | |
+| | Gyro attitude | 4 px | 0.33 deg, 17.5 mm, 0.08 ms | -21.16 ms | 0.982 | 2.8 cm | turning | 0.052 deg, 0.1 mm, 0.01 ms |
+| | | 0 px | 0.33 deg, 17.9 mm, 0.08 ms | -21.16 ms | 0.982 | 2.8 cm | the same | |
+
+"Stated error" is advisory. The scale of the refined form is that of its start. The recordings against each other:
+
+| | Today, 4 / 0 px | Refined, 4 / 0 px | Gyro attitude, 4 / 0 px |
+|---|---|---|---|
+| Rig 1 and 2 | 0.53 deg, 237 mm / 0.79 deg, 225 mm | 0.68 deg, 296 mm / 0.84 deg, 419 mm | 0.30 deg, 11.3 mm / 0.29 deg, 11.2 mm |
+| Rig 1 and 3 | 0.93 deg, 102 mm / 0.95 deg, 116 mm | 0.38 deg, 3.7 mm / 0.37 deg, 3.6 mm | 0.30 deg, 10.1 mm / 0.33 deg, 10.0 mm |
+| Rig 2 and 3 | 0.77 deg, 332 mm / 0.93 deg, 336 mm | 0.51 deg, 297 mm / 0.71 deg, 421 mm | 0.23 deg, 17.4 mm / 0.25 deg, 17.3 mm |
+
+- **The edge tags do not decide anything here.** No recording passes by leaving them out, and the picture of the three methods is the same. Two checks change, both on results that fail anyway: the halves' turning of today's method on rig 1 (1.04 -> 0.52 deg, limit 1) and gravity of the refined form on rig 2.
+- **Gyro attitude hardly feels them** (at most 0.052 deg, 0.1 mm). Nor does the refined form on rig 1 and 3 (1.1 mm). What moves much, today's method on rig 1 and the refined form on rig 2, are results that do not hold together anyway.
+- Only 1 to 7 pictures a recording are lost by it. Which value is nearer to the truth is not known.
+- **Against the older rig table** (1.6.0 and 1.0.0, edge tags kept): today's method in both forms is unchanged at 0 px. **Gyro attitude changed on rig 2 between 1.0.0 and 1.2.0:** time shift -28.75 -> -30.00 ms, the halves' time shifts 0.59 -> 1.63 ms apart, lever arm moved by 1.7 mm. Its three recordings are now
+  within 17.4 mm of each other, before 14.8. Rig 1 moved by 0.1 mm, rig 3 by 1.0 mm. The likely cause is the 6 sigma rule, off since 1.1.0; it was not tested on rig 2 by itself. So on rig 2 its time shift depends by more than a millisecond on how doubtful pictures are treated.
+
+## For and against (written 2026-12-23, 15:08; rig numbers brought up to version 1.2.0 the same day; a draft until the owner's new recordings are in)
 
 **No choice is made here.** It takes the place of the earlier table "What the numbers so far show", which is kept as it was. All numbers are the program's and stand in the tables above, unless "research" (Python) is written. "Distance" is from the truth or the published reference.
 
@@ -487,8 +529,8 @@ The first set keeps its warning. The comparison rests on the public recordings w
 | | For | Against |
 |---|---|---|
 | **Today** | Nearest or near it on the clean recordings with a reference. The one used so far. Quick (27 s for a simulated session) | On all three rig recordings the halves are 219 to 666 mm apart and the scale is 0.15 to 0.17 where 1 is right; more checks fail than with gyro attitude. The least exact turning on EuRoC |
-| **Today, refined** | Nearest on EuRoC. Not shown worse than gyro attitude in any recording with a reference, and nearer in the lever arm on TUM-VI. Rig 1 and rig 3 agree best with it: 3.6 mm | **Rig 2, timed by arrival: halves 525 mm apart**, 42 cm from the other two, 41 cm from the tape. The scale is that of its start, so the check fails on the rig. Slowest (215 s against 27 and 32) |
-| **Gyro attitude** | The only one that holds on all three rig recordings: halves 9.9 to 17.8 mm, scale 0.98 to 1.00, the three within 15 mm of each other, 1.4 to 2.7 cm from the tape. Fails only the checks on turning and correlation, which the recordings fail with all methods (correlation on rig 1 and 2) | Further than today's in the lever arm on TUM-VI (four of four) and on the plain simulated recordings (twice as far). Further than the refined form in turning on EuRoC. Time shift on EuRoC -0.45 ms where about 0 is expected. New; its settings were tuned on some of the simulated data; never used by anyone yet |
+| **Today, refined** | Nearest on EuRoC. Not shown worse than gyro attitude in any recording with a reference, and nearer in the lever arm on TUM-VI. Rig 1 and rig 3 agree best with it: 3.6 mm | **Rig 2, timed by arrival: halves 525 mm apart**, 42 cm from the other two, 41 cm from the tape; leaving out a few tags at the edge moves it by 125 mm. The scale is that of its start, so the check fails on the rig. Slowest (215 s against 27 and 32) |
+| **Gyro attitude** | The only one that holds on all three rig recordings: halves 9.9 to 17.9 mm, scale 0.98 to 1.00, the three within 17.4 mm of each other, 1.3 to 2.8 cm from the tape. Fails only the checks on turning and correlation, which the recordings fail with all methods (correlation on rig 1 and 2) | Further than today's in the lever arm on TUM-VI (four of four) and on the plain simulated recordings (twice as far). Further than the refined form in turning on EuRoC. Time shift on EuRoC -0.45 ms where about 0 is expected; on rig 2 it moved by 1.3 ms from version 1.0.0 to 1.2.0. New; its settings were tuned on some of the simulated data; never used by anyone yet |
 
 **How far to trust it**
 
@@ -507,5 +549,4 @@ The first set keeps its warning. The comparison rests on the public recordings w
 ## Still to be written
 
 - The table "for and against" in its final form: a draft stands above.
-- Rig 1 to 3 with the tags at the picture's edge left out and not (KI-35).
 - The owner's new recordings. The choice waits for them.
