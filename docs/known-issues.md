@@ -25,6 +25,7 @@ The page is laid out for the type of an Ubuntu desktop: Ubuntu, 11 pt at 96 dpi,
 - **A warning below the headline**, in the lowest window (1016 wide, about 459 high): its end lies below the edge and one has to scroll. By 7 px with DejaVu Sans at 19 px; by 42 px at 21 px, and there "The focal length may be wrong." is out of sight before "Use this result"
   is pressed. The sign and the beginning stay in sight. With Ubuntu at 21 px too; at 20 px it fits.
 - **The words of the picture "tilt"** in the narrowest panel (318 px wide), with DejaVu Sans: a little higher than their place at 19 px, all of it still to be seen; at 21 px they take four lines, the lower edge of the last is cut, and the picture gets smaller. Nothing overlaps, and the words can be read.
+- **At 110 dpi**, 21 px with Ubuntu and 22 px with DejaVu Sans: the warning with a result that is out of date ends 26 and 31 px below the edge in the lowest window. The longest hints take four lines instead of three, with DejaVu Sans only.
 - The height is not all: with a wider family (DejaVu Math TeX Gyre) the drawing was not whole at 1280×640 even at 17 px.
 - **Not known: the type on the rig's own screen** (`docs/release-candidate.md`, B4d).
 - The tests of these places set type 17 px high themselves. So they show that the page holds on the desktop's type, and nothing about larger type.
