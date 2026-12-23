@@ -108,6 +108,7 @@ struct CollectVerdict {
   Instruction ask;                 // ... of this. Ask::Other: `next` has words of its own
   std::optional<int> corner;       // intrinsics: `next` asks for this one, as RadialReach::quarter_px counts them
   std::vector<std::string> notes;  // what will limit the result even when the bars are full
+  bool too_short = false;          // camera + IMU: recorded for less than the time asked for (bar "time")
 };
 
 // Enough: what the validation checks later and the pictures can already tell: tilt (pose_diversity), corners
@@ -158,19 +159,20 @@ class ClockWatch {
 CollectVerdict judge_lidar_imu(const LidarImuCaptureStatus& status);
 // What to do about a check of the validation that did not pass, in one plain sentence (check_advice; "" when unknown). A
 // skipped one gives its own reason: nothing was measured, so nothing to collect better.
-std::string collect_advice(CollectKind kind, const model::CheckResult& check);
+// `too_short`: as CollectVerdict::too_short.
+std::string collect_advice(CollectKind kind, const model::CheckResult& check, bool too_short = false);
 
 // A validated result as the page shows it.
 struct CollectResult {
   bool passed = false;
   std::vector<CollectBar> bars;      // what did not pass, and the few numbers that say how good it is
-  std::vector<std::string> advice;   // what to do about what did not pass; empty when it passed
+  std::vector<std::string> advice;   // what to do about what did not pass, each thing once; empty when it passed
   std::vector<std::string> notes;    // collect_result_notes()
   std::vector<std::string> details;  // the exact words of the checks that did not pass
   CollectMap map;                    // camera only
   Missing missing = Missing::Nothing;  // what the first of `advice` is about, when there is a name for it
 };
-CollectResult collect_result(CollectKind kind, const model::Run& run, const model::Validation& validation);
+CollectResult collect_result(CollectKind kind, const model::Run& run, const model::Validation& validation, bool too_short = false);
 
 // What else to know about a result, none of it deciding: pictures chosen by hand, and for camera-IMU how little unbroken
 // motion the lever arm had (lever_arm_support, when it is below its limit).

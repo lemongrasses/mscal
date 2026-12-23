@@ -235,13 +235,14 @@ void draw_gaps(QPainter& g, const QFont& f, double unit) {
 }
 
 // Two recordings on one line of time that have no moment in common. Which was first is not known here: an example.
-void draw_times_apart(QPainter& g, const QFont& f, double unit, bool lidar) {
+void draw_times_apart(QPainter& g, const QFont& f, double unit, bool lidar, bool named) {
   g.setPen(Qt::NoPen);
   g.setBrush(kWords), g.drawRect(QRectF(0.3, 1.0, 1.35, 0.3));
   g.setBrush(kWords), g.drawRect(QRectF(2.35, 1.75, 1.35, 0.3));
   g.setPen(missing()), g.setBrush(Qt::NoBrush);
   g.drawLine(QPointF(1.65, 0.8), QPointF(1.65, 2.35)), g.drawLine(QPointF(2.35, 0.8), QPointF(2.35, 2.35));
   g.setPen(plain(kQuiet, 0.04)), g.drawLine(QPointF(0.25, 2.45), QPointF(3.75, 2.45));
+  if (!named) return;  // no room for the names: the sentence has them
   g.save();
   g.resetTransform();
   g.setFont(f), g.setPen(kWords);
@@ -261,9 +262,9 @@ void MissingPicture::show_for(Missing m, std::optional<int> axis, bool lidar) {
   setVisible(what_ != Missing::Nothing);
 }
 
-// As high as nearly five lines of the sentence beside it.
+// As high as nearly five lines of the sentence beside it; small, as nearly three.
 void MissingPicture::fit() {
-  const double unit = 4.8 * QFontMetricsF(font()).height() / kHigh;
+  const double unit = (small_ ? 2.8 : 4.8) * QFontMetricsF(font()).height() / kHigh;
   setFixedSize(static_cast<int>(std::ceil(kWide * unit)), static_cast<int>(std::ceil(kHigh * unit)));
 }
 
@@ -293,7 +294,7 @@ void MissingPicture::paintEvent(QPaintEvent*) {
     case Missing::Turning: return draw_turning(g, f, unit, axis_);
     case Missing::Pushing: return draw_pushing(g, f, unit);
     case Missing::ImuWithoutGaps: return draw_gaps(g, f, unit);
-    case Missing::CommonTime: return draw_times_apart(g, f, unit, lidar_);
+    case Missing::CommonTime: return draw_times_apart(g, f, unit, lidar_, !small_);
   }
 }
 

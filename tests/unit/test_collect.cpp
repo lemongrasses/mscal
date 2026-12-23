@@ -524,9 +524,33 @@ TEST(CollectResultTest, AFailedCheckIsSaidInPlainWords) {
   EXPECT_EQ(said("", "", 0.8), today);
   EXPECT_EQ(said("it has no times of its own", "as the setting asks", 0.8), today);
   EXPECT_EQ(said("its clock does what no table knows", "", 0.8), today);
-  EXPECT_EQ(said("its ROS stamp jumps", "", 0.3), today);  // that low is another motion
+  const std::string far = collect_advice(CollectKind::CameraImu, check("correlation_peak", S::Failed, 0.3, 0.9, ">=", ""));
+  EXPECT_EQ(far, today + " Far too low: check that both are on the same rig.");
+  EXPECT_EQ(today.find("Far too low"), std::string::npos);
+  EXPECT_EQ(said("its ROS stamp jumps", "", 0.3), far);  // that low is another motion
+  EXPECT_EQ(said("", "", 0.49), far);
+  EXPECT_EQ(said("", "", 0.5), today);
   run.diagnostics = Json::object();  // a run from before the streams' clocks were recorded
   EXPECT_EQ(collect_result(CollectKind::CameraImu, run, v).advice, std::vector<std::string>{today});
+
+  // Each thing to do once, the one that says more; "record longer" only of a recording that is shorter than asked for.
+  const auto to_do = [&](std::vector<const char*> failed, double seconds) {
+    v.checks.clear();
+    for (const char* id : failed) v.checks.push_back(check(id, S::Failed, 1.0, 0.1, "<=", ""));
+    return collect_result(CollectKind::CameraImu, run, v, judge_camera_imu({}, seconds).too_short).advice;
+  };
+  using Said = std::vector<std::string>;
+  const std::string push = "Move the rig more along every axis as well as turning it", turn = "The two halves of the recording disagree: check the IMU's timestamps";
+  for (const auto& both : {std::vector<const char*>{"trajectory_scale", "segment_translation_diff"}, {"segment_translation_diff", "trajectory_scale"}}) {
+    EXPECT_EQ(to_do(both, 306), Said{push + "."});
+    EXPECT_EQ(to_do(both, 60), Said{push + "."});
+    EXPECT_EQ(to_do(both, 59.9), Said{push + ", and record longer."});
+  }
+  EXPECT_EQ(to_do({"trajectory_scale"}, 40), Said{push + "."});
+  EXPECT_EQ(to_do({"segment_rotation_diff"}, 306), Said{turn + "."});
+  EXPECT_EQ(to_do({"segment_rotation_diff"}, 40), Said{turn + " and record longer."});
+  EXPECT_EQ(to_do({"trajectory_scale", "segment_rotation_diff", "segment_translation_diff"}, 40), (Said{push + ", and record longer.", turn + " and record longer."}));
+  EXPECT_EQ(collect_result(CollectKind::CameraImu, run, v).advice.size(), 2u);
 
   // Camera: the circles of the area of use, and the corners counted as while collecting.
   run.result = {{"width", 640}, {"height", 480}};

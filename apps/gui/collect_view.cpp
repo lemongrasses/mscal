@@ -367,7 +367,7 @@ void CollectView::paintEvent(QPaintEvent*) {
 
 // ================================================================ bars
 
-// A bar with the limit marked on it when that is not its end.
+// A bar with the limit marked on it: at its end where full is the goal, before it for an error.
 class CollectMeter : public QWidget {
  public:
   explicit CollectMeter(QWidget* parent = nullptr) : QWidget(parent) { setMinimumWidth(kLeast), setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed); }
@@ -390,15 +390,15 @@ class CollectMeter : public QWidget {
     round.addRoundedRect(all, h / 2, h / 2);
     g.setClipPath(round);
     g.fillRect(all, ink.track);
-    g.fillRect(QRectF(0, 1, width() * std::clamp(b_.progress, 0.0, 1.0), h), b_.ok ? ink.met : b_.required ? ink.open : ink.advisory);
+    // Full is where the mark begins, so that it never covers the little that is missing.
+    const double mark = std::min(width() * b_.limit_at - 1.5, width() - 3.0), full = b_.limit_at < 1 ? width() : mark;
+    g.fillRect(QRectF(0, 1, full * std::clamp(b_.progress, 0.0, 1.0), h), b_.ok ? ink.met : b_.required ? ink.open : ink.advisory);
     g.setClipping(false);
     g.setBrush(Qt::NoBrush), g.setPen(QPen(ink.edge, 1));  // so that its end is seen
     g.drawRoundedRect(all.adjusted(0.5, 0.5, -0.5, -0.5), h / 2, h / 2);
     g.setPen(Qt::NoPen);
-    if (b_.limit_at < 1) {
-      g.setBrush(ink.limit);
-      g.drawRect(QRectF(width() * b_.limit_at - 1.5, 0, 3, height()));
-    }
+    g.setBrush(ink.limit);
+    g.drawRect(QRectF(mark, 0, 3, height()));
   }
 
  private:

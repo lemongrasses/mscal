@@ -569,7 +569,7 @@ void SimplePage::set_stage(Stage s) {
 }
 
 void SimplePage::show_idle() {
-  collected_.clear();
+  collected_.clear(), too_short_ = false;
   show_bars({});
   show_pose(std::nullopt);
   const auto* s = slot(kind_);
@@ -822,12 +822,13 @@ void SimplePage::fit_side() {
   if (side_->size() != side_was_) fit_missing();  // not for a scroll bar: what the user unfolds never takes the drawing away
 }
 
-// The sentence says it all: a drawing that alone would make the panel longer than the window gives way to it.
+// A drawing that alone would make the panel longer than the window is drawn small, and gives way to the sentence, which says it all, where
+// that is still too much.
 void SimplePage::fit_missing() {
   side_was_ = side_->size();
   if (missing_->shown() == engine::Missing::Nothing) return;
-  const auto fits = [&](bool drawn) {
-    missing_->setVisible(drawn), panel_->set_hint(hint_->text());
+  const auto fits = [&](bool drawn, bool small = false) {
+    missing_->set_small(small), missing_->setVisible(drawn), panel_->set_hint(hint_->text());
     QWidget* all = side_->widget();
     auto inside = all->findChildren<QWidget*>();  // a parent comes before what is in it
     std::reverse(inside.begin(), inside.end());
@@ -838,7 +839,7 @@ void SimplePage::fit_missing() {
     const int unfolded = details_->isHidden() ? 0 : details_->heightForWidth(details_->width()) + panel_->layout()->spacing();
     return all->heightForWidth(side_->width()) - unfolded <= side_->height();
   };
-  if (!fits(true) && !fits(false)) return void(fits(true));  // it is longer in any case
+  if (!fits(true) && !fits(true, true) && !fits(false, true)) return void(fits(true));  // it is longer in any case
   // Qt judges by the width beside a scroll bar that is still there from what was shown before, and may keep one that nothing needs.
   if (details_->isHidden()) side_->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff), side_->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
 }
@@ -908,7 +909,7 @@ void SimplePage::poll() {
 }
 
 void SimplePage::show_status(const engine::CollectStatus& s) {
-  collected_ = s.verdict.bars;
+  collected_ = s.verdict.bars, too_short_ = s.verdict.too_short;
   show_bars(collected_);
   view_->set_map(s.verdict.map);
   view_->set_turns(s.verdict.turns, s.state == CollectState::Recording ? s.verdict.ask.ask : engine::Ask::Other, kind_);  // nothing to do any more after Stop
@@ -990,7 +991,7 @@ void SimplePage::run_task(const std::string& id) {
   if (!run.ok()) return say("Cannot compute", Tone::Failed, qs(run.error().message));
   run_ = run.value();
   // The bars of the recording stay beside the result; a result calculated from the review has none of this session.
-  if (!collector_) collected_.clear();
+  if (!collector_) collected_.clear(), too_short_ = false;
   show_bars(collected_);
   set_stage(Stage::Computing);
   say("Computing…", Tone::Busy, "");
@@ -1031,7 +1032,7 @@ void SimplePage::poll_compute() {
 }
 
 void SimplePage::show_result(const model::Run& run, const model::Validation& val) {
-  const auto result = engine::collect_result(kind_, run, val);
+  const auto result = engine::collect_result(kind_, run, val, too_short_);
   show_bars(collected_, result.bars);
   view_->settle(result.map);
   view_->set_turns(std::nullopt);
@@ -1047,7 +1048,7 @@ void SimplePage::show_result(const model::Run& run, const model::Validation& val
   }
   if (!result.passed) {
     // One thing to do; what else there is follows smaller.
-    failed(advice.isEmpty() ? "Collect again." : advice.front(), (advice.size() > 1 ? "Also: " + advice.mid(1, 2).join("\n") : QString()).split('\n', Qt::SkipEmptyParts) + notes, result.missing);
+    failed(advice.isEmpty() ? "Collect again." : advice.front(), (advice.size() > 1 ? QStringList{"Also: " + advice.mid(1, 2).join(" ")} : QStringList()) + notes, result.missing);
     show_pose(pose);
     warn(run, val, details);
     set_details(details);

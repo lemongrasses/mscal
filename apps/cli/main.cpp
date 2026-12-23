@@ -1180,7 +1180,7 @@ int main(int argc, char** argv) {
     auto val = eng->validate(done.value().id, mscal::model::ValidationMode::Acceptance);
     if (!val.ok()) { rc = fail(val.error()); return; }
     std::cout << "validation " << val.value().id << ": " << en::outcome_text(*eng, val.value()) << "\n";
-    const auto result = en::collect_result(req.kind, done.value(), val.value());
+    const auto result = en::collect_result(req.kind, done.value(), val.value(), st.verdict.too_short);
     for (const auto& b : result.bars) std::printf("  %-22s %s %s\n", b.label.c_str(), b.ok ? "ok " : "NO ", b.text.c_str());
     for (const auto& a : result.advice) std::cout << "  to do: " << a << "\n";
     const auto pose = en::sensor_pose(*eng, done.value(), &val.value());

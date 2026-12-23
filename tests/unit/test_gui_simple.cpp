@@ -1294,7 +1294,7 @@ TEST(MissingPictures, StandBesideTheSentenceAndNeverInstead) {
     bool lidar = false;
   };
   const char* turning = "Turn the rig back and forth more about the IMU's y axis: nod it up and down.";
-  std::vector<QImage> seen;
+  std::vector<QImage> seen, seen_small;
   for (const Case& c : {Case{"nothing", Missing::Nothing, "Collect again."}, {"tilt", Missing::Tilt, "Tilt the board more, in every direction: the pictures show it too flat to the camera."},
                         {"corners", Missing::Corners, "Bring the board right into the corners and edges of the picture."},
                         {"area", Missing::Area, "Move the board over more of the picture."},
@@ -1303,7 +1303,7 @@ TEST(MissingPictures, StandBesideTheSentenceAndNeverInstead) {
                         {"turning", Missing::Turning, "Turn the rig more, about every axis."}, {"turning_y", Missing::Turning, turning, 1},
                         {"pushing", Missing::Pushing, "Move the rig more along every axis as well as turning it."},
                         {"gaps", Missing::ImuWithoutGaps, "The IMU's data keeps breaking off. Stop, check its cable and driver, close other programs and collect again."},
-                        {"whole_board", Missing::WholeBoard, "Camera and IMU do not show the same motion well enough: turn more slowly and keep the whole board in view. Far too low: check that both are on the same rig."},
+                        {"whole_board", Missing::WholeBoard, "Camera and IMU do not show the same motion well enough: turn more slowly and keep the whole board in view."},
                         {"times", Missing::CommonTime, "Camera and IMU times do not overlap."}, {"times_lidar", Missing::CommonTime, "LiDAR and IMU times do not overlap.", {}, true}}) {
     SCOPED_TRACE(c.name);
     drawing->show_for(c.missing, c.axis, c.lidar), panel.set_hint(c.words);
@@ -1321,6 +1321,16 @@ TEST(MissingPictures, StandBesideTheSentenceAndNeverInstead) {
       EXPECT_TRUE(hint->parentWidget()->rect().contains(drawing->geometry()));
       if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) EXPECT_TRUE(panel.grab().save(QString("%1/missing_%2_%3.png").arg(dir, c.name).arg(width)));
     }
+    // Small, where there is little room: still told apart from the rest, and never higher than three lines.
+    drawing->set_small(true), QApplication::processEvents();
+    EXPECT_LT(drawing->height(), 3 * QFontMetrics(drawing->font()).height());
+    if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) EXPECT_TRUE(panel.grab().save(QString("%1/missing_%2_small.png").arg(dir, c.name)));
+    const QImage little = drawing->grab().toImage().convertToFormat(QImage::Format_Grayscale8);
+    if (!c.lidar) {  // two sensors without a common time: small, it has no room for their names
+      for (const auto& other : seen_small) EXPECT_NE(little, other);
+      seen_small.push_back(little);
+    }
+    drawing->set_small(false), QApplication::processEvents();
     const QImage p = drawing->grab().toImage();
     int orange = 0, green = 0;
     for (int y = 0; y < p.height(); ++y) {
@@ -1451,7 +1461,7 @@ TEST_F(GuiSimple, ADrawingOfWhatIsMissingBringsNoScrollBar) {
       auto& n = seen[height];
       ++n.all, n.gave_way += !drawn;
       if (without > 0) ++n.longer, n.grew = std::max(n.grew, with - without);
-      if (with > 0) printf("%s at 1280 x %d: too long by %d px, without the drawing %d px: %s\n", name.c_str(), height, with, without, drawn ? "drawn" : "in words only");
+      if (with > 0) printf("%s at 1280 x %d: too long by %d px, without the drawing %d px: %s\n", name.c_str(), height, with, without, drawn ? still->small() ? "drawn small" : "drawn" : "in words only");
     }
   };
   engine::CameraImuCaptureStatus met;
@@ -1509,6 +1519,67 @@ TEST_F(GuiSimple, ADrawingOfWhatIsMissingBringsNoScrollBar) {
   for (const auto& [height, n] : seen) {
     printf("1280 x %d: %d states, %d in words only; %d have a scroll bar without the drawing too, and it adds %d px at most\n", height, n.all, n.gave_way, n.longer, n.grew);
     EXPECT_GT(n.all, 40);
+  }
+}
+
+// The rig's recording of 2026-12-23: three checks failed, 306 s where 60 are asked for. Each thing to do is said once, and only what the
+// numbers call for.
+TEST_F(GuiSimple, AResultThatFailedSaysEachThingToDoOnce) {
+  const ui_test::TypeOfHeight desktop(ui_test::kDesktopType);
+  open_with_board();
+  page().choose(engine::CollectKind::CameraImu);
+  engine::CameraImuCaptureStatus met;
+  met.frames_seen = met.frames_detected = met.frames_in_area = 900, met.rate_rms = {0.44, 0.52, 0.39}, met.excitation = {0.35, 0.4, 0.5};
+  met.intrinsics_adopted = met.enough = met.stretches_enough = true, met.imu_support = 1, met.correlation = 0.97;
+  const auto show = [&](double seconds, double alike) {
+    engine::CollectStatus st;
+    st.state = engine::CollectState::Ready, st.verdict = engine::judge_camera_imu(met, seconds), st.elapsed_s = seconds;
+    page().show_status(st);
+    model::Validation v;
+    v.outcome = model::Outcome::Failed;
+    const auto add = [&](const char* id, double value, double limit, const char* comparator, bool ok) {
+      model::CheckResult c;
+      c.id = id, c.value = value, c.threshold = limit, c.comparator = comparator, c.status = ok ? model::CheckStatus::Passed : model::CheckStatus::Failed;
+      v.checks.push_back(c);
+    };
+    add("rotational_excitation", 0.35, 0.2, ">=", true), add("correlation_peak", alike, 0.9, ">=", false), add("residual_rms", 0.02, 0.1, "<=", true);
+    add("trajectory_scale", 0.402, 0.03, "<=", false), add("segment_translation_diff", 0.027, 0.02, "<=", false);
+    page().show_result(mscal::testing::pose_run("camera_imu"), v);
+    for (int i = 0; i < 10; ++i) QApplication::processEvents();
+  };
+  const std::string slowly = "Camera and IMU do not show the same motion well enough: turn more slowly and keep the whole board in view.";
+  const std::string push = "Also: Move the rig more along every axis as well as turning it";
+  const auto notes = [&] { return text("simple_notes"); };
+  for (const int height : {670, 720, 1000}) {
+    w_->resize(height == 1000 ? 1800 : 1280, height);
+    show(306, 0.87);
+    shot(("rig_" + std::to_string(height)).c_str());
+    EXPECT_EQ(text("simple_hint"), slowly);
+    EXPECT_EQ(notes().substr(0, notes().find("\n")), push + ".");
+    EXPECT_EQ(notes().find("longer"), std::string::npos) << notes();
+    EXPECT_EQ(notes().find("Move the rig", push.size()), std::string::npos) << notes();
+  }
+  show(40, 0.3);  // too short, and another motion altogether
+  EXPECT_EQ(text("simple_hint"), slowly + " Far too low: check that both are on the same rig.");
+  EXPECT_EQ(notes().substr(0, notes().find("\n")), push + ", and record longer.");
+  shot("rig_short");
+  w_->resize(1280, 670);  // where the bars are shortest
+  show(306, 0.87);
+  // The limit is marked on every bar: at the end where full is the goal, and before it for an error.
+  for (const char* id : {"result_correlation_peak", "result_rotational_excitation", "result_residual_rms", "bar_time"}) {
+    if (std::string(id) == "bar_time") w_->findChild<QPushButton*>("bar_title")->click(), QApplication::processEvents();
+    auto* meter = page().findChild<QWidget*>(id);
+    ASSERT_NE(meter, nullptr) << id;
+    const QImage p = meter->grab().toImage();
+    int from = -1, to = -1;
+    for (int x = 0; x < p.width(); ++x) {
+      if (p.pixelColor(x, p.height() / 2).lightness() < 60) from = from < 0 ? x : from, to = x;
+    }
+    const bool error = std::string(id) == "result_residual_rms";
+    EXPECT_NEAR(from, error ? p.width() * 2 / 3 - 1 : p.width() - 3, 2) << id;
+    EXPECT_NEAR(to - from, 2, 1) << id;
+    // What little is missing at 0.87 of 0.90 is seen beside the mark.
+    if (std::string(id) == "result_correlation_peak") EXPECT_NE(p.pixelColor(from - 2, p.height() / 2), p.pixelColor(p.width() / 2, p.height() / 2));
   }
 }
 

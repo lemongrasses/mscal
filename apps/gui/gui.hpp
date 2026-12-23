@@ -731,6 +731,8 @@ class MissingPicture : public QWidget {
   // axis: of the IMU, when one is named; else every axis is marked. Hidden when nothing is to be drawn.
   void show_for(engine::Missing m, std::optional<int> axis = {}, bool lidar = false);
   engine::Missing shown() const { return what_; }
+  void set_small(bool on) { if (on != small_) small_ = on, fit(), update(); }  // where there is little room
+  bool small() const { return small_; }
 
  protected:
   void paintEvent(QPaintEvent* e) override;
@@ -740,7 +742,7 @@ class MissingPicture : public QWidget {
   void fit();
   engine::Missing what_ = engine::Missing::Nothing;
   std::optional<int> axis_;
-  bool lidar_ = false;
+  bool lidar_ = false, small_ = false;
 };
 
 // The newest picture with the board's corners, or a text while there is none. Over it, for the camera, the map of the
@@ -982,6 +984,7 @@ class SimplePage : public Page {
   QPlainTextEdit* command_;
   CollectBars *result_bars_, *bars_;
   std::vector<engine::CollectBar> collected_;  // of the recording the result is from; shown beside it
+  bool too_short_ = false;                     // that recording
   QPushButton* details_btn_;
   QLabel* details_;
   QTimer timer_;
