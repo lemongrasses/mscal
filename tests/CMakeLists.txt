@@ -1,8 +1,8 @@
 include(GoogleTest)
 
-# mscal_add_test(<name> SOURCES <files...> LIBS <targets...> [LABEL <label>] [TIMING <Suite.Test>])
+# mscal_add_test(<name> SOURCES <files...> LIBS <targets...> [LABEL <label>] [TIMING <Suite.Test>[:<Suite.Test>...]])
 # Label "timing": the test depends on real time (a source at its own rate, a killed process, a deadline).
-# scripts/ci_tests.sh runs those in a pass of their own, after the heavy tests. TIMING: only this test of the program.
+# scripts/ci_tests.sh runs those in a pass of their own, after the heavy tests. TIMING: only these tests of the program.
 function(mscal_add_test name)
   cmake_parse_arguments(T "" "LABEL;TIMING" "SOURCES;LIBS;ENVIRONMENT;ENVIRONMENT_MODIFICATION" ${ARGN})
   add_executable(${name} ${T_SOURCES})
