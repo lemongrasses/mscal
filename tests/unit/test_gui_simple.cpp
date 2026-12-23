@@ -30,6 +30,7 @@
 
 #include "collect_scene.hpp"
 #include "gui.hpp"
+#include "rig_drawing.hpp"
 #include "look.hpp"
 #include "gui_test_util.hpp"
 #include "lidar_imu_scene.hpp"
@@ -1103,6 +1104,57 @@ TEST(CollectViewTurns, EachThingAskedForHasItsOwnMovement) {
   }
   view.set_turns(std::nullopt);
   EXPECT_FALSE(picture.moving());
+}
+
+// The IMU's axes are drawn as a right-handed set, as they are printed on one, in the rings and in the moving symbol beside them.
+TEST(CollectViewTurns, TheAxesAreRightHandedInBothDrawings) {
+  using engine::Ask;
+  using engine::CollectKind;
+  const QPointF x = rig::from_above({1, 0, 0}), y = rig::from_above({0, 1, 0}), z = rig::from_above({0, 0, 1});
+  // Seen from where all three come towards us, x, y, z follow each other against the clock. Down is positive on the screen.
+  const auto against_the_clock = [](const QPointF& a, const QPointF& b) { return a.x() * b.y() - a.y() * b.x() < 0; };
+  EXPECT_TRUE(against_the_clock(x, y));
+  EXPECT_TRUE(against_the_clock(y, z));
+  EXPECT_TRUE(against_the_clock(z, x));
+  // And both drawings are drawn so: the axis asked for, the only orange, lies on its side of each.
+  ui_test::App app;
+  ui_test::TypeOfHeight type(ui_test::kDesktopType);
+  CollectView view;
+  view.show_turns_only();
+  view.resize(760, CollectView::turns_height());
+  view.show();
+  const auto orange_from = [](const QImage& p, const QRect& in, const QPointF& middle) {
+    QPointF sum;
+    int n = 0;
+    for (int v = in.top(); v <= in.bottom(); ++v) {
+      for (int u = in.left(); u <= in.right(); ++u) {
+        const QColor c = p.pixelColor(u, v);
+        if (c.red() > 200 && c.green() > 120 && c.green() < 180 && c.blue() < 60) sum += QPointF(u, v), ++n;
+      }
+    }
+    EXPECT_GT(n, 40);
+    return n ? sum / n - middle : QPointF();
+  };
+  auto& picture = const_cast<TurnPicture&>(view.turn_picture());
+  for (int a = 0; a < 3; ++a) {
+    SCOPED_TRACE(a);
+    engine::CollectTurns t;
+    t.next = a;
+    view.set_turns(t, Ask::TurnFaster, CollectKind::LidarImu);
+    QApplication::processEvents();
+    picture.show_at(0);
+    const QImage all = view.grab().toImage(), symbol = picture.grab().toImage();
+    if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) EXPECT_TRUE(all.save(QString("%1/axes_%2.png").arg(dir).arg("xyz"[a])));
+    // The middles as the drawings place them: 0.95 and 0.62 of the panel's height of 120, 4 from the corner; the middle of the widget.
+    const QPointF rings = orange_from(all, QRect(0, 0, 226, all.height()), {4 + 0.95 * 120, 4 + 0.62 * 120});
+    const int under = QFontMetrics(picture.font()).height() + 2;  // the words are not looked at, nor "faster" at the top right
+    const QPointF box = orange_from(symbol, QRect(20, 0, symbol.width() - 80, symbol.height() - under), {symbol.width() / 2.0, 0.57 * (symbol.height() - under)});
+    for (const QPointF& at : {rings, box}) {
+      if (a == 0) EXPECT_TRUE(at.x() < -8 && at.y() > 0) << at.x() << " " << at.y();
+      if (a == 1) EXPECT_TRUE(at.x() > 8 && at.y() > 0) << at.x() << " " << at.y();
+      if (a == 2) EXPECT_TRUE(std::abs(at.x()) < 8 && at.y() < -8) << at.x() << " " << at.y();
+    }
+  }
 }
 
 TEST(CollectViewLegend, TheBoxesKeepTheirOwnColourBesideABadge) {

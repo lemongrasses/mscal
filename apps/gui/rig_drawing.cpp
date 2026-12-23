@@ -33,6 +33,8 @@ Eye from_behind(double around, double above) {
   return eye({-std::sin(around) * std::cos(above), std::sin(above), std::cos(around) * std::cos(above)}, above);
 }
 
+QPointF from_above(const V& p) { return {0.866 * (p[1] - p[0]), 0.5 * (p[0] + p[1]) - p[2]}; }
+
 void draw_camera(QPainter& g, const Place& on, const Eye& eye, int axis, double angle) {
   const QPen edge(QColor("#202124"), 1.2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
   const auto at = [&](double x, double y, double z) { return turned({x, y, z}, axis, angle); };

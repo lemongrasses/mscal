@@ -108,7 +108,7 @@ void draw_camera_turn(QPainter& g, const QRectF& room, const QFont& font, int ax
 void draw_axes_turn(QPainter& g, const QRectF& room, const QFont& font, int axis, const Moment& m) {
   const double L = 0.30 * room.height(), line = QFontMetricsF(font).height();
   const QPointF o(room.width() / 2, 0.57 * room.height());
-  const auto on = [&](const V& p) { return o + L * QPointF(0.866 * (p[0] - p[1]), 0.5 * (p[0] + p[1]) - p[2]); };
+  const auto on = [&](const V& p) { return o + L * rig::from_above(p); };
   const auto near = [](const V& p) { return p[0] + p[1] + p[2]; };
   const auto a = static_cast<std::size_t>(axis);
   const double angle = kSwing * M_PI / 180 * m.angle;

@@ -15,6 +15,7 @@
 
 #include "gui.hpp"
 #include "look.hpp"
+#include "rig_drawing.hpp"
 
 namespace mscal::gui {
 
@@ -149,9 +150,7 @@ void CollectView::draw_turns(QPainter& g, const QRectF& panel) const {
   const double h = panel.height();
   const double L = 0.36 * h;
   const QPointF o(panel.left() + 0.95 * h, panel.top() + 0.62 * h);
-  // x to the lower right, y to the lower left, z up.
-  const std::array<QPointF, 3> e{QPointF(0.866, 0.5), QPointF(-0.866, 0.5), QPointF(0, -1)};
-  const auto project = [&](const std::array<double, 3>& p) { return o + L * (p[0] * e[0] + p[1] * e[1] + p[2] * e[2]); };
+  const auto project = [&](const std::array<double, 3>& p) { return o + L * rig::from_above(p); };
   QFont f = font();
   for (int a = 0; a < 3; ++a) {
     const bool next = t.next == a;
@@ -187,11 +186,11 @@ void CollectView::draw_turns(QPainter& g, const QRectF& panel) const {
     g.setFont(lf);
     g.setPen(next ? QColor("#f29900") : QColor("#e8eaed"));
     const QString text = QString(names[a]) + (t.ok[a] ? " ✓" : next ? " ⟲⟳" : "");
-    // Written away from the drawing: x to the right of its tip, y to the left, z above.
+    // Written away from the drawing: x to the left of its tip, y to the right, z above.
     const QPointF tip_at = project(label);
     const double tw = QFontMetricsF(lf).horizontalAdvance(text) + 6, th = QFontMetricsF(lf).height();
-    const QRectF box = a == 0   ? QRectF(tip_at.x(), tip_at.y() - th / 2, tw, th)
-                       : a == 1 ? QRectF(tip_at.x() - tw, tip_at.y() - th / 2, tw, th)
+    const QRectF box = a == 0   ? QRectF(tip_at.x() - tw, tip_at.y() - th / 2, tw, th)
+                       : a == 1 ? QRectF(tip_at.x(), tip_at.y() - th / 2, tw, th)
                                 : QRectF(tip_at.x() - tw / 2, tip_at.y() - th, tw, th);
     g.drawText(box, Qt::AlignCenter, text);
   }
