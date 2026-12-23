@@ -815,6 +815,20 @@ the halves of the rig's own run are 3.7 ms apart in time shift here, 0.2 ms on 1
 
 More than one can hold. If none does, the cause is open. Expected: boards seen in part are the cause; a wandering shift of a few milliseconds is not, as it is short against turning that takes seconds; 20 missing pictures are too few.
 
+**Result (18:18; experiment on stored corners of a real-hardware recording; criteria and script from d0060c3): by the letter none of the four is met, so the cause is open. Boards seen in part are a strong lead.** The tool gives 0.856, the program 0.855. It does not make the recording count.
+
+| Candidate | Found | By the limits |
+|---|---|---|
+| Boards seen in part (45 % of the pictures) | whole boards only: **0.999** (3115 pictures, turning 0.210). Random draws of as many: 0.911, 0.923, 0.842 | **not met:** at least 0.9, but two of the three draws have that as well |
+| Low in parts only | four of ten stretches under 0.9: 0.889 (from 120 s), **0.684 (180 s), 0.572 (210 s)**, 0.870 (270 s); the other six together 0.952 | **not met,** by one stretch: at most three were asked for |
+| The time shift wanders | the stretches' shifts lie between -14.0 and -42.5 ms; with each at its own shift 0.857 | **not met:** it does not help at all |
+| The missing pictures (20, in 8 places, from 174 s on) | without 1 s around them 0.860; within 0.718 | **not met** |
+
+- **Why boards seen in part are still the strongest lead:** no draw comes near 0.999. The turning speed from two pictures differs from the gyro's by 0.055 rad/s at most in 99 % of the pairs of whole boards; in the other pairs that is 1.47 rad/s. So the low correlation comes from some badly wrong poses among them.
+  The random draws gain too because fewer pictures also means fewer such poses. My control was not made for that, and my criterion is not changed afterwards.
+- The worst minute, 180 to 240 s, has the fewest whole boards but one stretch (0.42 and 0.37), and most of the missing pictures.
+- The shifts of single stretches say little where the correlation is poor.
+
 ## Still to be written
 
 - The table "for and against" in its final form: a draft stands above.
