@@ -596,7 +596,7 @@ If 165905 shows the checkerboard, it serves for the comparison of the two boards
 
 *a. The IMU's stamps.* Expected: one frozen value, not zero, from the first sample to the last, as on 2026-12-16 and on rig 1 of 2026-12-22 (on rig 2 and 3 that day they ran). Only what the file shows is reported.
 
-*b. The scale of 0.665 and the halves 27.9 mm apart.* The candidates, and what would support each:
+*b. The scale of 0.665 and the halves 27.9 mm apart.* The candidates, and what would support each: *(Corrected after the runs: 0.665 is how far the scale is from 1, as the check states it; the scale itself is 0.335. The limits in the table stand as written, but "a third of what is missing" should be "about a seventh".)*
 
 | Candidate | What is looked at | Supports it if |
 |---|---|---|
@@ -635,6 +635,25 @@ follows from its bracket (about 0.5 mm, if the rig was built like that), the IMU
 - If the sensing point is the middle of the module instead, the stretch lies 17 mm further back and 15.5 mm less to the side. So the reference itself is open by about 23 mm, and by 2.5 mm in z.
 
 It changes nothing in the rule, whose reference stays the tape's point (+70, +50, -30) mm, 20 mm on each axis. No result is fitted to it, and it is not a truth.
+
+### INFORMATION, NOT A CHOICE: the three methods on the one recording of 2026-12-23 (17:43)
+
+Real-hardware recording, no truth. **One recording, with the IMU timed by arrival: the rule asks for two, so nothing is chosen from this table.** Program cc513ba, default settings (tags at the edge kept). The folder was only read: 5817 entries, the same before and after. Tape and CAD reference as defined above.
+
+| Calibration | Method | Halves | Shift | Scale | Camera seen from the IMU, mm | From the tape's point | From the CAD stretch (*) | Checks that fail |
+|---|---|---|---|---|---|---|---|---|
+| **2424 px, checkerboard** | Today | 0.71 deg, 38.1 mm, 0.44 ms | -14.37 ms | 0.376 | (-90, +45, -1) | 162 mm | 150 mm | scale, halves (lever arm), stated error |
+| | Refined | 0.16 deg, 11.8 mm, 0.92 ms | -13.87 ms | 0.376 | (+62, +53, -11) | 21 mm | 11 mm | scale (of its start), corner error 1.017 px (limit 1), stated error |
+| | Gyro attitude | 0.51 deg, 9.9 mm, 0.11 ms | -13.22 ms | 0.969 | (+61, +52, -11) | 21 mm | 12 mm | **scale: 0.0314 from 1, limit 0.03** |
+| 2378 px, AprilGrid, adopted by the owner: **not for the choice** | Today | 0.40 deg, 28.8 mm, 0.21 ms | -14.36 ms | 0.337 | (-43, +43, -20) | 114 mm | 103 mm | scale, halves (lever arm), stated error |
+| | Refined | 0.15 deg, 9.0 mm, 0.93 ms | -13.87 ms | 0.337 | (+100, +51, -29) | 30 mm | 19 mm | scale (of its start), corner error 1.001 px (limit 1), stated error |
+| | Gyro attitude | 0.35 deg, 8.7 mm, 0.15 ms | -13.22 ms | 0.974 | (+99, +49, -28) | 29 mm | 18 mm | none; not passed all the same ("inconclusive": a calibration put in from outside states no area of use) |
+
+(*) CAD reference, IMU placement inferred, not confirmed by the owner. "Stated error" is advisory.
+
+- **With the calibration for the choice, no method passes.** Gyro attitude misses by 0.0014 in one check. A failure stays a failure.
+- **Refined and gyro attitude agree with each other:** 1.8 mm and 0.17 to 0.21 deg, with either calibration. Today's plain form is 14 to 15 cm away from both. Agreeing is not being right.
+- **The camera calibration moves the result far more than the method does:** from 2424 to 2378 px (1.9 %) the camera goes 38 mm forward along its view, with both methods. The tape and the CAD reference are both nearer to the results with 2424 px. That is a **lead** for 2424 px, not a proof: the tape is good to 20 mm on each axis and the CAD reference is itself open by about 23 mm.
 
 ## Still to be written
 
