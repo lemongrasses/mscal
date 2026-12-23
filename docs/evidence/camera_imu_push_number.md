@@ -44,3 +44,50 @@ All other combinations are shown and decide nothing.
 **The limit for the note.** If P3 holds: the value that best parts the pieces, found without one long recording and tried on that one, three times; it is proposed only if in all three the pieces above it have at most half the median distance of those below it. If a tried recording has no piece on one side, that is a miss, not a pass. If P3 does not hold: **no limit is proposed as a sign of a good result.** Then only what the note says literally can be judged, moved or not moved, and the proposal is a value between standing still or turning only (simulated) and the push the guide asks for, named as such.
 
 **What it cannot show.** Five recordings, one rig, one person or few; pieces of one recording are not independent. 174713 does not count by the choice rule and is used here for its motion only. Nothing here chooses a calibration or changes a verdict.
+
+## Results (22:01 to 22:08, 2026-12-23; `e63_push.py`, `e64_push_predicts.py`)
+
+**The number is right, but it does not tell a good recording from a poor one. No limit is proposed as a sign of a good result.**
+
+**P1a (simulation): met.** The pushed direction reads 1.37 m/s2 (asked: 1.40 +- 10 %), the others at most 0.005, standing still 0.005; the same when held tilted by 30 deg. Today's number reads 0.07, 1.40 and 0.07 for sideways, up/down and forward, and tilted 0.07, 1.21 and 0.70: it hangs on how the rig is held.
+
+**P1b (simulation): met for the push toward the board, not for the other directions.**
+
+| m/s2 | Sideways | Up/down | Forward |
+|---|---|---|---|
+| Turning only, about the IMU | 0.01 | 0.00 | 0.01 |
+| Turning only, point 10 cm away | 0.17 | 0.17 | 0.03 |
+| Turning only, point 26 cm away | **0.44** | **0.44** | 0.07 |
+| The guide's recipe with its push forward, 26 cm | 0.44 | 0.44 | **0.56** |
+
+Turning about a point in front of the rig moves it sideways and up and down as much as many a push. Only forward tells the two apart (0.07 is 13 % of 0.56; the plan allowed 80).
+
+**P2 (real-hardware recordings): met.** Gyro and board as the source of the attitude differ by at most 0.005 m/s2. (The board's attitude from whole boards only, as small pieces are up to 10 deg off; the gyro carries it in between.)
+
+| m/s2 | Sideways | Up/down | Forward | Today's number |
+|---|---|---|---|---|
+| 12-22, 1 | 0.23 | 0.19 | 0.18 | 0.24 |
+| 12-22, 2 | 0.26 | 0.19 | 0.16 | 0.22 |
+| 12-22, 3 | 0.37 | 0.27 | 0.22 | 0.29 |
+| 12-23, 170834 | 0.33 | 0.47 | 0.22 | 0.40 |
+| 12-23, 174713 | 0.24 | 0.29 | 0.25 | 0.33 |
+
+All five were pushed forward less than half as much as the guide's recipe asks. Today's number is above its 0.2 in all of them.
+
+**P3 (real-hardware recordings, 29 pieces of 30 s, all with a lever arm): NOT met.** Asked for was -0.5 or stronger: more movement, smaller distance.
+
+| Rank correlation with the lever arm's distance | All pieces | As strong by chance | The three long recordings | Turning taken out |
+|---|---|---|---|---|
+| **Smallest direction** | **+0.19** | 0.82 | +0.66, +0.11, +0.07 | +0.32 |
+| **Sum of the three** | **+0.06** | 0.61 | -0.09, +0.14, +0.25 | +0.19 |
+| Shown: sideways, up/down, forward | -0.02, -0.13, +0.19 | 0.47, 0.27, 0.82 | | |
+| Shown: turning, smallest direction | -0.41 | 0.02 | -0.26, -0.75, -0.08 | |
+
+- a, b and c are missed. **d is undecided:** the prediction of the other recordings notices a move of the camera from 20 to 40 mm on at best, and the pieces' middle distance is 8.5 mm.
+- The doubt written down before is borne out: nothing here shows that pushing makes the lever arm better. Turning shows a trace in the expected direction, which is no proof either (it was not what was tested, and one of the three long recordings hardly has it).
+- What this does not show: that pushing is useless. All five were pushed little, so a strong push is not among the pieces. Whether pushing helps the scale or the focal length was not looked at.
+
+**The proposal** (nothing is built; gui-polish's page):
+1. **The second half of the note has no support here:** "the distance between camera and IMU only poorly". It should not be said on the strength of this number, neither today's nor the new one.
+2. If the page is to say literally that the rig was hardly moved *toward and away from the board*, the forward number can say it: **0.2 m/s2**, the geometric middle between turning only (0.07) and the guide's push (0.56), both simulated. The rig's recordings read 0.16 to 0.25, so they lie around it. It is a description, not a measure of quality.
+3. Sideways and up/down cannot be judged, as turning alone looks the same.
