@@ -431,6 +431,38 @@ beside it. What this document will then say:
 
 The results stay a simulation. They choose no method, change no limit, and a check that fails stays failed.
 
+### How it went: stopped before sessions 11 to 16 (2026-12-23, 14:54)
+
+**The tuning**, session 21, first 600 pictures; no method was run. Rule for the best: the smallest sum of squares of log(simulated / aimed at) among those inside the band.
+
+| Round | A, px | L, deg | F, px | 1 | 2 | 5 | 10 | 20 apart, deg | Band | Sum |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0.115 | 8 | 0.03 | 0.126 | 0.138 | 0.195 | 0.231 | 0.223 | outside | 0.961 |
+| 2 | 0.115 | 14 | 0 | 0.137 | 0.134 | 0.160 | 0.183 | 0.200 | outside | 0.860 |
+| 3 (no added error: the floor of the drawing) | 0 | 14 | 0 | 0.041 | 0.041 | 0.042 | 0.041 | 0.047 | outside | 6.212 |
+| 4 | 0.078 | 8 | 0 | 0.086 | 0.094 | 0.124 | 0.155 | 0.155 | inside | 0.188 |
+| 5 | 0.078 | 5 | 0 | 0.074 | 0.094 | 0.139 | 0.164 | 0.134 | outside | 0.193 |
+| 6 | 0.088 | 6 | 0 | 0.088 | 0.102 | 0.148 | 0.184 | 0.164 | inside | 0.194 |
+| 7 | 0.070 | 6 | 0 | 0.070 | 0.084 | 0.123 | 0.146 | 0.135 | outside | 0.194 |
+| **8, taken** | 0.080 | 7 | 0 | 0.082 | 0.096 | 0.131 | 0.164 | 0.149 | inside | 0.171 |
+
+**The whole of session 21 with round 8: it does not count, twice over.** The five numbers are 0.090, 0.097, 0.130, 0.152, 0.151: the first is outside the band (limit 0.089). The middle turning difference is **0.087 deg**, under the 0.15 asked. The correlation, 0.974, holds.
+By the rule nothing of sessions 11 to 16 was drawn, and no limit was moved.
+
+**Why the simulation does not become like the rig.** The same measurement over longer times, and how the boards seen in part come and go (stored data; looked at after the stop):
+
+| | Rig 1 | Rig 2 | Rig 3 | Session 21, errors that follow the pose | Session 13, independent errors |
+|---|---|---|---|---|---|
+| 20 pictures apart (1 s) | 0.225 deg | 0.144 | 0.266 | 0.151 | 0.320 |
+| 40 (2 s) | 0.295 deg | 0.227 | 0.313 | 0.142 | 0.318 |
+| 80 (4 s) | 0.373 deg | 0.360 | 0.379 | 0.154 | 0.306 |
+| 160 (8 s) | **0.430 deg** | **0.539** | **0.406** | **0.132** | 0.299 |
+| Corners that come or go from one picture to the next, middle | 0 | 0 | 0 | **48** | 48 |
+| Pictures without the whole board: share; how many follow each other, mean | 0.39; 4.8 | 0.37; 3.4 | 0.51; 8.9 | 0.47; 1.8 | 0.50; 1.8 |
+
+- On the rig the error goes on growing over many seconds. An error that follows the pose cannot do that here, as the recipe comes back to the same poses about every second. What makes it grow on the rig is not known; pictures and gyro both are in this measure.
+- In the simulation the cover changes with every picture, so an error that is the same on the board turns the pose by another amount each time.
+
 ## Still to be written
 
 - From all runs the final form of the table "for and against".
