@@ -125,7 +125,7 @@ class FullAlgorithm final : public Algorithm {
     lp.window_s = s.window_s;
     const auto lever = estimate_lever_arm(obs.poses, obs.imu, rot.R_cam_imu, rot.gyro_bias, shift.shift_s, lp);
     if (!lever.ok) return fail(out, lever_arm_failure(lever, s.window_s, "camera poses") + loss_suffix(obs.imu_columns) +
-                                    area_note(out.diagnostics));
+                                    area_note(out.diagnostics) + no_pose_suffix(obs));
     LeverArmParams scaled = lp;
     scaled.estimate_scale = true;
     const auto with_scale = estimate_lever_arm(obs.poses, obs.imu, rot.R_cam_imu, rot.gyro_bias, shift.shift_s, scaled);
@@ -148,7 +148,7 @@ class FullAlgorithm final : public Algorithm {
       vopt.max_gap_s = std::max(0.2, 4.0 * obs.frame_dt);
       vopt.threads = s.threads;
       const auto ref = refine_camera_imu(vin, vopt);
-      if (!ref.ok) return fail(out, "nonlinear refinement failed: " + ref.message);
+      if (!ref.ok) return fail(out, "nonlinear refinement failed: " + ref.message + no_pose_suffix(obs));
       ViRefineInput a = vin, b = vin;
       a.t_max = mid, b.t_min = mid;
       const auto ra = refine_camera_imu(a, vopt), rb = refine_camera_imu(b, vopt);
@@ -226,7 +226,7 @@ class FullAlgorithm final : public Algorithm {
                   s.refine_ceres ? " (refined)" : "", shift_out * 1e3, cv::norm(t_out) * 1e3, max_std(lever.cov_t) * 1e3,
                   lever.inliers);
     out.message = msg;
-    out.message += times_suffix(out.diagnostics) + loss_suffix(obs.imu_columns);
+    out.message += times_suffix(out.diagnostics) + loss_suffix(obs.imu_columns) + no_pose_suffix(obs);
     return out;
   }
 

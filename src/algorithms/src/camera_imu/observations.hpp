@@ -68,6 +68,7 @@ struct Observations {
   targets::TargetConfig target;  // resolved
   Json probe;                    // AprilGrid probe, if any
   std::size_t frames = 0, rejected_poses = 0;
+  std::size_t no_pose = 0;       // pictures with enough corners, which do not fix a pose (KI-41)
   double frame_dt = 0;           // median camera frame interval [s]
   std::vector<PoseSample> poses;  // camera time, seconds from the IMU stream origin
   std::vector<camera_intrinsics::View> views;  // the target corners behind each pose (same order)
@@ -90,6 +91,9 @@ struct RateStart {
   RotationEstimate rotation;
 };
 Result<RateStart> start_from_rates(const RunContext& ctx, const Settings& s, const Observations& obs, Json& diagnostics);
+
+// "; 1 picture left out: ..." for a run's message, also a failed one; "" when every picture with enough corners got a pose.
+std::string no_pose_suffix(const Observations& obs);
 
 // "; timed: ..." for a run's message; "" when there was nothing to choose.
 std::string times_suffix(const Json& diagnostics);

@@ -627,5 +627,70 @@ TEST_F(CameraImuAreaTest, AnMscalExportReimportedAsExternalIsNotAValidatedArea) 
 }
 
 
+// KI-41: one picture of which the area of use leaves a single line of corners. Each method used to fail for it, and none said
+// why: "gyro attitude" asked for turning about more axes. Now the picture is left out and the run's message says so.
+TEST_F(CameraImuAreaTest, APictureWithOneLineOfCornersLeftIsLeftOutAndNamed) {
+  constexpr int rows = 3, cols = 12, odd = 120;
+  const fs::path m = root_ / "line" / "mav0";
+  fs::create_directories(m / "cam0" / "data");
+  fs::create_directories(m / "imu0");
+  fs::copy_file(root_ / "rig" / "mav0" / "imu0" / "data.csv", m / "imu0" / "data.csv");
+  std::ofstream cams(m / "cam0" / "data.csv");
+  cams << "#timestamp [ns],filename\n";
+  const cv::Vec3d middle(4 * kSquare - 5.5 * kSquare, 2.5 * kSquare - 1 * kSquare, 0);  // this board has its middle where the other has it
+  for (int i = 0; i < 240; ++i) {
+    cv::Matx33d R_wc;
+    cv::Vec3d p_wc, rvec;
+    camera_pose(i * 0.05, R_wc, p_wc);
+    cv::Vec3d tvec = R_wc.t() * (middle - p_wc);
+    cv::Rodrigues(R_wc.t(), rvec);
+    if (i == odd) {  // far away, upright and at the side: only the first of its lines of 12 is within 240 px of the centre
+      const double z = 500 * kSquare / 11;
+      rvec = {0, 0, -M_PI / 2}, tvec = {230.5 / 500 * z, 60.5 / 500 * z, z};
+    }
+    const long long ns = 2'000'000'000LL + static_cast<long long>(i) * 50'000'000LL;
+    cv::imwrite((m / "cam0" / "data" / (std::to_string(ns) + ".png")).string(),
+                testing::render_checkerboard(kK, {rvec, tvec}, rows, cols, kSquare, {640, 480}));
+    cams << ns << "," << ns << ".png\n";
+  }
+  cams.close();
+  DatasetImport di;
+  di.path = root_ / "line";
+  di.reader = "euroc_asl";
+  di.bindings = {{"cam0", cam_}, {"imu0", imu_}};
+  const auto data = engine_->import_dataset(di);
+  ASSERT_TRUE(data.ok()) << data.error().to_string();
+  const auto intrinsics = external_intrinsics();
+  const Json board = {{"type", "checkerboard"}, {"rows", rows}, {"cols", cols}, {"square_size_m", kSquare}};
+  const auto run = [&](const std::string& algorithm, const Json& extra) {
+    TaskSpec spec;
+    spec.kind = algorithm == "camera_imu_rotation.gyro_alignment" ? "camera_imu_rotation" : "camera_imu", spec.algorithm_id = algorithm;
+    spec.sensors = {cam_, imu_};
+    spec.dataset_ids = {data.value().id};
+    spec.settings = {{"target", board}, {"intrinsics_area_px", 240.0}};
+    for (const auto& [k, v] : extra.items()) spec.settings[k] = v;
+    spec.input_sources["intrinsics"] = intrinsics;
+    const auto task = engine_->create_task(spec);
+    EXPECT_TRUE(task.ok()) << task.error().to_string();
+    return engine_->start_run(task.value().id).value()->wait().value();
+  };
+  const std::string standard = "camera_imu.accel_lever_arm", rotation_only = "camera_imu_rotation.gyro_alignment";
+  std::vector<std::pair<std::string, Json>> methods = {{standard, Json::object()}, {rotation_only, Json::object()}, {"camera_imu.gyro_attitude", Json::object()}};
+  if (algorithms::Registry::builtin().algorithm(standard)->check_settings({{"target", board}, {"refine", "ceres"}}).ok()) methods.push_back({standard, {{"refine", "ceres"}}});  // a build with Ceres
+  for (const auto& [algorithm, extra] : methods) {
+    const auto r = run(algorithm, extra);
+    const std::string which = algorithm + " " + extra.dump();
+    std::printf("  %s: %s\n", which.c_str(), r.message.c_str());
+    EXPECT_EQ(r.status, model::RunStatus::Succeeded) << which << ": " << r.message;
+    const auto& a = r.diagnostics["intrinsics_area_of_use"];
+    print_area(r);
+    // The picture was found and is not one of those with too few corners left; it is not among the posed ones either.
+    EXPECT_EQ(a["views_detected"].get<int>() - a["views_excluded"].get<int>() - a["views_posed"].get<int>(), 1) << which;
+    EXPECT_NE(r.message.find("1 picture left out"), std::string::npos) << which << ": " << r.message;
+    EXPECT_NE(r.message.find("on one line"), std::string::npos) << which << ": " << r.message;
+    if (algorithm != rotation_only && r.status == model::RunStatus::Succeeded) expect_known_answer(r);
+  }
+}
+
 }  // namespace
 }  // namespace mscal::engine

@@ -85,19 +85,19 @@ class RotationAlgorithm final : public Algorithm {
     const auto rates = camera_rates(tc, Rct, s.max_gap_factor * obs.frame_dt);
     out.diagnostics["camera_rate_pairs"] = rates.size();
     if (rates.size() < 50) {
-      return fail(out, "only " + std::to_string(rates.size()) + " consecutive posed frame pairs (need >= 50)" + area_note(out.diagnostics));
+      return fail(out, "only " + std::to_string(rates.size()) + " consecutive posed frame pairs (need >= 50)" + area_note(out.diagnostics) + no_pose_suffix(obs));
     }
 
     // Time shift and rotation, then the same on each half (consistency evidence).
     ctx.progress({"align", "estimating time shift and rotation", -1});
     const auto shift = estimate_shift(rates, gyro, s.max_shift_s);
-    if (!shift.ok) return fail(out, "camera and gyro do not overlap in time" + loss_suffix(obs.imu_columns));
+    if (!shift.ok) return fail(out, "camera and gyro do not overlap in time" + loss_suffix(obs.imu_columns) + no_pose_suffix(obs));
     out.diagnostics[kImuSupportKey] = imu_support(obs.imu_columns, rates, gyro, shift.shift_s);
     if (auto st = enough_pairs(out.diagnostics[kImuSupportKey], "consecutive posed frame pairs"); !st.ok()) {
-      return fail(out, st.error().message + loss_suffix(obs.imu_columns) + area_note(out.diagnostics));
+      return fail(out, st.error().message + loss_suffix(obs.imu_columns) + area_note(out.diagnostics) + no_pose_suffix(obs));
     }
     const auto rot = estimate_rotation(rates, gyro, shift.shift_s);
-    if (!rot.ok) return fail(out, "not enough overlapping camera/gyro samples for the rotation" + loss_suffix(obs.imu_columns) + area_note(out.diagnostics));
+    if (!rot.ok) return fail(out, "not enough overlapping camera/gyro samples for the rotation" + loss_suffix(obs.imu_columns) + area_note(out.diagnostics) + no_pose_suffix(obs));
     const double mid = 0.5 * (rates.front().t0 + rates.back().t1);
     std::vector<CameraRate> h1, h2;
     for (const auto& r : rates) (r.t1 <= mid ? h1 : h2).push_back(r);
@@ -142,7 +142,7 @@ class RotationAlgorithm final : public Algorithm {
     std::snprintf(msg, sizeof(msg), "rotation and time shift (%.2f ms) from %zu frame pairs; translation not estimated",
                   shift.shift_s * 1e3, rot.pairs);
     out.message = msg;
-    out.message += times_suffix(out.diagnostics) + loss_suffix(obs.imu_columns);
+    out.message += times_suffix(out.diagnostics) + loss_suffix(obs.imu_columns) + no_pose_suffix(obs);
     return out;
   }
 

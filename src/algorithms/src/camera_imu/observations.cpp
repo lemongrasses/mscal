@@ -55,7 +55,7 @@ Result<RateStart> start_from_rates(const RunContext& ctx, const Settings& s, con
   std::vector<double> tc;
   std::vector<cv::Matx33d> Rct;
   for (const auto& p : obs.poses) tc.push_back(p.t), Rct.push_back(p.R_ct);
-  const auto failed = [](const std::string& m) { return make_error("run.input", m); };
+  const auto failed = [&](const std::string& m) { return make_error("run.input", m + no_pose_suffix(obs)); };
   const double max_gap = s.max_gap_factor * obs.frame_dt;
   r.rates = camera_rates(tc, Rct, max_gap);
   diagnostics["camera_rate_pairs"] = r.rates.size();
@@ -73,6 +73,8 @@ Result<RateStart> start_from_rates(const RunContext& ctx, const Settings& s, con
   if (!r.rotation.ok) return failed("not enough overlapping camera/gyro samples for the rotation" + loss_suffix(obs.imu_columns) + area_note(diagnostics));
   return r;
 }
+
+std::string no_pose_suffix(const Observations& obs) { return ci::no_pose_note(obs.no_pose, "picture", "pictures"); }
 
 std::string times_suffix(const Json& diagnostics) {
   std::string n = data::stream_times_note(diagnostics);
@@ -106,7 +108,7 @@ TargetPose target_pose(const ci::CameraModel& cam, const targets::TargetConfig& 
   out.outcome = TargetPose::Outcome::Unsolved;
   if (!ci::solve_pose(cam, out.view)) return out;
   out.outcome = TargetPose::Outcome::BadFit;
-  if (ci::rms_error(cam, {out.view}, nullptr) > max_rms_px) return out;
+  if (!(ci::rms_error(cam, {out.view}, nullptr) <= max_rms_px)) return out;  // so that an error that is no number is refused
   out.outcome = TargetPose::Outcome::Posed;
   cv::Rodrigues(out.view.rvec, out.pose.R_ct);
   out.pose.p_tc = -(out.pose.R_ct.t() * out.view.tvec);
@@ -211,6 +213,7 @@ Result<Observations> observe(const RunContext& ctx, const Settings& s, bool with
     if (restrict) posed_without += target_pose(o.cam, o.target, d.ids, d.image_points, {}, s.max_view_rms_px).outcome == TargetPose::Outcome::Posed ? 1 : 0;
     views_excluded += found.outcome == TargetPose::Outcome::FewCorners ? 1 : 0;
     o.rejected_poses += found.outcome == TargetPose::Outcome::BadFit ? 1 : 0;
+    o.no_pose += found.outcome == TargetPose::Outcome::Unsolved ? 1 : 0;
     if (found.outcome != TargetPose::Outcome::Posed) continue;
     ci::View& v = found.view;
     corners_used += v.ids.size();

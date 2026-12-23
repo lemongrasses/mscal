@@ -13,6 +13,7 @@
 #include <opencv2/calib3d.hpp>
 
 #include "camera_imu/gyro_attitude.hpp"
+#include "camera_imu/observations.hpp"
 #include "camera_imu/rotation_offset.hpp"
 #include "draws.hpp"
 #include "mscal/algorithms/algorithm.hpp"
@@ -341,6 +342,50 @@ TEST(GyroAttitude, RefusesWhatTheMotionDoesNotDetermine) {
     EXPECT_FALSE(f.ok);
     EXPECT_NE(f.message.find("more than one axis"), std::string::npos) << f.message;
   }
+}
+
+// KI-41: the area of use can cut a board down to one line of corners. The gate of every camera + IMU run and of the
+// collecting page took such a picture with a pose that is not a number. Synthetic, the rig's board and camera.
+TEST(TargetPose, OneLineOfCornersIsNotAPoseAndARowOfTagsIs) {
+  const auto cam = simulate(Truth{}, {}).cam;
+  targets::AprilGrid grid;
+  grid.tag_rows = grid.tag_cols = 6, grid.tag_size_m = 0.066, grid.tag_spacing = 0.30303;
+  const targets::TargetConfig target = grid;
+  std::vector<int> ids;
+  std::vector<cv::Point3f> board;
+  for (int i = 0; i < 144; ++i) {
+    const auto o = targets::object_point(target, i);
+    ids.push_back(i);
+    board.emplace_back(static_cast<float>(o[0]), static_cast<float>(o[1]), static_cast<float>(o[2]));
+  }
+  std::mt19937 rng(5);
+  std::uniform_real_distribution<double> u(-1, 1);
+  std::normal_distribution<double> n(0, 0.3);
+  int lines = 0;
+  for (int k = 0; k < 4000 && lines < 100; ++k) {
+    const double rx = 0.4 * u(rng), ry = 0.4 * u(rng), rz = 0.05 * u(rng), x = -0.25 + 0.05 * u(rng), y = 0.42 + 0.15 * u(rng), z = 2.0 + 0.7 * u(rng);
+    std::vector<cv::Point2f> px;
+    cv::projectPoints(board, cv::Vec3d(rx, ry, rz), cv::Vec3d(x, y, z), cam.K(), cam.opencv_radtan(), px);
+    std::vector<std::array<double, 2>> corners;
+    double line = 0, after_line = 1e9;  // how far out the first line of corners reaches, and where the others begin
+    for (std::size_t i = 0; i < px.size(); ++i) {
+      const double cx = px[i].x + n(rng), cy = px[i].y + n(rng), r = std::hypot(cx - cam.cx, cy - cam.cy);
+      corners.push_back({cx, cy});
+      if (board[i].y < 1e-6f) line = std::max(line, r);
+      else after_line = std::min(after_line, r);
+    }
+    if (line >= after_line) continue;
+    AreaOfUse area;
+    area.source = "validated", area.cx = cam.cx, area.cy = cam.cy, area.radius_px = 0.5 * (line + after_line);
+    const auto cut = target_pose(cam, target, ids, corners, area, 3.0);
+    ASSERT_EQ(cut.view.ids.size(), 12u);
+    EXPECT_EQ(cut.outcome, TargetPose::Outcome::Unsolved) << "picture " << k;
+    ++lines;
+    // One row of tags of the same picture, one tag high, is enough (ids 0 to 23: the first six tags).
+    const auto row = target_pose(cam, target, {ids.begin(), ids.begin() + 24}, {corners.begin(), corners.begin() + 24}, {}, 3.0);
+    EXPECT_EQ(row.outcome, TargetPose::Outcome::Posed) << "picture " << k;
+  }
+  EXPECT_EQ(lines, 100);
 }
 
 TEST(GyroAttitude, RefusesTooLittleData) {

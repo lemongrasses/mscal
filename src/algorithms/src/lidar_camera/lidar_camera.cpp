@@ -311,7 +311,7 @@ class PlaneAlgorithm final : public Algorithm {
     std::map<int, std::vector<std::size_t>> by_board;
     for (std::size_t i = 0; i < det.ids.size(); ++i) by_board[targets::board_of(target, det.ids[i])].push_back(i);
     std::vector<Board> boards;
-    std::size_t boards_rejected = 0;
+    std::size_t boards_rejected = 0, boards_no_pose = 0;
     // Area of use of the intrinsics (benchmark_plan.md addendum 5, as camera-IMU, addendum 3): corners farther
     // than the area from the principal point are left out before the board is posed; a board with fewer than 12
     // corners left is not posed. Boards are also posed with every corner, for the count only.
@@ -346,9 +346,12 @@ class PlaneAlgorithm final : public Algorithm {
         ++boards_excluded;
         continue;
       }
-      if (!ci::solve_pose(cam, v)) continue;
+      if (!ci::solve_pose(cam, v)) {
+        ++boards_no_pose;
+        continue;
+      }
       const double rms = ci::rms_error(cam, {v}, nullptr);
-      if (rms > s.max_view_rms_px) {
+      if (!(rms <= s.max_view_rms_px)) {
         ++boards_rejected;
         continue;
       }
@@ -400,8 +403,9 @@ class PlaneAlgorithm final : public Algorithm {
         {"views_excluded", boards_excluded},
         {"views_posed", boards.size()},
         {"views_posed_without_area", posed_without}};
+    const std::string no_pose = ci::no_pose_note(boards_no_pose, "board", "boards");
     if (boards.size() < 3) {
-      return fail(out, "only " + std::to_string(boards.size()) + " boards posed in the camera (need >= 3)" + area::area_note(out.diagnostics));
+      return fail(out, "only " + std::to_string(boards.size()) + " boards posed in the camera (need >= 3)" + area::area_note(out.diagnostics) + no_pose);
     }
 
     // ---- LiDAR: merged scans -> voxels -> plane segments
@@ -488,10 +492,10 @@ class PlaneAlgorithm final : public Algorithm {
       for (std::size_t b = 0; b < all.size(); ++b) {
         if (static_cast<int>(all[b].lidar_points.size()) >= s.min_board_points) groups.push_back(all[b]), group_board.push_back(b);
       }
-      if (groups.size() < 3) return fail(out, "only " + std::to_string(groups.size()) + " boards have LiDAR points (need >= 3)");
+      if (groups.size() < 3) return fail(out, "only " + std::to_string(groups.size()) + " boards have LiDAR points (need >= 3)" + no_pose);
       set_weights(groups, s.equal_boards);
       rr = refine_point_to_plane(groups, pose);
-      if (!rr.ok) return fail(out, "point-to-plane refinement is singular (board planes do not constrain all directions)");
+      if (!rr.ok) return fail(out, "point-to-plane refinement is singular (board planes do not constrain all directions)" + no_pose);
       pose = rr.pose;
     }
 
@@ -549,10 +553,10 @@ class PlaneAlgorithm final : public Algorithm {
         for (std::size_t b = 0; b < all.size(); ++b) {
           if (static_cast<int>(all[b].lidar_points.size()) >= s.min_board_points) ng.push_back(all[b]), nb.push_back(b);
         }
-        if (ng.size() < 3) return fail(out, "only " + std::to_string(ng.size()) + " boards have LiDAR points (need >= 3)");
+        if (ng.size() < 3) return fail(out, "only " + std::to_string(ng.size()) + " boards have LiDAR points (need >= 3)" + no_pose);
         set_weights(ng, s.equal_boards);
         const auto fit = solve_from_normals(ng, pose, static_cast<std::size_t>(s.min_board_points), s.fit_scale);
-        if (!fit.ok) return fail(out, "the board-normal solve is singular (board planes do not constrain all directions)");
+        if (!fit.ok) return fail(out, "the board-normal solve is singular (board planes do not constrain all directions)" + no_pose);
         groups = std::move(ng);
         group_board = std::move(nb);
         rr = fit;
@@ -738,7 +742,7 @@ class PlaneAlgorithm final : public Algorithm {
     char msg[160];
     std::snprintf(msg, sizeof(msg), "T_cam_lidar from %zu boards (%zu LiDAR points), point-to-plane RMS %.1f mm", groups.size(),
                   rr.points, rr.rms * 1e3);
-    out.message = msg;
+    out.message = msg + no_pose;
     return out;
   }
 

@@ -188,6 +188,50 @@ TEST(CameraIntrinsics, HeldOutPoseWithFixedIntrinsics) {
   EXPECT_LT(rms_error(gt, views, nullptr), 1e-3);
 }
 
+// KI-41: corners on one line leave the turn about that line open. Such a view was "solved", with a pose that is not a number.
+TEST(CameraIntrinsics, CornersOnOneLineDoNotFixAPose) {
+  CameraModel pinhole, fisheye;
+  pinhole.model = "pinhole-radtan", pinhole.width = 1920, pinhole.height = 1200;
+  pinhole.fx = pinhole.fy = 2400, pinhole.cx = 960, pinhole.cy = 600, pinhole.dist = {-0.1, 0.05, 0, 0};
+  fisheye.model = "pinhole-equi", fisheye.width = fisheye.height = 1024;
+  fisheye.fx = fisheye.fy = 381, fisheye.cx = 510, fisheye.cy = 514, fisheye.dist = {0.01, -0.01, 0.006, -0.0017};
+  const auto seen = [](const CameraModel& cam, const std::vector<cv::Point3f>& board, const cv::Vec3d& r, double noise) {
+    View v;
+    v.object_points = board;
+    v.image_points = project(cam, board, r, {-0.2, -0.05, 2.0});
+    std::mt19937 rng(3);
+    std::normal_distribution<double> n(0, noise > 0 ? noise : 1);
+    for (std::size_t i = 0; i < board.size(); ++i) {
+      v.ids.push_back(static_cast<int>(i));
+      if (noise > 0) v.image_points[i].x += static_cast<float>(n(rng)), v.image_points[i].y += static_cast<float>(n(rng));
+    }
+    return v;
+  };
+  for (const auto& cam : {pinhole, fisheye}) {
+    for (const cv::Vec3d& r : {cv::Vec3d(0, 0, 0), cv::Vec3d(0.3, -0.2, 0.1)}) {
+      for (const double noise : {0.0, 0.3}) {
+        for (const cv::Point2f& along : {cv::Point2f(1, 0), cv::Point2f(0, 1), cv::Point2f(1, 1)}) {
+          std::vector<cv::Point3f> line;
+          for (int i = 0; i < 12; ++i) line.emplace_back(0.04f * static_cast<float>(i) * along.x, 0.172f + 0.04f * static_cast<float>(i) * along.y, 0.f);
+          auto v = seen(cam, line, r, noise);
+          EXPECT_FALSE(solve_pose(cam, v)) << cam.model << ", noise " << noise << ", along " << along;
+          EXPECT_FALSE(v.has_pose);
+        }
+        // Narrow, but enough: three tags of 66 mm side by side, the width of the board one tag. It must stay solved.
+        std::vector<cv::Point3f> row;
+        for (int i = 0; i < 3; ++i) {
+          const float x = 0.086f * static_cast<float>(i);
+          row.insert(row.end(), {{x, 0.f, 0.f}, {x + 0.066f, 0.f, 0.f}, {x + 0.066f, 0.066f, 0.f}, {x, 0.066f, 0.f}});
+        }
+        auto v = seen(cam, row, r, noise);
+        ASSERT_TRUE(solve_pose(cam, v)) << cam.model << ", noise " << noise;
+        EXPECT_TRUE(std::isfinite(cv::norm(v.rvec)) && std::isfinite(cv::norm(v.tvec)));
+        EXPECT_LT(rms_error(cam, {v}, nullptr), noise > 0 ? 0.6 : 1e-2);
+      }
+    }
+  }
+}
+
 // TUM-VI 1024 px fisheye corners reach past 90 deg; cv::fisheye::projectPoints mirrors those
 // through the principal point, which once turned a correct held-out view into a ~1000 px error.
 TEST(CameraIntrinsics, EquidistantBeyondNinetyDegrees) {

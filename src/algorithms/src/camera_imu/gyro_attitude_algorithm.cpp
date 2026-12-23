@@ -121,7 +121,7 @@ class GyroAttitudeAlgorithm final : public Algorithm {
     const auto start_r = start_from_rates(ctx, s, obs, out.diagnostics);
     if (!start_r.ok()) return fail(out, start_r.error().message);
     const RateStart& start = start_r.value();
-    const std::string notes = loss_suffix(obs.imu_columns) + area_note(out.diagnostics);
+    const std::string notes = loss_suffix(obs.imu_columns) + area_note(out.diagnostics) + no_pose_suffix(obs);
 
     GyroAttitudeInput in;
     in.cam = obs.cam, in.poses = obs.poses, in.views = obs.views, in.imu = obs.imu;
@@ -213,7 +213,7 @@ class GyroAttitudeAlgorithm final : public Algorithm {
     char msg[220];
     std::snprintf(msg, sizeof(msg), "T_cam_imu (turning from the gyro), time shift %.2f ms; lever arm %.1f mm from %zu pose triples in %zu stretches",
                   turning.shift_s * 1e3, cv::norm(lever.t_ci) * 1e3, lever.triples, turning.stretches);
-    out.message = msg + left_out_note(turning, whole) + times_suffix(out.diagnostics) + loss_suffix(obs.imu_columns);
+    out.message = msg + left_out_note(turning, whole) + times_suffix(out.diagnostics) + loss_suffix(obs.imu_columns) + no_pose_suffix(obs);
     return out;
   }
 

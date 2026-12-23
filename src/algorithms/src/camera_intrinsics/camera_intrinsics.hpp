@@ -77,8 +77,11 @@ Result<std::vector<View>> views_from_json(const Json& j);
 
 std::vector<cv::Point2f> project(const CameraModel& cam, const std::vector<cv::Point3f>& obj,
                                  const cv::Vec3d& rvec, const cv::Vec3d& tvec);
-// Pose of a view with intrinsics held fixed.
+// Pose of a view with intrinsics held fixed. False also where the corners do not fix one: all on one line, which leaves the
+// turn about that line open (KI-41).
 bool solve_pose(const CameraModel& cam, View& view);
+// For a run's message: how many views (`one`, `many`: "picture", "pictures") were left out as solve_pose found no pose; "" for 0.
+std::string no_pose_note(std::size_t count, const std::string& one, const std::string& many);
 // RMS over all points of the views (uses each view's pose).
 double rms_error(const CameraModel& cam, const std::vector<View>& views, std::vector<double>* per_view);
 

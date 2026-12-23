@@ -195,8 +195,34 @@ bool refine_fisheye_pose(const CameraModel& cam, View& v) {
 
 }  // namespace
 
+namespace {
+
+// The points lie on one line, or nearly: across it they spread under a thousandth of what they do along it. A single row of
+// tags is a hundred times wider.
+bool on_one_line(const std::vector<cv::Point3f>& points) {
+  cv::Vec3d mean(0, 0, 0);
+  for (const auto& p : points) mean += cv::Vec3d(p.x, p.y, p.z);
+  mean *= 1.0 / static_cast<double>(points.size());
+  cv::Matx33d M = cv::Matx33d::zeros();
+  for (const auto& p : points) {
+    const cv::Vec3d d = cv::Vec3d(p.x, p.y, p.z) - mean;
+    M += d * d.t();
+  }
+  cv::Vec3d e;  // squares of the singular values, the largest first
+  cv::eigen(M, e);
+  return !(e[1] > 1e-6 * e[0]);
+}
+
+}  // namespace
+
+std::string no_pose_note(std::size_t count, const std::string& one, const std::string& many) {
+  if (count == 0) return "";
+  return "; " + std::to_string(count) + " " + (count == 1 ? one : many) + " left out: the corners there do not fix the pose of the board, as when all are on one line";
+}
+
 bool solve_pose(const CameraModel& cam, View& v) {
-  if (v.object_points.size() < 4) return false;
+  v.has_pose = false;
+  if (v.object_points.size() < 4 || on_one_line(v.object_points)) return false;
   bool ok = false;
   try {
     if (cam.is_fisheye()) {
@@ -228,6 +254,7 @@ bool solve_pose(const CameraModel& cam, View& v) {
   } catch (const cv::Exception&) {
     ok = false;
   }
+  ok = ok && std::isfinite(cv::norm(v.rvec)) && std::isfinite(cv::norm(v.tvec));
   v.has_pose = ok;
   return ok;
 }
