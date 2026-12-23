@@ -431,8 +431,81 @@ beside it. What this document will then say:
 
 The results stay a simulation. They choose no method, change no limit, and a check that fails stays failed.
 
+### How it went: stopped before sessions 11 to 16 (2026-12-23, 14:54)
+
+**The tuning**, session 21, first 600 pictures; no method was run. Rule for the best: the smallest sum of squares of log(simulated / aimed at) among those inside the band.
+
+| Round | A, px | L, deg | F, px | 1 | 2 | 5 | 10 | 20 apart, deg | Band | Sum |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 0.115 | 8 | 0.03 | 0.126 | 0.138 | 0.195 | 0.231 | 0.223 | outside | 0.961 |
+| 2 | 0.115 | 14 | 0 | 0.137 | 0.134 | 0.160 | 0.183 | 0.200 | outside | 0.860 |
+| 3 (no added error: the floor of the drawing) | 0 | 14 | 0 | 0.041 | 0.041 | 0.042 | 0.041 | 0.047 | outside | 6.212 |
+| 4 | 0.078 | 8 | 0 | 0.086 | 0.094 | 0.124 | 0.155 | 0.155 | inside | 0.188 |
+| 5 | 0.078 | 5 | 0 | 0.074 | 0.094 | 0.139 | 0.164 | 0.134 | outside | 0.193 |
+| 6 | 0.088 | 6 | 0 | 0.088 | 0.102 | 0.148 | 0.184 | 0.164 | inside | 0.194 |
+| 7 | 0.070 | 6 | 0 | 0.070 | 0.084 | 0.123 | 0.146 | 0.135 | outside | 0.194 |
+| **8, taken** | 0.080 | 7 | 0 | 0.082 | 0.096 | 0.131 | 0.164 | 0.149 | inside | 0.171 |
+
+**The whole of session 21 with round 8: it does not count, twice over.** The five numbers are 0.090, 0.097, 0.130, 0.152, 0.151: the first is outside the band (limit 0.089). The middle turning difference is **0.087 deg**, under the 0.15 asked. The correlation, 0.974, holds.
+By the rule nothing of sessions 11 to 16 was drawn, and no limit was moved.
+
+**Why the simulation does not become like the rig.** The same measurement over longer times, and how the boards seen in part come and go (stored data; looked at after the stop):
+
+| | Rig 1 | Rig 2 | Rig 3 | Session 21, errors that follow the pose | Session 13, independent errors |
+|---|---|---|---|---|---|
+| 20 pictures apart (1 s) | 0.225 deg | 0.144 | 0.266 | 0.151 | 0.320 |
+| 40 (2 s) | 0.295 deg | 0.227 | 0.313 | 0.142 | 0.318 |
+| 80 (4 s) | 0.373 deg | 0.360 | 0.379 | 0.154 | 0.306 |
+| 160 (8 s) | **0.430 deg** | **0.539** | **0.406** | **0.132** | 0.299 |
+| Corners that come or go from one picture to the next, middle | 0 | 0 | 0 | **48** | 48 |
+| Pictures without the whole board: share; how many follow each other, mean | 0.39; 4.8 | 0.37; 3.4 | 0.51; 8.9 | 0.47; 1.8 | 0.50; 1.8 |
+
+- On the rig the error goes on growing over many seconds. An error that follows the pose cannot do that here, as the recipe comes back to the same poses about every second. What makes it grow on the rig is not known; pictures and gyro both are in this measure.
+- In the simulation the cover changes with every picture, so an error that is the same on the board turns the pose by another amount each time.
+
+**Decided by the managing session, 2026-12-23, 14:57: no second set and no amendment. It is closed.** This simulation cannot be made like the rig in these respects, with the numbers above. A drift of unknown cause, added until the numbers come out, would say nothing about the methods.
+The first set keeps its warning. The comparison rests on the public recordings with a reference, on the rig, and on the owner's new recordings. What makes the error grow on the rig is looked at by itself: [the plan](camera_imu_error_growth.md).
+
+## For and against (written 2026-12-23, 15:08; draft until the rig runs with 4 px and 0 px and the owner's new recordings are in)
+
+**No choice is made here.** It takes the place of the earlier table "What the numbers so far show", which is kept as it was. All numbers are the program's and stand in the tables above, unless "research" (Python) is written. "Distance" is from the truth or the published reference.
+
+**What each did best, by kind of recording**
+
+| Recording | Nearest | How sure |
+|---|---|---|
+| TUM-VI 1024 px, clean, steady times: lever arm | **Today, both forms**: 1.3 to 2.9 mm, gyro attitude 2.2 to 3.9 mm | Four of four, but one device and one reference; 0.1 to 2.5 mm |
+| The same: turning | No difference shown | |
+| EuRoC | **Today, refined**: 0.021 deg, 5.5 mm; gyro attitude 0.158 deg, 6.0 mm; today 0.253 deg, 9.5 mm | One recording. The turning speaks clearly, half a millimetre does not |
+| Two plain simulated recordings: lever arm | **Today**: 2.8 and 2.1 mm; gyro attitude 6.2 and 4.8 mm | One motion, one set of noise |
+| Six simulated sessions of the guide's recipe | Gyro attitude (0.045 deg, 1.9 mm) and today refined (0.017 deg, 2.3 mm): no difference shown between them. Today: 0.320 deg, 14.2 mm | Six of six against today's plain form, **in a simulation that is too hard on it** |
+| Rig 1 to 3 | **Cannot be said: no truth.** None of the results is accepted | |
+| 512 px, few boards found | None passes | |
+
+**For and against each**
+
+| | For | Against |
+|---|---|---|
+| **Today** | Nearest or near it on the clean recordings with a reference. The one used so far. Quick (27 s for a simulated session) | On all three rig recordings the halves are 219 to 666 mm apart and the scale is 0.15 to 0.17 where 1 is right; more checks fail than with gyro attitude. The least exact turning on EuRoC |
+| **Today, refined** | Nearest on EuRoC. Not shown worse than gyro attitude in any recording with a reference, and nearer in the lever arm on TUM-VI. Rig 1 and rig 3 agree best with it: 3.6 mm | **Rig 2, timed by arrival: halves 525 mm apart**, 42 cm from the other two, 41 cm from the tape. The scale is that of its start, so the check fails on the rig. Slowest (215 s against 27 and 32) |
+| **Gyro attitude** | The only one that holds on all three rig recordings: halves 9.9 to 17.8 mm, scale 0.98 to 1.00, the three within 15 mm of each other, 1.4 to 2.7 cm from the tape. Fails only the checks on turning and correlation, which the recordings fail with all methods (correlation on rig 1 and 2) | Further than today's in the lever arm on TUM-VI (four of four) and on the plain simulated recordings (twice as far). Further than the refined form in turning on EuRoC. Time shift on EuRoC -0.45 ms where about 0 is expected. New; its settings were tuned on some of the simulated data; never used by anyone yet |
+
+**How far to trust it**
+
+- **Agreeing is not being right.** Everything for gyro attitude on the rig is agreement: halves, recordings with each other, and a tape good to 2 cm. All rig recordings share one camera calibration and one board, which is probably bent.
+- **The simulated sessions lean towards gyro attitude, probably in two ways.** (1) Their errors are independent from picture to picture, 0.30 deg against the rig's 0.05 to 0.09, and today's method works from neighbouring pictures.
+  (2) On the rig the turning error **follows the net angle turned, not the time**, in all three recordings ([step 1](camera_imu_error_growth.md); Rig, replay): under 2 deg turned mostly below 0.1 deg, over 10 deg turned 0.4 to 1.7 deg. The simulated sessions hardly have this. Gyro attitude fits
+  pictures up to 10 s apart to each other, so it meets these large errors; neighbouring pictures do not. **How much that harms its result on the rig is not measured.** This is reasoning, not a result.
+- *Limits of step 1:* it names no cause. Few degrees turned mostly means that the rig stood still, so pose, lens, board, focal length and the turning itself are not kept apart. It speaks against a drifting gyro bias as the main reason. That rig 2's error also grows with the speed was read off afterwards.
+
+**What would decide it: the owner's new recordings**, by [the rule proposed before them](camera_imu_choice_rule.md), if the owner accepts it. In short, by what is known now:
+
+- Good recordings with steady times and enough turning that pass their checks with **today's refined form** would take away the main reason for a change: what speaks against it is above all rig 2, whose picture times were bad.
+- If times are again uneven or pictures lost, and only gyro attitude keeps its halves together, that speaks for it.
+- Both can stay side by side, for different recordings; the old one is not removed in either case.
+
 ## Still to be written
 
-- From all runs the final form of the table "for and against".
+- The table "for and against" in its final form: a draft stands above.
 - Rig 1 to 3 with the tags at the picture's edge left out and not (KI-35).
 - The owner's new recordings. The choice waits for them.
