@@ -142,8 +142,9 @@ class GuiLook : public ::testing::Test {
     QApplication::processEvents();
   }
   void source(const std::function<void(ScriptedDevice&)>& f) {
-    page().set_source([f](CollectKind) -> Result<std::unique_ptr<devices::Device>> {
+    page().set_source([this, f](CollectKind) -> Result<std::unique_ptr<devices::Device>> {
       auto d = std::make_unique<ScriptedDevice>();
+      looked_at_ = 0;  // of this camera nothing yet: with the last one's count it would run ahead, and both would wait for ever
       f(*d);
       return std::unique_ptr<devices::Device>(std::move(d));
     });
