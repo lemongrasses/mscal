@@ -1,7 +1,7 @@
 # ADR-0009: LiDAR + IMU calibration on a ground vehicle
 
-**Status:** Proposed. Draft of 2026-12-22, before any measurement. The owner has answered the three questions (below); the method and its limits are
-still to be completed with measurements, and no code is written before the owner has seen those. The data is set aside for now (owner, 2026-12-22).
+**Status:** Proposed. Draft of 2026-12-22, completed on 2026-12-24 with the measurements of stages B and C. The owner has answered the three questions
+(below). No code is written before the owner has seen the measurements and what follows from them.
 **Deciders:** Product/project owner (what the page asks for and shows), engineering (method)
 
 ## Context
@@ -56,8 +56,30 @@ braking and accelerating, **and a longer drive**: more than four minutes by this
 deal (gentle drive, 2 minutes: 0.5°, 5.5 cm) if the odometry follows them; whether it does has to be measured. No new drive should be recorded
 on the strength of these numbers alone; the measurements come first.
 
-*To be filled in from stages B and C (addendum 8): what the present method does on each sequence; which quantities the two reference tools
-repeat; what follows for the method above.*
+### What the measurements say (2026-12-24)
+
+15 public vehicle recordings, the present mscal and two open tools, criteria fixed before. Tables: [the runs](../evidence/lidar_imu_vehicle_runs.md).
+
+![What a drive tells about the mounting](../evidence/lidar_imu_vehicle_parts.svg)
+
+| Part | Measured | What follows for the vehicle mode |
+|---|---|---|
+| Tilt | Repeatable with one tool (0.24° over 7 of 8 tilted Husky bags; 0.38° off-road) | Can be offered as a part of its own |
+| Time offset | Repeatable with the same tool (2.2 ms) on the Husky; at its bound off-road | Can be offered, with a check that it is not at a bound |
+| Yaw | Repeatable with no tool; licalib differs by 2.4° between the tilted Husky bags | "Not known" unless its own checks pass. On drives like these they would not |
+| Horizontal lever arm | Repeatable with no tool; licalib differs by 8.7 cm there | The same |
+| Vertical lever arm | Comes from the height typed in | As proposed: from the user's height, marked so |
+
+**From drives like these**, a vehicle mode would give tilt and time, and ask the user for the rest. That is not a statement about every drive: most Husky
+bags last 32 to 85 s, and the calculation above already expects 0.6° and 4.3 cm between halves at 120 s with good driving. Whether a longer drive with
+tight curves and braking gives yaw and the horizontal arm is not measured.
+
+Two things to settle before the method is built:
+
+- **The LiDAR odometry comes first.** Step 1 above, "as now", lost the vehicle on 5 of the 15 recordings (KI-38). It has to be repaired, or such a
+  drive has to be refused, before anything is calculated from it.
+- **A tool that ends without an error can still be wrong.** On Y_Outdoors2 one tool ended normally while its answers from three starts differed by 12.8° and
+  147 cm.
 
 ### Checks
 
@@ -68,6 +90,10 @@ measurements and before the mode is tried on the sequences meant to test it.
 - Halves agree: 1°, 3 cm, 5 ms, as now, for each part.
 - Tilt from turning against tilt from ground and gravity: two independent answers to the same question.
 - Ground plane found in enough scans, and flat enough.
+
+- To be examined, not decided (2026-12-23, KI-38): the LiDAR odometry's turning against the gyro's, directly. On public vehicle recordings the
+  odometry lost the vehicle and its own check did not notice. The limit has to be argued from data, and not from those recordings alone.
+- To be examined, not decided (2026-12-24): if the new estimator starts from a guess, run it from several starts. A part whose answer depends on the start is "not known".
 
 A part is "known" when its own checks pass. Requirement 4.12.13 says that a calculated uncertainty never decides; this keeps to it, since the
 checks use the motion and the agreement of halves.

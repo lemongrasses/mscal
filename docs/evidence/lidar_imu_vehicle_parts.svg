@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 760" font-family="DejaVu Sans, Arial, sans-serif" font-size="20" fill="#24303a">
+  <title>What a drive tells about the mounting of LiDAR and IMU on a vehicle</title>
+  <defs>
+    <marker id="g" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1f8a4c"/></marker>
+    <marker id="n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#8a5a00"/></marker>
+    <marker id="b" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#1c62b5"/></marker>
+    <g id="ok"><circle r="15" fill="#1f8a4c"/><path d="M-7 0L-2 6L8 -6" fill="none" stroke="#fff" stroke-width="3.5"/></g>
+    <g id="no"><circle r="14" fill="#fff" stroke="#8a5a00" stroke-width="2.5" stroke-dasharray="5 4"/><text y="7" text-anchor="middle" font-weight="bold" fill="#8a5a00">?</text></g>
+    <g id="ruler"><rect x="-19" y="-9" width="38" height="18" rx="2" fill="#dbe9fa" stroke="#1c62b5" stroke-width="2"/><path d="M-11 -9v8M-4 -9v5M3 -9v8M10 -9v5" stroke="#1c62b5" stroke-width="2"/></g>
+  </defs>
+  <rect width="1200" height="760" fill="#fff"/>
+  <text x="30" y="42" font-size="27" font-weight="bold">What a drive tells about the mounting</text>
+
+  <!-- from the side -->
+  <rect x="30" y="65" width="560" height="445" rx="10" fill="#f6f8fa"/>
+  <text x="50" y="98" font-weight="bold">From the side</text>
+  <path d="M50 460H570" stroke="#7b8894" stroke-width="3"/>
+  <rect x="200" y="315" width="310" height="90" rx="14" fill="#cfd8df" stroke="#5d6b76" stroke-width="2"/>
+  <circle cx="265" cy="425" r="35" fill="#5d6b76"/><circle cx="265" cy="425" r="13" fill="#cfd8df"/>
+  <circle cx="445" cy="425" r="35" fill="#5d6b76"/><circle cx="445" cy="425" r="13" fill="#cfd8df"/>
+  <rect x="270" y="336" width="62" height="36" rx="4" fill="#fff" stroke="#24303a" stroke-width="2.5"/><text x="301" y="361" text-anchor="middle" font-size="18">IMU</text>
+  <path d="M420 315V275" stroke="#5d6b76" stroke-width="8"/>
+  <path d="M420 275V125" stroke="#7b8894" stroke-width="2" stroke-dasharray="4 5"/>
+  <g transform="rotate(12 420 275)"><rect x="378" y="225" width="84" height="50" rx="8" fill="#fff" stroke="#24303a" stroke-width="2.5"/><text x="420" y="257" text-anchor="middle" font-size="18">LiDAR</text><path d="M420 225V130" stroke="#1f8a4c" stroke-width="3.5" marker-end="url(#g)"/></g>
+  <path d="M420 152A123 123 0 0 1 443 154" fill="none" stroke="#1f8a4c" stroke-width="3.5"/>
+  <use href="#ok" x="488" y="150"/><text x="511" y="157" font-weight="bold" fill="#1f8a4c">Tilt</text>
+  <path d="M268 354H120" stroke="#1c62b5" stroke-width="1.5" stroke-dasharray="3 4"/>
+  <path d="M130 357V457" stroke="#1c62b5" stroke-width="3.5" marker-start="url(#b)" marker-end="url(#b)"/>
+  <use href="#ruler" x="70" y="262"/><text x="98" y="269" font-weight="bold" fill="#1c62b5">Height of the IMU</text>
+  <text x="50" y="298" font-size="18" fill="#1c62b5">you measure it</text>
+
+  <!-- from above -->
+  <rect x="610" y="65" width="560" height="445" rx="10" fill="#f6f8fa"/>
+  <text x="630" y="98" font-weight="bold">From above</text>
+  <rect x="700" y="215" width="70" height="20" rx="6" fill="#5d6b76"/><rect x="900" y="215" width="70" height="20" rx="6" fill="#5d6b76"/>
+  <rect x="700" y="415" width="70" height="20" rx="6" fill="#5d6b76"/><rect x="900" y="415" width="70" height="20" rx="6" fill="#5d6b76"/>
+  <rect x="680" y="232" width="330" height="186" rx="18" fill="#cfd8df" stroke="#5d6b76" stroke-width="2"/>
+  <path d="M1025 325h42m-14 -10l14 10l-14 10" fill="none" stroke="#5d6b76" stroke-width="4"/><text x="1078" y="332" font-size="18" fill="#5d6b76">front</text>
+  <rect x="715" y="352" width="62" height="36" rx="4" fill="#fff" stroke="#24303a" stroke-width="2.5"/><text x="746" y="377" text-anchor="middle" font-size="18">IMU</text>
+  <path d="M780 362L876 306" stroke="#8a5a00" stroke-width="3.5" stroke-dasharray="8 6"/>
+  <circle cx="915" cy="285" r="42" fill="#fff" stroke="#24303a" stroke-width="2.5"/><text x="915" y="292" text-anchor="middle" font-size="18">LiDAR</text>
+  <path d="M941 251L996 176" stroke="#8a5a00" stroke-width="3.5" stroke-dasharray="8 6" marker-end="url(#n)"/>
+  <path d="M958 285H1003" stroke="#7b8894" stroke-width="2" stroke-dasharray="4 5"/>
+  <path d="M999 283A84 84 0 0 0 968 220" fill="none" stroke="#8a5a00" stroke-width="3" stroke-dasharray="6 5"/>
+  <use href="#no" x="790" y="150"/><text x="813" y="157" font-weight="bold" fill="#8a5a00">Direction (yaw)</text>
+  <text x="813" y="182" font-size="18" fill="#8a5a00">not known</text>
+  <use href="#no" x="700" y="466"/><text x="723" y="473" font-weight="bold" fill="#8a5a00">Distance, along and across: <tspan font-weight="normal">not known</tspan></text>
+  <path d="M822 340V446" stroke="#8a5a00" stroke-width="1.5"/>
+
+  <!-- time -->
+  <rect x="30" y="530" width="560" height="135" rx="10" fill="#f6f8fa"/>
+  <text x="50" y="563" font-weight="bold">In time</text>
+  <text x="50" y="602" font-size="18">LiDAR</text><text x="50" y="642" font-size="18">IMU</text>
+  <path d="M120 605H190C205 605 208 580 220 580S235 605 250 605H360" fill="none" stroke="#24303a" stroke-width="3"/>
+  <path d="M120 645H225C240 645 243 620 255 620S270 645 285 645H360" fill="none" stroke="#24303a" stroke-width="3"/>
+  <path d="M220 572V655M255 572V655" stroke="#1f8a4c" stroke-width="2.5"/>
+  <use href="#ok" x="405" y="608"/><text x="428" y="615" font-weight="bold" fill="#1f8a4c">Time offset</text>
+
+  <!-- signs -->
+  <rect x="610" y="530" width="560" height="135" rx="10" fill="#f6f8fa"/>
+  <use href="#ok" x="650" y="558"/><text x="685" y="565">Known from the drive</text>
+  <use href="#no" x="650" y="598"/><text x="685" y="605">Not known from these drives</text>
+  <use href="#ruler" x="650" y="638"/><text x="685" y="645">Given by you, not calibrated</text>
+
+  <text x="30" y="700" font-size="17">Known = agreed between public recordings, with one of three programs; time offset on one vehicle only. True values are not known.</text>
+  <text x="30" y="728" font-size="17">Not measured: whether a longer drive with tight curves and braking also gives direction and distance.</text>
+</svg>

@@ -95,6 +95,28 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Not measured: whether it happens on the Jetson while recording. LiDAR + IMU cannot be collected live yet.
 - Open: a steady test needs a change of its body, or of how arrival times are taken.
 
+## KI-38 LiDAR + IMU: a LiDAR odometry that has lost the vehicle is not noticed by its own check — open, found 2026-12-23
+
+- Seen on five of 15 public vehicle recordings (Zenodo 22098085, real sensors, no ground truth), algorithm defaults. Turning = sum of the angles
+  of all steps, LiDAR odometry against gyro:
+
+  | Recording | LiDAR | Odometry / gyro [deg] | Ratio | `odometry_failed_pairs` (limit 0.05) | `correlation_peak` (limit 0.90) |
+  |---|---|---|---|---|---|
+  | flat1 (adapted copy) | Velodyne | 2094 / 997 | 2.1 | 0 | 0.53 |
+  | flat2 | Velodyne | 1109 / 761 | 1.5 | 0 | 0.67 |
+  | flat3 (adapted copy) | Velodyne | 1183 / 693 | 1.7 | 0 | 0.36 |
+  | Outdoors3 (adapted copy) | Velodyne | 3932 / 1919 | 2.0 | 0.31 | 0.92 |
+  | field | Ouster | 1552 / 1207 | 1.3 | 0 | 0.77 |
+
+  On the other ten the ratio is 0.90 to 1.06. The adapted copies leave out 2, 2 and 5 IMU samples whose stamps do not increase.
+- The check meant to notice a failed odometry, `odometry_failed_pairs`, passed on four of the five. It counts scans whose own fit is bad or has
+  too few points; a scan can fit well at a wrong place.
+- **No wrong result was let through:** validation refused every one of these runs on other checks, `rotational_excitation` and
+  the differences between halves among them.
+- What it does: the numbers of these runs, all three flat Husky recordings among them, say nothing about the calibration method.
+- The cause was not looked into. No fix and no new check yet; an idea for one is in ADR-0009.
+- Runs and tables: [`evidence/lidar_imu_vehicle_runs.md`](evidence/lidar_imu_vehicle_runs.md).
+
 ## KI-37 A line of the board file with another indentation is dropped without a word — open, found 2026-12-23
 
 - Seen: EuRoC's `april_6x6.yaml` has all its fields indented by two blanks. A line `edgeMarginPx: 0` added at its end without the blanks was not read. There was no error and no warning; the default was used: 4 px at that time, instead of the 0 stated in the file.
