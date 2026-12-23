@@ -681,6 +681,32 @@ By the limits written before:
 - **How flat the board is now, as the pictures see it** (added now): `e31_board_shape.py`, as it was used before, on 170834, a recording of step 2. It called the bent board 2185 to 2294 px flat and 2397 to 2403 px with a free shape. Counted as "flat as far as this can see": edges within 2 mm of the middle
   (its control on EuRoC is 1 to 2.5 mm wrong), and the flat and the free focal length within 1 %. Expected: under 2 mm. A ruler or straightedge is the proof, not this.
 
+**Result (17:55; real-hardware recordings of 2026-12-23, program cc513ba, camera_intrinsics 1.4.0).** For information; nothing is adopted or proposed for it.
+
+| Recording, pictures | Spacing | fx | fy | fx/fy | Corner error |
+|---|---|---|---|---|---|
+| 170211, the owner's 49 | 0.30303 (file) | 2380.1 | 2385.1 | 0.99790 | 0.810 px |
+| | 0.3 | 2377.7 | 2382.5 | 0.99797 | 0.949 px |
+| 165905, the program's choice | 0.30303 | 2380.5 | 2385.2 | 0.99802 | 0.793 px |
+| the same recording, the 70 pictures of that solve | 0.30303 | 2378.4 | 2383.3 | 0.99793 | 0.789 px |
+| | 0.3 | 2376.0 | 2380.8 | 0.99800 | 0.923 px |
+
+- **The spacing does not matter for the focal length:** -0.10 % in fx and 0.007 % in fx/fy, both times; the limits were 0.5 and 0.1 %.
+- **The pictures fit the file's spacing better:** with 0.3 the corner error is 17 % larger, both times. That speaks for gaps in the proportion of the file, and so for a board that is a little smaller as a whole (494 to 495 mm by ruler) rather than one with narrower gaps. A lead; one tag's width would tell.
+- **The flattened AprilGrid is much nearer to the checkerboard:** 1.8 to 2.0 % below 2424 px, before it was 9 to 12 %. **By the limit of 1 % they still differ.** The two recordings of the day agree with each other within 0.1 %.
+
+*How flat it is, as the pictures of 170834 see it (three sets of 36 pictures):*
+
+| | Flat: fx | Free shape: fx; edges against the middle, across / along | With tag size: fx; edges |
+|---|---|---|---|
+| 2026-12-22, rig 3, bent (calculated again for the sign) | 2186 to 2208 px | 2394 to 2403 px; -8.3 to -8.7 / -3.4 mm | 2389 to 2394 px; -6.8 to -6.9 / -1.7 to -2.1 mm |
+| **2026-12-23, pressed flat** | 2393 to 2433 px | 2430 to 2500 px; -3.1 to -3.2 / -0.2 to +0.7 mm | 2430 to 2466 px; **-0.6 to -0.9** / +2.3 to +3.0 mm |
+
+- **"Flat as far as this can see" is not met:** the edges are 3.2 mm behind the middle with the free shape (limit 2), and the flat and the free focal length are 1.8 % apart (limit 1). My expectation of under 2 mm was wrong by that model. With the tag size free, which fits much better (0.55 to 0.60 against 0.94 to 1.05 px), less than 1 mm is left across, and 2 to 3 mm along
+  the other way, a size this fit may invent.
+- **What can be said: most of the bulge across is gone** (by 5 to 6 mm in either model). How much is left, 1 or 3 mm, the pictures do not tell: the board was tilted by 7 deg in the middle and never over 15, and the focal lengths of the three sets scatter by 70 px.
+- A rest of 1 to 3 mm could be what still separates 2380 from 2424 px: in simulation each mm makes fx about 1 % too short. A **lead**. A straightedge across the board and a checkerboard recording of the same day would settle it.
+
 ## Still to be written
 
 - The table "for and against" in its final form: a draft stands above.
