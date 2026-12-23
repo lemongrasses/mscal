@@ -506,7 +506,7 @@ Today's method 1.7.0, gyro attitude 1.2.0. The recordings were only read: 12870 
 - **Gyro attitude hardly feels them** (at most 0.052 deg, 0.1 mm). Nor does the refined form on rig 1 and 3 (1.1 mm). What moves much, today's method on rig 1 and the refined form on rig 2, are results that do not hold together anyway.
 - Only 1 to 7 pictures a recording are lost by it. Which value is nearer to the truth is not known.
 - **Against the older rig table** (1.6.0 and 1.0.0, edge tags kept): today's method in both forms is unchanged at 0 px. **Gyro attitude changed on rig 2 between 1.0.0 and 1.2.0:** time shift -28.75 -> -30.00 ms, the halves' time shifts 0.59 -> 1.63 ms apart, lever arm moved by 1.7 mm. Its three recordings are now
-  within 17.4 mm of each other, before 14.8. Rig 1 moved by 0.1 mm, rig 3 by 1.0 mm. The likely cause is the 6 sigma rule, off since 1.1.0; it was not tested on rig 2 by itself. So on rig 2 its time shift depends by more than a millisecond on how doubtful pictures are treated.
+  within 17.4 mm of each other, before 14.8. Rig 1 moved by 0.1 mm, rig 3 by 1.0 mm. The cause is the 6 sigma rule, off since 1.1.0 (tested, next section). So on rig 2 its time shift depends by more than a millisecond on how doubtful pictures are treated.
 
 ### Is the 6 sigma rule why gyro attitude moved on rig 2? The test, written before it is run (2026-12-23, 16:44)
 
@@ -519,6 +519,16 @@ Rig 2, 0 px, program f408d09 (gyro attitude 1.2.0), only this method. First twic
 | Lever arm | - | 1.7 mm from 1.0.0's | 0.1 mm from 1.0.0's |
 
 The limits are about a twentieth of what moved. If the repeats differ by more than a limit, nothing can be said. If one of the three does not come back, **the cause is open**, and no second guess follows. Whatever comes out, the rule stays off by default: that was decided in simulation under a rule of its own, and one rig recording without a truth does not open it again.
+
+**Result (16:52): the rule is the cause.** All three came back exactly.
+
+| Rig 2, 0 px | Time shift | Halves' time shifts apart | Lever arm from 1.0.0's | Pictures not used |
+|---|---|---|---|---|
+| 1.2.0, rule off, first and second run, and the table above | -30.0032 ms, all three | 1.6274 ms, all three | 1.75 mm, all three | 0 of 2418 |
+| 1.2.0, rule on | -28.7466 ms | 0.5926 ms | 0.0000 mm | 207 of 2418 |
+| 1.0.0 | -28.7466 ms | 0.5926 ms | - | 207 of 2418 |
+
+The same settings repeat to every digit shown. On this recording the rule leaves out 9 % of the pictures, and the time shift hangs on them by 1.26 ms. Which value is nearer to the truth is not known: halves that agree better do not show it. The recordings were only read, the same listing before and after.
 
 ## For and against (written 2026-12-23, 15:08; rig numbers brought up to version 1.2.0 the same day; a draft until the owner's new recordings are in)
 
@@ -542,7 +552,7 @@ The limits are about a twentieth of what moved. If the repeats differ by more th
 |---|---|---|
 | **Today** | Nearest or near it on the clean recordings with a reference. The one used so far. Quick (27 s for a simulated session) | On all three rig recordings the halves are 219 to 666 mm apart and the scale is 0.15 to 0.17 where 1 is right; more checks fail than with gyro attitude. The least exact turning on EuRoC |
 | **Today, refined** | Nearest on EuRoC. Not shown worse than gyro attitude in any recording with a reference, and nearer in the lever arm on TUM-VI. Rig 1 and rig 3 agree best with it: 3.6 mm | **Rig 2, timed by arrival: halves 525 mm apart**, 42 cm from the other two, 41 cm from the tape; leaving out a few tags at the edge moves it by 125 mm. The scale is that of its start, so the check fails on the rig. Slowest (215 s against 27 and 32) |
-| **Gyro attitude** | The only one that holds on all three rig recordings: halves 9.9 to 17.9 mm, scale 0.98 to 1.00, the three within 17.4 mm of each other, 1.3 to 2.8 cm from the tape. Fails only the checks on turning and correlation, which the recordings fail with all methods (correlation on rig 1 and 2) | Further than today's in the lever arm on TUM-VI (four of four) and on the plain simulated recordings (twice as far). Further than the refined form in turning on EuRoC. Time shift on EuRoC -0.45 ms where about 0 is expected; on rig 2 it moved by 1.3 ms from version 1.0.0 to 1.2.0. New; its settings were tuned on some of the simulated data; never used by anyone yet |
+| **Gyro attitude** | The only one that holds on all three rig recordings: halves 9.9 to 17.9 mm, scale 0.98 to 1.00, the three within 17.4 mm of each other, 1.3 to 2.8 cm from the tape. Fails only the checks on turning and correlation, which the recordings fail with all methods (correlation on rig 1 and 2) | Further than today's in the lever arm on TUM-VI (four of four) and on the plain simulated recordings (twice as far). Further than the refined form in turning on EuRoC. Time shift on EuRoC -0.45 ms where about 0 is expected; on rig 2 it moves by 1.3 ms with 9 % doubtful pictures in or out (the 6 sigma rule, off by default). New; its settings were tuned on some of the simulated data; never used by anyone yet |
 
 **How far to trust it**
 
