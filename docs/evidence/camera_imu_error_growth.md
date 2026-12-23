@@ -56,3 +56,26 @@ Open in the plan and settled here. Script: `research/camera_imu/e39_error_growth
 - **Reading the grid:** x and y each have to be 1 at exactly one place, straight between the steps, and each within 2 % of the truth. The grid goes from the wrong value given, so the truth is at -9.1 % (given +10 %) and +11.1 % (given -10 %). No crossing, or more than one, is a fail. A range that reaches the grid's end is open there; the grid is not widened.
 - **An empty check is called one:** if the scales to expect are within 0.02 of 1, "within 0.01 of the expected" says little, and only the 2 % counts as evidence.
 - Session 21's errors follow the pose and may look like a scale. If it fails by that, it is a stop.
+
+## Step 4: stopped (Simulation, 2026-12-23, 15:04)
+
+**Session 13 passes, session 21 does not. Both had to. So by the plan nothing of steps 1 to 3 is computed on the rig.** Script and limits as committed in 9fb346c, before the first number; nothing changed since.
+
+Beforehand: solved again with the focal length unchanged and no corner left out, all stored poses come back to within 0.023 deg. No pose turned over (more than 15 deg) at +-10 %.
+
+| Session | Focal length given | Scales x, y, z | Expected | Within 0.01 | x and y are 1 at | Truth | Within 2 % |
+|---|---|---|---|---|---|---|---|
+| 13, independent errors | true | 1.0018, 1.0008, 1.0000 | 1 | - | - | - | - |
+| 13 | +10 % | 1.0611, 1.0581, 1.0000 | 1.0578, 1.0555, 1 | yes | -9.32, -9.19 % | -9.09 % | yes |
+| 13 | -10 % | 0.9197, 0.9208, 1.0000 | 0.9191, 0.9206, 1 | yes | +10.83, +10.98 % | +11.11 % | yes |
+| 21, errors that follow the pose | true | 0.9996, **0.9905**, 1.0003 | 1 | - | - | - | - |
+| 21 | +10 % | 1.0552, **1.0423**, 1.0003 | 1.0559, 1.0548, 1 | **no**, y is 0.0125 off | -9.03, -7.71 % | -9.09 % | yes |
+| 21 | -10 % | 0.9168, 0.9135, 1.0003 | 0.9180, 0.9199, 1.0001 | yes | +11.19 %, **y nowhere up to +12 %** | +11.11 % | **no** |
+
+- **What works:** a focal length wrong by 10 % is seen clearly: 5.5 to 8 % in x and y, nothing in z. Where the errors are independent from picture to picture, it is given back to within 0.3 %.
+- **What does not:** in session 21 the turning about y is 1 % too small with the *true* focal length. That alone looks like a focal length 1.4 % wrong on that axis. The likely cause is the errors that follow the pose, the one thing put into this session on purpose; it was not tested by itself.
+- **The stated range does not warn of it:** for that y scale it is 0.989 to 0.992, and the truth, 1, is outside. Drawing blocks again does not see an error that comes back with the pose.
+- The second fail is partly the grid's end: y was still rising at +12 %. The first one does not depend on the grid.
+
+**What it means for the rig:** its errors follow the pose too. A scale 1 % from 1 there could be the focal length or could be this, and the measure cannot tell which; the plan's limit of 0.002 with its 95 % range would have called it a finding. The lead of about 1 % on the methods page can therefore
+be neither supported nor refuted this way. An error of many per cent would be seen. What makes the rig's error grow over seconds stays **open**.
