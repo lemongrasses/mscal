@@ -79,3 +79,18 @@ Beforehand: solved again with the focal length unchanged and no corner left out,
 
 **What it means for the rig:** its errors follow the pose too. A scale 1 % from 1 there could be the focal length or could be this, and the measure cannot tell which; the plan's limit of 0.002 with its 95 % range would have called it a finding. The lead of about 1 % on the methods page can therefore
 be neither supported nor refuted this way. An error of many per cent would be seen. What makes the rig's error grow over seconds stays **open**.
+
+## Decided after the stop (managing session, 2026-12-23, 15:05)
+
+1. **Steps 2 and 3 are closed, and the measure is not repaired.** The focal length is answered by the two boards solved together and by the owner's new recordings, not by the gyro. Two things stay from step 4: a focal length wrong by 10 % is seen clearly, and errors that follow the pose bias the measure by about 1 %.
+2. **Step 1 alone is opened again.** The plan had the stop before steps 1 to 3; this departs from it, by the managing session's decision **after** the stop. The reason: step 4 failed for the fit of the scales. Step 1 does not use that fit but the pair error, which was measured the same way on the rig
+   and in the simulation before. The classes and the limit of "follows" stay as in the accepted plan. Rig 1 to 3, and beside them sessions 13 (independent errors) and 21 (errors that come back with the pose), so that the table can be read. Nothing else is opened, and no further step follows from it.
+   It is a description and names no cause by itself.
+
+**Details of step 1, fixed before its first number (15:06)**, script `research/camera_imu/e40_angle_or_time.py`:
+
+- Pairs 1, 2, 3, 5, 7, 10, 14, 20, 28, 40, 57, 80, 113 and 160 pictures apart (0.05 to 8 s, even steps in ratio), each to within 25 ms of the nominal time. The last class of time takes the few milliseconds over 8 s.
+- Edge as in step 4: tags within 4 px left out whole, at least 16 corners, poses solved again.
+- Rotation, bias and shift: those the comparison used for its pair errors; for the rig the gyro attitude's own result, for the simulation the truth. The rig's were fitted to the same pictures, which can only make its error look smaller.
+- A class with fewer than 100 pairs shows no number. All boards and whole boards (144 corners) each get a table; **the verdict is read from all boards**, whole boards beside it.
+- Already known: the error against the pictures apart, without the angle (the comparison, "How it went"). Not known: the angle.
