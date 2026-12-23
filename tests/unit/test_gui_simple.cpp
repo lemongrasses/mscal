@@ -826,9 +826,12 @@ TEST(RigTours, ShowTheTurnsAndTheStops) {
   view.show();
   auto* tour = view.findChild<RigTour*>();
   ASSERT_NE(tour, nullptr);
-  const QString words = "Turn the rig like this, for about a minute.\nUse a short, fixed exposure: automatic exposure blurs the pictures and shifts their time.";
   for (const auto kind : {engine::CollectKind::CameraImu, engine::CollectKind::LidarImu}) {
     SCOPED_TRACE(engine::to_string(kind));
+    const QString words = engine::uses_lidar(kind) ? "Stand between walls and corners and turn the rig like this, for half a minute or more.\n"
+                                                     "Its result is a candidate: the checks can pass, its accuracy is not formally accepted."
+                                                   : "Fix the board and turn the rig like this, for about a minute. Keep the whole board in view.\n"
+                                                     "Use a short, fixed exposure: automatic exposure blurs the pictures and shifts their time.";
     view.set_text("All of it in words."), view.show_tour(kind, words);
     EXPECT_TRUE(view.touring() && tour->isVisible() && tour->moving() && !view.tour().isVisible());
     EXPECT_EQ(tour->lidar(), engine::uses_lidar(kind));
@@ -865,7 +868,7 @@ TEST(RigTours, ShowTheTurnsAndTheStops) {
   }
   view.set_text("Words.");
   EXPECT_FALSE(view.touring() || tour->moving());
-  view.show_tour(engine::CollectKind::CameraIntrinsics, words);
+  view.show_tour(engine::CollectKind::CameraIntrinsics, "Show the board like this.");
   EXPECT_TRUE(view.tour().isVisible() && !tour->isVisible());
 }
 
@@ -986,6 +989,120 @@ TEST(CollectViewTurns, TheTurnAskedForIsShownWhenItIsKnown) {
   view.set_text("stopped");
   EXPECT_FALSE(view.turn_picture().moving());
   EXPECT_FALSE(plain.isNull());
+}
+
+// While collecting with an IMU each thing asked for has a moving picture of its own; what the page says itself is not worked out here.
+TEST(CollectViewTurns, EachThingAskedForHasItsOwnMovement) {
+  using engine::Ask;
+  using engine::CollectKind;
+  using engine::RigTurn;
+  using Does = TurnPicture::Does;
+  ui_test::App app;
+  ui_test::TypeOfHeight type(ui_test::kDesktopType);
+  CollectView view;
+  view.resize(760, 560);
+  engine::CollectPreview p;
+  p.width = 960, p.height = 600;
+  p.gray.assign(960 * 600, 128);
+  view.set_preview(p, "board found", QColor("#188038"));
+  view.show();
+  auto& picture = const_cast<TurnPicture&>(view.turn_picture());
+  engine::CollectTurns known;
+  known.share = {0.5, 0.5, 0.5};
+  known.turn = {RigTurn::SidewaysTilt, RigTurn::Nod, RigTurn::LeftRight};
+  engine::CollectTurns unknown = known;
+  unknown.turn = {};
+  const auto with_next = [](engine::CollectTurns t, int next) { return t.next = next, t; };
+  struct Case {
+    const char* name;
+    engine::CollectTurns turns;
+    Ask ask;
+    CollectKind kind;
+    Does does;
+  };
+  const std::vector<Case> cases{
+      {"more", with_next(known, 1), Ask::TurnMore, CollectKind::CameraImu, Does::Turn},
+      {"slower", with_next(known, 1), Ask::TurnSlower, CollectKind::CameraImu, Does::Slower},
+      {"slower_left_right", with_next(known, 2), Ask::TurnSlower, CollectKind::CameraImu, Does::Slower},
+      {"slower_sideways", with_next(known, 0), Ask::TurnSlower, CollectKind::CameraImu, Does::Slower},
+      {"one_by_one", known, Ask::OneAxisAtATime, CollectKind::CameraImu, Does::OneByOne},
+      {"middle", known, Ask::KeepBoardInMiddle, CollectKind::CameraImu, Does::BoardInMiddle},
+      {"every_axis", known, Ask::KeepTurning, CollectKind::CameraImu, Does::EveryAxis},
+      {"lidar_faster", with_next(unknown, 2), Ask::TurnFaster, CollectKind::LidarImu, Does::Faster},
+      {"lidar_one_by_one", unknown, Ask::OneAxisAtATime, CollectKind::LidarImu, Does::OneByOne},
+      {"lidar_stops", unknown, Ask::ChangeSpeed, CollectKind::LidarImu, Does::StopsAndTurns},
+      {"lidar_every_axis", unknown, Ask::KeepTurningForScans, CollectKind::LidarImu, Does::EveryAxis},
+  };
+  const char* dir = std::getenv("MSCAL_GUI_SHOTS");
+  for (const auto& c : cases) {
+    SCOPED_TRACE(c.name);
+    view.set_turns(c.turns, c.ask, c.kind);
+    QApplication::processEvents();
+    EXPECT_EQ(picture.shown().does, c.does);
+    EXPECT_EQ(picture.shown().axes_only, c.kind == CollectKind::LidarImu);
+    EXPECT_TRUE(picture.isVisible());
+    EXPECT_TRUE(picture.moving());
+    EXPECT_TRUE(view.rect().contains(picture.geometry()));
+    QFont bold = picture.font();
+    bold.setBold(true);
+    std::set<QString> said;
+    std::vector<QImage> moments;
+    for (int i = 0; i < 60; ++i) {
+      picture.show_at(i / 60.0);
+      const QString now = picture.now();
+      said.insert(now);
+      EXPECT_FALSE(now.isEmpty());
+      EXPECT_LE(QFontMetricsF(bold).horizontalAdvance(now), picture.width()) << now.toStdString();
+      const QImage shot = picture.grab().toImage();
+      if (moments.empty() || shot != moments.back()) moments.push_back(shot);
+      for (int y = 0; y < shot.height(); ++y) {
+        for (int x = 0; x < shot.width(); ++x) {
+          const QColor k = shot.pixelColor(x, y);
+          ASSERT_FALSE(k.green() > k.red() + 30 && k.green() > k.blue() + 30) << "green: looks done";
+        }
+      }
+      if (dir && *dir) EXPECT_TRUE(shot.save(QString("%1/do_%2_%3.png").arg(dir, c.name).arg(i, 2, 10, QChar('0'))));
+    }
+    EXPECT_GT(moments.size(), 10u);
+    const bool all = c.does == Does::OneByOne || c.does == Does::EveryAxis;
+    EXPECT_EQ(said.size(), c.does == Does::OneByOne ? 4u : all ? 3u : c.does == Does::StopsAndTurns ? 2u : 1u);
+    EXPECT_EQ(said.count("then the next"), c.does == Does::OneByOne ? 1u : 0u);
+    EXPECT_EQ(said.count("stop"), c.does == Does::StopsAndTurns ? 1u : 0u);
+    // The verdict comes several times a second: the movement goes on.
+    picture.show_at(0.4);
+    const double before = picture.phase();
+    view.set_turns(c.turns, c.ask, c.kind);
+    EXPECT_EQ(picture.phase(), before);
+    if (dir && *dir) EXPECT_TRUE(view.grab().save(QString("%1/view_%2.png").arg(dir, c.name)));
+  }
+  const auto takes = [&](const Case& c) { return view.set_turns(c.turns, c.ask, c.kind), picture.seconds(); };
+  EXPECT_GT(takes(cases[1]), 2 * takes(cases[0]));  // slower is seen to be slower ...
+  EXPECT_LT(takes(cases[7]), takes(cases[0]));      // ... and faster to be faster
+
+  // How the IMU lies is not known: the camera's turns are drawn, without a letter; and a turn about an axis of the IMU is not drawn at all.
+  view.set_turns(unknown, Ask::KeepTurning, CollectKind::CameraImu);
+  EXPECT_TRUE(picture.isVisible());
+  EXPECT_EQ(picture.shown().letter, (std::array<int, 3>{-1, -1, -1}));
+  picture.show_at(0.1);
+  const QImage without = picture.grab().toImage();
+  view.set_turns(known, Ask::KeepTurning, CollectKind::CameraImu);
+  EXPECT_EQ(picture.shown().letter, (std::array<int, 3>{1, 2, 0}));
+  picture.show_at(0.1);
+  EXPECT_NE(without, picture.grab().toImage());
+  view.set_turns(with_next(unknown, 0), Ask::TurnSlower, CollectKind::CameraImu);
+  EXPECT_FALSE(picture.isVisible());
+  // Nothing else has one, and none is guessed from bars that are full.
+  for (int a = 0; a <= static_cast<int>(Ask::CameraFirst); ++a) {
+    const Ask ask = static_cast<Ask>(a);
+    const bool drawn = ask == Ask::OneAxisAtATime || ask == Ask::KeepTurning || ask == Ask::KeepTurningForScans || ask == Ask::ChangeSpeed || ask == Ask::KeepBoardInMiddle;
+    engine::CollectTurns full = known;
+    full.share = {1, 1, 1}, full.ok = {true, true, true}, full.apart = 1, full.apart_ok = true;
+    view.set_turns(full, ask, CollectKind::CameraImu);
+    EXPECT_EQ(picture.isVisible(), drawn) << engine::sentence({ask});
+    EXPECT_EQ(picture.moving(), drawn);
+  }
+  view.set_turns(std::nullopt);
+  EXPECT_FALSE(picture.moving());
 }
 
 TEST(CollectViewLegend, TheBoxesKeepTheirOwnColourBesideABadge) {

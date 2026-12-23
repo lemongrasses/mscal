@@ -22,11 +22,6 @@ namespace {
 const QString kTurnsTitle = "Turning about the IMU's axes";
 constexpr double kTurnsHeight = 120;  // the turning guide, under the picture: it must not hide the board
 
-// The turn that is asked for, when it is known what it is on the rig.
-engine::RigTurn asked_for(const std::optional<engine::CollectTurns>& t) {
-  return t && t->next >= 0 ? t->turn[static_cast<std::size_t>(t->next)] : engine::RigTurn::Unknown;
-}
-
 QString turns_foot(const engine::CollectTurns& t, QColor& ink) {
   const char* names[3] = {"x", "y", "z"};
   ink = QColor("#e8eaed");
@@ -36,12 +31,12 @@ QString turns_foot(const engine::CollectTurns& t, QColor& ink) {
   return {};
 }
 
-double turns_width(const QFont& f, const engine::CollectTurns& t) {
+double turns_width(const QFont& f, const engine::CollectTurns& t, bool pictured) {
   QFont bold = f;
   bold.setBold(true);
   QColor ink;
   return 1.9 * kTurnsHeight + std::max(QFontMetricsF(f).horizontalAdvance(kTurnsTitle), QFontMetricsF(bold).horizontalAdvance(turns_foot(t, ink))) + 24 +
-         (asked_for(t) == engine::RigTurn::Unknown ? 0 : TurnPicture::width_for(f));
+         (pictured ? TurnPicture::width_for(f) : 0);
 }
 }  // namespace
 
@@ -97,9 +92,9 @@ void CollectView::settle(const engine::CollectMap& m) {
   set_map(m);
 }
 
-void CollectView::set_turns(const std::optional<engine::CollectTurns>& t) {
+void CollectView::set_turns(const std::optional<engine::CollectTurns>& t, engine::Ask ask, engine::CollectKind kind) {
   turns_ = t;
-  device_->set_turn(asked_for(turns_), turns_ ? turns_->next : 0);
+  device_->show_what(t ? TurnPicture::what(*t, ask, kind) : TurnPicture::What{});
   place_device();
   update();
 }
@@ -125,12 +120,12 @@ QRectF CollectView::picture_at() const {
 QRectF CollectView::turns_at() const {
   if (turns_only_) return {4, 4, width() - 8.0, kTurnsHeight};
   const QRectF at = picture_at();
-  const double w = std::min(width() - 8.0, std::max(at.width(), turns_width(font(), *turns_)));
+  const double w = std::min(width() - 8.0, std::max(at.width(), turns_width(font(), *turns_, pictured())));
   return {std::clamp(at.left(), 4.0, width() - 4.0 - w), at.bottom() + 8, w, kTurnsHeight};
 }
 
 void CollectView::place_device() {
-  const bool shown = asked_for(turns_) != engine::RigTurn::Unknown && (turns_only_ || !picture_at().isEmpty());
+  const bool shown = pictured() && (turns_only_ || !picture_at().isEmpty());
   if (shown) {
     const QRectF panel = turns_at();
     device_->setGeometry(QRectF(panel.right() - TurnPicture::width_for(font()) - 6, panel.top() + 3, TurnPicture::width_for(font()), panel.height() - 6).toRect());

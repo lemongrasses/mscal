@@ -122,6 +122,7 @@ class GuiLook : public ::testing::Test {
   SimplePage& page() { return *w_->simple(); }
   QPushButton* b(const char* name) { return page().findChild<QPushButton*>(name); }
   std::string headline() { return page().findChild<QLabel*>("simple_headline")->text().toStdString(); }
+  std::string hint() { return page().findChild<QLabel*>("simple_hint")->text().toStdString(); }
   fs::path workspace(const std::function<void(Engine&, CollectSettings&)>& f = {}, const char* name = "demo") {
     auto e = Engine::create_workspace(root_ / name, name, model::WorkspaceKind::Project).value();
     CollectSettings s;
@@ -284,6 +285,10 @@ class GuiLook : public ::testing::Test {
       looked_at_ = page().looked_at();
       const std::string now = headline();
       if (now != last) last = now, same = 0;
+      if (const auto& t = page().findChild<CollectView*>()->turn_picture(); t.moving()) {
+        EXPECT_TRUE(page().stage() == Stage::Collecting && now != "Checking…") << "shows what to do after Stop: " << now;
+        EXPECT_EQ(t.shown().axes_only, b("simple_lidar_imu")->isChecked());
+      }
       const bool over = done();
       if ((++same == 3 || over) && !over && met_.insert(name + now).second) look(name + "_" + file(now));
       return over;
@@ -470,6 +475,25 @@ TEST_F(GuiLook, EnoughPassedInUse) {
   ui_test::on_modal([&](QWidget* m) { keep("18_settings", m), m->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Cancel)->click(); });
   b("simple_settings")->click();
   advanced("60_camera");
+  // The board is lost from the picture: how to keep it there is shown while it is collected, and nothing to do any more after Stop.
+  source([this](ScriptedDevice& d) {
+    d.images = mscal::testing::board_images_with_margin();
+    d.images.resize(2);  // and from then on none
+    d.more = {cv::Mat(d.images[0].size(), d.images[0].type(), cv::Scalar::all(128))};
+    d.with_imu = true, d.finite = false, d.go_on = [] { return true; }, d.looked_at = &looked_at_;
+  });
+  b("simple_start")->click();
+  const auto& picture = page().findChild<CollectView*>()->turn_picture();
+  ASSERT_TRUE(until("17", [&] { return looked_at_ >= 10 && picture.moving(); })) << hint();
+  EXPECT_EQ(picture.shown().does, TurnPicture::Does::BoardInMiddle);
+  EXPECT_NE(hint().find("in the middle"), std::string::npos) << hint();
+  look("17_step2_board_lost");
+  b("simple_start")->click();
+  ASSERT_TRUE(collected("17_stop"));
+  EXPECT_EQ(headline(), "NOT ENOUGH");
+  EXPECT_NE(hint().find("in the middle"), std::string::npos) << hint();  // still what was wrong ...
+  EXPECT_FALSE(picture.moving());                                        // ... but not to be done now
+  look("17_step2_board_lost_after_stop");
 }
 
 TEST_F(GuiLook, NotEnoughAndFailed) {

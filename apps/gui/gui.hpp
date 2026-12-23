@@ -10,6 +10,7 @@
 #include <QTimer>
 #include <QWidget>
 
+#include <array>
 #include <functional>
 #include <map>
 #include <memory>
@@ -591,18 +592,43 @@ class CollectSettingsDialog : public QDialog {
   QCheckBox* localhost_;
 };
 
-// The turn that is asked for, seen from the front of the rig and a little from above: a camera that tilts to and fro, one arrow, the
-// turn's name and the IMU's axis. A widget of its own, so that its movement repaints nothing else; it moves only while it can be seen.
+// What to do with the rig while collecting with an IMU, as a moving picture beside the drawing of the turning so far: the camera seen from
+// its front and a little from above, or, with a LiDAR, the IMU's axes only, for how they lie on the rig is not known. It draws what the
+// engine asks for and measures nothing. A widget of its own, so that its movement repaints nothing else; it moves only while it is seen.
 class TurnPicture : public QWidget {
   Q_OBJECT
  public:
+  enum class Does {
+    Nothing,        // no picture
+    Turn,           // to and fro about one axis
+    Slower,         // the same at a slower pace
+    Faster,
+    OneByOne,       // about one axis, a rest, about the next
+    EveryAxis,      // about each axis, without a rest
+    StopsAndTurns,  // about each axis, now fast, now slow, with stops
+    BoardInMiddle,  // the edge of the camera's picture moves, the board stays inside
+  };
+  struct What {
+    Does does = Does::Nothing;
+    bool axes_only = false;                          // the IMU's axes, not the camera
+    engine::RigTurn turn = engine::RigTurn::Unknown;  // of Turn and Slower
+    int axis = 0;                                    // of the IMU, of Turn, Slower and Faster
+    std::array<int, 3> letter{-1, -1, -1};           // which of the IMU's axes a nod, a left-right turn and a sideways tilt are; -1: not known
+    bool operator==(const What&) const = default;
+  };
+  // Ask::Other: only the turn that `t` names, when it is known what that is on the rig.
+  static What what(const engine::CollectTurns& t, engine::Ask ask, engine::CollectKind kind);
   explicit TurnPicture(QWidget* parent = nullptr);
-  void set_turn(engine::RigTurn turn, int axis);
-  engine::RigTurn turn() const { return turn_; }
+  void show_what(const What& w);  // the same again: the movement goes on
+  const What& shown() const { return what_; }
+  engine::RigTurn turn() const { return what_.turn; }
   bool moving() const { return timer_.isActive(); }
-  void show_at(double phase);  // [0, 1) of one movement to and fro. Also used by tests.
+  double phase() const { return phase_; }
+  double seconds() const;      // the whole movement
+  void show_at(double phase);  // [0, 1) of it. Also used by tests.
+  QString now() const;         // what is written under it at this moment
   static QString name(engine::RigTurn turn);
-  static int width_for(const QFont& f);  // enough for every name, so that nothing moves when the turn changes
+  static int width_for(const QFont& f);  // enough for all that is written, so that nothing moves when the picture changes
 
  protected:
   void paintEvent(QPaintEvent* e) override;
@@ -610,8 +636,7 @@ class TurnPicture : public QWidget {
   void hideEvent(QHideEvent* e) override;
 
  private:
-  engine::RigTurn turn_ = engine::RigTurn::Unknown;
-  int axis_ = 0;
+  What what_;
   double phase_ = 0;
   QTimer timer_;
 };
@@ -717,7 +742,8 @@ class CollectView : public QWidget {
   void set_map(const engine::CollectMap& m);  // an empty one removes it
   void settle(const engine::CollectMap& m);  // the collecting is over: the same, and what was said of the last picture goes
   const engine::CollectMap& map() const { return map_; }
-  void set_turns(const std::optional<engine::CollectTurns>& t);  // none: not drawn
+  // None: not drawn. `ask`: what is asked for now, while it is collected; Other leaves only the turn that `t` names.
+  void set_turns(const std::optional<engine::CollectTurns>& t, engine::Ask ask = engine::Ask::Other, engine::CollectKind kind = engine::CollectKind::CameraImu);
   const std::optional<engine::CollectTurns>& turns() const { return turns_; }
   const TurnPicture& turn_picture() const { return *device_; }
   bool has_picture() const { return !image_.isNull(); }
@@ -733,7 +759,8 @@ class CollectView : public QWidget {
   QRectF picture_at() const;  // where the picture is drawn
   QRectF turns_at() const;    // and the turning guide under it
   double legend() const;
-  void place_device();        // the moving picture of the turn, at the right end of the guide
+  bool pictured() const { return device_->shown().does != TurnPicture::Does::Nothing; }
+  void place_device();        // the moving picture of what to do, at the right end of the guide
   engine::CollectPreview p_;
   engine::CollectMap map_;
   std::optional<engine::CollectTurns> turns_;
