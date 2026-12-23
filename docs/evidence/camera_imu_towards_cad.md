@@ -9,9 +9,11 @@
 
 Nothing becomes "passed" by this and no limit moves. What comes out is a candidate value of an experiment, which the owner can look at and decide about. The CAD's IMU placement is **inferred, not confirmed by the owner**; its camera side is firm.
 
-## The list, written before any of it is run (18:26; draft until the managing session has read it)
+## The list, written before any of it is run (18:26, 2026-12-23)
 
-**Already seen, so not blind:** the distances of the three methods on 170834 with both calibrations (2424 px: today 150, refined 11, gyro attitude 12 mm; 2378 px: 103, 19, 18), and what whole boards only do there. On 174713 only the lever arm's length by today's method. So I know that 2424 px lies nearer to the CAD on 170834. The number that decides was chosen to be one I have not looked at.
+**Accepted by the managing session on 2026-12-23, before any of it was run.** The points marked "added" below were written after that and also before any run: the managing session's three additions, and what a review of the plan found open.
+
+**Already seen, so not blind:** the distances of the three methods on 170834 with both calibrations (2424 px: today 150, refined 11, gyro attitude 12 mm; 2378 px: 103, 19, 18), and what whole boards only do there. On 174713 only the lever arm's length by today's method. So I know that 2424 px lies nearer to the CAD on 170834. **Added:** on 174713 the places of variants 1 to 6 are being calculated now, but the table script now holds back place, tape and CAD until the deciding number is in. The number that decides was chosen to be one I have not looked at.
 
 ### The variants of kind (a)
 
@@ -26,20 +28,25 @@ Nothing becomes "passed" by this and no limit moves. What comes out is a candida
 
 1 to 6 by the program, the rest by the research tool and the Python reference. No variant is added after the first result. If one cannot be calculated, that is its row.
 
-**The rule of 7 to 9** may use: the pose's own uncertainty, its corner error, the number of tags, the ratio of its two answers. Not the gyro. Its limit is worked out on 170834 and applied to 174713, and the other way round; the result on a recording is always with the limit from the other one.
+**The rule of 7 to 9** may use: the pose's own uncertainty, its corner error, the number of tags, the ratio of its two answers. The gyro only labels the bad poses on the recording where the limit is worked out; on the other one only camera quantities are used. **Added:** the exact form of the rule, and how its limit is set, is committed after the bad-pose study and before 7 to 9 are run. Its limit is worked out on 170834 and applied to 174713, and the other way round; the result on a recording is always with the limit from the other one.
 
 ### The number that decides, without CAD and tape
 
 **How well the extrinsic found on one recording predicts the acceleration in the other.** Rotation and lever arm from 170834 are held on 174713 (and the other way round); only what belongs to a recording is fitted there: gravity's direction, the biases, the time shift. The number is the middle error between the accelerometer and the camera's path, in m/s over 0.5 s,
 the mean of the two directions. It is taken for all variants on the same moments: only pictures with the whole board. Each variant uses its own camera calibration there; the accelerometer is the same yardstick for all.
 
-- One variant is better than another only if the 95 % range of the difference (blocks of 10 s drawn again, 200 times) does not hold 0, in the mean of both directions. Otherwise they are **not told apart**, and the one with fewer new unknowns and rules is taken, then the lower number in the list.
-- The variant that is taken is then calculated once from **both recordings together**: one rotation and one lever arm; gravity, biases and time shift for each. That is the candidate value of kind (a). Its halves: first halves of both against second halves of both.
-- Further check, not deciding: the same number on rig 1 to 3 of 2026-12-22 (other days' turning too small, board bulging).
+- **Added: what is held and what is fitted there.** Held for every variant: rotation, lever arm, scale 1. For 11 and 12 also the focal length and board size found on the first recording. Fitted: gravity's direction, biases, time shift.
+- **Added: one accelerometer for all.** On 170834 the scoring uses the evenly counted IMU times for every variant, so 10 differs only in how its extrinsic was found.
+- **Added: can the number see the place at all?** Before any variant is scored: gyro attitude's own lever arm from the other recording is moved by +-10, 20 and 40 mm along each IMU axis, and the rise of the number is given against its 95 % range. Also the count of usable 0.5 s stretches and the turning in them, per recording. If 40 mm along an axis cannot be seen, the number cannot decide the place along that axis, and the report says so.
+- **How "beyond chance" is measured:** the held recording is cut into blocks of 10 s, which are drawn again 200 times; the number is recalculated each time for both variants on the same blocks. One is better only if the 95 % range of the difference, as the mean of both directions, does not hold 0 **and** the difference has the same sign in both directions. The count of blocks is reported; 170834 may have few, and then the range is coarse.
+- **Which are left:** the variant with the lowest number, and all that are not told apart from it. If that is more than one, the report says **"not decided by this"** and gives them all. Nothing else breaks the tie, not simplicity, not the order of the list, least of all the CAD.
+- What this can show: that one *estimate* predicts better here. It is one estimate per recording, so it does not show that one *method* is better.
+- Each variant that is left is then calculated once from **both recordings together**: one rotation and one lever arm; gravity, biases and time shift for each. That is a candidate value of kind (a). Its halves: first halves of both against second halves of both. Only gyro attitude can be solved so; if today's or refined is left, its two results are given side by side with their difference, and no joint value is made up.
+- For the variants that are left only, as information after everything else: the same calculation on the three recordings of 2026-12-22. The board bulged then, so it says less.
 - **Only then** the distances to the CAD stretch and to the tape's point are read off, for all variants.
-- Possible outcome, said beforehand: the number may not tell 2424 from 2378 px, as a wrong focal length mostly moves the place along the view and changes little else. Then that is the answer, and the choice between them is not made by this.
+- Possible outcome, said beforehand: the number may not tell 2424 from 2378 px, as a wrong focal length mostly moves the place along the view and changes little else. Then that is the answer, both are given, and the choice between them is not made by this.
 
-### The variants of kind (b), on gyro attitude, 2424 px, both recordings together
+### The variants of kind (b), on gyro attitude, both recordings together, with **both** calibrations (added: with 2424 px alone the one nearer to the CAD would have been built in)
 
 | No. | Given | Found |
 |---|---|---|
@@ -47,9 +54,11 @@ the mean of the two directions. It is taken for all variants on the same moments
 | b2 | only y and z, as the lens leaves x open | x and the rest |
 | b3 | the place as a weighted value: 12 mm in x, 8 mm in y, 2.5 mm in z (one sigma: the stretch, the open sensing point, the module's height) | everything |
 
-What counts there as evidence: how much the error against the accelerometer grows against (a) on the same moments, and whether the growth is more than chance (the same 95 % range). **Rotation and time shift cannot be evidence with this method:** it finds them from the turning alone, before the lever arm, so the CAD does not change them. That is so by construction and will be said in the table.
+What counts there as evidence (**added**, replacing "how much the error grows"): on the same data a given place nearly always fits worse than a free one, so growth alone says little. So the CAD's place is scored by the same deciding number, against the place found by (a) on the *other* recording, with the same 95 % range. The growth on the same data is given too, as information. **Rotation and time shift cannot be evidence with this method:** it finds them from the turning alone, before the lever arm, so the CAD does not change them. That is so by construction and will be said in the table.
 
 ### Reported for every variant
+
+At the top of the result: that the distances on 170834 were known beforehand, and that the number may not separate the focal lengths. With every candidate value: 174713 does not count under the choice rule (correlation 0.855).
 
 Kind (a) or (b); the camera's place in the IMU's axes; the rotation against the one with exactly parallel axes (x = +Y, y = +Z, z = +X); time shift; halves; the program's checks that fail; the number that decides; and last, the distance to the CAD stretch and the tape's point. And one sentence on how to defend it to someone who does not know the CAD.
 
