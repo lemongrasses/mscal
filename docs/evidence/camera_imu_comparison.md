@@ -37,7 +37,7 @@ With the camera calibration that the program itself makes from the recording set
 On EuRoC this calibration instead of the published one moves every method by 0.1 to 0.2 deg away from the reference. An earlier calibration of the same recording had its principal point 1.7 px beside the
 published one, which is 0.2 deg; the present one was not compared. The rotation of today's method is that of its first step (`camera_imu_rotation`).
 
-- **Rig 3 is accepted by none of them:** the turning is too small for the check that all share. Today's method fails four more checks, or three when refined; the scale of the refined one is that of its start.
+- **Rig 3 is accepted by none of them:** the turning is too small for the check that all share. Today's method fails four more checks, or two when refined, one of them advisory in both; the scale of the refined one is that of its start.
 - Two more simulated recordings must fail (too few pictures; camera and IMU not at the same time): both methods refuse them, with the same message.
 - One recording of each kind: differences of a millimetre or two between the methods are not established.
 
@@ -205,7 +205,34 @@ By the rule fixed before the runs:
 It is the search for the board, not the methods: at 512 px it finds the board in 8 to 30 % of the pictures (the "Board found" column), at 1024 px in all of the same ones. The settings were the same and were not changed afterwards.
 No method is called nearer here.
 
+**Rig 1 to 3** (the owner's recordings of 2026-12-22, real, **no truth**; same program; calculated anew). **None of the three methods is accepted on any of them.** Nothing here says which is nearer to the truth.
+
+| Recording, and what timed it | | Today | Today, refined | Gyro attitude |
+|---|---|---|---|---|
+| **Rig 1**: camera by the ROS driver's stamps; IMU by arrival, as its stamps stand still | Halves | 1.04 deg, 219 mm, 1.05 ms | 0.34 deg, 9.1 mm, 0.38 ms | 0.44 deg, 9.9 mm, 0.56 ms |
+| | Shift; scale | -12.48 ms; 0.152 | -16.39 ms; 0.152 | -15.91 ms; 0.999 |
+| | Checks that fail | turning, correlation, stated error, scale, halves (turning, lever arm) | turning, correlation, stated error, scale | turning, correlation |
+| **Rig 2**: camera by arrival, as its stamps jump; IMU by the ROS driver's stamps | Halves | 1.92 deg, 232 mm, 8.51 ms | 2.40 deg, 525 mm, 8.38 ms | 0.17 deg, 15.2 mm, 0.59 ms |
+| | Shift; scale | -32.13 ms; 0.168 | -32.41 ms; 0.168 | -28.75 ms; 0.976 |
+| | Checks that fail | turning, correlation, stated error, scale, halves (all three) | the same, and gravity | turning, correlation |
+| **Rig 3**: both by the ROS driver's stamps | Halves | 0.59 deg, 666 mm, 3.69 ms | 0.11 deg, 14.2 mm, 0.05 ms | 0.32 deg, 17.8 mm, 0.08 ms |
+| | Shift; scale | -20.46 ms; 0.152 | -21.38 ms; 0.152 | -21.16 ms; 0.982 |
+| | Checks that fail | turning, stated error, gravity, scale, halves (lever arm) | turning, stated error, scale | turning |
+
+"Stated error" is `translation_std`, a check of today's method only and advisory: it decides nothing; the scale of the refined form is that of its start. The recordings against each other:
+
+| | Today | Today, refined | Gyro attitude |
+|---|---|---|---|
+| Rig 1 and 2 | 0.79 deg, 225 mm | 0.84 deg, 419 mm | 0.29 deg, 9.7 mm |
+| Rig 1 and 3 | 0.95 deg, 116 mm | 0.37 deg, 3.6 mm | 0.32 deg, 9.1 mm |
+| Rig 2 and 3 | 0.93 deg, 336 mm | 0.71 deg, 421 mm | 0.18 deg, 14.8 mm |
+| Camera in the IMU's axes, rig 1 / 2 / 3, cm | (-8.8, 4.0, -0.5) / (-31.0, 2.3, -3.8) / (2.0, 8.1, -1.5) | (5.8, 4.9, -1.4) / (47.7, 6.5, -1.5) / (5.6, 5.0, -1.1) | (5.3, 5.0, -1.4) / (6.1, 4.9, -1.9) / (5.3, 5.9, -1.1) |
+
+- **Results that agree are not thereby right.** All three recordings share the camera's calibration, the board and its bend; an error of those is in all of them and does not show here.
+- Rig 1 and 3: the refined form agrees best. Rig 2, whose pictures are timed by arrival: only gyro attitude agrees with the others.
+- The owner's tape measure gave about (+7, +5, -3) cm, +-2: a sanity check, too coarse to rank the results that lie near it.
+
 ## Still to be written
 
-- The results of rig 1 to 3 and of the simulated recipe, and from all runs the final form of the table "for and against".
+- The results of the simulated recipe, and from all runs the final form of the table "for and against".
 - The owner's new recordings. The choice waits for them.
