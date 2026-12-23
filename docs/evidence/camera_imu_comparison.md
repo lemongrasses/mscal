@@ -831,7 +831,7 @@ More than one can hold. If none does, the cause is open. Expected: boards seen i
 
 ### 174713 with the three methods: INFORMATION, NOT A CHOICE
 
-**The recording does not count** (correlation 0.855, below 0.9; the choice rule). Real-hardware recording, replay by the program at 87dc65d, 18:14 to 18:50 on 2026-12-23; the recording's folder is unchanged. **Place, tape and CAD are left out on purpose:** these six results are variants 1 to 6 of [the CAD question](camera_imu_towards_cad.md) and are read off only after the number that decides there. They are added here then.
+**The recording does not count** (correlation 0.855, below 0.9; the choice rule). Real-hardware recording, replay by the program at 87dc65d, 18:13 to 18:50 on 2026-12-23; the recording's folder is unchanged. **Place, tape and CAD are left out on purpose:** these six results are variants 1 to 6 of [the CAD question](camera_imu_towards_cad.md) and are read off only after the number that decides there. They are added here then.
 
 | Calibration | Method | Halves: rotation, place, shift | Shift | Scale | Failed checks |
 |---|---|---|---|---|---|
