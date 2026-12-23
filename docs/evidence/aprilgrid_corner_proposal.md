@@ -1,5 +1,7 @@
 # Proposal: AprilGrid corners on boards with small black squares between the tags
 
+**A proposal, on paper. No code of the program is changed. T2, the test on simulated pictures, has FAILED as the limits were written (at the end): the crossing is right only where the small squares touch the tag. In this form it is not to be built.**
+
 **A proposal, on paper. No code of the program is changed.** Asked for by the managing session on 2026-12-23. Evidence so far: corners are read inwards by 0.4 to 0.7 px ([pieces](camera_imu_pieces.md)); it costs the calibration in use about 10 px ([focal length](camera_focal_inwards.md)); KI-22.
 
 ## What the corner search uses on the rig's board (read in the code and seen in the pictures)
@@ -108,3 +110,21 @@ What speaks for (3): on the rig it would have shown 0.45 px, on EuRoC 0.05 and T
 ## The crossings in today's camera + IMU recordings: what is expected, before the numbers
 
 As information: 174713 does not count and is not made to count; the choice rule's program is `next` with today's search. All pictures of 170834 and 174713, crossings in place of the program's corners (kept: poses with at least 12), then the three methods by the research tool, with 2424 px and the adopted calibration. **Expected:** the correlation of 174713 rises above 0.95 and that of 170834 to about 0.99, as the badly wrong poses go. Today's scale rises from 0.38 and 0.60 to over 0.9, and its halves fall under 20 mm. Refined and gyro attitude change by a few mm, their halves stay under 10 mm. The focal length that the accelerometer finds stays within 10 px of 2389. The place along the view moves little: it hangs on the focal length, not on single corners. If today's method then comes to within 10 mm of the other two, the corner search was its main trouble on this rig.
+
+## T2: FAILED (20:02, 2026-12-23; simulation, 3375 pictures, `draw_corners.cpp` and `e56_simulated_corners.py`)
+
+| | Not separated | Separated (as the rig) |
+|---|---|---|
+| Kinds judged / not used by the rule / board hardly found | 231 / 440 / 263 | 254 / 268 / 472 |
+| **Worse than today by over 0.02 px (limit: none)** | **82** | **99** |
+| Blur 1.8 px, all judged: today, crossing (limit: half) | 1.145, **0.779** px | 0.891, **0.853** px |
+| Blur 2.5 px, the same | 0.976, **0.867** px | 0.904, **0.854** px |
+| Boards without small squares taken (limit: none) | 0 | 0 |
+
+**Why:** all kinds that get worse have a gap of 1 or 2 px between tag and small square, none has gap 0. With a gap the two black corners do not touch; the fit finds the **middle of the gap**, not the tag's corner. With 2 px it is 1.4 to 1.6 px off, where today's outline is 0.06 to 0.3 px off.
+
+White bleeding, separated, all gaps together (px, today to crossing): none 0.18 to 0.21, gets **worse**, 0.9 to 1.0; 0.5 px 0.97, becomes 0.06 to 0.93 by blur; 1 px 1.53, becomes 0.13 to 0.64. So the crossing helps against bleeding and harms with a real gap, and **one picture alone does not tell a gap from bleeding**: both part the two black corners. What tells them apart is how it goes with distance: a gap in the print grows with the tag, bleeding stays in px.
+
+**What this means for the results on the rig above:** they stand as measured (corner error, pieces). That the crossing is the *tag's corner* there holds only if the print has no gap. The 0.12 to 0.13 px that it lies too far out would fit a small gap left in the print of about 0.25 px, or 0.2 mm at these distances. That is a guess after the fact, not tested. The focal lengths of 2384 and 2392 px hang on it only a little: a common shift costs about 22 px per px.
+
+**What stays, and what would have to come first for a new try (a proposal, nothing is started):** the crossing with the gap as **one unknown of the board in mm**, for all pictures of a run together, or a gap measured on the print. It would need its own limits and its own T2, on new kinds of pictures. The owner can settle much of it with a caliper or a close photo: do the small squares touch the tags?
