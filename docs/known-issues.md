@@ -229,6 +229,9 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Measured on this PC under load, 2026-12-23, the test alone again and again on four cores that it shared: beside seven of the longest tests 0 failures in 30 runs (load of the PC 17 to 40), beside the
   tests that ran next to it when it first failed 0 in 40 (17 to 36), beside one test of the timing pass 1 in 30 (12 to 42; 37 at the failure). So the timing pass does not make it steady. What made the program wait was
   not measured.
+- Seen stronger, 2026-12-25, in a suite on this PC with the timing pass at normal priority: 62 of 75 scans counted, 83 % of the scans, and a warning on that side only, "The scans have 4 gaps, the longest 0.92 s". Seven bars
+  against six and 3201 samples both times, as before. In the first 75 s or so of that pass the disk with `/tmp` was slow: `e2e_bench_recording` measured 75 MB/s and took 76 s (491 MB/s and 15.6 s in the suite before; 678 MB/s and
+  15.6 s in the one after, with other heavy work held, which passed). So waiting for the disk is a candidate for what makes the program wait. Not proven: no log of load and disk was kept in the suite that failed.
 - It is how the product counts times of arrival, not only the test. A replay with the recorded stamps does not have it: those times are the recording's (KI-28). KI-14 is the same question, late or lost, for what is
   *said* about missing samples; there the device's stamps decide. The gaps that leave out pairs are those of the times used for calculating: with arrival times a wait counts there.
 - Not measured: whether it happens on the Jetson while recording. LiDAR + IMU cannot be collected live yet.
