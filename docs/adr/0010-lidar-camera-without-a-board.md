@@ -397,3 +397,21 @@ Sections 1 to 13 are unchanged. Rule written before any fit: `research/lidar_cam
 A reach that follows the ring spacing would be a new version of the method. It needs a list of its own, written before it runs.
 
 The list of what a standing recording of the rig must have is in the results file. First on it: 10 or more places really apart, about 5 s at each, near and far things in view.
+
+## 15. Picture points that follow the rings, and NID on a dense scan (added 2026-12-24)
+
+Sections 1 to 14 are unchanged. Rules written before the runs: `research/lidar_camera/RINGS.md` and `FARO.md`. Results: `RESULTS_RINGS.md` and `RESULTS_FARO.md` in the same folder.
+
+**Nothing goes into the product, stage C's verdict stays, the held-out drives stay closed.** The owner's LiDAR is an Ouster OS1, used with 32, 64 and 128 lines.
+
+**Picture points, version 2:** the surface under a pixel comes from the three rings nearest to it, no longer from a fixed distance in pixels.
+
+- *Synthetic, ten standing places, the rig's camera:* it works for the OS1 with 32, 64 and 128 lines (right 10 of 10, accepted 9, 10, 10) and for the OS0 with 64 and 128. **OS0-32: "not for this LiDAR".** Version 1 works only with OS1-128. No wrong result was accepted in 296 runs.
+- **The LiDAR's motion between the places decides.** With an error of 0.02° / 0.5 cm the halves accept 2 of 10, with 0.05° / 1 cm none. What a standing Ouster reaches is still not known.
+- *KITTI:* 0005 0.21° / 4.5 cm, met; 0035 0.15° / 15.6 cm, missed. On 0005 its halves now refuse. So: **"version 2 for sparse rings only, not shown on real data"**; version 1 stays the one for dense rings.
+
+**NID on one dense survey scan, for information:** it came back to a pose made by hand from 0 of 20 starts. One place and a comparison made by hand, so no verdict on the method.
+
+**A fault of ours, found there (KI-45):** the test for hidden points, shared by all methods, drops surfaces seen at a flat angle, above all the ground. On one scan of each KITTI drive only 29 and 32 % of the ground points were kept; at the rig's focal length, on synthetic scans of an OS1, 80 to 98 %. Whether it changed a result is not known. It is not repaired: that would be a new version, with a list of its own.
+
+**On a real recording a program must say which pair of places it left out and how many remain.**

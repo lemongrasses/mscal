@@ -17,6 +17,14 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-45 Research code: the test for hidden points drops surfaces seen at a flat angle, most of all the ground — open, found 2026-12-24
+
+- **Not in the product.** It is `visible()` in `research/lidar_camera/nid.py` (LiDAR + camera without a board, ADR-0010). A search of `src/` and `apps/` found no such test there.
+- What it does: a point is dropped when it lies clearly behind the nearest point in the cells of 8 px around it. On a flat-lying surface the points just below are much nearer, so the surface hides itself.
+- Counted, share of the ground points that is kept: a dense FARO scan 12 %; KITTI 0005 and 0035, one scan each, 29 and 32 %; synthetic scene at 600 px 24 to 31 %; synthetic scene with the rig's camera (2400 px) and an OS1 80 to 98 %. OS0 not counted. Table: `research/lidar_camera/RESULTS_FARO.md`.
+- What rests on it: every result of NID and of the picture points, both versions, in ADR-0010. Whether a result would change is not known. Verdicts stay as their rules gave them.
+- Not repaired: a repair is a new version of the methods and needs a list of its own before it runs.
+
 ## KI-44 No test reads the oldest two formats: `mscal.calibration_export.v1` and `mscal.capture/1` — open, found 2026-12-24
 
 - Found by reading the tests while the release notes of 0.2.0~rc1 were written. No fault was seen: it is a gap in what is tested.
