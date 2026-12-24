@@ -415,3 +415,16 @@ Sections 1 to 14 are unchanged. Rules written before the runs: `research/lidar_c
 **A fault of ours, found there (KI-45):** the test for hidden points, shared by all methods, drops surfaces seen at a flat angle, above all the ground. On one scan of each KITTI drive only 29 and 32 % of the ground points were kept; at the rig's focal length, on synthetic scans of an OS1, 80 to 98 %. Whether it changed a result is not known. It is not repaired: that would be a new version, with a list of its own.
 
 **On a real recording a program must say which pair of places it left out and how many remain.**
+
+## 16. A witness for the LiDAR's motion, and the test for hidden points (added 2026-12-24)
+
+Sections 1 to 15 are unchanged. Rules written before the runs: `research/lidar_camera/TURN_CHECK.md`, `TURN_CHECK2.md`, `HIDDEN.md`. Results: `RESULTS_WITNESS.md` in the same folder. All synthetic; nothing goes into the product.
+
+**The pictures' turn as a check of the LiDAR's turn between places.** It is the only witness we have from outside the LiDAR. It sees the turn, not the shift.
+
+- Version 1, all pairs of places: **missed.** No alarm in any run, because the camera's own turn is far off in a quarter of the pairs.
+- Version 2, only pairs whose camera turn has a small calculated deviation: **passes** for the OS1 with 32, 64 and 128 lines. Of 10 recordings each, 9 without error give no alarm, 9 with 0.05° / 1 cm and 9 with 0.1° / 4 cm give one, and 1 is "not known" because too few pairs are left. An error of 0.02° / 0.5 cm is out of its reach. Not shown on real data.
+
+**The new test for hidden points (KI-45): missed, narrowly, and stopped.** At 600 px it passes for all LiDARs. At 2400 px 11.3 % (OS1-32) and 10.9 % (OS0-64) of the hidden points get through, limit 10 %, and the ground kept falls with OS1-32 and OS1-64. No calibration was made with it, KITTI was not run again, and the old test stays in use.
+
+**The work without a board rests here** until the owner's first standing recording with the OS1 on the rig. What to check on it first, in this order, is in `RESULTS_WITNESS.md`.
