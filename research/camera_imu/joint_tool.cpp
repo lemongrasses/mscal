@@ -23,6 +23,59 @@ using namespace mscal::algorithms::camera_imu;
 using A3 = std::array<double, 3>;
 
 namespace {
+// vi_refine's pre-integration turns the mean acceleration of an interval by the attitude at its start, half a sample too early; here by the one in the middle.
+Preint preint_mid(const std::vector<ImuSample>& imu, double t0, double t1, const cv::Vec3d& bg, const cv::Vec3d& ba) {
+  Preint P;
+  P.bg0 = bg, P.ba0 = ba;
+  if (imu.empty() || t0 < imu.front().t || t1 > imu.back().t || t1 <= t0 || imu_gap(imu, t0, t1)) return P;
+  std::vector<ImuSample> s{sample_at(imu, t0)};
+  auto it = std::upper_bound(imu.begin(), imu.end(), t0, [](double v, const ImuSample& x) { return v < x.t; });
+  for (; it != imu.end() && it->t < t1; ++it) s.push_back(*it);
+  s.push_back(sample_at(imu, t1));
+  const cv::Matx33d I = cv::Matx33d::eye();
+  for (std::size_t k = 0; k + 1 < s.size(); ++k) {
+    const double dt = s[k + 1].t - s[k].t;
+    if (dt <= 0) continue;
+    const cv::Vec3d w = 0.5 * (s[k].gyro + s[k + 1].gyro) - bg;
+    const cv::Vec3d a = expm(w * (0.5 * dt)) * (0.5 * (s[k].accel + s[k + 1].accel) - ba);  // the middle acceleration, turned by the attitude in the middle
+    const cv::Matx33d dRk = expm(w * dt);
+    const cv::Matx33d Ra = P.dR * skew(a);
+    // Covariance (states rotation, velocity, position): x' = A x + B n, n of density 1.
+    Mat9 A = Mat9::eye();
+    for (int r = 0; r < 3; ++r) {
+      for (int c = 0; c < 3; ++c) {
+        A(r, c) = dRk(c, r);
+        A(3 + r, c) = -Ra(r, c) * dt;
+        A(6 + r, c) = -0.5 * Ra(r, c) * dt * dt;
+        A(6 + r, 3 + c) = (r == c) ? dt : 0.0;
+      }
+    }
+    cv::Matx<double, 9, 3> Bg = cv::Matx<double, 9, 3>::zeros(), Ba = cv::Matx<double, 9, 3>::zeros();
+    for (int r = 0; r < 3; ++r) {
+      Bg(r, r) = dt;
+      for (int c = 0; c < 3; ++c) {
+        Ba(3 + r, c) = P.dR(r, c) * dt;
+        Ba(6 + r, c) = 0.5 * P.dR(r, c) * dt * dt;
+      }
+    }
+    P.cov_g = A * P.cov_g * A.t() + Bg * Bg.t() * (1.0 / dt);
+    P.cov_a = A * P.cov_a * A.t() + Ba * Ba.t() * (1.0 / dt);
+    // Bias Jacobians (old values on the right).
+    P.Jpa = P.Jpa + P.Jva * dt - 0.5 * P.dR * dt * dt;
+    P.Jpg = P.Jpg + P.Jvg * dt - 0.5 * Ra * P.JRg * dt * dt;
+    P.Jva = P.Jva - P.dR * dt;
+    P.Jvg = P.Jvg - Ra * P.JRg * dt;
+    P.JRg = dRk.t() * P.JRg - I * dt;
+    P.dp += P.dv * dt + 0.5 * (P.dR * a) * dt * dt;
+    P.dv += (P.dR * a) * dt;
+    P.dR = P.dR * dRk;
+  }
+  P.dt = t1 - t0;
+  P.ok = true;
+  return P;
+}
+
+Preint preintegrate_as(bool mid, const std::vector<ImuSample>& i, double a, double b, const cv::Vec3d& g, const cv::Vec3d& c) { return mid ? preint_mid(i, a, b, g, c) : preintegrate(i, a, b, g, c); }
 cv::Vec3d v3(const json& j) { return {j[0], j[1], j[2]}; }
 cv::Matx33d m3(const json& j) { cv::Matx33d m; for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) m(r, c) = j[r][c]; return m; }
 json jv(const cv::Vec3d& v) { return {v[0], v[1], v[2]}; }
@@ -120,7 +173,7 @@ int main(int argc, char** argv) try {
   for (const auto& s : S.value("recordings", json::array())) {
     const json d = load(s["dump"]); Rec r; r.spec = s; r.name = s["name"]; r.group = s["group"]; r.board = s["board"]; G.at(r.group); BD.at(r.board);
     for (const auto& m : d["imu"]) r.imu.push_back({m[0], {m[1], m[2], m[3]}, {m[4], m[5], m[6]}});
-    const auto bx = box(d); const auto& st = s["start"]; r.bg = v3(st["gyro_bias"]); r.ba = v3(st["accel_bias"]); r.g = v3(st["g"]); r.shift = st["shift_s"];
+    const auto bx = box(d); const auto& st = s["start"]; r.bg = v3(st["gyro_bias"]); r.ba = v3(st["accel_bias"]); r.g = v3(st["g"]); r.shift = st["shift_s"]; if (S.contains("fix_fg")) r.fg = S["fix_fg"]; if (S.contains("fix_fa")) r.fa = S["fix_fa"];
     const int every = s.value("every", 3), te = s.value("tag_every", 1), least = s.value("least_corners", 0); const double a = s.value("t_min", -1e300), b = s.value("t_max", 1e300), dt = d["frame_dt"]; double last = -1e300; int n = 0;
     const json out = s.value("outside", json());  // [t0, t1]: a stretch left out
     for (const auto& p : d["poses"]) {
@@ -139,7 +192,7 @@ int main(int argc, char** argv) try {
     const json d = load(s["dump"]); const auto bx = box(d); const bool tags = s.value("tags", true); int n = 0; std::set<int> pick; if (s.contains("pick")) for (const auto& i : s["pick"]) pick.insert(int(i));
     for (const auto& p : d["poses"]) { const int i = n++; if (!pick.empty() && !pick.count(i)) continue; View v; v.group = s["group"]; v.board = s["board"]; G.at(v.group); BD.at(v.board); v.c = corners(p, bx, tags, 1, 0); v.R = m3(p["R_ct"]); const cv::Vec3d t = -(v.R * v3(p["p_tc"])); v.t = {t[0], t[1], t[2]}; W.push_back(std::move(v)); }
   }
-  const double huber = S.value("huber", 2.0); json shared; int outer = S.value("outer", 5); double cost = 0; int its = 0; bool conv = false;
+  const bool mid_attitude = !S.value("start_attitude", false); const double huber = S.value("huber", 2.0); json shared; int outer = S.value("outer", 5); double cost = 0; int its = 0; bool conv = false;
   for (int o = 0; o < outer; ++o) {
     ceres::Problem P; double dRci[3] = {0, 0, 0}, T[3] = {tci[0], tci[1], tci[2]}, R0[9]; flat(Rci, R0); P.AddParameterBlock(dRci, 3); P.AddParameterBlock(T, 3); P.AddParameterBlock(size, 1);
     for (auto& [n, g] : G) {
@@ -157,7 +210,7 @@ int main(int argc, char** argv) try {
       P.AddParameterBlock(r.ds, 1); if (r.spec.value("hold_shift", false)) P.SetParameterBlockConstant(r.ds);
       for (std::size_t i = 0; i < n; ++i) {
         for (int k = 0; k < 3; ++k) r.P[i][k] = r.p[i][k], r.V[i][k] = r.v[i][k];
-        const double ti = r.t[i] + r.shift; r.om[i] = sample_at(r.imu, ti).gyro - r.bg; if (i + 1 < n && r.link[i]) r.pre[i] = preintegrate(r.imu, ti, r.t[i + 1] + r.shift, r.bg, r.ba);
+        const double ti = r.t[i] + r.shift; r.om[i] = sample_at(r.imu, ti).gyro - r.bg; if (i + 1 < n && r.link[i]) r.pre[i] = preintegrate_as(mid_attitude, r.imu, ti, r.t[i + 1] + r.shift, r.bg, r.ba);
       }
       for (std::size_t i = 0; i < n; ++i) {
         auto* f = new FrameCost; f->c = r.c[i]; f->w = 1 / r.sigma; for (int k = 0; k < 3; ++k) f->omega[k] = r.om[i][k]; flat(r.R[i], f->Ri0); std::copy(R0, R0 + 9, f->Rci0);
@@ -192,13 +245,13 @@ int main(int argc, char** argv) try {
       per = r.rms; std::nth_element(per.begin(), per.begin() + long(n / 2), per.end()); r.sigma = std::max(per[n / 2], 1e-3);
       std::vector<double> a, b; r.imu_rms = 0; double ss = 0; int m = 0;
       for (std::size_t i = 0; i + 1 < n; ++i) {
-        if (!r.pre[i].ok) continue; const Preint q = preintegrate(r.imu, r.t[i] + r.shift, r.t[i + 1] + r.shift, r.bg, r.ba); if (!q.ok) continue; cv::Vec3d rr; cv::Rodrigues(q.dR.t() * r.R[i].t() * r.R[i + 1], rr);
+        if (!r.pre[i].ok) continue; const Preint q = preintegrate_as(mid_attitude, r.imu, r.t[i] + r.shift, r.t[i + 1] + r.shift, r.bg, r.ba); if (!q.ok) continue; cv::Vec3d rr; cv::Rodrigues(q.dR.t() * r.R[i].t() * r.R[i + 1], rr);
         const cv::Vec3d rv = r.R[i].t() * (r.v[i + 1] - r.v[i] - r.g * q.dt) - q.dv, rp = r.R[i].t() * (r.p[i + 1] - r.p[i] - r.v[i] * q.dt - 0.5 * r.g * q.dt * q.dt) - q.dp; Eigen::Matrix3d Cr; Eigen::Matrix<double, 6, 6> Ct; Eigen::Vector3d x(rr[0], rr[1], rr[2]); Eigen::Matrix<double, 6, 1> y; y << rv[0], rv[1], rv[2], rp[0], rp[1], rp[2];
         for (int g = 0; g < 3; ++g) for (int h = 0; h < 3; ++h) Cr(g, h) = q.cov_g(g, h); for (int g = 0; g < 6; ++g) for (int h = 0; h < 6; ++h) Ct(g, h) = q.cov_a(3 + g, 3 + h);
         a.push_back(x.dot(Cr.ldlt().solve(x)) / 3); b.push_back(y.dot(Ct.ldlt().solve(y)) / 6); ++m;
       }
       auto mid = [](std::vector<double> v) { std::nth_element(v.begin(), v.begin() + long(v.size() / 2), v.end()); return v[v.size() / 2]; };
-      if (m > 10) { const double g = std::sqrt(mid(a) / 0.789), h = std::sqrt(mid(b) / 0.891); for (std::size_t i = 0; i < a.size(); ++i) ss += (3 * std::min(a[i] / (r.fg * r.fg), 9.0) + 6 * std::min(b[i] / (r.fa * r.fa), 9.0)) / 9; r.imu_rms = std::sqrt(ss / m); if (g > 0) r.fg = g; if (h > 0) r.fa = h; }  // median of chi2(3)/3 and chi2(6)/6
+      if (m > 10) { const double g = std::sqrt(mid(a) / 0.789), h = std::sqrt(mid(b) / 0.891); for (std::size_t i = 0; i < a.size(); ++i) ss += (3 * std::min(a[i] / (r.fg * r.fg), 9.0) + 6 * std::min(b[i] / (r.fa * r.fa), 9.0)) / 9; r.imu_rms = std::sqrt(ss / m); if (g > 0) r.fg = g; if (h > 0) r.fa = h; if (S.contains("fix_fg")) r.fg = S["fix_fg"]; if (S.contains("fix_fa")) r.fa = S["fix_fa"]; }  // median of chi2(3)/3 and chi2(6)/6
     }
     for (auto& [n, g] : G) { std::vector<double> per; for (auto& v : W) if (v.group == n) { v.R = v.R * expm({v.dR[0], v.dR[1], v.dR[2]}); double Rc[9], s = 0, e[2]; flat(v.R, Rc); for (const auto& c : v.c) { corner(c, Rc, v.t.data(), g.cam, BD[v.board].b, size, 1.0, e); s += e[0] * e[0] + e[1] * e[1]; } v.rms = std::sqrt(s / (2.0 * v.c.size())); per.push_back(v.rms); } if (!per.empty()) { std::nth_element(per.begin(), per.begin() + long(per.size() / 2), per.end()); g.sigma = std::max(per[per.size() / 2], 1e-3); } }
     conv = big < 2e-6;
