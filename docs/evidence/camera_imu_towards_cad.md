@@ -7,7 +7,7 @@
 - **(a) Without the CAD.** Neither the CAD nor the tape enters the calculation or the choice between variants. The distance is read off at the very end.
 - **(b) With the CAD as a known value.** The place is given, wholly or in part. Closeness is then by construction and is **no evidence**.
 
-Nothing becomes "passed" by this and no limit moves. What comes out is a candidate value of an experiment, which the owner can look at and decide about. The CAD's IMU placement is **inferred, not confirmed by the owner**; its camera side is firm.
+Nothing becomes "passed" by this and no limit moves. What comes out is a candidate value of an experiment, which the owner can look at and decide about. The IMU in the CAD: **orientation confirmed by the owner 2026-12-24, place on the posts inferred**; its camera side is firm.
 
 ## The list, written before any of it is run (18:26, 2026-12-23)
 
@@ -130,7 +130,7 @@ What I had expected and was wrong about: the rule for bad poses helps today's me
 
 ## Result 3: the places, read off last (19:17, 2026-12-23)
 
-**To be read first:** the distances on 170834 with variants 1 to 6 were known before the plan was written; and the deciding number does not separate the focal lengths. 174713 does not count under the choice rule. Everything here is a **candidate of an experiment**: nothing is passed or proposed for use. "CAD" is the distance to the CAD stretch (*CAD reference, IMU placement inferred, not confirmed by the owner*), "tape" to (+70, +50, -30) mm. Places are the camera's in the IMU's axes, mm.
+**To be read first:** the distances on 170834 with variants 1 to 6 were known before the plan was written; and the deciding number does not separate the focal lengths. 174713 does not count under the choice rule. Everything here is a **candidate of an experiment**: nothing is passed or proposed for use. "CAD" is the distance to the CAD stretch (*CAD reference, IMU's orientation confirmed by the owner 2026-12-24, place on the posts inferred*), "tape" to (+70, +50, -30) mm. Places are the camera's in the IMU's axes, mm.
 
 ### Kind (a), without the CAD: each recording
 

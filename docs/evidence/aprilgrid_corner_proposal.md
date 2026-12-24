@@ -132,7 +132,7 @@ As information: 174713 does not count and is not made to count; the choice rule'
 | | refined | | | 3 to 5 mm | (+90, +50, -30) | 15 / 20 |
 | | gyro attitude | | 0.995 to 0.998 | 3 to 4 mm | (+97, +48, -34) | 21 / 27 |
 
-(*) CAD reference, IMU placement inferred, not confirmed by the owner. (**) One pose of 5695 left out, at 238.33 s, as said above. "Before" is the program's own run, "now" the research tool on the same recording.
+(*) CAD reference, IMU's orientation confirmed by the owner 2026-12-24, place on the posts inferred. (**) One pose of 5695 left out, at 238.33 s, as said above. "Before" is the program's own run, "now" the research tool on the same recording.
 
 Corner error of refined: 0.39 and 0.35 px on 170834, 0.38 and 0.34 px on 174713; before 1.0 and 1.25 px. Focal length by the accelerometer: 2394 +-14 and 2401 +-14 px from 170834, 2392 +-3 and 2391 +-3 px from 174713.
 

@@ -627,7 +627,7 @@ It is the only recording of step 2, so nothing is chosen.
 - The same value every time it stood still. As a time of a computer it is 18 s before 1980-01-06, 00:00, where GPS time begins; 18 s is the difference between GPS time and UTC. That is what the file shows; what the device does is not concluded from it.
 - **The IMU's arrivals are bunched, but no more than on the other days:** a third of the steps are under 1 ms, the usual one is 15 ms, none is over 35 ms. The large jumps of up to 0.41 s are the camera's arrivals, and the camera is not timed by them. The samples come evenly at 10.000 ms on the average.
 
-**A second reference beside the tape, defined before any distance from it is calculated (17:42). "CAD reference, IMU placement inferred, not confirmed by the owner".** Read from the owner's STEP file of the rig by the managing session's helper, not by this session. The camera and the IMU are not in the file: the camera's place
+**A second reference beside the tape, defined before any distance from it is calculated (17:42). "CAD reference, IMU placement inferred, not confirmed by the owner"; since 2026-12-24: orientation confirmed by the owner 2026-12-24, place on the posts inferred.** Read from the owner's STEP file of the rig by the managing session's helper, not by this session. The camera and the IMU are not in the file: the camera's place
 follows from its bracket (about 0.5 mm, if the rig was built like that), the IMU's is inferred from four empty posts that fit its evaluation board. The camera seen from the IMU's marked navigation centre, in the IMU's axes:
 
 - sensor centre (+58.7, +60.1, -19.9) mm, 10 mm in front of the lens flange (+86.2, +60.1, -19.9) mm. The point the calibration finds lies somewhere between, as the lens is not known.
@@ -653,7 +653,7 @@ Real-hardware recording, no truth. **One recording, with the IMU timed by arriva
 | | Refined | 0.15 deg, 9.0 mm, 0.93 ms | -13.87 ms | 0.337 | (+100, +51, -29) | 30 mm | 19 mm | scale (of its start), corner error 1.001 px (limit 1), stated error |
 | | Gyro attitude | 0.35 deg, 8.7 mm, 0.15 ms | -13.22 ms | 0.974 | (+99, +49, -28) | 29 mm | 18 mm | none; not passed all the same ("inconclusive": a calibration put in from outside states no area of use) |
 
-(*) CAD reference, IMU placement inferred, not confirmed by the owner. "Stated error" is advisory.
+(*) CAD reference, IMU's orientation confirmed by the owner 2026-12-24, place on the posts inferred. "Stated error" is advisory.
 
 - **With the calibration for the choice, no method passes.** Gyro attitude misses by 0.0014 in one check. A failure stays a failure.
 - **Refined and gyro attitude agree with each other:** 1.8 mm and 0.17 to 0.21 deg, with either calibration. Today's plain form is 14 to 15 cm away from both. Agreeing is not being right.
@@ -737,7 +737,7 @@ Whatever comes out, the table of the three methods stays as it is. No result of 
 | | **whole boards, 1195** | 0.82 deg, **28.5 mm**, 0.16 ms | 0.977 | - | 18.6 / 12.0 mm | 0.083 deg, 1.7 mm |
 | | random 1195, three draws | 0.25 to 0.39 deg, 5.8 to 9.6 mm, 0.01 to 0.27 ms | 0.969 to 0.976 | - | 17.9 to 19.6 / 10.4 to 11.1 mm | 0.007 to 0.119 deg, 0.4 to 1.4 mm |
 
-(*) CAD reference, IMU placement inferred, not confirmed by the owner.
+(*) CAD reference, IMU's orientation confirmed by the owner 2026-12-24, place on the posts inferred.
 
 - **Gyro attitude: harmed**, by the limits. Its halves go from 5.9 to 28.5 mm (limit 20), in none of the random draws. As expected. Its result over the whole recording hardly moves.
 - **Refined: "needs it" by the letter**, against what I expected: the corner error falls from 1.018 to 0.901 px and so meets its limit of 1, in none of the random draws, and nothing that was met fails.
@@ -776,7 +776,7 @@ Expected: they are not, or a small part. The table of the three methods stays as
 | Gyro attitude, edge 0 | 0.51 deg, 9.9 mm, 0.11 ms | -13.22 ms | 0.969 | - | 21 / 12 mm | scale (0.0314, limit 0.03) |
 | Gyro attitude, edge 4 | 0.47 deg, 10.3 mm, 0.12 ms | -13.22 ms | 0.969 | - | 21 / 12 mm | scale (0.0305) |
 
-(*) CAD reference, IMU placement inferred, not confirmed by the owner. The rows with edge 0 are those of the table of the three methods, which stays as it is.
+(*) CAD reference, IMU's orientation confirmed by the owner 2026-12-24, place on the posts inferred. The rows with edge 0 are those of the table of the three methods, which stays as it is.
 
 - **Both conditions for "they are not" are met:** today's scale rises by 0.023 (under 0.10), and the corner error of boards seen in part comes 11 % of the way to that of whole boards (under a quarter). As expected.
 - The clearest sign: boards seen in part **without** any cut tag have corners as bad as the others.
@@ -831,7 +831,7 @@ More than one can hold. If none does, the cause is open. Expected: boards seen i
 
 ### 174713 with the three methods: INFORMATION, NOT A CHOICE
 
-**The recording does not count** (correlation 0.855, below 0.9; the choice rule). Real-hardware recording, replay by the program at 87dc65d, 18:13 to 18:50 on 2026-12-23; the recording's folder is unchanged. **Place, tape and CAD are left out on purpose:** these six results are variants 1 to 6 of [the CAD question](camera_imu_towards_cad.md) and are read off only after the number that decides there. **Added at 19:17, after it:** places, and distances to the CAD stretch (IMU placement inferred, not confirmed by the owner) and the tape: today (-25, +51, -14), 84 / 96 mm, and with 2378 px (+4, +48, -30), 57 / 66; refined (+62, +51, -18), 9.5 / 14.4, and (+98, +49, -34), 21.2 / 27.9; gyro attitude (+60, +51, -16), 10.3 / 17.1, and (+97, +49, -33), 20.3 / 27.2.
+**The recording does not count** (correlation 0.855, below 0.9; the choice rule). Real-hardware recording, replay by the program at 87dc65d, 18:13 to 18:50 on 2026-12-23; the recording's folder is unchanged. **Place, tape and CAD are left out on purpose:** these six results are variants 1 to 6 of [the CAD question](camera_imu_towards_cad.md) and are read off only after the number that decides there. **Added at 19:17, after it:** places, and distances to the CAD stretch (IMU's orientation confirmed by the owner 2026-12-24, place on the posts inferred) and the tape: today (-25, +51, -14), 84 / 96 mm, and with 2378 px (+4, +48, -30), 57 / 66; refined (+62, +51, -18), 9.5 / 14.4, and (+98, +49, -34), 21.2 / 27.9; gyro attitude (+60, +51, -16), 10.3 / 17.1, and (+97, +49, -33), 20.3 / 27.2.
 
 | Calibration | Method | Halves: rotation, place, shift | Shift | Scale | Failed checks |
 |---|---|---|---|---|---|

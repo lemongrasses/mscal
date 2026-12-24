@@ -1,0 +1,59 @@
+# The rig's recordings of 2026-12-24: why step 2 failed, and what they say about the focal length
+
+Research. Nothing here adopts a calibration, changes a check or makes a recording count. Evidence is labelled by type.
+
+## Written before the step 2 recordings were seen
+
+Known so far, from the rig's session (real hardware, program 0.2.0~rc1 on the rig, not run by me): step 1 with the checkerboard passed (fx 2409.97, stated focal error 0.09 %) and is in use. Step 2 with the AprilGrid failed twice: 203607 and 204223, correlation 0.804 and 0.838 (0.9 asked), scale distance 0.085 and 0.074 (0.03), gravity 0.212 and 0.172 m/s2 (0.1), halves 0.39 deg / 1.8 ms / 17 mm and 1.07 deg / 7.1 ms / 127 mm. By the [choice rule](camera_imu_choice_rule.md) neither counts for the choice of the method (correlation under 0.9). Their lever arms (50.8 and 59.5 mm) were told to me before step `count` was run.
+
+### A. Why did step 2 fail? What counts as a cause
+
+Asked for each failed number by itself: correlation, gravity, scale and halves may have different causes. A cause is named only when **both** hold, otherwise it is called possible:
+1. **Taken away:** without it, the number of tonight's recording moves at least half of the way to its limit (or over it), **and** further than when as many pictures are left out at random (five draws, all of them).
+2. **Put in:** the same thing put into a recording that did not have it moves that number the wrong way by at least half as much. For the correlation that is 170834 (0.97). For scale and gravity no rig recording is good enough: a public recording whose checks pass is taken (EuRoC's `imu_april`), and if it does not fit, the cause stays "possible".
+
+Tried: the missing pictures (the same pattern of losses), small pieces of the board (whole boards only), blur (pictures left out by the smear the gyro predicts), too little turning, the times (stamps of both streams, the shift in stretches of 30 s), the camera calibration in use, and the method. For the method: on 12-23 today's method read the scale as 0.34 and 0.60 where the gyro attitude method read 0.97 and 0.995 from the same pictures. So the first question is whether tonight's scale failure is today's method again. The scale is read with its sign, not as a distance from 1.
+
+### B. Focal length
+
+Three are on record: 2377.6 (AprilGrid, 12-23), 2423.7 (checkerboard, 12-11), 2410.0 (checkerboard, 12-24). A calibration made from a board's pictures fits those pictures best by itself, so that alone says nothing. What says something:
+1. **The AprilGrid pictures of step 2** (not used for any of the three), poses free, camera values held: the error with each, and the focal length they prefer. Once with the program's corners, once with the crossings, because the program's corners lie 0.45 to 0.48 px inwards (KI-22). Then solved freely from the still ones among them. The same evening as the checkerboard's 2410, so a change of the lens between days drops out.
+2. **The checkerboard pictures of tonight** that the program did not use, the same way.
+3. **The accelerometer** (gyro attitude method). It is not a witness of its own kind: it takes the board's size from the file and the accelerometer's scale as perfect. The ruler gave 494 x 495 mm against the file's 496, which is 0.2 to 0.4 %, as much as lies between 2410 and 2424. So it is run with the file's size, with the ruler's size, and with focal length and size both unknown; the range of the three is its error.
+
+Spread: 10 s blocks drawn again. The three calibrations differ by up to 30 px in the middle of the picture, so the preferred focal length is searched from each calibration's own middle and distortion. If it moves with that, the range is said.
+
+**What is decided:** a witness speaks for one of the three only if the range of twice its spread, over all three starts, holds one of them and not the others. If it holds two, it does not choose between those two. If none, that is said.
+
+### C. How repeatable is tonight's checkerboard result?
+
+Halves and thirds in time, each solved as the program does, each against **its own** stated error. The stated error holds if the parts differ by at most twice what their own stated errors allow together. Draws of other pictures over the whole recording share the same holds of the board and look too good: they are reported as what the choice of pictures does, not as proof.
+
+### D. Time shift
+
+Compared between recordings timed the same way only (tonight's and 174713, if tonight's have running stamps; 170834 was timed by arrival). Agreement within 5 ms is the choice rule's limit; whether it is better than 1 ms is said as well.
+
+### E. Before anything else
+
+The copy is complete (number of pictures = rows of data.csv = "written" in capture.json), and the rig's own numbers (0.804 and 0.838, -20.53 and -22.36 ms, 50.8 and 59.5 mm) come out again here with the settings of its records. If they do not, the reason is found first. Then step `count`, written down, then the methods.
+
+Written at 00:07 and made stricter at 00:09 on 2026-12-25 after a review, before any step 2 file was here. Program: `next` 2fdd601 (algorithms as in 0.2.0~rc1). Calibration in use on the rig: checkerboard of 12-24 (its distortion is read from the records). Copy verified: not yet.
+
+## Results
+
+### Missing pictures (dataset replay: the stamps of five recordings, `e68_stamps.py`, 00:14)
+
+| Recording | Missing | Since when |
+|---|---|---|
+| 12-23 170834 (program 0.1.0) | 9.4 % | from the start |
+| 12-23 174713 (0.1.0) | 0.3 % | never |
+| 12-24 200117, checkerboard (0.2.0~rc1) | 0.1 % | never |
+| 12-24 203607 | none, then 8.5 % | from 59.2 s, 20:37:09.5 by the clock |
+| 12-24 204223 | 8.1 % | from the start |
+
+- They do not follow the turning (0.85 against 0.91 rad/s elsewhere in the lossy part of 203607; 0.48 against 0.49 in 204223).
+- After each of the 458 losses the next picture was held back: in 86 % it came 199 to 204 ms late, in 98 % 195 to 215 ms, never more than 226 ms. That is when the driver publishes the fifth picture after the lost one: ROS's reliable transport waits for a picture of which a piece was lost until the driver gives it up. So they are lost between the camera's driver and the listener, not in mscal's queue. `lost_transport` in capture.json stays 0: the middleware does not report them.
+- What switches it on is open. It is not new in 0.2.0~rc1, not the trial calculation (step 1 only) and not ENOUGH at 60 s.
+- Which transport (00:20, stamps only): 251 pictures came late with nothing lost before them, so they were repaired. Their delays lie at 60, 110, 160 and 210 ms, about 11 ms after each following picture is published (87 % of them 5 to 20 ms after such a step). That is Fast DDS asking with every new picture what is missing and sending it again; a camera resending over its cable would not follow the rhythm of the later pictures. A lost picture's successor is released 2 ms after the fifth later one is published: nothing has to be sent then. A GigE frame retention of 200 ms does not fit: the release comes 288 ms after the lost picture's stamp, at least 268 ms after its first packet.
+- On the Jetson (read there by its session, not by me): the pictures go through Fast DDS shared memory, no UDP errors at all, nothing in the journal at 20:37:09. My first guess, a small receive buffer, was wrong.
+- Guess, not proven: the shared segment is smaller than a picture (2.3 MB); a listener that is late once loses pieces, and sending them again keeps it late. Fast DDS's documentation gives 512*1024 bytes as the default size and warns of data loss when it is close to or smaller than the data (looked up by the managing session, not by me; the size on the Jetson is not read yet). The reproduction without the camera and a warning on the page are KI-54, with another session.
