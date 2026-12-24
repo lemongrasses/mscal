@@ -1,6 +1,7 @@
 """Why did step 2 fail? One suspected cause at a time is taken away from a recording, against as many pictures taken away at random; losses are put into recordings that had none. docs/evidence/rig_recordings_20261224.md, part A. The numbers are those of today's method.
 usage: e72_why.py away <dump>...
-       e72_why.py losses <recording folder with losses> <dump>...   the same rhythm of losses put into other recordings"""
+       e72_why.py losses <recording folder with losses> <dump>...   the same rhythm of losses put into other recordings
+       e72_why.py pieces <dump whose view of the board is copied> <dump>...   which tags its pictures show, put on other recordings; "<dump>:whole" takes only the pictures with the whole board"""
 import sys, uuid
 from concurrent.futures import ProcessPoolExecutor
 from lab import *
@@ -34,5 +35,27 @@ def losses(ex, rec, names):
         d = load(n); t = np.array([p["t"] for p in d["poses"]]); j = np.rint((t - t[0]) / d["frame_dt"]).astype(int); every = np.arange(len(t)); jobs.append((n, every.tolist())); jobs += [(n, every[~lost[(j + o) % len(lost)]].tolist()) for o in (0, len(lost) // 3, 2 * len(lost) // 3)]
     R = list(ex.map(numbers, jobs))
     for q, n in enumerate(names): print(f"  {n}: as it is: {text(R[4 * q])}"); [print(f"      with the losses, begun at another place: {text(r)}") for r in R[4 * q + 1:4 * q + 4]]
+def pieces(a):  # (dump, whole only, the visible corners per picture of the source or None, beginning) -> the three numbers, poses solved again from the corners that are left
+    import cv2; cv2.setNumThreads(1); name, whole, V, o = a; d = load(name); P = d["poses"]; c = d["camera"]; k = c["intrinsics"]; K = np.array([[k["fx"], 0, k["cx"]], [0, k["fy"], k["cy"]], [0, 0, 1.]]); D = np.array(c["distortion"]["coefficients"], float); full = max(len(p["ids"]) for p in P)
+    t0 = P[0]["t"]; out = []
+    for p in P:
+        if whole and len(p["ids"]) < full: continue
+        if V is None: out.append(p); continue
+        v = V[(int(round((p["t"] - t0) / d["frame_dt"])) + o) % len(V)]; m = np.isin(p["ids"], v)
+        if m.sum() < 8: continue
+        if not m.all():
+            X, x, R = np.array(p["X"], float)[m], np.array(p["px"], float)[m], np.array(p["R_ct"]); _, rv, tv = cv2.solvePnP(X, x, K, D, cv2.Rodrigues(R)[0], (-R @ np.array(p["p_tc"])).reshape(3, 1), True, cv2.SOLVEPNP_ITERATIVE); R = cv2.Rodrigues(rv)[0]; p = dict(p, ids=np.array(p["ids"])[m].tolist(), X=X.tolist(), px=x.tolist(), R_ct=R.tolist(), p_tc=(-R.T @ tv[:, 0]).tolist())
+        out.append(p)
+    tmp = f"tmp72_{uuid.uuid4().hex[:10]}"; f = save(dict(d, poses=out), tmp)
+    try: r = solve(tmp, threads=2)
+    finally: os.unlink(f)
+    l = r.get("linear"); return dict(correlation=l["correlation"], gravity=l["gravity"], scale=l["scale"], pairs=l["pairs"], shift=1e3 * l["shift_s"], length=1e3 * float(np.linalg.norm(l["t_ci"])), turning=min(l["excitation"]), poses=len(out)) if l else None
+def pattern(src): d = load(src); by = {round(p["t"], 6): p["ids"] for p in d["poses"]}; return [by.get(round(t, 6), []) for t in d["frame_t"]]
+def put_pieces(ex, src, names):
+    V = pattern(src); n = np.array([len(v) for v in V]); print(f"view of {src}: {len(V)} pictures, no board {np.mean(n == 0):.0%}, part {np.mean((n > 0) & (n < n.max())):.0%}, whole {np.mean(n == n.max()):.0%}"); O = (None, 0, len(V) // 3, 2 * len(V) // 3)
+    R = list(ex.map(pieces, [(q.split(":")[0], q.endswith(":whole"), None if o is None else V, o or 0) for q in names for o in O]))
+    for i, q in enumerate(names):
+        r = R[4 * i:4 * i + 4]; print(f"  {q}: as it is: {r[0]['poses']} poses, {text(r[0])}"); [print(f"      with the view of {src}: {x['poses'] if x else 0} poses, {text(x)}") for x in r[1:]]; g = [x for x in r[1:] if x]
+        if g: print("      middle of the three:", ", ".join(f"{k} {np.median([x[k] for x in g]):.3f}" for k in LIMIT), flush=True)
 if __name__ == "__main__":
-    with ProcessPoolExecutor(3) as ex: losses(ex, sys.argv[2], sys.argv[3:]) if sys.argv[1] == "losses" else [away(ex, n) for n in sys.argv[2:]]
+    with ProcessPoolExecutor(3) as ex: losses(ex, sys.argv[2], sys.argv[3:]) if sys.argv[1] == "losses" else put_pieces(ex, sys.argv[2], sys.argv[3:]) if sys.argv[1] == "pieces" else [away(ex, n) for n in sys.argv[2:]]
