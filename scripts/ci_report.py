@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """One job's test results in words: how many passed, which failed, which were skipped (by name).
 
-usage: ci_report.py <results folder> [--without datasets,ros2,rosbags] [--must-pass <test>]...
+usage: ci_report.py <results folder> [--without datasets,ros2,rosbags] [--must-pass <test>]... [--expected <file>]
 
 Reads tests.xml and timing.xml of scripts/ci_tests.sh. Exit status 1 when a file is missing or empty, a test failed
-or did not run, a test was skipped that tests/expected_skips.txt does not allow here, or a --must-pass test did not pass.
+or did not run, a test was skipped that tests/expected_skips.txt does not allow here, or a --must-pass test did not pass,
+or a test named in the --expected file (one a line) was not reported.
 """
 
 import argparse
@@ -42,6 +43,7 @@ def main():
     ap.add_argument("folder")
     ap.add_argument("--without", default="")
     ap.add_argument("--must-pass", action="append", default=[])
+    ap.add_argument("--expected")
     a = ap.parse_args()
     all_results, problems = {}, []
     for name in ("tests.xml", "timing.xml"):
@@ -58,6 +60,9 @@ def main():
     ok = allowed([w for w in a.without.split(",") if w])
     problems += [f"skipped, not expected here: {n}" for n in by["skipped"] if n not in ok]
     problems += [f"must pass here, did not: {n}" for n in a.must_pass if n not in by["passed"]]
+    if a.expected:
+        with open(a.expected) as f:
+            problems += [f"not reported: {n}" for n in sorted(set(f.read().split("\n")) - {""} - set(all_results))]
     print(f"{len(all_results)} tests: {len(by['passed'])} passed, {len(by['failed'])} failed, {len(by['skipped'])} skipped")
     for p in problems:
         print(f"  {p}")

@@ -40,6 +40,7 @@
 #include "mscal/core/ids.hpp"
 #include "mscal/devices/sources.hpp"
 #include "mscal/engine/recording.hpp"
+#include "tree_path.hpp"
 
 namespace mscal::gui {
 namespace {
@@ -344,12 +345,12 @@ TEST_F(GuiSimple, AKilledCollectionIsOfferedAndCanBeUsed) {
     s.target = kBoard;
     ASSERT_TRUE(s.save(*e).ok());
   }
-  const std::string ws = (root_ / "ws").string(), source = rec.options.out_dir.string(), target = kBoard.dump();
+  const std::string ws = (root_ / "ws").string(), source = rec.options.out_dir.string(), target = kBoard.dump(), cli = mscal::testing::tree_path(MSCAL_CLI);
   const pid_t pid = fork();
   ASSERT_GE(pid, 0);
   if (pid == 0) {
     if (!std::freopen("/dev/null", "w", stdout)) _exit(126);
-    execl(MSCAL_CLI, MSCAL_CLI, "-w", ws.c_str(), "collect", "camera", "--min-free-mb", "1", "--replay", source.c_str(), "--target", target.c_str(), nullptr);
+    execl(cli.c_str(), cli.c_str(), "-w", ws.c_str(), "collect", "camera", "--min-free-mb", "1", "--replay", source.c_str(), "--target", target.c_str(), nullptr);
     _exit(127);
   }
   const auto written = [&] {  // pictures of the recording in progress
@@ -433,7 +434,7 @@ TEST_F(GuiSimple, ThePageTheReviewAndTheProgramAgree) {
     for (const auto& f : fs::directory_iterator(root_ / tag / "recordings")) made.push_back(f.path());
     ASSERT_EQ(made.size(), 1u);
     const std::string ws = (root_ / (tag + "_cli")).string(), log = (root_ / (tag + ".log")).string();
-    const std::string cli = std::string("'") + MSCAL_CLI + "' ";
+    const std::string cli = "'" + mscal::testing::tree_path(MSCAL_CLI) + "' ";
     ASSERT_EQ(std::system((cli + "init '" + ws + "' > /dev/null").c_str()), 0);
     const int rc = std::system((cli + "-w '" + ws + "' collect camera --check '" + made.front().string() + "' --target '" + kBoard.dump() +
                                 "' --compute-anyway > '" + log + "' 2>&1").c_str());
@@ -470,7 +471,7 @@ TEST_F(GuiSimple, TheProgramReplaysAndComputes) {
   rec.options.out_dir = root_ / "recording";
   rec.options.min_free_bytes = 1 << 20;
   ASSERT_TRUE(engine::record(dev, rec).ok());
-  const std::string ws = (root_ / "cli").string(), log = (root_ / "cli.log").string(), cli = std::string("'") + MSCAL_CLI + "' ";
+  const std::string ws = (root_ / "cli").string(), log = (root_ / "cli.log").string(), cli = "'" + mscal::testing::tree_path(MSCAL_CLI) + "' ";
   ASSERT_EQ(std::system((cli + "init '" + ws + "' > /dev/null").c_str()), 0);
   const int rc = std::system((cli + "-w '" + ws + "' collect camera --min-free-mb 1 --replay '" + rec.options.out_dir.string() + "' --target '" +
                               kBoard.dump() + "' --compute > '" + log + "' 2>&1").c_str());
@@ -1280,7 +1281,7 @@ TEST_F(GuiSimple, TheProgramComputesOnlyWhatIsEnoughUnlessAsked) {
   ASSERT_TRUE(engine::record(dev, rec).ok());
   for (const bool anyway : {false, true}) {
     SCOPED_TRACE(anyway);
-    const std::string ws = (root_ / (anyway ? "anyway" : "compute")).string(), log = ws + ".log", cli = std::string("'") + MSCAL_CLI + "' ";
+    const std::string ws = (root_ / (anyway ? "anyway" : "compute")).string(), log = ws + ".log", cli = "'" + mscal::testing::tree_path(MSCAL_CLI) + "' ";
     ASSERT_EQ(std::system((cli + "init '" + ws + "' > /dev/null").c_str()), 0);
     const int rc = std::system((cli + "-w '" + ws + "' collect camera --check '" + rec.options.out_dir.string() + "' --target '" + kBoard.dump() +
                                 (anyway ? "' --compute-anyway > '" : "' --compute > '") + log + "' 2>&1").c_str());

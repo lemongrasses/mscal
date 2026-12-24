@@ -9,6 +9,7 @@
 #include "mscal/data/dataset_reader.hpp"
 #include "mscal/devices/recording_check.hpp"
 #include "mscal/engine/engine.hpp"
+#include "tree_path.hpp"
 
 namespace mscal {
 namespace {
@@ -16,7 +17,7 @@ namespace {
 namespace fs = std::filesystem;
 using model::Json;
 
-const fs::path kOld = fs::path(MSCAL_FIXTURES_DIR) / "old_formats";
+const fs::path kOld = fs::path(mscal::testing::tree_path(MSCAL_FIXTURES_DIR)) / "old_formats";
 
 Json parsed(const fs::path& p) {
   std::ifstream in(p);

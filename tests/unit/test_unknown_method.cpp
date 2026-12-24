@@ -18,6 +18,7 @@
 #include "mscal/engine/workflow.hpp"
 #include "input_scene.hpp"
 #include "pose_scene.hpp"
+#include "tree_path.hpp"
 
 namespace mscal::engine {
 namespace {
@@ -39,7 +40,7 @@ class UnknownMethod : public ::testing::Test {
   }
   void TearDown() override { fs::remove_all(base_); }
   void write(const std::string& what, const std::string& caution = "") {
-    const std::string cmd = std::string("'") + MSCAL_FOREIGN_WORKSPACE + "' '" + ws().string() + "' " + what + (caution.empty() ? "" : " '" + caution + "'");
+    const std::string cmd = "'" + mscal::testing::tree_path(MSCAL_FOREIGN_WORKSPACE) + "' '" + ws().string() + "' " + what + (caution.empty() ? "" : " '" + caution + "'");
     ASSERT_EQ(std::system(cmd.c_str()), 0);
     ASSERT_EQ(algorithms::Registry::builtin().algorithm("foreign.camera_imu"), nullptr);
     before_ = records();
@@ -56,7 +57,7 @@ class UnknownMethod : public ::testing::Test {
     return all;
   }
   std::string cli(const std::string& args) {
-    const std::string cmd = "MSCAL_WORKSPACE='" + ws().string() + "' '" + MSCAL_CLI + "' " + args + " 2>&1";
+    const std::string cmd = "MSCAL_WORKSPACE='" + ws().string() + "' '" + mscal::testing::tree_path(MSCAL_CLI) + "' " + args + " 2>&1";
     FILE* p = popen(cmd.c_str(), "r");
     std::string out;
     std::array<char, 4096> buf{};

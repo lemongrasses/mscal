@@ -16,7 +16,7 @@ import shutil
 import subprocess
 import sys
 
-from mscal_e2e import SKIP, Cli, check
+from mscal_e2e import SKIP, Cli, check, rosbags_or_skip
 
 try:
     import cv2
@@ -25,14 +25,7 @@ except ImportError:
     print("python3 OpenCV not available; skipping")
     sys.exit(SKIP)
 pkgs = os.environ.get("MSCAL_ROSBAGS_PKGS", "")
-if pkgs:
-    sys.path.append(pkgs)  # after the system packages (their numpy matches python3-opencv)
-try:
-    from rosbags.rosbag2 import Writer
-    from rosbags.typesys import Stores, get_typestore
-except ImportError:
-    print("rosbags not available (set MSCAL_ROSBAGS_PKGS); skipping")
-    sys.exit(SKIP)
+Writer, Stores, get_typestore = rosbags_or_skip()
 from test_cli_synthetic import COLS, CX, CY, FX, FY, ROWS, SQ, board_picture, render  # noqa: E402
 
 HERE = os.path.dirname(os.path.abspath(__file__))

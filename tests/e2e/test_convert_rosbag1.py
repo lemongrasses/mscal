@@ -11,7 +11,7 @@ import os
 import subprocess
 import sys
 
-from mscal_e2e import SKIP, Cli, check
+from mscal_e2e import SKIP, Cli, check, rosbags_or_skip
 
 try:
     import numpy as np
@@ -19,14 +19,8 @@ except ImportError:
     print("python3 numpy not available; skipping")
     sys.exit(SKIP)
 pkgs = os.environ.get("MSCAL_ROSBAGS_PKGS", "")
-if pkgs:
-    sys.path.append(pkgs)
-try:
-    from rosbags.rosbag1 import Writer
-    from rosbags.typesys import Stores, get_typestore
-except ImportError:
-    print("rosbags not available (set MSCAL_ROSBAGS_PKGS); skipping")
-    sys.exit(SKIP)
+_, Stores, get_typestore = rosbags_or_skip()
+from rosbags.rosbag1 import Writer  # noqa: E402
 
 CONVERT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "scripts", "convert", "rosbag1_lidar_imu.py")
 T0 = 1_700_000_000_000_000_000

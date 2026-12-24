@@ -1,5 +1,7 @@
 """Helpers for CLI end-to-end tests: run the real `mscal` binary in a temp workspace."""
 
+import importlib.metadata
+import inspect
 import json
 import os
 import shutil
@@ -43,6 +45,28 @@ class Cli:
 def check(cond, msg):
     if not cond:
         raise AssertionError(msg)
+
+
+def rosbags_or_skip():
+    """(Writer, Stores, get_typestore) of the `rosbags` package, MSCAL_ROSBAGS_PKGS or installed. Skips the test when there is
+    none, or one whose Writer does not take the bag `version` that the tests write."""
+    pkgs = os.environ.get("MSCAL_ROSBAGS_PKGS", "")
+    if pkgs and pkgs not in sys.path:
+        sys.path.append(pkgs)  # after the system packages (their numpy matches python3-opencv)
+    try:
+        from rosbags.rosbag2 import Writer
+        from rosbags.typesys import Stores, get_typestore
+    except ImportError as e:
+        print(f"rosbags not available (set MSCAL_ROSBAGS_PKGS): {e}; skipping")
+        sys.exit(SKIP)
+    if "version" not in inspect.signature(Writer.__init__).parameters:
+        try:
+            found = importlib.metadata.version("rosbags")
+        except importlib.metadata.PackageNotFoundError:
+            found = "unknown"
+        print(f"needs a rosbags whose Writer takes `version`; installed: {found} (set MSCAL_ROSBAGS_PKGS); skipping")
+        sys.exit(SKIP)
+    return Writer, Stores, get_typestore
 
 
 def slot_of(cli):

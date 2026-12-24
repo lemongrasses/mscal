@@ -6,6 +6,7 @@
 #include <iostream>
 
 #include "mscal/engine/engine.hpp"
+#include "tree_path.hpp"
 
 namespace {
 
@@ -71,11 +72,11 @@ int main(int argc, char** argv) {
   // Four pictures and 0.2 s of a simulated rig; the method reads none of it. A copy: a folder that two tests look at in the same
   // moment can seem to be recorded just then.
   imp.path = std::string(argv[1]) + "_recording";
-  std::filesystem::copy(std::string(MSCAL_FIXTURES_DIR) + "/old_formats/capture_v1", imp.path, std::filesystem::copy_options::recursive);
+  std::filesystem::copy(mscal::testing::tree_path(MSCAL_FIXTURES_DIR) + "/old_formats/capture_v1", imp.path, std::filesystem::copy_options::recursive);
   imp.bindings = {{"cam0", cam}, {"imu0", imu}};
   engine::ParameterImport camera;  // so that the step does not wait for a camera calibration
   camera.kind = "camera_intrinsics", camera.sensors = {cam}, camera.format = "mscal_json", camera.source_type = "prior_system";
-  camera.file = std::string(MSCAL_FIXTURES_DIR) + "/old_formats/calibration_export_v1.json";
+  camera.file = mscal::testing::tree_path(MSCAL_FIXTURES_DIR) + "/old_formats/calibration_export_v1.json";
   engine::TaskSpec spec;
   spec.input_sources["intrinsics"] = need(e->import_parameters(camera)).id;
   spec.kind = "camera_imu", spec.algorithm_id = "foreign.camera_imu", spec.sensors = {cam, imu};

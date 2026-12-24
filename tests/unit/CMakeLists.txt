@@ -50,7 +50,7 @@ mscal_add_test(test_old_formats SOURCES test_old_formats.cpp LIBS mscal::engine 
 # Writes a workspace with a made-up method. A program of its own, so that the tests that read it do not have the method.
 add_executable(mscal_foreign_method_workspace foreign_method_workspace.cpp)
 target_link_libraries(mscal_foreign_method_workspace PRIVATE mscal::engine)
-target_compile_definitions(mscal_foreign_method_workspace PRIVATE MSCAL_FIXTURES_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
+target_compile_definitions(mscal_foreign_method_workspace PRIVATE MSCAL_SOURCE_DIR="${PROJECT_SOURCE_DIR}" MSCAL_FIXTURES_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
 mscal_add_test(test_unknown_method SOURCES test_unknown_method.cpp LIBS mscal::engine opencv_core)
 target_compile_definitions(test_unknown_method PRIVATE MSCAL_CLI="$<TARGET_FILE:mscal_cli>" MSCAL_FIXTURES_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures"
                            MSCAL_FOREIGN_WORKSPACE="$<TARGET_FILE:mscal_foreign_method_workspace>")

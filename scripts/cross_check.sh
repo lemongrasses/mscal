@@ -53,7 +53,7 @@ NAME="mscal-cross-$$"
 VOLUME="mscal-cross-build-$(printf %s "$ROOT" | cksum | cut -d" " -f1)"
 mkdir -p "$OUT"
 rm -f "$OUT/build.log"
-[ "$BUILD_ONLY" = 1 ] || rm -f "$OUT"/{summary.txt,test.log,tests.xml,timing.xml,programs.sha256}
+[ "$BUILD_ONLY" = 1 ] || rm -f "${OUT:?}"/{summary.txt,test.log,tests.xml,timing.xml,programs.sha256}
 
 # Source snapshot, updated in place (unchanged files keep their mtime; no -t so changed files get "now").
 rev="$(git -C "$ROOT" rev-parse --short HEAD)"

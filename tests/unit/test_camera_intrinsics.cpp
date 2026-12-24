@@ -17,6 +17,7 @@
 #include "camera_intrinsics/camera_intrinsics.hpp"
 #include "mscal/data/pixel_format.hpp"
 #include "synthetic.hpp"
+#include "tree_path.hpp"
 
 namespace mscal::algorithms::camera_intrinsics {
 namespace {
@@ -564,7 +565,7 @@ TEST(Print, OnlyWhatCanChangeTheAnswerIsCountedOn) {
 // The fixture's board with the small black squares of a Kalibr print, `gap` px (of a tag of 96) from the tags' corners, seen by a
 // camera; `corners`: where the tags' corners really are in the picture.
 cv::Mat seen_board(double gap, double scale, double sigma, int tilt, std::vector<cv::Point2f>* corners) {
-  const cv::Mat tags = cv::imread(std::string(MSCAL_FIXTURES_DIR) + "/images/aprilgrid_synthetic/aprilgrid_3x3.png", cv::IMREAD_GRAYSCALE);
+  const cv::Mat tags = cv::imread(mscal::testing::tree_path(MSCAL_FIXTURES_DIR) + "/images/aprilgrid_synthetic/aprilgrid_3x3.png", cv::IMREAD_GRAYSCALE);
   cv::Mat big;
   cv::resize(tags, big, {}, 4, 4, cv::INTER_NEAREST);
   for (int r = 0; r < 4; ++r) {

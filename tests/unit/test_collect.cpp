@@ -19,6 +19,7 @@
 #include "mscal/devices/recorder.hpp"
 #include "mscal/engine/collect.hpp"
 #include "mscal/engine/recording.hpp"
+#include "tree_path.hpp"
 
 namespace mscal::engine {
 namespace {
@@ -1444,7 +1445,7 @@ TEST_F(CollectTest, FrozenImuTimestampsAreReported) {
 // One picture with the board far away makes the live view guess "not separated"; the recording as a whole says otherwise, and
 // the calibration must follow the recording (a wrong guess moved EuRoC's principal point by 9 px).
 TEST_F(CollectTest, TheBoardIsDecidedFromTheRecordingNotFromOnePicture) {
-  const cv::Mat tags = cv::imread(std::string(MSCAL_FIXTURES_DIR) + "/images/aprilgrid_synthetic/aprilgrid_3x3.png", cv::IMREAD_GRAYSCALE);
+  const cv::Mat tags = cv::imread(mscal::testing::tree_path(MSCAL_FIXTURES_DIR) + "/images/aprilgrid_synthetic/aprilgrid_3x3.png", cv::IMREAD_GRAYSCALE);
   ASSERT_FALSE(tags.empty());
   const auto view = [](const cv::Mat& board, float x, float y, float size, float skew) {
     const std::vector<cv::Point2f> from = {{0, 0}, {551, 0}, {551, 551}, {0, 551}};
@@ -1481,7 +1482,7 @@ TEST_F(CollectTest, TheBoardIsDecidedFromTheRecordingNotFromOnePicture) {
 // How the board is printed is guessed from one picture, then decided over the collection; what was taken with a wrong guess
 // is searched again. EuRoC cam_april: the guess took 101 pictures where the recording gave 31, and ENOUGH was said of them.
 TEST_F(CollectTest, TheLiveViewDoesNotKeepAWrongGuessOfTheBoard) {
-  const cv::Mat tags = cv::imread(std::string(MSCAL_FIXTURES_DIR) + "/images/aprilgrid_synthetic/aprilgrid_3x3.png", cv::IMREAD_GRAYSCALE);
+  const cv::Mat tags = cv::imread(mscal::testing::tree_path(MSCAL_FIXTURES_DIR) + "/images/aprilgrid_synthetic/aprilgrid_3x3.png", cv::IMREAD_GRAYSCALE);
   ASSERT_FALSE(tags.empty());
   cv::Mat far(tags.size(), CV_8UC1, cv::Scalar(255)), small;  // tags of 20 px: found only when they are not separated
   cv::resize(tags, small, {112, 112}, 0, 0, cv::INTER_AREA);

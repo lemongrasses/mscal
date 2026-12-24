@@ -16,6 +16,7 @@
 #include "mscal/engine/workflow.hpp"
 #include "input_scene.hpp"
 #include "pose_scene.hpp"
+#include "tree_path.hpp"
 
 namespace mscal::gui {
 namespace {
@@ -26,7 +27,7 @@ using ui_test::open_tab;
 TEST(GuiUnknownMethod, ItsAdoptedResultIsACandidateOnEveryPage) {
   ui_test::App app;
   const fs::path root = fs::temp_directory_path() / ("mscal_gui_unknown_" + new_id("t"));
-  ASSERT_EQ(std::system((std::string("'") + MSCAL_FOREIGN_WORKSPACE + "' '" + root.string() + "' adopt").c_str()), 0);
+  ASSERT_EQ(std::system(("'" + mscal::testing::tree_path(MSCAL_FOREIGN_WORKSPACE) + "' '" + root.string() + "' adopt").c_str()), 0);
   ASSERT_EQ(algorithms::Registry::builtin().algorithm("foreign.camera_imu"), nullptr);
   const QString expected = QString("Adopted as candidate — ") + engine::kMethodNotKnown;
   {

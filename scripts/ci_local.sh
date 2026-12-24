@@ -2,13 +2,13 @@
 # Everything a push needs, on this PC, with one summary (owner, 2026-11-04: test locally, no GitHub runner minutes;
 # 2026-12-22: fewer repeated runs). .github/workflows/ci.yml is started by hand only and still has the older jobs.
 #
-#   scripts/ci_local.sh [--no-package] [--quick] [--no-arm64] [--native-arm64] [--no-ros2] [--no-datasets] [--act]
+#   scripts/ci_local.sh [--no-package] [--quick] [--no-arm64] [--native-arm64] [--jetson] [--no-ros2] [--no-datasets] [--act]
 #
 #   x86_64, on the working tree, with this PC's toolchain (scripts/dev.sh, scripts/dev.local.sh):
 #     headless (-Werror, no ROS 2)          all tests
 #     dev-ros2 (GUI, ROS 2 listener)        all tests; the listener against a fake driver must have run
 #     dev (GUI, no ROS 2)                   only the test of what the page says in such a build
-#   ARM64 / Jetson-like (scripts/cross_check.sh: cross-compiled, tested in the emulated Jetson-like image):
+#   ARM64 / Jetson-like (scripts/cross_check.sh: cross-compiled, tested in the emulated Jetson-like image; --jetson: below):
 #     headless (-Werror)                    compiled only, tests too
 #     package (what the package ships)      all tests that need no dataset, ROS 2 or rosbags
 #     the Debian package from that same build, installed and smoke-tested (scripts/package_check.sh)
@@ -18,6 +18,9 @@
 #   --quick            ARM64 without the tests over a minute
 #   --no-arm64         x86_64 only (no package)
 #   --native-arm64     ARM64 tests natively compiled under QEMU instead (scripts/docker_check.sh, HEAD, very slow): for milestones
+#   --jetson           this one run may use the real Jetson that MSCAL_CI_JETSON names (scripts/dev.local.sh) for the ARM64
+#                      tests, if it is free (scripts/jetson_tests.sh), else emulated; the summary says where. Never without
+#                      this option, whatever is set. Each use needs the owner's word until the owner says otherwise
 #   --no-ros2          a PC without ROS 2: the dev preset gets all tests, dev-ros2 is left out
 #   --no-datasets      a PC without the datasets (MSCAL_DATASETS): their tests may be skipped
 #   --act              also build-test's x86 entries from ci.yml with act (nektos/act), if installed
@@ -27,13 +30,14 @@
 set -uo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT" || exit 2
-ARM64=1 NATIVE=0 PACKAGE=1 ROS2=1 DATASETS=1 ACT=0
+ARM64=1 NATIVE=0 PACKAGE=1 JETSON=0 ROS2=1 DATASETS=1 ACT=0
 QUICK=()
 for a in "$@"; do
   case "$a" in
     --no-arm64) ARM64=0 PACKAGE=0 ;;
     --native-arm64) NATIVE=1 ;;
     --no-package) PACKAGE=0 ;;
+    --jetson) JETSON=1 ;;
     --no-ros2) ROS2=0 ;;
     --no-datasets) DATASETS=0 ;;
     --quick) QUICK=(--quick) ;;
@@ -41,6 +45,17 @@ for a in "$@"; do
     *) sed -n '5s/^# *//p' "$0" >&2; exit 2 ;;
   esac
 done
+if [ "$JETSON" = 1 ]; then
+  if [ "$ARM64" = 0 ] || [ "$NATIVE" = 1 ] || [ ${#QUICK[@]} != 0 ]; then
+    echo "ci_local: --jetson runs all ARM64 tests: not together with --no-arm64, --native-arm64 or --quick" >&2
+    exit 2
+  fi
+  MSCAL_CI_JETSON="${MSCAL_CI_JETSON:-$(. scripts/dev.local.sh 2> /dev/null; echo "${MSCAL_CI_JETSON:-}")}"
+  [ -n "$MSCAL_CI_JETSON" ] || { echo "ci_local: --jetson, but MSCAL_CI_JETSON names no Jetson (scripts/dev.local.sh)" >&2; exit 2; }
+  export MSCAL_CI_JETSON
+else
+  unset MSCAL_CI_JETSON
+fi
 modified="$(git status --porcelain --untracked-files=no | wc -l)"
 untracked="$(git ls-files --others --exclude-standard | wc -l)"
 if [ "$PACKAGE" = 1 ] && [ "$modified" != 0 ]; then
@@ -105,6 +120,25 @@ arm64() {  # preset, arguments of cross_check.sh
   if [[ " $* " == *" --build-only "* ]]; then printf '%s\n' "$said" | grep -E '^(cross build|build:)'; else cat "$ROOT/build/cross/$1/summary.txt"; fi
   return $rc
 }
+TESTED="$ROOT/build/cross/package"  # where the results of the ARM64 tests are
+arm64_package() {  # arguments of cross_check.sh: emulated; with --jetson on the Jetson if it is there and free
+  local rc=0
+  if [ "$JETSON" = 1 ]; then
+    in_docker "bash '$ROOT/scripts/cross_check.sh' package --build-only $*" || { echo "== report"; echo "the build failed"; return 1; }
+    in_docker "bash '$ROOT/scripts/jetson_tests.sh'" || rc=$?
+    if [ "$rc" = 0 ] || [ "$rc" = 1 ]; then
+      TESTED="$ROOT/build/cross/jetson"
+      echo "== report"
+      cat "$TESTED/summary.txt"
+      return "$rc"
+    fi
+    rc=0
+    arm64 package "$@" || rc=1
+    cat "$ROOT/build/cross/jetson/summary.txt"
+    return $rc
+  fi
+  arm64 package "${QUICK[@]}" "$@"
+}
 arm64_native() {  # preset
   local rc=0
   in_docker "bash '$ROOT/scripts/docker_check.sh' '$1'" || rc=1
@@ -119,7 +153,7 @@ package() {
   cat "$ROOT/build/package-arm64/summary.txt"
   if [ "$NATIVE" = 1 ]; then
     echo "the tests ran on a native build, not on the packaged programs"
-  elif cmp "$ROOT/build/cross/package/programs.sha256" "$ROOT/build/package-arm64/programs.sha256"; then
+  elif cmp "$TESTED/programs.sha256" "$ROOT/build/package-arm64/programs.sha256"; then
     echo "the packaged programs are the tested ones (sha256 before packing)"
   else
     echo "the packaged programs are NOT the tested ones"
@@ -152,7 +186,7 @@ elif [ "$ARM64" = 1 ]; then
   source=()
   [ "$PACKAGE" = 1 ] || source=(--worktree)  # with the package: the commit, so that one build serves both
   job "arm64 headless: compile only" "$OUT/arm64_headless.log" arm64 headless --build-only "${source[@]}"
-  job "arm64 package preset: tests" "$OUT/arm64_package.log" arm64 package "${QUICK[@]}" "${source[@]}"
+  job "arm64 package preset: tests" "$OUT/arm64_package.log" arm64_package "${source[@]}"
 fi
 [ "$PACKAGE" = 1 ] && job "arm64 Debian package" "$OUT/package.log" package
 if [ "$ACT" = 1 ]; then

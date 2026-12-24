@@ -9,11 +9,12 @@
 #include <sstream>
 
 #include "imu_noise/allan.hpp"
+#include "tree_path.hpp"
 
 namespace mscal::algorithms::imu_noise {
 namespace {
 
-const std::string kFixtures = MSCAL_FIXTURES_DIR;
+const std::string kFixtures = mscal::testing::tree_path(MSCAL_FIXTURES_DIR);
 
 std::vector<std::vector<double>> read_csv(const std::string& path, std::vector<std::string>* header) {
   std::ifstream in(path);

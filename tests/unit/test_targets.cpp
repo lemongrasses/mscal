@@ -12,11 +12,12 @@
 
 #include "mscal/targets/target.hpp"
 #include "synthetic.hpp"
+#include "tree_path.hpp"
 
 namespace mscal::targets {
 namespace {
 
-const std::string kFixtures = MSCAL_FIXTURES_DIR;
+const std::string kFixtures = mscal::testing::tree_path(MSCAL_FIXTURES_DIR);
 
 // Max distance (px) between detected corners and a homography fitted from object points:
 // small only if every corner id is mapped to the right object point.

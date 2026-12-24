@@ -10,6 +10,7 @@
 #include "mscal/core/ids.hpp"
 #include "mscal/engine/engine.hpp"
 #include "pose_scene.hpp"
+#include "tree_path.hpp"
 
 namespace mscal::testing {
 
@@ -46,7 +47,7 @@ inline model::AdoptionEvent in_use(engine::Engine& e, model::Run r, bool adopt =
 }
 
 inline model::Run camera_run(const std::string& cam, const std::string& method) {
-  std::ifstream in(std::string(MSCAL_FIXTURES_DIR) + "/old_formats/calibration_export_v1.json");
+  std::ifstream in(tree_path(MSCAL_FIXTURES_DIR) + "/old_formats/calibration_export_v1.json");
   model::Run r;
   r.kind = "camera_intrinsics", r.algorithm_id = method, r.sensors = {cam}, r.status = model::RunStatus::Succeeded;
   r.result = model::Json::parse(in)["result"];

@@ -16,6 +16,7 @@
 #include "look.hpp"
 #include "mscal/core/ids.hpp"
 #include "pose_scene.hpp"
+#include "tree_path.hpp"
 
 namespace mscal::gui {
 namespace {
@@ -316,7 +317,7 @@ TEST(PoseViewTest, OnlyADistanceToTrustLessIsDashed) {
 }
 
 std::string cli(const fs::path& ws, const std::string& args) {
-  const std::string cmd = std::string("'") + MSCAL_CLI + "' -w '" + ws.string() + "' " + args + " 2>&1";
+  const std::string cmd = std::string("'") + mscal::testing::tree_path(MSCAL_CLI) + "' -w '" + ws.string() + "' " + args + " 2>&1";
   std::unique_ptr<FILE, int (*)(FILE*)> p(popen(cmd.c_str(), "r"), pclose);
   std::string out;
   std::array<char, 4096> buf{};

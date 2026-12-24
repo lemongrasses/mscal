@@ -16,6 +16,7 @@
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/workflow.hpp"
 #include "synthetic.hpp"
+#include "tree_path.hpp"
 
 namespace mscal::engine {
 namespace {
@@ -25,7 +26,7 @@ using model::RunStatus;
 using model::ValidationMode;
 
 std::string cli(const fs::path& ws, const std::string& args, int* rc = nullptr) {
-  const std::string cmd = std::string("MSCAL_WORKSPACE='") + ws.string() + "' '" + MSCAL_CLI + "' " + args + " 2>&1";
+  const std::string cmd = std::string("MSCAL_WORKSPACE='") + ws.string() + "' '" + mscal::testing::tree_path(MSCAL_CLI) + "' " + args + " 2>&1";
   std::unique_ptr<FILE, int (*)(FILE*)> p(popen(cmd.c_str(), "r"), pclose);
   std::string out;
   std::array<char, 4096> buf{};
