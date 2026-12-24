@@ -29,12 +29,14 @@ if(NOT nlohmann_json_FOUND)
   FetchContent_MakeAvailable(nlohmann_json)
 endif()
 
-# CLI11 (BSD-3)
+# CLI11 (BSD-3). 2.4.2 is the first one tried here that CMake 4 configures and that reads our command lines as 2.3.2
+# did. Not 2.6.2 or 2.7.2: they read the number "1,5" as 15 without a word (tests/e2e/test_device_system.py).
+# Its sha256 is also the one in the Bazel central registry.
 find_package(CLI11 CONFIG QUIET)
 if(NOT CLI11_FOUND)
   FetchContent_Declare(cli11
-    URL https://github.com/CLIUtils/CLI11/archive/refs/tags/v2.3.2.tar.gz
-    URL_HASH SHA256=aac0ab42108131ac5d3344a9db0fdf25c4db652296641955720a4fbe52334e22
+    URL https://github.com/CLIUtils/CLI11/archive/refs/tags/v2.4.2.tar.gz
+    URL_HASH SHA256=f2d893a65c3b1324c50d4e682c0cdc021dd0477ae2c048544f39eed6654b699a
     INACTIVITY_TIMEOUT 30 TIMEOUT 120)
   FetchContent_MakeAvailable(cli11)
 endif()

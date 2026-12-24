@@ -94,6 +94,9 @@ def main():
             "--simulate-clock", clock_arg("cam9", CAM), "--min-free-mb", "1", expect=1)  # no such stream
         cli("record", "--replay", truth, "--reader", "euroc_asl", "--out", os.path.join(cli.root, "refused3"),
             "--simulate-clock", "cam0=1,2", "--min-free-mb", "1", expect=1)  # too few values
+        cli("record", "--replay", truth, "--reader", "euroc_asl", "--speed", "1,5", "--out", os.path.join(cli.root, "refused4"),
+            "--min-free-mb", "1", expect=104)  # a decimal comma: refused, not read as 15 (some versions of CLI11 do)
+        check(not os.path.exists(os.path.join(cli.root, "refused4")), "a refused command line made a folder")
         out = cli("record", "--replay", truth, "--reader", "euroc_asl", "--speed", "0", "--out", rec, "--min-free-mb", "1",
                   "--simulate-clock", clock_arg("cam0", CAM), "--simulate-clock", clock_arg("imu0", IMU))
         check("state complete" in out and "dropped 0 (queue)" in out, out)
