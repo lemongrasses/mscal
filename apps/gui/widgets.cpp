@@ -50,8 +50,22 @@ void show_error(QWidget* parent, const Error& e) {
 
 namespace {
 
-QDoubleSpinBox* dspin(double lo, double hi, int decimals, double step) {
-  auto* s = new QDoubleSpinBox;
+// As many digits as the number has, up to its decimals, but at least `least_`: "0.300", "0.30303".
+class ShortSpinBox : public QDoubleSpinBox {
+ public:
+  explicit ShortSpinBox(int least) : least_(least) {}
+  QString textFromValue(double value) const override {
+    QString s = QDoubleSpinBox::textFromValue(value);
+    for (int more = decimals() - least_; more > 0 && s.endsWith(locale().zeroDigit()); --more) s.chop(1);
+    return s;
+  }
+
+ private:
+  int least_;
+};
+
+QDoubleSpinBox* dspin(double lo, double hi, int decimals, double step, int least = 100) {
+  auto* s = new ShortSpinBox(least);
   s->setRange(lo, hi);
   s->setDecimals(decimals);
   s->setSingleStep(step);
@@ -84,7 +98,8 @@ TargetEditor::TargetEditor(QWidget* parent) : QWidget(parent) {
   auto* cbf = new QFormLayout(cb);
   cb_rows_ = ispin(2, 100);
   cb_cols_ = ispin(2, 100);
-  cb_square_ = dspin(0.001, 1.0, 4, 0.005);
+  cb_rows_->setObjectName("target_rows"), cb_cols_->setObjectName("target_cols");
+  cb_square_ = dspin(0.001, 1.0, 5, 0.005, 4);
   cbf->addRow("Inner corners (rows)", cb_rows_);
   cbf->addRow("Inner corners (cols)", cb_cols_);
   cbf->addRow("Square size [m]", cb_square_);
@@ -92,8 +107,8 @@ TargetEditor::TargetEditor(QWidget* parent) : QWidget(parent) {
   auto* agf = new QFormLayout(ag);
   ag_rows_ = ispin(1, 50);
   ag_cols_ = ispin(1, 50);
-  ag_size_ = dspin(0.001, 1.0, 4, 0.005);
-  ag_spacing_ = dspin(0.0, 2.0, 3, 0.05);
+  ag_size_ = dspin(0.001, 1.0, 5, 0.005, 4);
+  ag_spacing_ = dspin(0.0, 2.0, 5, 0.05, 3);
   ag_border_ = ispin(0, 2);
   ag_border_->setSpecialValueText("auto");
   agf->addRow("Tag rows", ag_rows_);
@@ -113,7 +128,7 @@ TargetEditor::TargetEditor(QWidget* parent) : QWidget(parent) {
   agf->addRow("Small black squares", ag_corners_);
   auto* set = new QWidget;  // several boards of unknown size in one image (e.g. KITTI)
   auto* setf = new QFormLayout(set);
-  set_square_ = dspin(0.001, 1.0, 4, 0.005);
+  set_square_ = dspin(0.001, 1.0, 5, 0.005, 4);
   set_min_corners_ = ispin(9, 10000);
   setf->addRow("Square size [m]", set_square_);
   setf->addRow("Smallest board (corners)", set_min_corners_);
@@ -137,11 +152,18 @@ TargetEditor::TargetEditor(QWidget* parent) : QWidget(parent) {
     if (!j.ok()) return show_error(this, j.error());
     set_value(j.value());
   });
+  const auto tell = [this] {
+    if (!loading_) emit changed();
+  };
+  for (auto* x : {type_, ag_corners_}) connect(x, qOverload<int>(&QComboBox::currentIndexChanged), this, tell);
+  for (auto* x : {cb_rows_, cb_cols_, ag_rows_, ag_cols_, ag_border_, set_min_corners_}) connect(x, qOverload<int>(&QSpinBox::valueChanged), this, tell);
+  for (auto* x : {cb_square_, ag_size_, ag_spacing_, set_square_}) connect(x, qOverload<double>(&QDoubleSpinBox::valueChanged), this, tell);
   set_value(Json{{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}});
 }
 
 void TargetEditor::set_value(const Json& j) {
   if (!j.is_object()) return;
+  loading_ = true;
   loaded_ = j;
   if (j.value("type", "") == "checkerboard_set") {
     type_->setCurrentIndex(2);
@@ -161,6 +183,8 @@ void TargetEditor::set_value(const Json& j) {
     cb_cols_->setValue(j.value("cols", 9));
     cb_square_->setValue(j.value("square_size_m", 0.03));
   }
+  loading_ = false;
+  emit changed();
 }
 
 Json TargetEditor::value() const {

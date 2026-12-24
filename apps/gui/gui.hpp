@@ -4,6 +4,7 @@
 // All calibration logic lives in the engine; this layer only presents and edits.
 
 #include <QDialog>
+#include <QFont>
 #include <QImage>
 #include <QMainWindow>
 #include <QPixmap>
@@ -84,6 +85,9 @@ class TargetEditor : public QWidget {
   void set_value(const Json& j);
   Json value() const;
 
+ signals:
+  void changed();  // value() is another one now: typed, chosen or loaded
+
  private:
   QComboBox* type_;
   QStackedWidget* stack_;
@@ -93,6 +97,71 @@ class TargetEditor : public QWidget {
   // The target as loaded: fields without a widget (e.g. AprilGrid separate_corners) are kept on
   // save as long as the type is unchanged.
   Json loaded_ = Json::object();
+  bool loading_ = false;  // one changed() for all the fields
+};
+
+// A calibration board as it is set, for every picture that shows one. For drawing only: the engine checks what is set.
+struct BoardLook {
+  enum class Kind { Squares, Tags, Several };
+  Kind kind = Kind::Squares;
+  int across = 6, down = 4;  // squares or tags, along the picture's width and height
+  double unit_mm = 0;        // the side of one
+  double gap = 0;            // between two tags, by the side of one
+  int border = 0;            // of a tag [bits]; 0: not stated
+  int least = 0;             // of Several: the fewest inner corners of a board
+  bool stated = false;       // false: an example, for no board is set, or what is set cannot be one
+  QString why;               // ... why not
+  static BoardLook of(const Json& target);
+  // The print from its first black edge to its last, by the side of a square or tag, and the paper left around it.
+  double wide() const;
+  double high() const;
+  double margin() const;
+  QString count() const;  // "10 × 7 squares"; empty where no count is set
+  QString size() const;   // "300 × 210 mm", of the print: what a ruler finds
+  // The board with its paper. `on`: where a point of it is drawn, from the middle of the print, by the side of a square or tag.
+  using Paper = std::function<QPointF(double, double)>;
+  void draw(QPainter& g, const Paper& on, bool pattern = true) const;  // `pattern`: something in the tags; not in what moves
+  // "10 × 7 squares" on a ground of its own, its lower edge in the middle at `foot`; with the size where `room` is wide enough.
+  void draw_caption(QPainter& g, const QPointF& foot, double room, const QFont& type) const;
+};
+
+// The board as it is typed beside the form, with what can be counted and measured on the real one. It says nothing about right or wrong.
+class TargetPicture : public QWidget {
+  Q_OBJECT
+ public:
+  explicit TargetPicture(QWidget* parent = nullptr);
+  void set_target(const Json& target);
+  const BoardLook& look() const { return look_; }
+  QString question() const;  // what to do with it, as the title above it
+  struct Written {
+    QRectF at;
+    QString text;
+    QFont type;
+    QColor colour;
+  };
+  std::vector<Written> written() const;  // all that is written, and where; also used by tests
+  QRectF board_at() const;
+  QSize sizeHint() const override;
+  QSize minimumSizeHint() const override { return sizeHint(); }
+
+ protected:
+  void paintEvent(QPaintEvent* e) override;
+
+ private:
+  static constexpr double kMeasure = 16;  // [px] between the board and its count, for the line of the measure
+  struct Places {
+    QRectF board;
+    double unit = 1;  // [px] of the side of a square or tag
+    std::vector<Written> written;
+  };
+  Places places() const;
+  struct Line {
+    QString text;
+    QColor colour;
+    bool strong = false;  // one of the most telling
+  };
+  std::vector<Line> lines() const;  // below the drawing
+  BoardLook look_;
 };
 
 // Form generated from an algorithm's declared settings.
@@ -588,6 +657,7 @@ class CollectSettingsDialog : public QDialog {
  private:
   CollectSettings start_;
   TargetEditor* target_;
+  TargetPicture* picture_;
   QRadioButton *live_, *recorded_;
   QLineEdit *camera_topic_, *imu_topic_, *folder_;
   QSpinBox* domain_;
@@ -652,6 +722,8 @@ class BoardPicture : public QWidget {
   explicit BoardPicture(QWidget* parent = nullptr);
   static bool draws(const engine::Instruction& i);  // false: there is no picture for it, the words are shown
   static QString caption(const engine::Instruction& i);
+  void set_board(const BoardLook& b);  // the one that is set: it is what moves
+  const BoardLook& board() const { return board_; }
   void show_instruction(const engine::Instruction& i);
   void show_tour(const QString& words);  // the whole collecting, before it begins
   const engine::Instruction& instruction() const { return ask_; }
@@ -671,6 +743,7 @@ class BoardPicture : public QWidget {
  private:
   double seconds() const;
   QFont words_font() const;
+  BoardLook board_;
   engine::Instruction ask_;
   bool tour_ = false;
   QString words_;
@@ -684,6 +757,8 @@ class RigTour : public QWidget {
   Q_OBJECT
  public:
   explicit RigTour(QWidget* parent = nullptr);
+  void set_board(const BoardLook& b);  // the one that is set: it is what stands before the camera
+  const BoardLook& board() const { return board_; }
   // `exposure`: what is said of the camera's exposure, under the words, with a sharp and a blurred board beside it where there is room.
   void show_tour(bool lidar, const QString& words, const QString& exposure = {});
   bool lidar() const { return lidar_; }
@@ -705,6 +780,7 @@ class RigTour : public QWidget {
     bool fit = true;
   };
   Places places() const;
+  BoardLook board_;
   bool lidar_ = false;
   QString words_, exposure_;
   QPixmap boards_;  // they stand still: drawn once for each size
@@ -787,6 +863,7 @@ class CollectView : public QWidget {
   bool text_fits() const;  // the text is whole at this size; also when something else is shown
   // How to collect, moving, instead of the text, which becomes its tooltip; until something else is shown.
   void show_tour(engine::CollectKind kind, const QString& words, const QString& exposure = {});
+  void set_board(const BoardLook& b) { tour_->set_board(b), rig_tour_->set_board(b); }  // the one that is set, for them
   bool touring() const { return !tour_->isHidden() || !rig_tour_->isHidden(); }
   const BoardPicture& tour() const { return *tour_; }
   const RigTour& rig_tour() const { return *rig_tour_; }
@@ -795,6 +872,7 @@ class CollectView : public QWidget {
   // The sign before the word of the badge. "✓ taken" has its own.
   enum class Sign { None, NoBoard, Board, HoldStill, TiltDifferently };
   void set_preview(engine::CollectPreview p, const QString& badge, const QColor& color, Sign sign = Sign::None);
+  const QString& badge() const { return badge_; }
   void set_map(const engine::CollectMap& m);  // an empty one removes it
   void settle(const engine::CollectMap& m);  // the collecting is over: the same, and what was said of the last picture goes
   const engine::CollectMap& map() const { return map_; }

@@ -372,6 +372,8 @@ void CollectView::paintEvent(QPaintEvent*) {
     bf.setBold(true);
     bf.setPointSizeF(f.pointSizeF() * 1.2);
     g.setFont(bf);
+    const auto wide = [&](double word) { return QFontMetricsF(bf).boundingRect(badge_).width() + 24 + (sign_ == Sign::None ? 0 : 1.65 * word); };
+    if (const double all = wide(QFontMetricsF(bf).height()); all > at.width() - 8) bf.setPointSizeF(bf.pointSizeF() * (at.width() - 8) / all), g.setFont(bf);  // a long one in a narrow window
     const double word = g.fontMetrics().height(), sign = sign_ == Sign::None ? 0 : 1.65 * word;
     const QRectF box = QRectF(g.fontMetrics().boundingRect(badge_)).adjusted(0, 0, 24 + sign, 8);
     badge = QRectF(at.right() - box.width() - 4, below + (legend - box.height()) / 2, box.width(), box.height());

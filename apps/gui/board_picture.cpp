@@ -29,22 +29,31 @@ struct Step {
   bool still = true;  // to be held there
 };
 constexpr double kTilt = 38;                    // inside the 20 to 40 degrees the sentence asks for
-constexpr double kBoardHigh = 0.75, kFrame = 4.0 / 3;  // height of the board by its width; width of the frame by its height
+constexpr double kBoardHigh = 0.75, kFrame = 4.0 / 3;  // height of the largest board by its width; width of the frame by its height
 
-Pose in_corner(int q, double size = 0.42) {
-  const double w = size / 2 + 0.01, h = size * kBoardHigh * kFrame / 2 + 0.01;
+// The board with its paper, as large as it fits into one of 1 x kBoardHigh: so a high or a flat one stays in the picture wherever this one does.
+struct Shape {
+  double wide = 1, high = kBoardHigh, unit = 1;  // `unit`: the side of a square or tag
+  explicit Shape(const BoardLook& b) {
+    const double w = b.wide() + 2 * b.margin(), h = b.high() + 2 * b.margin();
+    unit = std::min(1 / w, kBoardHigh / h), wide = unit * w, high = unit * h;
+  }
+};
+
+Pose in_corner(int q, const Shape& b, double size = 0.42) {
+  const double w = size * b.wide / 2 + 0.01, h = size * b.high * kFrame / 2 + 0.01;
   return {q == 1 || q == 2 ? 1 - w : w, q >= 2 ? 1 - h : h, size};
 }
 Pose tilted(Pose p, double yaw, double pitch) { return p.yaw = yaw, p.pitch = pitch, p; }
 // Tilted, the near side is higher: a little further in, so that the whole board stays in the picture.
-Pose tilted_in_corner(int q) {
-  Pose p = in_corner(q);
+Pose tilted_in_corner(int q, const Shape& b) {
+  Pose p = in_corner(q, b);
   p.y += (q >= 2 ? -1 : 1) * 0.065;
   return tilted(p, kTilt, 0);
 }
 
-Pose at_side(engine::Side s) {
-  const Pose left = in_corner(0), right = in_corner(2);
+Pose at_side(engine::Side s, const Shape& b) {
+  const Pose left = in_corner(0, b), right = in_corner(2, b);
   switch (s) {
     case engine::Side::Left: return {left.x, 0.5};
     case engine::Side::Right: return {right.x, 0.5};
@@ -54,35 +63,35 @@ Pose at_side(engine::Side s) {
   return {};
 }
 
-std::vector<Step> steps_for(const engine::Instruction& i, bool tour) {
+std::vector<Step> steps_for(const engine::Instruction& i, bool tour, const Shape& b) {
   const Pose middle;
   if (tour) {
-    return {{middle}, {in_corner(0)}, {in_corner(1)}, {in_corner(2)}, {in_corner(3)}, {{0.5, 0.5, 0.86}}, {{0.5, 0.5, 0.24}},
+    return {{middle}, {in_corner(0, b)}, {in_corner(1, b)}, {in_corner(2, b)}, {in_corner(3, b)}, {{0.5, 0.5, 0.86}}, {{0.5, 0.5, 0.24}},
             {tilted(middle, kTilt, 0)}, {tilted(middle, 0, kTilt)}};
   }
-  const Pose corner = in_corner(i.corner.value_or(0));
+  const Pose corner = in_corner(i.corner.value_or(0), b);
   switch (i.ask) {
     case Ask::ShowBoard: return {{{1.02, 0.62}, false}, {middle}};  // from half outside the picture
     case Ask::Closer: return {{{0.5, 0.5, 0.3}, false}, {{0.5, 0.5, 0.86}}};
-    case Ask::ToSide: return i.side ? std::vector<Step>{{middle, false}, {at_side(*i.side)}} : std::vector<Step>{};
+    case Ask::ToSide: return i.side ? std::vector<Step>{{middle, false}, {at_side(*i.side, b)}} : std::vector<Step>{};
     case Ask::TiltMore: return {{middle, false}, {tilted(middle, kTilt, 0)}, {middle, false}, {tilted(middle, 0, kTilt)}};
     case Ask::IntoCorner:
     case Ask::IntoCornerToo: return {{middle, false}, {corner}};
-    case Ask::CornerOnceMore: return {{middle, false}, {tilted_in_corner(i.corner.value_or(0))}};
+    case Ask::CornerOnceMore: return {{middle, false}, {tilted_in_corner(i.corner.value_or(0), b)}};
     case Ask::FurtherInCorner: {
       Pose near = corner;
       near.x += (0.5 - near.x) * 0.35, near.y += (0.5 - near.y) * 0.35;
-      return {{near, false}, {tilted_in_corner(i.corner.value_or(0))}};
+      return {{near, false}, {tilted_in_corner(i.corner.value_or(0), b)}};
     }
     case Ask::TiltHere: return {{middle, false}, {tilted(middle, kTilt, 0)}, {middle, false}, {tilted(middle, 0, kTilt)}};
     // An example of other places, near and far: which ones are still open is hatched in the live picture.
-    case Ask::MorePlaces: return {{in_corner(0)}, {{0.68, 0.5, 0.6}}, {{0.36, 0.7, 0.3}}, {{0.5, 0.3, 0.42}}};
+    case Ask::MorePlaces: return {{in_corner(0, b)}, {{0.68, 0.5, 0.6}}, {{0.36, 0.7, 0.3}}, {{0.5, 0.3, 0.42}}};
     default: return {};
   }
 }
 }  // namespace
 
-bool BoardPicture::draws(const engine::Instruction& i) { return !steps_for(i, false).empty(); }
+bool BoardPicture::draws(const engine::Instruction& i) { return !steps_for(i, false, Shape(BoardLook())).empty(); }
 
 // Read from two metres with the board in the hands: it has to say what to do by itself.
 QString BoardPicture::caption(const engine::Instruction& i) {
@@ -111,6 +120,11 @@ BoardPicture::BoardPicture(QWidget* parent) : QWidget(parent) {
   connect(&timer_, &QTimer::timeout, this, [this] { show_at(phase_ + kFrameMs / (1000 * seconds())); });
 }
 
+void BoardPicture::set_board(const BoardLook& b) {
+  board_ = b;
+  update();
+}
+
 void BoardPicture::show_instruction(const engine::Instruction& i) {
   const bool same = !tour_ && i.ask == ask_.ask && i.corner == ask_.corner && i.side == ask_.side;
   tour_ = false, ask_ = i;
@@ -124,7 +138,9 @@ void BoardPicture::show_tour(const QString& words) {
   update();
 }
 
-double BoardPicture::seconds() const { return std::max<double>(1, static_cast<double>(steps_for(ask_, tour_).size())) * (kMove + kHold); }
+double BoardPicture::seconds() const {
+  return std::max<double>(1, static_cast<double>(steps_for(ask_, tour_, Shape(board_)).size())) * (kMove + kHold);
+}
 
 void BoardPicture::show_at(double phase) {
   phase_ = phase - std::floor(phase);
@@ -192,7 +208,8 @@ void BoardPicture::hideEvent(QHideEvent* e) {
 void BoardPicture::paintEvent(QPaintEvent*) {
   QPainter g(this);
   g.fillRect(rect(), QColor("#202124"));
-  const auto steps = steps_for(ask_, tour_);
+  const Shape shape(board_);
+  const auto steps = steps_for(ask_, tour_, shape);
   if (steps.empty()) return;
   g.setRenderHint(QPainter::Antialiasing);
   const QColor orange("#f29900"), words("#e8eaed");
@@ -215,7 +232,7 @@ void BoardPicture::paintEvent(QPaintEvent*) {
   const Pose now{mix(from.x, to.x), mix(from.y, to.y), mix(from.size, to.size), mix(from.yaw, to.yaw), mix(from.pitch, to.pitch)};
   const bool held = t > kMove && steps[n].still;
 
-  // A point of the board, in [-0.5, 0.5] of its width, as the camera sees it.
+  // A point of the board, from its middle, by the width of the largest one, as the camera sees it.
   const auto on = [&](const Pose& p, double x, double y) {
     const double a = p.yaw * M_PI / 180, b = p.pitch * M_PI / 180;
     const double z = -x * std::sin(a) - y * std::sin(b);  // positive: away. The left side and the top go away
@@ -225,39 +242,38 @@ void BoardPicture::paintEvent(QPaintEvent*) {
   const auto quad = [&](const Pose& p, double x0, double y0, double x1, double y1) {
     return QPolygonF(QVector<QPointF>{on(p, x0, y0), on(p, x1, y0), on(p, x1, y1), on(p, x0, y1)});
   };
-  const double half = kBoardHigh / 2;
+  const double half = shape.high / 2, side = shape.wide / 2;
   g.save();
   g.setClipRect(frame);
   if (ask_.ask == Ask::TiltHere && !tour_) {  // the one that is taken already stays behind it
     g.setPen(QPen(words, 2, Qt::DashLine)), g.setBrush(Qt::NoBrush);
-    g.drawPolygon(quad({}, -0.53, -half - 0.03, 0.53, half + 0.03));
+    g.drawPolygon(quad({}, -side - 0.03, -half - 0.03, side + 0.03, half + 0.03));
   }
   const Pose& goal = steps.back().to;  // where it is to go, and an arrow from where it was to there when it goes to another place
   const bool going = !tour_ && (ask_.corner || ask_.ask == Ask::ToSide || ask_.ask == Ask::Closer) && !held;
-  if (going) g.setPen(QPen(orange, 2.5, Qt::DashLine)), g.setBrush(Qt::NoBrush), g.drawPolygon(quad(goal, -0.5, -half, 0.5, half));
-  g.setPen(QPen(QColor("#202124"), 1)), g.setBrush(Qt::white);
-  g.drawPolygon(quad(now, -0.5, -half, 0.5, half));
-  g.setPen(Qt::NoPen), g.setBrush(QColor("#202124"));
-  constexpr int kAcross = 6, kDown = 4;
-  const double cell = 0.84 / kAcross, left = -0.42, top = -cell * kDown / 2;
-  for (int r = 0; r < kDown; ++r) {
-    for (int c = r % 2; c < kAcross; c += 2) g.drawPolygon(quad(now, left + c * cell, top + r * cell, left + (c + 1) * cell, top + (r + 1) * cell));
-  }
+  if (going) g.setPen(QPen(orange, 2.5, Qt::DashLine)), g.setBrush(Qt::NoBrush), g.drawPolygon(quad(goal, -side, -half, side, half));
+  board_.draw(g, [&](double x, double y) { return on(now, shape.unit * x, shape.unit * y); }, false);
   // Where it is to be held the outline is whole. No green and no tick: those say that something was taken, and here nothing was.
-  if (held) g.setPen(QPen(orange, 4, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin)), g.setBrush(Qt::NoBrush), g.drawPolygon(quad(now, -0.5, -half, 0.5, half));
+  if (held) g.setPen(QPen(orange, 4, Qt::SolidLine, Qt::SquareCap, Qt::MiterJoin)), g.setBrush(Qt::NoBrush), g.drawPolygon(quad(now, -side, -half, side, half));
   if (going && ask_.ask != Ask::Closer) {
     const Pose& start = steps.front().to;
     const QPointF a(frame.left() + start.x * frame.width(), frame.top() + start.y * frame.height()), b(frame.left() + goal.x * frame.width(), frame.top() + goal.y * frame.height());
     QPointF way = b - a;
     way /= std::max(1e-6, std::hypot(way.x(), way.y()));
-    const QPointF side(-way.y(), way.x());
+    const QPointF across(-way.y(), way.x());
     const double w = std::max(4.0, frame.height() / 28);
     // One shape with a dark edge: it has to be seen on the board's squares too.
     g.setPen(QPen(QColor("#202124"), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin)), g.setBrush(orange);
     const QPointF neck = b - 3.2 * w * way;
-    g.drawPolygon(QPolygonF(QVector<QPointF>{a + 0.5 * w * side, neck + 0.5 * w * side, neck + 1.6 * w * side, b, neck - 1.6 * w * side, neck - 0.5 * w * side, a - 0.5 * w * side}));
+    g.drawPolygon(QPolygonF(QVector<QPointF>{a + 0.5 * w * across, neck + 0.5 * w * across, neck + 1.6 * w * across, b, neck - 1.6 * w * across, neck - 0.5 * w * across, a - 0.5 * w * across}));
   }
   g.restore();
+  // Before the first picture is taken: which board is looked for. A checkerboard with another count is rarely found, however it is held.
+  if (tour_ || ask_.ask == Ask::ShowBoard) {
+    QFont type = tour_ ? words_font() : font();
+    if (!tour_) type.setPointSizeF(0.8 * type.pointSizeF());
+    board_.draw_caption(g, {frame.center().x(), frame.bottom() - 4}, frame.width() - 8, type);
+  }
 
   g.setBrush(Qt::NoBrush), g.setPen(QPen(QColor("#9aa0a6"), 1.5));
   g.drawRect(frame);

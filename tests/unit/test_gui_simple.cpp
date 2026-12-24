@@ -1471,6 +1471,65 @@ TEST_F(GuiSimple, TheStartPictureStaysUntilTheFirstPicture) {
   }
 }
 
+// A checkerboard with another count is rarely found, however it is held: until the board is found regularly, the page says which one it looks for.
+// From the first use on, where it asks for the board.
+TEST_F(GuiSimple, TheBoardLookedForIsNamedUntilItIsFoundRegularly) {
+  ASSERT_TRUE(open());
+  const auto flat = [](int cols, int rows) {
+    cv::Mat m(480, 640, CV_8U, cv::Scalar(120));
+    constexpr int kPx = 36;
+    const cv::Point from((640 - (cols + 1) * kPx) / 2, (480 - (rows + 1) * kPx) / 2);
+    if (cols == 0) return m;
+    cv::rectangle(m, cv::Rect(from.x - 20, from.y - 20, (cols + 1) * kPx + 40, (rows + 1) * kPx + 40), cv::Scalar(235), cv::FILLED);
+    for (int r = 0; r <= rows; ++r) {
+      for (int c = r % 2; c <= cols; c += 2) cv::rectangle(m, cv::Rect(from.x + c * kPx, from.y + r * kPx, kPx, kPx), cv::Scalar(20), cv::FILLED);
+    }
+    return m;
+  };
+  const cv::Mat none = flat(0, 0), other = flat(9, 5), own = flat(9, 6);
+  const auto* view = page().findChild<CollectView*>();
+  auto* picture = page().findChild<BoardPicture*>("simple_hint_picture");
+  EXPECT_EQ(view->tour().board().count(), "");  // none is set: an example moves, and no count is claimed
+  source([&](ScriptedDevice& d) {
+    d.images.assign(10, other);
+    d.images.push_back(own);  // found by chance, as now and then with a wrong count
+    d.images.push_back(other);
+    d.images.insert(d.images.end(), 10, own);
+    d.more = {none};
+    d.finite = false;
+    d.go_on = [] { return true; };
+    d.looked_at = &looked_at_;
+  });
+  on_modal([](QWidget* m) {
+    m->findChild<TargetEditor*>()->set_value(kBoard);
+    m->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+  });
+  b("simple_start")->click();
+  ASSERT_EQ(page().stage(), Stage::Collecting);
+  EXPECT_EQ(picture->board().count(), "10 × 7 squares");
+  // The camera stops after `n` pictures, so the page shows the last of them; then what the badge says of it.
+  const auto after = [&](std::size_t n, bool found) {
+    EXPECT_TRUE(wait_until([&] { return looked_at_ = std::min(page().looked_at(), n - 1), page().looked_at() == n; }, kHang)) << page().looked_at();
+    EXPECT_TRUE(wait_until([&] { return !view->badge().isEmpty() && view->badge().startsWith("no board") != found; }, kHang)) << view->badge().toStdString();
+    return view->badge();
+  };
+  EXPECT_EQ(after(10, false), "no board with 10 × 7 squares");
+  EXPECT_EQ(static_cast<int>(picture->instruction().ask), static_cast<int>(engine::Ask::ShowBoard));
+  if (picture->isVisible()) picture->show_at(0.99);
+  shot("71_another_board");
+  after(11, true);
+  EXPECT_EQ(after(12, false), "no board with 10 × 7 squares");  // one find does not settle it
+  after(22, true);
+  EXPECT_EQ(after(23, false), "no board");  // the right one, out of view for a moment
+  shot("72_no_board_for_a_moment");
+  b("simple_start")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, kHang));
+  b("simple_camera")->click();
+  EXPECT_TRUE(view->touring());
+  EXPECT_EQ(view->tour().board().count(), "10 × 7 squares");  // from now on what moves before the start is the board that is set
+  shot("70_start_with_board");
+}
+
 // A sign of its own shape before each word of the badge, also without its colour; the word stays.
 TEST(CollectViewBadges, EachHasItsOwnSign) {
   using Sign = CollectView::Sign;

@@ -59,15 +59,14 @@ rig::Place fitted(const rig::Eye& eye, const std::vector<V>& points, const QRect
 }
 
 // The board stands; the camera turns in front of it, and the board stays in what the camera sees.
-void draw_before_board(QPainter& g, const QRectF& room, const Moment& now) {
+void draw_before_board(QPainter& g, const QRectF& room, const Moment& now, const BoardLook& board) {
   constexpr double kFar = 4.2, kWide = 1.45, kHigh = 1.05, kSwing = 12 * M_PI / 180, kFloor = 2.5;
+  // The board that is set, as large as it fits into one of kWide x kHigh to each side.
+  const double unit = std::min(kWide / (board.wide() / 2 + board.margin()), kHigh / (board.high() / 2 + board.margin()));
   const double sees_x = std::tan(37 * M_PI / 180), sees_y = std::tan(30 * M_PI / 180);
   const rig::Eye eye = rig::from_behind(48 * M_PI / 180, 16 * M_PI / 180);
   double scale = 1;
   const auto on = fitted(eye, {{-1.4, 1, -0.8}, {-1.4, -1, -0.8}, {-4.4, -3.6, kFar}, {4.4, -3.6, kFar}, {4.4, 3.4, kFar}, {-4.4, 3.4, kFar}}, room, scale);
-  const auto quad = [&](double xa, double ya, double xb, double yb) {
-    return QPolygonF(QVector<QPointF>{on({xa, ya, kFar}), on({xb, ya, kFar}), on({xb, yb, kFar}), on({xa, yb, kFar})});
-  };
   // What the camera sees, where the board stands: its ground behind the board, its edge in front.
   const double angle = kSwing * now.angle;
   QPolygonF seen;
@@ -78,19 +77,9 @@ void draw_before_board(QPainter& g, const QRectF& room, const Moment& now) {
   g.setPen(Qt::NoPen), g.setBrush(QColor(242, 153, 0, 26));
   g.drawPolygon(seen);
   g.setPen(QPen(kQuiet, std::max(2.0, 0.09 * scale), Qt::SolidLine, Qt::RoundCap));  // what holds the board
-  g.drawLine(on({0, kHigh, kFar}), on({0, kFloor, kFar}));
+  g.drawLine(on({0, 0, kFar}), on({0, kFloor, kFar}));
   for (const V& foot : {V{-0.8, kFloor + 0.1, kFar}, V{0.8, kFloor + 0.1, kFar}, V{0, kFloor + 0.1, kFar - 0.9}}) g.drawLine(on({0, kFloor - 0.3, kFar}), on(foot));
-  g.setPen(QPen(kDark, 1)), g.setBrush(Qt::white);
-  g.drawPolygon(quad(-kWide, -kHigh, kWide, kHigh));
-  g.setPen(Qt::NoPen), g.setBrush(kDark);
-  constexpr int kAcross = 6, kDown = 4;
-  const double cell = 1.68 * kWide / kAcross;
-  for (int r = 0; r < kDown; ++r) {
-    for (int c = r % 2; c < kAcross; c += 2) {
-      const double x = (c - kAcross / 2.0) * cell, y = (r - kDown / 2.0) * cell;
-      g.drawPolygon(quad(x, y, x + cell, y + cell));
-    }
-  }
+  board.draw(g, [&](double x, double y) { return on({unit * x, unit * y, kFar}); }, false);
   g.setPen(QPen(kOrange, 2)), g.setBrush(Qt::NoBrush);
   g.drawPolygon(seen);
   const QPointF lens = on(rig::turned({0, 0, 1}, now.axis, angle));
@@ -210,6 +199,11 @@ RigTour::RigTour(QWidget* parent) : QWidget(parent) {
   connect(&timer_, &QTimer::timeout, this, [this] { show_at(phase_ + kFrameMs / (1000 * 3 * kEachAxis)); });
 }
 
+void RigTour::set_board(const BoardLook& b) {
+  board_ = b;
+  update();
+}
+
 void RigTour::show_tour(bool lidar, const QString& words, const QString& exposure) {
   if (lidar != lidar_) phase_ = 0;
   lidar_ = lidar, words_ = words, exposure_ = exposure;
@@ -295,9 +289,13 @@ void RigTour::paintEvent(QPaintEvent*) {
   const Moment m = moment(lidar_, phase_);
   g.setFont(f), g.setPen(lidar_ && !m.turning ? kWords : kOrange);
   g.drawText(QRectF(0, words.top() - line - 6, width(), line), Qt::AlignCenter, now());
-  const QRectF room(16, 10, width() - 32.0, words.top() - line - 6 - 18);
+  QRectF room(16, 10, width() - 32.0, words.top() - line - 6 - 18);
+  if (!lidar_ && !board_.count().isEmpty()) {  // which board it is, above all that moves
+    board_.draw_caption(g, {room.center().x(), room.top() + line}, room.width(), at.type);
+    room.setTop(room.top() + line + 6);
+  }
   if (room.height() < 40) return;  // too low for a drawing: the words are there
-  lidar_ ? draw_between_walls(g, room, m) : draw_before_board(g, room, m);
+  lidar_ ? draw_between_walls(g, room, m) : draw_before_board(g, room, m, board_);
 }
 
 }  // namespace mscal::gui

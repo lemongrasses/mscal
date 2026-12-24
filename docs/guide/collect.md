@@ -3,8 +3,10 @@
 Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordings go to `~/mscal-calibration`.
 
 1. **1 Camera.** Press **Start collecting**. The first time, say which board you have (inner corners, not squares, for a
-   checkerboard). Show the board in the middle, in every corner, near, far and tilted, and hold it still for a moment
-   each time. Pictures are taken by themselves; the page says what to do next. Every picture is recorded (about 2 GB a
+   checkerboard). It is drawn beside the form as you type it: count its squares or tags on the real board, and hold a ruler to the size
+   that is written under it. With a wrong count a checkerboard is rarely found or not at all, and an AprilGrid is found but does not fit: the count matters.
+   Show the board in the middle, in every corner, near, far and tilted, and hold it still for a moment each time. Pictures are taken
+   by themselves; the page says what to do next. Every picture is recorded (about 2 GB a
    minute from a large camera) and the best ones are chosen when you stop, so stop when it is enough.
    On the picture, the hatched places have not seen the board yet, the orange arrow goes to the place that is missing, and
    the green circle has to grow to the dashed one.
@@ -133,6 +135,7 @@ sensors, a recording. **Advanced…** has everything else (LiDAR + camera, IMU n
 |---|---|
 | Live sensors are off | The owner has not allowed mscal to listen on this computer; the page shows the command |
 | Nothing arrives on … | The sensor's driver is not running, or runs on another ROS domain (Settings) |
+| no board with 10 × 7 squares | mscal looks for the board in **Settings…**, and this is its count. Is it the one in your hands, and is all of it in the picture? Once the board is found regularly it says only "no board" |
 | The board is not recognised | The board in Settings is not the one in view |
 | Board search: black squares separated … | How the AprilGrid was searched for this result, and whether you stated it or the program decided. Two results of one board are comparable only if it is the same. To state it: **Settings…**, "Small black squares" |
 | NOT ENOUGH | The bars show what is missing. **Compute anyway** is possible; the result's checks decide. After Stop nothing is calculated by itself from such a recording |

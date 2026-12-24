@@ -170,13 +170,26 @@ Status CollectSettings::save(Engine& engine) const {
 
 CollectSettingsDialog::CollectSettingsDialog(const CollectSettings& s, QWidget* parent) : QDialog(parent), start_(s) {
   setWindowTitle("Settings");
-  auto* lay = new QVBoxLayout(this);
+  auto* all = new QVBoxLayout(this);
+  auto* beside = new QHBoxLayout;
+  auto* lay = new QVBoxLayout;
+  all->addLayout(beside), beside->addLayout(lay, 1);
   auto* board = new QGroupBox("Calibration board");
   auto* bl = new QVBoxLayout(board);
   target_ = new TargetEditor;
   if (!s.target.is_null()) target_->set_value(s.target);
   bl->addWidget(target_);
   lay->addWidget(board);
+  // As it is typed, so that a wrong count or size is seen before anything is collected with it.
+  auto* look = new QGroupBox;
+  auto* pl = new QVBoxLayout(look);
+  picture_ = new TargetPicture;
+  picture_->setObjectName("target_picture");
+  pl->addWidget(picture_);
+  beside->addWidget(look);
+  const auto draw = [this, look] { picture_->set_target(target_->value()), look->setTitle(picture_->question()); };
+  connect(target_, &TargetEditor::changed, this, draw);
+  draw();
 
   auto* source = new QGroupBox("Collect from");
   auto* sl = new QVBoxLayout(source);
@@ -221,6 +234,7 @@ CollectSettingsDialog::CollectSettingsDialog(const CollectSettings& s, QWidget* 
   ros->setEnabled(s.live), rec->setEnabled(!s.live);
   connect(live_, &QRadioButton::toggled, this, [ros, rec](bool on) { ros->setEnabled(on), rec->setEnabled(!on); });
   lay->addWidget(source);
+  lay->addStretch(1);  // the window stays as high as the longest form that was chosen: a shorter one is not pulled apart
   // The fields of both groups begin on one line; what belongs to "Live sensors" stays set in below it.
   std::vector<std::pair<QWidget*, int>> labels;  // and how far each is set in
   int widest = 0;
@@ -237,7 +251,7 @@ CollectSettingsDialog::CollectSettingsDialog(const CollectSettings& s, QWidget* 
   auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
   connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
   connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
-  lay->addWidget(buttons);
+  all->addWidget(buttons);
 }
 
 CollectSettings CollectSettingsDialog::value() const {
@@ -533,6 +547,8 @@ void SimplePage::refresh() {
   all_three_ = all_three_ && offered;
   together_->setVisible(offered), together_->setChecked(all_three_);
   source_label_->setText(!engine_ ? "" : settings_.live ? "Live sensors" : "Recording: " + QDir(qs(settings_.recording)).dirName());
+  const BoardLook board = BoardLook::of(settings_.target);  // what moves in the pictures is the board that is set
+  view_->set_board(board), picture_of_hint_->set_board(board);
   if (all_three_) show_all_three();
   else if (stage_ == Stage::Idle || stage_ == Stage::InUse) show_idle();
 }
@@ -1010,7 +1026,12 @@ void SimplePage::poll() {
   engine::CollectPreview p;
   if (collector_->preview(p, shown_)) {
     shown_ = p.serial;
-    QString badge = p.taken ? "✓ taken" : !p.detected ? "no board" : s.moving_too_fast ? "hold still" : s.too_similar ? "tilt differently" : "board found";
+    // While it is rarely found, another board than the one that is set may be in view: which one is looked for is said here, beside the picture.
+    // One find does not settle it: in the rig's pictures of 2026-12-24 a checkerboard counted one row too small was found in up to 17 %, with
+    // the right count in 60 and 75 %.
+    const QString wanted = 3 * s.with_target > s.analysed ? QString() : picture_of_hint_->board().count();
+    const QString none = wanted.isEmpty() ? QString("no board") : "no board with " + wanted;
+    QString badge = p.taken ? "✓ taken" : !p.detected ? none : s.moving_too_fast ? "hold still" : s.too_similar ? "tilt differently" : "board found";
     QColor color(p.taken || (p.detected && !s.moving_too_fast && !s.too_similar) ? kGreen : kAmber);
     if (engine::uses_lidar(kind_)) badge = "newest scan, from above", color = QColor(kGray);
     using Sign = CollectView::Sign;
