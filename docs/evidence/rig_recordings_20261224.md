@@ -187,7 +187,7 @@ Its simulated control passes (focal +0.02 %, middle [-0.6, 1.1] px, place 1 mm).
 |---|---|---|---|
 | all | 0.834 | 9.64 | 0.913 |
 | only the whole board (1386) | 0.999 | 9.66 | 1.009 |
-| at random, the best of five draws | 0.906 | 9.70 | 0.990 |
+| at random, the best of five draws | 0.906 | 9.66 | 0.981 |
 | corners moved outwards by 0.65 px | 0.924 | 9.66 | 0.975 |
 
 By rule A: scale **named** again (the view put on 170834: 0.985 to 0.84); correlation possible (put in it moves 0.02, 0.08 was needed). **Gravity: not the pieces** (leaving them out goes 0.2 of the way, random draws reach 0.4). The gyro attitude method reads 9.767 from the same pictures, inside the limit, so here the gravity is today's method.
