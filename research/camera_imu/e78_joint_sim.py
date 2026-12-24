@@ -32,14 +32,14 @@ def repose(a, src, new):  # poses with another calibration, as a real run would 
 def joint(names, every=3, camera=None, bend=False, size=False, camhold=(), least=0, **kw):  # the primary variant unless told otherwise
     s = [start(n) for n in names]; return spec([rec(n, board=n, every=every, st=q, least_corners=least) for n, q in zip(names, s)], {"a": dict(camera=camera or s[0]["camera"], hold=list(camhold))}, {n: dict(hold=[] if bend else ["bend"]) for n in names}, s[0], hold_size=not size, **kw)
 if __name__ == "__main__":
-    b = float(sys.argv[1]) if len(sys.argv) > 1 else 0.; tag = f"s{int(10 * b)}"; T = {n: make(f"{n}_24", f"{tag}_{n}", bend=b * 1e-3, seed=i) for i, n in enumerate(("r1", "r2"))}; print({n: t["n"] for n, t in T.items()}, "bend", b, "mm")
+    b = float(sys.argv[1]) if len(sys.argv) > 1 else 0.; kw = dict(wander_s=5.) if "J2" in sys.argv else {}; tag = f"s{int(10 * b)}"; T = {n: make(f"{n}_24", f"{tag}_{n}", bend=b * 1e-3, seed=i) for i, n in enumerate(("r1", "r2"))}; print({n: t["n"] for n, t in T.items()}, "bend", b, "mm")
     J = {}
     for c, src in (("2378", "new1a"), ("2410", "r1_24"), ("2424", "new1")):
         for n in T: repose(f"{tag}_{n}", src, f"{tag}_{n}_{c}")
     [start(f"{tag}_{n}_{c}") for n in T for c in ("2378", "2410", "2424")]
-    for c in ("2378", "2410", "2424"): J[f"both, start {c}"] = joint([f"{tag}_{n}_{c}" for n in T], outer=6)
-    for n in T: J[f"{n} alone, start 2410"] = joint([f"{tag}_{n}_2410"], outer=6)
-    if b: J["both, bend free, start 2410"] = joint([f"{tag}_{n}_2410" for n in T], bend=True, outer=6)
+    for c in ("2378", "2410", "2424"): J[f"both, start {c}"] = joint([f"{tag}_{n}_{c}" for n in T], outer=6, **kw)
+    for n in T: J[f"{n} alone, start 2410"] = joint([f"{tag}_{n}_2410"], outer=6, **kw)
+    if b: J["both, bend free, start 2410"] = joint([f"{tag}_{n}_2410" for n in T], bend=True, outer=6, **kw)
     with ThreadPoolExecutor(3) as ex: R = list(ex.map(run, J.values()))
     for k, r in zip(J, R):
         if "error" in r: print(k, r); continue

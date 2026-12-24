@@ -152,3 +152,78 @@ Copy complete: 2834 rows, files and "written"; every picture ends properly. Turn
 4. **The result is usable as a set** if each recording left out in turn moves the place by at most 10 mm along each axis, the rotation by at most 0.2 deg and the shift by at most 0.5 ms.
 5. **Uncertainty:** the largest of: the recordings left out in turn, the simulated error with the bent board, and the difference to the shown variants. Not the solver's own number.
 6. CAD and tape are only shown. They choose nothing. None of these recordings counts by the choice rule, and nothing here is a calibration to adopt.
+
+### Control: passed (simulation, 07:12)
+
+The first try missed (focal 0.31 % low, place 6 mm, shift 0.3 ms). Cause: the pre-integration taken over from `vi_refine.cpp` turns the mean acceleration of an interval by the attitude at the interval's **start**, which is half a sample (5 ms at 100 Hz) too early. With the attitude in the middle: from all three starts focal +0.00 %, middle [-0.5, 0.5] px, place within 0.5 mm, rotation 0.04 deg, shift 0.01 ms. With a board bent by 1.5 mm that the solve does not know: 0.06 %, 2.4 px, 0.9 mm, 0.14 deg at most. **The same line is in the program's own refinement (`refine=ceres`)**; today's method (`lever_arm.cpp`) has the middle attitude.
+
+### Result: the primary variant misses step 3 (dataset replay, 07:14)
+
+| Alone | Focal length | Middle | Camera from the IMU (mm) | Shift |
+|---|---|---|---|---|
+| 174713 | 2407 | 938, 572 | 76, 47, -36 | -21.83 ms |
+| 203607 | 2374 | 937, 591 | 98, 48, -26 | -21.75 ms |
+| 204223 | 2395 | 943, 576 | 83, 53, -36 | -22.14 ms |
+
+Each ends at the same values from every start, but the focal lengths differ by 1.4 % (0.5 % allowed) and the middles by 19 px (8 allowed), tonight's two among themselves too. **So the three may not share a camera in this solve, and its numbers are not used.** The scatter is far larger than in the simulation: something real is not in the model. Not the stamps: both streams run evenly to 0.01 ms.
+
+## Second variant (J2): the rule, written at 07:15 before it was built
+
+Reason, from the physics and not from the rig's results: the solve takes one accelerometer bias for the whole recording and weighs the accelerometer to about 0.001 m/s2. A scale or axis error of 0.1 % changes the reading by 0.01 m/s2 whenever the rig tilts. So the biases may wander: one per 5 s, tied to the one before by 0.01 m/s2 (accelerometer) and 0.0005 rad/s (gyro). These numbers are set now and not tuned. Everything else as in the primary variant.
+
+Same conditions: the simulated control again; step 3 (focal 0.5 %, middle 8 px between the recordings alone); then steps 4 to 6. If it misses step 3 as well, no joint solve is used for tonight's answer.
+
+### Result of J2: misses step 3 as well (dataset replay, 07:19)
+
+Its simulated control passes (focal +0.02 %, middle [-0.6, 1.1] px, place 1 mm). Alone the recordings give 2399, 2370 and 2393 px, middle 576, 592 and 576: 1.2 % and 17 px apart. **By the rule no joint solve is used for tonight's answer.** What the model still lacks is not known. EuRoC says the same: with all values free its focal length is 461 instead of 458 and its middle 6 px off, with the wandering biases as without them.
+
+## 204223: results (dataset replay, 06:48, same scripts and rules as for 203607)
+
+**The same numbers as on the rig:** correlation 0.834 (rig 0.838), shift -21.95 ms (-22.36), arm 59 mm (59.5), 2466 poses (2468).
+
+**Why it failed:** the same as 203607, less strongly. Board whole in 56 % of the pictures that show one; poses off by over 1 deg in 75 % of the pictures with under 32 corners and in 0 of 1386 with the whole board.
+
+| Pictures used | Correlation | Gravity | Scale |
+|---|---|---|---|
+| all | 0.834 | 9.64 | 0.913 |
+| only the whole board (1386) | 0.999 | 9.66 | 1.009 |
+| at random, the best of five draws | 0.906 | 9.70 | 0.990 |
+| corners moved outwards by 0.65 px | 0.924 | 9.66 | 0.975 |
+
+By rule A: scale **named** again (the view put on 170834: 0.985 to 0.84); correlation possible (put in it moves 0.02, 0.08 was needed). **Gravity: not the pieces** (leaving them out goes 0.2 of the way, random draws reach 0.4). The gyro attitude method reads 9.767 from the same pictures, inside the limit, so here the gravity is today's method.
+
+82 of the 368 pictures without a board are one run at the start of the recording, before the board came into view.
+
+**Methods:** gyro attitude -21.74 ms, camera from the IMU 66, 47, -25 mm with 2410; 93, 54, -34 with 2378; 54, 58, -16 with 2424; halves 0.37 deg, 8 mm, 0.1 ms. Failed: correlation only. Today's method fails six of the checks.
+
+**Focal length:** by the accelerometer 2383 +- 5 (file), 2385 +- 5 (ruler), 2386 +- 6 (size unknown), from all three calibrations: it speaks for 2378 again. By the pictures with the inward shift unknown 2372 +- 8, 2398 +- 9, 2399 +- 10: does not choose.
+
+**Crossings:** 65 % fitted, under the 80 % of the rule, so not used here either.
+
+## The sturdier correlation check M2: the rule of 00:34 is met (dataset replay, 06:49)
+
+| | 203607 | 204223 |
+|---|---|---|
+| as it is (at least 0.90) | 0.921 | 0.956 |
+| the other recording's gyro | 0.02 | -0.10 |
+| gyro beside by 0.3 / 1 / 3 s | 0.54 / 0.48 / 0.25 | 0.45 / 0.36 / 0.20 |
+| clock jump of 0.2 s | 0.70 | 0.69 |
+| 10 % wrong poses | 0.08 | 0.03 |
+| clock jump of 0.1 s (reported only) | 0.896 | **0.908, not noticed** |
+| halves of the gyro attitude method | 0.26 deg, 7 mm, 0.3 ms | 0.37 deg, 8 mm, 0.1 ms |
+
+So M2 at 0.90 is **worth proposing**. It is not built, no check is changed, and the two recordings still do not count: a proposal cannot pass the recordings it was judged on.
+
+## Is the accelerometer a good witness for the focal length? (dataset replay against published values, 06:50)
+
+The same script on public recordings: EuRoC 459 +- 3 (published 458.0); four of TUM-VI 379 to 380 +- 1 (published 380.8). It is right to 0.4 % or better there. On the rig that would be 10 px, and 2410 lies 27 px from 2383.
+
+## Between recordings and between calibrations (gyro attitude, 174713, 203607 and 204223; 07:31)
+
+| Calibration | Place, mean of the recordings (mm) | Range between recordings | Rotation from exactly parallel axes (about the IMU's x, y, z, deg) |
+|---|---|---|---|
+| 2378 (AprilGrid, 12-23) | 95, 51, -33 | 4, 6, 3 | 1.00, -0.23, 0.17 |
+| 2410 (checkerboard, 12-24; two recordings) | 68, 44, -24 | 4, 6, 3 | 0.98, 0.00, 0.51 |
+| 2424 (checkerboard, 12-11) | 58, 53, -15 | 6, 7, 3 | 0.93, 0.15, 0.05 |
+
+Shift: -21.57, -21.41 and -21.74 ms whatever the calibration: the three agree within 0.33 ms (D: within 5 ms, and within 1 ms). 170834 stays out, it was timed by arrival.

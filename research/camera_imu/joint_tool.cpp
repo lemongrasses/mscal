@@ -131,12 +131,13 @@ struct BlockHuber : ceres::LossFunction {  // on the picture's rms per corner: a
   double a, n; BlockHuber(double a_, double n_) : a(a_), n(n_) {}
   void Evaluate(double s, double r[3]) const override { const double b = a * a * n; if (s <= b) { r[0] = s; r[1] = 1; r[2] = 0; } else { const double q = std::sqrt(s * b); r[0] = 2 * q - b; r[1] = std::max(1e-300, q / s); r[2] = -r[1] / (2 * s); } }
 };
+struct Step { double w; template <typename T> bool operator()(const T* a, const T* b, T* r) const { for (int k = 0; k < 3; ++k) r[k] = T(w) * (b[k] - a[k]); return true; } };
 struct Prior { double v, w; template <typename T> bool operator()(const T* x, T* r) const { r[0] = T(w) * (T(0.5) * (x[0] + x[1]) - T(v)); return true; } };
 
 struct Rec {
   std::string name, group, board; json spec; std::vector<ImuSample> imu; std::vector<double> t; std::vector<std::vector<Corner>> c;
-  std::vector<cv::Matx33d> R; std::vector<cv::Vec3d> p, v; std::vector<char> link; cv::Vec3d bg, ba, g; double shift = 0, sigma = 0.3, fg = 1e-3, fa = 1e-2; double imu_rms = 0; int links = 0;
-  std::vector<A3> dR, P, V; A3 Bg, Ba, G; double ds[1]; std::vector<Preint> pre; std::vector<cv::Vec3d> om; std::vector<double> rms; std::vector<double> steps;
+  std::vector<cv::Matx33d> R; std::vector<cv::Vec3d> p, v; std::vector<char> link; std::vector<cv::Vec3d> bgs, bas; std::vector<int> seg; cv::Vec3d g; double shift = 0, sigma = 0.3, fg = 1e-3, fa = 1e-2; double imu_rms = 0; int links = 0;
+  std::vector<A3> dR, P, V; std::vector<A3> Bg, Ba; A3 G; double ds[1]; std::vector<Preint> pre; std::vector<cv::Vec3d> om; std::vector<double> rms; std::vector<double> steps;
 };
 struct View { std::string group, board; std::vector<Corner> c; cv::Matx33d R; A3 dR, t; double rms = 0; };
 struct Group { double cam[8]; json spec; double sigma = 0.3; };
@@ -173,7 +174,7 @@ int main(int argc, char** argv) try {
   for (const auto& s : S.value("recordings", json::array())) {
     const json d = load(s["dump"]); Rec r; r.spec = s; r.name = s["name"]; r.group = s["group"]; r.board = s["board"]; G.at(r.group); BD.at(r.board);
     for (const auto& m : d["imu"]) r.imu.push_back({m[0], {m[1], m[2], m[3]}, {m[4], m[5], m[6]}});
-    const auto bx = box(d); const auto& st = s["start"]; r.bg = v3(st["gyro_bias"]); r.ba = v3(st["accel_bias"]); r.g = v3(st["g"]); r.shift = st["shift_s"]; if (S.contains("fix_fg")) r.fg = S["fix_fg"]; if (S.contains("fix_fa")) r.fa = S["fix_fa"];
+    const auto bx = box(d); const auto& st = s["start"]; const cv::Vec3d bg0 = v3(st["gyro_bias"]), ba0 = v3(st["accel_bias"]); r.g = v3(st["g"]); r.shift = st["shift_s"]; if (S.contains("fix_fg")) r.fg = S["fix_fg"]; if (S.contains("fix_fa")) r.fa = S["fix_fa"];
     const int every = s.value("every", 3), te = s.value("tag_every", 1), least = s.value("least_corners", 0); const double a = s.value("t_min", -1e300), b = s.value("t_max", 1e300), dt = d["frame_dt"]; double last = -1e300; int n = 0;
     const json out = s.value("outside", json());  // [t0, t1]: a stretch left out
     for (const auto& p : d["poses"]) {
@@ -183,7 +184,7 @@ int main(int argc, char** argv) try {
       auto c = corners(p, bx, true, te, n++); if (c.size() < 8) continue;
       const cv::Matx33d Rtc = m3(p["R_ct"]).t(); r.t.push_back(t); last = t; r.c.push_back(c); r.R.push_back(Rtc * Rci); r.p.push_back(v3(p["p_tc"]) + Rtc * tci);
     }
-    const std::size_t N = r.t.size(); if (N < 20) throw std::runtime_error(r.name + ": under 20 pictures"); r.v.assign(N, {0, 0, 0}); r.link.assign(N, 0);
+    const std::size_t N = r.t.size(); if (N < 20) throw std::runtime_error(r.name + ": under 20 pictures"); r.v.assign(N, {0, 0, 0}); r.link.assign(N, 0); const double wander = S.value("wander_s", 0.0); r.seg.assign(N, 0); if (wander > 0) for (std::size_t i = 0; i < N; ++i) r.seg[i] = int((r.t[i] - r.t[0]) / wander); r.bgs.assign(r.seg.back() + 1, bg0); r.bas.assign(r.seg.back() + 1, ba0);
     for (std::size_t i = 0; i + 1 < N; ++i) r.link[i] = r.t[i + 1] - r.t[i] <= S.value("max_gap", 1.0);
     for (std::size_t i = 0; i < N; ++i) { const std::size_t x = i > 0 && r.link[i - 1] ? i - 1 : i, y = i + 1 < N && r.link[i] ? i + 1 : i; if (x != y) r.v[i] = (r.p[y] - r.p[x]) * (1 / (r.t[y] - r.t[x])); }
     Q.push_back(std::move(r));
@@ -206,20 +207,21 @@ int main(int argc, char** argv) try {
     std::vector<ceres::ResidualBlockId> ids;
     for (auto& r : Q) {
       const std::size_t n = r.t.size(); r.dR.assign(n, {0, 0, 0}); r.P.resize(n); r.V.resize(n); r.pre.assign(n, {}); r.om.resize(n); r.links = 0; r.ds[0] = 0;
-      for (int k = 0; k < 3; ++k) r.Bg[k] = r.bg[k], r.Ba[k] = r.ba[k], r.G[k] = r.g[k];
+      for (int k = 0; k < 3; ++k) r.G[k] = r.g[k]; r.Bg.resize(r.bgs.size()); r.Ba.resize(r.bas.size()); for (std::size_t j = 0; j < r.bgs.size(); ++j) for (int k = 0; k < 3; ++k) r.Bg[j][k] = r.bgs[j][k], r.Ba[j][k] = r.bas[j][k];
+      for (std::size_t j = 0; j + 1 < r.bgs.size(); ++j) { const double y = S.value("wander_gyro", 5e-4), a = S.value("wander_accel", 0.01); P.AddResidualBlock(new ceres::AutoDiffCostFunction<Step, 3, 3, 3>(new Step{1 / y}), nullptr, r.Bg[j].data(), r.Bg[j + 1].data()); P.AddResidualBlock(new ceres::AutoDiffCostFunction<Step, 3, 3, 3>(new Step{1 / a}), nullptr, r.Ba[j].data(), r.Ba[j + 1].data()); }
       P.AddParameterBlock(r.ds, 1); if (r.spec.value("hold_shift", false)) P.SetParameterBlockConstant(r.ds);
       for (std::size_t i = 0; i < n; ++i) {
         for (int k = 0; k < 3; ++k) r.P[i][k] = r.p[i][k], r.V[i][k] = r.v[i][k];
-        const double ti = r.t[i] + r.shift; r.om[i] = sample_at(r.imu, ti).gyro - r.bg; if (i + 1 < n && r.link[i]) r.pre[i] = preintegrate_as(mid_attitude, r.imu, ti, r.t[i + 1] + r.shift, r.bg, r.ba);
+        const double ti = r.t[i] + r.shift; r.om[i] = sample_at(r.imu, ti).gyro - r.bgs[r.seg[i]]; if (i + 1 < n && r.link[i]) r.pre[i] = preintegrate_as(mid_attitude, r.imu, ti, r.t[i + 1] + r.shift, r.bgs[r.seg[i]], r.bas[r.seg[i]]);
       }
       for (std::size_t i = 0; i < n; ++i) {
         auto* f = new FrameCost; f->c = r.c[i]; f->w = 1 / r.sigma; for (int k = 0; k < 3; ++k) f->omega[k] = r.om[i][k]; flat(r.R[i], f->Ri0); std::copy(R0, R0 + 9, f->Rci0);
         P.AddResidualBlock(new ceres::AutoDiffCostFunction<FrameCost, ceres::DYNAMIC, 3, 3, 3, 3, 3, 1, 8, 3, 1>(f, int(2 * r.c[i].size())), new BlockHuber(huber, 2.0 * r.c[i].size()), r.dR[i].data(), r.P[i].data(), r.V[i].data(), dRci, T, r.ds, G[r.group].cam, BD[r.board].b, size);
         if (i + 1 < n && r.pre[i].ok) {
           auto c = std::make_unique<ImuCost>(); const auto& q = r.pre[i]; c->dt = q.dt; flat(r.R[i], c->Ri0); flat(r.R[i + 1], c->Rj0); flat(q.dR, c->dR); flat(q.JRg, c->JRg); flat(q.Jvg, c->Jvg); flat(q.Jva, c->Jva); flat(q.Jpg, c->Jpg); flat(q.Jpa, c->Jpa);
-          for (int k = 0; k < 3; ++k) c->dv[k] = q.dv[k], c->dp[k] = q.dp[k], c->bg0[k] = r.bg[k], c->ba0[k] = r.ba[k];
+          for (int k = 0; k < 3; ++k) c->dv[k] = q.dv[k], c->dp[k] = q.dp[k], c->bg0[k] = r.bgs[r.seg[i]][k], c->ba0[k] = r.bas[r.seg[i]][k];
           if (!sqrt_information(q.cov_g * (r.fg * r.fg) + q.cov_a * (r.fa * r.fa), c->L)) continue;
-          P.AddResidualBlock(new ceres::AutoDiffCostFunction<ImuCost, 9, 3, 3, 3, 3, 3, 3, 3, 3, 3>(c.release()), new BlockHuber(3.0, 9), r.dR[i].data(), r.P[i].data(), r.V[i].data(), r.dR[i + 1].data(), r.P[i + 1].data(), r.V[i + 1].data(), r.Bg.data(), r.Ba.data(), r.G.data()); ++r.links;
+          P.AddResidualBlock(new ceres::AutoDiffCostFunction<ImuCost, 9, 3, 3, 3, 3, 3, 3, 3, 3, 3>(c.release()), new BlockHuber(3.0, 9), r.dR[i].data(), r.P[i].data(), r.V[i].data(), r.dR[i + 1].data(), r.P[i + 1].data(), r.V[i + 1].data(), r.Bg[r.seg[i]].data(), r.Ba[r.seg[i]].data(), r.G.data()); ++r.links;
         }
       }
     }
@@ -238,14 +240,14 @@ int main(int argc, char** argv) try {
     }
     Rci = Rci * expm({dRci[0], dRci[1], dRci[2]}); tci = {T[0], T[1], T[2]}; double big = 0;
     for (auto& r : Q) {
-      const std::size_t n = r.t.size(); const double st = r.ds[0]; r.bg = {r.Bg[0], r.Bg[1], r.Bg[2]}; r.ba = {r.Ba[0], r.Ba[1], r.Ba[2]}; r.g = {r.G[0], r.G[1], r.G[2]}; r.shift += st; r.steps.push_back(1e3 * st); big = std::max(big, std::abs(st));
+      const std::size_t n = r.t.size(); const double st = r.ds[0]; for (std::size_t j = 0; j < r.bgs.size(); ++j) r.bgs[j] = {r.Bg[j][0], r.Bg[j][1], r.Bg[j][2]}, r.bas[j] = {r.Ba[j][0], r.Ba[j][1], r.Ba[j][2]}; r.g = {r.G[0], r.G[1], r.G[2]}; r.shift += st; r.steps.push_back(1e3 * st); big = std::max(big, std::abs(st));
       for (std::size_t i = 0; i < n; ++i) { const cv::Matx33d a = r.R[i] * expm({r.dR[i][0], r.dR[i][1], r.dR[i][2]}); r.R[i] = a * expm(r.om[i] * st); r.v[i] = {r.V[i][0], r.V[i][1], r.V[i][2]}; r.p[i] = cv::Vec3d(r.P[i][0], r.P[i][1], r.P[i][2]) + r.v[i] * st; }
       r.rms.assign(n, 0); double Rc[9], t[3]; std::vector<double> per;
       for (std::size_t i = 0; i < n; ++i) { const cv::Matx33d C = Rci * r.R[i].t(); const cv::Vec3d q = tci - C * r.p[i]; flat(C, Rc); for (int k = 0; k < 3; ++k) t[k] = q[k]; double s = 0, e[2]; for (const auto& c : r.c[i]) { corner(c, Rc, t, G[r.group].cam, BD[r.board].b, size, 1.0, e); s += e[0] * e[0] + e[1] * e[1]; } r.rms[i] = std::sqrt(s / (2.0 * r.c[i].size())); }
       per = r.rms; std::nth_element(per.begin(), per.begin() + long(n / 2), per.end()); r.sigma = std::max(per[n / 2], 1e-3);
       std::vector<double> a, b; r.imu_rms = 0; double ss = 0; int m = 0;
       for (std::size_t i = 0; i + 1 < n; ++i) {
-        if (!r.pre[i].ok) continue; const Preint q = preintegrate_as(mid_attitude, r.imu, r.t[i] + r.shift, r.t[i + 1] + r.shift, r.bg, r.ba); if (!q.ok) continue; cv::Vec3d rr; cv::Rodrigues(q.dR.t() * r.R[i].t() * r.R[i + 1], rr);
+        if (!r.pre[i].ok) continue; const Preint q = preintegrate_as(mid_attitude, r.imu, r.t[i] + r.shift, r.t[i + 1] + r.shift, r.bgs[r.seg[i]], r.bas[r.seg[i]]); if (!q.ok) continue; cv::Vec3d rr; cv::Rodrigues(q.dR.t() * r.R[i].t() * r.R[i + 1], rr);
         const cv::Vec3d rv = r.R[i].t() * (r.v[i + 1] - r.v[i] - r.g * q.dt) - q.dv, rp = r.R[i].t() * (r.p[i + 1] - r.p[i] - r.v[i] * q.dt - 0.5 * r.g * q.dt * q.dt) - q.dp; Eigen::Matrix3d Cr; Eigen::Matrix<double, 6, 6> Ct; Eigen::Vector3d x(rr[0], rr[1], rr[2]); Eigen::Matrix<double, 6, 1> y; y << rv[0], rv[1], rv[2], rp[0], rp[1], rp[2];
         for (int g = 0; g < 3; ++g) for (int h = 0; h < 3; ++h) Cr(g, h) = q.cov_g(g, h); for (int g = 0; g < 6; ++g) for (int h = 0; h < 6; ++h) Ct(g, h) = q.cov_a(3 + g, 3 + h);
         a.push_back(x.dot(Cr.ldlt().solve(x)) / 3); b.push_back(y.dot(Ct.ldlt().solve(y)) / 6); ++m;
@@ -259,6 +261,6 @@ int main(int argc, char** argv) try {
   json out = shared; out["R_ci"] = jm(Rci); out["t_ci"] = jv(tci); out["size"] = size[0]; out["cost"] = cost; out["iterations"] = its; out["shift_settled"] = conv; out["seconds"] = std::chrono::duration<double>(std::chrono::steady_clock::now() - t0).count();
   for (auto& [n, g] : G) out["cameras"][n] = {{"camera", std::vector<double>(g.cam, g.cam + 8)}, {"views_rms_px", g.sigma}};
   for (auto& [n, b] : BD) out["boards"][n] = std::vector<double>(b.b, b.b + 3);
-  for (auto& r : Q) { double s = 0; for (double x : r.rms) s += x * x; out["recordings"][r.name] = {{"shift_s", r.shift}, {"gyro_bias", jv(r.bg)}, {"accel_bias", jv(r.ba)}, {"g", jv(r.g)}, {"gravity", cv::norm(r.g)}, {"pictures", r.t.size()}, {"links", r.links}, {"rms_px", std::sqrt(s / double(r.rms.size()))}, {"middle_px", r.sigma}, {"gyro_factor", r.fg}, {"accel_factor", r.fa}, {"imu_whitened", r.imu_rms}, {"shift_steps_ms", r.steps}}; }
+  for (auto& r : Q) { double s = 0; for (double x : r.rms) s += x * x; out["recordings"][r.name] = {{"shift_s", r.shift}, {"gyro_bias", jv(r.bgs[0])}, {"accel_bias", jv(r.bas[0])}, {"accel_wander", [&] { cv::Vec3d lo(1e9, 1e9, 1e9), hi(-1e9, -1e9, -1e9); for (const auto& b : r.bas) for (int k = 0; k < 3; ++k) lo[k] = std::min(lo[k], b[k]), hi[k] = std::max(hi[k], b[k]); return jv(hi - lo); }()}, {"g", jv(r.g)}, {"gravity", cv::norm(r.g)}, {"pictures", r.t.size()}, {"links", r.links}, {"rms_px", std::sqrt(s / double(r.rms.size()))}, {"middle_px", r.sigma}, {"gyro_factor", r.fg}, {"accel_factor", r.fa}, {"imu_whitened", r.imu_rms}, {"shift_steps_ms", r.steps}}; }
   std::cout << out.dump() << "\n"; return 0;
 } catch (const std::exception& e) { std::cerr << e.what() << "\n"; return 1; }
