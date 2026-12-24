@@ -35,9 +35,9 @@ case "$cmd" in
 esac
 
 case "$cmd" in
-  configure) cmake --preset "$preset" "$@" ;;
+  configure) bash "$ROOT/scripts/cmake_configure.sh" --preset "$preset" "$@" ;;
   build)
-    [ -f "$ROOT/build/$preset/CMakeCache.txt" ] || cmake --preset "$preset"
+    [ -f "$ROOT/build/$preset/CMakeCache.txt" ] || bash "$ROOT/scripts/cmake_configure.sh" --preset "$preset"
     cmake --build --preset "$preset" "$@" ;;
   test) ctest --preset "$preset" "$@" ;;
   run)

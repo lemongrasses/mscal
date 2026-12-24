@@ -5,6 +5,8 @@
 # pre-seeded for offline builds with -DFETCHCONTENT_SOURCE_DIR_<NAME>=<path>.
 # GitHub makes the archive/refs/tags files itself: if one no longer has its sha256,
 # compare what is in it with the old one before taking the new value.
+# A dead connection is given up: after 30 s without a byte, or after 120 s in all where that does not count (while the
+# connection is set up). Without these limits it took 15 min. scripts/cmake_configure.sh then tries again.
 include(FetchContent)
 if(POLICY CMP0135)
   cmake_policy(SET CMP0135 NEW)  # extracted files get extraction-time timestamps
@@ -21,7 +23,8 @@ find_package(nlohmann_json 3.11 CONFIG QUIET)
 if(NOT nlohmann_json_FOUND)
   FetchContent_Declare(nlohmann_json
     URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
-    URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d)
+    URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d
+    INACTIVITY_TIMEOUT 30 TIMEOUT 120)
   set(JSON_BuildTests OFF CACHE INTERNAL "")
   FetchContent_MakeAvailable(nlohmann_json)
 endif()
@@ -31,7 +34,8 @@ find_package(CLI11 CONFIG QUIET)
 if(NOT CLI11_FOUND)
   FetchContent_Declare(cli11
     URL https://github.com/CLIUtils/CLI11/archive/refs/tags/v2.3.2.tar.gz
-    URL_HASH SHA256=aac0ab42108131ac5d3344a9db0fdf25c4db652296641955720a4fbe52334e22)
+    URL_HASH SHA256=aac0ab42108131ac5d3344a9db0fdf25c4db652296641955720a4fbe52334e22
+    INACTIVITY_TIMEOUT 30 TIMEOUT 120)
   FetchContent_MakeAvailable(cli11)
 endif()
 
@@ -42,7 +46,8 @@ find_package(apriltag CONFIG QUIET)
 if(NOT apriltag_FOUND)
   FetchContent_Declare(apriltag
     URL https://github.com/AprilRobotics/apriltag/archive/refs/tags/v3.4.3.tar.gz
-    URL_HASH SHA256=a5f890a1406469fde4dabf92042072cac68b38db9b4aaf78316aca7c5fc2c9d8)
+    URL_HASH SHA256=a5f890a1406469fde4dabf92042072cac68b38db9b4aaf78316aca7c5fc2c9d8
+    INACTIVITY_TIMEOUT 30 TIMEOUT 120)
   set(BUILD_PYTHON_WRAPPER OFF CACHE BOOL "" FORCE)
   set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
   set(BUILD_SHARED_LIBS_SAVED ${BUILD_SHARED_LIBS})
@@ -62,7 +67,8 @@ if(MSCAL_WITH_CERES)
   if(NOT Ceres_FOUND)
     FetchContent_Declare(ceres
       URL https://github.com/ceres-solver/ceres-solver/archive/refs/tags/2.2.0.tar.gz
-      URL_HASH SHA256=12efacfadbfdc1bbfa203c236e96f4d3c210bed96994288b3ff0c8e7c6f350d4)
+      URL_HASH SHA256=12efacfadbfdc1bbfa203c236e96f4d3c210bed96994288b3ff0c8e7c6f350d4
+      INACTIVITY_TIMEOUT 30 TIMEOUT 120)
     set(MSCAL_SAVED_BUILD_TESTING ${BUILD_TESTING})
     foreach(opt GFLAGS SUITESPARSE LAPACK USE_CUDA SCHUR_SPECIALIZATIONS BUILD_TESTING BUILD_EXAMPLES
                 BUILD_BENCHMARKS BUILD_DOCUMENTATION PROVIDE_UNINSTALL_TARGET EXPORT_BUILD_DIR)
@@ -89,7 +95,8 @@ if(MSCAL_BUILD_TESTS)
   if(NOT GTest_FOUND)
     FetchContent_Declare(googletest
       URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.tar.gz
-      URL_HASH SHA256=8ad598c73ad796e0d8280b082cebd82a630d73e73cd3c70057938a6501bba5d7)
+      URL_HASH SHA256=8ad598c73ad796e0d8280b082cebd82a630d73e73cd3c70057938a6501bba5d7
+      INACTIVITY_TIMEOUT 30 TIMEOUT 120)
     set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
     set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(googletest)

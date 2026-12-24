@@ -93,11 +93,12 @@ docker run --rm --name "$NAME-build" "${limits[@]}" "${mounts[@]}" -v mscal-cros
   mscal-cross-arm64 timeout -k 60 "$CHECK_TIMEOUT" bash -c "
     set -e
     ccache -z > /dev/null
-    cmake --preset $PRESET ${options[*]} -DCMAKE_TOOLCHAIN_FILE=/src/cmake/toolchains/aarch64-jetson.cmake \
-      -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache > /dev/null
+    bash /src/scripts/cmake_configure.sh --preset $PRESET ${options[*]} -DCMAKE_TOOLCHAIN_FILE=/src/cmake/toolchains/aarch64-jetson.cmake \
+      -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
     cmake --build /src/build/$PRESET
     ccache -s | grep -E 'Hits|Misses|hit rate' || true" > "$OUT/build.log" 2>&1 || build_rc=$?
 build_s=$((SECONDS - t0))
+grep '^a download broke' "$OUT/build.log" || true  # for ci_local.sh's summary
 if [ "$BUILD_ONLY" = 1 ]; then
   echo "cross build ($PRESET, tests compiled, not run): $what"
   echo "build: $([ "$build_rc" = 0 ] && echo ok || echo "FAILED (exit $build_rc)") (${build_s} s, $(grep -E 'Hits|hit rate' "$OUT/build.log" | head -1 | tr -s ' '))"

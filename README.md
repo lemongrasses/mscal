@@ -71,6 +71,8 @@ mscal task create --kind lidar_imu --sensor ouster --sensor imu0 --dataset lates
 
 - **Local CI (the default, no GitHub minutes):** `scripts/ci_local.sh` runs everything a push needs on this PC and writes
   one summary, `build/ci-local/summary.txt` (jobs, times, commit, skipped tests by name); exit status 0 when all passed.
+  When only a download breaks, the configure is tried again, at most three times, and the summary says so
+  (`scripts/cmake_configure.sh`).
   - x86_64: `headless` (-Werror) and `dev-ros2` (GUI, ROS 2 listener) with all tests, and from `dev` (GUI without the
     listener) the one test of what the page says there. Dataset tests need `MSCAL_DATASETS`.
   - ARM64 / Jetson-like, with `scripts/cross_check.sh`: cross-compiled (GCC 11 aarch64 against the Jetson-like image's

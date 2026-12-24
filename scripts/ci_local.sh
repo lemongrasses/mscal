@@ -84,6 +84,7 @@ job() {  # name, log file, command...; the lines after "== report" in the log go
   {
     printf '%-34s %-7s %5ds\n' "$name" "$state" $((SECONDS - t0))
     sed -n '/^== report$/,$p' "$log" | sed '1d; s/^/    /'
+    grep '^a download broke' "$log" | sort -u | sed 's/^/    /'  # scripts/cmake_configure.sh
   } | tee -a "$SUMMARY"
   [ "$state" = passed ]
 }
