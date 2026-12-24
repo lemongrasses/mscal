@@ -190,6 +190,36 @@ TEST_F(LidarImu, TimeShiftFromTrueAndOdometryPoses) {
 
 // The odometry reads every scan once in each of its passes: the share done counts them all. The algorithm is run directly,
 // because the engine does not pass a share outside 0..1 on. (Named after the odometry tests: not in the quick tier either.)
+// The rotations of the path stay rotations over all the passes that the setting allows (KI-55). Without the correction in refine_pass,
+// rounding grows by about twice the number of scans in every pass. A room of six walls, 10 scans a second without times within them.
+TEST_F(LidarImu, RotationsStayRotationsOverManyPasses) {
+  constexpr std::size_t kScans = 150;
+  std::vector<double> t;
+  for (std::size_t k = 0; k < kScans; ++k) t.push_back(0.1 * static_cast<double>(k));
+  const auto turn = [&](std::size_t k) { return algorithms::lidar_imu::exp_so3(cv::Vec3d(0.2 * std::sin(0.9 * t[k]), 0.15 * std::sin(1.3 * t[k]), 0.4 * std::sin(0.7 * t[k]))); };
+  const auto load = [&](std::size_t k) {
+    cv::RNG rng(1000 + k);
+    Scan s;
+    for (int i = 0; i < 3000; ++i) {
+      cv::Vec3d p(rng.uniform(-3.0, 3.0), rng.uniform(-2.5, 2.5), rng.uniform(-1.5, 1.5));
+      const int axis = i % 3;
+      p[axis] = (i % 2 ? 1 : -1) * (axis == 0 ? 3.0 : axis == 1 ? 2.5 : 1.5);
+      s.points.push_back(turn(k).t() * p);
+    }
+    return s;
+  };
+  OdometryParams p;
+  p.passes = 5;  // the most that odometry_passes allows
+  p.source_voxel_m = 0.5;
+  const auto poses = run_odometry(t, load, p);
+  ASSERT_EQ(poses.size(), kScans);
+  double off = 0;
+  for (const auto& q : poses) off = std::max(off, cv::norm(q.R_wl.t() * q.R_wl - cv::Matx33d::eye()));
+  std::printf("%zu scans, %d passes: |R'R - 1| at most %.2g; last pose %.3f deg off\n", kScans, p.passes, off,
+              angle_deg(poses.front().R_wl.t() * poses.back().R_wl, turn(0).t() * turn(kScans - 1)));
+  EXPECT_LT(off, 1e-12);
+}
+
 TEST_F(LidarImu, OdometryProgressCountsEveryPass) {
   testing::LidarImuScene scene;
   scene.duration_s = 4;  // 35 scans, too few for a result: how far it is said to be is known by then

@@ -17,6 +17,17 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-55 LiDAR + IMU: with more than the usual three odometry passes a long recording can end in a wrong path — in 0.2.0~rc1, fixed in the next version, found 2026-12-25
+
+- **Where:** `lidar_odometry.cpp`, the passes after the first. The start for every scan is the product of three earlier scan poses. Rounding made these matrices slightly less than rotations, nothing put that right,
+  and it grew in every pass, by about twice the number of scans.
+- **Seen** (*synthetic*, the turning of step 3, 600 scans, a private copy of the program): how far the matrices are from rotations was 2e-8 after three passes, 8e-6 after four, 2e-3 after five and 0.4 after six. After six the place was
+  about 200 mm off instead of about 30.
+- **Who is touched:** the usual three passes are not, as far as measured. The setting `odometry_passes` allows up to five; with five it grows with the fourth power of the number of scans (*calculated*), so long recordings are at risk.
+- **Fixed** in `lidar_imu.odometry_alignment` 1.3.2: the start is made a rotation again. Test: `LidarImu.RotationsStayRotationsOverManyPasses` (150 scans, five passes: 8e-7 without the fix, at most 1e-12 with it).
+- **Results with three passes change a little** in their last shown digits: the registration jumps between plane cells, so the smallest difference in its start moves a pose by up to some tenths of a millimetre, and a weakly held result more. That is
+  not better or worse, but a run calculated again is not the same to the last digit.
+
 ## KI-52 LiDAR + IMU: with quick turning a result can pass every check and be centimetres off — open, found 2026-12-24
 
 - **Meanwhile:** do not trust a LiDAR + IMU result from a recording with quick turning, like the circling of step 2, also when it passed. Whether the turning of step 3, longer swings with stops, is free of this is

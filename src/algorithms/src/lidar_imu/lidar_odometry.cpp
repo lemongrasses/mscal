@@ -109,6 +109,9 @@ Motion interpolate(const std::vector<ScanPose>& traj, double x) {
   return {a.R_wl * exp_so3(log_so3(a.R_wl.t() * b.R_wl) * alpha), a.p_wl + (b.p_wl - a.p_wl) * alpha};
 }
 
+// The nearest rotation to a matrix that is one but for rounding (one Newton step of the polar decomposition).
+cv::Matx33d as_rotation(const cv::Matx33d& R) { return R * (1.5 * cv::Matx33d::eye() - 0.5 * (R.t() * R)); }
+
 Scan range_filtered(Scan s, const OdometryParams& p) {
   Scan f;
   for (std::size_t i = 0; i < s.points.size(); ++i) {
@@ -277,7 +280,9 @@ std::vector<ScanPose> refine_pass(const std::vector<double>& t, const std::funct
       // World pose predicted from this pass's previous pose and the previous pass's relative motion.
       const cv::Matx33d rel_R = prev[k - 1].R_wl.t() * prev[k].R_wl;
       const cv::Vec3d rel_t = prev[k - 1].R_wl.t() * (prev[k].p_wl - prev[k - 1].p_wl);
-      const Motion init{poses[k - 1].R_wl * rel_R, poses[k - 1].R_wl * rel_t + poses[k - 1].p_wl};
+      // Made a rotation again: as a product of three poses it takes over what each of them lacks, and without this the
+      // lack grows by about twice the number of scans in every pass, until the path is wrong (KI-55).
+      const Motion init{as_rotation(poses[k - 1].R_wl * rel_R), poses[k - 1].R_wl * rel_t + poses[k - 1].p_wl};
       std::vector<cv::Vec3d> map;
       for (const auto& w : window) map.insert(map.end(), w.begin(), w.end());
       const auto reg = register_scan(voxel_centroids(desk, p.source_voxel_m), plane_cells(map, p), init, p);
