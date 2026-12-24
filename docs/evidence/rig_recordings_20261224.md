@@ -57,3 +57,18 @@ Written at 00:07 and made stricter at 00:09 on 2026-12-25 after a review, before
 - Which transport (00:20, stamps only): 251 pictures came late with nothing lost before them, so they were repaired. Their delays lie at 60, 110, 160 and 210 ms, about 11 ms after each following picture is published (87 % of them 5 to 20 ms after such a step). That is Fast DDS asking with every new picture what is missing and sending it again; a camera resending over its cable would not follow the rhythm of the later pictures. A lost picture's successor is released 2 ms after the fifth later one is published: nothing has to be sent then. A GigE frame retention of 200 ms does not fit: the release comes 288 ms after the lost picture's stamp, at least 268 ms after its first packet.
 - On the Jetson (read there by its session, not by me): the pictures go through Fast DDS shared memory, no UDP errors at all, nothing in the journal at 20:37:09. My first guess, a small receive buffer, was wrong.
 - Guess, not proven: the shared segment is smaller than a picture (2.3 MB); a listener that is late once loses pieces, and sending them again keeps it late. Fast DDS's documentation gives 512*1024 bytes as the default size and warns of data loss when it is close to or smaller than the data (looked up by the managing session, not by me; the size on the Jetson is not read yet). The reproduction without the camera and a warning on the page are KI-54, with another session.
+
+### Missing pictures put into other recordings (dataset replay, `e72_why.py losses`, 00:32)
+
+204223's rhythm of losses (8.1 %), begun at three places, put into 174713, 170834 and EuRoC's `imu_april`: the correlation moves by at most 0.014, the gravity not at all, the scale by at most 0.02, the lever arm by at most 6 mm. **So the missing pictures are not why step 2 failed.**
+
+## A sturdier correlation check for boards seen in part: the rule, written at 00:34 before any corner of tonight's recordings was found
+
+What is known: on 12-23's 170834 today's method with only the pictures that show the whole board reads correlation 1.000, scale 0.985 and gravity 9.77 instead of 0.968, 0.333 and 9.74 (`e72_why.py away`, 00:33). The measure M2 of [KI-42's tests](camera_imu_correlation_measure.md) weighs every pair of pictures by how well its corners fix the board, without looking at the gyro. It let nothing pass there that today's check fails, and was dropped only because it does not help against one wrong pose of a whole board. It was read on the rig's five older recordings (0.94 to 0.99).
+
+Tonight's two recordings are new data for it. **M2 with the limit 0.90 is worth proposing if, on both:**
+1. the recording as it is reads at least 0.90;
+2. it falls under 0.90 when the same recording is spoilt: another recording's gyro; the gyro beside by 0.3, 1 and 3 s; a clock jump of 0.2 s in the middle; 10 % wrong poses. A jump of 0.1 s is reported, without a condition (today's check misses some of those too);
+3. and, for the first condition to mean anything, the gyro attitude method's halves on that recording agree within its limits (1 deg, 20 mm, 5 ms). If they do not, the recording may be bad and M2 passing it speaks against M2.
+
+M1 at 0.91 is read as information, as registered on 12-23.

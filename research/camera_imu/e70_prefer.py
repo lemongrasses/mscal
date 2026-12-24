@@ -37,7 +37,7 @@ def wanted(P, c0, ex, shift):  # Gauss-Newton on the focal length (and the inwar
 if __name__ == "__main__":
     name, every, C = sys.argv[1], int(sys.argv[2]), sys.argv[3:]; leave = set(json.load(open(os.environ["LEAVE"]))) if os.environ.get("LEAVE") else (); P, d = pictures(name, every, leave); tags = P[0]["ids"].max() > 100 or any(len(p["ids"]) > 72 for p in P)
     tilt = np.degrees([np.arccos(min(1, abs(cv2.Rodrigues(p["rv"])[0][2, 2]))) for p in P]); print(f"{name}: {len(P)} pictures, corners {np.median([len(p['ids']) for p in P]):.0f} in the middle, tilt of the board {np.percentile(tilt, [5, 50, 95]).round(0)} deg (5/50/95 %)")
-    with ProcessPoolExecutor(8) as ex:
+    with ProcessPoolExecutor(6) as ex:
         for path in C:
             c = calib(path)
             for shift in ((False, True) if tags else (False,)): r = wanted(P, c, ex, shift); print(f"  {os.path.basename(path)[:-5]:12s} fx {c[0]:.1f}: error as it is {r['as_is']:.3f} px | wants fx {r['fx']:.1f} +- {r['std']:.1f} (halves {r['halves'][0]:.0f}, {r['halves'][1]:.0f}), error {r['then']:.3f}" + (f", corners inwards {r['shift']:.2f} px" if shift else ""), flush=True)

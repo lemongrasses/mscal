@@ -35,4 +35,4 @@ def losses(ex, rec, names):
     R = list(ex.map(numbers, jobs))
     for q, n in enumerate(names): print(f"  {n}: as it is: {text(R[4 * q])}"); [print(f"      with the losses, begun at another place: {text(r)}") for r in R[4 * q + 1:4 * q + 4]]
 if __name__ == "__main__":
-    with ProcessPoolExecutor(4) as ex: losses(ex, sys.argv[2], sys.argv[3:]) if sys.argv[1] == "losses" else [away(ex, n) for n in sys.argv[2:]]
+    with ProcessPoolExecutor(3) as ex: losses(ex, sys.argv[2], sys.argv[3:]) if sys.argv[1] == "losses" else [away(ex, n) for n in sys.argv[2:]]

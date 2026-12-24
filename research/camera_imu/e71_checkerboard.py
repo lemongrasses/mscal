@@ -35,7 +35,7 @@ if __name__ == "__main__":
     print("what the choice of pictures does (not proof)"); [line(f"{n} still ones over the whole recording", solve(spread(still, n))) for n in (36, 70, 140)]
     far = np.median(z); line("the nearer half", solve(spread([p for p, q in zip(still, z) if q <= far], 36))); line("the farther half", solve(spread([p for p, q in zip(still, z) if q > far], 36)))
     rng = np.random.default_rng(0)
-    with ProcessPoolExecutor(8) as ex: F = np.array(list(ex.map(draw, [[still[i] for i in rng.choice(len(still), 36, False)] for _ in range(100)])))
+    with ProcessPoolExecutor(6) as ex: F = np.array(list(ex.map(draw, [[still[i] for i in rng.choice(len(still), 36, False)] for _ in range(100)])))
     print(f"  100 random draws of 36 still ones: fx {F.mean():.1f}, spread {F.std():.1f}, from {F.min():.0f} to {F.max():.0f}")
     print("what the model does"); S = spread(still, 70); line("70 still ones, k3 free", solve(S, 0)); q = shape(S); print(f"  70 still ones, every corner of the board free: fx {q[0]:.1f} fy {q[1]:.1f}, error {q[2]:.3f} px, {q[5]} views; the board {q[3]:.1f} mm from a plane; its sides by the file {100 * (q[4][0] - 1):+.2f} % and {100 * (q[4][1] - 1):+.2f} %")
     json.dump(sorted({p["f"] for p in full["P"]} | set(s["holdout_frames"])), open(f"{W}/build/research/out/{name}_used.json", "w"))

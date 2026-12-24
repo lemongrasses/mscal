@@ -19,7 +19,7 @@ def one(k):
     return [row(k, "today", w, diff(a, b), w["correlation"], w["gravity"], w["scale"]), row(k, "gyro attitude", g, diff(G[1], G[2]), w["correlation"], g["gravity"], g["scale_cam"])], dict(dump=k, used=D.f, file=F[0], ruler=F[1], both=F[2], size=size, sigma_px=float(g["fit"]["sigma"]), pictures=len(T))
 def say(r): return f"{r['dump']:9s} {r['method']:13s} shift {r['shift_ms']:+7.2f} ms | camera from the IMU {np.round(r['cam_mm']).astype(int).tolist()} mm, {r['length_mm']:.0f} long, {r['cad_mm']:.0f} from the CAD, {r['tape_mm']:.0f} from the tape | halves {r['halves'][0]:.2f} deg {r['halves'][1]:.0f} mm {r['halves'][2]:.1f} ms | correlation {r['correlation']:.3f} gravity {r['gravity']:.3f} scale {r['scale']:.3f} | failed: {', '.join(r['failed']) or 'none'}"
 if __name__ == "__main__":
-    with ProcessPoolExecutor(4) as ex: R = list(ex.map(one, sys.argv[1:]))
+    with ProcessPoolExecutor(3) as ex: R = list(ex.map(one, sys.argv[1:]))
     for rows, _ in R: [print(say(r)) for r in rows]
     print("\nfocal length by the accelerometer (mean of fx and fy, px; the spread is stated, not proven)")
     for _, f in R: print(f"{f['dump']:9s} in use {f['used']:.0f} | board as in the file {f['file'][0]:.0f} +- {f['file'][1]:.0f} | by the ruler {f['ruler'][0]:.0f} +- {f['ruler'][1]:.0f} | size unknown too {f['both'][0]:.0f} +- {f['both'][1]:.0f} (size {f['size'][0]:+.2f} +- {f['size'][1]:.2f} %) | {f['pictures']} pictures, corners {f['sigma_px']:.2f} px")
