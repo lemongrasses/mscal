@@ -150,6 +150,7 @@ struct AdoptPreview {
   Json current_metrics = nullptr;
   Json proposed_metrics;
   std::string caution;  // non-empty: adopting does not accept the accuracy (shown in the adopt dialog)
+  bool only_inputs = false;  // the caution is about the calibrations it was computed with; the method has none of its own
 };
 
 struct ExportOptions {

@@ -973,7 +973,9 @@ Result<AdoptPreview> Engine::preview_adopt(const std::string& validation_id) {
   if (with_caution.ok()) {
     if (auto run = store_->run(store_->validation(validation_id).value().run_id); run.ok()) {
       const auto v = store_->validation(validation_id);
-      with_caution.value().caution = result_standing(*this, run.value(), v.ok() ? &v.value() : nullptr).caution;
+      const auto standing = result_standing(*this, run.value(), v.ok() ? &v.value() : nullptr);
+      with_caution.value().caution = standing.caution;
+      with_caution.value().only_inputs = !standing.inputs_accepted && result_standing(*registry_, run.value(), nullptr).caution.empty();
     }
   }
   return with_caution;

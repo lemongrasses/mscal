@@ -4,6 +4,8 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cerrno>
+#include <cstring>
 #include <map>
 #include <set>
 
@@ -22,12 +24,28 @@ namespace {
 
 namespace fs = std::filesystem;
 
-// How often each file of a folder was opened while `f` ran.
+// Reports the opening of files of a folder; `fd` < 0 and `why` when this computer cannot (no inotify, no watch left).
+struct Watch {
+  explicit Watch(const fs::path& folder) : fd(inotify_init1(IN_NONBLOCK)) {
+    if (fd >= 0 && inotify_add_watch(fd, folder.c_str(), IN_OPEN) >= 0) return;
+    why = std::strerror(errno);
+    if (fd >= 0) close(fd);
+    fd = -1;
+  }
+  ~Watch() {
+    if (fd >= 0) close(fd);
+  }
+  Watch(const Watch&) = delete;
+  Watch& operator=(const Watch&) = delete;
+  int fd;
+  std::string why;
+};
+
+// How often each file was opened while `f` ran.
 template <typename F>
-std::map<std::string, int> opened(const fs::path& folder, F f) {
+std::map<std::string, int> opened(const Watch& watch, F f) {
   std::map<std::string, int> times;
-  const int fd = inotify_init1(IN_NONBLOCK);
-  if (fd < 0 || inotify_add_watch(fd, folder.c_str(), IN_OPEN) < 0) throw std::runtime_error("cannot watch " + folder.string());
+  const int fd = watch.fd;
   f();
   alignas(inotify_event) char buf[65536];
   for (ssize_t n; (n = read(fd, buf, sizeof(buf))) > 0;) {
@@ -38,7 +56,6 @@ std::map<std::string, int> opened(const fs::path& folder, F f) {
       at += static_cast<ssize_t>(sizeof(inotify_event) + e->len);
     }
   }
-  close(fd);
   return times;
 }
 
@@ -60,7 +77,12 @@ TEST(GuiHistory, WhatTheRowsShareIsReadOnceForAFillAndEveryRowSaysTheSame) {
       }
       HistoryPage page;
       page.set_engine(e.get());
-      const auto times = opened(root / "ws" / "validations", [&] { page.refresh(); });
+      const Watch watch(root / "ws" / "validations");
+      if (watch.fd < 0) {
+        fs::remove_all(root);
+        GTEST_SKIP() << "the opening of files cannot be watched here: " << watch.why;
+      }
+      const auto times = opened(watch, [&] { page.refresh(); });
       for (const auto& name : own) {
         ASSERT_TRUE(times.count(name)) << name;  // the counting works
         most[more] = std::max(most[more], times.at(name));

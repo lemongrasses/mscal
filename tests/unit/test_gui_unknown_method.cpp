@@ -137,9 +137,47 @@ TEST(GuiKnownCandidate, AResultOnAnUnacceptedCameraCalibrationIsACandidateOnTheP
       const auto* caution = dialog.findChild<QLabel*>("adopt_caution");
       ASSERT_EQ(caution != nullptr, candidate);
       if (caution) EXPECT_TRUE(caution->text().contains("Uses a camera calibration whose accuracy is not accepted")) << caution->text().toStdString();
+      if (caution) EXPECT_TRUE(caution->text().contains("computed with a calibration that is not accepted itself")) << caution->text().toStdString();
     }
     fs::remove_all(root);
   }
+}
+
+// The adopt dialog says why: the method has a caution of its own (word for word as before), or only what it was computed with is
+// not accepted. With both, the method's sentence stands and both cautions follow.
+TEST(GuiKnownCandidate, TheAdoptDialogSaysWhetherItIsTheMethodOrOnlyAnInput) {
+  ui_test::App app;
+  int own = 0, only_input = 0;
+  for (const auto& method : algorithms::Registry::builtin().algorithms_for("camera_imu")) {
+    for (const auto from : {testing::CameraFrom::Ours, testing::CameraFrom::UnknownMethod}) {
+      SCOPED_TRACE(method->info().id + " " + std::to_string(static_cast<int>(from)));
+      const std::string& of_method = method->info().caution;
+      const bool input = from == testing::CameraFrom::UnknownMethod;
+      const fs::path root = fs::temp_directory_path() / ("mscal_gui_adopt_" + new_id("t"));
+      const auto scene = testing::input_scene(root, from, false, method->info().id);
+      {
+        auto e = engine::Engine::open_workspace(root / "ws").value();
+        const auto p = e->preview_adopt(scene.validation_id);
+        ASSERT_TRUE(p.ok()) << p.error().to_string();
+        EXPECT_EQ(p.value().only_inputs, input && of_method.empty());
+        AdoptDialog dialog(p.value());
+        const auto* label = dialog.findChild<QLabel*>("adopt_caution");
+        ASSERT_EQ(label != nullptr, input || !of_method.empty());
+        if (label) {
+          const QString why = of_method.empty() ? "The checks passed, but the result was computed with a calibration that is not accepted itself. "
+                                                : "The checks passed; they cannot detect this kind's known accuracy problems. ";
+          EXPECT_TRUE(label->text().endsWith("<b>Accuracy not formally accepted.</b> " + why + "Adopting makes the result Active (exports carry the limitation).<br>" +
+                                             QString::fromStdString(p.value().caution).toHtmlEscaped() + "</p>"))
+              << label->text().toStdString();
+          EXPECT_EQ(label->text().contains("Uses a camera calibration whose accuracy is not accepted"), input);
+          ++(of_method.empty() ? only_input : own);
+        }
+      }
+      fs::remove_all(root);
+    }
+  }
+  EXPECT_GE(own, 1);
+  EXPECT_GE(only_input, 1);
 }
 
 }  // namespace

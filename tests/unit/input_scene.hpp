@@ -1,6 +1,6 @@
 #pragma once
 
-// An adopted camera + IMU result of the first method, whose own accuracy statement is empty, computed with one of several camera
+// An adopted camera + IMU result, by default of the first method, whose own accuracy statement is empty, computed with one of several camera
 // calibrations (KI-43: a result is at most as accepted as its inputs). The records are made up and written by the store itself.
 
 #include <filesystem>
@@ -54,7 +54,7 @@ inline model::Run camera_run(const std::string& cam, const std::string& method) 
 }
 
 // `root`: a new folder; the workspace is root/ws, and what is imported comes from root/other.
-inline InputScene input_scene(const std::filesystem::path& root, CameraFrom from, bool adopt = true) {
+inline InputScene input_scene(const std::filesystem::path& root, CameraFrom from, bool adopt = true, const std::string& method = "camera_imu.accel_lever_arm") {
   const auto create = [&](const char* name) { return need(engine::Engine::create_workspace(root / name, name, model::WorkspaceKind::Project)); };
   const auto camera_of = [](engine::Engine& e) { return need(e.add_sensor("cam0", model::SensorRole::Camera)).id; };
   auto e = create("ws");
@@ -85,7 +85,7 @@ inline InputScene input_scene(const std::filesystem::path& root, CameraFrom from
     b.validation_id = from == CameraFrom::UnreadableValidation ? "val_not_there" : ev.validation_id;
   }
   auto r = pose_run("camera_imu");
-  r.sensors = {cam, imu}, r.inputs = {b};
+  r.sensors = {cam, imu}, r.inputs = {b}, r.algorithm_id = method;
   model::Task task;  // what a preview of the adoption compares with
   task.id = r.task_id = new_id("task"), task.name = "camera + IMU", task.kind = r.kind, task.sensors = r.sensors, task.algorithm_id = r.algorithm_id;
   task.acceptance.revision = 1;
