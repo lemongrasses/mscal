@@ -133,3 +133,22 @@ By rule A:
 ### What a next recording must do differently (reconstruction from the poses, `e75_distance.py`)
 
 The board stood 1.83 m away and is 700 px high in a picture of 1200. That leaves 250 px above and below, which is 6 deg of tilting; sideways 14 deg. It went over the top in 25 % and over the bottom in 18 % of the pictures. The same movement 40 cm further back would show the whole board in 68 % instead of 50 %, 80 cm further back in 79 %. **Distance alone is not enough: the camera has to stay pointed at the middle of the board while the rig turns**, by moving around the board instead of turning on the spot. That also shows the board at a slant, which the focal length needs.
+
+## 204223, the second step 2 recording
+
+### Does it count? (`new_recording.py count`, real data replayed on the PC, written down at 06:46 before any method's result was looked at)
+
+Copy complete: 2834 rows, files and "written"; every picture ends properly. Turning 0.249 rad/s (passed), **correlation 0.834 (0.9 asked, failed)**, IMU support 1.0 (passed), both streams timed by the ROS stamps, steady. Board found in 2466 of 2834 pictures. **It does not count.**
+
+## One solve over three recordings: the rule, written at 06:51 before it was run on any rig recording
+
+`joint_tool.cpp` and `joint.py` (research): 174713, 203607 and 204223 together (all timed by ROS stamps, the same flat-pressed board; 170834 stays out, its times are arrivals). Every third picture, also those with pieces. Per picture the pose and speed, per recording the shift, the biases and gravity, tied by the IMU's pre-integration. **Shared:** rotation, place and all eight values of the camera. Per recording one inward shift of the corners.
+
+**Known already:** the solver was tried on EuRoC only. With the values held it gives the reference to 6 mm and 0.12 deg. With all free, the board's bend as an unknown pulls the focal length 1.2 % off; with a flat board 460.4 px against 458.0 (0.5 %), but the picture's middle is 6 px off and with it the rotation 0.63 deg and the place 13 mm. So the middle is the weak point.
+
+1. **Primary variant, one only:** board flat, its size as in the file, everything else free. Others (bend free, size free, whole boards only, middle held) are shown as what the choice does, and none of them may replace the primary one afterwards.
+2. **Control by simulation first:** the movements of 203607 and 204223, a camera whose values are known, 0.3 px noise, corners 0.7 px inwards. From the three calibrations as starts all must end together (focal 0.1 %, middle 1 px, place 1 mm), and at the truth within focal 0.3 %, middle 5 px, place 5 mm along each axis, rotation 0.15 deg. What misses that is not reported as found. The same with a board bent by 1.5 mm that the solve does not know: the error is reported and goes into the uncertainty.
+3. **Is one camera for both days allowed?** Only if each recording alone gives a focal length within 0.5 % and a middle within 8 px of the others. If not, each day by itself, and said so.
+4. **The result is usable as a set** if each recording left out in turn moves the place by at most 10 mm along each axis, the rotation by at most 0.2 deg and the shift by at most 0.5 ms.
+5. **Uncertainty:** the largest of: the recordings left out in turn, the simulated error with the bent board, and the difference to the shown variants. Not the solver's own number.
+6. CAD and tape are only shown. They choose nothing. None of these recordings counts by the choice rule, and nothing here is a calibration to adopt.
