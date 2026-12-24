@@ -26,15 +26,15 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - **Tried on 2026-12-24 and stopped:** a new test that hides points behind surfaces made of the LiDAR's own neighbouring returns. Against the truth of the synthetic scene it passed at 600 px for all LiDARs, but at 2400 px too many hidden points got through with sparse rings (OS1-32 11.3 %, OS0-64 10.9 %, limit 10 %): their rings are 1.4 deg apart, and there the fixed 2 deg rule joins jumps of several metres. The ground kept also fell with OS1-32 and OS1-64. No calibration was made with it; the old test stays the one in use. Results: `research/lidar_camera/RESULTS_WITNESS.md`.
 - Not repaired: a repair is a new version of the methods and needs a list of its own before it runs.
 
-## KI-44 No test reads the oldest two formats: `mscal.calibration_export.v1` and `mscal.capture/1` — open, found 2026-12-24
+## KI-44 No test reads the oldest two formats: `mscal.calibration_export.v1` and `mscal.capture/1` — in 0.2.0~rc1, tested since 2026-12-24
 
 - Found by reading the tests while the release notes of 0.2.0~rc1 were written. No fault was seen: it is a gap in what is tested.
 - The program says that it reads `mscal.calibration_export.v1`, v2 and v3 (`src/engine/src/param_formats.cpp`) and `mscal.capture/1` to `/4` (`src/devices/src/recording_check.cpp`; a `/1` counts as complete,
   whatever it says itself).
 - Covered by tests: exports v2 and v3; `capture/2`, `/3` and `/4`, and that `/5` is refused; tasks of the previous version (`mscal.task.v1`) and runs with missing fields.
-- Not covered: an export v1 and a recording with `capture/1`. If a change broke reading them, no test would fail.
-- Not tried by hand either with 0.2.0~rc1.
-- Next version: one test for each, with a file as the old program wrote it.
+- Not covered until then: an export v1 and a recording with `capture/1`. If a change had broken reading them, no test would have failed.
+- **Closed (2026-12-24):** `tests/unit/test_old_formats.cpp` reads one file of each, and both are read as they should be: the export is imported with its values, the recording is complete, checked and imported with
+  every picture and sample. The files were written by builds of the last commits that wrote these formats (88bfd37 and 10849ae), from simulated data: `tests/fixtures/old_formats/README.md`.
 
 ## KI-43 A program shows a result of a method it does not know as adopted and exports it as formal — open, seen with 0.1.0 after going back from 0.2.0~rc1, found 2026-12-24
 

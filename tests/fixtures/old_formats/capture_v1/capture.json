@@ -1,0 +1,82 @@
+{
+  "device": {
+    "adapter": "mock",
+    "firmware": "0",
+    "model": "simulated rig",
+    "serial": "0000",
+    "transport": "simulated",
+    "vendor": "mscal"
+  },
+  "dropped_total": 0,
+  "error": "",
+  "finished_utc": "2026-12-24T06:23:05.142Z",
+  "queue_capacity": 256,
+  "schema": "mscal.capture/1",
+  "settings_snapshot": {
+    "duration_s": 0.2,
+    "seed": 1,
+    "simulated": true,
+    "streams": [
+      {
+        "clock": {
+          "drift_ppm": 0.0,
+          "jitter_s": 2e-05,
+          "latency_jitter_s": 0.001,
+          "latency_s": 0.008,
+          "offset_s": 1234.5
+        },
+        "drop_probability": 0.0,
+        "name": "cam0",
+        "rate_hz": 20.0
+      },
+      {
+        "clock": {
+          "drift_ppm": 30.0,
+          "jitter_s": 2e-06,
+          "latency_jitter_s": 0.0005,
+          "latency_s": 0.002,
+          "offset_s": 87.25
+        },
+        "drop_probability": 0.0,
+        "name": "imu0",
+        "rate_hz": 200.0
+      }
+    ]
+  },
+  "software": {
+    "name": "mscal",
+    "version": "0.1.0"
+  },
+  "started_utc": "2026-12-24T06:23:05.136Z",
+  "streams": [
+    {
+      "device_clock": "device:camera since power-on",
+      "device_stamps": "mav0/cam0/device_stamps.csv",
+      "dropped_queue": 0,
+      "dropped_time": 0,
+      "kind": "images",
+      "name": "cam0",
+      "nominal_rate_hz": 20.0,
+      "received": 4,
+      "written": 4
+    },
+    {
+      "device_clock": "device:imu since power-on",
+      "device_stamps": "mav0/imu0/device_stamps.csv",
+      "dropped_queue": 0,
+      "dropped_time": 0,
+      "kind": "imu",
+      "name": "imu0",
+      "nominal_rate_hz": 200.0,
+      "received": 40,
+      "written": 40
+    }
+  ],
+  "time_base": {
+    "anchor_steady_ns": 3891159695033922,
+    "anchor_utc_ns": 1798093385136815250,
+    "clock_domain": "host_receive_utc",
+    "data_csv": "host_receive",
+    "description": "host receive time (steady clock) + (UTC - steady clock) at the start; one base for every stream. Includes each device's transport latency and its jitter; device timestamps are in device_stamps.csv."
+  }
+}

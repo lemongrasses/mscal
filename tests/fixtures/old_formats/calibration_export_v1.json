@@ -1,0 +1,310 @@
+{
+  "adoption": {
+    "actor": "fixture",
+    "at": "2026-12-24T06:23:04.932Z",
+    "seq": 1
+  },
+  "exported_at": "2026-12-24T06:23:05.057Z",
+  "kind": "camera_intrinsics",
+  "provenance": {
+    "algorithm": {
+      "id": "camera_intrinsics.opencv",
+      "version": "1.1.0"
+    },
+    "datasets": [
+      {
+        "fingerprint": "546e8d78db31ec9c23b84f96a62a1316c6d40b3ad92820df7b9a2377811583e3",
+        "id": "dat_01MAKBFABBAJHSN6MTCN1QXS0M",
+        "name": "images",
+        "path": "/tmp/mscal_old_format/images"
+      }
+    ],
+    "inputs": [],
+    "run_content_sha256": "6910d9091b960f45c1588408763e7a01b88d54315865d76a9612dc0306f934c1",
+    "run_id": "run_01MAKBFAF9J1NBRME3FATS63BS",
+    "selection": {
+      "calibration_frames": [
+        0,
+        1,
+        3,
+        4,
+        5,
+        6,
+        8,
+        9,
+        10,
+        11,
+        13,
+        14,
+        15,
+        16,
+        18,
+        19,
+        20,
+        21,
+        23,
+        24,
+        25,
+        26,
+        28,
+        29
+      ],
+      "dataset_id": "dat_01MAKBFABBAJHSN6MTCN1QXS0M",
+      "frames_searched": 30,
+      "holdout_frames": [
+        2,
+        7,
+        12,
+        17,
+        22,
+        27
+      ],
+      "rejected_frames": [],
+      "resolved_target": {
+        "cols": 9,
+        "rows": 6,
+        "square_size_m": 0.03,
+        "type": "checkerboard"
+      },
+      "split": {
+        "holdout_fraction": 0.2,
+        "mode": "holdout",
+        "note": "held-out views are interleaved in time from the same recording; not equivalent to an independent recording"
+      },
+      "stream": "images"
+    },
+    "settings": {
+      "camera_model": "pinhole-radtan",
+      "estimate_k3": false,
+      "frames": [],
+      "max_detect_frames": 0,
+      "max_views": 50,
+      "min_points_per_view": 12,
+      "outlier_factor": 3.0,
+      "stream": "",
+      "target": {
+        "cols": 9,
+        "rows": 6,
+        "square_size_m": 0.03,
+        "type": "checkerboard"
+      },
+      "threads": 0
+    },
+    "task_id": "tsk_01MAKBFADDNFXW6BHVHSF1HXCF",
+    "task_revision": 1
+  },
+  "reasons": [],
+  "result": {
+    "distortion": {
+      "coefficients": [
+        -0.00044818210298529904,
+        0.002840376841738885,
+        7.90376927285099e-05,
+        0.0003549209047793988
+      ],
+      "model": "radtan",
+      "order": [
+        "k1",
+        "k2",
+        "p1",
+        "p2"
+      ]
+    },
+    "height": 480,
+    "intrinsics": {
+      "cx": 320.8435228626072,
+      "cy": 240.2574937495787,
+      "fx": 500.54560995811295,
+      "fy": 500.6778584613139
+    },
+    "model": "pinhole-radtan",
+    "rms_reprojection_px": 0.15462064995731906,
+    "width": 640
+  },
+  "schema": "mscal.calibration_export.v1",
+  "sensors": [
+    {
+      "frame_id": "cam0",
+      "id": "snr_01MAKBFA9CPB5B0TJCSA5CTA7W",
+      "model": "",
+      "name": "cam0"
+    }
+  ],
+  "software_version": "0.1.0",
+  "state": "Adopted",
+  "status": "formal",
+  "validation": {
+    "acceptance_revision": 1,
+    "checks": [
+      {
+        "check_class": "mandatory",
+        "comparator": "",
+        "enabled": true,
+        "id": "result_valid",
+        "reason": "",
+        "status": "passed",
+        "threshold": null,
+        "title": "Intrinsics finite, principal point inside image",
+        "unit": "",
+        "value": null
+      },
+      {
+        "check_class": "mandatory",
+        "comparator": ">=",
+        "enabled": true,
+        "id": "min_views",
+        "reason": "",
+        "status": "passed",
+        "threshold": 10,
+        "title": "Calibration views used",
+        "unit": "views",
+        "value": 24.0
+      },
+      {
+        "check_class": "mandatory",
+        "comparator": ">=",
+        "enabled": true,
+        "id": "independent_frames",
+        "reason": "",
+        "status": "passed",
+        "threshold": 10,
+        "title": "Distinct images among the calibration views (boards in one image are one frame)",
+        "unit": "frames",
+        "value": 24.0
+      },
+      {
+        "check_class": "required",
+        "comparator": "<=",
+        "enabled": true,
+        "id": "rms_px",
+        "reason": "",
+        "status": "passed",
+        "threshold": 1.0,
+        "title": "Reprojection RMS (calibration views)",
+        "unit": "px",
+        "value": 0.15462064995731906
+      },
+      {
+        "check_class": "required",
+        "comparator": "<=",
+        "enabled": true,
+        "id": "holdout_rms_px",
+        "reason": "",
+        "status": "passed",
+        "threshold": 1.5,
+        "title": "Reprojection RMS on held-out data (intrinsics fixed)",
+        "unit": "px",
+        "value": 0.16054759677616479
+      },
+      {
+        "check_class": "required",
+        "comparator": ">=",
+        "enabled": true,
+        "id": "coverage_fraction",
+        "reason": "",
+        "status": "passed",
+        "threshold": 0.4,
+        "title": "Image area covered by corners (8x6 grid)",
+        "unit": "fraction",
+        "value": 0.6041666666666666
+      },
+      {
+        "check_class": "optional",
+        "comparator": "<=",
+        "enabled": false,
+        "id": "max_view_rms_px",
+        "reason": "",
+        "status": "passed",
+        "threshold": 2.0,
+        "title": "Worst single-view RMS",
+        "unit": "px",
+        "value": 0.27783521067384226
+      },
+      {
+        "check_class": "advisory",
+        "comparator": "<=",
+        "enabled": true,
+        "id": "focal_std_ratio",
+        "reason": "",
+        "status": "passed",
+        "threshold": 0.01,
+        "title": "Focal length std / focal length",
+        "unit": "ratio",
+        "value": 0.0022341135936514048
+      },
+      {
+        "check_class": "advisory",
+        "comparator": "<=",
+        "enabled": true,
+        "id": "aspect_ratio_deviation",
+        "reason": "",
+        "status": "passed",
+        "threshold": 0.05,
+        "title": "|fx/fy - 1|",
+        "unit": "ratio",
+        "value": 0.00026413890881338276
+      },
+      {
+        "check_class": "required",
+        "comparator": ">=",
+        "enabled": true,
+        "id": "pose_diversity",
+        "reason": "",
+        "status": "passed",
+        "threshold": 5.0,
+        "title": "Target tilt spread, weakest direction",
+        "unit": "deg",
+        "value": 15.636780963048958
+      },
+      {
+        "check_class": "required",
+        "comparator": "",
+        "enabled": true,
+        "id": "distortion_monotonic",
+        "reason": "the distortion keeps increasing at least to normalised radius 0.801; the largest observed corner radius reaches 0.535",
+        "status": "passed",
+        "threshold": null,
+        "title": "Distortion monotonic (model invertible) over the observed image area",
+        "unit": "",
+        "value": 0.8012037471068297
+      },
+      {
+        "check_class": "advisory",
+        "comparator": "",
+        "enabled": true,
+        "id": "distortion_monotonic_corners",
+        "reason": "the distortion keeps increasing at least to normalised radius 0.801; the image corner radius reaches 0.801",
+        "status": "passed",
+        "threshold": null,
+        "title": "Distortion monotonic out to the image corners (beyond the data: information)",
+        "unit": "",
+        "value": 0.8012037471068297
+      },
+      {
+        "check_class": "advisory",
+        "comparator": "<=",
+        "enabled": true,
+        "id": "extrapolation_ratio",
+        "reason": "",
+        "status": "passed",
+        "threshold": 1.5,
+        "title": "Image-corner radius / largest observed radius (distortion used beyond the data)",
+        "unit": "ratio",
+        "value": 1.4954252395103735
+      }
+    ],
+    "content_sha256": "1e98cbaf13fbfc8331d359d5f2f6a76a5079769cbc7af5ce51aa2d1a211752fe",
+    "id": "val_01MAKBFB4RHQB5Y6NYWNXAS7C8",
+    "mode": "acceptance",
+    "outcome": "passed",
+    "validator": {
+      "id": "camera_intrinsics.reprojection",
+      "version": "1.1.0"
+    }
+  },
+  "workspace": {
+    "id": "ws_01MAKBFA7CEEP9H8HS6Z33BMK8",
+    "kind": "project",
+    "name": "synthetic"
+  }
+}
