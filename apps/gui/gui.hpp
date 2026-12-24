@@ -985,6 +985,7 @@ class SimplePage : public Page {
   void show_gate(const engine::LiveGate& g);
   void set_stage(Stage s);
   const engine::SlotStatus* slot(engine::CollectKind kind) const;
+  bool is_candidate(const engine::SlotStatus& s) const;  // in use, but its accuracy is not accepted
   bool camera_missing() const;  // this step needs the camera's calibration and a run would find none it can take
 
   engine::CollectKind kind_ = engine::CollectKind::CameraIntrinsics;

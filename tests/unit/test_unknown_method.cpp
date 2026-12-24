@@ -16,6 +16,7 @@
 #include "mscal/engine/evidence.hpp"
 #include "mscal/engine/sensor_pose.hpp"
 #include "mscal/engine/workflow.hpp"
+#include "pose_scene.hpp"
 
 namespace mscal::engine {
 namespace {
@@ -159,6 +160,40 @@ TEST_F(UnknownMethod, AResultThatIsNotAdoptedYetIsNotReadyLikeAnAcceptedOne) {
   const auto p = e->preview_adopt(val.id);
   ASSERT_TRUE(p.ok()) << p.error().to_string();
   EXPECT_TRUE(has(p.value().caution, "is not known to this version")) << p.value().caution;
+}
+
+// Each text file of a candidate says so itself, also when this version knows the method (KI-46); one of an accepted method does not.
+TEST_F(UnknownMethod, TheTextFilesOfAKnownCandidateSaySoToo) {
+  auto e = Engine::create_workspace(ws(), "known", model::WorkspaceKind::Project).value();
+  const std::string cam = e->add_sensor("cam0", model::SensorRole::Camera).value().id, imu = e->add_sensor("imu0", model::SensorRole::Imu).value().id;
+  int candidates = 0;
+  for (const auto& method : algorithms::Registry::builtin().algorithms_for("camera_imu")) {
+    SCOPED_TRACE(method->info().id);
+    const bool candidate = !method->info().caution.empty();
+    candidates += candidate ? 1 : 0;
+    model::Run r = testing::pose_run("camera_imu");
+    r.id = new_id("run"), r.algorithm_id = method->info().id, r.sensors = {cam, imu};
+    ASSERT_TRUE(e->store().begin_run(r).ok());
+    r = e->store().seal_run(r).value();
+    model::Validation v = testing::pose_validation(model::Outcome::Passed);
+    v.run_id = r.id;
+    v = e->store().add_validation(v).value();
+    model::AdoptionEvent ev;
+    ev.type = "adopt", ev.slot_key = model::slot_key(r.kind, r.sensors), ev.run_id = r.id, ev.validation_id = v.id;
+    ASSERT_TRUE(e->store().append_event(ev).ok());
+    ExportOptions opts;
+    opts.out_dir = base_ / method->info().id;
+    const auto out = e->export_slot(ev.slot_key, opts);
+    ASSERT_TRUE(out.ok()) << out.error().to_string();
+    for (const char* name : {"camera_imu.yaml", "camchain-imucam.yaml"}) {
+      const std::string text = text_of(opts.out_dir / name);
+      ASSERT_FALSE(text.empty()) << name;
+      const std::string line = "# CANDIDATE RESULT - ACCURACY NOT FORMALLY ACCEPTED (checks only): " + method->info().caution + "\n";
+      EXPECT_EQ(has(text, line), candidate) << name << "\n" << text;
+      EXPECT_EQ(has(text, "CANDIDATE"), candidate) << name << "\n" << text;
+    }
+  }
+  EXPECT_GE(candidates, 1);
 }
 
 TEST(ResultStanding, AMethodThatIsKnownSpeaksForItselfAndNoMethodSaysNothing) {

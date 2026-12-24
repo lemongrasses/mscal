@@ -443,8 +443,8 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     MSCAL_TRY(write_file_atomic(res.dir / "lidar_imu.yaml", y.str()));
     res.files.push_back(res.dir / "lidar_imu.yaml");
   }
-  // A text file travels without its calibration.json. Of a method this program does not have, each one says so itself.
-  if (!standing.method_known) {
+  // A text file travels without its calibration.json, so each one of a candidate says so itself (KI-46).
+  if (!acc_comment.empty()) {
     for (const auto& file : res.files) {
       if (file.extension() != ".yaml") continue;
       std::ifstream in(file, std::ios::binary);

@@ -14,6 +14,7 @@
 #include "gui_test_util.hpp"
 #include "mscal/core/ids.hpp"
 #include "mscal/engine/workflow.hpp"
+#include "pose_scene.hpp"
 
 namespace mscal::gui {
 namespace {
@@ -59,6 +60,42 @@ TEST(GuiUnknownMethod, ItsAdoptedResultIsACandidateOnEveryPage) {
   }
   fs::remove_all(root);
   fs::remove_all(root.string() + "_recording");
+}
+
+// The candidate this version does know (KI-46): the simple page says of an adopted camera + IMU result what Status says, for each of its methods.
+TEST(GuiKnownCandidate, TheSimplePageSaysCandidateWhenTheMethodIsOne) {
+  ui_test::App app;
+  int candidates = 0, accepted = 0;
+  for (const auto& method : algorithms::Registry::builtin().algorithms_for("camera_imu")) {
+    SCOPED_TRACE(method->info().id);
+    const bool candidate = !method->info().caution.empty();
+    ++(candidate ? candidates : accepted);
+    const fs::path root = fs::temp_directory_path() / ("mscal_gui_known_" + new_id("t"));
+    {
+      auto e = engine::Engine::create_workspace(root, "known", model::WorkspaceKind::Project).value();
+      const std::string cam = e->add_sensor("cam0", model::SensorRole::Camera).value().id, imu = e->add_sensor("imu0", model::SensorRole::Imu).value().id;
+      model::Run r = testing::pose_run("camera_imu");
+      r.id = new_id("run"), r.algorithm_id = method->info().id, r.sensors = {cam, imu};
+      ASSERT_TRUE(e->store().begin_run(r).ok());
+      r = e->store().seal_run(r).value();
+      model::Validation v = testing::pose_validation(model::Outcome::Passed);
+      v.run_id = r.id;
+      v = e->store().add_validation(v).value();
+      model::AdoptionEvent ev;
+      ev.type = "adopt", ev.slot_key = model::slot_key(r.kind, r.sensors), ev.run_id = r.id, ev.validation_id = v.id;
+      ASSERT_TRUE(e->store().append_event(ev).ok());
+      SimplePage page;
+      page.set_engine(e.get());
+      page.choose(engine::CollectKind::CameraImu);
+      const QString step = page.findChild<QPushButton*>("simple_camera_imu")->text(), hint = page.findChild<QLabel*>("simple_hint")->text();
+      EXPECT_TRUE(step.contains(candidate ? "✓ candidate" : "✓ done")) << step.toStdString();
+      EXPECT_EQ(page.findChild<QLabel*>("simple_headline")->text(), candidate ? "Candidate in use" : "Calibrated");
+      EXPECT_TRUE(hint.startsWith(candidate ? "Adopted as candidate — accuracy not formally accepted" : "This result is in use")) << hint.toStdString();
+    }
+    fs::remove_all(root);
+  }
+  EXPECT_GE(candidates, 1);  // the turning from the gyro
+  EXPECT_GE(accepted, 1);
 }
 
 }  // namespace

@@ -17,6 +17,29 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-47 Two programs that look at the same recording in the same moment: one can be told that it is being recorded now — open, found 2026-12-24
+
+- **Seen once** (synthetic): two tests, each a program of its own, imported the same finished recording in the same moment. One was refused: "... is being recorded now: import it when the recording has finished". Trying again is enough, nothing is damaged.
+- Cause, by reading (`recording_in_progress()` in `src/devices/src/recording_check.cpp`): to find out whether a recorder holds the folder's lock, a program takes the lock itself for a moment and gives it back. Two that do so at once take each other for a recorder.
+- By reading, what else could come of that moment: `mscal record check` can say the same, and the simple page can leave out a collection that is not finished until it looks again. A recorder that starts in that moment would be refused; it makes its folder
+  new just before, so nothing else has a reason to look there.
+- **In ordinary use, GUI and command line side by side:** not on one workspace. The second program is refused with "workspace is in use by another mscal process" (tried on 2026-12-24 with the lock held). It can be met when they import or check the same recording from
+  two workspaces, or when `mscal record check` runs while the GUI imports, and only within the moment that the lock is held.
+- The tests that import the recording in `tests/fixtures/old_formats` use a copy each. The program is not changed.
+
+## KI-46 The simple page calls an adopted candidate of the camera + IMU step "Calibrated" and "done" — in 0.2.0~rc1, fixed in the next version, found 2026-12-24
+
+- It concerns results of the second camera + IMU method, "turning from the gyro" (`camera_imu.gyro_attitude`), which has to be chosen by name under Advanced or on the command line. The method used without choosing is not a candidate and is shown rightly.
+- **Seen** on 2026-12-24 on the PC with a build of 570536e, the commit of 0.2.0~rc1, on a new workspace with EuRoC's recordings, camera step and this method adopted: `mscal status` says "Adopted as candidate — accuracy not formally accepted"; the step button of the simple page says
+  "2 Camera + IMU ✓ done". In a test with rc1's page and such a result its headline is "Calibrated", "This result is in use". `calibration.json` has `"status": "candidate"`, but `camera_imu.yaml` and `camchain-imucam.yaml` of the same export do not say it.
+- Before the result is taken into use the page does say it: "Passed, as a candidate", and the button "Use as a candidate" (by reading).
+- Cause: for a result in use the page went by the kind (LiDAR or not) and not by the method.
+- **With 0.2.0~rc1:** believe Status, the Workflow page or `calibration.json`, not the simple page, for a result of this method.
+- **Fixed for the next version (2026-12-24):** one question decides for every kind and method, on the page and in the export: has the result a caution (`result_standing()`)? The page then says "✓ candidate" and "Candidate in use", as for LiDAR + IMU, and each text file of the
+  export has a line "# CANDIDATE RESULT - ...". The words for the camera step and the first camera + IMU method are as they were.
+- Tests (synthetic): `GuiKnownCandidate` and `UnknownMethod.TheTextFilesOfAKnownCandidateSaySoToo`, for every camera + IMU method of the program; both fail without the change. On the workspace copy of KI-43 with 29 runs, only the two text files of the
+  candidate changed, by that one line.
+
 ## KI-45 Research code: the test for hidden points drops surfaces seen at a flat angle, most of all the ground — open, found 2026-12-24
 
 - **Not in the product.** It is `visible()` in `research/lidar_camera/nid.py` (LiDAR + camera without a board, ADR-0010). A search of `src/` and `apps/` found no such test there.
@@ -36,7 +59,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - **Closed (2026-12-24):** `tests/unit/test_old_formats.cpp` reads one file of each, and both are read as they should be: the export is imported with its values, the recording is complete, checked and imported with
   every picture and sample. The files were written by builds of the last commits that wrote these formats (88bfd37 and 10849ae), from simulated data: `tests/fixtures/old_formats/README.md`.
 
-## KI-43 A program shows a result of a method it does not know as adopted and exports it as formal — in 0.1.0 and 0.2.0~rc1, fixed in the next version, found 2026-12-24
+## KI-43 A program shows a result of a method it does not know as adopted and exports it as formal — in 0.1.0 and 0.2.0~rc1, fixed in the next version except for inputs, found 2026-12-24
 
 - **Seen** by the release session on 2026-12-24 on the PC (x86), with a 0.1.0 built from 4922a9b, on a copy of the rig's workspace of 2026-12-23. In that copy 0.2.0~rc1 had calculated, checked and adopted a result of
   the second camera + IMU method (`camera_imu.gyro_attitude`), which 0.1.0 does not have. Not seen on the Jetson, where nothing was tried.
@@ -56,7 +79,9 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   have accepted the method, this one cannot tell. `mscal status`, workflow, History, Status and the simple page say "Adopted as candidate — method not known to this version; accuracy not accepted"; the export has `"status": "candidate"`,
   and each of its text files says so in a line of its own. What the record gives as the reason is repeated. No record is changed and no format is new.
 - Tests (synthetic): `test_unknown_method.cpp` and `test_gui_unknown_method.cpp`, on a workspace written by another program that has a method of its own; they fail without the change. What is said about the methods this version knows is unchanged:
-  on a copy of the rig's workspace of 2026-12-23 with EuRoC results added, every output and export of its 29 runs is the same, apart from the times.
+  on a copy of the rig's workspace of 2026-12-23 with EuRoC results added, every output and export of its 29 runs was the same with this change, apart from the times (KI-46 came after it).
+- **What remains, by reading:** a method that this version knows can take a camera calibration of an unknown method as its input, and its own result is then shown as adopted and exported as formal. The run names its input, but nothing asks how far that input is accepted.
+- A run that names no method at all still reads "Adopted". The engine always writes the method, and existing tests build such runs by hand and rely on it.
 - 0.1.0 and 0.2.0~rc1 stay as they are, so the advice above holds for going back to them.
 
 ## KI-42 A few badly wrong poses among thousands can pull the mandatory correlation check below its limit — open, the owner's decision, found 2026-12-23
