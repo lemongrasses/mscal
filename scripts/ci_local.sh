@@ -20,7 +20,8 @@
 #   --native-arm64     ARM64 tests natively compiled under QEMU instead (scripts/docker_check.sh, HEAD, very slow): for milestones
 #   --jetson           this one run may use the real Jetson that MSCAL_CI_JETSON names (scripts/dev.local.sh) for the ARM64
 #                      tests, if it is free (scripts/jetson_tests.sh), else emulated; the summary says where. Never without
-#                      this option, whatever is set. Each use needs the owner's word until the owner says otherwise
+#                      this option, whatever is set. The owner allowed it on 2026-12-24 for whenever the Jetson is
+#                      free: not while somebody collects data there, also between two recordings
 #   --no-ros2          a PC without ROS 2: the dev preset gets all tests, dev-ros2 is left out
 #   --no-datasets      a PC without the datasets (MSCAL_DATASETS): their tests may be skipped
 #   --act              also build-test's x86 entries from ci.yml with act (nektos/act), if installed

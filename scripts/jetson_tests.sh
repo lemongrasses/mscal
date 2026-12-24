@@ -1,6 +1,8 @@
 #!/bin/bash
 # The ARM64 tests of the package preset on a real Jetson, when one can be reached and nobody needs it. Used by
-# scripts/ci_local.sh --jetson, and only then (each use needs the owner's word until the owner says otherwise), after `cross_check.sh package --build-only`; cross_check.sh runs them emulated otherwise.
+# scripts/ci_local.sh --jetson, and only then, after `cross_check.sh package --build-only`; cross_check.sh runs them
+# emulated otherwise. The owner allowed it on 2026-12-24 for whenever the Jetson is free, for this test run only.
+# Not while somebody collects data there: between two recordings, with mscal closed, this script would find it free.
 #
 #   scripts/jetson_tests.sh [--bundle <folder>]     MSCAL_CI_JETSON=<user>@<host> (scripts/dev.local.sh; key login)
 #
@@ -8,7 +10,8 @@
 # scripts/ci_tests.sh natively, brings the results back and removes the folder. scripts/jetson_side.py does the part
 # on the Jetson: it looks first, and every 3 s during the run, whether mscal or mscal-gui runs there, aio_record
 # or somebody else records or a recording file is being written, and stops the CI's own processes then. Drivers that only run do
-# not count. No sudo, no device, no ROS topic, no hardware policy file. What remains: a recording that starts between
+# not count. No sudo, nothing installed, no window, no device, no ROS topic, no hardware policy file, nothing written
+# outside ~/mscal-ci. What remains: a recording that starts between
 # two looks shares the machine with the tests for up to about 3 s and the time to stop them.
 # Not run there: Ros2.TheListenerReceivesFromARunningDriver (opens topics) and the dataset tests (no datasets there).
 #

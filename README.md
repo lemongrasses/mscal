@@ -80,14 +80,17 @@ mscal task create --kind lidar_imu --sensor ouster --sensor imu0 --dataset lates
   - The ARM64 tests run on a real Jetson instead only when that one run is started with `--jetson`, and the Jetson is free
     (`scripts/jetson_tests.sh`); the summary says where they ran. `MSCAL_CI_JETSON=<user>@<host>` (key login) in
     `scripts/dev.local.sh` names the Jetson and never switches this on by itself: without `--jetson` nothing is connected to.
-    **Each use needs the owner's word until the owner says otherwise.** Not free: `mscal` or
+    The owner allowed this on 2026-12-24 for whenever the Jetson is free, without asking each time: for this test run only,
+    nothing else on the rig. **Do not pass `--jetson` while somebody collects data there:** the script looks whether the Jetson
+    is free, but cannot see a person who has closed `mscal` between two recordings. Not free: `mscal` or
     `mscal-gui` runs there, one of `aio_record`'s recorders (`python3 -m aio_record.<...>`) or a `ros2 bag record` runs, `aio_record` has had
     any child process for over 10 s, a recording file (`.db3`, `.mcap`, `.bag`, `.osf`) is seen being written, or the load, memory or disk is short (disk: 25 GB free before the start, 20 GB during the run). Drivers that only run do not count. The same is
     looked at every 3 s during the run; then the CI stops its own processes there, removes its folder (`~/mscal-ci`) and
     tests emulated, as it does when the Jetson cannot be reached or cannot run the build. Only a test that ran and failed
     there fails the CI, or one that was skipped without being allowed to, or used another `mscal` than the tested one. **What remains:** a recording that starts between two looks shares the machine with the tests for a
-    few seconds; a recording made by another user's program is seen only if its command line shows it. No sudo, sensor, ROS
-    topic or hardware policy file is used; the listener test and the dataset tests do not run there.
+    few seconds; a recording made by another user's program is seen only if its command line shows it. There the CI
+    never uses sudo, installs anything, opens a window, touches a sensor, a ROS topic, the hardware policy file or
+    `~/mscal-calibration`, or stops a process that is not its own; it writes only in `~/mscal-ci`. The listener test and the dataset tests do not run there.
     `tests/jetson_standin.py` tries all of this without a Jetson (by hand, half a minute).
   - Tests that depend on real time (label `timing`) run in a pass of their own after the others (`scripts/ci_tests.sh`).
     A skipped test that `tests/expected_skips.txt` does not allow fails its job.

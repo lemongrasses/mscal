@@ -1,8 +1,10 @@
 # Third-party dependencies.
 #
 # Policy: use the system package when present (Ubuntu 22.04 / JetPack 6 apt),
-# otherwise fetch a pinned release. Fetched sources can be pre-seeded for
-# offline builds with -DFETCHCONTENT_SOURCE_DIR_<NAME>=<path>.
+# otherwise fetch a pinned release, checked by its sha256. Fetched sources can be
+# pre-seeded for offline builds with -DFETCHCONTENT_SOURCE_DIR_<NAME>=<path>.
+# GitHub makes the archive/refs/tags files itself: if one no longer has its sha256,
+# compare what is in it with the old one before taking the new value.
 include(FetchContent)
 if(POLICY CMP0135)
   cmake_policy(SET CMP0135 NEW)  # extracted files get extraction-time timestamps
@@ -18,7 +20,8 @@ find_package(yaml-cpp REQUIRED)
 find_package(nlohmann_json 3.11 CONFIG QUIET)
 if(NOT nlohmann_json_FOUND)
   FetchContent_Declare(nlohmann_json
-    URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz)
+    URL https://github.com/nlohmann/json/releases/download/v3.11.3/json.tar.xz
+    URL_HASH SHA256=d6c65aca6b1ed68e7a182f4757257b107ae403032760ed6ef121c9d55e81757d)
   set(JSON_BuildTests OFF CACHE INTERNAL "")
   FetchContent_MakeAvailable(nlohmann_json)
 endif()
@@ -27,15 +30,19 @@ endif()
 find_package(CLI11 CONFIG QUIET)
 if(NOT CLI11_FOUND)
   FetchContent_Declare(cli11
-    URL https://github.com/CLIUtils/CLI11/archive/refs/tags/v2.3.2.tar.gz)
+    URL https://github.com/CLIUtils/CLI11/archive/refs/tags/v2.3.2.tar.gz
+    URL_HASH SHA256=aac0ab42108131ac5d3344a9db0fdf25c4db652296641955720a4fbe52334e22)
   FetchContent_MakeAvailable(cli11)
 endif()
 
 # AprilRobotics apriltag (BSD-2), used for AprilGrid detection.
+# Its sha256 rests on our own copies only: the same in 27, downloaded from 2026-10-22 to 2026-12-24;
+# no public listing of it was found.
 find_package(apriltag CONFIG QUIET)
 if(NOT apriltag_FOUND)
   FetchContent_Declare(apriltag
-    URL https://github.com/AprilRobotics/apriltag/archive/refs/tags/v3.4.3.tar.gz)
+    URL https://github.com/AprilRobotics/apriltag/archive/refs/tags/v3.4.3.tar.gz
+    URL_HASH SHA256=a5f890a1406469fde4dabf92042072cac68b38db9b4aaf78316aca7c5fc2c9d8)
   set(BUILD_PYTHON_WRAPPER OFF CACHE BOOL "" FORCE)
   set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
   set(BUILD_SHARED_LIBS_SAVED ${BUILD_SHARED_LIBS})
@@ -81,7 +88,8 @@ if(MSCAL_BUILD_TESTS)
   find_package(GTest 1.10 CONFIG QUIET)
   if(NOT GTest_FOUND)
     FetchContent_Declare(googletest
-      URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.tar.gz)
+      URL https://github.com/google/googletest/archive/refs/tags/v1.14.0.tar.gz
+      URL_HASH SHA256=8ad598c73ad796e0d8280b082cebd82a630d73e73cd3c70057938a6501bba5d7)
     set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
     set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
     FetchContent_MakeAvailable(googletest)
