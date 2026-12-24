@@ -1,15 +1,15 @@
 # ADR-0011: LiDAR, IMU and camera calibrated together
 
-**Status:** Proposed, not decided. Design note of 2026-12-24. Documents only: no code was written, nothing was downloaded, no simulation or method was run for it.
+**Status:** Proposed, not decided. Design note of 2026-12-24, written before anything was run for it. Added later the same day, and marked as added: the result of simulation S1, what has been built since, and a fault found in the LiDAR + IMU step.
 **Deciders:** Product/project owner (recording, what the result is for), engineering (method)
 
 ## In short
 
 - **Yes, all three can be solved together, and others have done it,** with boards and without. No published result that we could read shows by numbers against a known truth that it beats good results made pair by pair.
 - **What we have is not ready to be joined.** The errors our three methods state are too small or incomplete, and there is no recording of the rig with its LiDAR yet.
-- **Recommended:** first the check that the three results fit together (it is being built). Then one session on the rig, with a standing and a turning part. Then measure how well each pair repeats. Only then decide whether a joint solve is worth building.
+- **Recommended:** first the check that the three results fit together (*added:* built since). Then one session on the rig, with a standing and a turning part. Then measure how well each pair repeats. Only then decide whether a joint solve is worth building.
 - **Do not expect much for the camera's place from the IMU by averaging alone:** 10 mm directly and 20 mm by way of the LiDAR give about 9 mm together (*calculated*).
-- **The largest doubt on the rig is along the camera's view:** there our result moves by 36 mm with the camera calibration used. The LiDAR may help to find the right focal length, but that needs LiDAR and camera only, **not** a joint solve. A simulation can tell; it is proposed in section 3, not run.
+- **The largest doubt on the rig is along the camera's view:** there our result moves by 36 mm with the camera calibration used. The LiDAR may help to find the right focal length, but that needs LiDAR and camera only, **not** a joint solve. *Added:* in simulation it does find it (S1 in section 3, passed; an easy scene). On the rig it is not shown.
 - **No way of solving replaces motion that was not made,** or a camera calibration that is wrong for all.
 
 Labels: *paper* = the authors' own figure, not repeated by us; *calculated* = by the formula given; *synthetic* = our scene with a known answer; *public* = public recording against its published reference;
@@ -131,7 +131,7 @@ The way round: camera's place = LiDAR's place in the IMU's axes + camera's place
 That is a matter of LiDAR + camera. If it works, the focal length is corrected and camera + IMU is calculated again as a pair; **it is no reason to build A or B.**
 Two things may spoil it: the LiDAR + camera place may be dragged by the same focal length, and then the loop closes on a wrong answer; and a good camera calibration (step 1) would solve it with less work.
 
-### Proposed simulations, with their rules written before. None is run; each waits for the managing session's word
+### Two simulations, with their rules written before. S1 has been run, S2 has not
 
 **S1. Can the LiDAR settle the focal length?** The synthetic scene of ADR-0010, the rig's camera, OS1 with 32, 64 and 128 lines, ten standing places, seeds 101 to 110, focal length given 2 % too long. Picture points version 2 with the focal length held and with it as one more unknown;
 each without added LiDAR motion error and with 0.02° / 0.5 cm.
@@ -139,6 +139,12 @@ each without added LiDAR motion error and with 0.02° / 0.5 cm.
 - With the added error the same counts are reported. Under 8 of 10 the sentence is "only if the LiDAR's motion is better than 0.02° / 0.5 cm".
 - *Reported:* how far a held, wrong focal length drags the place. If by more than 10 mm, the loop must not be used to judge the focal length.
 - *Missed:* the focal length stays a matter for step 1.
+
+**Result of S1 (added 2026-12-24, *synthetic*, [tables](../../research/lidar_camera/RESULTS_FOCAL.md)): passed, for all three LiDARs.** The rule above is as it was before the run.
+- With the focal length unknown and no added error 10 of 10 recordings each meet both limits: the focal length within 0.03 %, the place along the view within 5 mm.
+- With 0.02° / 0.5 cm added it is 8, 7 and 7 of 10 for 32, 64 and 128 lines. So for 64 and 128 lines: only if the LiDAR's motion is better than 0.02° / 0.5 cm.
+- Held 2 % too long, the focal length drags the place by 76 cm in this scene. **So the loop must not be used to judge the focal length.**
+- The scene is an easy one: right principal point, no distortion, no blur, near and far things. It shows that it is possible, not that the rig will do it.
 
 **S2. Is tight better than loose?** Only after stage 4 below. One scene with board, walls, all three sensors, all raw data; seeds 1 to 10; clean, with the rig's losses by blur, and with uneven times. Compared on the same data: each pair alone, A, B.
 - *Passed:* clean and with losses, the middle error of the camera's place is at least 30 % smaller with B than with the better of A and the pair alone; no other quantity is worse by more than 10 %; **no** result off by more than 1° or 2 cm is accepted in any of the 30 runs.
@@ -160,6 +166,7 @@ each without added LiDAR motion error and with 0.02° / 0.5 cm.
 **Before**
 1. Camera, LiDAR and IMU screwed tight; nothing is touched, refocused or loosened until the end. The camera calibration (step 1) belongs to this lens setting.
 2. Camera at 1920x1200, 20 Hz, short fixed exposure, much light. LiDAR: write down model and lines; it must send the time and the ring of every point.
+   *Added:* set the Ouster to a profile **with signal**. With `RNG15_RFL8_NIR8` the intensity of every point comes out as 0 ([recording guide](../guide/rig-recording.md#a-bag-with-a-lidar)). Picture points do not use it, but the comparison with picture brightness (NID) has nothing to work with then.
 3. The board fixed 2.5 m from where part B is done; walls, corners and some things nearer than 10 m around.
 4. **IMU stamps.** Without satellites they stand still. Start where the IMU has had satellite time if possible; if not, say so. Part A does not mind, the time offsets of part B do.
 
@@ -182,9 +189,10 @@ each without added LiDAR motion error and with 0.02° / 0.5 cm.
 
 **What stands in the way today**
 
-- **mscal cannot read a LiDAR from a ROS 2 bag, nor listen to one.** `rosbag2_camera_imu.py` and `mscal_ros2_stream.py` know pictures and IMU only; the LiDAR converter is for ROS 1 bags. **This also holds up the standing recording already asked for.** The bag can be made; reading it needs a converter first.
+- **mscal cannot listen to a LiDAR live.** *Changed:* when this note was written it could not read one from a ROS 2 bag either. Since 54053d7 `rosbag2_camera_imu.py --lidar` does, tested on synthetic bags and on another Ouster's recording, not on the rig's.
 - **All three streams on the Jetson at once are not tested.** *Calculated:* pictures 46 MB/s (one byte a pixel); LiDAR 16, 31 or 63 MB/s for 32, 64 or 128 lines (1024 columns, 10 Hz, 48 bytes a point, *assumed*). Eight minutes are about 30 to 52 GB, 25 minutes 93 to 164 GB. A short trial of 30 s first, looked at for losses.
 - **The turning of step 8 has not been tried on the rig,** and whether it also satisfies the LiDAR + IMU step's checks is not known.
+- ***Added:* do not rely on part B for LiDAR + IMU yet.** On one simulated recording of that turning the step passed every check and was 9 cm off (KI-52). For camera + IMU this changes nothing.
 
 ## 5. Public data with all three sensors
 
@@ -209,18 +217,18 @@ All but TIERS and FusionPortable are non-commercial: internal evaluation only, n
 
 | Stage | What | Passed when | If not |
 |---|---|---|---|
-| **0** | The check of the loop (under way in another session). Information, never a verdict | On made-up results with a known answer it closes to rounding; a turn of 1° or a shift of 2 cm put into any one side comes out as that size; its text says that it does not know which side is wrong | Not shown |
-| **1** | Reading a LiDAR from a ROS 2 bag (**needed anyway**, a task of its own) | A synthetic bag with all three goes in and comes out with every point, ring and time unchanged | No rig data can be used |
+| **0** | The check of the loop. Information, never a verdict. *Added:* built (e365e63, 7522246), *synthetic* tests only (KI-49) | On made-up results with a known answer it closes to rounding; a turn of 1° or a shift of 2 cm put into any one side comes out as that size; its text says that it does not know which side is wrong | Not shown |
+| **1** | Reading a LiDAR from a ROS 2 bag (**needed anyway**, a task of its own). *Added:* built (54053d7) | A synthetic bag with all three goes in and comes out with every point, ring and time unchanged | No rig data can be used |
 | **2** | The session of section 4, A and B three times each; each pair by itself, by its own checks. The seven steps for part A stay as they are (`research/lidar_camera/RESULTS_WITNESS.md`) | All three pairs pass their own checks; part B three times within 1° and 2 cm for camera + IMU, 1° and 3 cm for LiDAR + IMU (the limits of their halves); part A three times within 0.3° and 5 cm (the limit of its halves) | Mend that pair. **No joint solve covers a pair that fails** |
 | **3** | Read the loop and the spreads | The loop closes within 1° (chosen) and 4 cm (*calculated* from 2 and 3 cm for the two pairs with the IMU and an *assumed* 2 cm for the third), **and** the way round is at most 3 times as uncertain as the direct way in at least one direction. The factor is coarse on purpose: three recordings do not tell 1.33 from 2. With fewer than three of each part: "not known", and no level A | Stay with three pairs and the check of the loop |
 | **4** | Level A, as a candidate | *Synthetic*, 20 seeds, known answer: with the spreads of stage 3 put in, the middle error of the camera's place at least 20 % smaller than the pair alone; one side wrong by 2° or by 8 cm gives **no** joint result in all 20 (well above the limits of 1° and 4 cm, so that chance does not decide) | Not built in |
 | **5** | S2, then level B | The rule of S2; then on the rig: no worse than A in predicting the accelerometer on a recording it has not seen | A stays |
 
-- **S1 stands beside these stages.** It needs no recording, and may run whenever the managing session says so. Passed or missed, it decides about the focal length and not about A or B.
+- **S1 stands beside these stages** and has been run (section 3). It decides about the focal length and not about A or B.
 - **What the rig can show in stage 5 is limited.** That prediction sees 20 to 40 mm, mostly not 10 mm (*rig*, 2026-12-23). It can refute a joint solve, not prove a gain of a few millimetres. The proof of the gain is synthetic, and the report has to say so.
 - **What would change this order:** if stage 2 finds the loop open by several centimetres while every pair passes, finding the wrong pair comes first and everything else waits.
 
-**For the owner to decide, later and not now:** whether part B is added to the standing recording, whether both are made three times, and whether three boards can be set up once. **For the managing session:** the ROS 2 LiDAR converter (stage 1), and S1.
+**For the owner to decide, later and not now:** whether part B is added to the standing recording, whether both are made three times, and whether three boards can be set up once. *Changed:* the ROS 2 LiDAR converter and S1, which this note left to the managing session, are done.
 
 ## Alternatives
 
@@ -231,7 +239,7 @@ All but TIERS and FusionPortable are non-commercial: internal evaluation only, n
 
 ## Not done and not known
 
-- Nothing was run, so every gain here is *calculated* or the authors'.
+- Apart from S1 nothing was run, so every gain here is *calculated* or the authors'.
 - How well a standing OS1 sees its own motion between places, on which picture points hang; the distance between the rig's LiDAR and camera; whether the Jetson can record all three.
 - The accuracy of LVI-ExC and of the two-step method, and what the review says about joint against pairwise.
 - The size of single recordings of Oxford Spires and FusionPortable, and FusionPortable's licence.

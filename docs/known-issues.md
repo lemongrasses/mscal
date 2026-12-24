@@ -17,6 +17,32 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-52 LiDAR + IMU: with quick turning a result can pass every check and be centimetres off — open, found 2026-12-24
+
+- **Meanwhile:** do not trust a LiDAR + IMU result from a recording with quick turning, like the circling of step 2, also when it passed. Whether the turning of step 3, longer swings with stops, is free of this is
+  not yet measured. Every LiDAR + IMU result is a candidate in any case: its accuracy is not formally accepted.
+- **Seen** (*synthetic*, one recording, made while a trial was prepared): two minutes of the turning of step 2 in a simulated room, LiDAR with 64 lines, 10 Hz. Every Mandatory and Required check passed, and the
+  LiDAR's place was 89 mm off (0.12° and 2.9 ms beside it). A second recording, one minute, was 101 mm off and was refused by one check only, the scale (0.962). A lead, not yet a count.
+
+  | Check | In the recording that passed | Limit |
+  |---|---|---|
+  | Turning rate left over | 0.032 rad/s | 0.05 |
+  | Scale of the LiDAR's path | 0.974 | 0.97 to 1.03 |
+  | Gravity | 9.741 m/s² | 9.71 to 9.91 |
+  | The two halves apart | 0.17°, 0.4 ms, 8.6 mm | 1°, 5 ms, 30 mm |
+
+- **What is wrong:** the path that the program works out for the LiDAR swings too far. In the circling, once round in 1.2 s, the LiDAR swings about a point half a metre away. Its path shows these swings 7 % (left and right) and 23 % (up and
+  down) too wide, and the turning 5 % too large. The slow sideways tilt is right within 1 %. The distance from the IMU to the LiDAR takes up the swings that are too wide: *calculated*, 15 % of 0.54 m is 80 mm, and 86 mm were seen along the view. The same sum
+  gives the error along the view of all five runs so far within 6 mm (the two recordings and the trials named below).
+- **Cause, as far as understood** (`lidar_odometry.cpp`): a sweep takes 0.1 s, and each scan is straightened along a straight line between two neighbouring scan poses. A quick swing bends in between. *Calculated*, that alone makes this
+  circle (0.83 Hz) 2.3 % too large, so it does not explain 7 and 23 %. Two more parts are likely: what is wrong in the turning within a sweep also goes into the place, the more the farther the walls are; and the passes that should
+  improve the path have not settled after three. *Trials* on the one-minute recording: with a curve instead of the straight line 60 mm off, and every check passed; with five passes instead of three 67 mm, refused; with both 21 mm,
+  refused by one check. None of them is a cure yet.
+- **Why no check held it:** both halves are wrong in the same way, so they agree. The scale sees little of it: what swings along with the turning is taken up by the distance, and the slow push, which is left for the scale, is only 1 % too long.
+  Gravity is off as well, inside its limit. Nothing compares how far the LiDAR turned with how far the gyro says it turned, which here differ by 5 %.
+- **Not KI-4:** there the path of a real recording is too short, here it is too long. In the unit test with quick turning the path is 1.8 % too long, inside the test's limit of 5 %; that fits the same cause.
+- **Next:** a counted run whose rule is written before it, with the turning of step 2 and of step 3 and with 32, 64 and 128 lines. Then a cure as a trial. No limit is widened for it.
+
 ## KI-50 Two pictures with the same stamp: with `--allow-nonmonotonic` the converter keeps the second one under the time of the first — open, found 2026-12-24
 
 - **Where**: `scripts/convert/rosbag2_camera_imu.py`, a camera + IMU conversion (without `--lidar`) with `--allow-nonmonotonic`. Without that option such a bag is refused. In 1.4 as in 1.5.

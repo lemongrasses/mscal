@@ -3,6 +3,8 @@
 Research only, not part of the program. `scene.py` synthetic scene with a known answer, `nid.py` the cost and the search, `checks.py` the figures a run can give about itself and the 72 wrong
 results put in, `series.py` how far off the start value may be, `points.py` the comparison below, `smoke.py` a short self-check.
 
+**For [ADR-0011](../../docs/adr/0011-lidar-imu-camera-together.md):** `focal.py` looks for the camera's focal length together with the mounting (simulation S1). Its rule, closed before the run, is in `FOCAL.md`, the results in `RESULTS_FOCAL.md`: passed, synthetic only.
+
 ## Fewer points: the rule, written before it was measured (2026-12-23)
 
 The search already starts on a coarse picture (blur 6, 2, then 0 px). New: at every stage at most N visible points **per place**, drawn evenly at random from the visible ones with a fixed seed; nothing else
