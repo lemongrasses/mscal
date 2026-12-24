@@ -248,12 +248,16 @@ std::string outcome_text(Engine& engine, const model::Validation& v) {
   return standing.caution.empty() ? o : o + " — " + kCheckedNotAccepted;
 }
 
-SlotLabel describe_run(Engine& engine, const model::Run& run) {
-  for (const auto& s : engine.active_slots(false)) {
+RunListRecords read_run_list_records(Engine& engine) { return {engine.active_slots(false), engine.store().validations()}; }
+
+SlotLabel describe_run(Engine& engine, const model::Run& run) { return describe_run(engine, run, read_run_list_records(engine)); }
+
+SlotLabel describe_run(Engine& engine, const model::Run& run, const RunListRecords& records) {
+  for (const auto& s : records.active) {
     if (s.active.run_id == run.id) return describe_slot(engine, s);
   }
   SlotLabel l;
-  const auto validations = engine.store().validations();  // kept alive: the judgements point into it
+  const auto& validations = records.validations;  // the judgements point into it
   const auto standing = result_standing(engine, run, judgement_of(validations, run));
   l.caution = standing.caution;
   switch (run.status) {

@@ -1025,11 +1025,12 @@ void HistoryPage::refresh() {
   runs_->setRowCount(0);
   auto runs = engine_->store().runs();
   std::reverse(runs.begin(), runs.end());  // newest first
+  const auto records = engine::read_run_list_records(*engine_);  // once for all rows, not for each (KI-48)
   for (const auto& r : runs) {
     if (!filter.empty() && r.task_id != filter) continue;
     const int row = runs_->rowCount();
     runs_->insertRow(row);
-    const auto state = engine::describe_run(*engine_, r);  // same label as the Workflow and Status pages
+    const auto state = engine::describe_run(*engine_, r, records);  // same label as the Workflow and Status pages
     set_row(runs_, row, {qs(r.id), qs(model::to_string(r.status)), qs(state.label), "",
                          qs(r.algorithm_id + " " + r.algorithm_version), qs(r.message)}, qs(r.id));
     show_time(runs_, row, 3, r.started_at);

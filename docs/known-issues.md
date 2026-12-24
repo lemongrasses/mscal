@@ -17,6 +17,22 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-48 The History page, and with it opening a workspace, takes half a minute when there are hundreds of runs — in 0.2.0~rc1, fixed in the next version, found 2026-12-24
+
+- **Measured** on 2026-12-24 on the PC (x86, two threads of one core, nothing else running), on a copy of the rig's workspace and on the same copy with 400 more camera + IMU runs (copies of one run, each with its checks):
+
+  | | 29 runs, before | after | 429 runs, before | after |
+  |---|---|---|---|---|
+  | Filling the History page | 0.78 s | 0.13 s | 29.4 s | 0.6 s |
+  | Opening the workspace in the window | 0.90 s | 0.25 s | 29.8 s | 1.0 s |
+  | Openings of a validation's file in one fill | 762 | 157 | 183,600 | 2,957 |
+
+  "Before" is the next version's code of the same day, not a build of 0.2.0~rc1; that one fills the page in the same way (by reading). Not measured on the Jetson.
+- **Cause, measured:** each row asked for its state by itself, 68 ms at 429 runs: 46 ms for reading all validations, 21 ms for the results in use, whose files are hashed. Opening a workspace fills this page.
+- The rig's workspace has about 30 runs today and grows with every recording day.
+- **Fixed for the next version (2026-12-24):** both are read once for a fill and handed to every row; nothing is kept for the next fill. What the rows and tables of the page say is the same as before, compared on both workspaces.
+- Test (synthetic): `GuiHistory.WhatTheRowsShareIsReadOnceForAFillAndEveryRowSaysTheSame` counts how often the files are opened, not the time; it fails without the change.
+
 ## KI-47 Two programs that look at the same recording in the same moment: one can be told that it is being recorded now — open, found 2026-12-24
 
 - **Seen once** (synthetic): two tests, each a program of its own, imported the same finished recording in the same moment. One was refused: "... is being recorded now: import it when the recording has finished". Trying again is enough, nothing is damaged.

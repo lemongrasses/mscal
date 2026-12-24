@@ -145,6 +145,15 @@ SlotLabel describe_slot(Engine& engine, const SlotStatus& slot);
 // failed / cancelled / not validated / validation failed / validated / outdated (upstream changed).
 SlotLabel describe_run(Engine& engine, const model::Run& run);
 
+// The same for a list of runs: what every row needs is read once, by the caller, for one fill of the list (KI-48). Not to be kept
+// longer: it does not follow the workspace.
+struct RunListRecords {
+  std::vector<SlotStatus> active;
+  std::vector<model::Validation> validations;
+};
+RunListRecords read_run_list_records(Engine& engine);
+SlotLabel describe_run(Engine& engine, const model::Run& run, const RunListRecords& records);
+
 // A validation outcome as every surface shows it: "passed — checks only, accuracy not formally accepted"
 // for kinds with a caution (records written before this text existed included); the outcome otherwise.
 std::string outcome_text(Engine& engine, const model::Validation& v);
