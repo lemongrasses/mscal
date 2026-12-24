@@ -27,6 +27,7 @@ list(JOIN timing ":" timing)
 mscal_add_test(test_collect SOURCES test_collect.cpp LIBS mscal::engine mscal::devices mscal::targets opencv_calib3d opencv_imgcodecs
                TIMING ${timing})
 mscal_add_test(test_sensor_pose SOURCES test_sensor_pose.cpp LIBS mscal::engine)
+mscal_add_test(test_loop_closure SOURCES test_loop_closure.cpp LIBS mscal::engine)
 mscal_add_test(test_workflow SOURCES test_workflow.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_evidence SOURCES test_evidence.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_instruction SOURCES test_instruction.cpp LIBS mscal::engine)
@@ -79,6 +80,9 @@ if(MSCAL_BUILD_GUI)
                  ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
   target_compile_definitions(test_gui_pose PRIVATE MSCAL_CLI="$<TARGET_FILE:mscal_cli>")
   add_dependencies(test_gui_pose mscal_cli)
+  mscal_add_test(test_gui_loop SOURCES test_gui_loop.cpp LIBS mscal_gui_lib
+                 ENVIRONMENT QT_QPA_PLATFORM=offscreen
+                 ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
   mscal_add_test(test_gui_look SOURCES test_gui_look.cpp LIBS mscal_gui_lib mscal::targets opencv_calib3d opencv_imgcodecs
                  ENVIRONMENT QT_QPA_PLATFORM=offscreen
                  ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")

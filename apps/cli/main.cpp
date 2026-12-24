@@ -23,6 +23,7 @@
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/evidence.hpp"
 #include "mscal/engine/collect.hpp"
+#include "mscal/engine/loop_closure.hpp"
 #include "mscal/engine/sensor_pose.hpp"
 #include "mscal/engine/recording.hpp"
 #include "mscal/engine/workflow.hpp"
@@ -115,6 +116,15 @@ void print_pose(const std::optional<mscal::engine::SensorPose>& pose, bool with_
   std::cout << "  " << pose->sentence << "\n";
   for (const auto& n : pose->numbers) std::cout << "    " << n << "\n";
   if (with_note && !pose->note.empty()) std::cout << "  note: " << pose->note << "\n";
+}
+
+// Whether the results in use that hold a mounting agree round the loop; nothing when there are fewer than two of the three kinds.
+void print_loops(Engine& eng, const std::vector<mscal::engine::SlotStatus>& slots) {
+  for (const auto& c : mscal::engine::loop_closures(eng, slots)) {
+    std::cout << "camera, IMU and LiDAR together (a cross-check, not an acceptance)\n  " << c.sentence << "\n";
+    for (const auto& n : c.numbers) std::cout << "    " << n << "\n";
+    for (const auto& l : c.limits) std::cout << "  note: " << l << "\n";
+  }
 }
 
 void print_validation(Engine& eng, const model::Validation& v) {
@@ -673,6 +683,7 @@ int main(int argc, char** argv) {
       for (const auto& n : s.notices) std::cout << "  note: " << n << "\n";
       if (!label.caution.empty()) std::cout << "  caution: " << label.caution << "\n";
     }
+    print_loops(*eng, slots);
     report_unreadable(*eng);
   });
 

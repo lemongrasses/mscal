@@ -286,6 +286,14 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   connect(camera_, &QPushButton::clicked, this, [this] { choose(CollectKind::CameraIntrinsics); });
   connect(camera_imu_, &QPushButton::clicked, this, [this] { choose(CollectKind::CameraImu); });
   connect(lidar_imu_, &QPushButton::clicked, this, [this] { choose(CollectKind::LidarImu); });
+  together_ = new QPushButton("  All three  ");  // no step: it calibrates nothing
+  together_->setObjectName("simple_all_three");
+  together_->setToolTip("Whether camera + IMU, LiDAR + IMU and LiDAR + camera agree with each other");
+  together_->setCheckable(true), together_->setMinimumHeight(48), scaled(together_, 1.2);
+  set_role(together_, "step"), set_role(together_, "alone", "end");
+  group->addButton(together_);
+  connect(together_, &QPushButton::clicked, this, &SimplePage::choose_all_three);
+  top->addSpacing(16), top->addWidget(together_);
   top->addStretch(1);
   source_label_ = new QLabel;
   set_role(source_label_, "yes", "quiet");
@@ -298,7 +306,9 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   pose_ = new PoseView;
   pose_->setObjectName("simple_pose");
   picture_ = new QStackedWidget;
-  picture_->addWidget(view_), picture_->addWidget(pose_);
+  loop_ = new LoopView;
+  loop_->setObjectName("simple_loop");
+  picture_->addWidget(view_), picture_->addWidget(pose_), picture_->addWidget(loop_);
   pose_text_ = new QLabel;
   pose_text_->setObjectName("simple_pose_text");
   pose_text_->setWordWrap(true);
@@ -513,14 +523,59 @@ void SimplePage::refresh() {
     const auto* s = slot(k);
     const QString done = s && is_candidate(*s) ? "  ✓ candidate" : "  ✓ done";  // never reads as final (docs/direction.md)
     b->setText(QString("  %1  %2%3  ").arg(++n).arg(name_of(k), !s ? "" : s->reasons.empty() ? done : unusable(*s) ? "  ✗ do not use" : "  – out of date"));
-    b->setChecked(k == kind_);
+    b->setChecked(k == kind_ && !all_three_);
   }
+  const bool offered = std::any_of(slots_.begin(), slots_.end(), [](const auto& s) { return s.slot_key.rfind("lidar_camera:", 0) == 0; });
+  all_three_ = all_three_ && offered;
+  together_->setVisible(offered), together_->setChecked(all_three_);
   source_label_->setText(!engine_ ? "" : settings_.live ? "Live sensors" : "Recording: " + QDir(qs(settings_.recording)).dirName());
-  if (stage_ == Stage::Idle || stage_ == Stage::InUse) show_idle();
+  if (all_three_) show_all_three();
+  else if (stage_ == Stage::Idle || stage_ == Stage::InUse) show_idle();
+}
+
+void SimplePage::choose_all_three() {
+  if (stage_ == Stage::Collecting || stage_ == Stage::Computing) return refresh();
+  choose(kind_);
+  all_three_ = true;
+  refresh();
+}
+
+// A cross-check: numbers and what they mean, with no limit, so with no sign of good or bad.
+void SimplePage::show_all_three() {
+  show_bars({});
+  show_pose(std::nullopt);
+  set_stage(Stage::Idle);
+  const auto all = engine::loop_closures(*engine_, slots_);
+  const auto best = std::find_if(all.begin(), all.end(), [](const auto& c) { return c.state == engine::LoopState::Compared; });
+  if (all.empty()) {
+    view_->set_text("Camera, IMU and LiDAR are drawn here\nonce their three results can be compared");
+    return say("Not compared", Tone::Attention, "This needs a camera + IMU, a LiDAR + IMU and a LiDAR + camera result in use.");
+  }
+  const auto& c = best != all.end() ? *best : all.front();
+  QStringList notes, details;
+  // Of which sensors, where the folder has several of a role.
+  const auto several = [&](model::SensorRole role) { return !engine::find_collect_sensor(*engine_, role).ok(); };
+  const bool name_them = several(model::SensorRole::Camera) || several(model::SensorRole::Imu) || several(model::SensorRole::Lidar);
+  for (const auto& r : c.results) {
+    const QString of = name_them && r.sensors.size() == 2 ? " (" + qs(r.sensors[0]) + ", " + qs(r.sensors[1]) + ")" : "";
+    notes << qs(r.name) + of + ": " + qs(r.standing) + (r.computed.empty() ? "" : ", computed " + qs(r.computed)) + (r.own_figure.empty() ? "" : "\n" + qs(r.own_figure));
+  }
+  if (all.size() > 1) notes << QString("There are more sensors in this folder: “mscal status” in a terminal says it for each.");
+  for (const auto& n : c.numbers) details << "• " + qs(n);
+  for (const auto& l : c.limits) details << "• " + qs(l);
+  if (c.gap) {
+    loop_->set_loop(c), picture_->setCurrentWidget(loop_);
+    say(qs(c.gap_text) + " apart", Tone::Figure, engine::kLoopMeaning, notes);
+  } else {
+    view_->set_text("Camera, IMU and LiDAR are drawn here\nonce their three results can be compared");
+    say("Not compared", Tone::Attention, qs(c.sentence), notes);
+  }
+  set_details(details);
 }
 
 void SimplePage::choose(CollectKind kind) {
   if (stage_ == Stage::Collecting || stage_ == Stage::Computing) return refresh();  // not in between
+  all_three_ = false;
   kind_ = kind;
   collector_.reset();
   validation_id_.clear(), task_id_.clear();
@@ -585,14 +640,15 @@ void SimplePage::set_stage(Stage s) {
   const bool blocked = camera_missing() || (engine::uses_lidar(kind_) && settings_.live);
   start_->setEnabled(engine_ && s != Stage::Computing && !blocked);
   start_->setText(s == Stage::Collecting ? "Stop" : s == Stage::Idle ? "Start collecting" : "Collect again");
-  compute_->setVisible(s != Stage::Passed && s != Stage::Failed && s != Stage::InUse);
+  start_->setVisible(!all_three_);
+  compute_->setVisible(!all_three_ && s != Stage::Passed && s != Stage::Failed && s != Stage::InUse);
   compute_->setEnabled(s == Stage::Collected);
   compute_->setText("Compute");
   use_->setVisible(s == Stage::Passed);
   save_->setVisible(s == Stage::InUse), save_->setEnabled(true), save_->setToolTip({});
-  const bool offer = !busy && !blocked && unfinished() && (s == Stage::Idle || s == Stage::InUse);
+  const bool offer = !all_three_ && !busy && !blocked && unfinished() && (s == Stage::Idle || s == Stage::InUse);
   check_->setVisible(offer), leave_->setVisible(offer);
-  review_->setVisible(s == Stage::Collected ? kind_ == CollectKind::CameraIntrinsics : !busy && !task_to_review().empty());
+  review_->setVisible(!all_three_ && (s == Stage::Collected ? kind_ == CollectKind::CameraIntrinsics : !busy && !task_to_review().empty()));
 }
 
 void SimplePage::show_idle() {
@@ -917,6 +973,7 @@ void SimplePage::show_pose(const std::optional<engine::SensorPose>& pose) {
 
 // The room is reckoned as with the drawing on show, whatever is on show now: so it does not go back and forth.
 void SimplePage::fit_pose() {
+  if (all_three_ && picture_->currentWidget() == loop_) return;
   const bool any = pose_->pose().has_value();
   const int width = picture_->width();
   pose_text_->setMinimumHeight(0);  // or it would be measured with it

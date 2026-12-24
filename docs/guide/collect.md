@@ -94,6 +94,25 @@ a camera drawn on the wrong side means something is wrong, whatever the checks s
 - **Dashed**: trust the distance less; the note says why.
 - **Grey**: the result did not pass or is out of date. It is not a calibration.
 
+**All three.** This button stands beside the steps when a LiDAR + camera result is in use. That result is not made on this page (**Advanced…** or a
+terminal). It asks whether the three results fit together: camera + IMU says where the camera is, and LiDAR + IMU with LiDAR + camera says it a second
+time, by way of the LiDAR. The page draws the camera twice, in blue where its own result has it and as an orange outline through the LiDAR, and says how far
+the two are apart, as an angle and a distance.
+
+- It is a cross-check, not an acceptance. There is no limit, so no sign of good or bad, and it changes nothing about the three results.
+- **Small**: the three agree. **Large**: at least one of them is off, and this cannot say which. Under it is what each result says of its own spread; that is
+  not its accuracy.
+- The gap is drawn to scale and never made larger. One of a few millimetres cannot be seen in the drawing; read the number. Where it is wide enough, a white line joins the
+  two places.
+- Two errors it does not show in full: one in the camera's own calibration, which two of the results share, can partly cancel; and where the LiDAR's own origin is drops
+  out completely.
+- The dates are those of the computing, not of the recording. If a sensor was moved between the recordings, the gap contains that too.
+- **Not compared**: the sentence says why: a result is missing, did not pass, or belongs to another sensor. Only results in use count;
+  a calibration imported from another program does not.
+
+*Details* has the gap along the IMU's axes and the time between LiDAR and camera, worked out from the other two; it holds only if both recordings were timed in the
+same way. `mscal status` says the same.
+
 The line under it (**Show the last picture** or **How to collect**) changes the picture area to the usual one, and back. For every
 kind of result with two sensors, LiDAR + camera too, the same drawing is under **Advanced… > History > Result**; `mscal status`,
 `mscal validate` and `mscal collect … --compute` say the same in words and numbers.

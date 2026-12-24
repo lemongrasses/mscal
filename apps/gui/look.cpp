@@ -45,6 +45,7 @@ const Shade& shade(Tone t) {
     case Tone::Attention: return kAmber;
     case Tone::Failed: return kRed;
     case Tone::Waiting:
+    case Tone::Figure:
     case Tone::Busy: return kGray;
   }
   return kGray;
@@ -68,11 +69,13 @@ QString sheet() {
     QPushButton[role="step"] { border-radius: 0; border-right-width: 0; padding: 0 18px; }
     QPushButton[role="step"][end="first"] { border-top-left-radius: 8px; border-bottom-left-radius: 8px; }
     QPushButton[role="step"][end="last"] { border-right-width: 1px; border-top-right-radius: 8px; border-bottom-right-radius: 8px; }
+    QPushButton[role="step"][end="alone"] { border-right-width: 1px; border-radius: 8px; }
     QPushButton[role="step"]:focus { background: @hover; }
     QPushButton[role="step"]:checked { background: @accentsoft; border: 1px solid @accent; border-bottom: 4px solid @accent; padding: 3px 18px 0 18px; }
     QPushButton[role="step"][end="first"]:checked { border-bottom-left-radius: 0; }
     QPushButton[role="step"][end="last"]:checked { border-bottom-right-radius: 0; }
     QPushButton:disabled { background: @off; color: @offwords; border: 1px solid @line; font-weight: normal; }
+    QPushButton[role="step"][end="alone"]:checked { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
     QPushButton[role="step"]:checked:disabled { background: @off; border-bottom: 4px solid @line; }
     QPushButton[role="fold"], QPushButton[role="fold"]:checked, QPushButton[role="fold"]:pressed { background: transparent; border: none; padding: 4px 0; text-align: left; color: @accent; }
     QPushButton[role="fold"]:hover, QPushButton[role="fold"]:focus { text-decoration: underline; }
@@ -161,6 +164,7 @@ void StateSign::paintEvent(QPaintEvent*) {
   const auto check = [&](const QColor& k) { stroke(k, 3.6), g.drawPolyline(QPolygonF(QVector<QPointF>{{12.5, 20.5}, {18, 26}, {28, 14.5}})); };
   const auto fill = [&] { g.setPen(Qt::NoPen), g.setBrush(ink); };
   switch (tone_) {
+    case Tone::Figure: break;
     case Tone::Waiting: stroke(ink, 3), g.drawEllipse(c, 15, 15); break;
     case Tone::Busy:
       stroke(ink, 3), g.drawEllipse(c, 15, 15), fill();
@@ -366,7 +370,7 @@ void StatePanel::set_hint(const QString& text) {
 
 void StatePanel::set_tone(Tone t) {
   if (t == tone_) return;
-  tone_ = t, sign_->set_tone(t);
+  tone_ = t, sign_->set_tone(t), sign_->setVisible(t != Tone::Figure);
   set_role(band_, shade(t).name, "shade"), set_role(headline_, shade(t).name, "shade");
   fit();  // the style sheet may have taken the type back
 }

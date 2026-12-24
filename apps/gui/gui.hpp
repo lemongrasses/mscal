@@ -24,6 +24,7 @@
 #include "mscal/engine/imu_capture.hpp"
 #include "mscal/engine/lidar_camera_capture.hpp"
 #include "mscal/engine/lidar_imu_capture.hpp"
+#include "mscal/engine/loop_closure.hpp"
 #include "mscal/engine/sensor_pose.hpp"
 #include "mscal/engine/workflow.hpp"
 
@@ -912,6 +913,31 @@ class CollectBars : public QWidget {
   int type_ = 0;
 };
 
+// Camera, IMU and LiDAR in the IMU's axes, in the three views of PoseView, from engine::LoopClosure as it is: the camera filled where its
+// own result has it, and an orange outline where the other two put it. The gap is to scale, never made larger: where it is too small to be
+// seen, the number says it.
+class LoopView : public QWidget {
+  Q_OBJECT
+ public:
+  explicit LoopView(QWidget* parent = nullptr);
+  void set_loop(const engine::LoopClosure& loop) { loop_ = loop, update(); }
+  const engine::LoopClosure& loop() const { return loop_; }
+  QPointF place(std::size_t side, const std::array<double, 3>& metres) const;  // as PoseView::place
+  // The names in a view, where they lie on no sensor and on no other name; what finds no such place is left out.
+  std::vector<std::pair<QRectF, QString>> names(std::size_t side) const;
+
+ protected:
+  void paintEvent(QPaintEvent* e) override;
+
+ private:
+  QRectF cell(std::size_t side) const;
+  double symbol() const;  // [px] half the size of a sensor
+  double scale() const;   // pixels per metre
+  void draw_side(QPainter& g, std::size_t side) const;
+  void draw_words(QPainter& g) const;
+  engine::LoopClosure loop_;
+};
+
 // One screen for the whole job: choose the calibration, collect, see whether the data is enough, compute, use the
 // result. Everything it shows comes from engine::Collector and the same run, validation and adoption as the other
 // pages; it holds no calibration logic. The other pages are behind "Advanced".
@@ -936,6 +962,7 @@ class SimplePage : public Page {
   // Also used by tests.
   Stage stage() const { return stage_; }
   void choose(engine::CollectKind kind);
+  void choose_all_three();  // whether the results that hold a mounting agree; offered when a LiDAR + camera result is in use
   void start_or_stop();
   void compute();
   void use_result();
@@ -982,6 +1009,7 @@ class SimplePage : public Page {
   void mark_next();  // the one step to take next, of the buttons as they are now
   engine::Ask asked_ = engine::Ask::Other;  // what the page asks for now
   void show_idle();
+  void show_all_three();
   void show_gate(const engine::LiveGate& g);
   void set_stage(Stage s);
   const engine::SlotStatus* slot(engine::CollectKind kind) const;
@@ -989,6 +1017,7 @@ class SimplePage : public Page {
   bool camera_missing() const;  // this step needs the camera's calibration and a run would find none it can take
 
   engine::CollectKind kind_ = engine::CollectKind::CameraIntrinsics;
+  bool all_three_ = false;  // on show instead of a calibration
   Stage stage_ = Stage::Idle;
   CollectSettings settings_;
   std::function<Result<std::unique_ptr<devices::Device>>(engine::CollectKind)> source_;
@@ -1004,10 +1033,11 @@ class SimplePage : public Page {
   std::vector<engine::SlotStatus> slots_;
   std::vector<engine::UnfinishedCollection> unfinished_;
 
-  QPushButton *camera_, *camera_imu_, *lidar_imu_, *start_, *compute_, *use_, *save_, *review_, *check_, *leave_, *settings_btn_;
+  QPushButton *camera_, *camera_imu_, *lidar_imu_, *together_, *start_, *compute_, *use_, *save_, *review_, *check_, *leave_, *settings_btn_;
   CollectView* view_;
   QStackedWidget* picture_;       // view_, or the drawing of the result
   PoseView* pose_;
+  LoopView* loop_;
   QLabel* pose_text_;
   QLabel* pose_low_;              // that there is a drawing, where there is no room for it
   QPushButton* pose_switch_;      // to what the drawing covers, and back

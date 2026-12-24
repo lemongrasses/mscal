@@ -17,6 +17,18 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-49 The cross-check of the three results has not been seen on real data, and one of the three cannot be made on the simple page — open, new in the next version, 2026-12-24
+
+- **What it is**: with camera + IMU, LiDAR + IMU and LiDAR + camera in use for the same sensors, `mscal status` and **All three** on the simple page say how far the camera of its own
+  result is from the camera placed through the LiDAR. It has no limit, stores nothing and changes no result.
+- **Evidence**: synthetic tests only (`test_loop_closure`, `test_gui_loop`): made-up results of one made-up rig, with a known turn or shift put into one of them. They show that the
+  arithmetic and the directions are right. How large the gap is for three good results of a real rig is not known, so no number can be called good or bad yet.
+- **Not reachable from the simple page alone**: it has no LiDAR + camera step. That result comes from **Advanced…** or the terminal, and is itself a candidate (KI-2, KI-3). Whether it
+  becomes a step is the owner's decision.
+- **What it cannot see**: an error in the camera's own calibration, which camera + IMU and LiDAR + camera share, can partly cancel; an error in where the LiDAR's own origin is cancels
+  completely.
+- **Next**: three results of the rig, made without moving a sensor in between.
+
 ## KI-48 The History page, and with it opening a workspace, takes half a minute when there are hundreds of runs — in 0.2.0~rc1, fixed in the next version, found 2026-12-24
 
 - **Measured** on 2026-12-24 on the PC (x86, two threads of one core, nothing else running), on a copy of the rig's workspace and on the same copy with 400 more camera + IMU runs (copies of one run, each with its checks):

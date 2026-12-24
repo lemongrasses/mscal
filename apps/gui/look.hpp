@@ -50,6 +50,7 @@ enum class Tone {
   Candidate,  // passed its checks, not accepted: a dashed ring with a check
   Attention,  // something else comes first: a triangle
   Failed,     // an octagon with a cross
+  Figure,     // no state, only a number: no sign
 };
 
 // The sign of a state by itself, for beside a sentence.
