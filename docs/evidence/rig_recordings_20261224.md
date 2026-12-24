@@ -74,3 +74,62 @@ Tonight's two recordings are new data for it. **M2 with the limit 0.90 is worth 
 3. and, for the first condition to mean anything, the gyro attitude method's halves on that recording agree within its limits (1 deg, 20 mm, 5 ms). If they do not, the recording may be bad and M2 passing it speaks against M2.
 
 M1 at 0.91 is read as information, as registered on 12-23.
+
+## 203607, the first step 2 recording
+
+### Does it count? (`new_recording.py count`, real data replayed on the PC, written down at 00:45 before any method's result was looked at)
+
+Copy complete: 2479 rows, files and "written"; every picture ends properly. Turning 0.238 rad/s (0.2 asked, passed), **correlation 0.797 (0.9 asked, failed)**, IMU support 1.0 (passed), both streams timed by the ROS stamps, steady. Board found in 1822 of 2479 pictures. **It does not count.** Everything below is analysis of a recording that failed.
+
+### Are they the rig's own numbers? (dataset replay against the record of the real run)
+
+| | On the rig | On the PC, same settings |
+|---|---|---|
+| Poses, corners found | 1823, 200 900 | 1822, 200 708 |
+| Correlation, gravity, scale | 0.804, 9.598, 0.915 | 0.796, 9.570, 0.908 |
+| Shift, length of the arm | -20.5 ms, 50.8 mm | -23.6 ms, 49.7 mm |
+
+The verdict is the same, the shift is 3 ms off. Settings, calibration and stamps are equal; the two machines find slightly different corners. How much that may do was tried: solving the same corners' poses from another start changes 5 of 1822 poses, and with them the correlation goes from 0.796 to 0.852 and the shift by 0.7 ms; corners shaken by 0.1 px give shifts from -21.4 to -23.2 ms. So today's numbers hang on a handful of wrong poses in this recording. That explains differences of this kind; that it is all of the 3 ms is **not shown** (the Jetson was not used).
+
+### Why it failed (dataset replay, today's method; `e72_why.py`, `e73_lost_board.py`, `e76_flips.py`)
+
+**The board was too often only partly in the picture.** Of the pictures with a board, 48 % show all of it; 30 % show under two thirds of it. Of the 657 pictures without a usable board, 656 had it cut by the picture's edge just before or after.
+
+| Pictures used | Correlation (0.9) | Gravity (9.71 to 9.91) | Scale (0.97 to 1.03) |
+|---|---|---|---|
+| all | 0.796 | 9.57 | 0.908 |
+| only those with the whole board (866) | 1.000 | 9.72 | 0.989 |
+| as many at random (five draws) | no better than 0.83 | 9.60 to 9.68 | 0.93 to 0.96 |
+| without fast turning (over 1 rad/s) | 0.553 | 9.43 | 0.880 |
+
+By rule A:
+- **Scale: named.** Leaving the pieces out goes 1.3 times the way to the limit (random draws at most 0.6). The view of these pictures put on 170834's whole boards moves the scale from 0.985 to 0.39.
+- **Correlation and gravity: possible, not named.** Leaving the pieces out brings both inside their limits, better than every random draw. But put into 170834 the same view moves the correlation only from 1.000 to 0.950 (0.10 was needed) and the gravity by 0.02 (0.075 was needed).
+- The same view put on EuRoC changes nothing (correlation 0.994 to 0.988, scale 0.980 to 0.980). So pieces alone do no harm; pieces **with this rig's corners** do.
+- Not the cause: missing pictures (above), fast turning (without it everything is worse), the calibration in use (the same with all three).
+
+**What is wrong with the pieces:** the pose's attitude is off by over 1 deg in 89 % of the pictures with under 32 corners, 39 % of those with 48 to 95, and in none of the 1265 with 96 and more. It is not the flat board's second solution (0 of 314). The corners are found about 0.74 px towards the inside of each tag; on one or two rows of tags that looks like a tilt. Moved outwards by that one number, measured on whole boards without the IMU, the correlation goes from 0.796 to 0.889 and the scale from 0.908 to 0.962 (174713: 0.871 to 0.960 and 0.602 to 0.906). That is the known KI-22, not a new fault.
+
+**Crossings** (the corner search proposed on 12-23): only 64 % of the corners of this recording can be fitted, the rule asks for 80 %. By the rule they are **not used here**. On 12-23's recordings nearly all could. Why tonight's pictures are worse is open.
+
+### The two methods (dataset replay, `e69_methods.py`, 00:47)
+
+| Calibration | Method | Shift | Camera seen from the IMU (mm) | Halves | Failed checks |
+|---|---|---|---|---|---|
+| 2410 (in use) | today | -23.6 ms | 7, 49, 0 | 0.44 deg, 21 mm, 4.9 ms | correlation, gravity, scale, halves |
+| 2410 (in use) | gyro attitude | -21.41 ms | 70, 41, -22 | 0.26 deg, 7 mm, 0.3 ms | correlation |
+| 2378 | gyro attitude | -21.41 ms | 95, 49, -31 | 0.24 deg, 8 mm, 0.3 ms | correlation |
+| 2424 | gyro attitude | -21.41 ms | 59, 51, -13 | 0.24 deg, 7 mm, 0.3 ms | correlation |
+
+- The correlation is computed before either method and is the same for both, so **neither result counts**.
+- Gyro attitude repeats 12-23's 174713: shift -21.41 against -21.57 ms, and with the same calibration the place within 3 mm (2378: 95, 49, -31 against 97, 48, -33; 2424: 59, 51, -13 against 60, 51, -11).
+- The place then hangs on the focal length: about 0.8 mm along the view for each pixel. That is the largest open amount, 36 mm between 2378 and 2424.
+
+### Focal length (B)
+
+- **By the accelerometer:** 2378 +- 7 with the file's board, 2385 +- 7 with the ruler's, 2375 +- 10 with the size unknown, the same from all three calibrations. By the rule (twice the spread, all starts) that holds 2378 and neither 2410 nor 2424, except that the widest range (2375 +- 20) ends at 2395. **It speaks for 2378.** 174713 said 2382 to 2387 +- 4.
+- **By the AprilGrid pictures, poses free:** 2424 to 2468 as they are; 2387 +- 12, 2427 +- 14 and 2426 +- 15 with the inward shift as an unknown (0.80 px). The range holds all three, so **it does not choose**. The board was seen almost from the front (tilt 5 deg in the middle), which cannot tell distance from focal length.
+
+### What a next recording must do differently (reconstruction from the poses, `e75_distance.py`)
+
+The board stood 1.83 m away and is 700 px high in a picture of 1200. That leaves 250 px above and below, which is 6 deg of tilting; sideways 14 deg. It went over the top in 25 % and over the bottom in 18 % of the pictures. The same movement 40 cm further back would show the whole board in 68 % instead of 50 %, 80 cm further back in 79 %. **Distance alone is not enough: the camera has to stay pointed at the middle of the board while the rig turns**, by moving around the board instead of turning on the spot. That also shows the board at a slant, which the focal length needs.
