@@ -31,6 +31,33 @@ $MSCAL_DATASETS/
 | `kitti_raw` | KITTI raw drive folder: `image_00..03/` and `velodyne_points/` (`data/` + `timestamps.txt`, local time read as UTC); scans `.bin` (float32 x y z i) or `.txt`; `oxts/` not read yet |
 | `tum_vi_npy`, `imu_csv` | single IMU files (TUM-VI static `.npy`; CSV t, w, a in SI units) |
 
+## A LiDAR recording from a ROS 2 bag
+
+`scripts/convert/rosbag2_camera_imu.py --lidar /ouster/points=lidar0` (1.5) writes an `euroc_asl` folder; camera and IMU of the same bag go
+into the same folder in the same pass. How to call it: [the guide](guide/rig-recording.md#a-bag-with-a-lidar). For each LiDAR:
+
+| File | Content | Read by mscal |
+|---|---|---|
+| `data.csv`, `data/<ns>.xyzit` | float32 x y z intensity and the time after the scan's stamp in s, for every point with a return | yes |
+| `points/<ns>.npy` | the same points in the same order: `place` in the cloud (row = place // columns), `t` in ns as recorded, `ring`, all other fields in their own type | **no**; the research scripts use it |
+| `stamps.csv` (every stream) | header stamp and receive time of every message, and its time in `data.csv` | no |
+| `driver_metadata.json` | the Ouster driver's metadata, if its topic was recorded | no |
+
+- **Nothing is changed.** Left out are only places without a return; they are counted.
+- **Faulty scans are named, kept in `points/` and not in `data.csv`:** a stamp that goes back, points with false times, no
+  return at all. False times are times later than 1.5 sweeps, or the time 0 on more points with a return than one column has rows: only the first column
+  is measured at the stamp, and today's Ouster driver writes 0 for every time that would lie before it, so such a fault does not show as a wrong number
+  (`--point-time-zero` turns this off). They are counted, and each is listed with its reason in `sequence.json`. False times only on places without a
+  return do not make a scan faulty: it stays in `data.csv` and is listed as incomplete when more than a tenth of its columns are missing.
+- **`sequence.json`** has `"schema": "mscal.sequence/2"` when a LiDAR or `--damaged` was asked for, with the clocks, the choices made and what is known
+  of a damaged bag. The form before it has no `schema` and is still what a camera and IMU conversion writes. `mscal dataset timing` reads both, and
+  shows the converter's warnings.
+
+**Evidence.** *Synthetic:* `tests/e2e/test_convert_rosbag2_lidar.py`, every point compared with what the bag was made from; the LiDAR + IMU step runs
+on the result. *Real Ouster, not the rig's:* the two bags of Koide's LiDAR–camera set (K. Koide, AIST, Zenodo 7777354, CC BY 4.0; 32 rows, no IMU), compared by a
+separate script on 2026-12-24: 9 916 269 points identical; 3 of 556 scans faulty. **There is no recording of the rig's LiDAR yet:** its driver version,
+point type, clock and 64 or 128 rows from a real sensor are not tested. Ouster's `.osf` files are not read.
+
 ## Licenses
 
 KITTI and Hilti 2021 are CC BY-NC-SA: internal evaluation only, never in the repo or in CI

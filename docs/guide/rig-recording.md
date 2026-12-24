@@ -54,6 +54,36 @@ python3 -I scripts/convert/rosbag2_camera_imu.py --pkgs <rosbags dir> --bag <bag
 - The converter refuses stamps that go backwards (a stepped clock) unless `--allow-nonmonotonic`, and writes a
   stamp report into `sequence.json`.
 
+**"The bag is damaged".** Since converter 1.5 a bag that was not closed or not copied whole is refused before anything is written, also one with only
+a camera and an IMU. Version 1.4 converted a bag with a `.db3-wal` left over without the messages in that file, and did not say so. The sentence names
+the reason: no or an empty `metadata.yaml`, a `.db3` shorter than its own header says, or a `.db3-wal` file left over, which holds messages that would
+not be read. First copy the bag again from where it was recorded, after the recording was stopped. If that is all there is, `--damaged` reads what is
+readable. A bag that was closed and then copied is not refused.
+
+### A bag with a LiDAR
+
+```
+python3 -I scripts/convert/rosbag2_camera_imu.py --pkgs <rosbags dir> --bag <bag dir> --out <new dir> \
+    --lidar /ouster/points=lidar0 --imu /openrtk330/imu/data_raw=imu0 --image /basler/image_raw=cam0
+```
+
+Tested on synthetic bags and on another Ouster's recording, not yet on the rig's. Before it writes anything the converter looks at the first
+messages, and stops with a sentence that names what to do:
+
+| It says | What to do |
+|---|---|
+| the streams' clocks differ | `--common-clock`: every sensor keeps its own stamps, and each stream is moved by one constant so that they fit. `--keep-clocks` leaves them; LiDAR + IMU cannot use that when they are more than 0.1 s apart |
+| the header stamps stand still | `--use-receive-time /openrtk330/imu/data_raw` takes the time the messages came. Less exact |
+| no time for each point, no ring | Record with the driver's `point_type` `original` or `native`. `--point-time-zero` and `--no-ring` go on without |
+| no field 'intensity' | `--intensity-field signal` |
+| the bag is damaged | See below. `--damaged` reads what is readable, and the folder then says so |
+
+- **Intensity 0 everywhere** is reported: the Ouster profile `RNG15_RFL8_NIR8` has no signal. `--intensity-field reflectivity` takes the reflectivity.
+- **Faulty scans** are named at the end and left out of the recording.
+- **Size.** 2.1 GB (128 rows at 10 Hz, 1920x1200 pictures at 20 Hz, 20 s, synthetic) took 17 s and 29 s in two runs on the development PC while it was
+  busy with other work, 0.2 GB of memory, and gave 1.4 GB. By that, eight minutes need about 7 to 12 minutes and 34 GB of disk there. On the Jetson it
+  is not measured.
+
 ## 3. Import and check the time quality
 
 ```

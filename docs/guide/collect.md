@@ -23,7 +23,8 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
    push it **forward and back**, **left and right** and **up and down** while you keep turning. It is an example of all three: mscal does not
    know which of them is missing. The note beside it looks mainly at up and down today (KI-40), so it can stay after you pushed the other two
    ways well. Do not push without turning because of it: that lowers what the turning has reached. After **Stop** nothing moves there.
-4. **3 LiDAR + IMU** (from a recording for now: choose it in **Settings…**). Record where walls and corners are around the
+4. **3 LiDAR + IMU** (from a recording for now: choose it in **Settings…**; a ROS 2 bag is
+   [converted first](rig-recording.md#a-bag-with-a-lidar)). Record where walls and corners are around the
    LiDAR, turning the rig back and forth about every axis and starting and stopping the turns, for half a minute or more.
    The picture shows the newest scan from above, with the same rings as step 2. How the IMU lies on the rig is not known here, so the small
    moving picture beside them shows the IMU's own axes instead of a camera: a turn about one of them, faster, one after the other, or with stops. Its result is a **candidate**: it can pass

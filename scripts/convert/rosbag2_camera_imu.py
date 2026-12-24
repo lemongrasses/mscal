@@ -1,5 +1,5 @@
-"""Offline conversion of a ROS 2 bag (rosbag2: sqlite3 or mcap) with camera images and IMU messages into
-mscal's EuRoC-ASL layout, e.g. the rig's recordings of /basler/image_raw and /openrtk330/imu/data_raw.
+"""Offline conversion of a ROS 2 bag (rosbag2: sqlite3 or mcap) with camera images, IMU messages and LiDAR scans into
+mscal's EuRoC-ASL layout, e.g. the rig's recordings of /basler/image_raw, /openrtk330/imu/data_raw and /ouster/points.
 Development tool, not part of mscal; needs the `rosbags` package (pip) and python3 OpenCV + numpy.
 
     <out>/sequence.json            provenance: bag, metadata sha256, topics, encodings, frame_ids, counts,
@@ -36,18 +36,55 @@ filled, and mscal scales a stored value to 8 bit by the stated depth. A 12-bit s
 therefore be read 16x too dark. The largest value of each 16-bit stream is measured and recorded; when it
 fits in 10 or 12 bits the stream is refused unless --bits says what it is.
 
+1.5: LiDAR scans (--lidar), and with them the choice of the clocks; --damaged. Without --lidar and --damaged the output is that of 1.4,
+but a bag that has a -wal file left over is now refused (1.4 left out the messages in it and did not say so), and one whose .db3 is
+shorter than it says is refused with a sentence.
+
+LiDAR (sensor_msgs/PointCloud2 as the Ouster ROS 2 driver sends it). Read in the driver's source on 2026-12-24,
+github.com/ouster-lidar/ouster-ros, branch ros2 at bbe9a89 and humble-devel at 73cf036:
+  - Fields (os_point.h, sensor_point_types.h, common_point_types.h, config/driver_params.yaml point_type): original, the default: x y z
+    intensity t reflectivity ring ambient range; native: the sensor's fields, with signal instead of intensity; xyz and xyzi have neither
+    ring nor t, xyzir has no t. The types differ between versions: fields are read by their name and the type the message states.
+  - t: uint32, ns after the scan's stamp; ring: the row, 0 at the top (point_cloud_compose.h).
+  - A place without a return: NaN, in older versions 0, 0, 0 (CHANGELOG).
+  - A profile without signal (RNG15_RFL8_NIR8): original has intensity 0 for every point (point_transform.h). Said in the output;
+    --intensity-field reflectivity takes that instead.
+  - Stamp (lidar_packet_handler.h; timestamp_mode in driver_params.yaml): the time of the scan's first column. TIME_FROM_INTERNAL_OSC,
+    TIME_FROM_SYNC_PULSE_IN, TIME_FROM_PTP_1588 (the driver adds ptp_utc_tai_offset, -37 s by default): on the sensor's clock.
+    TIME_FROM_ROS_TIME: on the computer's, from the arrival of a scan's first packet, while t stays the sensor's. A cloud does not say which; if the
+    driver's metadata topic is in the bag, it is kept as <lidar>/driver_metadata.json.
+With --lidar:
+    <out>/mav0/<lidar>/data.csv, data/<ns>.xyzit, points/<ns>.npy   see lidar_writer.py: every point with a return, bit by bit; points/ has
+                                     the ring and the exact time, which mscal does not read; faulty scans are named and not in data.csv
+    <out>/mav0/<any stream>/stamps.csv   the header stamp and the receive time of every message, and the time it has in data.csv (empty:
+                                     not there)
+    <out>/sequence.json              "schema": "mscal.sequence/2" with "clock", "choices" and "damaged"; without --lidar and --damaged
+                                     the form before it, which has no schema
+Clocks: mscal's steps compare the times of two sensors as they stand and search a small shift only. Before anything is written the first messages
+are looked at; when two streams' stamps are further apart than --clock-limit-ms, seen from when the messages came, one of these is needed:
+  --common-clock   each stream keeps its own stamps and their intervals, moved by one constant: the median of receive time minus stamp
+                   (LiDAR: minus the stamp and the time of the scan's last column, since a scan is sent when it is complete;
+                   without point times: minus one sweep). What remains is how
+                   long each message was on its way, and the drift, which is reported.
+  --keep-clocks    header stamps as they are.
+  --use-receive-time TOPIC   for a sensor whose own stamps cannot be used, e.g. stand still (LiDAR: less the time of the last column).
+
 usage: python3 -I scripts/convert/rosbag2_camera_imu.py --pkgs <dir with rosbags> --bag <bag dir> --out <dir>
          --image /basler/image_raw=cam0 --imu /openrtk330/imu/data_raw=imu0
          [--start 10] [--duration 60] [--every 1] [--accel-scale 1] [--receive-time] [--allow-nonmonotonic]
+         [--lidar /ouster/points=lidar0 [--common-clock | --keep-clocks] [--use-receive-time TOPIC] [--intensity-field signal]
+          [--point-time-zero] [--no-ring]] [--damaged]
 """
 import argparse
-import hashlib
+import datetime
 import json
 import os
 import sys
 import time
 
-CONVERTER = "rosbag2_camera_imu 1.4"
+CONVERTER = "rosbag2_camera_imu 1.5"
+SCHEMA = "mscal.sequence/2"  # sequence.json without "schema": the form before it (converter 1.0 to 1.4)
+LOOK_AT = 20  # messages of each stream that are looked at before anything is written
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--pkgs", help="directory with the rosbags package (prepended to sys.path)")
@@ -65,18 +102,37 @@ ap.add_argument("--bits", action="append", default=[],
                 help="topic=10|12|16: significant bits of a 16-bit image stream (ROS states only the container)")
 ap.add_argument("--accel-scale", type=float, default=0.0, help="multiply accelerations (e.g. 9.80665 for g units)")
 ap.add_argument("--receive-time", action="store_true", help="use the bag receive time when header stamps are zero")
+ap.add_argument("--damaged", action="store_true", help="a bag that was cut off: read what is readable, and say so in the dataset")
+li = ap.add_argument_group("LiDAR")
+li.add_argument("--lidar", action="append", default=[], help="topic=stream (sensor_msgs/PointCloud2)")
+clock = li.add_mutually_exclusive_group()
+clock.add_argument("--common-clock", action="store_true", help="move each stream's stamps by one constant onto the time the messages came")
+clock.add_argument("--keep-clocks", action="store_true", help="header stamps as they are, although the streams' clocks differ")
+li.add_argument("--clock-limit-ms", type=float, default=100.0,
+                help="further apart than this, the clocks differ and one of the two is needed (default 100: how far camera-IMU and "
+                     "LiDAR-IMU search by default)")
+li.add_argument("--use-receive-time", action="append", default=[], metavar="TOPIC", help="this topic by its receive time, not by its stamps")
+li.add_argument("--intensity-field", default="intensity", metavar="FIELD",
+                help="the field written as intensity (e.g. signal, reflectivity), or none for 0")
+li.add_argument("--point-time-zero", action="store_true", help="a cloud without a time for each point: write 0 for every point")
+li.add_argument("--no-ring", action="store_true", help="a cloud without rings: go on without")
 args = ap.parse_args()
 if args.pkgs:
     sys.path.append(args.pkgs)  # after the system packages (their numpy matches python3-opencv)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))  # python3 -I leaves the script's own folder out
 
 import cv2  # noqa: E402
 import numpy as np  # noqa: E402
-from rosbags.rosbag2 import Reader  # noqa: E402
+from bag2_reader import Bag, BagError  # noqa: E402
+from lidar_writer import LidarWriter, ScanError, cloud_array, field_problem, last_time_ns  # noqa: E402
 from rosbags.typesys import Stores, get_typestore  # noqa: E402
 
 
+begun = False  # a LiDAR recording: something is written already
+
+
 def die(msg):
-    sys.stderr.write("error: " + msg + "\n")
+    sys.stderr.write("error: " + msg + (f". {args.out} is not complete" if begun else "") + "\n")
     sys.exit(2)
 
 
@@ -132,7 +188,7 @@ def rate(ts):
     return (len(ts) - 1) / ((ts[-1] - ts[0]) * 1e-9) if len(ts) > 1 and ts[-1] > ts[0] else 0.0
 
 
-images, imus = mapping(args.image, "image"), mapping(args.imu, "imu")
+images, imus, lidars = mapping(args.image, "image"), mapping(args.imu, "imu"), mapping(args.lidar, "lidar")
 bits_of = {}
 for t, b in mapping(args.bits, "bits").items():
     if b not in ("10", "12", "16"):
@@ -140,53 +196,196 @@ for t, b in mapping(args.bits, "bits").items():
     bits_of[t] = int(b)
 if set(bits_of) - set(images):
     die(f"--bits names topics that are not --image topics: {sorted(set(bits_of) - set(images))}")
-if not images and not imus:
-    die("nothing to convert: give --image and/or --imu")
-meta = os.path.join(args.bag, "metadata.yaml")
-if not os.path.exists(meta):
-    die(f"'{args.bag}' is not a rosbag2 directory (no metadata.yaml)")
-with open(meta, "rb") as f:
-    meta_sha = hashlib.sha256(f.read()).hexdigest()
+if not images and not imus and not lidars:
+    die("nothing to convert: give --image, --imu and/or --lidar")
+if not lidars and (args.common_clock or args.keep_clocks or args.use_receive_time or args.point_time_zero or args.no_ring):
+    die("--common-clock, --keep-clocks, --use-receive-time, --point-time-zero and --no-ring go with --lidar")
+if set(args.use_receive_time) - set(images) - set(imus) - set(lidars):
+    die(f"--use-receive-time names topics that are not converted: {sorted(set(args.use_receive_time) - set(images) - set(imus) - set(lidars))}")
+new_form = bool(lidars) or args.damaged
 typestore = get_typestore(Stores.ROS2_HUMBLE)
 mav0 = os.path.join(args.out, "mav0")
 streams = {}
 t_wall = time.time()
 
-with Reader(args.bag) as reader:
-    by_topic = {c.topic: c for c in reader.connections}
-    for topic in list(images) + list(imus):
-        if topic not in by_topic:
-            die(f"topic '{topic}' is not in the bag (has: {', '.join(sorted(by_topic))})")
-    for topic, stream in images.items():
-        if not by_topic[topic].msgtype.endswith(("sensor_msgs/msg/Image", "sensor_msgs/msg/CompressedImage")):
-            die(f"{topic} is {by_topic[topic].msgtype}, not an image")
-        os.makedirs(os.path.join(mav0, stream, "data"), exist_ok=True)
-        streams[topic] = {"stream": stream, "kind": "camera", "rows": [], "seen": 0, "encodings": set(), "frame_id": "",
-                          "zero_stamps": 0, "size": None, "pairs": [], "prev": None, "back": 0, "repeat": 0, "max_back": 0,
-                          "max_value": 0}
-    for topic, stream in imus.items():
-        if not by_topic[topic].msgtype.endswith("sensor_msgs/msg/Imu"):
-            die(f"{topic} is {by_topic[topic].msgtype}, not sensor_msgs/msg/Imu")
-        os.makedirs(os.path.join(mav0, stream), exist_ok=True)
-        streams[topic] = {"stream": stream, "kind": "imu", "rows": [], "frame_id": "", "zero_stamps": 0,
-                          "pairs": [], "prev": None, "back": 0, "repeat": 0, "max_back": 0}
-    conns = [by_topic[t] for t in streams]
-    t0 = None
-    for conn, t_recv, raw in reader.messages(connections=conns):
+
+def of_day(ns):
+    """A stamp in words: a date, or seconds of a clock that does not know the date."""
+    if ns < 10**9 * 10**8 * 5:  # before 1985
+        return f"{ns * 1e-9:.1f} s"
+    return datetime.datetime.fromtimestamp(ns * 1e-9, datetime.timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC")
+
+
+def stamp_of(topic, msg, t_recv, last_ns=0):
+    """The time of a message before any constant: its header stamp, or when asked its receive time (LiDAR: of the first column)."""
+    t = stamp_ns(msg)
+    if topic in args.use_receive_time or (t == 0 and args.receive_time):
+        return t_recv - last_ns
+    return t
+
+
+def decoded(topic, raw, msgtype):
+    """The message, or None for one of a damaged bag that cannot be decoded."""
+    try:
+        return typestore.deserialize_cdr(raw, msgtype)
+    except Exception as e:  # noqa: BLE001  (whatever a damaged message makes of the decoder)
+        if not args.damaged:
+            die(f"{topic}: a message cannot be decoded: {e}")
+        return None
+
+
+def times_of(cloud):
+    """A copy of the points' times, or None when there are none (or none that can be used)."""
+    return None if args.point_time_zero or "t" not in cloud.dtype.names else cloud["t"].copy()
+
+
+def first_look(bag, start):
+    """LiDAR recordings, before anything is written: is every topic there with messages that can be used, and do the clocks agree?
+    Returns {LiDAR topic: a sweep [ns]}."""
+    apart, begins, sweeps = {}, {}, {}
+    for topic in [*lidars, *images, *imus]:
+        got, times, pulls = [], [], []
+        for _, msgtype, t_recv, raw in bag.messages([topic], start):
+            if args.duration > 0 and t_recv > start + args.duration * 1e9:
+                break
+            if (msg := decoded(topic, raw, msgtype)) is None:
+                continue
+            if topic in lidars:
+                try:
+                    cloud = cloud_array(msg)
+                except ScanError as e:
+                    die(f"{topic}: a cloud that cannot be read: {e}")
+                if not got and (why := field_problem(cloud.dtype, args.intensity_field, args.point_time_zero, args.no_ring)):
+                    die(f"{topic}: {why}")
+                times.append(times_of(cloud))
+            if topic in imus:
+                a = msg.linear_acceleration
+                pulls.append((a.x ** 2 + a.y ** 2 + a.z ** 2) ** 0.5)
+            got.append((t_recv, stamp_ns(msg)))
+            if len(got) == LOOK_AT:
+                break
+        if not got:
+            die(f"{topic} has no messages in the selected range")
+        if pulls and args.accel_scale <= 0 and abs(np.median(pulls) - 1.0) < 0.2:  # as at the end, but before all is written
+            die(f"{topic}: median |a| of the first messages is {np.median(pulls):.3f}: accelerations look like g units; "
+                "pass --accel-scale 9.80665 if that is right")
+        stamps = [s for _, s in got]
+        own = topic not in args.use_receive_time and not (args.receive_time and not any(stamps))
+        if own and not any(stamps):
+            die(f"{topic}: the header stamps are zero; --use-receive-time {topic} takes the time the messages came")
+        if own and len(stamps) >= 5 and len(set(stamps)) == 1:
+            die(f"{topic}: the header stamps stand still ({of_day(stamps[0])} for the first {len(stamps)} messages); "
+                f"--use-receive-time {topic} takes the time the messages came")
+        last = [0] * len(got)
+        if topic in lidars:
+            steps = [b - a for a, b in zip(stamps, stamps[1:]) if b > a] if own else [b[0] - a[0] for a, b in zip(got, got[1:])]
+            sweeps[topic] = float(np.median(steps)) if steps else 1e8  # 10 Hz, when one scan cannot tell
+            last = [last_time_ns(t, sweeps[topic]) for t in times]
+        apart[topic] = float(np.median([t - s - e for (t, _), s, e in zip(got, stamps, last)])) if own else 0.0
+        begins[topic] = stamps[0] if own else got[0][0]
+    span_ms = (max(apart.values()) - min(apart.values())) * 1e-6
+    if span_ms > args.clock_limit_ms and not args.common_clock and not args.keep_clocks:
+        die("the streams' clocks differ: " + ", ".join(
+            f"{t} starts at {of_day(begins[t])}" + (" (receive time)" if t in args.use_receive_time else "") for t in begins)
+            + f". Seen from when the messages came they are {span_ms:.1f} ms apart, more than --clock-limit-ms {args.clock_limit_ms:g}: mscal's "
+            "steps do not search that far. Pass --common-clock (own stamps and intervals, each stream moved by one constant) or "
+            "--keep-clocks (header stamps as they are). Nothing was written")
+    return sweeps
+
+
+def keep_driver_metadata(bag):
+    """The Ouster driver sends the sensor's metadata once, as a string on the topic beside the clouds."""
+    for topic, stream in lidars.items():
+        beside = topic.rsplit("/", 1)[0] + "/metadata"
+        if bag.topics.get(beside, ("",))[0].endswith("std_msgs/msg/String"):
+            for _, msgtype, _, raw in bag.messages([beside]):
+                if (msg := decoded(beside, raw, msgtype)) is None:
+                    continue
+                with open(os.path.join(mav0, stream, "driver_metadata.json"), "w") as f:
+                    f.write(msg.data)
+                streams[topic]["driver_metadata"] = "driver_metadata.json"
+                break
+
+
+try:
+    bag = Bag(args.bag, args.damaged)
+except BagError as e:
+    die(str(e))
+read = {}
+undecodable = 0
+try:
+    kinds = {**dict.fromkeys(images, ("camera", ("sensor_msgs/msg/Image", "sensor_msgs/msg/CompressedImage"), "an image")),
+             **dict.fromkeys(imus, ("imu", ("sensor_msgs/msg/Imu",), "sensor_msgs/msg/Imu")),
+             **dict.fromkeys(lidars, ("lidar", ("sensor_msgs/msg/PointCloud2",), "sensor_msgs/msg/PointCloud2"))}
+    names = {**images, **imus, **lidars}
+    if len(set(names.values())) != len(names):
+        die(f"two topics have the same stream name: {sorted(names.values())}")
+    for topic in names:
+        if topic not in bag.topics:
+            die(f"topic '{topic}' is not in the bag (has: {', '.join(sorted(bag.topics))})")
+        if not bag.topics[topic][0].endswith(kinds[topic][1]):
+            die(f"{topic} is {bag.topics[topic][0]}, not {kinds[topic][2]}")
+        if lidars and bag.topics[topic][1] == 0:
+            die(f"{topic} is in the bag but has no messages")
+    t0, sweeps = None, {}
+    if lidars:
+        if os.path.exists(mav0):
+            die(f"{mav0} exists; choose a new --out")
+        t0 = next((t for _, _, t, _ in bag.messages(names)), 0)
+        sweeps = first_look(bag, t0 + int(args.start * 1e9))
+        begun = True
+    for topic, stream in names.items():
+        kind = kinds[topic][0]
+        os.makedirs(os.path.join(mav0, stream, "data") if kind == "camera" else os.path.join(mav0, stream), exist_ok=True)
+        streams[topic] = {"stream": stream, "kind": kind, "rows": [], "frame_id": "", "zero_stamps": 0, "pairs": [], "prev": None,
+                          "back": 0, "repeat": 0, "max_back": 0, "last_ns": [], "raw": []}
+        if kind == "camera":
+            streams[topic].update({"seen": 0, "encodings": set(), "size": None, "max_value": 0, "written": set()})
+        elif kind == "lidar":
+            streams[topic]["writer"] = LidarWriter(os.path.join(mav0, stream), sweeps[topic], args.intensity_field, args.point_time_zero)
+    keep_driver_metadata(bag)
+    for topic, msgtype, t_recv, raw in bag.messages(names):
+        read[topic] = read.get(topic, 0) + 1
         if t0 is None:
             t0 = t_recv
         rel = (t_recv - t0) * 1e-9
         if rel < args.start or (args.duration > 0 and rel > args.start + args.duration):
             continue
-        s = streams[conn.topic]
-        msg = typestore.deserialize_cdr(raw, conn.msgtype)
-        t = stamp_ns(msg)
-        if t == 0:
-            s["zero_stamps"] += 1
-            if not args.receive_time:
+        s = streams[topic]
+        if (msg := decoded(topic, raw, msgtype)) is None:
+            undecodable += 1
+            continue
+        cloud, last_ns = None, 0
+        if s["kind"] == "lidar":
+            try:
+                cloud = cloud_array(msg)
+                if cloud.dtype != s.setdefault("dtype", cloud.dtype):
+                    raise ScanError("its fields are not those of the first scan")
+                last_ns = last_time_ns(times_of(cloud), s["writer"].sweep_ns)
+            except ScanError as e:
+                s["writer"].unreadable(stamp_ns(msg), str(e))
+                s["raw"].append((stamp_ns(msg), t_recv, None))
                 continue
-            t = t_recv
+        t = stamp_of(topic, msg, t_recv, last_ns)
+        if lidars:
+            s["raw"].append((stamp_ns(msg), t_recv, None))
+        if stamp_ns(msg) == 0:
+            s["zero_stamps"] += 1
+        if t == 0:
+            if s["kind"] == "lidar":
+                s["writer"].unreadable(0, "its stamp is zero")
+            continue
         s["frame_id"] = msg.header.frame_id
+        if s["kind"] == "lidar":
+            try:
+                faulty = s["writer"].add(t, cloud)
+            except ScanError as e:
+                die(f"{topic}: {e}")
+            if not faulty:
+                s["pairs"].append((t_recv, t))
+                s["last_ns"].append(last_ns)
+                s["raw"][-1] = (*s["raw"][-1][:2], t)
+            continue
         s["pairs"].append((t_recv, t))
         if s["prev"] is not None and t <= s["prev"]:
             if t == s["prev"]:
@@ -194,25 +393,44 @@ with Reader(args.bag) as reader:
             else:
                 s["back"] += 1
                 s["max_back"] = max(s["max_back"], s["prev"] - t)
+            if lidars and not args.allow_nonmonotonic:  # not after the whole of a large bag
+                die(f"{topic}: {rel:.3f} s after the start the header stamp {'goes back' if t < s['prev'] else 'repeats'}: the stamp clock was "
+                    f"stepped, reset or stood still. Pass --use-receive-time {topic} to take the time the messages came, --allow-nonmonotonic to "
+                    f"sort the stamps and drop repeats, or convert another part (--start, --duration)")
         s["prev"] = t
         if s["kind"] == "camera":
             s["seen"] += 1
             if (s["seen"] - 1) % max(1, args.every):
                 continue
-            img, enc = decode_image(msg, conn.msgtype)
+            img, enc = decode_image(msg, msgtype)
             s["encodings"].add(enc)
             if len(s["encodings"]) > 1:
-                die(f"{conn.topic}: the image encoding changes within the window ({', '.join(sorted(s['encodings']))})")
+                die(f"{topic}: the image encoding changes within the window ({', '.join(sorted(s['encodings']))})")
             s["size"] = (img.shape[1], img.shape[0])
             if img.dtype == np.uint16:  # how many bits the sensor actually filled (ROS states only the container)
                 s["max_value"] = max(s["max_value"], int(img.max()))
             name = f"{t}.png"
-            cv2.imwrite(os.path.join(mav0, s["stream"], "data", name), img)
+            if not lidars or t not in s["written"]:  # a repeated stamp does not take the place of the picture before it
+                cv2.imwrite(os.path.join(mav0, s["stream"], "data", name), img)
+                s["written"].add(t)
             s["rows"].append((t, name))
         else:
             w, a = msg.angular_velocity, msg.linear_acceleration
             s["rows"].append((t, w.x, w.y, w.z, a.x, a.y, a.z))
+        if lidars:
+            s["raw"][-1] = (*s["raw"][-1][:2], t)
+except BagError as e:
+    die(str(e))
+finally:
+    bag.close()
+damage = bag.finished(read)
 
+
+def rename_images(folder, rows, shift):
+    """Pictures are named by their time: those that move onto the name of another go first."""
+    for t, name in sorted(set(rows), reverse=shift > 0):  # a repeated stamp has one file
+        os.rename(os.path.join(folder, name), os.path.join(folder, f"{t + shift}.png"))
+    return [(t + shift, f"{t + shift}.png") for t, _ in rows]
 
 
 def stamp_report(s):
@@ -238,6 +456,39 @@ def stamp_report(s):
 
 
 summary = {}
+clocks = {}
+for topic, s in streams.items():
+    if not lidars:
+        break
+    received = topic in args.use_receive_time or (s["zero_stamps"] > 0 and args.receive_time)
+    if not s["pairs"]:
+        die(f"{topic}: none of its {len(s['raw'])} messages can be used" + (
+            f"; the first: {s['writer'].faulty[0]['why']}" if s["kind"] == "lidar" and s["writer"].faulty else ""))
+    # Whole ns: a double cannot hold the time of day in ns.
+    way = np.array([r - t for r, t in s["pairs"]], np.int64) - np.array(s["last_ns"] or [0] * len(s["pairs"]), np.int64)
+    shift = int(np.sort(way)[len(way) // 2]) if args.common_clock and not received else 0
+    clocks[s["stream"]] = {"stamps": "receive time" if received else "header.stamp", "first_header_stamp_ns": s["raw"][0][0], "constant_ns": shift,
+                           "receive_minus_stamp_ms": {k: round(float(np.percentile(way, q)) * 1e-6, 3) for k, q in (("p5", 5), ("median", 50), ("p95", 95))}}
+    # A clock that jumps ahead (a GNSS fix, a sync pulse) does not go back or repeat: seen from when the messages came it is elsewhere.
+    # Some may stand alone: a message can be late as well.
+    off = np.flatnonzero(np.abs(way - np.sort(way)[len(way) // 2]) > args.clock_limit_ms * 1e6)
+    clocks[s["stream"]]["off_by_more_than_limit"] = {
+        "messages": len(off), "first_after_s": round((s["pairs"][off[0]][0] - t0) * 1e-9, 3) if len(off) else None,
+        "largest_ms": round(float(np.abs(way - np.sort(way)[len(way) // 2]).max()) * 1e-6, 3)}
+    if s["kind"] == "lidar":
+        s["rows"] = [(t,) for t in s["writer"].finish(shift)]
+    elif s["kind"] == "camera":
+        s["rows"] = rename_images(os.path.join(mav0, s["stream"], "data"), s["rows"], shift)
+    else:
+        s["rows"] = [(r[0] + shift, *r[1:]) for r in s["rows"]]
+    s["pairs"] = [(r, t + shift) for r, t in s["pairs"]]
+    with open(os.path.join(mav0, s["stream"], "stamps.csv"), "w") as f:
+        f.write("#header stamp [ns],receive time [ns],timestamp in data.csv [ns] (empty: not there)\n")
+        there = set()
+        for header, t_recv, t in s["raw"]:
+            t = None if t in there else t  # a repeat, dropped
+            there.add(t)
+            f.write(f"{header},{t_recv},{'' if t is None else t + shift}\n")
 for topic, s in streams.items():
     if not s["rows"]:
         why = f" ({s['zero_stamps']} messages with zero header stamps; --receive-time uses the bag time)" if s["zero_stamps"] else ""
@@ -255,7 +506,18 @@ for topic, s in streams.items():
             "rate_hz": round(rate(ts), 3), "frame_id": s["frame_id"],
             "time": "bag receive time (header stamps zero)" if s["zero_stamps"] and args.receive_time else "header.stamp",
             "stamps": stamps, "kind": s["kind"]}
-    if s["kind"] == "camera":
+    if lidars:
+        c = clocks[s["stream"]]
+        info["time"] = c["stamps"] + (f" + {c['constant_ns']} ns (--common-clock)" if c["constant_ns"] else "")
+        c["drift_ppm"] = stamps["drift_ppm"]
+    if s["kind"] == "lidar":
+        info.update(s["writer"].info())
+        if s.get("driver_metadata"):
+            info["driver_metadata"] = s["driver_metadata"]
+        with open(os.path.join(d, "sensor.yaml"), "w") as f:
+            f.write(f"sensor_type: lidar\nrate_hz: {info['rate_hz']}\ncomment: \"{topic} frame_id {s['frame_id']}, {info['rows']} rows x "
+                    f"{info['columns']} columns; point time: {info['point_time']}; ring: {info['ring']}; intensity: {info['intensity']}\"\n")
+    elif s["kind"] == "camera":
         with open(os.path.join(d, "data.csv"), "w") as f:
             f.write("#timestamp [ns],filename\n")
             for t, name in s["rows"]:
@@ -324,6 +586,60 @@ for name, info in summary.items():
                         "(sorted, repeats dropped: --allow-nonmonotonic)")
     if st.get("gaps_over_3_periods"):
         warnings.append(f"{name}: {st['gaps_over_3_periods']} gaps over 3 nominal periods (largest {st['largest_gap_ms']} ms)")
+for topic, s in streams.items():
+    if s["kind"] != "lidar":
+        continue
+    name, w = s["stream"], s["writer"]
+    if w.faulty:
+        first = w.faulty[0]
+        warnings.append(f"{name}: {len(w.faulty)} of {w.received} scans are faulty and not in data.csv (kept in points/ as recorded where they "
+                        f"could be read); the first: message {first['message']}, {first['why']}")
+    if w.incomplete:
+        warnings.append(f"{name}: {len(w.incomplete)} scans lack more than a tenth of their columns, the first: message "
+                        f"{w.incomplete[0]['message']} ({w.incomplete[0]['missing_share']:.0%}); they are in data.csv")
+    if w.points and w.brightest == 0 and args.intensity_field != "none":
+        warnings.append(f"{name}: field {args.intensity_field} is 0 for every point. The Ouster driver writes that for a profile without signal "
+                        "(RNG15_RFL8_NIR8); --intensity-field reflectivity takes the reflectivity instead")
+    if len(w.sizes) > 1:
+        warnings.append(f"{name}: scans of different sizes: {', '.join(f'{n} of {r} x {c}' for (r, c), n in w.sizes.items())}")
+    if args.point_time_zero and summary[name]["point_time"].startswith("none"):
+        warnings.append(f"{name}: the points have no time (--point-time-zero): the motion during a scan is not corrected")
+    if args.no_ring and summary[name]["ring"].startswith("none"):
+        warnings.append(f"{name}: the points have no ring (--no-ring)")
+    if args.intensity_field != "intensity":
+        warnings.append(f"{name}: the intensity is {summary[name]['intensity']} (--intensity-field)")
+if lidars:
+    for name, c in clocks.items():
+        off = c["off_by_more_than_limit"]
+        if off["messages"]:
+            warnings.append(f"{name}: {off['messages']} messages have a stamp more than {args.clock_limit_ms:g} ms away from where the others are, seen from "
+                            f"when they came (up to {off['largest_ms']:.1f} ms, the first {off['first_after_s']} s after the start): single ones came "
+                            "late; many in a row mean that the clock jumped, and one constant cannot serve both sides. Convert the parts one by "
+                            "one (--start, --duration)")
+        if c["stamps"] == "receive time":
+            warnings.append(f"{name}: timed by when the messages came (--use-receive-time), not by the sensor")
+    if args.common_clock:
+        warnings.append("the streams were brought onto one clock (--common-clock), each moved by one constant: "
+                        + ", ".join(f"{n} {c['constant_ns'] * 1e-9:.6f} s" for n, c in clocks.items())
+                        + ". How long the messages were on their way is still in the times")
+    elif args.keep_clocks:
+        warnings.append("header stamps were kept although the streams' clocks may differ (--keep-clocks)")
+    # As for camera and IMU below: a drift between two clocks moves their offset during the recording.
+    for n in lidars.values():
+        for m, i in summary.items():
+            a, b = summary[n]["stamps"], i["stamps"]
+            if m not in lidars.values() and a["drift_ppm"] is not None and b["drift_ppm"] is not None:
+                halves_ms = abs(a["drift_ppm"] - b["drift_ppm"]) * 1e-6 * min(a["span_s"], b["span_s"]) / 2 * 1e3
+                if halves_ms > 5.0:
+                    warnings.append(f"{n} vs {m}: relative drift {a['drift_ppm'] - b['drift_ppm']:.1f} ppm moves the offset by {halves_ms:.1f} ms "
+                                    "between the halves (LiDAR-IMU allows 5 ms)")
+if damage is not None:
+    damage["undecodable_messages"] = undecodable
+    lost = damage["missing_messages"]
+    warnings.append("read from a damaged bag (--damaged): " + "; ".join(damage["reasons"] or ["nothing was found wrong"]) + ". Read: "
+                    + "; ".join(damage["read_up_to"]) + ". Missing messages: "
+                    + (", ".join(f"{t} {n}" for t, n in lost.items()) if lost else "not known")
+                    + (f"; {undecodable} could not be decoded" if undecodable else ""))
 cams = [n for n, i in summary.items() if i["kind"] == "camera"]
 imu_streams = [n for n, i in summary.items() if i["kind"] == "imu"]
 for c in cams:
@@ -342,11 +658,21 @@ for c in cams:
 for info in summary.values():
     del info["kind"]
 
+sequence = {"converter": CONVERTER, "bag": os.path.abspath(args.bag), "bag_metadata_sha256": bag.metadata_sha256,
+            "window": {"start_s": args.start, "duration_s": args.duration}, "image_every": args.every,
+            "streams": summary, "warnings": warnings, "seconds": round(time.time() - t_wall, 1)}
+if new_form:
+    sequence = {"schema": SCHEMA, **sequence, "damaged": damage}
+if lidars:
+    sequence["clock"] = {"mode": "common clock" if args.common_clock else "header stamps, kept apart" if args.keep_clocks else "header stamps",
+                         "limit_ms": args.clock_limit_ms, "streams": clocks,
+                         "note": "receive_minus_stamp_ms is after a LiDAR scan's last column, before the constant; the driver's timestamp_mode "
+                                 "is not in the clouds"}
+    sequence["choices"] = {"point_time_zero": args.point_time_zero, "no_ring": args.no_ring, "intensity_field": args.intensity_field,
+                           "use_receive_time": args.use_receive_time, "damaged": args.damaged}
 os.makedirs(args.out, exist_ok=True)
 with open(os.path.join(args.out, "sequence.json"), "w") as f:
-    json.dump({"converter": CONVERTER, "bag": os.path.abspath(args.bag), "bag_metadata_sha256": meta_sha,
-               "window": {"start_s": args.start, "duration_s": args.duration}, "image_every": args.every,
-               "streams": summary, "warnings": warnings, "seconds": round(time.time() - t_wall, 1)}, f, indent=1)
+    json.dump(sequence, f, indent=1)
 for name, info in summary.items():
     print(f"{name}: {info['messages']} messages, {info['rate_hz']} Hz, {info['time']}"
           + (f", {info.get('accel_note')}" if info.get("accel_note") else "")

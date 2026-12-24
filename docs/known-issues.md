@@ -17,6 +17,16 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-50 Two pictures with the same stamp: with `--allow-nonmonotonic` the converter keeps the second one under the time of the first — open, found 2026-12-24
+
+- **Where**: `scripts/convert/rosbag2_camera_imu.py`, a camera + IMU conversion (without `--lidar`) with `--allow-nonmonotonic`. Without that option such a bag is refused. In 1.4 as in 1.5.
+- **What happens**: the option says that repeated stamps are dropped. `data.csv` has one row for the two pictures, but the later picture is written over the file of the first. One of
+  the two has a wrong stamp, and nothing says which was kept. The warning counts the repeats.
+- **Shown** (synthetic): ten pictures, the fifth with the stamp of the fourth: nine rows, nine files, and the file of the shared stamp holds the fifth picture, in both versions.
+- **Not seen on a recording of the rig.** What it does to a camera + IMU result is not measured.
+- With `--lidar` the first picture is kept (tested).
+- **Next**: keep the first picture there too, with a test.
+
 ## KI-49 The cross-check of the three results has not been seen on real data, and one of the three cannot be made on the simple page — open, new in the next version, 2026-12-24
 
 - **What it is**: with camera + IMU, LiDAR + IMU and LiDAR + camera in use for the same sensors, `mscal status` and **All three** on the simple page say how far the camera of its own

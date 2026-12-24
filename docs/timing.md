@@ -89,6 +89,11 @@ Consequences:
   `--allow-nonmonotonic` is given, and warns when a camera and an IMU differ by 50 ms or more (the
   camera–IMU shift search covers ±100 ms by default) or drift apart by more than the 5 ms halves check.
   This is a rough indication from the bag, not a time calibration.
+- **With a LiDAR in the bag** (converter 1.5, `--lidar`) clocks that differ by more than 0.1 s stop the conversion before it writes. `--common-clock` keeps
+  each sensor's own stamps and intervals and adds one constant per stream: the median of receive time minus stamp, for a LiDAR minus the time
+  of its last column as well, because a scan is sent when it is complete. The time a message was on its way remains, and so does drift; both constants and
+  drift are in `sequence.json`. **A time offset calculated from such a folder holds the difference of these delays.** It cannot be compared with one from
+  header stamps, e.g. of an earlier camera + IMU result. An Ouster on its internal oscillator counts from power-on, so it always needs this.
 
 ## What the device software snapshot says (2026-10-29)
 
