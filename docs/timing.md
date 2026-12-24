@@ -94,6 +94,8 @@ Consequences:
   of its last column as well, because a scan is sent when it is complete. The time a message was on its way remains, and so does drift; both constants and
   drift are in `sequence.json`. **A time offset calculated from such a folder holds the difference of these delays.** It cannot be compared with one from
   header stamps, e.g. of an earlier camera + IMU result. An Ouster on its internal oscillator counts from power-on, so it always needs this.
+- **With the LiDAR in an `.osf`** (converter 1.6) the same holds, with the times its packets reached the computer that wrote the file. The file does not say which
+  computer that was, so `--common-clock` needs the user's statement `--osf-same-computer`; the dataset keeps it.
 
 ## What the device software snapshot says (2026-10-29)
 

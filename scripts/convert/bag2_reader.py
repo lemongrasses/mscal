@@ -109,6 +109,10 @@ class Bag:
             self._reader.close()
             self._reader = None
 
+    def span(self):
+        """Receive times of the first and the last message [ns]; None for a damaged bag."""
+        return (self._reader.start_time, self._reader.end_time) if self._reader is not None else None
+
     def messages(self, topics, start=None):
         """(topic, message type, receive time [ns], bytes) in the order of the recording; `start`: from this receive time on."""
         if not self.damaged:

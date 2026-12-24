@@ -84,6 +84,26 @@ messages, and stops with a sentence that names what to do:
   busy with other work, 0.2 GB of memory, and gave 1.4 GB. By that, eight minutes need about 7 to 12 minutes and 34 GB of disk there. On the Jetson it
   is not measured.
 
+### The LiDAR in an .osf file
+
+```
+python3 -m pip install --only-binary=:all: --no-deps --target <ouster dir> ouster-sdk==2.0.0     # once
+python3 -I scripts/convert/rosbag2_camera_imu.py --pkgs <rosbags dir> --ouster-pkgs <ouster dir> --out <new dir> \
+    --lidar-osf scans.osf=lidar0 --bag <bag dir> --imu /openrtk330/imu/data_raw=imu0 --osf-same-computer --common-clock
+```
+
+With **`--osf-same-computer` you state that the `.osf` and the bag were recorded on the same computer at the same time.** The file does not say so itself.
+If it is not true, the LiDAR's times are wrong and nothing can notice it, except when the two have no time in common. Without a bag, leave out `--bag`,
+`--imu` and this option.
+
+| It says | What to do |
+|---|---|
+| does not say on which computer it was written | `--osf-same-computer` if that is true. `--keep-clocks` only if every sensor keeps the time of day itself (PTP, or sync pulse with NMEA) |
+| No common time | The two do not belong together, or the computer's clock was not set |
+| 37 s, 18 s | The clocks keep different time scales (TAI, GPS). `--common-clock` with `--osf-same-computer` brings them together |
+| no 'intensity' | `--intensity-field reflectivity` |
+| is damaged | Copy it again. `--damaged` reads what is readable |
+
 ## 3. Import and check the time quality
 
 ```

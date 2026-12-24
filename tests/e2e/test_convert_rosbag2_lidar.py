@@ -32,6 +32,8 @@ ALL = ["--lidar", LIDAR + "=lidar0", "--imu", IMU + "=imu0", "--image", IMAGE + 
 
 
 class Test:
+    topics = ALL  # what is converted when a test does not say
+
     def __init__(self, cli):
         self.cli, self.root = cli, cli.root
 
@@ -41,19 +43,20 @@ class Test:
     def bag(self, name, **options):
         return self.path(name), write_bag(self.path(name), STORE, **options)
 
-    def convert(self, bag, name, *options, topics=ALL):
+    def convert(self, bag, name, *options, topics=None):
         out = self.path(name)
-        r = subprocess.run([sys.executable, "-I", CONVERT, *(["--pkgs", pkgs] if pkgs else []), "--bag", bag, "--out", out, *topics, *options],
+        topics = self.topics if topics is None else topics
+        r = subprocess.run([sys.executable, "-I", CONVERT, *(["--pkgs", pkgs] if pkgs else []), *(["--bag", bag] if bag else []), "--out", out, *topics, *options],
                            capture_output=True, text=True)
         return out, r
 
-    def converted(self, bag, name, *options, topics=ALL):
+    def converted(self, bag, name, *options, topics=None):
         out, r = self.convert(bag, name, *options, topics=topics)
         check(r.returncode == 0, f"{name}: converts ({r.stderr.strip()[-500:]})")
         with open(os.path.join(out, "sequence.json")) as f:
             return out, json.load(f)
 
-    def refused(self, bag, name, words, *options, topics=ALL, written=False):
+    def refused(self, bag, name, words, *options, topics=None, written=False):
         out, r = self.convert(bag, name, *options, topics=topics)
         check(r.returncode != 0, f"{name}: refused")
         check("Traceback" not in r.stderr, f"{name}: {r.stderr[-800:]}")
@@ -311,11 +314,17 @@ def bad_bags(t):
 
 
 def calibration(t):
-    """The LiDAR + IMU step on a converted recording; the LiDAR's clock counts from power-on. That the step reads it and runs is what is
-    claimed. The limits below are regression guards for the times (a wrong constant would show), not accuracies."""
-    cli = t.cli
+    """The LiDAR's clock counts from power-on."""
     bag, _ = t.bag("drive", seconds=16.0, rows=16, lidar_zero=UPTIME0)
     out, _ = t.converted(bag, "drive_out", "--common-clock")
+    # Both streams keep how long their messages were on their way: 1 ms for the IMU, 4 ms and a last column (100 / 512 ms) for the LiDAR.
+    solved(t, out, 1e-3 - 4e-3 - 0.1 / 512)
+
+
+def solved(t, out, expected):
+    """The LiDAR + IMU step on a converted recording of 16 s, brought onto one clock; expected: the time offset [s]. That the step reads it and runs is
+    what is claimed. The limits below are regression guards for the times (a wrong constant would show), not accuracies."""
+    cli = t.cli
     cli("init", cli.ws)
     for name, role in (("ouster", "lidar"), ("openrtk330", "imu"), ("basler", "camera")):
         cli("sensor", "add", name, "--role", role)
@@ -328,8 +337,6 @@ def calibration(t):
     run = cli.latest_run()
     check(run["status"] == "succeeded", run["message"])
     pose, shift = run["result"]["T_imu_lidar"], run["result"]["timeshift_lidar_imu_s"]
-    # Both streams keep how long their messages were on their way: 1 ms for the IMU, 4 ms and a last column (100 / 512 ms) for the LiDAR.
-    expected = 1e-3 - 4e-3 - 0.1 / 512
     turned = np.degrees(np.arccos(np.clip((np.trace(np.array(pose["rotation"]).T @ R_IL) - 1) / 2, -1, 1)))
     moved = np.linalg.norm(np.array(pose["translation"]) - T_IL)
     check(abs(shift - expected) < 1e-3 and turned < 0.5 and moved < 0.02, (shift, expected, turned, moved))

@@ -1,6 +1,6 @@
 # Tests that may be skipped in scripts/ci_local.sh, and when. Any other skipped test fails its job (scripts/ci_report.py).
 # <when> <test>. always: needs a variable that is set by hand. The others: what a machine does not have
-# (no-rosbags: also a `rosbags` too old for the tests).
+# (no-rosbags: also a `rosbags` too old for the tests; no-ouster: no ouster-sdk, MSCAL_OUSTER_PKGS).
 always Gui.CaptureWindowEurocScreenshot
 always Gui.GuideFirstCalibration
 always Gui.ScreenshotWorkspaceTabs
@@ -24,5 +24,7 @@ no-ros2 Ros2.TheListenerReceivesFromARunningDriver
 no-rosbags e2e_convert_rosbag1
 no-rosbags e2e_convert_rosbag2
 no-rosbags e2e_convert_rosbag2_lidar
+no-rosbags e2e_convert_osf
+no-ouster e2e_convert_osf
 no-rosbags e2e_rig_system
 no-rosbags e2e_rosbag_params

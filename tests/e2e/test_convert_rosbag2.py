@@ -338,7 +338,7 @@ def main():
             check(seq["streams"][c]["pixel_format"] == fmt, seq["streams"][c])
         check(seq["streams"]["cam1"]["encodings"] == ["bayer_rggb8"], seq["streams"]["cam1"])
         # Stamp report: header 3 ms / 1 ms before the receive time, one clock, no warnings.
-        check(seq["converter"] == "rosbag2_camera_imu 1.5" and seq["warnings"] == [], seq["warnings"])
+        check(seq["converter"] == "rosbag2_camera_imu 1.6" and seq["warnings"] == [], seq["warnings"])
         check(cam["stamps"]["stamp_minus_receive_ms"]["median"] == -3.0 and cam["stamps"]["backwards"] == 0, cam["stamps"])
         check(imu["stamps"]["stamp_minus_receive_ms"]["median"] == -1.0 and abs(imu["stamps"]["drift_ppm"]) < 0.5, imu["stamps"])
         check(imu["stamps"]["gaps_over_3_periods"] == 0, imu["stamps"])
@@ -385,7 +385,7 @@ def main():
         # how wide the camera-IMU time-shift search must be (nothing assumed synchronised).
         cli("dataset", "import", out_c, "--reader", "euroc_asl", "--bind", "cam0=basler", "--bind", "imu0=openrtk330")
         out = cli("dataset", "timing", "latest")
-        check("converted by rosbag2_camera_imu 1.5" in out and "finding: converter: cam0 vs imu0" in out, out)
+        check("converted by rosbag2_camera_imu 1.6" in out and "finding: converter: cam0 vs imu0" in out, out)
         check("set the camera-IMU task's max_shift_s to at least 0.13 s" in out, out)
         rep = json.loads(cli("dataset", "timing", "latest", "--json"))
         check(rep["converter"]["streams"]["imu0"]["drift_ppm"] > 19, rep["converter"])

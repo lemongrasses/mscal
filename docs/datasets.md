@@ -56,7 +56,27 @@ into the same folder in the same pass. How to call it: [the guide](guide/rig-rec
 **Evidence.** *Synthetic:* `tests/e2e/test_convert_rosbag2_lidar.py`, every point compared with what the bag was made from; the LiDAR + IMU step runs
 on the result. *Real Ouster, not the rig's:* the two bags of Koide's LiDAR–camera set (K. Koide, AIST, Zenodo 7777354, CC BY 4.0; 32 rows, no IMU), compared by a
 separate script on 2026-12-24: 9 916 269 points identical; 3 of 556 scans faulty. **There is no recording of the rig's LiDAR yet:** its driver version,
-point type, clock and 64 or 128 rows from a real sensor are not tested. Ouster's `.osf` files are not read.
+point type, clock and 64 or 128 rows from a real sensor are not tested.
+
+### From an Ouster .osf
+
+`--lidar-osf scans.osf=lidar0` (1.6) takes the scans from an `.osf` file, alone or beside a bag's camera and IMU. Same files, same rules, with these differences:
+
+- **Frame.** The points are in `os_lidar`, as the ROS 2 driver sends them by default, or in `os_sensor` with `--osf-frame os_sensor`. `sequence.json`
+  (`frame_id`) and `sensor.yaml` name it in every case. A result calculated from the folder is for that frame.
+- `points/` has the names of the driver's clouds (`intensity` is the sensor's signal) and the sensor's own number types. A second return is only there.
+- `osf_metadata.json` is the sensor's description from the file; it has the serial number.
+- `sequence.json` has `"schema": "mscal.sequence/3"`: as `/2`, with `osf` at the stream. Without a bag `bag` is null.
+- Not used, and said so: poses and a mounting that another program wrote into the file, the LiDAR's own IMU.
+
+It needs `ouster-sdk` 2.x. Its source is under BSD 3-Clause; the pip wheel is also under Ouster's freeware EULA. It is installed by the user, in a folder of its own;
+it is not part of mscal or its package, and nothing is copied from it.
+
+**Evidence.** *Synthetic:* `tests/e2e/test_convert_osf.py`: one scene through a bag and through an `.osf` gives the same points in the same frame.
+*Real recordings, compared with the library by a separate script, 2026-12-25:* six files of OS1 sensors with 32, 64 and 128 rows, two whole, of the
+others twice 30 s: 194 486 613 points identical in place, time, ring and values. A seventh, without its index, is refused; with `--damaged` 30 s of
+it were the same as in its repaired copy. None of the scans compared was faulty, so faults are tested on synthetic files only.
+**No `.osf` recorded together with a camera and IMU bag exists yet**, so bringing the two onto one clock is synthetic too. Which OS1 goes on the rig is not known.
 
 ## Licenses
 
