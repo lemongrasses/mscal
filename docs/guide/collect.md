@@ -95,8 +95,12 @@ a camera drawn on the wrong side means something is wrong, whatever the checks s
 - **Dashed**: trust the distance less; the note says why.
 - **Grey**: the result did not pass or is out of date. It is not a calibration.
 
-**All three.** This button stands beside the steps when a LiDAR + camera result is in use. That result is not made on this page (**Advanced…** or a
-terminal). It asks whether the three results fit together: camera + IMU says where the camera is, and LiDAR + IMU with LiDAR + camera says it a second
+**All three.** This button stands beside the steps when two of the three results camera + IMU, LiDAR + IMU and LiDAR + camera are in use.
+
+*With two of them* it says **Two of three** and draws the rig as they give it. What no result holds is dashed: it is worked out from the other two, not measured, and it is as
+wrong as they are. *Details* has it in numbers. This is the usual state after steps 2 and 3; nothing is wrong.
+
+*With all three* (LiDAR + camera is not made on this page, but under **Advanced…** or in a terminal) it asks whether the three results fit together: camera + IMU says where the camera is, and LiDAR + IMU with LiDAR + camera says it a second
 time, by way of the LiDAR. The page draws the camera twice, in blue where its own result has it and as an orange outline through the LiDAR, and says how far
 the two are apart, as an angle and a distance.
 
@@ -108,7 +112,7 @@ the two are apart, as an angle and a distance.
 - Two errors it does not show in full: one in the camera's own calibration, which two of the results share, can partly cancel; and where the LiDAR's own origin is drops
   out completely.
 - The dates are those of the computing, not of the recording. If a sensor was moved between the recordings, the gap contains that too.
-- **Not compared**: the sentence says why: a result is missing, did not pass, or belongs to another sensor. Only results in use count;
+- **Not compared**: something is wrong with a result, and the sentence says what: it did not pass, cannot be read, or is of other sensors. Only results in use count;
   a calibration imported from another program does not.
 
 *Details* has the gap along the IMU's axes and the time between LiDAR and camera, worked out from the other two; it holds only if both recordings were timed in the

@@ -214,8 +214,27 @@ TEST_F(Loop, TheThirdIsWorkedOutFromTwoAndSaysSo) {
     EXPECT_FALSE(c.gap.has_value());
     ASSERT_TRUE(c.worked_out.has_value());
     EXPECT_LT(apart(*c.worked_out, there), 1e-12);
+    // Drawn where the rig has them, whichever of the two is the one worked out.
+    ASSERT_EQ(c.sensors.size(), 2u);
+    for (std::size_t k = 0; k < 2; ++k) {
+      const OnRig& on = k == 0 ? kRig.lidar : kRig.camera;
+      const V3 place = kRig.imu.seen(on.origin);
+      EXPECT_EQ(c.sensors[k].name, k == 0 ? "LiDAR" : "camera");
+      EXPECT_EQ(c.sensors[k].worked_out, c.missing_kind == (k == 0 ? "lidar_imu" : "camera_imu"));
+      for (std::size_t a = 0; a < 3; ++a) {
+        V3 end = on.origin;
+        for (std::size_t i = 0; i < 3; ++i) end[i] += on.axes[a][i];
+        const V3 tip = kRig.imu.seen(end);
+        for (std::size_t i = 0; i < 3; ++i) {
+          EXPECT_NEAR(c.sensors[k].place[i], place[i], 1e-9) << c.missing_kind << k;
+          EXPECT_NEAR(c.sensors[k].axes[a][i], tip[i] - place[i], 1e-9) << c.missing_kind << k << a;
+        }
+      }
+    }
     EXPECT_TRUE(says(c, "Worked out from the other two, not measured")) << joined(c);
-    EXPECT_TRUE(says(c, "There is no ")) << joined(c);
+    EXPECT_EQ(c.sentence.rfind("Two of three. No ", 0), 0u) << c.sentence;
+    EXPECT_NE(c.sentence.find("worked out from the other two, not measured"), std::string::npos) << c.sentence;
+    EXPECT_EQ(c.sentence.find("cannot"), std::string::npos) << c.sentence;
   }
 }
 

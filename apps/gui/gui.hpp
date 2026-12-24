@@ -915,7 +915,7 @@ class CollectBars : public QWidget {
 
 // Camera, IMU and LiDAR in the IMU's axes, in the three views of PoseView, from engine::LoopClosure as it is: the camera filled where its
 // own result has it, and an orange outline where the other two put it. The gap is to scale, never made larger: where it is too small to be
-// seen, the number says it.
+// seen, the number says it. With two results of the three, the rig they give; what is worked out from them is dashed.
 class LoopView : public QWidget {
   Q_OBJECT
  public:
@@ -962,7 +962,7 @@ class SimplePage : public Page {
   // Also used by tests.
   Stage stage() const { return stage_; }
   void choose(engine::CollectKind kind);
-  void choose_all_three();  // whether the results that hold a mounting agree; offered when a LiDAR + camera result is in use
+  void choose_all_three();  // whether the results that hold a mounting agree; offered with two of the three in use
   void start_or_stop();
   void compute();
   void use_result();

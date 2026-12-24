@@ -525,7 +525,11 @@ void SimplePage::refresh() {
     b->setText(QString("  %1  %2%3  ").arg(++n).arg(name_of(k), !s ? "" : s->reasons.empty() ? done : unusable(*s) ? "  ✗ do not use" : "  – out of date"));
     b->setChecked(k == kind_ && !all_three_);
   }
-  const bool offered = std::any_of(slots_.begin(), slots_.end(), [](const auto& s) { return s.slot_key.rfind("lidar_camera:", 0) == 0; });
+  int kinds = 0;
+  for (const char* kind : {"camera_imu:", "lidar_imu:", "lidar_camera:"}) {
+    kinds += std::any_of(slots_.begin(), slots_.end(), [&](const auto& s) { return s.slot_key.rfind(kind, 0) == 0; });
+  }
+  const bool offered = kinds >= 2;
   all_three_ = all_three_ && offered;
   together_->setVisible(offered), together_->setChecked(all_three_);
   source_label_->setText(!engine_ ? "" : settings_.live ? "Live sensors" : "Recording: " + QDir(qs(settings_.recording)).dirName());
@@ -566,6 +570,9 @@ void SimplePage::show_all_three() {
   if (c.gap) {
     loop_->set_loop(c), picture_->setCurrentWidget(loop_);
     say(qs(c.gap_text) + " apart", Tone::Figure, engine::kLoopMeaning, notes);
+  } else if (c.worked_out) {
+    loop_->set_loop(c), picture_->setCurrentWidget(loop_);
+    say("Two of three", Tone::Figure, qs(c.missing) + " The dashed part is worked out from the other two, not measured. With all three, this page compares them.", notes);
   } else {
     view_->set_text("Camera, IMU and LiDAR are drawn here\nonce their three results can be compared");
     say("Not compared", Tone::Attention, qs(c.sentence), notes);

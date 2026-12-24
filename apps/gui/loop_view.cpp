@@ -100,11 +100,15 @@ std::vector<std::pair<QRectF, QString>> LoopView::names(std::size_t side) const 
     taken.push_back(r);
     if (!s.through_lidar) all.emplace_back(r.center(), qs(s.name));
   }
-  std::vector<QPointF> lines;  // points along the ways between the sensors
-  for (const auto& a : loop_.sensors) {
-    const auto from = std::find_if(loop_.sensors.begin(), loop_.sensors.end(), [](const auto& s) { return s.name == "LiDAR"; });
-    const QPointF p = a.through_lidar && from != loop_.sensors.end() ? place(side, from->place) : imu, q = place(side, a.place);
+  std::vector<QPointF> lines;  // points along the ways between the sensors, all that draw_side() draws
+  const auto line = [&](const QPointF& p, const QPointF& q) {
     for (int i = 0; i <= 100; ++i) lines.push_back(p + i / 100.0 * (q - p));
+  };
+  const auto lidar = std::find_if(loop_.sensors.begin(), loop_.sensors.end(), [](const auto& s) { return s.name == "LiDAR"; });
+  for (const auto& s : loop_.sensors) {
+    const QPointF at = place(side, s.place);
+    if (!s.through_lidar) line(imu, at);
+    if (lidar != loop_.sensors.end() && (s.through_lidar || loop_.state == engine::LoopState::TwoOfThree)) line(place(side, lidar->place), at);
   }
   std::vector<std::pair<QRectF, QString>> out;
   for (const auto& [at, name] : all) {
@@ -140,12 +144,14 @@ void LoopView::draw_side(QPainter& g, std::size_t side) const {
   // The two ways to the camera: its own result, and by way of the LiDAR.
   const engine::LoopSensor *lidar = nullptr, *own = nullptr, *through = nullptr;
   for (const auto& s : loop_.sensors) (s.name == "LiDAR" ? lidar : s.through_lidar ? through : own) = &s;
-  const auto way = [&](const QPointF& a, const QPointF& b, QColor colour, double w) {
-    g.setPen(QPen(colour, w, Qt::SolidLine, Qt::RoundCap)), g.drawLine(a, b);
+  const auto way = [&](const QPointF& a, const QPointF& b, QColor colour, bool dashed) {
+    g.setPen(QPen(colour, 1.5, dashed ? Qt::DashLine : Qt::SolidLine, Qt::FlatCap)), g.drawLine(a, b);
   };
-  if (own) way(imu, place(side, own->place), kCamera, 1.5);
-  if (lidar) way(imu, place(side, lidar->place), kLidar, 1.5);
-  if (lidar && through) way(place(side, lidar->place), place(side, through->place), kThrough, 1.5);
+  const bool two = loop_.state == engine::LoopState::TwoOfThree;
+  if (own) way(imu, place(side, own->place), kCamera, own->worked_out);
+  if (lidar) way(imu, place(side, lidar->place), kLidar, lidar->worked_out);
+  if (lidar && through) way(place(side, lidar->place), place(side, through->place), kThrough, false);
+  if (two && lidar && own) way(place(side, lidar->place), place(side, own->place), kQuiet, loop_.missing_kind == "lidar_camera");
 
   // The farthest first. The outline of the camera through the LiDAR lies over the filled one, or it could not be seen.
   std::vector<const engine::LoopSensor*> order;
@@ -157,12 +163,16 @@ void LoopView::draw_side(QPainter& g, std::size_t side) const {
     const auto parts = body(*s, side, at, z);
     QColor fill = ink(*s);
     fill.setAlpha(90);
-    g.setPen(QPen(ink(*s), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    g.setBrush(s->through_lidar ? QBrush(Qt::NoBrush) : QBrush(fill));
+    g.setPen(s->worked_out ? QPen(ink(*s), 2, Qt::CustomDashLine, Qt::FlatCap, Qt::RoundJoin) : QPen(ink(*s), 2, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    if (s->worked_out) {
+      QPen p = g.pen();
+      p.setDashPattern({2.5, 1.5}), g.setPen(p);
+    }
+    g.setBrush(s->through_lidar || s->worked_out ? QBrush(Qt::NoBrush) : QBrush(fill));
     if (s->name == "camera") {
       g.drawPolygon(parts.front());
       for (std::size_t i = 1; i + 1 < parts.size(); ++i) g.drawLine(parts[i][0], parts[i][1]);
-      if (!s->through_lidar) g.setBrush(ink(*s));
+      if (!s->through_lidar && !s->worked_out) g.setBrush(ink(*s));
       g.drawPolygon(parts.back());
     } else {
       g.drawPolygon(parts[0]), g.drawPolygon(parts[1]);
@@ -207,16 +217,23 @@ void LoopView::draw_words(QPainter& g) const {
     g.drawText(QRectF(at.left() + in, y, at.width() - in, line), Qt::AlignLeft | Qt::AlignVCenter, t);
     y += line;
   };
-  text("The camera, placed twice", kWords, 0, true);
+  const bool two = loop_.state == engine::LoopState::TwoOfThree;
+  text(two ? "The rig, from two results" : "The camera, placed twice", kWords, 0, true);
   const auto patch = [&](const QColor& c, bool filled) {
     QColor fill = c;
     fill.setAlpha(filled ? 90 : 0);
     const double h = std::min(12.0, line - 4);
     g.setPen(QPen(c, 2)), g.setBrush(fill), g.drawRect(QRectF(at.left() + 1, y + (line - h) / 2, 18, h));
   };
-  patch(kCamera, true), text("from camera + IMU", kWords, 28);
-  patch(kThrough, false), text("through the LiDAR", kWords, 28);
-  draw_gap(g, {at.left() + 3, y + line / 2}, {at.left() + 17, y + line / 2}), text("the gap, where it is wide enough", kWords, 28);
+  if (two) {
+    const auto stroke = [&](Qt::PenStyle style) { g.setPen(QPen(kWords, 2, style, Qt::FlatCap)), g.drawLine(QPointF(at.left() + 1, y + line / 2), QPointF(at.left() + 23, y + line / 2)); };
+    stroke(Qt::SolidLine), text("from a result", kWords, 32);
+    stroke(Qt::DashLine), text("worked out from the other two,", kWords, 32), text("not measured", kWords, 32);
+  } else {
+    patch(kCamera, true), text("from camera + IMU", kWords, 28);
+    patch(kThrough, false), text("through the LiDAR", kWords, 28);
+    draw_gap(g, {at.left() + 3, y + line / 2}, {at.left() + 17, y + line / 2}), text("the gap, where it is wide enough", kWords, 28);
+  }
   y += line / 2;
   text("Distances are to scale,", kQuiet), text("the sensors' size is not.", kQuiet);
   // The largest of 1, 2 or 5 times a power of ten that fits.

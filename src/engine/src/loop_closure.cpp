@@ -109,6 +109,13 @@ void add_times(LoopClosure& c, const LoopResult& ci, const LoopResult& li) {
                       " ms, if both recordings were timed in the same way. LiDAR + camera holds no time shift");
 }
 
+// The rows of R are the sensor's axes in the IMU's.
+LoopSensor drawn(const char* name, const Mounting& sensor_from_imu) {
+  LoopSensor s;
+  s.name = name, s.place = place_of(sensor_from_imu), s.axes = sensor_from_imu.R;
+  return s;
+}
+
 LoopClosure compared(const LoopResult& ci, const LoopResult& li, const LoopResult& lc) {
   LoopClosure c;
   const std::vector<const LoopResult*> slots{&ci, &li, &lc};
@@ -119,9 +126,9 @@ LoopClosure compared(const LoopResult& ci, const LoopResult& li, const LoopResul
   }
   c.state = LoopState::Compared;
   c.gap = loop_gap(*ci.mounting, *lc.mounting, *li.mounting);
-  // The rows of R are the sensor's axes in the IMU's.
   const Mounting through = composed(*lc.mounting, *li.mounting);
-  c.sensors = {{"LiDAR", false, place_of(*li.mounting), li.mounting->R}, {"camera", false, c.gap->direct, ci.mounting->R}, {"camera", true, c.gap->through_lidar, through.R}};
+  c.sensors = {drawn("LiDAR", *li.mounting), drawn("camera", *ci.mounting), drawn("camera", through)};
+  c.sensors.back().through_lidar = true;
   const std::string apart = c.gap_text = fmt("%.2f°", c.gap->turn_deg) + " and " + mm(c.gap->distance_m);
   c.sentence = "The camera from its own result and the camera through the LiDAR are " + apart + " apart. " + kLoopMeaning;
   std::string old;
@@ -159,18 +166,21 @@ LoopClosure of_others(const std::vector<const LoopResult*>& results) {
 LoopClosure two(const LoopResult& a, const LoopResult& b, const Kind& missing, const std::vector<LoopResult>& others) {
   LoopClosure c;
   c.state = LoopState::TwoOfThree, c.missing_kind = missing.id;
-  std::string why = std::string("There is no ") + missing.name + " result in use for these sensors";
+  c.missing = std::string("No ") + missing.name + " result in use for these sensors";
   if (!others.empty()) {
-    why += "; the one in use is of others: " + of_sensors(others.front());
+    c.missing += "; the one in use is of others: " + of_sensors(others.front());
   }
-  c.sentence = "The three results cannot be compared. " + why + ".";
+  c.missing += ".";
   const std::vector<const LoopResult*> slots{&a, &b};
   if (const std::string bad = not_usable(slots); !bad.empty()) {
-    c.sentence += " " + bad;
+    c.sentence = "The three results cannot be compared. " + c.missing + " " + bad;
   } else {
+    c.sentence = "Two of three. " + c.missing + " That mounting is worked out from the other two, not measured. With all three, they are compared here.";
     const Mounting &A = *a.mounting, &B = *b.mounting;  // in the order camera + IMU, LiDAR + IMU, LiDAR + camera
     c.worked_out = &missing == &kLidarCamera ? composed(A, turned_round(B)) : &missing == &kLidarImu ? composed(turned_round(B), A) : composed(B, A);
     const auto place = place_of(*c.worked_out);
+    c.sensors = {drawn("LiDAR", &missing == &kLidarImu ? *c.worked_out : &missing == &kLidarCamera ? B : A), drawn("camera", &missing == &kCameraImu ? *c.worked_out : A)};
+    c.sensors[0].worked_out = &missing == &kLidarImu, c.sensors[1].worked_out = &missing == &kCameraImu;
     const bool on_lidar = &missing == &kLidarCamera;
     c.numbers.push_back(std::string("Worked out from the other two, not measured: the ") + (&missing == &kLidarImu ? "LiDAR" : "camera") + " in the " +
                         (on_lidar ? "LiDAR" : "IMU") + "'s axes: " + place_text(place));

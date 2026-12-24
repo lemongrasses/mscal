@@ -64,6 +64,7 @@ enum class LoopState {
 struct LoopSensor {
   std::string name;                                 // "camera" | "LiDAR"
   bool through_lidar = false;                       // the camera as the other two results place it
+  bool worked_out = false;                          // no result holds it and the IMU together
   std::array<double, 3> place{};
   std::array<std::array<double, 3>, 3> axes{};      // its own x, y, z, each of length 1
 };
@@ -73,8 +74,9 @@ struct LoopClosure {
   std::vector<LoopResult> results;
   std::optional<LoopGap> gap;             // Compared
   std::string gap_text;                   // "0.42° and 12.3 mm"
-  std::vector<LoopSensor> sensors;        // Compared: the LiDAR, the camera, the camera through the LiDAR
+  std::vector<LoopSensor> sensors;        // Compared: the LiDAR, the camera, the camera through the LiDAR; TwoOfThree: the LiDAR, the camera
   std::string missing_kind;               // TwoOfThree
+  std::string missing;                    // TwoOfThree, in words: "No LiDAR + camera result in use for these sensors."
   std::optional<Mounting> worked_out;     // TwoOfThree: the missing one, not measured; none when one of the two is not usable
   std::optional<double> lidar_after_camera_s;  // t_lidar = t_cam + this, from the two results with a time shift; no check
   std::string sentence;                   // the whole in words

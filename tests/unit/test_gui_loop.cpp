@@ -60,14 +60,49 @@ class GuiLoop : public ::testing::Test {
   std::unique_ptr<MainWindow> w_;
 };
 
-TEST_F(GuiLoop, OfferedOnlyWithALidarCameraResult) {
-  window([](LoopScene& s) { adopt_from(s, "camera_imu"), adopt_from(s, "lidar_imu"); });
-  EXPECT_FALSE(b("simple_all_three")->isVisible());
-  window([](LoopScene& s) { adopt_from(s, "lidar_camera"); });
-  EXPECT_TRUE(b("simple_all_three")->isVisible());
+TEST_F(GuiLoop, OfferedWithTwoOfTheThree) {
+  for (const char* kind : {"camera_imu", "lidar_imu", "lidar_camera"}) {
+    window([&](LoopScene& s) { adopt_from(s, kind); });
+    EXPECT_FALSE(b("simple_all_three")->isVisible()) << kind;
+  }
+}
+
+// The rig as two results give it. What no result holds is dashed and said to be worked out; there is no gap to speak of.
+TEST_F(GuiLoop, TheRigFromTwoResults) {
+  const ui_test::TypeOfHeight type(ui_test::kDesktopType);
+  const std::array<std::array<const char*, 3>, 3> cases{{{"camera_imu", "lidar_imu", "LiDAR + camera"}, {"camera_imu", "lidar_camera", "LiDAR + IMU"}, {"lidar_imu", "lidar_camera", "camera + IMU"}}};
+  for (std::size_t i = 0; i < cases.size(); ++i) {
+    window([&](LoopScene& s) { adopt_from(s, cases[i][0]), adopt_from(s, cases[i][1]); });
+    ASSERT_TRUE(b("simple_all_three")->isVisible()) << i;
+    press("simple_all_three");
+    EXPECT_TRUE(view()->isVisible()) << i;
+    EXPECT_EQ(text("simple_headline"), "Two of three");
+    EXPECT_NE(text("simple_hint").find(std::string("No ") + cases[i][2] + " result in use for these sensors. The dashed part is worked out from the other two, not measured."), std::string::npos) << text("simple_hint");
+    EXPECT_NE(text("simple_details_text").find("Worked out from the other two, not measured: the "), std::string::npos) << text("simple_details_text");
+    EXPECT_EQ(view()->loop().missing_kind, i == 0 ? "lidar_camera" : i == 1 ? "lidar_imu" : "camera_imu");
+    EXPECT_EQ((text("simple_headline") + text("simple_hint") + text("simple_notes")).find("apart"), std::string::npos);
+    ASSERT_EQ(view()->loop().sensors.size(), 2u);
+    EXPECT_EQ(view()->loop().sensors[0].worked_out, i == 1);  // the LiDAR
+    EXPECT_EQ(view()->loop().sensors[1].worked_out, i == 2);  // the camera
+    for (const int height : {860, 720, 670}) {
+      w_->resize(1280, height), settle();
+      EXPECT_EQ(page().findChild<QScrollArea*>("simple_scroll")->verticalScrollBar()->maximum(), 0) << i << " " << height;
+      shot("two_" + std::to_string(i) + "_" + std::to_string(height));
+    }
+  }
+}
+
+// The record of one of the two was changed: nothing is worked out from it, and nothing drawn.
+TEST_F(GuiLoop, NothingIsWorkedOutFromAResultThatCannotBeUsed) {
+  window([&](LoopScene& s) {
+    adopt_from(s, "camera_imu");
+    change_record(s, adopt_from(s, "lidar_imu").run_id, "2026-12-21", "2026-12-23");
+  });
   press("simple_all_three");
   EXPECT_EQ(text("simple_headline"), "Not compared");
   EXPECT_FALSE(view()->isVisible());
+  EXPECT_NE(text("simple_notes").find("LiDAR + IMU: its record was changed after it was sealed"), std::string::npos) << text("simple_notes");
+  EXPECT_EQ((text("simple_notes") + text("simple_details_text")).find("orked out"), std::string::npos) << text("simple_details_text");
 }
 
 TEST_F(GuiLoop, TheNumbersThePictureAndNoVerdict) {
@@ -127,11 +162,11 @@ TEST_F(GuiLoop, WhyThereIsNoGap) {
     adopt_from(s, "camera_imu"), adopt_from(s, "lidar_imu"), adopt_from(s, "lidar_camera", {}, {cam1, s.lidar});
   });
   press("simple_all_three");
-  EXPECT_EQ(text("simple_headline"), "Not compared");
+  EXPECT_EQ(text("simple_headline"), "Two of three");
   EXPECT_NE(text("simple_hint").find("LiDAR + camera (cam1, lidar0)"), std::string::npos) << text("simple_hint");
   // The page stands for no camera where there are two, so the panel says of which ones it speaks.
   for (const char* of : {"camera + IMU (cam0, imu0): passed", "LiDAR + IMU (lidar0, imu0): passed"}) EXPECT_NE(text("simple_notes").find(of), std::string::npos) << text("simple_notes");
-  EXPECT_FALSE(view()->isVisible());
+  EXPECT_FALSE(view()->loop().gap.has_value());
   shot("loop_other_sensors");
 }
 

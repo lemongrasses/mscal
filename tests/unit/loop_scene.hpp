@@ -110,5 +110,20 @@ inline model::AdoptionEvent adopt_from(LoopScene& s, const std::string& kind, co
   r.sensors = !sensors.empty() ? sensors : kind == "camera_imu" ? std::vector{s.cam, s.imu} : kind == "lidar_imu" ? std::vector{s.lidar, s.imu} : std::vector{s.cam, s.lidar};
   return in_use(*s.e, r);
 }
+// Another text in a sealed record of the run, behind the program's back.
+inline void change_record(LoopScene& s, const std::string& run_id, const std::string& from, const std::string& to) {
+  namespace fs = std::filesystem;
+  fs::path record;
+  for (const auto& f : fs::recursive_directory_iterator(s.e->store().root())) {
+    if (f.is_regular_file() && f.path().string().find(run_id) != std::string::npos && f.path().extension() == ".json") record = f.path();
+  }
+  std::ifstream in(record);
+  std::string text((std::istreambuf_iterator<char>(in)), {});
+  in.close();
+  fs::permissions(record, fs::perms::owner_write, fs::perm_options::add);
+  const auto at = text.find(from);
+  ASSERT_NE(at, std::string::npos) << record;
+  std::ofstream(record) << text.replace(at, from.size(), to);
+}
 
 }  // namespace mscal::testing
