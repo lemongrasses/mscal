@@ -1,5 +1,5 @@
 #pragma once
 
 namespace mscal {
-inline constexpr const char* kVersion = "@PROJECT_VERSION@";
+inline constexpr const char* kVersion = "@MSCAL_VERSION@";
 }  // namespace mscal

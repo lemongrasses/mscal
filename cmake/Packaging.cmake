@@ -19,12 +19,12 @@ endif()
 install(FILES README.md LICENSE DESTINATION ${CMAKE_INSTALL_DOCDIR} COMPONENT runtime)
 install(DIRECTORY docs/guide DESTINATION ${CMAKE_INSTALL_DOCDIR} COMPONENT runtime)
 install(FILES docs/deployment.md docs/devices.md docs/timing.md docs/interchange.md docs/known-issues.md
-              docs/release-candidate.md
+              docs/release-candidate.md docs/release-notes.md
         DESTINATION ${CMAKE_INSTALL_DOCDIR} COMPONENT runtime)
 
 set(CPACK_PACKAGE_NAME mscal)
 set(CPACK_PACKAGE_VENDOR "mscal")
-set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})  # and the commit, added when packing:
+set(CPACK_PACKAGE_VERSION ${MSCAL_VERSION})  # and the commit, added when packing:
 set(CPACK_PROJECT_CONFIG_FILE ${CMAKE_CURRENT_SOURCE_DIR}/cmake/PackageVersion.cmake)
 set(CPACK_MSCAL_PACKAGE_COMMIT ${CMAKE_BINARY_DIR}/apps/build_info/package_commit.txt)
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "${PROJECT_DESCRIPTION}")

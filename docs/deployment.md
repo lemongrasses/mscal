@@ -7,10 +7,10 @@ the same day); only the package `mscal` was added, the GUI opens on its display,
 ## The package
 
 `mscal_<version>_<arch>.deb` (CPack, `cmake/Packaging.cmake`). The version is the project's with the commit the programs were built
-from: `0.1.0+20261222.1450.4922a9b` is version 0.1.0, commit 4922a9b, made on 2026-12-22 at 14:50 UTC (the commit's time, not the
-build's), with `.modified` behind it when the source was not that commit exactly. A build from a source archive has the plain
-version. A package of a later commit counts as newer, and `0.2.0~rc1` as newer than all of them. Packages up to
-4922a9b, also the one on the Jetson today, are a plain `0.1.0`.
+from: `0.2.0~rc1+20261224.0100.1234567` is the first candidate of 0.2.0, commit 1234567, made on 2026-12-24 at 01:00 UTC (the commit's time, not the
+build's; commit and time are an example), with `.modified` behind it when the source was not that commit exactly. A build from a source archive has the plain
+version. A package of a later commit counts as newer, every `0.2.0~rc1` as newer than every `0.1.0`, and `0.2.0` as newer than its candidates. Packages up to
+4922a9b, also the one on the Jetson since 2026-12-23, are a plain `0.1.0`. What is new, what is open and what was not checked: [release-notes.md](release-notes.md).
 
 Contents:
 
@@ -22,7 +22,7 @@ Contents:
 | `/usr/share/mscal/convert/*.py` | the offline converters for rig recordings (python3; `rosbags` as in `docs/guide/rig-recording.md`) |
 | `/usr/share/mscal/ros2/mscal_ros2_stream.py` | the ROS 2 listener (builds with `MSCAL_WITH_ROS2`, as the ARM64 package) |
 | `/usr/share/applications/mscal.desktop` | the menu entry of the GUI |
-| `/usr/share/doc/mscal/` | README, LICENSE, the user guide, deployment, release-candidate checklist, devices, timing, interchange, known issues |
+| `/usr/share/doc/mscal/` | README, LICENSE, the user guide, deployment, release notes, release-candidate checklist, devices, timing, interchange, known issues |
 
 mscal's own libraries and the fetched ones (apriltag, Ceres, CLI11, nlohmann_json) are linked statically;
 `Depends` lists the system libraries (OpenCV, yaml-cpp, Qt 5, the C++ runtime). On the Jetson the OpenCV package
@@ -56,7 +56,7 @@ on the Jetson) and smoke-tests it.
 
 ## Smoke test (what `package_check.sh` runs after installing)
 
-`--version` of the three programs (version and commit, as `mscal 0.1.0 (4922a9b)`); `mscal devices` (gates closed, no policy file created); a simulated recording
+`--version` of the three programs (version and commit, as `mscal 0.2.0~rc1 (1234567)`); `mscal devices` (gates closed, no policy file created); a simulated recording
 (`mscal record --mock`), `record check`, import, `dataset timing` (device clocks); a DSO `camera.txt` imported as
 external intrinsics; every library of `mscal` and `mscal-gui` resolved (`ldd`), `mscal` on NVIDIA's OpenCV
 4.8 (`libopencv_core.so.408`); a converter's `--help`; `apt-get remove` leaves nothing in `/usr/bin`.
@@ -69,7 +69,7 @@ libyaml-cpp0.7 (>= 0.7.0)`.
 ## Installing (the owner, on the device)
 
 ```
-sudo apt install ./mscal_0.1.0+20261222.1450.4922a9b_arm64.deb   # the name of your file; dependencies from the Jetson's own repositories
+sudo apt install ./mscal_0.2.0~rc1+20261224.0100.1234567_arm64.deb   # the name of your file; dependencies from the Jetson's own repositories
 mscal --version && mscal devices             # gates closed until the owner enables hardware
 sudo apt remove mscal                        # workspaces and recordings are the user's files: not removed
 ```
@@ -85,7 +85,7 @@ sudo apt install ./<older file>.deb
 
 apt says "The following packages will be DOWNGRADED: mscal" and asks "Do you want to continue? [Y/n]"; answer `y`. With `-y` it stops
 with "Packages were downgraded and -y was used without --allow-downgrades"; then add `--allow-downgrades`.
-(Tried 2026-12-23 with empty test packages in the Jetson-like image, not on the device.)
+(Tried 2026-12-23 with empty test packages in the Jetson-like image, not on the device.) What 0.1.0 does with the records of 0.2.0~rc1: [release-notes.md](release-notes.md).
 
 `mscal --version`, `mscal-gui --version` and `mscal-bench-recording --version` name the commit they were built from, and say
 "modified" when the source was not that commit exactly; Help > About in the GUI shows the same line. A build from a source
@@ -102,4 +102,5 @@ The order of checks from the development PC to the first session with sensors is
 - Writer throughput on the Jetson: not measured. `mscal-bench-recording` is in the package for it; run it on the device
   before relying on 20 Hz recording of a large or colour camera (`docs/release-candidate.md`, B4).
 - A package with the pylon adapter needs the pylon SDK at build time and the owner's decision to enable hardware.
-- Versioning: the package version is the project version (0.1.0) with the commit; release numbering is not decided.
+- Versioning: the number is `VERSION` in `CMakeLists.txt`, and `MSCAL_VERSION_SUFFIX` beside it makes a candidate of it (`~rc1`; empty for the release). What
+  comes after the candidate is not decided.

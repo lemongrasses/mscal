@@ -1,10 +1,14 @@
 cmake_minimum_required(VERSION 3.22)
 
 project(mscal
-  VERSION 0.1.0
+  VERSION 0.2.0
   DESCRIPTION "Multi-sensor calibration workbench (vNext)"
   LANGUAGES C CXX
 )
+# What comes behind the number, which CMake wants without it: "~rc1" for a candidate, "" for the release itself. The programs,
+# the records they write and the Debian package all take MSCAL_VERSION. Debian sorts 0.2.0~rc1 before 0.2.0.
+set(MSCAL_VERSION_SUFFIX "~rc1")
+set(MSCAL_VERSION "${PROJECT_VERSION}${MSCAL_VERSION_SUFFIX}")
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -36,5 +40,5 @@ if(MSCAL_BUILD_TESTS)
   add_subdirectory(tests)
 endif()
 
-message(STATUS "mscal ${PROJECT_VERSION}: GUI=${MSCAL_BUILD_GUI} tests=${MSCAL_BUILD_TESTS} "
+message(STATUS "mscal ${MSCAL_VERSION}: GUI=${MSCAL_BUILD_GUI} tests=${MSCAL_BUILD_TESTS} "
                "OpenCV=${OpenCV_VERSION} Qt=${MSCAL_QT_VERSION} Ceres=${MSCAL_HAVE_CERES}")

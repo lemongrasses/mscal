@@ -14,7 +14,7 @@ import tempfile
 from mscal_e2e import check
 
 CMAKE, SCRIPT, PROGRAMS = sys.argv[1], sys.argv[2], sys.argv[3:]
-LINE = re.compile(r"(\S+) (\d+\.\d+\.\d+ \(([0-9a-f]{7,40}(, modified)?|unknown commit)\))\n")
+LINE = re.compile(r"(\S+) (\d+\.\d+\.\d+(?:~rc\d+)? \(([0-9a-f]{7,40}(, modified)?|unknown commit)\))\n")
 GIT = shutil.which("git")
 
 

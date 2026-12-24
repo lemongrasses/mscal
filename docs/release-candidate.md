@@ -11,7 +11,7 @@ programs work, never how fast they are.
 
 | # | Decision | State |
 |---|---|---|
-| 1 | Version of the candidate (the package is 0.1.0 today, with the commit behind a `+`). Debian sorts `0.2.0~rc1` before `0.2.0`, so an upgrade from candidate to release works | **0.2.0~rc1**, once the required checks pass (2026-12-17) |
+| 1 | Version of the candidate (with the commit behind a `+`; `CMakeLists.txt`). Debian sorts `0.2.0~rc1` before `0.2.0`, so an upgrade from candidate to release works | **0.2.0~rc1**, once the required checks pass (2026-12-17). Cut on 2026-12-24: [release-notes.md](release-notes.md) |
 | 2 | What it contains, and the branch it is cut from (`main`, since 2026-12-18) | the **simple workflow** of `vnext/simple-collect`, integrated first: the candidate shows the intended way of working, not the present GUI because it passes CI (2026-12-17). Cut from `vnext/main` after the integration |
 | 3 | Is LiDAR calibration part of it? Its results are candidates only (KI-2, KI-3, KI-4) | included, candidate only (2026-12-17) |
 | 4 | Camera resolution, rate and pixel format the rig must record (`docs/timing.md` item 1) | the sensor's own, unchanged, with its timestamps (2026-12-17). The rig's recording of 2026-12-16 was 1920×1200 `bayer_bggr8` at 20 Hz; B4 is read against 2448×2048 at 20 fps until the camera is confirmed |
@@ -27,7 +27,7 @@ programs work, never how fast they are.
 | A2 | All tests, x86 and emulated ARM64 | `scripts/ci_local.sh` | `build/ci-local/summary.txt` says "passed, everything a push needs", for this commit |
 | A3 | Package built from the tested programs, installed and smoke-tested | part of A2 (alone: `scripts/package_check.sh`) | `build/package-arm64/summary.txt` ok, for this commit |
 | A4 | No native hardware adapter, policy or data in the package (the ROS 2 listener is in it, behind the closed gate) | `dpkg -c build/package-arm64/*.deb` | only the paths of `docs/deployment.md` |
-| A5 | Known issues reviewed, limits in the release note | `docs/known-issues.md` | every open issue named |
+| A5 | Known issues reviewed, limits in the release note | `docs/known-issues.md`, [release-notes.md](release-notes.md) | every open issue named |
 | A6 | Checksum kept with the package | `sha256sum build/package-arm64/*.deb` | recorded here |
 | A7 | A changed sealed record is refused | `ctest -R 'e2e_tampered_records\|StoreTest'` | passed; acceptance validation, adoption and a formal export each refuse a record that no longer matches its content hash (KI-8) |
 | A8 | An unreadable record is named, not dropped | `ctest -R 'e2e_tampered_records\|StoreTest'` | passed; `history`, `status`, `workflow` and the GUI's history page each name a record they could not read, and say when it was written by a newer mscal (KI-9) |
