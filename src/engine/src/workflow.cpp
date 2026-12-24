@@ -208,12 +208,23 @@ std::string to_string(StepAction a) {
   return "unknown";
 }
 
+namespace {
+// A run that passed its checks and is not adopted.
+std::string ready_label(const std::string& caution, bool method_known) {
+  if (!method_known) return std::string("Checks passed — can be adopted as a candidate (") + kMethodNotKnown + ")";
+  return caution.empty() ? "Validated — ready to adopt" : "Checks passed — can be adopted as a candidate (accuracy not formally accepted)";
+}
+}  // namespace
+
 SlotLabel describe_slot(Engine& engine, const SlotStatus& slot) {
   SlotLabel l;
-  if (auto algo = engine.registry().algorithm(slot.run.algorithm_id)) l.caution = algo->info().caution;
+  const auto standing = result_standing(engine.registry(), slot.run, &slot.validation);
+  l.caution = standing.caution;
   if (slot.reasons.empty()) {
     l.phase = StepPhase::Adopted;
-    l.label = l.caution.empty() ? "Adopted" : "Adopted as candidate — accuracy not formally accepted";
+    l.label = !standing.method_known ? std::string("Adopted as candidate — ") + kMethodNotKnown
+              : l.caution.empty()    ? "Adopted"
+                                     : "Adopted as candidate — accuracy not formally accepted";
     return l;
   }
   l.phase = StepPhase::Outdated;
@@ -231,8 +242,10 @@ std::string outcome_text(Engine& engine, const model::Validation& v) {
   const std::string o = model::to_string(v.outcome);
   if (v.outcome != model::Outcome::Passed) return o;
   auto run = engine.store().run(v.run_id);
-  auto algo = run.ok() ? engine.registry().algorithm(run.value().algorithm_id) : nullptr;
-  return algo && !algo->info().caution.empty() ? o + " — " + kCheckedNotAccepted : o;
+  if (!run.ok()) return o;
+  const auto standing = result_standing(engine.registry(), run.value(), &v);
+  if (!standing.method_known) return o + " — candidate result: " + kMethodNotKnown;
+  return standing.caution.empty() ? o : o + " — " + kCheckedNotAccepted;
 }
 
 SlotLabel describe_run(Engine& engine, const model::Run& run) {
@@ -240,7 +253,9 @@ SlotLabel describe_run(Engine& engine, const model::Run& run) {
     if (s.active.run_id == run.id) return describe_slot(engine, s);
   }
   SlotLabel l;
-  if (auto algo = engine.registry().algorithm(run.algorithm_id)) l.caution = algo->info().caution;
+  const auto validations = engine.store().validations();  // kept alive: the judgements point into it
+  const auto standing = result_standing(engine.registry(), run, judgement_of(validations, run));
+  l.caution = standing.caution;
   switch (run.status) {
     case model::RunStatus::Pending:
     case model::RunStatus::Running: return {StepPhase::Running, "Running", l.caution};
@@ -254,7 +269,6 @@ SlotLabel describe_run(Engine& engine, const model::Run& run) {
   if (std::find(issues.begin(), issues.end(), SlotIssue::StaleUpstream) != issues.end()) {
     return {StepPhase::Outdated, "Outdated — upstream result changed", l.caution};
   }
-  const auto validations = engine.store().validations();  // kept alive: `acc` points into it
   auto task = engine.store().task(run.task_id);
   const auto* acc = judgement_of(validations, run, model::ValidationMode::Acceptance,
                                  task.ok() ? std::optional<int>(task.value().acceptance.revision) : std::nullopt);
@@ -262,8 +276,7 @@ SlotLabel describe_run(Engine& engine, const model::Run& run) {
     return {StepPhase::NotValidated, "Not validated", l.caution};
   }
   if (acc->outcome == model::Outcome::Passed) {
-    return {StepPhase::Validated, l.caution.empty() ? "Validated — ready to adopt" : "Checks passed — can be adopted as a candidate (accuracy not formally accepted)",
-            l.caution};
+    return {StepPhase::Validated, ready_label(l.caution, standing.method_known), l.caution};
   }
   return {StepPhase::ValidationFailed, acc->outcome == model::Outcome::Inconclusive ? "Validation inconclusive" : "Validation failed",
           l.caution};
@@ -544,6 +557,9 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
       if (const auto a = method_of(task->algorithm_id)) c.info = &a->info();
     }
     if (const auto a = method_of(newest ? newest->algorithm_id : task ? task->algorithm_id : "")) s.caution = a->info().caution;
+    else if (newest) {
+      if (const auto of = result_standing(engine.registry(), *newest, judgement_of(validations, *newest)); !of.method_known) s.caution = of.caution;
+    }
     if (ts.size() > 1) s.details.push_back(std::to_string(ts.size()) + " tasks for this calibration; the newest run decides the state.");
 
     // Recordings: suitable ones, and the bound ones that cannot serve with the reason.
@@ -598,7 +614,7 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
       const SlotStatus& a = *it->second;
       const auto label = describe_slot(engine, a);
       s.label = label.label;
-      if (method_of(a.run.algorithm_id)) s.caution = label.caution;
+      if (method_of(a.run.algorithm_id) || !result_standing(engine.registry(), a.run, &a.validation).method_known) s.caution = label.caution;
       s.run_id = a.active.run_id;
       s.validation_id = a.active.validation_id;
       if (!a.task_id.empty()) s.task_id = a.task_id;
@@ -710,7 +726,7 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
       if (v.id == s.validation_id) acc = &v;
     }
     s.label = run_label(s.state, run, acc);
-    if (s.state == StepState::ReadyToAdopt && !s.caution.empty()) s.label = "Checks passed — can be adopted as a candidate (accuracy not formally accepted)";
+    if (s.state == StepState::ReadyToAdopt) s.label = ready_label(s.caution, !run || result_standing(engine.registry(), *run, acc).method_known);
     if (s.state == StepState::NeedsData && !s.unsuitable.empty()) s.label = "Needs suitable data";
     if (s.state == StepState::WaitingForUpstream) {
       std::vector<std::string> nums;

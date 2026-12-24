@@ -506,7 +506,8 @@ void SimplePage::refresh() {
   for (auto* b : {camera_, camera_imu_, lidar_imu_}) {
     const CollectKind k = b == camera_ ? CollectKind::CameraIntrinsics : b == camera_imu_ ? CollectKind::CameraImu : CollectKind::LidarImu;
     const auto* s = slot(k);
-    const QString done = engine::uses_lidar(k) ? "  ✓ candidate" : "  ✓ done";  // never reads as final (docs/direction.md)
+    const bool known = !s || engine::result_standing(engine_->registry(), s->run, &s->validation).method_known;
+    const QString done = engine::uses_lidar(k) || !known ? "  ✓ candidate" : "  ✓ done";  // never reads as final (docs/direction.md)
     b->setText(QString("  %1  %2%3  ").arg(++n).arg(name_of(k), !s ? "" : s->reasons.empty() ? done : unusable(*s) ? "  ✗ do not use" : "  – out of date"));
     b->setChecked(k == kind_);
   }
@@ -661,7 +662,8 @@ void SimplePage::show_idle() {
   if (!s->notices.empty()) {
     newer << "Checked by an older program. It stays in use. To apply the newer checks: check it again (Advanced) or collect again.";
   }
-  if (s->reasons.empty() && engine::uses_lidar(kind_)) {  // the engine's own words for a candidate
+  const bool known = engine::result_standing(engine_->registry(), s->run, &s->validation).method_known;
+  if (s->reasons.empty() && (engine::uses_lidar(kind_) || !known)) {  // the engine's own words for a candidate
     say("Candidate in use", Tone::Candidate, qs(engine::describe_slot(*engine_, *s).label) + (when.isEmpty() ? QString() : ", since " + when) + ".", newer);
     hint_->setToolTip(qs(s->active.at));  // as it is stored
     return drawn();

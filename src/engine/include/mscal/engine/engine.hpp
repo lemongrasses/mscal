@@ -164,6 +164,18 @@ struct ExportOptions {
 // in their validation records and exports; every surface qualifies "passed" / "formal" with it.
 Json accuracy_acceptance(const algorithms::AlgorithmInfo& info);
 
+// What every surface says of a result's accuracy. A method this program has: its own caution, as above. A method it does not
+// have (the workspace was used with another version, KI-43): never accepted, whatever the record says; what was recorded
+// with its checks (`validation`, may be null) is repeated. A run that names no method has no statement: the empty one of an
+// unreadable record, whose reasons speak, and none that the engine wrote (it takes the method from the task).
+struct ResultStanding {
+  bool method_known = true;
+  std::string caution;                 // one line; empty: nothing to say
+  Json accuracy_acceptance = nullptr;  // for the export
+};
+ResultStanding result_standing(const algorithms::Registry& registry, const model::Run& run, const model::Validation* validation);
+inline constexpr const char* kMethodNotKnown = "method not known to this version; accuracy not accepted";
+
 struct ExportResult {
   fs::path dir;
   bool formal = false;  // false = diagnostic export

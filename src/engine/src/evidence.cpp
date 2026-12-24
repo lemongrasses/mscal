@@ -770,7 +770,6 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
   ev.message = run.message;
   auto algo = engine.registry().algorithm(run.algorithm_id);
   ev.title = algo ? algo->info().title : run.kind;
-  if (algo) ev.caution = algo->info().caution;
 
   const auto all = engine.store().validations();
   const auto* val = judgement_of(all, run);
@@ -780,6 +779,7 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
     ev.validation_outcome = model::to_string(val->outcome);
     ev.validation_outcome_text = outcome_text(engine, *val);
   }
+  ev.caution = result_standing(engine.registry(), run, val).caution;
   {
     const auto label = describe_run(engine, run);
     ev.state = label.label;

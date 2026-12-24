@@ -739,6 +739,37 @@ Json accuracy_acceptance(const algorithms::AlgorithmInfo& info) {
                     "means the checks passed, not that the accuracy is accepted (independent accuracy evidence needed)"}};
 }
 
+ResultStanding result_standing(const algorithms::Registry& registry, const model::Run& run, const model::Validation* validation) {
+  ResultStanding s;
+  if (const auto algo = registry.algorithm(run.algorithm_id)) {
+    s.caution = algo->info().caution;
+    s.accuracy_acceptance = accuracy_acceptance(algo->info());
+    return s;
+  }
+  if (run.algorithm_id.empty()) return s;
+  s.method_known = false;
+  s.caution = "The method " + run.algorithm_id + " is not known to this version of mscal: the accuracy of its result is not accepted.";
+  const std::string own = s.caution;
+  Json recorded;
+  if (validation && validation->data.is_object()) recorded = validation->data.value("accuracy_acceptance", Json());
+  const bool not_accepted = recorded.is_object() && recorded.contains("status") && recorded["status"] == "not_accepted";
+  if (not_accepted && recorded.contains("reasons") && recorded["reasons"].is_array()) {
+    std::string said;
+    for (const auto& r : recorded["reasons"]) {
+      if (r.is_string()) said += " " + r.get<std::string>();
+    }
+    if (!said.empty()) s.caution += " Recorded with its checks:" + said;
+  }
+  // Written as a comment line into text exports too, so a line break of a record must not end the comment.
+  std::replace_if(s.caution.begin(), s.caution.end(), [](char c) { return c == '\n' || c == '\r'; }, ' ');
+  s.accuracy_acceptance = not_accepted ? recorded
+                                       : Json{{"status", "not_accepted"},
+                                              {"result_class", "candidate"},
+                                              {"reasons", Json::array({own})},
+                                              {"basis", "a program that does not have the method cannot say what its passed checks establish"}};
+  return s;
+}
+
 // ---- status
 
 std::vector<std::string> Engine::run_reasons(const model::Run& run, bool verify_datasets) {
@@ -887,7 +918,8 @@ Result<AdoptPreview> Engine::preview_adopt(const std::string& validation_id) {
   auto with_caution = preview_adopt_impl(validation_id);
   if (with_caution.ok()) {
     if (auto run = store_->run(store_->validation(validation_id).value().run_id); run.ok()) {
-      if (auto algo = registry_->algorithm(run.value().algorithm_id)) with_caution.value().caution = algo->info().caution;
+      const auto v = store_->validation(validation_id);
+      with_caution.value().caution = result_standing(*registry_, run.value(), v.ok() ? &v.value() : nullptr).caution;
     }
   }
   return with_caution;

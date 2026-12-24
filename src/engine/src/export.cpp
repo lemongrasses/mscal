@@ -276,11 +276,9 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
   }
   if (active) doc["adoption"] = {{"seq", active->seq}, {"at", active->at}, {"actor", active->actor}};
   // What a passed validation of this kind does not establish (e.g. accuracy not formally accepted).
-  std::string caution;
-  if (auto algo = registry_->algorithm(run.algorithm_id)) {
-    caution = algo->info().caution;
-    if (auto acc = accuracy_acceptance(algo->info()); !acc.is_null()) doc["accuracy_acceptance"] = acc;
-  }
+  const auto standing = result_standing(*registry_, run, val);
+  const std::string& caution = standing.caution;
+  if (!standing.accuracy_acceptance.is_null()) doc["accuracy_acceptance"] = standing.accuracy_acceptance;
   if (!caution.empty()) doc["caution"] = caution;
   if (!caution.empty() && res.formal) {
     doc["status"] = "candidate";  // never "formal" for a kind whose accuracy is not accepted (owner, 2026-11-04)
@@ -445,6 +443,15 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     MSCAL_TRY(write_file_atomic(res.dir / "lidar_imu.yaml", y.str()));
     res.files.push_back(res.dir / "lidar_imu.yaml");
   }
+  // A text file travels without its calibration.json. Of a method this program does not have, each one says so itself.
+  if (!standing.method_known) {
+    for (const auto& file : res.files) {
+      if (file.extension() != ".yaml") continue;
+      std::ifstream in(file, std::ios::binary);
+      const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      if (text.find(acc_comment) == std::string::npos) MSCAL_TRY(write_file_atomic(file, text + acc_comment));
+    }
+  }
   if (opts.html) {
     std::ostringstream h;
     h << "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><title>mscal calibration report</title>"
@@ -455,7 +462,11 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
          ".information{color:#5f6368}img{max-width:100%;border:1px solid #ddd}"
          "</style></head><body>";
     h << "<h1>Calibration report: " << esc(run.kind) << "</h1>";
-    if (res.formal && !caution.empty()) {
+    if (res.formal && !standing.method_known) {
+      h << "<div class=\"diag\"><b>Candidate result — " << kMethodNotKnown << ".</b> Active, validated and no open validity "
+           "reasons, but this version of mscal does not have the method that made it and cannot say what its checks establish: for "
+           "research and comparison, not a formally accepted calibration.</div>";
+    } else if (res.formal && !caution.empty()) {
       h << "<div class=\"diag\"><b>Candidate result — accuracy not formally accepted.</b> Active, validated and no open "
            "validity reasons, but the checks of this kind cannot establish its accuracy (see the caution below): for "
            "research and comparison, not a formally accepted calibration.</div>";
@@ -512,7 +523,9 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     if (val) {
       h << "<h2>Validation</h2><p>Outcome: <b class=\"" << model::to_string(val->outcome) << "\">"
         << model::to_string(val->outcome) << "</b>"
-        << (val->outcome == model::Outcome::Passed && !caution.empty() ? std::string(" — ") + kCheckedNotAccepted : std::string())
+        << (val->outcome != model::Outcome::Passed || caution.empty() ? std::string()
+            : standing.method_known                             ? std::string(" — ") + kCheckedNotAccepted
+                                                                : std::string(" — candidate result: ") + kMethodNotKnown)
         << " (" << model::to_string(val->mode) << ", acceptance revision "
         << val->acceptance_revision << ", validator " << esc(val->validator_id) << " " << esc(val->validator_version)
         << ")</p><table><tr><th>Check</th><th>Class</th><th>Value</th><th>Threshold</th><th>Status</th><th>Note</th></tr>";

@@ -14,7 +14,8 @@ same values. Implementation: `src/engine/src/param_formats.cpp` (import), `src/e
 
 `calibration.json` schema `mscal.calibration_export.v3` (2026-11-04; v1 and v2 files are still read):
 `status` is `formal` (Active, validated, no open validity reasons), `candidate` (the same for a kind whose
-accuracy is not formally accepted: LiDAR–camera, LiDAR–IMU; for research and comparison, never `formal`;
+accuracy is not formally accepted: LiDAR–camera, LiDAR–IMU, or whose method the exporting version does not
+have; for research and comparison, never `formal`;
 v2 called it `formal_checks_only`) or `diagnostic`; `accuracy_acceptance`
 (`{"status": "not_accepted", "result_class": "candidate", "reasons", "basis"}`) for those kinds;
 `validation.quality` for IMU noise (white noise and random walk assessed separately);

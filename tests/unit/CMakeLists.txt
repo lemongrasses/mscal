@@ -47,6 +47,14 @@ mscal_add_test(test_consistency SOURCES test_consistency.cpp LIBS mscal::engine 
 target_compile_definitions(test_consistency PRIVATE MSCAL_CLI="$<TARGET_FILE:mscal_cli>")
 add_dependencies(test_consistency mscal_cli)
 mscal_add_test(test_old_formats SOURCES test_old_formats.cpp LIBS mscal::engine mscal::devices mscal::data opencv_core)
+# Writes a workspace with a made-up method. A program of its own, so that the tests that read it do not have the method.
+add_executable(mscal_foreign_method_workspace foreign_method_workspace.cpp)
+target_link_libraries(mscal_foreign_method_workspace PRIVATE mscal::engine)
+target_compile_definitions(mscal_foreign_method_workspace PRIVATE MSCAL_FIXTURES_DIR="${PROJECT_SOURCE_DIR}/tests/fixtures")
+mscal_add_test(test_unknown_method SOURCES test_unknown_method.cpp LIBS mscal::engine opencv_core)
+target_compile_definitions(test_unknown_method PRIVATE MSCAL_CLI="$<TARGET_FILE:mscal_cli>"
+                           MSCAL_FOREIGN_WORKSPACE="$<TARGET_FILE:mscal_foreign_method_workspace>")
+add_dependencies(test_unknown_method mscal_cli mscal_foreign_method_workspace)
 if(MSCAL_BUILD_GUI)
   # Under ASan, full malloc stacks (slow unwinder) so the narrow Qt-offscreen suppressions in
   # tests/lsan.supp match: Qt is built without frame pointers. Appended to the preset's options.
@@ -74,6 +82,11 @@ if(MSCAL_BUILD_GUI)
   mscal_add_test(test_gui_look SOURCES test_gui_look.cpp LIBS mscal_gui_lib mscal::targets opencv_calib3d opencv_imgcodecs
                  ENVIRONMENT QT_QPA_PLATFORM=offscreen
                  ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
+  mscal_add_test(test_gui_unknown_method SOURCES test_gui_unknown_method.cpp LIBS mscal_gui_lib
+                 ENVIRONMENT QT_QPA_PLATFORM=offscreen
+                 ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
+  target_compile_definitions(test_gui_unknown_method PRIVATE MSCAL_FOREIGN_WORKSPACE="$<TARGET_FILE:mscal_foreign_method_workspace>")
+  add_dependencies(test_gui_unknown_method mscal_foreign_method_workspace)
   # Real-dataset GUI flows: skipped unless MSCAL_GUI_DATASET_FLOWS=1 (minutes each).
   mscal_add_test(test_gui_datasets SOURCES test_gui_datasets.cpp LIBS mscal_gui_lib mscal::targets
                  ENVIRONMENT QT_QPA_PLATFORM=offscreen)

@@ -1,0 +1,65 @@
+// The GUI on a workspace with an adopted result of a method that this program does not have (KI-43): History, Status, the
+// Workflow page and the simple page say "candidate" and why, in the engine's words. Offscreen; see test_unknown_method.cpp.
+
+#include <gtest/gtest.h>
+
+#include <cstdlib>
+
+#include <QLabel>
+#include <QPushButton>
+#include <QTableWidget>
+#include <QTreeWidget>
+
+#include "gui.hpp"
+#include "gui_test_util.hpp"
+#include "mscal/core/ids.hpp"
+#include "mscal/engine/workflow.hpp"
+
+namespace mscal::gui {
+namespace {
+
+namespace fs = std::filesystem;
+using ui_test::open_tab;
+
+TEST(GuiUnknownMethod, ItsAdoptedResultIsACandidateOnEveryPage) {
+  ui_test::App app;
+  const fs::path root = fs::temp_directory_path() / ("mscal_gui_unknown_" + new_id("t"));
+  ASSERT_EQ(std::system((std::string("'") + MSCAL_FOREIGN_WORKSPACE + "' '" + root.string() + "' adopt").c_str()), 0);
+  ASSERT_EQ(algorithms::Registry::builtin().algorithm("foreign.camera_imu"), nullptr);
+  const QString expected = QString("Adopted as candidate — ") + engine::kMethodNotKnown;
+  {
+    MainWindow w;
+    w.show();
+    ASSERT_TRUE(w.open_or_create(QString::fromStdString(root.string())));
+    auto* runs = open_tab(w, "History")->findChild<QTableWidget*>("runs");
+    ASSERT_NE(runs, nullptr);
+    ASSERT_EQ(runs->rowCount(), 1);
+    EXPECT_EQ(runs->item(0, 2)->text(), expected);
+    EXPECT_EQ(runs->item(0, 2)->foreground().color(), QColor(phase_color(engine::StepPhase::Adopted, true)));
+    EXPECT_NE(runs->item(0, 2)->foreground().color(), QColor(phase_color(engine::StepPhase::Adopted, false)));
+    auto* in_use = open_tab(w, "Status")->findChild<QTableWidget*>();
+    ASSERT_NE(in_use, nullptr);
+    ASSERT_EQ(in_use->rowCount(), 1);
+    EXPECT_EQ(in_use->item(0, 4)->text(), expected);
+    EXPECT_TRUE(in_use->item(0, 4)->toolTip().contains("not known to this version")) << in_use->item(0, 4)->toolTip().toStdString();
+    auto* workflow = qobject_cast<WorkflowPage*>(open_tab(w, "Workflow"));
+    ASSERT_NE(workflow, nullptr);
+    QStringList states;
+    for (QTreeWidgetItemIterator it(workflow->findChild<QTreeWidget*>("steps")); *it; ++it) states << (*it)->text(2);
+    EXPECT_TRUE(states.contains("✓ " + expected)) << states.join(" | ").toStdString();
+  }
+  {
+    auto e = engine::Engine::open_workspace(root).value();
+    SimplePage page;
+    page.set_engine(e.get());
+    page.choose(engine::CollectKind::CameraImu);
+    EXPECT_TRUE(page.findChild<QPushButton*>("simple_camera_imu")->text().contains("✓ candidate"));  // the step, not "✓ done"
+    EXPECT_EQ(page.findChild<QLabel*>("simple_headline")->text(), "Candidate in use");
+    EXPECT_TRUE(page.findChild<QLabel*>("simple_hint")->text().startsWith(expected)) << page.findChild<QLabel*>("simple_hint")->text().toStdString();
+  }
+  fs::remove_all(root);
+  fs::remove_all(root.string() + "_recording");
+}
+
+}  // namespace
+}  // namespace mscal::gui

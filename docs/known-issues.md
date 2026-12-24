@@ -36,7 +36,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - **Closed (2026-12-24):** `tests/unit/test_old_formats.cpp` reads one file of each, and both are read as they should be: the export is imported with its values, the recording is complete, checked and imported with
   every picture and sample. The files were written by builds of the last commits that wrote these formats (88bfd37 and 10849ae), from simulated data: `tests/fixtures/old_formats/README.md`.
 
-## KI-43 A program shows a result of a method it does not know as adopted and exports it as formal — open, seen with 0.1.0 after going back from 0.2.0~rc1, found 2026-12-24
+## KI-43 A program shows a result of a method it does not know as adopted and exports it as formal — in 0.1.0 and 0.2.0~rc1, fixed in the next version, found 2026-12-24
 
 - **Seen** by the release session on 2026-12-24 on the PC (x86), with a 0.1.0 built from 4922a9b, on a copy of the rig's workspace of 2026-12-23. In that copy 0.2.0~rc1 had calculated, checked and adopted a result of
   the second camera + IMU method (`camera_imu.gyro_attitude`), which 0.1.0 does not have. Not seen on the Jetson, where nothing was tried.
@@ -49,10 +49,15 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - The numbers of the result are the same in both. What is lost is the statement that its accuracy is not accepted.
 - **Cause, by reading:** the caution is taken from the list of methods of the program that is running, not from the records (`src/engine/src/workflow.cpp`, `export.cpp`, `evidence.cpp`, `sensor_pose.cpp`). A method that is not in the
   list has no caution, and no caution means "adopted" and "formal". The record of the validation does say `"result_class": "candidate"` (`data.accuracy_acceptance`), but that is not looked at there.
-- The same code stands in 0.2.0~rc1. Whether it would do the same with a method of a later version: not tried.
+- 0.2.0~rc1 does the same with a method it does not have: tried on 2026-12-24 with a made-up one (synthetic), "Adopted" and `"status": "formal"`.
 - 0.1.0 neither calculates nor checks with the unknown method; it says that it is not available.
 - **Today:** before going back to 0.1.0, take a result of the first method into use. An export that 0.1.0 made of a result of the second method is a candidate, whatever its status says.
-- For the next version, to be examined and not decided: a result whose method the running program does not know must never be shown as adopted or exported as formal. 0.1.0 itself stays as it is.
+- **Fixed for the next version (2026-12-24):** one place decides for every surface (`result_standing()` in `src/engine/src/engine.cpp`). A result of an unknown method is a candidate, whatever its record says: a later version may
+  have accepted the method, this one cannot tell. `mscal status`, workflow, History, Status and the simple page say "Adopted as candidate — method not known to this version; accuracy not accepted"; the export has `"status": "candidate"`,
+  and each of its text files says so in a line of its own. What the record gives as the reason is repeated. No record is changed and no format is new.
+- Tests (synthetic): `test_unknown_method.cpp` and `test_gui_unknown_method.cpp`, on a workspace written by another program that has a method of its own; they fail without the change. What is said about the methods this version knows is unchanged:
+  on a copy of the rig's workspace of 2026-12-23 with EuRoC results added, every output and export of its 29 runs is the same, apart from the times.
+- 0.1.0 and 0.2.0~rc1 stay as they are, so the advice above holds for going back to them.
 
 ## KI-42 A few badly wrong poses among thousands can pull the mandatory correlation check below its limit — open, the owner's decision, found 2026-12-23
 
