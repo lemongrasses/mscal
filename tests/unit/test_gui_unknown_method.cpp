@@ -14,6 +14,7 @@
 #include "gui_test_util.hpp"
 #include "mscal/core/ids.hpp"
 #include "mscal/engine/workflow.hpp"
+#include "input_scene.hpp"
 #include "pose_scene.hpp"
 
 namespace mscal::gui {
@@ -96,6 +97,49 @@ TEST(GuiKnownCandidate, TheSimplePageSaysCandidateWhenTheMethodIsOne) {
   }
   EXPECT_GE(candidates, 1);  // the turning from the gyro
   EXPECT_GE(accepted, 1);
+}
+
+// A result of an accepted method on a camera calibration that is not accepted, and on our own: the pages follow the engine.
+TEST(GuiKnownCandidate, AResultOnAnUnacceptedCameraCalibrationIsACandidateOnThePages) {
+  ui_test::App app;
+  for (const auto from : {testing::CameraFrom::Ours, testing::CameraFrom::Kalibr, testing::CameraFrom::UnknownMethod, testing::CameraFrom::CandidateExport}) {
+    SCOPED_TRACE(static_cast<int>(from));
+    const bool candidate = from == testing::CameraFrom::UnknownMethod || from == testing::CameraFrom::CandidateExport;
+    const QString expected = candidate ? "Adopted as candidate — accuracy not formally accepted" : "Adopted";
+    const fs::path root = fs::temp_directory_path() / ("mscal_gui_input_" + new_id("t"));
+    const auto scene = testing::input_scene(root, from);
+    {
+      MainWindow w;
+      w.show();
+      ASSERT_TRUE(w.open_or_create(QString::fromStdString((root / "ws").string())));
+      auto* runs = open_tab(w, "History")->findChild<QTableWidget*>("runs");
+      ASSERT_NE(runs, nullptr);
+      QStringList states;
+      for (int i = 0; i < runs->rowCount(); ++i) states << runs->item(i, 2)->text();
+      EXPECT_TRUE(states.contains(expected)) << states.join(" | ").toStdString();
+      auto* in_use = open_tab(w, "Status")->findChild<QTableWidget*>();
+      ASSERT_NE(in_use, nullptr);
+      int cautions = 0;
+      for (int i = 0; i < in_use->rowCount(); ++i) cautions += in_use->item(i, 4)->toolTip().contains("Uses a camera calibration") ? 1 : 0;
+      EXPECT_EQ(cautions, candidate ? 1 : 0);
+    }
+    {
+      auto e = engine::Engine::open_workspace(root / "ws").value();
+      SimplePage page;
+      page.set_engine(e.get());
+      page.choose(engine::CollectKind::CameraImu);
+      EXPECT_TRUE(page.findChild<QPushButton*>("simple_camera_imu")->text().contains(candidate ? "✓ candidate" : "✓ done"));
+      EXPECT_EQ(page.findChild<QLabel*>("simple_headline")->text(), candidate ? "Candidate in use" : "Calibrated");
+      // The dialog that takes it into use names the calibration too.
+      const auto preview = e->preview_adopt(scene.validation_id);
+      ASSERT_TRUE(preview.ok()) << preview.error().to_string();
+      AdoptDialog dialog(preview.value());
+      const auto* caution = dialog.findChild<QLabel*>("adopt_caution");
+      ASSERT_EQ(caution != nullptr, candidate);
+      if (caution) EXPECT_TRUE(caution->text().contains("Uses a camera calibration whose accuracy is not accepted")) << caution->text().toStdString();
+    }
+    fs::remove_all(root);
+  }
 }
 
 }  // namespace

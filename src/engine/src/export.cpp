@@ -276,7 +276,7 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
   }
   if (active) doc["adoption"] = {{"seq", active->seq}, {"at", active->at}, {"actor", active->actor}};
   // What a passed validation of this kind does not establish (e.g. accuracy not formally accepted).
-  const auto standing = result_standing(*registry_, run, val);
+  const auto standing = result_standing(*this, run, val);
   const std::string& caution = standing.caution;
   if (!standing.accuracy_acceptance.is_null()) doc["accuracy_acceptance"] = standing.accuracy_acceptance;
   if (!caution.empty()) doc["caution"] = caution;
@@ -443,6 +443,15 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
     MSCAL_TRY(write_file_atomic(res.dir / "lidar_imu.yaml", y.str()));
     res.files.push_back(res.dir / "lidar_imu.yaml");
   }
+  // An input from outside that says nothing of its accuracy changes nothing here, but the reader is told.
+  if (!standing.input_note.empty()) {
+    for (const auto& file : res.files) {
+      if (file.extension() != ".yaml") continue;
+      std::ifstream in(file, std::ios::binary);
+      const std::string text((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+      MSCAL_TRY(write_file_atomic(file, text + "# " + standing.input_note + "\n"));
+    }
+  }
   // A text file travels without its calibration.json, so each one of a candidate says so itself (KI-46).
   if (!acc_comment.empty()) {
     for (const auto& file : res.files) {
@@ -466,6 +475,10 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
       h << "<div class=\"diag\"><b>Candidate result — " << kMethodNotKnown << ".</b> Active, validated and no open validity "
            "reasons, but this version of mscal does not have the method that made it and cannot say what its checks establish: for "
            "research and comparison, not a formally accepted calibration.</div>";
+    } else if (res.formal && !standing.inputs_accepted) {
+      h << "<div class=\"diag\"><b>Candidate result — accuracy not formally accepted.</b> Active, validated and no open "
+           "validity reasons, but a result is at most as accepted as the calibrations it was computed with (see the caution "
+           "below): for research and comparison, not a formally accepted calibration.</div>";
     } else if (res.formal && !caution.empty()) {
       h << "<div class=\"diag\"><b>Candidate result — accuracy not formally accepted.</b> Active, validated and no open "
            "validity reasons, but the checks of this kind cannot establish its accuracy (see the caution below): for "
@@ -478,6 +491,7 @@ Result<ExportResult> Engine::export_impl(const model::Run& run, const model::Val
       h << "</ul></div>";
     }
     if (!caution.empty()) h << "<div class=\"diag\"><b>Caution</b>: " << esc(caution) << "</div>";
+    if (!standing.input_note.empty()) h << "<p>" << esc(standing.input_note) << "</p>";
     h << "<h2>Sensor</h2><table><tr><th>Name</th><th>Frame</th><th>Model</th><th>ID</th></tr>";
     for (const auto& s : sensors) {
       h << "<tr><td>" << esc(s["name"]) << "</td><td>" << esc(s["frame_id"]) << "</td><td>" << esc(s["model"])

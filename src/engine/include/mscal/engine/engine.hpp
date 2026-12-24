@@ -170,10 +170,17 @@ Json accuracy_acceptance(const algorithms::AlgorithmInfo& info);
 // unreadable record, whose reasons speak, and none that the engine wrote (it takes the method from the task).
 struct ResultStanding {
   bool method_known = true;
+  bool inputs_accepted = true;         // false: it was computed with a calibration that is not accepted itself
   std::string caution;                 // one line; empty: nothing to say
   Json accuracy_acceptance = nullptr;  // for the export
+  std::string input_note;              // one line; an input from outside this workspace that says nothing of its accuracy
 };
+// The method alone. What is shown or exported asks the one below.
 ResultStanding result_standing(const algorithms::Registry& registry, const model::Run& run, const model::Validation* validation);
+class Engine;
+// The method and the inputs: a result is at most as accepted as the calibrations it was computed with (KI-43). They are looked
+// up in the workspace when asked, nothing is stored; an input whose record cannot be read is not accepted.
+ResultStanding result_standing(Engine& engine, const model::Run& run, const model::Validation* validation);
 inline constexpr const char* kMethodNotKnown = "method not known to this version; accuracy not accepted";
 
 struct ExportResult {

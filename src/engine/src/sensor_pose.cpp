@@ -185,7 +185,7 @@ std::optional<SensorPose> sensor_pose(const model::Run& run, const model::Valida
 }
 
 std::optional<SensorPose> sensor_pose(Engine& engine, const model::Run& run, const model::Validation* validation) {
-  const auto standing = result_standing(engine.registry(), run, validation);
+  const auto standing = result_standing(engine, run, validation);
   auto p = sensor_pose(run, validation, !standing.caution.empty());
   if (p && p->standing == PoseStanding::Candidate && !standing.method_known) p->standing_text = std::string("Candidate result: ") + kMethodNotKnown;
   if (!p || (p->standing != PoseStanding::Passed && p->standing != PoseStanding::Candidate)) return p;

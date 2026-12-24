@@ -218,7 +218,7 @@ std::string ready_label(const std::string& caution, bool method_known) {
 
 SlotLabel describe_slot(Engine& engine, const SlotStatus& slot) {
   SlotLabel l;
-  const auto standing = result_standing(engine.registry(), slot.run, &slot.validation);
+  const auto standing = result_standing(engine, slot.run, &slot.validation);
   l.caution = standing.caution;
   if (slot.reasons.empty()) {
     l.phase = StepPhase::Adopted;
@@ -243,7 +243,7 @@ std::string outcome_text(Engine& engine, const model::Validation& v) {
   if (v.outcome != model::Outcome::Passed) return o;
   auto run = engine.store().run(v.run_id);
   if (!run.ok()) return o;
-  const auto standing = result_standing(engine.registry(), run.value(), &v);
+  const auto standing = result_standing(engine, run.value(), &v);
   if (!standing.method_known) return o + " — candidate result: " + kMethodNotKnown;
   return standing.caution.empty() ? o : o + " — " + kCheckedNotAccepted;
 }
@@ -254,7 +254,7 @@ SlotLabel describe_run(Engine& engine, const model::Run& run) {
   }
   SlotLabel l;
   const auto validations = engine.store().validations();  // kept alive: the judgements point into it
-  const auto standing = result_standing(engine.registry(), run, judgement_of(validations, run));
+  const auto standing = result_standing(engine, run, judgement_of(validations, run));
   l.caution = standing.caution;
   switch (run.status) {
     case model::RunStatus::Pending:
@@ -556,9 +556,11 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
     if (task) {
       if (const auto a = method_of(task->algorithm_id)) c.info = &a->info();
     }
-    if (const auto a = method_of(newest ? newest->algorithm_id : task ? task->algorithm_id : "")) s.caution = a->info().caution;
-    else if (newest) {
-      if (const auto of = result_standing(engine.registry(), *newest, judgement_of(validations, *newest)); !of.method_known) s.caution = of.caution;
+    if (newest) {
+      const auto of = result_standing(engine, *newest, judgement_of(validations, *newest));
+      if (method_of(newest->algorithm_id) || !of.method_known || !of.inputs_accepted) s.caution = of.caution;
+    } else if (const auto a = method_of(task ? task->algorithm_id : "")) {
+      s.caution = a->info().caution;
     }
     if (ts.size() > 1) s.details.push_back(std::to_string(ts.size()) + " tasks for this calibration; the newest run decides the state.");
 
@@ -614,7 +616,8 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
       const SlotStatus& a = *it->second;
       const auto label = describe_slot(engine, a);
       s.label = label.label;
-      if (method_of(a.run.algorithm_id) || !result_standing(engine.registry(), a.run, &a.validation).method_known) s.caution = label.caution;
+      const auto of = result_standing(engine, a.run, &a.validation);
+      if (method_of(a.run.algorithm_id) || !of.method_known || !of.inputs_accepted) s.caution = label.caution;
       s.run_id = a.active.run_id;
       s.validation_id = a.active.validation_id;
       if (!a.task_id.empty()) s.task_id = a.task_id;
@@ -726,7 +729,7 @@ WorkflowPlan plan_workflow(Engine& engine, bool verify_datasets) {
       if (v.id == s.validation_id) acc = &v;
     }
     s.label = run_label(s.state, run, acc);
-    if (s.state == StepState::ReadyToAdopt) s.label = ready_label(s.caution, !run || result_standing(engine.registry(), *run, acc).method_known);
+    if (s.state == StepState::ReadyToAdopt) s.label = ready_label(s.caution, !run || result_standing(engine, *run, acc).method_known);
     if (s.state == StepState::NeedsData && !s.unsuitable.empty()) s.label = "Needs suitable data";
     if (s.state == StepState::WaitingForUpstream) {
       std::vector<std::string> nums;

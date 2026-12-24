@@ -779,7 +779,7 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
     ev.validation_outcome = model::to_string(val->outcome);
     ev.validation_outcome_text = outcome_text(engine, *val);
   }
-  ev.caution = result_standing(engine.registry(), run, val).caution;
+  ev.caution = result_standing(engine, run, val).caution;
   {
     const auto label = describe_run(engine, run);
     ev.state = label.label;

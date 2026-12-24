@@ -59,7 +59,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - **Closed (2026-12-24):** `tests/unit/test_old_formats.cpp` reads one file of each, and both are read as they should be: the export is imported with its values, the recording is complete, checked and imported with
   every picture and sample. The files were written by builds of the last commits that wrote these formats (88bfd37 and 10849ae), from simulated data: `tests/fixtures/old_formats/README.md`.
 
-## KI-43 A program shows a result of a method it does not know as adopted and exports it as formal — in 0.1.0 and 0.2.0~rc1, fixed in the next version except for inputs, found 2026-12-24
+## KI-43 A program shows a result of a method it does not know as adopted and exports it as formal — in 0.1.0 and 0.2.0~rc1, fixed in the next version except for calibrations imported again, found 2026-12-24
 
 - **Seen** by the release session on 2026-12-24 on the PC (x86), with a 0.1.0 built from 4922a9b, on a copy of the rig's workspace of 2026-12-23. In that copy 0.2.0~rc1 had calculated, checked and adopted a result of
   the second camera + IMU method (`camera_imu.gyro_attitude`), which 0.1.0 does not have. Not seen on the Jetson, where nothing was tried.
@@ -80,7 +80,14 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   and each of its text files says so in a line of its own. What the record gives as the reason is repeated. No record is changed and no format is new.
 - Tests (synthetic): `test_unknown_method.cpp` and `test_gui_unknown_method.cpp`, on a workspace written by another program that has a method of its own; they fail without the change. What is said about the methods this version knows is unchanged:
   on a copy of the rig's workspace of 2026-12-23 with EuRoC results added, every output and export of its 29 runs was the same with this change, apart from the times (KI-46 came after it).
-- **What remains, by reading:** a method that this version knows can take a camera calibration of an unknown method as its input, and its own result is then shown as adopted and exported as formal. The run names its input, but nothing asks how far that input is accepted.
+- **Its inputs too (2026-12-24):** a result is at most as accepted as the calibrations it was computed with. A result of a method this version knows, on a camera calibration that is itself not accepted (an unknown method's, or an imported
+  `calibration.json` that says so), is a candidate everywhere, and its caution names that calibration. An input whose record cannot be read counts as not accepted. The input is looked up when the result is shown, so older results are judged too.
+  The names are in the run already: no record is changed and no format is new.
+- An imported camera calibration that says nothing of its accuracy (a Kalibr file, a data sheet) changes nothing; the report and the YAML files of the export say in one line that it comes from outside the workspace. The KITTI text files and
+  `calibration.json` do not have that line; `calibration.json` names the parameter set and its source.
+- Tests of this (synthetic): `UnknownMethod.AResultIsAtMostAsAcceptedAsItsInputs`, `...ThePreviewOfAnAdoption...`, `...WhatItsInputsAreIsSaidBeforeAdopting...` and `GuiKnownCandidate.AResultOnAnUnacceptedCameraCalibration...`; they fail without the change.
+- **Still open, by reading:** only the import of `calibration.json` keeps what was said of the accuracy. The YAML files of a candidate say it in a comment, and their import does not read comments: such a calibration comes in as one that says
+  nothing. The same holds for a `calibration.json` exported as "diagnostic": the import notes the state in the set's origin, and nothing asks for it. **When it matters whether a calibration was accepted, import its `calibration.json`, not a YAML file.**
 - A run that names no method at all still reads "Adopted". The engine always writes the method, and existing tests build such runs by hand and rely on it.
 - 0.1.0 and 0.2.0~rc1 stay as they are, so the advice above holds for going back to them.
 

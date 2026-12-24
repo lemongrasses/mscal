@@ -16,6 +16,7 @@
 #include "mscal/engine/evidence.hpp"
 #include "mscal/engine/sensor_pose.hpp"
 #include "mscal/engine/workflow.hpp"
+#include "input_scene.hpp"
 #include "pose_scene.hpp"
 
 namespace mscal::engine {
@@ -194,6 +195,140 @@ TEST_F(UnknownMethod, TheTextFilesOfAKnownCandidateSaySoToo) {
     }
   }
   EXPECT_GE(candidates, 1);
+}
+
+// A result is at most as accepted as the calibrations it was computed with: a camera + IMU result of the first method, which has no
+// caution of its own, on camera calibrations of each kind. What an accepted one gives is as it was; see input_scene.hpp.
+TEST_F(UnknownMethod, AResultIsAtMostAsAcceptedAsItsInputs) {
+  using testing::CameraFrom;
+  struct Case {
+    CameraFrom from;
+    bool candidate;
+    std::string sentence, note;
+  };
+  const std::string set = "the imported parameter set \"from elsewhere\"";
+  for (const auto& c : std::vector<Case>{
+           {CameraFrom::Ours, false, "", ""},
+           {CameraFrom::Kalibr, false, "", "Uses a camera calibration from outside this workspace (" + set + "); this workspace holds no check of its accuracy."},
+           {CameraFrom::UnknownMethod, true, "Uses a camera calibration whose accuracy is not accepted: run @, method foreign.camera.", ""},
+           {CameraFrom::CandidateExport, true, "Uses a camera calibration whose accuracy is not accepted: " + set + ".", ""},
+           {CameraFrom::UnreadableSet, true, "Uses a camera calibration whose record cannot be read, so its accuracy is not accepted: parameter set @.", ""},
+           {CameraFrom::UnreadableValidation, true,
+            "Uses a camera calibration whose record cannot be read, so its accuracy is not accepted: run @, method camera_intrinsics.opencv.", ""}}) {
+    SCOPED_TRACE(static_cast<int>(c.from));
+    fs::remove_all(base_);
+    fs::create_directories(base_);
+    const auto scene = testing::input_scene(base_, c.from);
+    before_ = records();
+    std::string caution = c.sentence;
+    if (const auto at = caution.find('@'); at != std::string::npos) caution.replace(at, 1, scene.camera);
+    const std::string adopted = c.candidate ? "Adopted as candidate — accuracy not formally accepted" : "Adopted";
+    {
+      auto e = Engine::open_workspace(ws()).value();
+      const auto run = e->store().run(scene.run_id).value();
+      const auto val = e->store().validation(scene.validation_id).value();
+      const auto s = result_standing(*e, run, &val);
+      EXPECT_TRUE(s.method_known);
+      EXPECT_EQ(s.inputs_accepted, !c.candidate);
+      EXPECT_EQ(s.caution, caution);
+      EXPECT_EQ(s.input_note, c.note);
+      int seen = 0;
+      for (const auto& slot : e->active_slots()) {
+        if (slot.slot_key != scene.slot) continue;
+        ++seen;
+        ASSERT_TRUE(slot.reasons.empty()) << slot.reasons.front();
+        EXPECT_EQ(describe_slot(*e, slot).label, adopted);
+        EXPECT_EQ(describe_slot(*e, slot).caution, caution);
+      }
+      EXPECT_EQ(seen, 1);
+      EXPECT_EQ(describe_run(*e, run).label, adopted);
+      EXPECT_EQ(outcome_text(*e, val), c.candidate ? std::string("passed — ") + kCheckedNotAccepted : "passed");
+      const auto plan = plan_workflow(*e);
+      ASSERT_NE(step(plan), nullptr);
+      EXPECT_EQ(step(plan)->label, adopted);
+      EXPECT_EQ(step(plan)->caution, caution);
+      const auto ev = result_evidence(*e, run.id);
+      ASSERT_TRUE(ev.ok()) << ev.error().to_string();
+      EXPECT_EQ(ev.value().state, adopted);
+      EXPECT_EQ(ev.value().caution, caution);
+      const auto pose = sensor_pose(*e, run, &val);
+      ASSERT_TRUE(pose);
+      EXPECT_EQ(pose->standing, c.candidate ? PoseStanding::Candidate : PoseStanding::Passed);
+    }
+    const std::string status = cli("status"), history = cli("history"), workflow = cli("workflow");
+    EXPECT_TRUE(has(status, "  state " + adopted + "\n")) << status;
+    EXPECT_EQ(has(status, "  caution: Uses a camera calibration"), c.candidate) << status;
+    EXPECT_EQ(has(workflow, "caution: Uses a camera calibration"), c.candidate) << workflow;
+    EXPECT_EQ(has(history, kCheckedNotAccepted), c.candidate) << history;
+
+    const fs::path out = base_ / "export";
+    const std::string said = cli("export --slot '" + scene.slot + "' --out '" + out.string() + "'");
+    EXPECT_EQ(said.rfind("CANDIDATE", 0) == 0, c.candidate) << said;
+    const auto doc = model::Json::parse(text_of(out / "calibration.json"));
+    EXPECT_EQ(doc["status"], c.candidate ? "candidate" : "formal");
+    EXPECT_EQ(doc["state"], adopted);
+    EXPECT_EQ(doc.contains("caution"), c.candidate);
+    ASSERT_EQ(doc.contains("accuracy_acceptance"), c.candidate);
+    if (c.candidate) {
+      EXPECT_EQ(doc["caution"], caution);
+      EXPECT_EQ(doc["accuracy_acceptance"]["status"], "not_accepted");
+      EXPECT_EQ(doc["accuracy_acceptance"]["reasons"], model::Json::array({caution}));
+    }
+    const std::string report = text_of(out / "report.html");
+    EXPECT_EQ(has(report, "Formal result"), !c.candidate);
+    EXPECT_EQ(has(report, "at most as accepted as the calibrations"), c.candidate);
+    EXPECT_EQ(has(report, "from outside this workspace"), !c.note.empty());
+    for (const char* name : {"camera_imu.yaml", "camchain-imucam.yaml"}) {
+      const std::string text = text_of(out / name);
+      ASSERT_FALSE(text.empty()) << name;
+      EXPECT_EQ(has(text, "\n# CANDIDATE RESULT"), c.candidate) << text;
+      EXPECT_EQ(has(text, "from outside this workspace"), !c.note.empty()) << text;
+      if (!c.note.empty()) EXPECT_TRUE(has(text, "\n# " + c.note + "\n")) << text;
+    }
+    EXPECT_EQ(records(), before_);  // looked up when shown; nothing stored was edited
+  }
+}
+
+// What is asked before a result is taken into use: the preview behind the adopt dialog and the simple page's button.
+TEST_F(UnknownMethod, ThePreviewOfAnAdoptionNamesAnInputThatIsNotAccepted) {
+  using testing::CameraFrom;
+  for (const auto from : {CameraFrom::Ours, CameraFrom::Kalibr, CameraFrom::UnknownMethod, CameraFrom::CandidateExport, CameraFrom::UnreadableSet,
+                          CameraFrom::UnreadableValidation}) {
+    SCOPED_TRACE(static_cast<int>(from));
+    fs::remove_all(base_);
+    fs::create_directories(base_);
+    const auto scene = testing::input_scene(base_, from, false);
+    auto e = Engine::open_workspace(ws()).value();
+    const auto p = e->preview_adopt(scene.validation_id);
+    ASSERT_TRUE(p.ok()) << p.error().to_string();
+    EXPECT_TRUE(p.value().allowed) << (p.value().blockers.empty() ? "" : p.value().blockers.front());  // it can be adopted, as a candidate
+    if (from == CameraFrom::Ours || from == CameraFrom::Kalibr) {
+      EXPECT_EQ(p.value().caution, "");
+      continue;
+    }
+    EXPECT_EQ(p.value().caution.rfind("Uses a camera calibration whose ", 0), 0u) << p.value().caution;
+    EXPECT_TRUE(has(p.value().caution, "accuracy is not accepted")) << p.value().caution;
+    EXPECT_TRUE(has(p.value().caution, scene.camera)) << p.value().caution;
+  }
+}
+
+// The same before it is adopted, and for a method that has a caution of its own: both are said.
+TEST_F(UnknownMethod, WhatItsInputsAreIsSaidBeforeAdoptingAndBesideTheMethodsOwnCaution) {
+  const auto scene = testing::input_scene(base_, testing::CameraFrom::UnknownMethod, false);
+  auto e = Engine::open_workspace(ws()).value();
+  auto run = e->store().run(scene.run_id).value();
+  EXPECT_EQ(describe_run(*e, run).label, "Checks passed — can be adopted as a candidate (accuracy not formally accepted)");
+  const auto plan = plan_workflow(*e);
+  ASSERT_NE(step(plan), nullptr);
+  EXPECT_TRUE(has(step(plan)->caution, "Uses a camera calibration whose accuracy is not accepted")) << step(plan)->caution;
+  for (const auto& method : e->registry().algorithms_for("camera_imu")) {
+    const std::string own = method->info().caution;
+    run.algorithm_id = method->info().id;
+    const auto s = result_standing(*e, run, nullptr);
+    EXPECT_EQ(s.caution.rfind(own, 0), 0u) << s.caution;
+    EXPECT_TRUE(has(s.caution, "Uses a camera calibration whose accuracy is not accepted")) << s.caution;
+    EXPECT_EQ(s.accuracy_acceptance["reasons"].size(), own.empty() ? 1u : 2u);
+  }
 }
 
 TEST(ResultStanding, AMethodThatIsKnownSpeaksForItselfAndNoMethodSaysNothing) {

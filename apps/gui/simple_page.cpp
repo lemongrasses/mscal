@@ -501,7 +501,7 @@ bool SimplePage::camera_missing() const {
 
 // The one question for every kind and method, the same as the export's (KI-46): has the result a caution?
 bool SimplePage::is_candidate(const engine::SlotStatus& s) const {
-  return !engine::result_standing(engine_->registry(), s.run, &s.validation).caution.empty();
+  return !engine::result_standing(*engine_, s.run, &s.validation).caution.empty();
 }
 
 void SimplePage::refresh() {

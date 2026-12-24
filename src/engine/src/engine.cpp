@@ -770,6 +770,60 @@ ResultStanding result_standing(const algorithms::Registry& registry, const model
   return s;
 }
 
+namespace {
+// An imported set repeats what the mscal export it came from said (param_formats.cpp); other formats say nothing.
+bool said_not_accepted(const Json& frames) {
+  if (!frames.is_object()) return false;
+  const Json caution = frames.value("caution", Json()), acceptance = frames.value("accuracy_acceptance", Json());
+  return (caution.is_string() && !caution.get<std::string>().empty()) || (acceptance.is_object() && acceptance.value("status", Json()) == "not_accepted");
+}
+
+ResultStanding standing_with_inputs(Engine& engine, const model::Run& run, const model::Validation* validation, int depth) {
+  auto s = result_standing(engine.registry(), run, validation);
+  const auto add = [](std::string& to, std::string text) {
+    std::replace_if(text.begin(), text.end(), [](char c) { return c == '\n' || c == '\r'; }, ' ');  // a comment line in text exports
+    to += (to.empty() ? "" : " ") + text;
+    return text;
+  };
+  Json reasons = Json::array();
+  for (const auto& in : run.inputs) {
+    const std::string what = in.name == "intrinsics" ? "a camera calibration" : "an earlier result (" + in.name + ")";
+    std::string which, problem;
+    if (in.source == "external") {
+      const auto p = engine.store().parameters(in.external_id);
+      which = p.ok() ? "the imported parameter set \"" + p.value().name + "\"" : "parameter set " + in.external_id;
+      if (!p.ok()) problem = "whose record cannot be read, so its accuracy is not accepted";
+      else if (said_not_accepted(p.value().frames)) problem = "whose accuracy is not accepted";
+      else add(s.input_note, "Uses " + what + " from outside this workspace (" + which + "); this workspace holds no check of its accuracy.");
+    } else {
+      const auto r = engine.store().run(in.run_id);
+      const auto v = engine.store().validation(in.validation_id);
+      which = "run " + in.run_id + (r.ok() ? ", method " + r.value().algorithm_id : "");
+      if (!r.ok() || !v.ok()) problem = "whose record cannot be read, so its accuracy is not accepted";
+      // Records are written after those they name, so the chain ends; the limit is for records that are not what was written.
+      else if (depth >= 8 || !standing_with_inputs(engine, r.value(), &v.value(), depth + 1).caution.empty()) problem = "whose accuracy is not accepted";
+    }
+    if (!problem.empty()) reasons.push_back(add(s.caution, "Uses " + what + " " + problem + ": " + which + "."));
+  }
+  if (reasons.empty()) return s;
+  s.inputs_accepted = false;
+  if (s.accuracy_acceptance.is_null()) {
+    s.accuracy_acceptance = {{"status", "not_accepted"}, {"result_class", "candidate"}, {"reasons", reasons},
+                             {"basis", "a result is at most as accepted as the calibrations it was computed with"}};
+  } else {
+    Json all = s.accuracy_acceptance.value("reasons", Json::array());
+    if (!all.is_array()) all = Json::array({all});
+    all.insert(all.end(), reasons.begin(), reasons.end());
+    s.accuracy_acceptance["reasons"] = all;
+  }
+  return s;
+}
+}  // namespace
+
+ResultStanding result_standing(Engine& engine, const model::Run& run, const model::Validation* validation) {
+  return standing_with_inputs(engine, run, validation, 0);
+}
+
 // ---- status
 
 std::vector<std::string> Engine::run_reasons(const model::Run& run, bool verify_datasets) {
@@ -919,7 +973,7 @@ Result<AdoptPreview> Engine::preview_adopt(const std::string& validation_id) {
   if (with_caution.ok()) {
     if (auto run = store_->run(store_->validation(validation_id).value().run_id); run.ok()) {
       const auto v = store_->validation(validation_id);
-      with_caution.value().caution = result_standing(*registry_, run.value(), v.ok() ? &v.value() : nullptr).caution;
+      with_caution.value().caution = result_standing(*this, run.value(), v.ok() ? &v.value() : nullptr).caution;
     }
   }
   return with_caution;
