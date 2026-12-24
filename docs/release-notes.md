@@ -68,6 +68,8 @@ Every one, as [known-issues.md](known-issues.md) has it. LiDAR results are candi
 | KI-39 | Timed by arrival, one short wait of the computer looks like an IMU gap; one test fails now and then because of it |
 | KI-40 | The number behind "hardly moved" sees pushes up and down, but hardly the level ones |
 | KI-42 | A few badly wrong poses among thousands can make a camera + IMU recording fail its agreement check; the check does not say which it is |
+| KI-43 | A result of a method the program does not know is shown as adopted and exported as formal; seen with 0.1.0 after going back, see below |
+| KI-44 | No test reads the oldest two formats, `calibration_export.v1` and `capture/1`; no fault was seen |
 
 ### Not checked
 
@@ -97,17 +99,19 @@ Tried on 2026-12-24 on the PC (x86), on copies of the rig's workspace of 2026-12
 
 After going back, 0.1.0 does not know what is new, and does not always say so:
 
-- **A result of the second camera + IMU method is shown as plain "Adopted" and exported as "formal".** The word "candidate" is gone. Before going back, take a result of the first method
+- **A result of the second camera + IMU method is shown as plain "Adopted" and exported as "formal" (KI-43).** The word "candidate" is gone. Before going back, take a result of the first method
   into use instead. 0.1.0 can neither calculate nor check with the second method; it says that it is not available.
 - **The setting for AprilGrid tags at the picture's edge is ignored without a word:** 0.1.0 calculates with every tag, although its record of the run shows the setting.
 - 0.1.0 has the errors listed under "Corrected" again. With an AprilGrid, do not use a camera calibration of one version for a camera + IMU calculation of the other: their
   corners differ by half a pixel (KI-18; not tried).
 
-Install and go back (the owner, on the device). The kept package of 0.1.0 is `mscal_0.1.0_arm64.deb`, sha256 `e68dac5c9b3ae20649e49b216135cffbe89ba2899f9dad39aaf7a33428f0ab10`:
+Install and go back (the owner, on the device). **The package of 0.1.0 is the file with this sha256, whatever its name is:**
+`e68dac5c9b3ae20649e49b216135cffbe89ba2899f9dad39aaf7a33428f0ab10`. Names on a device may differ, and an older build can carry the plain name `mscal_0.1.0_arm64.deb`. So compare the sum before installing.
 
 ```
 sudo apt install ./mscal_0.2.0~rc1+<time>.<commit>_arm64.deb    # upgrade
-sudo apt install ./mscal_0.1.0_arm64.deb                        # back; apt says DOWNGRADED and asks: y
+sha256sum <file of 0.1.0>                                       # going back: first compare with the sum above
+sudo apt install ./<file of 0.1.0>                              # only when it is the same; apt says DOWNGRADED and asks: y
 ```
 
 More on both, and on removing: [deployment.md](deployment.md). Copy the workspace first: `cp -a <workspace> <workspace>-before-0.2.0`.

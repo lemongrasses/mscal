@@ -17,6 +17,34 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-44 No test reads the oldest two formats: `mscal.calibration_export.v1` and `mscal.capture/1` — open, found 2026-12-24
+
+- Found by reading the tests while the release notes of 0.2.0~rc1 were written. No fault was seen: it is a gap in what is tested.
+- The program says that it reads `mscal.calibration_export.v1`, v2 and v3 (`src/engine/src/param_formats.cpp`) and `mscal.capture/1` to `/4` (`src/devices/src/recording_check.cpp`; a `/1` counts as complete,
+  whatever it says itself).
+- Covered by tests: exports v2 and v3; `capture/2`, `/3` and `/4`, and that `/5` is refused; tasks of the previous version (`mscal.task.v1`) and runs with missing fields.
+- Not covered: an export v1 and a recording with `capture/1`. If a change broke reading them, no test would fail.
+- Not tried by hand either with 0.2.0~rc1.
+- Next version: one test for each, with a file as the old program wrote it.
+
+## KI-43 A program shows a result of a method it does not know as adopted and exports it as formal — open, seen with 0.1.0 after going back from 0.2.0~rc1, found 2026-12-24
+
+- **Seen** by the release session on 2026-12-24 on the PC (x86), with a 0.1.0 built from 4922a9b, on a copy of the rig's workspace of 2026-12-23. In that copy 0.2.0~rc1 had calculated, checked and adopted a result of
+  the second camera + IMU method (`camera_imu.gyro_attitude`), which 0.1.0 does not have. Not seen on the Jetson, where nothing was tried.
+
+  | Where | 0.2.0~rc1 | 0.1.0, same records |
+  |---|---|---|
+  | `mscal status`, workflow, History | adopted as candidate, accuracy not formally accepted | "Adopted" |
+  | `calibration.json` of the export | `"status": "candidate"`, `accuracy_acceptance` "not_accepted" | `"status": "formal"`, neither caution nor `accuracy_acceptance` |
+
+- The numbers of the result are the same in both. What is lost is the statement that its accuracy is not accepted.
+- **Cause, by reading:** the caution is taken from the list of methods of the program that is running, not from the records (`src/engine/src/workflow.cpp`, `export.cpp`, `evidence.cpp`, `sensor_pose.cpp`). A method that is not in the
+  list has no caution, and no caution means "adopted" and "formal". The record of the validation does say `"result_class": "candidate"` (`data.accuracy_acceptance`), but that is not looked at there.
+- The same code stands in 0.2.0~rc1. Whether it would do the same with a method of a later version: not tried.
+- 0.1.0 neither calculates nor checks with the unknown method; it says that it is not available.
+- **Today:** before going back to 0.1.0, take a result of the first method into use. An export that 0.1.0 made of a result of the second method is a candidate, whatever its status says.
+- For the next version, to be examined and not decided: a result whose method the running program does not know must never be shown as adopted or exported as formal. 0.1.0 itself stays as it is.
+
 ## KI-42 A few badly wrong poses among thousands can pull the mandatory correlation check below its limit — open, the owner's decision, found 2026-12-23
 
 - What is checked: how well the turning speed between neighbouring pictures follows the gyro's, as one correlation coefficient over all pairs. At least 0.9 is mandatory for every camera + IMU method. It is an ordinary correlation: a pair counts by the square of its size, and nothing limits a single one.

@@ -77,9 +77,11 @@ sudo apt remove mscal                        # workspaces and recordings are the
 A newer package is installed with the same command, also over a plain `0.1.0`; apt lists `mscal` as upgraded. The same package
 once more needs `sudo apt install --reinstall ./<file>`: without it apt says "already the newest version" and changes nothing.
 
-Back to an older package, also to a plain `0.1.0`: the same command with the older file.
+Back to an older package, also to a plain `0.1.0`: the same command with the older file. Tell the file by its sha256, not by its name:
+builds up to 4922a9b all had the name `mscal_0.1.0_arm64.deb`. The sum of the 0.1.0 release is in [release-notes.md](release-notes.md).
 
 ```
+sha256sum <older file>.deb              # compare first
 sudo apt install ./<older file>.deb
 ```
 
