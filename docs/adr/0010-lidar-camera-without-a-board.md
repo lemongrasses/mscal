@@ -383,3 +383,17 @@ A **second look** with only that changed gives NID 7.42° / 396.0 cm and 0.38° 
 **To the picture centre in section 11:** the 0.7 to 0.9° for 10 px belong to the synthetic camera, focal length 600 px. On the rig (about 2400 px) 10 px would be about 0.24° (*calculated by the managing session, not measured*).
 
 **What is open:** a recording of a rig that stands, 10 or more places, near and far things in view. Neither KITTI drive has one, so the rig's main case has not been tested on real data.
+
+## 14. A rehearsal on a real Ouster: Koide's recording (added 2026-12-24)
+
+Sections 1 to 13 are unchanged. Rule written before any fit: `research/lidar_camera/KOIDE_OUSTER.md`. Results: `research/lidar_camera/RESULTS_KOIDE.md`.
+
+**Both methods: "Refused on this recording; undecided whether the places are too few or the method fails."** No accuracy is claimed: the recording has no reference and only 4 standing places, two per bag, 23 and 8 cm apart. The verdict of stage C stays, the held-out drives stay closed.
+
+- **NID** gave an answer in seconds, but its two bags differ by 1.26° / 8.4 cm (limit 0.3° / 5 cm), near and far do not agree, and none of five far starts came back.
+- **Picture points gave no answer.** They look for a surface within 25 px of a pixel, set on a camera of 600 px focal length. In this camera (1455 px) the 32 rings lie about 75 px apart, so only points of one ring are in reach.
+
+**What this means for the rig** (*calculated, the rig's LiDAR model is not known yet*): at about 2400 px, rings are 60 / 30 / 15 px apart for 32 / 64 / 128 lines over 45°, and twice that over 90°. The method as it stands fails with 32 lines and probably with 64 over 45°.
+A reach that follows the ring spacing would be a new version of the method. It needs a list of its own, written before it runs.
+
+The list of what a standing recording of the rig must have is in the results file. First on it: 10 or more places really apart, about 5 s at each, near and far things in view.
