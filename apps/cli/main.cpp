@@ -11,6 +11,7 @@
 #include <iostream>
 #include <set>
 #include <thread>
+#include <utility>
 #include <unistd.h>
 
 #include "build_info.hpp"
@@ -18,6 +19,7 @@
 #include "mscal/core/parse.hpp"
 #include "mscal/data/pixel_format.hpp"
 #include "mscal/devices/gates.hpp"
+#include "mscal/devices/native_camera.hpp"
 #include "mscal/devices/sources.hpp"
 #include "mscal/devices/recording_check.hpp"
 #include "mscal/engine/engine.hpp"
@@ -900,16 +902,22 @@ int main(int argc, char** argv) {
     for (const auto& a : adapters) list += (list.empty() ? "" : ", ") + a;
     std::cout << "adapters in this build:  " << (list.empty() ? "none (build options off)" : list) << "\n"
               << "hardware:                " << (policy.hardware_enabled ? "enabled" : "disabled") << " (" << policy.source << ")\n"
+              << "camera read directly:    " << (policy.camera.allowed ? "allowed: " + policy.camera.adapter + " " + policy.camera.serial : "not allowed")
+              << " (" << policy.camera.source << ")\n"
               << "writing device settings: not implemented (settings are recorded, never changed)\n"
               << "sources without hardware: replay (a recorded dataset), mock (simulated rig)\n";
   });
   auto* record = app.add_subcommand("record", "Record a source into a new dataset folder (ASL layout + capture.json)");
   std::string rec_replay, rec_reader = "auto", rec_out, rec_time = "host";
-  bool rec_mock = false;
+  bool rec_mock = false, rec_pylon = false;
+  std::string rec_serial;
   double rec_duration = 0, rec_speed = 0;
   record->add_option("--replay", rec_replay, "Dataset to replay");
   record->add_option("--reader", rec_reader, "Reader of the replayed dataset")->capture_default_str();
   record->add_flag("--mock", rec_mock, "Simulated camera + IMU rig (each on its own clock)");
+  record->add_flag("--pylon", rec_pylon,
+                   "The Basler camera itself, without ROS: the one the owner's camera.json names (docs/devices.md). Stop the camera's ROS driver first");
+  record->add_option("--serial", rec_serial, "With --pylon: must be the camera that camera.json names")->needs("--pylon");
   record->add_option("--out", rec_out, "New dataset folder (must not exist or be empty)");
   record->require_subcommand(0, 1);
   std::string rec_dir;
@@ -972,8 +980,16 @@ int main(int argc, char** argv) {
       rc = fail("--simulate-clock is for --replay (the mock rig has its own clocks)");
       return;
     }
-    if (rec_mock == !rec_replay.empty()) {
-      rc = fail("give either --replay DATASET or --mock");
+    if ((rec_mock ? 1 : 0) + (rec_pylon ? 1 : 0) + (rec_replay.empty() ? 0 : 1) != 1) {
+      rc = fail("give one of --replay DATASET, --mock or --pylon");
+      return;
+    }
+    if (rec_pylon && !(rec_duration > 0)) {
+      rc = fail("--pylon needs --duration (seconds; Ctrl-C stops too)");
+      return;
+    }
+    if (rec_pylon && !rec_clocks.empty()) {
+      rc = fail("--simulate-clock is for --replay");
       return;
     }
     std::unique_ptr<mscal::devices::Device> device;
@@ -985,6 +1001,13 @@ int main(int argc, char** argv) {
       auto mo = mscal::devices::mock_camera_imu_rig(rec_duration > 0 ? rec_duration : 5, rec_mock_format);
       mo.realtime = rec_realtime;
       device = mscal::devices::make_mock_device(mo);
+    } else if (rec_pylon) {
+      auto d = mscal::engine::direct_camera_source(rec_serial, mscal::engine::CollectKind::CameraIntrinsics);
+      if (!d.ok()) {
+        rc = fail(d.error());
+        return;
+      }
+      device = std::move(d).value();
     } else {
       mscal::devices::ReplayOptions ro;
       ro.speed = rec_speed;
@@ -1021,11 +1044,20 @@ int main(int argc, char** argv) {
     req.options.out_dir = rec_out;
     req.options.time_base = rec_time == "device" ? mscal::devices::TimeBase::Device : mscal::devices::TimeBase::HostReceive;
     req.max_duration_s = rec_mock ? 0 : rec_duration;
-    req.options.wait_when_full = rec_mock ? !rec_realtime : rec_speed <= 0;  // not real time: wait rather than drop
+    req.options.wait_when_full = rec_pylon ? false : rec_mock ? !rec_realtime : rec_speed <= 0;  // not real time: wait rather than drop
     req.options.min_free_bytes = static_cast<std::uint64_t>(std::max(0.0, rec_min_free_mb) * 1024 * 1024);
     static std::atomic<bool> cancel{false};
     std::signal(SIGINT, [](int) { cancel = true; });
-    auto sum = mscal::engine::record(*device, req, &cancel);
+    struct ShowSettings final : mscal::engine::RecordObserver {
+      mscal::Status opened(const mscal::devices::Device& d) override {
+        const auto id = d.identity();
+        std::cout << "camera " << id.vendor << " " << id.model << ", serial " << id.serial << ", read directly (" << id.transport << ")\n";
+        for (const auto& l : mscal::devices::camera_settings_lines(d.settings_snapshot())) std::cout << "  " << l << "\n";
+        std::cout << "recording, Ctrl-C ends it" << std::endl;
+        return mscal::ok_status();
+      }
+    } show;
+    auto sum = mscal::engine::record(*device, req, &cancel, rec_pylon ? &show : nullptr);
     std::signal(SIGINT, SIG_DFL);
     if (!sum.ok()) {
       rc = fail(sum.error());
@@ -1040,6 +1072,7 @@ int main(int argc, char** argv) {
         std::printf("  %-8s %zu more never arrived: they are missing in the device's own stamps\n", "", *c.missing_by_stamps);
       }
     }
+    for (const auto& l : mscal::devices::device_report_lines(sum.value().device_report)) std::cout << "  " << l << "\n";
     if (sum.value().state != "complete") rc = 3;
     std::cout << "import: mscal dataset import " << rec_out << " --reader euroc_asl\n";
   });
@@ -1048,7 +1081,8 @@ int main(int argc, char** argv) {
   // recording itself; --compute runs and validates the calibration. Adopting stays a separate, explicit command.
   auto* collect = app.add_subcommand("collect", "Record for one calibration and say whether the data is enough");
   std::string co_kind, co_replay, co_target, co_check;
-  bool co_mock = false, co_ros2 = false, co_compute = false, co_anyway = false;
+  bool co_mock = false, co_ros2 = false, co_pylon = false, co_compute = false, co_anyway = false;
+  std::string co_serial;
   mscal::engine::RosSource co_ros;
   double co_duration = 600, co_min_free_mb = 2048, co_max_speed = mscal::engine::CollectRequest{}.max_board_speed;
   collect->add_option("what", co_kind, "camera | camera-imu | lidar-imu (recordings only; its result is a candidate)")
@@ -1060,6 +1094,9 @@ int main(int argc, char** argv) {
   collect->add_option("--camera-topic", co_ros.camera_topic, "With --ros2")->capture_default_str();
   collect->add_option("--imu-topic", co_ros.imu_topic, "With --ros2")->capture_default_str();
   collect->add_option("--ros-domain", co_ros.domain_id, "With --ros2, when ROS_DOMAIN_ID is not set")->capture_default_str();
+  collect->add_flag("--pylon", co_pylon,
+                    "camera only: the Basler camera itself, without ROS: the one the owner's camera.json names (docs/devices.md). Stop its ROS driver first");
+  collect->add_option("--serial", co_serial, "With --pylon: must be the camera that camera.json names")->needs("--pylon");
   collect->add_flag("--mock", co_mock, "Simulated rig (shows no target: for testing the recording only)");
   collect->add_option("--duration", co_duration, "Stop after this many seconds (Ctrl-C stops too)")->capture_default_str();
   collect->add_option("--max-board-speed", co_max_speed, "Camera: take a picture only when the board moves slower [image widths / s]; 0 = any")
@@ -1071,8 +1108,8 @@ int main(int argc, char** argv) {
     namespace en = mscal::engine;
     auto eng = open_or_die(workspace_dir(ws_opt), &rc);
     if (!eng) return;
-    if ((co_mock ? 1 : 0) + (co_ros2 ? 1 : 0) + (co_replay.empty() ? 0 : 1) + (co_check.empty() ? 0 : 1) != 1) {
-      rc = fail("give one of --ros2, --replay DATASET, --check RECORDING or --mock");
+    if ((co_mock ? 1 : 0) + (co_ros2 ? 1 : 0) + (co_pylon ? 1 : 0) + (co_replay.empty() ? 0 : 1) + (co_check.empty() ? 0 : 1) != 1) {
+      rc = fail("give one of --ros2, --pylon, --replay DATASET, --check RECORDING or --mock");
       return;
     }
     en::CollectRequest req;
@@ -1126,7 +1163,9 @@ int main(int argc, char** argv) {
       mo.realtime = true;
       device = mscal::devices::make_mock_device(mo);
     } else if (co_check.empty()) {
-      auto d = co_ros2 ? en::live_source(co_ros, req.kind) : en::replay_source(co_replay, req.kind);
+      auto d = co_ros2    ? en::live_source(co_ros, req.kind)
+               : co_pylon ? en::direct_camera_source(co_serial, req.kind)
+                          : en::replay_source(co_replay, req.kind);
       if (!d.ok()) { rc = fail(d.error()); return; }
       device = std::move(d).value();
     }
@@ -1145,8 +1184,14 @@ int main(int argc, char** argv) {
     en::CollectStatus st;
     bool was_enough = false;
     std::vector<std::string> timed;
+    bool settings_shown = false;
+    const auto show_settings = [&] {
+      if (std::exchange(settings_shown, settings_shown || !st.camera_settings.empty())) return;
+      for (const auto& l : st.camera_settings) std::cout << "  " << l << std::endl;
+    };
     for (double shown = -5, losing = 0;;) {
       st = c.value()->status();
+      show_settings();
       if (st.state == en::CollectState::Ready || st.state == en::CollectState::Failed) break;
       if (interrupted) c.value()->stop();
       if (st.state == en::CollectState::Recording && st.timed != timed) {  // when it changes, also back to arrival
@@ -1174,6 +1219,7 @@ int main(int argc, char** argv) {
       std::this_thread::sleep_for(std::chrono::milliseconds(100));
     }
     std::signal(SIGINT, SIG_DFL);
+    for (const auto& l : mscal::devices::device_report_lines(st.device_report)) std::cout << "  " << l << "\n";
     if (st.state == en::CollectState::Failed) {
       rc = fail(st.error);
       for (const auto& w : st.warnings) std::cerr << "warning: " << w << "\n";
