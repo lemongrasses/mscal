@@ -104,3 +104,25 @@ Written on 25 December 2026, before any recording of the rig with its own LiDAR 
 So with step 3 as it is, results that are all right (at most 6.4 mm off) miss the 5 mm in 27 of 64 pairs. A miss of 5 mm alone is therefore no proof against the new way; more than 12 mm never happened. The old way's pairs were 21 (56) mm apart in step 3, and none was within 5 mm.
 
 **What a yes does not show.** An error that both recordings share stays hidden. In the simulation that part is about 1.5 mm; on the real rig it is not known.
+
+### A second pair, with quick turning
+
+Also written on 25 December 2026, before any recording of the rig with its OS1 exists. Quick turning is where the old way goes wrong, and the simulated pairs lie closer together there.
+
+**What the owner does:** records twice more, two minutes each, in the same session and still without touching the mounting. The motion is that of step 2 in [collect.md](../../docs/guide/collect.md): circle for 10 s, tilt sideways with the push forward and back for 7 s, circle the other way round, tilt again, and so on. No board is needed; walls and corners around are. The second recording again starts at another spot, facing another way. So there are four recordings in all, about six minutes.
+
+| | New way, quick turning |
+|---|---|
+| **Yes** | Both pass, and the places agree within 5 mm |
+| **No** | Both pass, and the places are more than 5 mm apart |
+| **Open** | A recording is refused: record it again once. Refused again: it stays open, and the reason is looked for |
+
+There is no gap between yes and no here, because in the simulation all 135 pairs passed and were at most 3.5 mm apart.
+
+**The two pairs together:**
+- **Yes** only if both pairs say yes, and the middle of the one pair is at most 12 mm from the middle of the other. *Calculated* from the simulation: 2.7 mm, at most 5.8 mm; with the old way 71 mm, at most 119 mm. This also shows an error that depends on how the rig is turned, which one pair alone cannot.
+- **No** if one of the pairs says no.
+- **Open** otherwise.
+- The old way counts as above: if it passes all four and agrees at least as well, the answer is open.
+
+**About the simulated numbers in this section:** they were calculated with the code of commit d73ad90. A review found that its new way can hide its own failures, and this is being corrected. If the correction changes the paths, the numbers are calculated again and the ones here are marked as old. The limits stay.
