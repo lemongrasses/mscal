@@ -73,14 +73,14 @@ default), more encoder threads, a lower rate or region in the camera, another di
 |---|---|---|
 | C1 | The open questions of `docs/timing.md` answered on the device (clock of each stamp, trigger, exposure) | answers recorded there |
 | C2 | Who else uses the camera and the IMU, and how that software is stopped and started again | written down |
-| C3 | A package **with** the pylon adapter built, and the policy file reviewed (`docs/devices.md`) | explicit authorisation, naming the device |
+| C3 | A package or folder **with** the pylon adapter built, and both policy files reviewed (`docs/devices.md`) | explicit authorisation, naming the device |
 
 ## D. First session with sensors (owner present)
 
 | # | Check | Pass |
 |---|---|---|
-| D1 | The camera's settings read and kept; nothing written to it | snapshot in `capture.json`, including `PixelFormat`, `ReverseX/Y`, `OffsetX/Y` and binning / decimation (they change which colour a pixel carries while `PixelFormat` is unchanged), and `failed_grabs` |
-| D2 | 60 s recording, then `mscal record check` | complete, nothing dropped; `failed_grabs` in `capture.json` is 0 (a frame the adapter cannot copy is counted there and nowhere else: see below) |
+| D1 | The camera's settings read and kept; nothing written to it | snapshot in `capture.json`, including `PixelFormat`, `ReverseX/Y`, `OffsetX/Y` and binning / decimation (they change which colour a pixel carries, on some models while `PixelFormat` is unchanged) |
+| D2 | 60 s recording, then `mscal record check` | complete, nothing dropped; in `device_report` of `capture.json` `failed` and `not_copied` are 0 and `settings_changed` holds nothing unexpected |
 | D3 | Colours of one frame in a review window (pattern, `ReverseX/Y`); MB per frame against B4 | red is red; margins still hold |
 | D4a | For a 10 / 12-bit format: the camera's bit depth against the recorded `pixel_format`, and the largest stored value | the depth is the camera's, not a guess (a wrong depth makes every image 4x or 16x too dark) |
 | D4 | `mscal dataset timing` | device clocks and jitter reviewed; no synchronisation assumed |
@@ -142,8 +142,8 @@ Nothing in that path can be checked further without a camera; what remains for t
 - **Bit depth.** The adapter records what `PixelFormat` names (`Mono12p` -> `mono12`). D4a confirms it against
   the camera's own setting.
 - **A frame the adapter cannot copy** (a packed row with padding, a buffer shorter than the image) is skipped
-  and only counted in `failed_grabs`; a frame whose format differs from the stream's is loud (the recording
-  fails, `tests/unit/test_devices.cpp`). Read `failed_grabs` at D2 rather than relying on a message.
+  and counted in `device_report.not_copied` (until 2026-12-25 it was to be in `failed_grabs`, which was always 0); a frame whose format differs from the stream's is loud (the recording
+  fails, `tests/unit/test_devices.cpp`). Read `device_report` at D2 rather than relying on a message.
 
 ## What the system-level quality review of 2026-12-16 covered (offline, no hardware)
 

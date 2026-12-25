@@ -119,6 +119,13 @@ unit assumption holds; it checks |a| on the static start anyway); images are fli
 (`reverse_x/y`), whether the published Bayer pattern accounts for the flip is unverified; the two camera
 calibrations installed on the device (the DSO one and the ROS camera_info one) differ substantially.
 
+**Corrected 2026-12-25 for the camera (question 6), from recorded data:** its `header.stamp` is the camera's own clock, not the host's `now()`. Evidence: the eleven camera
+recordings of 2026-12-22 to 24. In the nine from 12-22 16:51 on, the stamps are 50 ms apart and every step is within 0.2 microseconds of the usual one; a computer's clock read
+after the picture arrived cannot be that even. In the two before, 83 and 53 % of the steps are within 0.2 microseconds and the others are off by up to 9 ms, mostly by whole
+microseconds. That fits a changing exposure time: until 16:50 that day the driver's limits for the automatic exposure were 8.3 to 33.3 ms, since then 2 to 3 ms (its
+parameter file). So the exposure changed that day, not the source of the stamps. They read as UTC in all eleven. What sets the camera's clock to UTC (PTP, or the
+owner's build of the driver) is not known. The next paragraph was written before, and for the camera's stamps it holds only where they are the host's.
+
 Consequence for camera–IMU on this rig, unless UserSet1 says otherwise: the camera stamps are on the
 **host clock** (NTP-disciplined, stepped at driver start) and the IMU stamps on **GNSS time** — two
 clocks (setup F below). Their difference contains the host clock's error against GNSS time; a step or

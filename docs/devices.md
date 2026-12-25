@@ -18,7 +18,7 @@ core -> model -> store -> data/targets -> devices -> algorithms -> engine -> app
 | `make_mock_device(options)` | simulated rig: camera, IMU, LiDAR with their own clocks (offset, drift, jitter, latency, drops) | none |
 | ROS 2 recordings | surveyed (`scripts/convert/rosbag2_survey.py`), converted offline to ASL per window (`scripts/convert/rosbag2_camera_imu.py`), then replayed or imported; flow in `docs/guide/rig-recording.md` | none |
 | `open_hardware("ros2", selector, policy)` | camera and IMU topics of running ROS 2 drivers, listening only | **disabled** until the owner's policy file (see gates) |
-| `open_hardware("pylon", serial, policy)` | Basler camera through the native pylon SDK (first adapter) | **disabled** (see gates) |
+| `open_hardware("pylon", serial, policy)` | Basler camera through the native pylon SDK, without ROS (`--pylon`; a trial) | **disabled** until a second file of the owner's names the camera (see gates) |
 
 ## ROS 2 topics (ADR-0008)
 
@@ -44,36 +44,61 @@ its own ROS domain of the same machine.
    `~/.config/mscal/hardware.json`:
    `{"schema": "mscal.hardware_policy/1", "hardware_enabled": true}`. Missing, unreadable or malformed
    means closed. While closed, no adapter is loaded and nothing is opened or enumerated.
+   This file lets mscal listen to ROS 2 topics. **To open a camera itself mscal needs a second file beside it, `camera.json`**, which also only the owner
+   creates and which names that one camera (*proposed 2026-12-25, the owner has not decided yet*):
+   `{"schema": "mscal.camera_policy/1", "adapter": "pylon", "serial": "<serial number>"}`. Alone it opens nothing. A file of its own, because 0.2.0~rc1 and older read only
+   version 1 of the first one and would close the ROS 2 source as well.
 3. **Configuration:** writing device settings. Not implemented: the `Device` interface has no setters;
    devices are observed (settings snapshot), never configured.
 
 `mscal devices` prints the state of the gates without touching hardware.
 
-## Basler (pylon) adapter
+## A camera read directly: Basler (pylon)
 
-`src/devices/src/pylon_device.cpp`, built only with `-DMSCAL_WITH_PYLON=ON` (pylon SDK under `/opt/pylon`).
-**Compiled, never run against hardware.** What it would do once the owner opens gate 2:
+Built only with `-DMSCAL_WITH_PYLON=ON` (pylon SDK under `/opt/pylon`); not in CI and not in the ARM64 package.
+**Compiled, never run against hardware.** A trial (owner, 2026-12-25): the pictures without the ROS 2 topics, on which 8 to 10 % of them
+were lost on the rig (KI-54). That it cures the loss is not shown. The ROS 2 source stays as it is.
 
-- `open()`: `PylonInitialize`, enumerate, pick the camera by serial (or the only one), open it. The
-  instant camera is created only here, and its default configuration handler, which writes acquisition
-  and trigger settings when the camera opens, is removed first, so no setting is written.
-- `settings_snapshot()`: reads exposure, gain, trigger, frame rate, pixel format, chunk / PTP nodes as
-  text; never writes.
-- `start()`: grabs with the camera as configured. Mono and Bayer frames are recorded as the sensor delivers them
-  (8-bit, or 10 / 12 / 16-bit values in 16-bit pixels; packed formats unpacked, values unchanged; nothing is
-  demosaiced); the pattern and depth come from each frame's own pixel type. Only formats that are neither (RGB,
-  YUV) are converted to BGR. The camera's pixel format is never changed. Not confirmed without the camera: whether
-  the pixel type accounts for an image flip (`ReverseX/Y`), and packed formats with row padding (refused). Device stamps are the
-  camera's counter as pylon reports it, recorded with the clock "unit and epoch unconfirmed".
+```
+mscal record --pylon --duration 120 --out <dir>
+mscal collect camera --pylon --target <board>
+```
 
-Gate checks come before every SDK call; `pylon::sdk_calls()` counts calls into the SDK. Test
-(`test_devices_pylon`, only in that build): with the gate closed, `open_hardware` and `make_device`
-refuse and the counter stays 0. Tests never pass an open policy to an adapter build.
+Only the command line has it, and only for the camera alone. The camera is the one that `camera.json` names (gates, above); `--serial` may repeat it.
+Only one program can hold the camera: its ROS driver is stopped first, by its owner. The first lines show flip, exposure and whether it is
+automatic, frame rate, trigger and pixel format, so that a camera that is not as its driver leaves it is seen at once.
+
+- **Where the code is.** `src/devices/src/native_camera.cpp` has everything but the calls into the SDK, always compiled and tested with a
+  made-up camera; `pylon_device.cpp` has those calls.
+- **What is written to the camera.** By mscal: no setting. The SDK's default configuration, which writes trigger, compression, component and
+  acquisition mode and probes the packet size, is removed before the camera is opened. By the SDK, as its headers say: "start acquisition" and "stop
+  acquisition"; and it takes control of the camera while it is open. Whether it writes more is not stated there and not known without a camera. To find the
+  camera it looks for it, on the network with a broadcast. mscal raises the number of picture buffers in the computer's memory to 30.
+- **Pictures** are recorded as the sensor delivers them: Mono and Bayer frames 8-bit, or 10 / 12 / 16-bit values in 16-bit pixels; packed formats unpacked, values unchanged;
+  nothing is demosaiced. The pattern and depth come from each frame's own pixel type. Only formats that are neither (RGB, YUV) become BGR. Not
+  confirmed without the camera: whether the pixel type accounts for a flip (`ReverseX/Y`; Basler's documentation says that it does on many models, and that on others
+  the pattern does not change), and packed formats with row padding (refused and counted).
+- **Stamps** are the camera's counter, converted to ns with the tick frequency it states (`GevTimestampTickFrequency`; without it 1 GHz, as in Basler's table for all
+  models but some GigE ones). Unit and epoch stay "unconfirmed" until seen on the real camera.
+- **Losses are counted three ways**, and none alone is complete: gaps in the stamps (`missing_by_stamps`), gaps in the camera's own picture numbers
+  (`lost_transport` and `device_report`; GigE counts 1 to 65535 and starts again), and what the SDK says. A failed picture has a number, so it is missing by the
+  stamps and not by the numbers. Pictures missing after the last one are in no count: hence `expected_by_rate` and `last_picture_before_stop_s`.
+- **It ends by itself and says why** (state `stopped`): no picture for 5 s after the start (naming the trigger it waits for), none any more for 10 s, the camera gone, or
+  20 failed calls in a row.
+- **Settings** are read at the start (`settings_snapshot`) and at the end (`settings_changed`). The trigger's values are those of the selected trigger only: selecting another would be a
+  write. A driver may set the camera on every start and put nothing back; after a power cut the camera starts with its own stored set, so it may then look
+  different.
+
+`pylon::sdk_calls()` counts the calls that start something in the SDK. Test (`test_devices_pylon`, only in that build): with the gate closed, `open_hardware` and
+`make_device` refuse and the counter stays 0. Tests never pass an open policy to an adapter build.
 
 Found while building it (2026-10-28): the default `test_devices` gate test, run once in the pylon
 build, passed a test-only open policy to `open_hardware`, which constructed (not opened) a device
 object. No `PylonInitialize`, enumeration or camera access happened (those are only in `open()`). The
 test now skips that case in adapter builds, and the adapter creates its camera object only in `open()`.
+
+Corrected 2026-12-25, before any use: the first adapter counted failed pictures but never recorded the count (the snapshot is taken before the start), did not
+notice a camera that went away, and wrote ticks where the file means ns.
 
 ## Recording
 
@@ -174,7 +199,7 @@ against the time base from `device_stamps.csv` (drift, device stamp at the first
 camera–IMU estimates what is left between the streams: the difference of their mean receive latencies. Known-answer
 system test: `tests/e2e/test_device_system.py` (evidence: `docs/evidence/device_system.md`).
 
-### `capture.json` (schema `mscal.capture/5`; `/1` to `/4` still read)
+### `capture.json` (schema `mscal.capture/5`, or `/6` for a camera read directly; `/1` to `/4` still read)
 
 | Field | Meaning |
 |---|---|
@@ -191,6 +216,7 @@ system test: `tests/e2e/test_device_system.py` (evidence: `docs/evidence/device_
 | `streams[].pixel_format`, `source_pixel_format` (v3) | what an image stream's stored pixels are; the device's own name for it |
 | `streams[].lost_transport` (v4) | samples lost before they reached mscal, as the source counts them (ROS 2: the middleware's `message_lost`); `null`: not known. Not in `dropped_total` |
 | `streams[].missing_by_stamps` (v5) | images and scans: how many are missing in the device's own stamps, whoever lost them (`data::StampGaps`, KI-54). `lost_transport` does not know of a picture that the sender's side gave up; it counts among these. `null`: the stamps cannot tell (none, standing still, set back or uneven). Not in `dropped_total` |
+| `device_report` (v6) | only for a camera read directly, `null` until it has stopped: pictures delivered, expected, failed, not copied, skipped by the SDK, errors in the SDK's words, `picture_numbers`, `stamp` (ticks per second and where that is from), `sdk_statistics`, `settings_changed`. Every other source writes `/5` as before. 0.2.0~rc1 and older do not open a `/6` recording |
 | `recovered` (v2, after `record recover`) | rows dropped (truncated, file missing), files without a row, when |
 
 The ASL reader reports the recording's time base from `capture.json` (dataset record `time_base`), and
@@ -198,7 +224,7 @@ fingerprints the manifest with the data.
 
 ## Evidence
 
-Synthetic tests only (`tests/unit/test_devices.cpp`; the pylon adapter: compile check and refusal path only): gates closed and fail-closed; replay → record →
+Synthetic tests only (`tests/unit/test_devices.cpp`; the pylon adapter: compile check and refusal path only; a camera read directly: `tests/unit/test_native_camera.cpp`, with a made-up camera): gates closed and fail-closed; replay → record →
 import byte-identical with the dataset's time base; mixed device clocks refused on device time; host
 receive time with each device clock beside the data (the simulated 30 ppm drift recovered from
 `device_stamps.csv`); drops counted and consistent with the files; a recording opened by the existing
