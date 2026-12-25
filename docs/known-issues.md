@@ -84,31 +84,37 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - **Results with three passes change a little** in their last shown digits: the registration jumps between plane cells, so the smallest difference in its start moves a pose by up to some tenths of a millimetre, and a weakly held result more. That is
   not better or worse, but a run calculated again is not the same to the last digit.
 
-## KI-52 LiDAR + IMU: with quick turning a result can pass every check and be centimetres off — open, found 2026-12-24
+## KI-52 LiDAR + IMU: with quick turning a result can pass every check and be centimetres off — open, found 2026-12-24, counted 2026-12-25
 
-- **Meanwhile:** do not trust a LiDAR + IMU result from a recording with quick turning, like the circling of step 2, also when it passed. Whether the turning of step 3, longer swings with stops, is free of this is
-  not yet measured. Every LiDAR + IMU result is a candidate in any case: its accuracy is not formally accepted.
-- **Seen** (*synthetic*, one recording, made while a trial was prepared): two minutes of the turning of step 2 in a simulated room, LiDAR with 64 lines, 10 Hz. Every Mandatory and Required check passed, and the
-  LiDAR's place was 89 mm off (0.12° and 2.9 ms beside it). A second recording, one minute, was 101 mm off and was refused by one check only, the scale (0.962). A lead, not yet a count.
+- **Meanwhile:** do not trust a LiDAR + IMU result from a recording with quick turning, like the circling of step 2, also when it passed. The turning that the guide asks for in step 3 gave no wrong result that passed, but no
+  right one that passed either (below). Every LiDAR + IMU result is a candidate in any case: its accuracy is not formally accepted.
+- **Counted** (*synthetic*, rule written before the run, `research/lidar_imu/`: `QUICK_TURNS.md`, `RESULTS_QUICK_TURNS.md`): 60 recordings of a simulated room, step 1.3.1, OS1 with 32, 64 and 128 lines, ten seeds each.
+  *Wrong* is more than 1°, 3 cm or 5 ms, the limits that the program sets between its two halves.
 
-  | Check | In the recording that passed | Limit |
-  |---|---|---|
-  | Turning rate left over | 0.032 rad/s | 0.05 |
-  | Scale of the LiDAR's path | 0.974 | 0.97 to 1.03 |
-  | Gravity | 9.741 m/s² | 9.71 to 9.91 |
-  | The two halves apart | 0.17°, 0.4 ms, 8.6 mm | 1°, 5 ms, 30 mm |
+  | | Passed and wrong | Wrong | Right but refused | Place off, middle (largest) |
+  |---|---|---|---|---|
+  | Turning of step 2, two minutes | **8 of 30** (3, 2, 3) | 30 | 0 | 6 (12) cm |
+  | Turning of step 3, one minute: 44° in 1.5 s about a point that strays by 5 cm | 0 of 30 | 1 | 29 | 1.3 (3.1) cm |
 
-- **What is wrong:** the path that the program works out for the LiDAR swings too far. In the circling, once round in 1.2 s, the LiDAR swings about a point half a metre away. Its path shows these swings 7 % (left and right) and 23 % (up and
-  down) too wide, and the turning 5 % too large. The slow sideways tilt is right within 1 %. The distance from the IMU to the LiDAR takes up the swings that are too wide: *calculated*, 15 % of 0.54 m is 80 mm, and 86 mm were seen along the view. The same sum
-  gives the error along the view of all five runs so far within 6 mm (the two recordings and the trials named below).
-- **Cause, as far as understood** (`lidar_odometry.cpp`): a sweep takes 0.1 s, and each scan is straightened along a straight line between two neighbouring scan poses. A quick swing bends in between. *Calculated*, that alone makes this
-  circle (0.83 Hz) 2.3 % too large, so it does not explain 7 and 23 %. Two more parts are likely: what is wrong in the turning within a sweep also goes into the place, the more the farther the walls are; and the passes that should
-  improve the path have not settled after three. *Trials* on the one-minute recording: with a curve instead of the straight line 60 mm off, and every check passed; with five passes instead of three 67 mm, refused; with both 21 mm,
-  refused by one check. None of them is a cure yet.
+  Only the place is wrong: the rotation is within 0.34° and the time within 2.1 ms in all 60. The largest error that passed is 70 mm in the count; the recording that this was found with, not counted, had 89 mm.
+- **What is wrong:** the path that the program works out for the LiDAR swings too far. In the circling, once round in 1.2 s, the LiDAR swings about a point half a metre away. In the count its path shows these swings 9 % (left and right)
+  and 15 to 16 % (up and down) too wide, and the turning 4 % too large. The slow sideways tilt is right within 1 %. The distance from the IMU to the LiDAR takes up the swings that are too wide: *calculated* for the first recording,
+  15 % of 0.54 m is 80 mm, and 86 mm were seen along the view.
+- **Cause: two, the first of them expected, the second not.** The expectation was that straightening the sweeps along straight lines between the scan poses explains all of it. Of its three predictions, written before, **two failed**
+  (step 2, 64 lines, three seeds):
+  1. *The straightening.* Scans that take no time are hardly too wide any more (0.3 to 2.0 % instead of 9 to 14 %), and at 20 sweeps a second it is 1 to 3 %.
+  2. *The matching of the scans.* Without any straightening two of the three results are still wrong, by 125 and 47 mm. Gravity is off there, so the path tilts slowly while the rig turns. Which part of the matching does it is being tried.
+
+  Five passes instead of three do not help: 131, 64 and 27 mm off. These three rows ran with KI-55 (rotations that do not stay rotations over many passes), so they say little.
 - **Why no check held it:** both halves are wrong in the same way, so they agree. The scale sees little of it: what swings along with the turning is taken up by the distance, and the slow push, which is left for the scale, is only 1 % too long.
-  Gravity is off as well, inside its limit. Nothing compares how far the LiDAR turned with how far the gyro says it turned, which here differ by 5 %.
-- **Not KI-4:** there the path of a real recording is too short, here it is too long. In the unit test with quick turning the path is 1.8 % too long, inside the test's limit of 5 %; that fits the same cause.
-- **Next:** a counted run whose rule is written before it, with the turning of step 2 and of step 3 and with 32, 64 and 128 lines. Then a cure as a trial. No limit is widened for it.
+  Gravity refused 22 of the 30, but not the other 8. Nothing compares how far the LiDAR turned with how far the gyro says it turned. In all 30 wrong results of step 2 the LiDAR turned 3.6 to 5.6 % more about the two axes of the
+  circling; with step 3 it was 0.2 to 0.8 %.
+- **Step 3 as the guide asks for it is refused, right or wrong.** The scale check refused all 30 (0.68 to 0.93, limit 0.97), although 29 were right. Whoever turns a rig about a point that hardly moves learns nothing about the scale.
+  How much a person strays is a guess, so the rig may do better. No check is loosened for it.
+- **Real recordings** (public, Hilti 2021, carried by hand, step 1.2.0): the LiDAR's path turns 3.2 to 4.4 % more than each of three gyros says in one, 1.4 to 2.0 % in the other. So the fault is probably there on real data; not proven.
+- **Not KI-4:** there the path of a real recording is too short, here it is too long.
+- **How the run went:** 69 of 69 rows, one program. It was stopped once at 07:05 because the disk was filling up; the five rows under way were made again from the same seeds.
+- **Next:** a cure of the matching, with a rule and seeds of its own; a check of the LiDAR's turning against the gyro's; a way of turning for step 3 that shows the scale. No limit is widened for any of it.
 
 ## KI-50 Two pictures with the same stamp: with `--allow-nonmonotonic` the converter keeps the second one under the time of the first — open, found 2026-12-24
 
