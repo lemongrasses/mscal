@@ -7,7 +7,7 @@
 
 - **The largest loss on the rig is not the solving. It is the camera's focal length from step 1,** which step 2 takes over as if it were exact. The same recording puts the camera 97 or 60 mm in front of the IMU, depending on which of two calibrations is used (*measured*). No check notices ([KI-59](../known-issues.md)).
 - **Proposed: no new solver from nothing.** The gyro attitude method stays the base. Parts are added one at a time, each with its own switch, and each judged alone.
-- **First part:** let the accelerometer have a say in the focal length. That makes the rig's recordings agree, **but on well calibrated public recordings it costs 1.6 to 2.4 mm.** Trial 1 has to settle that trade.
+- **First part:** let the accelerometer have a say in the focal length. That brings the rig's recordings closer together. ~~On well calibrated public recordings it costs 1.6 to 2.4 mm.~~ **Wrong, corrected the same day: [see idea 1](#correction-2026-12-25-1720).** Trial 1 has to settle whether it is safe.
 - **What works decides, not what is new.** On the rig there is no truth, so recordings can only be called **"consistent", not "right"**.
 
 Labels: *measured* = on real recordings, by the scripts of this study; *documents* = measured earlier, in the file linked; *calculated*; *simulated*; *reasoned* = not tried. All of today's looks were **exploration without a rule, on development data**. They rank ideas and prove none.
@@ -59,8 +59,26 @@ A fourth, the joint solve that also looks for the camera values, is research and
 | *Halves do not agree:* 12-23, 170834 (2380 / 2427) | *97.7 / 60.1 mm* | *106.6 / 107.1 mm* | *2369 ± 16 px; **2282**, 2375 / **2291**, 2375* |
 | *Stated error over 0.6 %:* 12-22, numbers 1 and 2 (2380) | *92.5, 111.6 mm* | *89.1, 105.2 mm* | *2384 ± 17, 2387 ± 30 px; 2373, 2393 and 2394, 2386* |
 
-- **Expected gain:** the three recordings whose halves agree lie within 6 mm with the focal length found, and 42 mm apart with it held at the calibrations used (*measured* on development data, corners by idea 3).
-- **What speaks against it:** where the calibration is good it makes the place worse, by 1.6 to 2.4 mm. The accelerometer's focal length is 0.3 to 0.4 % beside the published one there, so it pays only where step 1 is off by more than that (*calculated*). Pulling does not cure it: it is a compromise on both sides. And a stated error of 7 px stands beside halves 32 px apart.
+#### Correction (2026-12-25, 17:20)
+
+**The columns "Found" and "Pulled" of the first table, "Found" and "Focal length found" of the second, and the harm of 1.6 to 2.4 mm are wrong.** The formula behind them took a wrong focal length for a plain stretch along the view. That holds for a narrow lens only. The full one works the whole chain out a second time, with the focal length 0.4 % shorter, and repeats until nothing is left to correct.
+The numbers above stay as they were, so that the change can be seen. These replace them (*measured*, development data, no rule):
+
+| Off from the reference, or apart (mm) | Held | Found, as above | Found, full formula | Found, full formula, with tilt and delay |
+|---|---|---|---|---|
+| EuRoC | 5.9 | 8.3 | 13.9 | **4.0** |
+| TUM-VI, 1 and 3 | 5.0, 3.9 | 7.0, 5.5 | 3.9, 3.7 | **1.5, 2.3** |
+| 174713 with two calibrations, along the view | 37 | 1 | 9 | 8 |
+| 170834, the same | 38 | 0.5 | 21 | 18 |
+
+- **Delay** is the first part of idea 4. **Tilt is new:** every stretch of 10 s gets its attitude from the pictures. The accelerometer feels where down is, and may now correct that attitude. It does so by about 0.1 degrees, and about half of the unexplained error goes away. With both parts and the focal length held: 6.7 mm on EuRoC, 2.1 and 2.8 mm on TUM-VI.
+- **So the harm on good public recordings is gone, but only together with the two other parts.** Alone, the found focal length is worse on EuRoC than was said.
+- **On the rig it does less than was said.** Two calibrations of one recording end 8 and 18 mm apart along the view, not 1 and 0.5.
+- **Found alone is not safe there.** With tilt and delay, every recording was started from six calibrations (174713 from two). The four stronger ones (174713, 203607, 204223, and 12-22 number 3) end between 2374 and 2400 px. The three weak ones (170834, and 12-22 numbers 1 and 2) end anywhere from 2375 to 2483 px, and state 4 to 8 px.
+- **What follows for trial 1:** the candidate will be a mean of step 1 and the accelerometer, weighted by how far each really scatters. "Held", "found" and "corrected" stay as comparisons.
+
+- **Expected gain** *(as written before the correction)*: the three recordings whose halves agree lie within 6 mm with the focal length found, and 42 mm apart with it held at the calibrations used (*measured* on development data, corners by idea 3).
+- **What speaks against it** *(as written before the correction; the first three sentences no longer hold)*: where the calibration is good it makes the place worse, by 1.6 to 2.4 mm. The accelerometer's focal length is 0.3 to 0.4 % beside the published one there, so it pays only where step 1 is off by more than that (*calculated*). Pulling does not cure it: it is a compromise on both sides. And a stated error of 7 px stands beside halves 32 px apart.
 - **Cost:** small. One more unknown in a step that takes seconds.
 - **Judged by:** simulation first. Then public recordings not used for it, with the focal length given 1 % too short, right, and 1 % too long: clearly nearer to the reference at ±1 %, **and a limit on the harm when it was right.** Which of the four ways is the candidate is written down before the run.
 
