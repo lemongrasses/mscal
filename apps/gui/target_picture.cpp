@@ -51,13 +51,14 @@ double BoardLook::high() const { return down + (kind == Kind::Tags ? (down - 1) 
 // The paper around the print; the small squares of a grid lie outside its tags.
 double BoardLook::margin() const { return 0.095 * std::max(wide(), high()) + (kind == Kind::Tags ? gap : 0); }
 
+// In the order and by the names of the form it is typed in: rows first, and of a checkerboard the inner corners.
 QString BoardLook::count() const {
   if (!stated || kind == Kind::Several) return {};
-  return QString("%1 × %2").arg(across).arg(counted(down, kind == Kind::Tags ? "tag" : "square", kind == Kind::Tags ? "tags" : "squares"));
+  return kind == Kind::Tags ? QString("%1 × %2").arg(down).arg(counted(across, "tag", "tags")) : QString("%1 × %2 inner corners").arg(down - 1).arg(across - 1);
 }
 
 QString BoardLook::size() const {
-  return !stated || kind == Kind::Several ? QString() : QString("%1 × %2 mm").arg(mm(wide() * unit_mm), mm(high() * unit_mm));
+  return !stated || kind == Kind::Several ? QString() : QString("%1 × %2 mm").arg(mm(high() * unit_mm), mm(wide() * unit_mm));
 }
 
 void BoardLook::draw(QPainter& g, const Paper& on, bool pattern) const {
@@ -153,7 +154,7 @@ std::vector<TargetPicture::Line> TargetPicture::lines() const {
   const QString unit = mm(b.unit_mm) + " mm";
   switch (b.kind) {
     case BoardLook::Kind::Squares:  // the corners in the colour they are drawn in
-      return {{b.count(), kWords, true}, {b.size(), kWords, true}, {QString("%1 × %2 inner corners").arg(b.across - 1).arg(b.down - 1), kOrange}, {"each square " + unit, kQuiet}};
+      return {{b.count(), kOrange, true}, {QString("%1 × %2").arg(b.down).arg(counted(b.across, "square", "squares")), kWords, true}, {b.size(), kWords, true}, {"each square " + unit, kQuiet}};
     case BoardLook::Kind::Tags:
       return {{b.count(), kWords, true}, {b.size(), kWords, true}, {"from the first tag to the last", kQuiet}, {"tag " + unit + ", gap " + mm(b.gap * b.unit_mm) + " mm", kQuiet}};
     case BoardLook::Kind::Several:

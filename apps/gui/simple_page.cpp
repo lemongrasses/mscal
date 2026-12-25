@@ -133,6 +133,24 @@ NotValid not_valid(engine::SlotIssue issue, const std::string& upstream_slot) {
   return {"This result is not valid any more.", again};
 }
 
+PictureSaid said_of(const engine::CollectPreview& p, const engine::CollectStatus& s, CollectKind kind, const QString& wanted) {
+  using Sign = CollectView::Sign;
+  using Edges = CollectView::Edges;
+  if (engine::uses_lidar(kind)) return {"newest scan, from above", QColor(kGray), Sign::None, Edges::Unmarked};
+  // Step 1 asks for parts of an AprilGrid, in the corners of the picture. A checkerboard that is cut is of no use in any step.
+  const bool minds = engine::uses_imu(kind) || p.board.needed >= 1;
+  const Edges edges = !minds || !p.board.over_an_edge() ? Edges::Unmarked : p.board.cut() ? Edges::Over : Edges::Near;
+  if (p.taken) return {"✓ taken", QColor(kGreen), Sign::None, edges};
+  // What cuts the board, and is told before it does. The page asks for it in no other place, and not once there is enough.
+  if (s.too_near && !s.verdict.enough && (p.detected || p.board.in_view > 0)) return {"too near: step back", QColor(kAmber), Sign::TooNear, edges};
+  if (edges == Edges::Over && p.board.in_view > 0) return {"only part of the board", QColor(kAmber), Sign::PartOfBoard, edges};
+  if (!p.detected) return {wanted.isEmpty() ? QString("no board") : "no board with " + wanted, QColor(kAmber), Sign::NoBoard, edges};
+  if (s.moving_too_fast) return {"hold still", QColor(kAmber), Sign::HoldStill, edges};
+  if (s.too_similar) return {"tilt differently", QColor(kAmber), Sign::TiltDifferently, edges};
+  if (minds && p.board.found < p.board.needed) return {"only part of the board read", QColor(kAmber), Sign::PartOfBoard, edges};
+  return {"board found", QColor(kGreen), Sign::Board, edges};
+}
+
 // ================================================================ settings
 
 CollectSettings CollectSettings::load(Engine& engine) {
@@ -549,6 +567,9 @@ void SimplePage::refresh() {
   source_label_->setText(!engine_ ? "" : settings_.live ? "Live sensors" : "Recording: " + QDir(qs(settings_.recording)).dirName());
   const BoardLook board = BoardLook::of(settings_.target);  // what moves in the pictures is the board that is set
   view_->set_board(board), picture_of_hint_->set_board(board);
+  const auto* lens = slot(CollectKind::CameraIntrinsics);
+  place_ = lens ? engine::guide_place(lens->run.result, settings_.target) : std::nullopt;
+  view_->set_place(place_);
   if (all_three_) show_all_three();
   else if (stage_ == Stage::Idle || stage_ == Stage::InUse) show_idle();
 }
@@ -1029,14 +1050,8 @@ void SimplePage::poll() {
     // While it is rarely found, another board than the one that is set may be in view: which one is looked for is said here, beside the picture.
     // One find does not settle it: in the rig's pictures of 2026-12-24 a checkerboard counted one row too small was found in up to 17 %, with
     // the right count in 60 and 75 %.
-    const QString wanted = 3 * s.with_target > s.analysed ? QString() : picture_of_hint_->board().count();
-    const QString none = wanted.isEmpty() ? QString("no board") : "no board with " + wanted;
-    QString badge = p.taken ? "✓ taken" : !p.detected ? none : s.moving_too_fast ? "hold still" : s.too_similar ? "tilt differently" : "board found";
-    QColor color(p.taken || (p.detected && !s.moving_too_fast && !s.too_similar) ? kGreen : kAmber);
-    if (engine::uses_lidar(kind_)) badge = "newest scan, from above", color = QColor(kGray);
-    using Sign = CollectView::Sign;
-    const Sign sign = engine::uses_lidar(kind_) || p.taken ? Sign::None : !p.detected ? Sign::NoBoard : s.moving_too_fast ? Sign::HoldStill : s.too_similar ? Sign::TiltDifferently : Sign::Board;
-    view_->set_preview(std::move(p), badge, color, sign);
+    const auto said = said_of(p, s, kind_, 3 * s.with_target > s.analysed ? QString() : picture_of_hint_->board().count());
+    view_->set_preview(std::move(p), said.badge, said.color, said.sign, said.edges);
   }
   show_status(s);
   if (s.state == CollectState::Failed) {
@@ -1077,6 +1092,7 @@ void SimplePage::show_status(const engine::CollectStatus& s) {
     QString info = engine::uses_lidar(kind_) ? QString("%1 s · LiDAR %2 Hz").arg(s.elapsed_s, 0, 'f', 0).arg(s.lidar_hz, 0, 'f', 0)
                                              : QString("%1 s · camera %2 Hz").arg(s.elapsed_s, 0, 'f', 0).arg(s.camera_hz, 0, 'f', 0);
     if (engine::uses_imu(kind_)) info += QString(" · IMU %1 Hz").arg(s.imu_hz, 0, 'f', 0);
+    if (s.away_m) info += " · board " + metres(*s.away_m) + " away";
     info += QString(" · %1 GB free").arg(static_cast<double>(QStorageInfo(qs(engine_->store().root().string())).bytesAvailable()) * 1e-9, 0, 'f', 0);
     notes << info;
     compute_->setEnabled(s.verdict.enough && !compute_next_ && start_->isEnabled());
@@ -1084,6 +1100,10 @@ void SimplePage::show_status(const engine::CollectStatus& s) {
     was_enough_ = s.verdict.enough;
   }
   QStringList timed;
+  if (now && s.too_near && !s.verdict.enough && s.room_deg) {
+    timed << QString("• Too near: beside the board the picture has room for %1°, and the circle has %2° to every side.").arg(*s.room_deg, 0, 'f', 1).arg(engine::recipe::kCircleDeg) +
+                 (place_ ? " Stand " + metres(place_->distance_m) + " from the board." : QString());
+  }
   for (const auto& t : s.timed) timed << "• " + qs(t);
   // While it is collected only what moving on does not mend; the rest is asked for by a moving picture, or in words.
   engine::Missing missing = engine::missing_of(s.verdict.ask.ask);

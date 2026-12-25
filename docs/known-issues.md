@@ -168,7 +168,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   the own small set (104). One picture is the exception, EuRoC cam0 at half size: there OpenCV had put the last column on the edge of the paper, and the look rules that board out. Two calibrations of 2026-12-11, with default
   settings and with 120 stated pictures, came out identical in every value. The steps that search a checkerboard have a new patch version for it (camera_intrinsics 1.4.1); no check has one, so nothing advises to run a result in
   use again.
-- **A wrong count is named now:** "The board in the pictures has 9 x 8 inner corners (10 x 9 squares), not 9 x 9: correct the board in Settings." while collecting, and after Stop; it is then never enough. It needs three pictures
+- **A wrong count is named now:** "The board in the pictures has 9 × 8 inner corners (10 × 9 squares), not 9 × 9: correct the board in Settings." while collecting, and after Stop; it is then never enough. It needs three pictures
   with a whole board of one other count and at least 20 corners. On the recording of 2026-12-24 with 9 x 9 set it names 9 x 8, and so it does on that of 2026-12-11 with 9 x 9, 9 x 10, 8 x 8, 8 x 7 and 9 x 7 set; with the right
   count, or without a board, it said nothing on nine sets (*recorded data*). With too small a count a piece of the board can be found where the rest is out of the picture, as before. A calibration started from the command line
   names the other count when it fails for want of pictures, and `mscal detect` says for each picture which board is in view.

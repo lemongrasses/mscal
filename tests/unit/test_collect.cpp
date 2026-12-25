@@ -655,6 +655,39 @@ TEST(CollectVerdictTest, CameraImuNamesTheWeakAxis) {
   EXPECT_FALSE(judge_camera_imu(s, 70).enough);  // board mostly out of view
 }
 
+// "Too near" is a sign beside the picture. The verdict does not know of it: no number, bar, note or word of it changes.
+TEST(CollectVerdictTest, TooNearChangesNothingInIt) {
+  CameraImuCaptureStatus s;
+  s.frames_seen = 100, s.frames_detected = s.frames_in_area = 90;
+  s.rate_rms = {0.5, 0.5, 0.5}, s.excitation = {0.4, 0.4, 0.5};
+  s.imu_pairs = 90, s.imu_support = 1, s.overlap_s = 70, s.enough = true, s.intrinsics_adopted = true, s.accel_dynamic_rms = 1;
+  s.as_the_run = true, s.pairs_looked_at = 80, s.collecting = true, s.correlation = 0.95;
+  auto short_of_turning = s, not_seen = s;
+  short_of_turning.excitation[0] = 0.05, short_of_turning.rate_rms[1] = 0.05, short_of_turning.enough = false;
+  not_seen.frames_detected = not_seen.frames_in_area = 10;
+  for (const auto& status : {s, short_of_turning, not_seen}) {
+    for (const double seconds : {5.0, 30.0, 70.0}) {
+      auto near = status;
+      near.too_near = true, near.room_deg = 5.5, near.away_m = 1.8;
+      const auto a = judge_camera_imu(status, seconds), b = judge_camera_imu(near, seconds);
+      EXPECT_EQ(a.enough, b.enough);
+      EXPECT_EQ(a.too_short, b.too_short);
+      EXPECT_EQ(static_cast<int>(a.ask.ask), static_cast<int>(b.ask.ask));
+      EXPECT_EQ(static_cast<int>(a.short_of), static_cast<int>(b.short_of));
+      EXPECT_EQ(a.next, b.next);
+      EXPECT_EQ(a.notes, b.notes);
+      ASSERT_EQ(a.bars.size(), b.bars.size());
+      for (std::size_t i = 0; i < a.bars.size(); ++i) {
+        EXPECT_EQ(a.bars[i].text, b.bars[i].text);
+        EXPECT_EQ(a.bars[i].progress, b.bars[i].progress);
+        EXPECT_EQ(a.bars[i].ok, b.bars[i].ok);
+      }
+      ASSERT_EQ(a.turns.has_value(), b.turns.has_value());
+      if (a.turns) EXPECT_TRUE(a.turns->next == b.turns->next && a.turns->share == b.turns->share && a.turns->ok == b.turns->ok);
+    }
+  }
+}
+
 // While collecting, the board often cut by the picture's edge: that is said before more turning is asked for. It changes no number, no bar and
 // no ENOUGH, and once everything is there it is not said any more.
 TEST(CollectVerdictTest, ABoardOftenCutChangesTheAdviceAndNothingElse) {
@@ -1102,7 +1135,7 @@ TEST_F(CollectTest, WithoutOneUsablePictureThereIsNoTask) {
 
 // Another count was typed than the board has (KI-51): that is said, while collecting and after Stop, instead of "show the board".
 TEST_F(CollectTest, ABoardOfAnotherCountIsSaid) {
-  const std::string words = "The board in the pictures has 6 x 9 inner corners (7 x 10 squares), not 7 x 9: correct the board in Settings.";
+  const std::string words = "The board in the pictures has 6 × 9 inner corners (7 × 10 squares), not 7 × 9: correct the board in Settings.";
   for (const auto kind : {CollectKind::CameraIntrinsics, CollectKind::CameraImu}) {
     SCOPED_TRACE(to_string(kind));
     auto dev = std::make_unique<ScriptedDevice>();
@@ -1170,7 +1203,7 @@ TEST_F(CollectTest, APieceOfTheBoardDoesNotHideAWrongCount) {
   ASSERT_EQ(s.state, CollectState::Ready) << s.error;
   EXPECT_GT(s.taken, 0u);
   EXPECT_FALSE(s.verdict.enough);
-  EXPECT_EQ(s.verdict.next, "The board in the pictures has 6 x 9 inner corners (7 x 10 squares), not 6 x 8: correct the board in Settings.");
+  EXPECT_EQ(s.verdict.next, "The board in the pictures has 6 × 9 inner corners (7 × 10 squares), not 6 × 8: correct the board in Settings.");
 }
 
 // Closing the program while it collects loses nothing: the recording is found, judged as it would have been, and then

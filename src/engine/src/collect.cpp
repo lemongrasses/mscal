@@ -901,6 +901,8 @@ struct Collector::Impl final : RecordObserver {
       Result<CaptureFrame> f = make_error("collect", "no frame");
       bool taken = false, too_fast = false, like_another = false, too_similar = false;
       BoardLately lately;
+      std::optional<double> room_deg, away_m;
+      bool too_near = false;
       CollectVerdict v;
       if (rig) {
         for (const auto& x : samples) rig->push_imu(x);
@@ -917,7 +919,7 @@ struct Collector::Impl final : RecordObserver {
         const bool again = !counted_at || now - *counted_at >= 1'000'000'000;
         if (again) counted_at = now;
         const auto now_measured = rig->status(again);
-        lately = now_measured.board;
+        lately = now_measured.board, room_deg = now_measured.room_deg, away_m = now_measured.away_m, too_near = now_measured.too_near;
         v = judge_camera_imu(now_measured, seconds, said_enough);
         clocks.watch(now_measured, said_enough, v);
         timed = timed_lines(now_measured);
@@ -951,7 +953,7 @@ struct Collector::Impl final : RecordObserver {
       ++st.analysed;
       st.with_target += f.value().detected ? 1 : 0;
       if (camera) st.taken = camera->accepted().size(), st.trial = trial.how;
-      st.board = lately;
+      st.board = lately, st.room_deg = room_deg, st.away_m = away_m, st.too_near = too_near;
       st.moving_too_fast = too_fast;
       st.too_similar = too_similar;
       said_enough = v.enough;

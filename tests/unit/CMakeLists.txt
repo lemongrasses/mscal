@@ -32,6 +32,7 @@ mscal_add_test(test_loop_closure SOURCES test_loop_closure.cpp LIBS mscal::engin
 mscal_add_test(test_workflow SOURCES test_workflow.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_evidence SOURCES test_evidence.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_board_in_picture SOURCES test_board_in_picture.cpp LIBS mscal::engine mscal::devices apriltag::apriltag opencv_calib3d opencv_imgproc)
+mscal_add_test(test_guide_circle SOURCES test_guide_circle.cpp LIBS mscal::engine)
 mscal_add_test(test_instruction SOURCES test_instruction.cpp LIBS mscal::engine)
 mscal_add_test(test_imu_capture SOURCES test_imu_capture.cpp LIBS mscal::engine)
 mscal_add_test(test_imu_noise_quality SOURCES test_imu_noise_quality.cpp LIBS mscal::engine)
@@ -71,7 +72,7 @@ if(MSCAL_BUILD_GUI)
   set(timing GuiSimple.AKilledCollectionIsOfferedAndCanBeUsed GuiSimple.ThePageTheReviewAndTheProgramAgree
              GuiSimple.TheProgramReplaysAndComputes)
   list(JOIN timing ":" timing)
-  mscal_add_test(test_gui_simple SOURCES test_gui_simple.cpp LIBS mscal_gui_lib mscal::targets opencv_calib3d opencv_imgcodecs
+  mscal_add_test(test_gui_simple SOURCES test_gui_simple.cpp LIBS mscal_gui_lib mscal::targets apriltag::apriltag opencv_calib3d opencv_imgcodecs opencv_imgproc
                  ENVIRONMENT QT_QPA_PLATFORM=offscreen
                  ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0"
                  TIMING ${timing})
@@ -82,7 +83,7 @@ if(MSCAL_BUILD_GUI)
                  ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
   target_compile_definitions(test_gui_pose PRIVATE MSCAL_CLI="$<TARGET_FILE:mscal_cli>")
   add_dependencies(test_gui_pose mscal_cli)
-  mscal_add_test(test_gui_board SOURCES test_gui_board.cpp LIBS mscal_gui_lib mscal::targets opencv_imgproc
+  mscal_add_test(test_gui_board SOURCES test_gui_board.cpp LIBS mscal_gui_lib mscal::targets apriltag::apriltag opencv_imgproc
                  ENVIRONMENT QT_QPA_PLATFORM=offscreen
                  ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
   mscal_add_test(test_gui_loop SOURCES test_gui_loop.cpp LIBS mscal_gui_lib

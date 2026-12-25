@@ -36,7 +36,7 @@ void camera() {
   expect(judge_intrinsics(c, r, {24, true, 8.0, 1.4}), Ask::CheckBoard, "The pictures do not fit together: check the board in Settings.");
   CollectVerdict other;  // CaptureSession::other_board() instead of the verdict's own
   other.ask = {Ask::OtherBoard}, other.ask.in_view = {9, 8}, other.ask.set = {9, 9}, other.next = sentence(other.ask);
-  expect(other, Ask::OtherBoard, "The board in the pictures has 9 x 8 inner corners (10 x 9 squares), not 9 x 9: correct the board in Settings.");
+  expect(other, Ask::OtherBoard, "The board in the pictures has 9 × 8 inner corners (10 × 9 squares), not 9 × 9: correct the board in Settings.");
   RadialReach twice = r;
   twice.visits = {3, 3, 3, 3}, twice.support_visits = 9;
   expect(judge_intrinsics_live(c, twice, twice, kGood, {}, false, false), Ask::HoldOn, "Nearly there: hold on while the newest pictures are checked.");

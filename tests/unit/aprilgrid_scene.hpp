@@ -112,4 +112,17 @@ struct AprilGridSceneOf {
 
 using AprilGridScene = AprilGridSceneOf<3>;
 
+// A board of 6 x 6 tags as a camera sees it: its middle at (x, y) of a 960 x 600 picture, slanted and a little turned.
+inline const char* const kSeenGrid = R"({"type": "aprilgrid", "tag_rows": 6, "tag_cols": 6, "tag_size_m": 0.066, "tag_spacing": 0.3, "tag_border_bits": 2, "separate_corners": 0})";
+inline cv::Mat seen_grid(double x, double y, double tag = 42, double slant = 0.1, double degrees = 4) {
+  static const auto scene = [] {
+    AprilGridSceneOf<6> s;
+    s.checkerboard = false, s.first_row_below = true;
+    return s;
+  }();
+  const double middle = 3 * scene.kPitch - scene.kSpacing / 2, c = std::cos(degrees * CV_PI / 180), sn = std::sin(degrees * CV_PI / 180);
+  const cv::Matx33d to_middle(1, 0, -middle, 0, 1, -middle, 0, 0, 1), seen(tag * c, -tag * sn, 0, tag * sn, tag * c, 0, slant * 0.12, slant * 0.05, 1), there(1, 0, x, 0, 1, y, 0, 0, 1);
+  return scene.render(there * seen * to_middle, {960, 600}, 0.8, 2.0, 7);
+}
+
 }  // namespace mscal::testing

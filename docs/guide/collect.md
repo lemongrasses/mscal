@@ -25,6 +25,14 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
    push it **forward and back**, **left and right** and **up and down** while you keep turning. It is an example of all three: mscal does not
    know which of them is missing. The note beside it looks mainly at up and down today (KI-40), so it can stay after you pushed the other two
    ways well. Do not push without turning because of it: that lowers what the turning has reached. After **Stop** nothing moves there.
+   **too near: step back** under the picture means that there is no room for the circle beside the board, though all of it may be in the picture still. Step back
+   until the board is no larger than the four orange corners in the middle of the picture; the distance stands there too. How far away the board is now stands
+   in the grey line with the seconds. That is no tape measure: it is worked out from how large the board looks, with its size from the board file and the camera
+   calibration in use. No check looks at it.
+   Keep the board inside the picture. Where an AprilGrid goes over an edge, that edge turns orange: a thin line with one arrow while enough of the
+   board is left, a broad band of arrows when it is too little, with **only part of the board** under the picture. Point the camera that way, make the
+   turns smaller, or step back. Two thirds of the tags are enough. When less than that is there again and again, the page asks for the board in the
+   middle before it asks for more turning. A checkerboard has to be whole and has no such marks yet.
 4. **3 LiDAR + IMU** (from a recording for now: choose it in **Settings…**; a ROS 2 bag is
    [converted first](rig-recording.md#a-bag-with-a-lidar)). Record where walls and corners are around the
    LiDAR, turning the rig back and forth about every axis and starting and stopping the turns, for half a minute or more.
@@ -135,8 +143,11 @@ sensors, a recording. **Advanced…** has everything else (LiDAR + camera, IMU n
 |---|---|
 | Live sensors are off | The owner has not allowed mscal to listen on this computer; the page shows the command |
 | Nothing arrives on … | The sensor's driver is not running, or runs on another ROS domain (Settings) |
-| no board with 10 × 7 squares | mscal looks for the board in **Settings…**, and this is its count. Is it the one in your hands, and is all of it in the picture? Once the board is found regularly it says only "no board" |
+| no board with 6 × 9 inner corners | mscal looks for the board in **Settings…**, and this is its count, rows first as there. Is it the one in your hands, and is all of it in the picture? Once the board is found regularly it says only "no board" |
 | The board is not recognised | The board in Settings is not the one in view |
+| only part of the board | Step 2, AprilGrid: less than two thirds of its tags are in the picture. The rest is beyond the orange edge: point the camera there, make the turns smaller, or step back |
+| too near: step back | Step 2: beside the board the picture has no room for the circle. Step back until the board is no larger than the four orange corners. It is a sign, not a check. It does not come where mscal does not know the board's size (several checkerboards) |
+| only part of the board read | Step 2, AprilGrid: enough of it is in the picture, but less than two thirds of its tags could be read. Blur does that: shorten the exposure, turn more slowly |
 | Board search: black squares separated … | How the AprilGrid was searched for this result, and whether you stated it or the program decided. Two results of one board are comparable only if it is the same. To state it: **Settings…**, "Small black squares" |
 | NOT ENOUGH | The bars show what is missing. **Compute anyway** is possible; the result's checks decide. After Stop nothing is calculated by itself from such a recording |
 | The camera and the IMU do not show the same motion | Is each of them fixed to this rig? Are the right camera and the right IMU chosen in **Settings…**? Then collect again |

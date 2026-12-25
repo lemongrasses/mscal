@@ -16,12 +16,14 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 
 #include "mscal/engine/camera_imu_capture.hpp"
 #include "mscal/engine/capture.hpp"
 #include "mscal/engine/collect.hpp"
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/evidence.hpp"
+#include "mscal/engine/guide_circle.hpp"
 #include "mscal/engine/imu_capture.hpp"
 #include "mscal/engine/lidar_camera_capture.hpp"
 #include "mscal/engine/lidar_imu_capture.hpp"
@@ -116,12 +118,12 @@ struct BoardLook {
   double wide() const;
   double high() const;
   double margin() const;
-  QString count() const;  // "10 × 7 squares"; empty where no count is set
-  QString size() const;   // "300 × 210 mm", of the print: what a ruler finds
+  QString count() const;  // "6 × 9 inner corners", "6 × 6 tags": as the form asks for them, rows first; empty where no count is set
+  QString size() const;   // "210 × 300 mm", of the print, in the same order: what a ruler finds
   // The board with its paper. `on`: where a point of it is drawn, from the middle of the print, by the side of a square or tag.
   using Paper = std::function<QPointF(double, double)>;
   void draw(QPainter& g, const Paper& on, bool pattern = true) const;  // `pattern`: something in the tags; not in what moves
-  // "10 × 7 squares" on a ground of its own, its lower edge in the middle at `foot`; with the size where `room` is wide enough.
+  // "6 × 9 inner corners" on a ground of its own, its lower edge in the middle at `foot`; with the size where `room` is wide enough.
   void draw_caption(QPainter& g, const QPointF& foot, double room, const QFont& type) const;
 };
 
@@ -864,15 +866,23 @@ class CollectView : public QWidget {
   // How to collect, moving, instead of the text, which becomes its tooltip; until something else is shown.
   void show_tour(engine::CollectKind kind, const QString& words, const QString& exposure = {});
   void set_board(const BoardLook& b) { tour_->set_board(b), rig_tour_->set_board(b); }  // the one that is set, for them
+  // Where to stand in step 2 with the camera and the board in use: the size that the board has from there is marked in the picture beside Sign::TooNear. None: not
+  // known, and not marked.
+  void set_place(const std::optional<engine::GuidePlace>& p);
   bool touring() const { return !tour_->isHidden() || !rig_tour_->isHidden(); }
   const BoardPicture& tour() const { return *tour_; }
   const RigTour& rig_tour() const { return *rig_tour_; }
   void show_turns_only() { turns_only_ = true; }  // the turning guide by itself, beside a picture shown elsewhere
   static int turns_height();
   // The sign before the word of the badge. "✓ taken" has its own.
-  enum class Sign { None, NoBoard, Board, HoldStill, TiltDifferently };
-  void set_preview(engine::CollectPreview p, const QString& badge, const QColor& color, Sign sign = Sign::None);
+  enum class Sign { None, NoBoard, Board, PartOfBoard, TooNear, HoldStill, TiltDifferently };
+  // At the edges of the picture that the board goes beyond (CollectPreview::board). Near: enough of it is still there. Over: too little of it.
+  enum class Edges { Unmarked, Near, Over };
+  void set_preview(engine::CollectPreview p, const QString& badge, const QColor& color, Sign sign = Sign::None, Edges edges = Edges::Unmarked);
   const QString& badge() const { return badge_; }
+  Edges edges() const { return edges_; }
+  Sign sign() const { return sign_; }
+  const engine::CollectPreview& preview() const { return p_; }
   void set_map(const engine::CollectMap& m);  // an empty one removes it
   void settle(const engine::CollectMap& m);  // the collecting is over: the same, and what was said of the last picture goes
   const engine::CollectMap& map() const { return map_; }
@@ -890,6 +900,8 @@ class CollectView : public QWidget {
 
  private:
   void draw_map(QPainter& g, const QRectF& at) const;
+  void draw_edges(QPainter& g, const QRectF& at) const;
+  void draw_right_size(QPainter& g, const QRectF& at) const;
   void draw_turns(QPainter& g, const QRectF& panel) const;
   QRectF picture_at() const;  // where the picture is drawn
   QRectF turns_at() const;    // and the turning guide under it
@@ -909,7 +921,21 @@ class CollectView : public QWidget {
   QString text_, badge_;
   QColor color_;
   Sign sign_ = Sign::None;
+  Edges edges_ = Edges::Unmarked;
+  std::optional<engine::GuidePlace> place_;
 };
+
+// What is said of the newest picture while it is collected. `wanted`: the count of the board that is looked for, while that is worth saying.
+struct PictureSaid {
+  QString badge;
+  QColor color;
+  CollectView::Sign sign = CollectView::Sign::None;
+  CollectView::Edges edges = CollectView::Edges::Unmarked;
+};
+PictureSaid said_of(const engine::CollectPreview& p, const engine::CollectStatus& s, engine::CollectKind kind, const QString& wanted = {});
+
+// How far to stand from the board in step 2, as it is said: "2.5 m".
+QString metres(double m);
 
 // Where one sensor sits relative to the other, in three views along the axes of the latter (docs/direction.md): engine::SensorPose as
 // it is. Distances are to scale, the same in every view; the sensors are symbols of a fixed size, and the picture says so.
@@ -1109,6 +1135,7 @@ class SimplePage : public Page {
   std::string validation_id_;
   std::string task_id_;         // of the recording or result shown; "" before there is one
   std::vector<engine::SlotStatus> slots_;
+  std::optional<engine::GuidePlace> place_;  // where to stand in step 2, with the camera and the board in use
   std::vector<engine::UnfinishedCollection> unfinished_;
 
   QPushButton *camera_, *camera_imu_, *lidar_imu_, *together_, *start_, *compute_, *use_, *save_, *review_, *check_, *leave_, *settings_btn_;

@@ -14,6 +14,7 @@
 
 #include <opencv2/imgproc.hpp>
 
+#include "aprilgrid_scene.hpp"
 #include "gui.hpp"
 #include "gui_test_util.hpp"
 #include "look.hpp"
@@ -54,8 +55,8 @@ QStringList texts(const TargetPicture& p) {
 TEST(BoardLook, SaysWhatCanBeCountedAndMeasured) {
   const BoardLook squares = BoardLook::of(kSquares);
   EXPECT_TRUE(squares.stated);
-  EXPECT_EQ(squares.count(), "10 × 7 squares");  // one more than the inner corners each way
-  EXPECT_EQ(squares.size(), "300 × 210 mm");
+  EXPECT_EQ(squares.count(), "6 × 9 inner corners");  // rows first, as the form asks for them
+  EXPECT_EQ(squares.size(), "210 × 300 mm");
   const BoardLook grid = BoardLook::of(kGrid);
   EXPECT_EQ(grid.kind, BoardLook::Kind::Tags);
   EXPECT_EQ(grid.count(), "6 × 6 tags");
@@ -64,7 +65,7 @@ TEST(BoardLook, SaysWhatCanBeCountedAndMeasured) {
   EXPECT_EQ(several.kind, BoardLook::Kind::Several);
   EXPECT_TRUE(several.count().isEmpty() && several.size().isEmpty());  // no count is set, so none is claimed
   // Not a whole number of millimetres: as it is, not rounded to one that is not there.
-  EXPECT_EQ(BoardLook::of({{"type", "checkerboard"}, {"rows", 6}, {"cols", 8}, {"square_size_m", 0.02987}}).size(), "268.83 × 209.09 mm");
+  EXPECT_EQ(BoardLook::of({{"type", "checkerboard"}, {"rows", 6}, {"cols", 8}, {"square_size_m", 0.02987}}).size(), "209.09 × 268.83 mm");
   // Nothing set, or something that cannot be a board: an example, with no count.
   for (const Json& none : {Json(), Json{{"type", "checkerboard"}, {"rows", 0}, {"cols", 9}, {"square_size_m", 0.03}}, Json{{"type", "circles"}}}) {
     const BoardLook b = BoardLook::of(none);
@@ -290,6 +291,184 @@ TEST(BoardPictures, TheBadgeThatNamesTheBoardIsWhole) {
   }
 }
 
+engine::CollectPreview preview_of(engine::CaptureSession& camera, const cv::Mat& gray, double seconds) {
+  devices::ImageSample x;
+  x.stream = "cam0", x.encoding = "mono8", x.width = gray.cols, x.height = gray.rows, x.stamp.host_ns = std::llround(1e12 + seconds * 1e9);
+  x.data.assign(gray.data, gray.data + gray.total());
+  const auto f = camera.push(x).value();
+  engine::CollectPreview p;
+  p.width = gray.cols, p.height = gray.rows, p.gray = x.data, p.corners = f.corners, p.detected = f.detected, p.board = f.board;
+  return p;
+}
+
+// Step 2 needs most of the board in every picture: which edge it goes over is marked there, and the badge says when too little is left.
+TEST(CollectViewEdges, ShowWhereTheBoardGoesOn) {
+  using Sign = CollectView::Sign;
+  using Edges = CollectView::Edges;
+  using engine::CollectKind;
+  ui_test::App app;
+  put_on_look();
+  auto camera = engine::CaptureSession::live(Json::parse(testing::kSeenGrid)).value();
+  CollectView view;
+  view.resize(739, 583);
+  view.show();
+  struct Place {
+    const char* name;
+    double x, y;
+    QString says;
+    Sign sign;
+    Edges edges;
+    std::array<bool, 4> marked;
+  };
+  const QString part = "only part of the board", all = "board found";
+  const std::vector<Place> places{{"whole", 470, 300, all, Sign::Board, Edges::Unmarked, {}},
+                                  {"near_top", 470, 130, all, Sign::Board, Edges::Near, {false, false, true, false}},
+                                  {"over_top", 470, 10, part, Sign::PartOfBoard, Edges::Over, {false, false, true, false}},
+                                  {"over_bottom", 470, 610, part, Sign::PartOfBoard, Edges::Over, {false, false, false, true}},
+                                  {"over_left", 10, 300, part, Sign::PartOfBoard, Edges::Over, {true, false, false, false}},
+                                  {"over_right", 960, 300, part, Sign::PartOfBoard, Edges::Over, {false, true, false, false}},
+                                  {"over_corner", 60, 80, part, Sign::PartOfBoard, Edges::Over, {true, false, true, false}}};
+  double t = 0;
+  const auto show = [&](const engine::CollectPreview& p, CollectKind kind) {
+    const auto said = said_of(p, {}, kind);
+    view.set_preview(p, said.badge, said.color, said.sign, said.edges);
+    QApplication::processEvents();
+    return said;
+  };
+  // Of the orange along each edge of the picture, further in than the thin line that comes before the band.
+  const auto marked = [&] {
+    const QImage now = view.grab().toImage();
+    const double k = std::min(view.width() / 960.0, (view.height() - 40) / 600.0), w = 960 * k, h = 600 * k, x0 = (view.width() - w) / 2, y0 = (view.height() - 40 - h) / 2;
+    const auto share = [&](QPointF from, QPointF to) {
+      int n = 0;
+      for (int i = 0; i < 200; ++i) {
+        const QColor c = now.pixelColor((from + (i + 0.5) / 200 * (to - from)).toPoint());
+        n += c.red() > 200 && c.green() > 110 && c.green() < 190 && c.blue() < 60 ? 1 : 0;
+      }
+      return n / 200.0;
+    };
+    const double in = 9;
+    return std::array<double, 4>{share({x0 + in, y0 + 60}, {x0 + in, y0 + h - 60}), share({x0 + w - in, y0 + 60}, {x0 + w - in, y0 + h - 60}), share({x0 + 60, y0 + in}, {x0 + w - 60, y0 + in}),
+                                 share({x0 + 60, y0 + h - in}, {x0 + w - 60, y0 + h - in})};
+  };
+  for (const auto& place : places) {
+    SCOPED_TRACE(place.name);
+    const auto p = preview_of(*camera, testing::seen_grid(place.x, place.y), t += 2);
+    ASSERT_TRUE(p.detected);
+    EXPECT_EQ(p.board.beyond, place.marked);
+    const auto said = show(p, CollectKind::CameraImu);
+    EXPECT_EQ(said.badge, place.says);
+    EXPECT_EQ(static_cast<int>(said.sign), static_cast<int>(place.sign));
+    EXPECT_EQ(static_cast<int>(said.edges), static_cast<int>(place.edges));
+    keep((std::string("edge_") + place.name).c_str(), view);
+    const auto orange = marked();
+    for (std::size_t k = 0; k < 4; ++k) {
+      if (place.edges == Edges::Over && place.marked[k]) EXPECT_GT(orange[k], 0.6) << k;
+      else EXPECT_LT(orange[k], 0.05) << k;
+    }
+    // In step 1 parts of an AprilGrid are wanted: nothing of all that.
+    const auto first = show(p, CollectKind::CameraIntrinsics);
+    EXPECT_EQ(first.badge, all);
+    EXPECT_EQ(static_cast<int>(first.edges), static_cast<int>(Edges::Unmarked));
+    for (const double x : marked()) EXPECT_LT(x, 0.05);
+  }
+  // Gone over the edge: marked as long as that is known, with the words for no board.
+  const cv::Mat empty(600, 960, CV_8U, cv::Scalar(200));
+  auto p = preview_of(*camera, empty, t += 0.2);
+  auto said = show(p, CollectKind::CameraImu);
+  EXPECT_EQ(said.badge, "no board");
+  EXPECT_EQ(static_cast<int>(said.edges), static_cast<int>(Edges::Over));
+  keep("edge_gone", view);
+  EXPECT_GT(marked()[0], 0.6);
+  said = show(preview_of(*camera, empty, t += 2), CollectKind::CameraImu);
+  EXPECT_EQ(static_cast<int>(said.edges), static_cast<int>(Edges::Unmarked));
+  // All of it in the picture and half of it not read: not the camera's fault, so nothing points anywhere.
+  p = {}, p.width = 960, p.height = 600, p.gray.assign(960 * 600, 128), p.detected = true, p.board.found = 0.5, p.board.in_view = 1, p.board.needed = 2.0 / 3;
+  said = show(p, CollectKind::CameraImu);
+  EXPECT_EQ(said.badge, "only part of the board read");
+  EXPECT_EQ(static_cast<int>(said.edges), static_cast<int>(Edges::Unmarked));
+  EXPECT_EQ(show(p, CollectKind::CameraIntrinsics).badge, all);
+  // A checkerboard is no use unless it is whole: a cut one is said and marked in step 1 too.
+  p.detected = false, p.board = {.in_view = 0.9, .beyond = {false, true, false, false}};
+  for (const auto kind : {CollectKind::CameraIntrinsics, CollectKind::CameraImu}) {
+    said = show(p, kind);
+    EXPECT_EQ(said.badge, part);
+    EXPECT_EQ(static_cast<int>(said.edges), static_cast<int>(Edges::Over));
+  }
+}
+
+// Step 2 from too near: said until there is enough, and beside it the picture marks how large the board is from where the guide's circle has room.
+TEST(CollectViewSize, TooNearMarksTheRightOne) {
+  using Sign = CollectView::Sign;
+  using engine::CollectKind;
+  ui_test::App app;
+  put_on_look();
+  CollectView view;
+  view.resize(739, 583);
+  view.show();
+  engine::CollectPreview p;
+  p.width = 960, p.height = 600, p.gray.assign(960 * 600, 128), p.detected = true;
+  p.board = {.found = 1, .in_view = 1, .needed = 2.0 / 3, .wide = 0.32, .high = 0.52};
+  engine::CollectStatus s;
+  EXPECT_EQ(static_cast<int>(said_of(p, s, CollectKind::CameraImu).sign), static_cast<int>(Sign::Board));
+  s.too_near = true;
+  const auto said = said_of(p, s, CollectKind::CameraImu);
+  EXPECT_EQ(said.badge, "too near: step back");
+  EXPECT_EQ(static_cast<int>(said.sign), static_cast<int>(Sign::TooNear));
+  // It comes before the edge that it leads to, which stays marked; not before a board that is not there; and it is not said once there is enough.
+  auto cut = p, gone = p;
+  cut.detected = false, cut.board.found = 0.3, cut.board.in_view = 0.4, cut.board.beyond = {true, false, false, false};
+  EXPECT_EQ(static_cast<int>(said_of(cut, s, CollectKind::CameraImu).sign), static_cast<int>(Sign::TooNear));
+  EXPECT_EQ(static_cast<int>(said_of(cut, s, CollectKind::CameraImu).edges), static_cast<int>(CollectView::Edges::Over));
+  gone.detected = false, gone.board = {};
+  EXPECT_EQ(static_cast<int>(said_of(gone, s, CollectKind::CameraImu).sign), static_cast<int>(Sign::NoBoard));
+  s.verdict.enough = true;
+  EXPECT_EQ(static_cast<int>(said_of(p, s, CollectKind::CameraImu).sign), static_cast<int>(Sign::Board));
+
+  // All that is orange in the picture: the four corners and the arrows into them.
+  const auto orange = [&](const char* name) {
+    QApplication::processEvents();
+    keep(name, view);
+    const QImage now = view.grab().toImage();
+    QRect all;
+    for (int y = 0; y < now.height() - 40; ++y) {
+      for (int x = 0; x < now.width(); ++x) {
+        const QColor c = now.pixelColor(x, y);
+        if (c.red() > 230 && c.green() > 130 && c.green() < 175 && c.blue() < 30) all |= QRect(x, y, 1, 1);
+      }
+    }
+    return all;
+  };
+  const auto marked = [&](const std::optional<engine::GuidePlace>& place, Sign sign, const char* name) {
+    view.set_place(place);
+    view.set_preview(p, "word", QColor("#b06000"), sign);
+    return orange(name);
+  };
+  const double wide = 739, high = 739 * 600 / 960.0;
+  engine::GuidePlace rig, small;
+  small.board_share = {0.15, 0.20};
+  const QRect a = marked(rig, Sign::TooNear, "size_rig"), b = marked(small, Sign::TooNear, "size_small");
+  EXPECT_NEAR(a.center().x(), wide / 2, 2);  // in the middle of the picture
+  EXPECT_NEAR(a.center().y(), (583 - 40) / 2.0, 2);
+  EXPECT_NEAR(a.width() - b.width(), (rig.board_share[0] - 0.15) * wide, 2);  // as large as it says
+  EXPECT_NEAR(a.height() - b.height(), (rig.board_share[1] - 0.20) * high, 2);
+  EXPECT_GT(b.width(), 0.15 * wide);
+  // A long board that stands on its side is marked so.
+  small.board_share = {0.30, 0.20};  // 288 x 120 px
+  const QRect lying = marked(small, Sign::TooNear, "size_lying");
+  EXPECT_GT(lying.width(), lying.height());
+  p.board.wide = 0.16, p.board.high = 0.60;
+  const QRect standing = marked(small, Sign::TooNear, "size_standing");
+  EXPECT_GT(standing.height(), standing.width());
+  // Only with that sign, and only when it is known.
+  EXPECT_TRUE(marked(small, Sign::Board, "size_other_sign").isNull());
+  EXPECT_TRUE(marked({}, Sign::TooNear, "size_unknown").isNull());
+  // And not after Stop.
+  EXPECT_FALSE(marked(small, Sign::TooNear, "size_before_stop").isNull());
+  view.settle({});
+  EXPECT_TRUE(orange("size_after_stop").isNull());
+}
+
 // In the settings of the simple page: what is typed is drawn at once.
 TEST(TargetPicture, FollowsWhatIsTypedInTheSettings) {
   ui_test::App app;
@@ -302,7 +481,7 @@ TEST(TargetPicture, FollowsWhatIsTypedInTheSettings) {
   auto* picture = dialog.findChild<TargetPicture*>("target_picture");
   auto* ed = dialog.findChild<TargetEditor*>();
   ASSERT_TRUE(picture && picture->isVisible());
-  EXPECT_TRUE(texts(*picture).contains("10 × 7 squares") && texts(*picture).contains("9 × 6 inner corners"));
+  EXPECT_TRUE(texts(*picture).contains("6 × 9 inner corners") && texts(*picture).contains("7 × 10 squares") && texts(*picture).contains("210 × 300 mm"));
   keep("settings_squares", dialog);
   auto* rows = ed->findChild<QSpinBox*>("target_rows");
   ASSERT_TRUE(rows && rows->value() == 6);

@@ -29,6 +29,7 @@
 #include <QScrollBar>
 #include <QSpinBox>
 
+#include "aprilgrid_scene.hpp"
 #include "collect_scene.hpp"
 #include "gui.hpp"
 #include "rig_drawing.hpp"
@@ -90,6 +91,26 @@ class GuiSimple : public ::testing::Test {
       ASSERT_TRUE(s.save(*e).ok());
     }
     ASSERT_TRUE(open());
+  }
+  // The board known and a camera calibration in use, as step 2 needs it. The folder is not open yet. `lens`: its result; without one the page does not know how
+  // far to stand from the board, and nothing is said of it.
+  void make_ready_for_step_2(const Json& board, const Json& lens = Json::object()) {
+    auto e = Engine::create_workspace(root_ / "ws", "ws", model::WorkspaceKind::Project).value();
+    CollectSettings s;
+    s.target = board;
+    ASSERT_TRUE(s.save(*e).ok());
+    model::Run r;
+    r.id = new_id("run"), r.kind = "camera_intrinsics", r.algorithm_id = "camera_intrinsics.opencv", r.status = model::RunStatus::Succeeded;
+    r.sensors = {engine::collect_sensor(*e, model::SensorRole::Camera).value()}, r.result = lens;
+    ASSERT_TRUE(e->store().begin_run(r).ok());
+    ASSERT_TRUE(e->store().seal_run(r).ok());
+    auto v = mscal::testing::pose_validation(model::Outcome::Passed);
+    v.run_id = r.id;
+    const auto added = e->store().add_validation(v);
+    ASSERT_TRUE(added.ok());
+    model::AdoptionEvent ev;
+    ev.type = "adopt", ev.slot_key = model::slot_key(r.kind, r.sensors), ev.run_id = r.id, ev.validation_id = added.value().id;
+    ASSERT_TRUE(e->store().append_event(ev).ok());
   }
   void source(std::function<void(ScriptedDevice&)> f) {
     page().set_source([this, f](CollectKind) -> Result<std::unique_ptr<devices::Device>> {
@@ -1506,23 +1527,23 @@ TEST_F(GuiSimple, TheBoardLookedForIsNamedUntilItIsFoundRegularly) {
   });
   b("simple_start")->click();
   ASSERT_EQ(page().stage(), Stage::Collecting);
-  EXPECT_EQ(picture->board().count(), "10 × 7 squares");
+  EXPECT_EQ(picture->board().count(), "6 × 9 inner corners");
   // The camera stops after `n` pictures, so the page shows the last of them; then what the badge says of it.
   const auto after = [&](std::size_t n, bool found) {
     EXPECT_TRUE(wait_until([&] { return looked_at_ = std::min(page().looked_at(), n - 1), page().looked_at() == n; }, kHang)) << page().looked_at();
     EXPECT_TRUE(wait_until([&] { return !view->badge().isEmpty() && view->badge().startsWith("no board") != found; }, kHang)) << view->badge().toStdString();
     return view->badge();
   };
-  EXPECT_EQ(after(10, false), "no board with 10 × 7 squares");
+  EXPECT_EQ(after(10, false), "no board with 6 × 9 inner corners");
   // It is not asked for a board that is in view already: the count that was seen is named (KI-51), in words, as no picture says it.
   const auto asked = [&] { return static_cast<int>(picture->instruction().ask); };
   const auto* hint = page().findChild<QLabel*>("simple_hint");
   EXPECT_EQ(asked(), static_cast<int>(engine::Ask::OtherBoard));
   EXPECT_TRUE(hint->isVisible() && !picture->isVisible());
-  EXPECT_EQ(QString(hint->text()).remove(QChar(0x200b)), "The board in the pictures has 5 x 9 inner corners (6 x 10 squares), not 6 x 9: correct the board in Settings.");
+  EXPECT_EQ(QString(hint->text()).remove(QChar(0x200b)), "The board in the pictures has 5 × 9 inner corners (6 × 10 squares), not 6 × 9: correct the board in Settings.");
   shot("71_another_board");
   after(11, true);
-  EXPECT_EQ(after(12, false), "no board with 10 × 7 squares");  // one find does not settle it
+  EXPECT_EQ(after(12, false), "no board with 6 × 9 inner corners");  // one find does not settle it
   EXPECT_EQ(asked(), static_cast<int>(engine::Ask::OtherBoard));
   after(22, true);
   // The right one has been seen as often by now. Waited for: the badge said "found" before, so it does not tell that the page shows this picture.
@@ -1533,7 +1554,7 @@ TEST_F(GuiSimple, TheBoardLookedForIsNamedUntilItIsFoundRegularly) {
   ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, kHang));
   b("simple_camera")->click();
   EXPECT_TRUE(view->touring());
-  EXPECT_EQ(view->tour().board().count(), "10 × 7 squares");  // from now on what moves before the start is the board that is set
+  EXPECT_EQ(view->tour().board().count(), "6 × 9 inner corners");  // from now on what moves before the start is the board that is set
   shot("70_start_with_board");
 }
 
@@ -1554,13 +1575,112 @@ TEST(CollectViewBadges, EachHasItsOwnSign) {
     return view.grab().toImage();
   };
   std::vector<QImage> seen{shown("board", Sign::None)};
-  for (const auto& [word, sign] : {std::pair("no board", Sign::NoBoard), std::pair("board found", Sign::Board), std::pair("hold still", Sign::HoldStill), std::pair("tilt differently", Sign::TiltDifferently)}) {
+  for (const auto& [word, sign] : {std::pair("no board", Sign::NoBoard), std::pair("board found", Sign::Board), std::pair("only part of the board", Sign::PartOfBoard), std::pair("too near: step back", Sign::TooNear), std::pair("hold still", Sign::HoldStill), std::pair("tilt differently", Sign::TiltDifferently)}) {
     const QImage same_word = shown("board", sign);
     for (const auto& other : seen) EXPECT_NE(same_word, other) << word;
     seen.push_back(same_word);
     const QImage now = shown(word, sign);
     if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) EXPECT_TRUE(now.save(QString("%1/badge_%2.png").arg(dir, QString(word).replace(' ', '_'))));
   }
+}
+
+// Step 2 while the board goes over the picture's edge again and again. It is found in every picture, so "board in view" is met; what the page asks for
+// is to keep it in the middle, and only then more turning.
+TEST_F(GuiSimple, ABoardThatIsCutAgainAndAgainIsToStayInThePicture) {
+  using mscal::testing::seen_grid;
+  using Does = TurnPicture::Does;
+  using Edges = CollectView::Edges;
+  make_ready_for_step_2(Json::parse(mscal::testing::kSeenGrid));
+  ASSERT_TRUE(open());
+  b("simple_camera_imu")->click();
+  const cv::Mat none(600, 960, CV_8U, cv::Scalar(200)), over = seen_grid(470, 10), whole = seen_grid(470, 300), other = seen_grid(500, 320, 42, 0.1, -6);
+  source([&](ScriptedDevice& d) {
+    for (int i = 0; i < 15; ++i) d.images.insert(d.images.end(), {whole, other});
+    d.images.insert(d.images.end(), 11, over);
+    d.images.push_back(none);
+    d.images.insert(d.images.end(), 21, whole);
+    d.more = {none};
+    d.with_imu = true, d.finite = false, d.go_on = [] { return true; }, d.looked_at = &looked_at_;
+  });
+  const auto* view = page().findChild<CollectView*>();
+  const auto top = std::array<bool, 4>{false, false, true, false};
+  // The camera stops after `n` pictures, so the page shows the last of them.
+  std::string badge;
+  const auto after = [&](std::size_t n) {
+    EXPECT_TRUE(wait_until([&] { return looked_at_ = std::min(page().looked_at(), n - 1), page().looked_at() == n && view->preview().serial == n; }, kHang)) << page().looked_at();
+    badge = view->badge().toStdString();
+    return view->edges();
+  };
+  b("simple_start")->click();
+  ASSERT_EQ(page().stage(), Stage::Collecting);
+  EXPECT_EQ(static_cast<int>(after(30)), static_cast<int>(Edges::Unmarked));
+  EXPECT_EQ(badge, "board found");
+  EXPECT_EQ(text("simple_hint").find("in the middle"), std::string::npos) << text("simple_hint");
+  shot("90_whole");
+  // Cut once: the picture says so at once, the advice does not change yet.
+  EXPECT_EQ(static_cast<int>(after(31)), static_cast<int>(Edges::Over));
+  EXPECT_EQ(badge, "only part of the board");
+  EXPECT_EQ(view->preview().board.beyond, top);
+  EXPECT_EQ(text("simple_hint").find("in the middle"), std::string::npos) << text("simple_hint");
+  // Over a quarter of the last pictures.
+  EXPECT_EQ(static_cast<int>(after(41)), static_cast<int>(Edges::Over));
+  EXPECT_TRUE(wait_until([&] { return text("simple_hint") == "Keep the board in the middle of the picture while you turn the rig."; }, kHang)) << text("simple_hint");
+  EXPECT_EQ(static_cast<int>(view->turn_picture().shown().does), static_cast<int>(Does::BoardInMiddle));
+  shot("91_cut");
+  EXPECT_EQ(static_cast<int>(after(42)), static_cast<int>(Edges::Over));  // it went out there a moment ago
+  EXPECT_EQ(badge, "no board");
+  shot("92_gone");
+  EXPECT_EQ(static_cast<int>(after(43)), static_cast<int>(Edges::Unmarked));
+  EXPECT_EQ(badge, "board found");
+  EXPECT_EQ(text("simple_hint"), "Keep the board in the middle of the picture while you turn the rig.");  // the last ten seconds still count
+  b("simple_start")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, kHang));
+  EXPECT_EQ(static_cast<int>(view->edges()), static_cast<int>(Edges::Unmarked));
+}
+
+// Step 2 with a camera calibration that says how far to stand. From nearer the badge asks to step back, until the guide's circle has room; and nothing else of the page
+// changes with it.
+TEST_F(GuiSimple, TooNearIsSaidUntilTheCircleHasRoom) {
+  using mscal::testing::seen_grid;
+  using Sign = CollectView::Sign;
+  const ui_test::TypeOfHeight type(ui_test::kDesktopType);
+  make_ready_for_step_2(Json::parse(mscal::testing::kSeenGrid), Json{{"model", "pinhole-radtan"},
+                                                                     {"width", 960},
+                                                                     {"height", 600},
+                                                                     {"intrinsics", {{"fx", 1100}, {"fy", 1100}, {"cx", 480}, {"cy", 300}}},
+                                                                     {"distortion", {{"coefficients", {0, 0, 0, 0}}}}});
+  ASSERT_TRUE(open());
+  b("simple_camera_imu")->click();
+  const auto* view = page().findChild<CollectView*>();
+  const cv::Mat near = seen_grid(480, 300, 42), far = seen_grid(480, 300, 36);
+  source([&](ScriptedDevice& d) {
+    d.images.assign(40, near), d.more = {far};
+    d.with_imu = true, d.finite = false, d.go_on = [] { return true; }, d.looked_at = &looked_at_;
+  });
+  // The camera stops after `n` pictures, so the page shows the last of them.
+  const auto after = [&](std::size_t n) {
+    EXPECT_TRUE(wait_until([&] { return looked_at_ = std::min(page().looked_at(), n - 1), page().looked_at() == n && view->preview().serial == n; }, kHang)) << page().looked_at();
+    return view->sign();
+  };
+  b("simple_start")->click();
+  ASSERT_EQ(page().stage(), Stage::Collecting);
+  EXPECT_EQ(static_cast<int>(after(4)), static_cast<int>(Sign::Board));  // four pictures say nothing yet
+  EXPECT_EQ(static_cast<int>(after(30)), static_cast<int>(Sign::TooNear));
+  EXPECT_EQ(view->badge(), "too near: step back");
+  EXPECT_EQ(static_cast<int>(view->edges()), static_cast<int>(CollectView::Edges::Unmarked));  // all of it is in the picture still
+  EXPECT_TRUE(wait_until([&] { return text("simple_notes").find("board 1.7 m away") != std::string::npos; }, kHang)) << text("simple_notes");
+  EXPECT_NE(text("simple_details_text").find("Too near"), std::string::npos) << text("simple_details_text");
+  EXPECT_NE(text("simple_details_text").find("Stand 2.0 m from the board."), std::string::npos) << text("simple_details_text");
+  EXPECT_EQ(text("simple_hint").find("near"), std::string::npos) << text("simple_hint");
+  shot("94_too_near");
+  // Half of the last five seconds from further away, and it is gone.
+  EXPECT_EQ(static_cast<int>(after(100)), static_cast<int>(Sign::Board));
+  EXPECT_TRUE(wait_until([&] { return text("simple_notes").find("board 2.0 m away") != std::string::npos; }, kHang)) << text("simple_notes");
+  EXPECT_EQ(text("simple_details_text").find("Too near"), std::string::npos) << text("simple_details_text");
+  shot("95_far_enough");
+  b("simple_start")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, kHang));
+  EXPECT_TRUE(view->badge().isEmpty());
 }
 
 // The pictures do not fit together: the drawing of the board stands beside the words already while it is collected.
@@ -1924,25 +2044,7 @@ TEST_F(GuiSimple, DetailsSayWhatTimesTheCameraAndTheImu) {
   const ui_test::TypeOfHeight desktop(ui_test::kDesktopType);  // whether all of it is in sight depends on it (KI-33)
   SCOPED_TRACE("type " + desktop.text());
   ASSERT_EQ(desktop.height, ui_test::kDesktopType);
-  {
-    auto e = Engine::create_workspace(root_ / "ws", "ws", model::WorkspaceKind::Project).value();
-    CollectSettings s;
-    s.target = kBoard;
-    ASSERT_TRUE(s.save(*e).ok());
-    // Step 2 needs a camera calibration in use.
-    model::Run r;
-    r.id = new_id("run"), r.kind = "camera_intrinsics", r.algorithm_id = "camera_intrinsics.opencv", r.status = model::RunStatus::Succeeded;
-    r.sensors = {engine::collect_sensor(*e, model::SensorRole::Camera).value()};
-    ASSERT_TRUE(e->store().begin_run(r).ok());
-    ASSERT_TRUE(e->store().seal_run(r).ok());
-    auto v = mscal::testing::pose_validation(model::Outcome::Passed);
-    v.run_id = r.id;
-    const auto added = e->store().add_validation(v);
-    ASSERT_TRUE(added.ok());
-    model::AdoptionEvent ev;
-    ev.type = "adopt", ev.slot_key = model::slot_key(r.kind, r.sensors), ev.run_id = r.id, ev.validation_id = added.value().id;
-    ASSERT_TRUE(e->store().append_event(ev).ok());
-  }
+  make_ready_for_step_2(kBoard);
   ASSERT_TRUE(open());
   b("simple_camera_imu")->click();
   source([](ScriptedDevice& d) {

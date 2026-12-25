@@ -23,7 +23,7 @@ std::string side_of(const Instruction& i) {
   return {};
 }
 
-std::string inner_corners(const InnerCorners& c, int more = 0) { return std::to_string(c.rows + more) + " x " + std::to_string(c.cols + more); }
+std::string inner_corners(const InnerCorners& c, int more = 0) { return std::to_string(c.rows + more) + " × " + std::to_string(c.cols + more); }
 
 const char* on_the_rig(RigTurn t) {
   switch (t) {

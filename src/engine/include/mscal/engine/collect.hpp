@@ -246,6 +246,8 @@ struct CollectStatus {
   std::size_t analysed = 0;     // frames searched for the target
   std::size_t with_target = 0;
   BoardLately board;            // state Recording: of the pictures looked at lately. With an AprilGrid, step 1 wants parts of the board too
+  std::optional<double> room_deg, away_m;  // camera + IMU, state Recording: as in CameraImuCaptureStatus, and too_near. For a sign; `verdict` does not know them
+  bool too_near = false;
   // Intrinsics: frames for the calibration. While it records, what the live view would take; then, what was chosen
   // from the recording.
   std::size_t taken = 0;

@@ -16,6 +16,7 @@
 #include "camera_imu/rotation_offset.hpp"  // GyroSeries: the gyro means the run uses (private)
 #include "mscal/data/dataset_reader.hpp"
 #include "mscal/engine/engine.hpp"
+#include "mscal/engine/guide_circle.hpp"
 
 namespace mscal::engine {
 
@@ -73,6 +74,9 @@ struct CameraImuCaptureSession::Impl {
   // What the run counts: the turning over pairs of neighbouring pictures with a pose, without those that disagree with
   // the gyro, by the run's own functions. Needs the intrinsics; without them the turning around the frames in view stands.
   std::optional<algorithms::camera_intrinsics::CameraModel> lens;
+  std::optional<PictureRoom> picture_room;  // through that lens
+  std::array<double, 2> board_m{};
+  CircleRoom circle_room;
   double max_view_rms_px = 3.0, max_gap_factor = 1.6, max_shift_s = 0.1;
   std::map<std::int64_t, cv::Matx33d> poses;  // by the picture's time; live: by its arrival
   model::Json posed_target;                   // the board as it was then
@@ -275,6 +279,13 @@ struct CameraImuCaptureSession::Impl {
     add_motion(camera_times.at(f.timestamp_ns));
   }
 
+  void look_beside(const CaptureFrame& f) {
+    if (!picture_room || camera->width() != picture_room->width() || camera->height() != picture_room->height()) return;
+    const auto& b = f.board;
+    if (!(board_m[0] > 0)) board_m = board_size_m(camera->resolved_target());
+    circle_room.look(f.timestamp_ns, b.wide > 0 && b.high > 0 ? std::optional(picture_room->beside(b.wide, b.high)) : std::nullopt);
+  }
+
   void bind_threshold(Engine& engine, const model::Task* task) {
     auto algo = engine.registry().algorithm("camera_imu.accel_lever_arm");
     if (!algo) return;
@@ -305,7 +316,7 @@ void CameraImuCaptureSession::Impl::bind_area(Engine& engine, const std::string&
     // The run centres the area on the bound intrinsics' principal point: the external set's.
     if (auto p = engine.store().parameters(ext->second); p.ok() && p.value().values.contains("intrinsics")) {
       area_cx = p.value().values["intrinsics"].value("cx", 0.0), area_cy = p.value().values["intrinsics"].value("cy", 0.0);
-      if (auto m = algorithms::camera_intrinsics::CameraModel::from_json(p.value().values); m.ok()) lens = m.value();
+      if (auto m = algorithms::camera_intrinsics::CameraModel::from_json(p.value().values); m.ok()) lens = m.value(), picture_room = PictureRoom::through(p.value().values);
     }
   }
   double validated = 0;
@@ -315,7 +326,7 @@ void CameraImuCaptureSession::Impl::bind_area(Engine& engine, const std::string&
       if (st.slot_key != key) continue;
       adopted = true;
       stale = !usable_as_input(st);
-      if (auto m = algorithms::camera_intrinsics::CameraModel::from_json(st.run.result); !stale && m.ok()) lens = m.value();
+      if (auto m = algorithms::camera_intrinsics::CameraModel::from_json(st.run.result); !stale && m.ok()) lens = m.value(), picture_room = PictureRoom::through(st.run.result);
       if (st.reasons.empty() && st.validation.data.contains("area_of_use")) {
         const auto& a = st.validation.data["area_of_use"];
         validated = a.value("radius_px", 0.0);
@@ -474,6 +485,7 @@ Result<CaptureFrame> CameraImuCaptureSession::push_frame(const devices::ImageSam
     impl_->area_cx = impl_->camera->width() / 2.0, impl_->area_cy = impl_->camera->height() / 2.0;
   }
   impl_->look(f.value());
+  impl_->look_beside(f.value());
   return f;
 }
 
@@ -510,6 +522,8 @@ CameraImuCaptureStatus CameraImuCaptureSession::status(bool count_again) const {
   st.resting = impl_->live && impl_->resting();
   st.fast_turns_lost = impl_->fast >= 20 && 3 * impl_->fast_lost >= impl_->fast;
   st.board = impl_->camera->board_lately();
+  st.room_deg = impl_->circle_room.deg(), st.too_near = impl_->circle_room.too_near();
+  if (st.room_deg) st.away_m = impl_->picture_room->distance_m(impl_->board_m, *st.room_deg);
   if (st.as_the_run) {
     const auto& c = count_again ? impl_->count_pairs() : impl_->counted;
     st.pairs_looked_at = c.pairs, st.pairs_kept = c.kept;

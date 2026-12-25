@@ -40,6 +40,9 @@ double turns_width(const QFont& f, const engine::CollectTurns& t, bool pictured)
          (pictured ? TurnPicture::width_for(f) : 0);
 }
 
+// How wide a sign is, by the height of the word beside it.
+double width_of(CollectView::Sign s) { return s == CollectView::Sign::None ? 0 : s == CollectView::Sign::TooNear ? 2.1 : 1.35; }
+
 // In white on the badge's colour, told apart by its shape: read from two metres beside the word.
 void draw_sign(QPainter& g, const QRectF& r, CollectView::Sign sign, const QColor& ground) {
   using Sign = CollectView::Sign;
@@ -60,6 +63,27 @@ void draw_sign(QPainter& g, const QRectF& r, CollectView::Sign sign, const QColo
       g.drawRect(board);
       squares(board.adjusted(w, w, -w, -w));
       break;
+    case Sign::PartOfBoard: {  // cut off; what is missing dotted
+      const double cut = board.left() + 0.58 * board.width();
+      g.save(), g.setClipRect(QRectF(r.topLeft(), QPointF(cut, r.bottom()))), squares(board.adjusted(w, w, -w, -w)), g.restore();
+      g.setPen(QPen(Qt::white, w, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin)), g.setBrush(Qt::NoBrush);
+      g.drawPolyline(QPolygonF(QVector<QPointF>{{cut, board.top()}, board.topLeft(), board.bottomLeft(), {cut, board.bottom()}}));
+      QPen dots(Qt::white, w, Qt::CustomDashLine, Qt::FlatCap);
+      dots.setDashPattern({1, 1});
+      g.setPen(dots);
+      g.drawPolyline(QPolygonF(QVector<QPointF>{{cut + w, board.top()}, board.topRight(), board.bottomRight(), {cut + w, board.bottom()}}));
+      break;
+    }
+    case Sign::TooNear: {  // from the side: the camera, and away from the board
+      const double h = r.height(), y = r.center().y(), x = r.left(), end = r.right();
+      g.setPen(Qt::NoPen), g.setBrush(Qt::white);
+      g.drawRect(QRectF(end - 0.16 * h, r.top(), 0.16 * h, h));
+      g.drawRect(QRectF(x, y - 0.24 * h, 0.42 * h, 0.48 * h));
+      g.drawPolygon(QPolygonF(QVector<QPointF>{{x + 0.42 * h, y - 0.08 * h}, {x + 0.6 * h, y - 0.2 * h}, {x + 0.6 * h, y + 0.2 * h}, {x + 0.42 * h, y + 0.08 * h}}));
+      g.drawPolygon(QPolygonF(QVector<QPointF>{{x + 0.74 * h, y}, {x + 1.16 * h, y - 0.26 * h}, {x + 1.16 * h, y + 0.26 * h}}));
+      g.setPen(QPen(Qt::white, w, Qt::SolidLine, Qt::FlatCap)), g.drawLine(QPointF(x + 1.1 * h, y), QPointF(end - 0.3 * h, y));
+      break;
+    }
     case Sign::NoBoard:  // its outline only, struck through
       g.drawRect(board);
       g.setPen(QPen(ground, 3 * w, Qt::SolidLine, Qt::FlatCap)), g.drawLine(r.bottomLeft(), r.topRight());
@@ -91,6 +115,8 @@ void draw_sign(QPainter& g, const QRectF& r, CollectView::Sign sign, const QColo
 }
 }  // namespace
 
+QString metres(double m) { return QString("%1 m").arg(m, 0, 'f', 1); }
+
 // ================================================================ view
 
 CollectView::CollectView(QWidget* parent) : QWidget(parent), device_(new TurnPicture(this)), tour_(new BoardPicture(this)), rig_tour_(new RigTour(this)) {
@@ -107,6 +133,11 @@ void CollectView::show_tour(engine::CollectKind kind, const QString& words, cons
   if (engine::uses_imu(kind)) rig_tour_->show_tour(engine::uses_lidar(kind), words, exposure);
   else shown = tour_, tour_->show_tour(words);
   shown->setToolTip(text_), shown->setGeometry(rect()), shown->show();
+}
+
+void CollectView::set_place(const std::optional<engine::GuidePlace>& p) {
+  place_ = p;
+  update();
 }
 
 void CollectView::end_tour() { tour_->hide(), rig_tour_->hide(); }
@@ -128,17 +159,17 @@ void CollectView::set_map(const engine::CollectMap& m) {
   update();
 }
 
-void CollectView::set_preview(engine::CollectPreview p, const QString& badge, const QColor& color, Sign sign) {
+void CollectView::set_preview(engine::CollectPreview p, const QString& badge, const QColor& color, Sign sign, Edges edges) {
   p_ = std::move(p);
   image_ = QImage(p_.gray.data(), p_.width, p_.height, p_.width, QImage::Format_Grayscale8).copy();
-  badge_ = badge, color_ = color, sign_ = sign;
+  badge_ = badge, color_ = color, sign_ = sign, edges_ = edges;
   end_tour();
   place_device();
   update();
 }
 
 void CollectView::settle(const engine::CollectMap& m) {
-  badge_.clear();
+  badge_.clear(), sign_ = Sign::None, edges_ = Edges::Unmarked;
   p_.detected = false;
   set_map(m);
 }
@@ -318,6 +349,75 @@ void CollectView::draw_map(QPainter& g, const QRectF& at) const {
   g.restore();
 }
 
+// Too near: four corners in the middle of the picture, as far apart as the board's would be from where the guide's circle has room, with that distance; and arrows into
+// them. The board is larger than that until whoever holds the camera has stepped back.
+void CollectView::draw_right_size(QPainter& g, const QRectF& at) const {
+  if (sign_ != Sign::TooNear || !place_) return;
+  double wide = place_->board_share[0] * at.width(), high = place_->board_share[1] * at.height();
+  if (std::log(wide / high) * std::log(p_.board.wide * at.width() / (p_.board.high * at.height())) < -0.02) std::swap(wide, high);  // it stands on its side
+  const QPointF c = at.center();
+  const double pen = std::max(3.0, 0.012 * at.height()), arm = 0.22 * std::min(wide, high), arrow = std::max(14.0, 0.055 * at.height());
+  const QColor orange("#f29900"), dark(32, 33, 36, 190);
+  g.save();
+  g.setClipRect(at);
+  for (const bool edge : {true, false}) {
+    const QColor& ink = edge ? dark : orange;
+    const double more = edge ? 3 : 0;
+    for (const auto& [sx, sy] : {std::pair(-1, -1), std::pair(1, -1), std::pair(1, 1), std::pair(-1, 1)}) {
+      const QPointF corner = c + QPointF(sx * wide / 2, sy * high / 2), way = QPointF(-sx, -sy) * M_SQRT1_2, side(-way.y(), way.x());
+      g.setPen(QPen(ink, pen + more, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin)), g.setBrush(Qt::NoBrush);
+      g.drawPolyline(QPolygonF(QVector<QPointF>{corner - QPointF(sx * arm, 0), corner, corner - QPointF(0, sy * arm)}));
+      const QPointF tip = corner - (1.2 * pen - more / 2) * way;
+      const double head = arrow + more;
+      g.setPen(QPen(ink, 0.32 * arrow + more, Qt::SolidLine, Qt::FlatCap)), g.drawLine(tip - 1.9 * arrow * way, tip - 0.8 * head * way);
+      g.setPen(Qt::NoPen), g.setBrush(ink);
+      g.drawPolygon(QPolygonF(QVector<QPointF>{tip, tip - head * way + 0.62 * head * side, tip - head * way - 0.62 * head * side}));
+    }
+  }
+  QFont f = font();
+  f.setBold(true), f.setPointSizeF(f.pointSizeF() * 1.4);
+  const QString far = metres(place_->distance_m);
+  QRectF ground(0, 0, QFontMetricsF(f).horizontalAdvance(far) + 14, QFontMetricsF(f).height() + 2);
+  ground.moveCenter(c + QPointF(0, high / 2));
+  g.setPen(Qt::NoPen), g.setBrush(QColor(32, 33, 36, 230)), g.drawRoundedRect(ground, 5, 5);
+  g.setFont(f), g.setPen(Qt::white), g.drawText(ground, Qt::AlignCenter, far);
+  g.restore();
+}
+
+// Where the board goes on beyond the picture: arrows out over that edge, as on the signs of a sharp bend. A thin line with one arrow at first,
+// a band of them once too little of the board is left.
+void CollectView::draw_edges(QPainter& g, const QRectF& at) const {
+  if (edges_ == Edges::Unmarked || !p_.board.over_an_edge()) return;
+  const bool over = edges_ == Edges::Over;
+  const QColor orange("#f29900"), dark("#202124");
+  const double band = std::clamp(0.06 * at.height(), 16.0, 40.0), h = 0.6 * band, thin = std::max(3.0, 0.16 * band);
+  g.save();
+  g.setClipRect(at);
+  g.setBrush(Qt::NoBrush);
+  for (std::size_t k = 0; k < 4; ++k) {
+    if (!p_.board.beyond[k]) continue;
+    g.save();
+    // Every edge as if it were the upper one: x along it, y into the picture.
+    const double length = k < 2 ? at.height() : at.width(), room = length - 2 * band;  // where two bands meet there is no arrow
+    g.translate(k == 0 ? at.bottomLeft() : k == 1 ? at.topRight() : k == 2 ? at.topLeft() : at.bottomRight());
+    g.rotate(k == 0 ? -90 : k == 1 ? 90 : k == 2 ? 0 : 180);
+    g.fillRect(QRectF(0, 0, length, over ? band : thin), orange);
+    const auto arrow = [&](const QPointF& c, const QColor& ink, double wide) {
+      g.setPen(QPen(ink, wide, Qt::SolidLine, Qt::FlatCap, Qt::MiterJoin));
+      g.drawPolyline(QPolygonF(QVector<QPointF>{c + QPointF(-h, 0.42 * h), c + QPointF(0, -0.42 * h), c + QPointF(h, 0.42 * h)}));
+    };
+    if (over) {
+      const int n = std::max(3, static_cast<int>(room / (3.4 * band)) | 1);
+      for (int i = 0; i < n; ++i) arrow({band + (i + 0.5) * room / n, 0.5 * band}, dark, 0.42 * h);
+    } else {
+      const QPointF middle(length / 2, thin + 0.62 * band);
+      arrow(middle, dark, 0.42 * h + 4), arrow(middle, orange, 0.42 * h);
+    }
+    g.restore();
+  }
+  g.restore();
+}
+
 QFont CollectView::type_of_text(QRect& at) const {
   at = rect().adjusted(40, 20, -40, -20);
   QFont f = font();
@@ -366,15 +466,17 @@ void CollectView::paintEvent(QPaintEvent*) {
   if (!image_.isNull() && p_.detected) {
     for (const auto& c : p_.corners) g.drawEllipse(at.topLeft() + k * QPointF(c[0], c[1]), 3.5, 3.5);
   }
+  if (!image_.isNull()) draw_right_size(g, at), draw_edges(g, at);
   QRectF badge;  // under the picture, at the right
   if (!badge_.isEmpty()) {
     QFont bf = f;
     bf.setBold(true);
     bf.setPointSizeF(f.pointSizeF() * 1.2);
     g.setFont(bf);
-    const auto wide = [&](double word) { return QFontMetricsF(bf).boundingRect(badge_).width() + 24 + (sign_ == Sign::None ? 0 : 1.65 * word); };
+    const double by = sign_ == Sign::None ? 0 : width_of(sign_) + 0.3;  // the sign and the gap to the word, by the height of the word
+    const auto wide = [&](double word) { return QFontMetricsF(bf).boundingRect(badge_).width() + 24 + by * word; };
     if (const double all = wide(QFontMetricsF(bf).height()); all > at.width() - 8) bf.setPointSizeF(bf.pointSizeF() * (at.width() - 8) / all), g.setFont(bf);  // a long one in a narrow window
-    const double word = g.fontMetrics().height(), sign = sign_ == Sign::None ? 0 : 1.65 * word;
+    const double word = g.fontMetrics().height(), sign = by * word;
     const QRectF box = QRectF(g.fontMetrics().boundingRect(badge_)).adjusted(0, 0, 24 + sign, 8);
     badge = QRectF(at.right() - box.width() - 4, below + (legend - box.height()) / 2, box.width(), box.height());
     g.setPen(Qt::NoPen);
@@ -382,7 +484,7 @@ void CollectView::paintEvent(QPaintEvent*) {
     g.drawRoundedRect(badge, 6, 6);
     g.setPen(Qt::white);
     g.drawText(badge.adjusted(sign, 0, 0, 0), Qt::AlignCenter, badge_);
-    if (sign > 0) draw_sign(g, QRectF(badge.left() + 10, badge.center().y() - 0.48 * word, 1.35 * word, 0.96 * word), sign_, color_);
+    if (sign > 0) draw_sign(g, QRectF(badge.left() + 10, badge.center().y() - 0.48 * word, width_of(sign_) * word, 0.96 * word), sign_, color_);
   }
   if (turns_) draw_turns(g, turns_at());
   if (mapped) {
