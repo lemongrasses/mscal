@@ -17,6 +17,38 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-63 Step 1 passes a focal length that is wrong, by about 6 % on a public recording, and states a far too small error — open, found 2026-12-25
+
+- **Who is touched:** every camera calibration, and through it step 2, which takes the focal length as exact and does not notice either ([KI-59](#ki-59-camera--imu-a-focal-length-1--wrong-puts-the-camera-centimetres-off-and-no-check-notices-it--open-counted-2026-12-25)).
+- **Seen, two cases with two different causes** (program 2b8044b, dataset replay):
+
+  | Recording | Result | Verdict of step 1 | What speaks against it |
+  |---|---|---|---|
+  | EuRoC `cam_checkerboard`, right camera | **485.8 px** | **passed**, held-out error 0.13 px | 459.7 px with the AprilGrid, 458.9 published (Basalt) |
+  | Rig, checkerboard 12-24 | 2401 to 2408 px (fx and fy averaged), by how many pictures it uses | passed | with its worst fitting pictures left in: 2386 to 2391; AprilGrid of 12-23: 2380 to 2384 |
+
+- **Cause on EuRoC: a missing distortion term (k3).** With the setting `estimate_k3` on, the same 50 pictures give 462.8 px and the held-out error halves, 0.13 to 0.06 px. More pictures do not help (478.9 px with all 932), leaving out the sideways terms neither (476.6; both by a research solve).
+  - **But the better lens then fails** (`distortion_monotonic`), while the wrong one passes. The same with the AprilGrid, on both cameras. (The left camera's checkerboard run with k3 did not start, a fault of my script.)
+  - That k3 matters on this lens was known ([evidence](evidence/camera_intrinsics.md)). New is that the wrong result passes every check.
+- **Cause on the rig: which pictures count, not k3** (k3 moves the focal length by less than 1 px on all three recordings).
+  - The program leaves out pictures that fit more than 3 times worse than the middle one. Here that is 5 %, mostly between 165 and 188 s, where the rig moved twice as fast. **They move the focal length by 10 to 20 px** (research solve; on the program's own pictures it gives the program's result to 0.1 px).
+  - Which of the two values is right is not known. An honest error is about ±10 px (blocks of 10 s); the rig stated 0.09 %, 2 px, for its 2410 px.
+  - On the AprilGrid recordings the same rule moves less than 1 px.
+  - **Not separated yet:** whether those pictures are bad (movement, exposure), or show something true that the still ones cannot. The 162 pictures chosen by hand on 12-11 were not looked at.
+- **Why no check sees it:** the held-out pictures come from the same recording and share its fault. The stated error takes corners as independent, and the model as right.
+- **Raising `max_views` is no cure.** Rig: 141 pictures still give 2407 px; 150 take 3 to 7 minutes. EuRoC's checkerboard with 200 and 400 was not solved within 10 minutes (one thread each, low priority).
+- **What the owner can do today for the next step 1 recording:**
+
+  | Do | It rests on |
+  |---|---|
+  | Record step 1 **twice**, and compare the focal lengths. More than about 10 px apart: record again | *Calculated* (KI-59): 10 px are about 1 cm. It does not catch a fault that both recordings share |
+  | If possible use the AprilGrid once and the checkerboard once | *Measured:* on EuRoC two boards showed the fault. The rig's boards differ by 15 to 25 px today, so a difference there is expected and not explained |
+  | Move slowly **to the very end** of the recording | *Measured* on 12-24: the fast part is what the result hangs on. That slow movement cures it is *reasoned* |
+  | Do not take "passed" or the stated error as proof | *Measured*, the table above |
+  | Leave `estimate_k3` off for the rig's lens | *Measured:* no effect there |
+
+- **Ideas for a check, not built and not tested on enough recordings:** solve again with k3, and again with the left-out pictures; if the focal length moves by more than a limit, say so. Both cases above would have shown. An error from blocks of time instead of single corners.
+
 ## KI-62 AprilGrid searched as "separated": the corners' error depends on how far the board is rolled in the picture — open, found 2026-12-25
 
 - **Who is touched:** every calibration with an AprilGrid whose corners are searched as separated: the rig's board and TUM-VI's. Not the checkerboard, and not a board searched as not separated (EuRoC).
@@ -47,6 +79,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 ## KI-59 Camera + IMU: a focal length 1 % wrong puts the camera centimetres off, and no check notices it — open, counted 2026-12-25
 
 - **Who is touched:** every camera + IMU result, by either method. Step 2 takes the focal length from step 1 and holds it.
+  That step 1 itself passes a wrong one, by up to 6 %, is [KI-63](#ki-63-step-1-passes-a-focal-length-that-is-wrong-by-about-6--on-a-public-recording-and-states-a-far-too-small-error--open-found-2026-12-25).
 - **Seen** (*simulated*, 60 sessions of 120 s from 2.0 to 2.8 m, a focal length 1 % too long, [here](evidence/camera_imu_two_distances.md)):
 
   | | Camera's place, typical error (RMS): right focal length; 1 % too long | What the checks do |

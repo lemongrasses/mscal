@@ -31,6 +31,11 @@ The own lens is not proposed as program code.
 
 EuRoC `cam_checkerboard`, camera 1 (932 pictures with the board). Today's program, **default settings, held-out check on: 485.8 px, "passed"**, held-out error 0.13 px, no check failed. The AprilGrid gives 459.7 px for the same camera, the published calibration of Basalt 458.9.
 
+**Corrected 2026-12-25, 18:21: neither of the two suspects below is the cause. It is a third distortion term, k3,** which the own lens has and today's program has only as a setting that is off. Details: [KI-63](../known-issues.md).
+**That also takes back part of the table above:** in B3 and C2 the own lens was compared with a program without k3. How much of its lead is left against the program with k3 was not measured; probably little. The verdict does not change.
+
+*As first written:*
+
 - With all pictures and the board as in its file: 462.9 px; with its shape 461.6.
 - So here it is the choice of about 50 pictures, or the sideways terms, or both. **Not separated yet.**
 - The held-out pictures come from the same recording and share its fault. This is [KI-59](../known-issues.md) with a number to it.
