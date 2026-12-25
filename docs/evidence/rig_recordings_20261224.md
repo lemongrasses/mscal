@@ -227,3 +227,49 @@ The same script on public recordings: EuRoC 459 +- 3 (published 458.0); four of 
 | 2424 (checkerboard, 12-11) | 58, 53, -15 | 6, 7, 3 | 0.93, 0.15, 0.05 |
 
 Shift: -21.57, -21.41 and -21.74 ms whatever the calibration: the three agree within 0.33 ms (D: within 5 ms, and within 1 ms). 170834 stays out, it was timed by arrival.
+
+## The checkerboard recording 200117 (C and B2; real pictures, solved on the PC, 07:58)
+
+The program's own result comes out again: 2410.0 from the same 36 views. **Its stated +- 2.2 px does not hold:**
+
+| Views | Focal length fx | Own error | Middle |
+|---|---|---|---|
+| the program's, first / second half | 2395 / 2384 | 7 / 5 | 892, 588 / 953, 639 |
+| the program's, thirds | 2367 / 2385 / 2385 | 12 / 13 / 5 | 884, 581 / 949, 641 / 952, 638 |
+| 36 still ones, halves | 2411 / 2403 | 6 / 3 | 879, 585 / 921, 599 |
+| 36 still ones, thirds | 2405 / 2366 / 2404 | 6 / 7 / 3 | 873, 583 / 910, 598 / 924, 611 |
+| the nearer / the farther half | 2402 / **2454** | 3 / 9 | 921, 603 / 866, 558 |
+| 100 random draws of 36 | 2412, spread 11, from 2361 to 2449 | | |
+
+The thirds of the still ones lie 5 times further apart than their own errors allow (2 asked): **does not hold**. Near and far disagree by 52 px, which a flat board and one lens cannot do.
+With every corner of the board free (OpenCV): fx 2372, fy 2370 instead of 2404 and 2411, and the board 3.0 mm from a plane.
+
+### Is the checkerboard's shape the reason for 2410? The rule, written at 08:00, before the parts are solved with a shape
+
+Known: the one solve above, and that on EuRoC a free bend pulled the focal length 1.2 % the wrong way. So one solve with a shape proves nothing. The shape here is the simple one of `joint_tool`: two heights, one along each side of the board, growing with the square of the distance from the middle. The parts are the four pairs above (halves and thirds of the still ones, near and far) and the program's halves.
+**The shape is named as the reason only if all three hold:**
+1. the focal lengths of the parts lie at most half as far apart with the shape as without (largest difference over halves, thirds, near and far of the still ones);
+2. every part of 36 views finds the same shape: each of the two heights within 1.5 mm of its middle value, and not zero (the middle at least 1 mm for one of them);
+3. all still views together then give a focal length inside 2383 +- 10, the accelerometer's.
+
+**Result (08:00): by the rule the shape is not named, it stays possible.** Of the three conditions only the last holds.
+
+| Views | Flat board: fx | Bent board: fx (own error) | Heights at the two sides (mm) |
+|---|---|---|---|
+| halves | 2411 / 2395 | 2418 (4) / 2366 (1) | -0.7, +0.7 / -1.5, +0.6 |
+| thirds | 2405 / 2366 / 2397 | 2408 (4) / 2382 (5) / 2370 (1) | -0.7, +0.5 / -0.8, +0.9 / -1.4, +0.6 |
+| near / far | 2394 / 2449 | 2366 (1) / 2436 (7) | -1.5, +0.7 / -0.6, +0.6 |
+| 140 still ones together | 2399 | **2371** (1) | -1.4, +0.6 |
+| the program's 36 | 2410 | 2384 (2) | -1.1, +0.6 |
+
+1. Parts apart by 82 px flat, 70 px bent (at most half asked): missed. 2. Heights within 0.7 mm of their middle, but the middle is 0.82 mm (1 asked): missed. 3. All together 2374, mean of fx and fy (2373 to 2393 asked): met.
+What can be said: the checkerboard recording does not fix the focal length to better than about +- 20 px, whatever is said about its shape. So 2410 does not contradict the accelerometer's 2383.
+
+## The small squares searched as "not separated": the rule, written at 08:01 before any corner was searched that way
+
+Asked for by the managing session after a measurement of gui-polish (not mine): in 174713, 203607 and 204223 `separate_corners = 0` finds more tags in pictures that show the whole board, and the corners lie less far inside. The setting on the rig was 1 (decided by the program). Same pictures, same calibration for each recording as before (2378 for 174713, 2410 for tonight's), only this value stated as 0.
+
+- **"Better" is said only if in all three:** more pictures have 96 corners or more, fewer poses are off by over 1 deg (the gyro is the judge), and the correlation is higher. If one of the nine fails, it is said which.
+- **Do the checks pass?** Reported for both methods. A recording that passes this way **still does not count**: the setting was chosen after looking. It would only say what to state in the board's file for the next one.
+- **The place moves** if it moves by more than the recordings differ among themselves (4, 6, 3 mm along x, y, z). **The focal length by the accelerometer moves** if it moves by more than 10 px (what that witness is good for on public data).
+- **The inward shift** is measured on whole boards as before (`e77`).
