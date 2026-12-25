@@ -36,13 +36,21 @@ the owner's rules for the GUI: [`docs/direction.md`](docs/direction.md), read it
 
 ## Validation and commit integrity
 
-- Build and run tests (`scripts/dev.sh build && scripts/dev.sh test`) before every commit.
-  Exception (owner, 2026-12-25): a commit that changes only documents needs no build and no
-  test run, and its message says that none was run. Documents are Markdown files and the files
-  under `docs/` and `research/` that no build, test or package step reads. Not such a commit:
-  a change to `research/camera_imu/draw_recipe.cpp` or any other file a build compiles,
-  renaming or removing a document that `cmake/Packaging.cmake` installs, and any change to
-  code, tests, CMake files, scripts or test data.
+- How much is tested follows what the work is for (owner, 2026-12-25: research, development
+  and trials fail by nature; the whole suite is for what proved good and is to be included):
+  - On a trial or research branch: build and run the tests of what you changed before a
+    commit. No whole suite.
+  - Before work lands on `next` or `main`: build and run the whole suite
+    (`scripts/dev.sh build && scripts/dev.sh test`) once, on the tip of the series that lands,
+    not once for each commit. The tip's message says which tree was run.
+  - The full local CI (`scripts/ci_local.sh`) runs before `main` moves or a release candidate
+    is cut, not after every landing.
+  - A commit that changes only documents needs no build and no test run, and its message says
+    that none was run. Documents are Markdown files and the files under `docs/` and
+    `research/` that no build, test or package step reads. Not such a commit: a change to
+    `research/camera_imu/draw_recipe.cpp` or any other file a build compiles, renaming or
+    removing a document that `cmake/Packaging.cmake` installs, and any change to code, tests,
+    CMake files, scripts or test data.
 - Review both unstaged and staged diffs. Stage exact intended paths; never `git add -A`.
 - Commit only when validation passes and the staged diff matches the stage scope.
 - Never claim that tests, builds, dataset runs, hardware checks, or visual checks passed
