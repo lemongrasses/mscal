@@ -33,6 +33,8 @@
 #include "mscal/engine/imu_capture.hpp"
 #include "mscal/engine/recording.hpp"
 
+#include "manifest_golden.hpp"
+
 namespace mscal {
 namespace {
 
@@ -172,6 +174,21 @@ TEST_F(Devices, ReplayRecordsBackIdenticallyAndImportsWithItsTimeBase) {
 }
 
 // Whoever looks on while a recording is made sees every sample that is written, and can end it, with a reason.
+TEST_F(Devices, TheManifestOfAReplayAndOfTheSimulatedRigIsAsBefore) {
+  write_asl(base_ / "src");
+  auto replay = devices::make_replay_device(base_ / "src", "euroc_asl", {});
+  ASSERT_TRUE(replay.ok());
+  auto mock = devices::make_mock_device(devices::mock_camera_imu_rig(1.5));
+  for (auto& [name, dev] : {std::pair{"replay", replay.value().get()}, std::pair{"mock", mock.get()}}) {
+    engine::RecordRequest req;
+    req.options.out_dir = base_ / name;
+    req.options.wait_when_full = true;
+    auto sum = engine::record(*dev, req);
+    ASSERT_TRUE(sum.ok()) << sum.error().to_string();
+    testing_golden::expect_manifest_as_before(base_ / name, name);
+  }
+}
+
 TEST_F(Devices, AnObserverSeesWhatIsRecordedAndCanEndIt) {
   struct Watch final : engine::RecordObserver {
     std::string refuse, reason, order;
@@ -862,12 +879,12 @@ TEST_F(Devices, AMosaicWhoseFormatStatementIsLostIsNotReadAsGray) {
   for (auto& s : m["streams"]) s.erase("lost_transport");
   std::ofstream(manifest) << m.dump();
   EXPECT_EQ(devices::capture_state(base_ / "r"), "complete");
-  for (const char* now : {"mscal.capture/4", "mscal.capture/5"}) {  // before missing_by_stamps, and with it
+  for (const char* now : {"mscal.capture/4", "mscal.capture/5", "mscal.capture/6"}) {  // before missing_by_stamps, with it, and with a camera's report
     m["schema"] = now;
     std::ofstream(manifest) << m.dump();
     EXPECT_EQ(devices::capture_state(base_ / "r"), "complete") << now;
   }
-  m["schema"] = "mscal.capture/6";
+  m["schema"] = "mscal.capture/7";
   std::ofstream(manifest) << m.dump();
   EXPECT_EQ(devices::capture_state(base_ / "r"), "unreadable");
 }

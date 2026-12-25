@@ -25,6 +25,7 @@
 #include "mscal/data/stamp_gaps.hpp"
 #include "mscal/devices/gates.hpp"
 #include "mscal/devices/recording_check.hpp"
+#include "mscal/devices/native_camera.hpp"
 #include "mscal/devices/ros2_device.hpp"
 #include "mscal/devices/sources.hpp"
 #include "mscal/engine/evidence.hpp"
@@ -634,6 +635,13 @@ Result<std::unique_ptr<devices::Device>> live_source(const RosSource& source, Co
   return devices::open_hardware("ros2", devices::ros2::to_selector(o), devices::read_hardware_policy());
 }
 
+Result<std::unique_ptr<devices::Device>> direct_camera_source(const std::string& serial, CollectKind kind) {
+  if (uses_imu(kind) || uses_lidar(kind)) {
+    return make_error("collect.source", "Only the camera can be read directly so far, so only the camera calibration can be collected this way.");
+  }
+  return devices::open_hardware("pylon", serial, devices::read_hardware_policy());
+}
+
 Result<std::unique_ptr<devices::Device>> replay_source(const fs::path& dataset, CollectKind kind) {
   auto ds = inspect_dataset(dataset);
   if (!ds.ok()) return ds.error();
@@ -984,6 +992,10 @@ struct Collector::Impl final : RecordObserver {
   // ---- RecordObserver, on the controller thread
   Status opened(const devices::Device& d) override {
     if (rig && d.identity().adapter == "ros2") rig->set_ros_stamps();
+    if (d.identity().adapter == "pylon") {
+      std::lock_guard<std::mutex> lock(mu);
+      st.camera_settings = devices::camera_settings_lines(d.settings_snapshot());
+    }
     for (const auto& s : d.streams()) {
       if (s.kind == "images" && camera_stream.empty()) camera_stream = s.name, stated_format = s.pixel_format;
       if (s.kind == "imu" && imu_stream.empty()) imu_stream = s.name;
@@ -1037,6 +1049,10 @@ struct Collector::Impl final : RecordObserver {
       return fail(analysis_error, written > 0);
     }
     if (!sum.ok()) return fail(sum.error().message);
+    {
+      std::lock_guard<std::mutex> lock(mu);
+      st.device_report = sum.value().device_report;
+    }
     note_recording(sum.value());
     check(sum.value());
   }

@@ -1,0 +1,93 @@
+{
+  "device": {
+    "adapter": "replay",
+    "firmware": "",
+    "model": "euroc_asl",
+    "serial": "src",
+    "transport": "file",
+    "vendor": ""
+  },
+  "dropped_total": 0,
+  "error": "",
+  "finished_utc": "*",
+  "flush_interval_s": 1.0,
+  "min_free_bytes": 1073741824,
+  "queue_capacity": 65536,
+  "schema": "mscal.capture/5",
+  "settings_snapshot": {
+    "reader": "euroc_asl",
+    "source": "*",
+    "speed": 0.0,
+    "time_base": {
+      "clock_domain": "unknown",
+      "note": "EuRoC/ASL data.csv timestamps; time base not stated by the format",
+      "unit": "ns"
+    }
+  },
+  "software": {
+    "name": "mscal",
+    "version": "*"
+  },
+  "started_utc": "*",
+  "state": "complete",
+  "stop_reason": "",
+  "streams": [
+    {
+      "device_clock": "dataset:src",
+      "device_stamps": "mav0/cam0/device_stamps.csv",
+      "dropped_queue": 0,
+      "dropped_stopped": 0,
+      "dropped_time": 0,
+      "kind": "images",
+      "lost_transport": null,
+      "missing_by_stamps": null,
+      "name": "cam0",
+      "nominal_rate_hz": 20.0,
+      "pixel_format": "unknown",
+      "received": 10,
+      "write_errors": 0,
+      "written": 10
+    },
+    {
+      "device_clock": "dataset:src",
+      "device_stamps": "mav0/imu0/device_stamps.csv",
+      "dropped_queue": 0,
+      "dropped_stopped": 0,
+      "dropped_time": 0,
+      "kind": "imu",
+      "lost_transport": null,
+      "missing_by_stamps": null,
+      "name": "imu0",
+      "nominal_rate_hz": 199.99999999999997,
+      "received": 200,
+      "write_errors": 0,
+      "written": 200
+    },
+    {
+      "device_clock": "dataset:src",
+      "device_stamps": "mav0/lidar0/device_stamps.csv",
+      "dropped_queue": 0,
+      "dropped_stopped": 0,
+      "dropped_time": 0,
+      "kind": "lidar",
+      "lost_transport": null,
+      "missing_by_stamps": null,
+      "name": "lidar0",
+      "nominal_rate_hz": 10.0,
+      "received": 5,
+      "write_errors": 0,
+      "written": 5
+    }
+  ],
+  "time_base": {
+    "anchor_steady_ns": "*",
+    "anchor_utc_ns": "*",
+    "clock_domain": "host_receive_utc",
+    "data_csv": "host_receive",
+    "description": "host receive time (steady clock) + (UTC - steady clock) at the start; one base for every stream. Includes each device's transport latency and its jitter; device timestamps are in device_stamps.csv."
+  },
+  "writer": {
+    "host": "*",
+    "pid": "*"
+  }
+}

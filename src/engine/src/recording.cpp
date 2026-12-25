@@ -55,6 +55,7 @@ Result<devices::RecordSummary> record(devices::Device& device, const RecordReque
     }
   }
   device.stop();
+  rec.value()->device_report(device.end_report());
   if (const std::string why = o.ended(); !why.empty()) rec.value()->ends_early(why);
   if (!started.ok()) {
     rec.value()->ends_early(started.error().message);

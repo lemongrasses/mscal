@@ -1,0 +1,100 @@
+{
+  "device": {
+    "adapter": "mock",
+    "firmware": "0",
+    "model": "simulated rig",
+    "serial": "0000",
+    "transport": "simulated",
+    "vendor": "mscal"
+  },
+  "dropped_total": 0,
+  "error": "",
+  "finished_utc": "*",
+  "flush_interval_s": 1.0,
+  "min_free_bytes": 1073741824,
+  "queue_capacity": 65536,
+  "schema": "mscal.capture/5",
+  "settings_snapshot": {
+    "duration_s": 1.5,
+    "realtime": false,
+    "seed": 1,
+    "simulated": true,
+    "streams": [
+      {
+        "clock": {
+          "drift_ppm": 0.0,
+          "jitter_s": 2e-05,
+          "latency_jitter_s": 0.001,
+          "latency_s": 0.008,
+          "offset_s": 1234.5
+        },
+        "drop_probability": 0.0,
+        "name": "cam0",
+        "rate_hz": 20.0
+      },
+      {
+        "clock": {
+          "drift_ppm": 30.0,
+          "jitter_s": 2e-06,
+          "latency_jitter_s": 0.0005,
+          "latency_s": 0.002,
+          "offset_s": 87.25
+        },
+        "drop_probability": 0.0,
+        "name": "imu0",
+        "rate_hz": 200.0
+      }
+    ]
+  },
+  "software": {
+    "name": "mscal",
+    "version": "*"
+  },
+  "started_utc": "*",
+  "state": "complete",
+  "stop_reason": "",
+  "streams": [
+    {
+      "device_clock": "device:camera since power-on",
+      "device_stamps": "mav0/cam0/device_stamps.csv",
+      "dropped_queue": 0,
+      "dropped_stopped": 0,
+      "dropped_time": 0,
+      "kind": "images",
+      "lost_transport": null,
+      "missing_by_stamps": 0,
+      "name": "cam0",
+      "nominal_rate_hz": 20.0,
+      "pixel_format": "mono8",
+      "received": 30,
+      "write_errors": 0,
+      "written": 30
+    },
+    {
+      "device_clock": "device:imu since power-on",
+      "device_stamps": "mav0/imu0/device_stamps.csv",
+      "dropped_queue": 0,
+      "dropped_stopped": 0,
+      "dropped_time": 0,
+      "kind": "imu",
+      "lost_transport": null,
+      "missing_by_stamps": null,
+      "name": "imu0",
+      "nominal_rate_hz": 200.0,
+      "received": 300,
+      "write_errors": 0,
+      "written": 300
+    }
+  ],
+  "time_base": {
+    "anchor_steady_ns": "*",
+    "anchor_utc_ns": "*",
+    "clock_domain": "host_receive_utc",
+    "data_csv": "host_receive",
+    "description": "host receive time (steady clock) + (UTC - steady clock) at the start; one base for every stream. Includes each device's transport latency and its jitter; device timestamps are in device_stamps.csv."
+  },
+  "writer": {
+    "host": "*",
+    "pid": "*"
+  }
+}

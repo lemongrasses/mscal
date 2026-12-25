@@ -68,6 +68,7 @@ struct Recorder::Impl {
   RecordOptions opt;
   DeviceIdentity identity;
   Json settings;
+  std::optional<Json> report;  // of a source that gives one: then the manifest is mscal.capture/6
   std::int64_t anchor_steady = 0, anchor_utc = 0;
   std::string started_utc;
   fs::path mav0;
@@ -359,7 +360,7 @@ struct Recorder::Impl {
     }
     std::size_t dropped = 0;
     for (const auto& [name, s] : streams) dropped += s.counts.dropped_queue + s.counts.dropped_time + s.counts.dropped_stopped;
-    return {{"schema", "mscal.capture/5"},
+    Json m = {{"schema", report ? "mscal.capture/6" : "mscal.capture/5"},
             {"state", state},
             {"stop_reason", !error.empty() ? error : stop_reason},
             {"software", {{"name", opt.software}, {"version", kVersion}}},
@@ -381,6 +382,8 @@ struct Recorder::Impl {
             {"dropped_total", dropped},
             {"error", error},
             {"writer", {{"pid", static_cast<long long>(::getpid())}, {"host", host_name()}}}};
+    if (report) m["device_report"] = *report;
+    return m;
   }
 
   // Below the free-space limit the recording stops cleanly (not on a write error later).
@@ -527,6 +530,7 @@ Result<std::unique_ptr<Recorder>> Recorder::create(const Device& device, RecordO
   }
   impl->opt = std::move(options);
   impl->settings = device.settings_snapshot();
+  impl->report = device.end_report();
   impl->anchor_steady = steady_now_ns();
   impl->anchor_utc = utc_now_ns();
   impl->started_utc = utc_now_iso8601();
@@ -573,6 +577,11 @@ void Recorder::ends_early(const std::string& reason) {
   if (impl_->stop_reason.empty()) impl_->stop_reason = reason;
 }
 
+void Recorder::device_report(const std::optional<Json>& report) {
+  std::lock_guard<std::mutex> lock(impl_->mu);
+  if (impl_->report && report) impl_->report = report;
+}
+
 bool Recorder::stopped() const { return impl_->halted.load(); }
 
 Result<RecordSummary> Recorder::finish() {
@@ -595,6 +604,7 @@ Result<RecordSummary> Recorder::finish() {
   RecordSummary sum;
   sum.out_dir = im.opt.out_dir;
   for (const auto& [name, s] : im.streams) sum.streams[name] = s.counts, sum.streams[name].missing_by_stamps = Impl::missing(s);
+  sum.device_report = im.report.value_or(Json());
   sum.state = !im.error.empty() ? "failed" : !im.stop_reason.empty() ? "stopped" : "complete";
   sum.stop_reason = !im.error.empty() ? im.error : im.stop_reason;
   const Status written = write_file_atomic(im.opt.out_dir / "capture.json", im.manifest(sum.state, utc_now_iso8601()).dump(2) + "\n");

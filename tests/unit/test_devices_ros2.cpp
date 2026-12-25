@@ -18,7 +18,9 @@
 #include <unistd.h>
 
 #include "mscal/core/ids.hpp"
+#include "mscal/devices/recorder.hpp"
 #include "mscal/devices/ros2_device.hpp"
+#include "manifest_golden.hpp"
 #include "tree_path.hpp"
 
 extern char** environ;
@@ -239,6 +241,26 @@ TEST_F(Ros2, AListenerThatEndsFinishesTheRecording) {
   ASSERT_TRUE(d->start(sink).ok());
   EXPECT_TRUE(d->wait_finished(5));
   EXPECT_NE(d->ended_by_itself().find("ended by itself: gone"), std::string::npos) << d->ended_by_itself();
+}
+
+TEST_F(Ros2, TheManifestIsAsBefore) {
+  options_.imu_topic.clear();
+  put("images", {{1000, image_message(3, 2, "bayer_bggr8", 3, {1, 2, 3, 4, 5, 6})}});
+  fake("while [ ! -e '" + (dir_ / "go").string() + "' ]; do sleep 0.02; done; cat '" + dir_.string() + "'/$2; sleep 30");
+  auto d = std::move(ros2::make_device(options_, open_).value());
+  ASSERT_TRUE(d->open().ok());
+  RecordOptions o;
+  o.out_dir = dir_ / "rec";
+  auto rec = Recorder::create(*d, o);
+  ASSERT_TRUE(rec.ok()) << rec.error().to_string();
+  ASSERT_TRUE(d->start(*rec.value()).ok());
+  std::ofstream(dir_ / "go") << "1";
+  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  d->stop();
+  const auto sum = rec.value()->finish();
+  ASSERT_TRUE(sum.ok()) << sum.error().to_string();
+  ASSERT_EQ(sum.value().streams.at("cam0").written, 1u);
+  testing_golden::expect_manifest_as_before(dir_ / "rec", "ros2");
 }
 
 // Records of the listener's loss counter: those of the time before start() do not count.

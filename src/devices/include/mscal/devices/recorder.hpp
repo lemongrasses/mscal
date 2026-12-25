@@ -2,7 +2,7 @@
 
 // Recorder: the StreamSink that turns samples into an ordinary dataset (ADR-0007 §1): the ASL layout
 // mscal already reads (mav0/<stream>/data.csv, images and scans under data/) plus capture.json, the
-// manifest (schema mscal.capture/5): device identity, streams, the settings snapshot, the time base,
+// manifest (schema mscal.capture/5; /6 for a camera read directly, which adds its end report): device identity, streams, the settings snapshot, the time base,
 // sample and drop counts, software version.
 //
 // Time base of data.csv (one for all streams):
@@ -78,6 +78,7 @@ struct RecordSummary {
   std::map<std::string, StreamCounts> streams;
   std::string state;        // complete | stopped | failed
   std::string stop_reason;  // why it stopped early (stopped), or the first write error (failed)
+  Json device_report;       // Device::end_report(); null for a source that gives none
   std::size_t dropped() const;
 };
 
@@ -95,6 +96,8 @@ class Recorder final : public StreamSink {
   // The recording ends before it was meant to (the source ended by itself, the program closes): finish() then gives
   // state "stopped" with this reason instead of "complete". The first reason is kept; what is queued is still written.
   void ends_early(const std::string& reason);
+  // Device::end_report() after the device stopped, for capture.json. Only for a device that gave one (also a null value) at create().
+  void device_report(const std::optional<Json>& report);
   // True once the recording stopped admitting samples (free-space guard or a write error): stop the device.
   bool stopped() const;
   // Writes what is queued, then capture.json. Call after the device stopped. A recording that stopped on the

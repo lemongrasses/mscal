@@ -40,6 +40,7 @@ mscal_add_test(test_imu_noise_quality SOURCES test_imu_noise_quality.cpp LIBS ms
 if(MSCAL_WITH_PYLON)  # the refusal path only: no camera is enumerated or opened
   mscal_add_test(test_devices_pylon SOURCES test_devices_pylon.cpp LIBS mscal::devices)
 endif()
+mscal_add_test(test_native_camera SOURCES test_native_camera.cpp LIBS mscal::engine mscal::devices mscal::data)
 mscal_add_test(test_devices_ros2 SOURCES test_devices_ros2.cpp LIBS mscal::devices LABEL timing)
 mscal_add_test(test_recording_endurance SOURCES test_recording_endurance.cpp LIBS mscal::engine mscal::devices mscal::data opencv_core opencv_imgcodecs
                LABEL timing)

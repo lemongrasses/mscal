@@ -204,6 +204,9 @@ struct LiveGate {
 LiveGate live_gate();
 // Refused while a gate is closed. The camera alone for the intrinsics.
 Result<std::unique_ptr<devices::Device>> live_source(const RosSource& source, CollectKind kind);
+// The camera itself, read through its SDK without ROS (devices/native_camera.hpp): the one that the owner's camera.json names, `serial`
+// empty or the same. The camera alone: there is no IMU read directly. For the command line; the page has no such source.
+Result<std::unique_ptr<devices::Device>> direct_camera_source(const std::string& serial, CollectKind kind);
 // A recorded dataset played in real time, with the streams this calibration needs. A recording by mscal comes with the stamps and
 // the delays it was made with.
 Result<std::unique_ptr<devices::Device>> replay_source(const fs::path& dataset, CollectKind kind);
@@ -261,6 +264,8 @@ struct CollectStatus {
   bool moving_too_fast = false;  // intrinsics: the last frame with the board was skipped for that
   bool too_similar = false;      // intrinsics: in the corner asked for, but one like it is taken already (ask_for_another_pose)
   CollectVerdict verdict;       // live until state Ready, then that of the recording
+  std::vector<std::string> camera_settings;  // a camera read directly: how it is set, devices::camera_settings_lines
+  Json device_report;                        // the same, after the recording: devices::device_report_lines
   std::vector<std::string> timed;     // camera + IMU: what times each stream, "Camera: timed by its own clock"; empty: nothing to choose
   std::vector<std::string> warnings;  // about the data itself (clock, drops, missing streams)
   double disk_left_s = -1;      // state Recording: until the disk is full, at the pace so far; -1: not known

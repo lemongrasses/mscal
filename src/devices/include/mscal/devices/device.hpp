@@ -106,6 +106,9 @@ class Device {
   virtual std::string ended_by_itself() const { return {}; }
   // Read-only description of the device settings at capture time (exposure, gain, trigger mode, rates).
   virtual Json settings_snapshot() const = 0;
+  // What a source that is read directly has to say after stop(): failed pictures, the SDK's counts, settings that changed.
+  // nullopt: this source gives no such report. A null value: it will, but has not stopped yet.
+  virtual std::optional<Json> end_report() const { return std::nullopt; }
 };
 
 }  // namespace mscal::devices
