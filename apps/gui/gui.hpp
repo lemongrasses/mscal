@@ -13,6 +13,7 @@
 #include <QWidget>
 
 #include <array>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -819,6 +820,27 @@ class ClockSign : public QWidget {
   double unit_ = 1;
 };
 
+// How bright the white of the board is in a picture, where the board was found.
+struct BoardLight {
+  double white = 0;     // its middle value, 0 to 255
+  double at_limit = 0;  // share of it at 250 or more, 0 to 1: there the picture cannot say how bright it is, and white may run into black
+  // From the corners' hull: white is what is lighter than halfway between the hull's dark and its light. None without a board or without contrast.
+  static std::optional<BoardLight> of(const engine::CollectPreview& p);
+};
+
+// Whether there is light to spare for a shorter exposure: when half or more of the board's white is at the limit in over half of the last 50 pictures with the board,
+// 10 at least; until it is so in under a quarter of them. A hint while it is collected; no check reads it.
+class LightWatch {
+ public:
+  void look(const engine::CollectPreview& p);                                          // every new picture, once
+  std::optional<BoardLight> to_spare() const { return said_ ? newest_ : std::nullopt; }  // of the newest picture with the board
+
+ private:
+  std::deque<bool> at_limit_;
+  std::optional<BoardLight> newest_;
+  bool said_ = false;
+};
+
 // Step 1, still open, before step 2, which waits: beside the line of "Camera first".
 class StepsSign : public QWidget {
   Q_OBJECT
@@ -887,6 +909,9 @@ class CollectView : public QWidget {
   Edges edges() const { return edges_; }
   Sign sign() const { return sign_; }
   const engine::CollectPreview& preview() const { return p_; }
+  // Light to spare: how bright the board's white is, on a scale from black to white, and where it should be. None: not drawn.
+  void set_light(const std::optional<BoardLight>& l) { light_ = l, update(); }
+  const std::optional<BoardLight>& light() const { return light_; }
   void set_map(const engine::CollectMap& m);  // an empty one removes it
   void settle(const engine::CollectMap& m);  // the collecting is over: the same, and what was said of the last picture goes
   const engine::CollectMap& map() const { return map_; }
@@ -907,6 +932,7 @@ class CollectView : public QWidget {
   void draw_edges(QPainter& g, const QRectF& at) const;
   void draw_right_size(QPainter& g, const QRectF& at) const;
   void draw_turns(QPainter& g, const QRectF& panel) const;
+  double draw_light(QPainter& g, double left, double right, double middle) const;  // between the two, as much of it as there is room for: where it ends
   QRectF picture_at() const;  // where the picture is drawn
   QRectF turns_at() const;    // and the turning guide under it
   double legend() const;
@@ -927,6 +953,7 @@ class CollectView : public QWidget {
   Sign sign_ = Sign::None;
   Edges edges_ = Edges::Unmarked;
   std::optional<engine::GuidePlace> place_;
+  std::optional<BoardLight> light_;
 };
 
 // What is said of the newest picture while it is collected. `wanted`: the count of the board that is looked for, while that is worth saying.
@@ -1134,6 +1161,7 @@ class SimplePage : public Page {
   std::size_t shown_ = 0;       // serial of the preview shown
   bool compute_next_ = false;   // Compute was pressed while collecting
   bool was_enough_ = false;
+  LightWatch light_watch_;  // of this recording, step 2
   std::shared_ptr<engine::RunHandle> run_;
   struct Validating;
   std::unique_ptr<Validating> validating_;

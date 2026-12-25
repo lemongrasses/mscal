@@ -200,7 +200,7 @@ Living documents change as work goes on; records describe finished work and are 
 | [evidence/bent_board_runs.md](evidence/bent_board_runs.md) | KI-23: how bent each board comes out, every stored run; what the check says | evidence log |
 | [evidence/aprilgrid_half_pixel.md](evidence/aprilgrid_half_pixel.md) | KI-18: AprilGrid corners half a pixel off; cause, the correction built 2026-12-23, the stop signs that fired | evidence log |
 | [evidence/alike_pictures.md](evidence/alike_pictures.md) | taking the best of alike pictures instead of the first: compared on seven recordings, not adopted | record |
-| [evidence/live_signs.md](evidence/live_signs.md) | step 2 while it is collected: what "only part of the board", its advice and "too near" rest on; no check | evidence log |
+| [evidence/live_signs.md](evidence/live_signs.md) | step 2 while it is collected: what "only part of the board", its advice, "too near" and "light to spare" rest on; no check | evidence log |
 | [evidence/corner_reach.md](evidence/corner_reach.md) | intrinsics validator 1.3: one hold of the board counts once in `radial_coverage`; which stored results that changes | evidence log |
 | [evidence/imu_loss.md](evidence/imu_loss.md) | lost IMU samples per kind; `imu_support`, `lever_arm_support` | evidence log |
 | [evidence/lidar_camera.md](evidence/lidar_camera.md) | detector, method, KITTI, KI-2 and KI-3 analyses | evidence log |

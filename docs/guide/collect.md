@@ -35,6 +35,11 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
    board is left, a broad band of arrows when it is too little, with **only part of the board** under the picture. Point the camera that way, make the
    turns smaller, or step back. Two thirds of the tags are enough. When less than that is there again and again, the page asks for the board in the
    middle before it asks for more turning. A checkerboard has to be whole and has no such marks yet.
+   A sun with a scale and **light to spare** under the picture: half or more of the board's white is at 250 to 255, the most a picture can hold, so the
+   exposure can be shorter. The mark on the scale is the board's white now, the frame is where it should be, at about 200 to 230. Press **Stop**, shorten the
+   exposure in the camera's driver and start again: the time of the pictures depends on the exposure. Why: at 35 degrees a second each millisecond of exposure
+   blurs the picture by 1.5 px (calculated), and in four of seven recordings of the rig a board inside the picture was found less often the faster it moved
+   there. That the exposure made a recording fail is not shown: a public recording with such light passes. It is a hint and changes no result.
 4. **3 LiDAR + IMU** (from a recording for now: choose it in **Settings…**; a ROS 2 bag is
    [converted first](rig-recording.md#a-bag-with-a-lidar)). Record where walls and corners are around the
    LiDAR, turning the rig back and forth about every axis and starting and stopping the turns, for half a minute or more.

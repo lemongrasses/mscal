@@ -1,8 +1,8 @@
-# What the signs of step 2 rest on: part of the board, too near
+# What the signs of step 2 rest on: part of the board, too near, light to spare
 
 2026-12-25. Step 2 (camera + IMU) while it is collected. The page marks the edge of the picture that the board goes over, says "only part of the
 board", and asks for the board in the middle when that happens often. It says "too near: step back" when the picture has no room for the guide's circle beside the
-board. **None of this is a check**: no limit, bar, note or verdict reads it. It has not been used on the rig yet.
+board, and it hints at light to spare when the exposure can be shorter. **None of this is a check**: no limit, bar, note or verdict reads it. It has not been used on the rig yet.
 
 Rig recordings are of the owner's rig (one board of 6 x 6 tags, one lens, 1920 x 1200), replayed on a PC. Public recording: EuRoC `imu_april`.
 
@@ -95,3 +95,35 @@ page would show them, middle value of the pictures with 12 corners or more; the 
   distance for several lenses and boards, when the sign comes and goes), `CollectVerdictTest` (the advice changes and nothing else; "too near" changes nothing), `CollectViewEdges`,
   `CollectViewSize`, and with a scripted camera through the page `GuiSimple.ABoardThatIsCutAgainAndAgainIsToStayInThePicture` and `GuiSimple.TooNearIsSaidUntilTheCircleHasRoom`.
 - Not seen: the page on the rig's screen, and whether a person turns the rig better with it.
+
+## Light to spare: a hint, and why it is not an alarm
+
+*At the limit*: of the found board's white in the 960 px preview, half or more is at 250 or more of 255 (white: what is lighter than halfway between the board's dark and its
+light, inside the hull of its corners). The hint comes when over half of the last 50 pictures with the board are at the limit, ten at least, and goes when under a
+quarter are. Step 2 only: there the rig turns, and a shorter exposure blurs less.
+
+What a shorter exposure is good for:
+- Calculated: at 35 deg/s and about 2400 px each millisecond of exposure is 1.5 px of blur ([the recipe](step2_recipe.md)).
+- Measured by the research session: boards surely inside the picture are found less often the faster their image moves, by its rule in 4 of 7 recordings of the
+  rig ([what to say when the board is lost](turning_words.md)).
+- **Not shown: that the exposure made any recording fail.**
+
+| recording | white, middle value | pictures at the limit | the hint stands | corners inside the printed tag |
+|---|---|---|---|---|
+| rig 12-22 15:35 | 211 | 0 % | never | 0.10 % of a tag's side |
+| rig 12-22 16:44 | 231 | 15 % | 37 % of the time | not measured |
+| rig 12-22 16:51 | 253 | 64 % | 74 % | 0.49 % |
+| rig 12-23 17:08 | 255 | 85 % | 98 % | 0.66 % |
+| rig 12-23 17:47 | 255 | 96 % | 99 % | 0.89 % |
+| rig 12-24 20:36 | 255 | 93 % | 99 % | 0.82 % |
+| rig 12-24 20:42 | 255 | 97 % | 96 % | 0.75 % |
+| EuRoC `imu_april` | 255 | 100 % | 98 % | **none** (-0.03 %) |
+| EuRoC `cam_april` | 255 | 98 % | (step 1) | not measured |
+
+- **EuRoC's two recordings are at the limit nearly all the time, and pass.** So a white at the limit does not make a recording fail, and the page does not say so. It says that
+  there is light to spare.
+- Nor does it move the corners by itself. On the rig they lie further inside the tags where the white is at the limit; on EuRoC, at the limit as well, they do not. (A
+  tag's side against the distance between the same corner of its two neighbours, in pictures with all tags. The rig is searched with separated corners, EuRoC without. The
+  research session finds 0.15 to 0.17 % on EuRoC in two other ways.)
+- An alarm "too bright" was the first idea and was dropped for the first reason.
+- 200 to 230 as the good range is the research session's advice, not a measured optimum.

@@ -170,7 +170,7 @@ void CollectView::set_preview(engine::CollectPreview p, const QString& badge, co
 }
 
 void CollectView::settle(const engine::CollectMap& m) {
-  badge_.clear(), sign_ = Sign::None, edges_ = Edges::Unmarked;
+  badge_.clear(), sign_ = Sign::None, edges_ = Edges::Unmarked, light_.reset();
   p_.detected = false;
   set_map(m);
 }
@@ -469,15 +469,16 @@ void CollectView::paintEvent(QPaintEvent*) {
   }
   if (!image_.isNull()) draw_right_size(g, at), draw_edges(g, at);
   QRectF badge;  // under the picture, at the right
+  QFont bf = f;
+  bf.setBold(true);
+  bf.setPointSizeF(f.pointSizeF() * 1.2);
+  const auto by = [](Sign sign) { return sign == Sign::None ? 0 : width_of(sign) + 0.3; };  // the sign and the gap to the word, by the height of the word
+  const auto wide = [&](const QString& words, Sign sign) { return QFontMetricsF(bf).boundingRect(words).width() + 24 + by(sign) * QFontMetricsF(bf).height(); };
+  const double longest = wide("only part of the board read", Sign::PartOfBoard);
   if (!badge_.isEmpty()) {
-    QFont bf = f;
-    bf.setBold(true);
-    bf.setPointSizeF(f.pointSizeF() * 1.2);
     g.setFont(bf);
-    const double by = sign_ == Sign::None ? 0 : width_of(sign_) + 0.3;  // the sign and the gap to the word, by the height of the word
-    const auto wide = [&](double word) { return QFontMetricsF(bf).boundingRect(badge_).width() + 24 + by * word; };
-    if (const double all = wide(QFontMetricsF(bf).height()); all > at.width() - 8) bf.setPointSizeF(bf.pointSizeF() * (at.width() - 8) / all), g.setFont(bf);  // a long one in a narrow window
-    const double word = g.fontMetrics().height(), sign = by * word;
+    if (const double all = wide(badge_, sign_); all > at.width() - 8) bf.setPointSizeF(bf.pointSizeF() * (at.width() - 8) / all), g.setFont(bf);  // a long one in a narrow window
+    const double word = g.fontMetrics().height(), sign = by(sign_) * word;
     const QRectF box = QRectF(g.fontMetrics().boundingRect(badge_)).adjusted(0, 0, 24 + sign, 8);
     badge = QRectF(at.right() - box.width() - 4, below + (legend - box.height()) / 2, box.width(), box.height());
     g.setPen(Qt::NoPen);
@@ -488,10 +489,15 @@ void CollectView::paintEvent(QPaintEvent*) {
     if (sign > 0) draw_sign(g, QRectF(badge.left() + 10, badge.center().y() - 0.48 * word, width_of(sign_) * word, 0.96 * word), sign_, color_);
   }
   if (turns_) draw_turns(g, turns_at());
+  double free = std::max(turns_ ? turns_at().left() : at.left(), 12.0);  // the left end of what is free on that line
+  if (light_ && legend > 0) {  // as if the longest badge stood there: so it stays as it is while they change
+    const double end = draw_light(g, free, std::min(badge.isNull() ? at.right() : badge.left(), at.right() - longest) - 16, below + legend / 2);
+    if (end > free) free = end + 22;
+  }
   if (mapped) {
     g.setFont(f);
     const double y = below + legend / 2;
-    double x = std::max(at.left(), 12.0);
+    double x = free;
     const double end = badge.isNull() ? at.right() : badge.left() - 12;
     const auto entry = [&](const QString& text, const std::function<void(const QRectF&)>& sign) {
       const double w = g.fontMetrics().horizontalAdvance(text);

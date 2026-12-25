@@ -180,6 +180,7 @@ TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   ASSERT_TRUE(wait_until([&] { return page().findChild<QWidget*>("bar_tilt") != nullptr && page().findChild<CollectView*>()->has_picture(); }, 10000));
   EXPECT_EQ(headline(), "NOT ENOUGH YET");
   ASSERT_TRUE(wait_in_step([&] { return looked_at_ >= 40; }));  // the camera waits here
+  EXPECT_FALSE(page().findChild<CollectView*>()->light());  // the board is as white as it can be, but it is held still here: nothing to gain
   shot("4_collecting");
   const auto* view = page().findChild<CollectView*>();
   EXPECT_EQ(view->map().width, 640);
@@ -1678,6 +1679,7 @@ TEST_F(GuiSimple, ABoardThatIsCutAgainAndAgainIsToStayInThePicture) {
   EXPECT_EQ(badge, "no board");
   shot("92_gone");
   EXPECT_EQ(static_cast<int>(after(43)), static_cast<int>(Edges::Unmarked));
+  EXPECT_FALSE(view->light());  // its white is at 210
   EXPECT_EQ(badge, "board found");
   EXPECT_EQ(text("simple_hint"), "Keep the board in the middle of the picture while you turn the rig.");  // the last ten seconds still count
   b("simple_start")->click();
@@ -1735,6 +1737,33 @@ TEST_F(GuiSimple, TooNearIsSaidUntilTheCircleHasRoom) {
   b("simple_start")->click();
   ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, kHang));
   EXPECT_TRUE(view->badge().isEmpty());
+}
+
+// Step 2, the board's white at the most a picture can hold: a scale under the picture says it, and Details what to do. It changes nothing else.
+TEST_F(GuiSimple, LightToSpareIsSaidWhileTheRigIsTurned) {
+  make_ready_for_step_2(Json::parse(mscal::testing::kSeenGrid));
+  ASSERT_TRUE(open());
+  b("simple_camera_imu")->click();
+  source([&](ScriptedDevice& d) {
+    cv::Mat bright;
+    mscal::testing::seen_grid(470, 300).convertTo(bright, -1, 1.3);
+    d.images = {bright}, d.more = d.images;
+    d.with_imu = true, d.finite = false, d.go_on = [] { return true; }, d.looked_at = &looked_at_;
+  });
+  const auto* view = page().findChild<CollectView*>();
+  b("simple_start")->click();
+  ASSERT_TRUE(wait_in_step([&] { return view->light().has_value(); }));
+  EXPECT_EQ(view->light()->white, 255);
+  EXPECT_EQ(view->badge(), "board found");
+  ASSERT_TRUE(wait_in_step([&] { return text("simple_details_text").find("• Light to spare: ") != std::string::npos; }));
+  EXPECT_EQ(text("simple_hint").find("exposure"), std::string::npos) << text("simple_hint");
+  shot("96_light_to_spare");
+  b("simple_details")->click();
+  shot("97_light_to_spare_details");
+  b("simple_start")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() != Stage::Collecting; }, kHang));
+  EXPECT_FALSE(view->light());
+  EXPECT_EQ(text("simple_details_text").find("Light to spare"), std::string::npos);
 }
 
 // The pictures do not fit together: the drawing of the board stands beside the words already while it is collected.

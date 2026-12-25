@@ -469,6 +469,101 @@ TEST(CollectViewSize, TooNearMarksTheRightOne) {
   EXPECT_TRUE(orange("size_after_stop").isNull());
 }
 
+// The white of the found board alone counts, not what else is bright in the picture.
+TEST(LightToSpare, IsMeasuredOnTheBoardsWhite) {
+  auto camera = engine::CaptureSession::live(Json::parse(testing::kSeenGrid)).value();
+  const cv::Mat dim = testing::seen_grid(470, 300);  // drawn with white at 210
+  cv::Mat bright, lamp = dim.clone();
+  dim.convertTo(bright, -1, 1.3);
+  cv::rectangle(lamp, cv::Rect(0, 0, 250, 600), cv::Scalar(255), cv::FILLED);
+  double t = 0;
+  const auto of = [&](const cv::Mat& picture) { return BoardLight::of(preview_of(*camera, picture, t += 0.2)); };
+  for (const auto& picture : {dim, lamp}) {
+    const auto light = of(picture);
+    ASSERT_TRUE(light);
+    EXPECT_NEAR(light->white, 210, 5);
+    EXPECT_LT(light->at_limit, 0.01);
+  }
+  const auto light = of(bright);
+  ASSERT_TRUE(light);
+  EXPECT_EQ(light->white, 255);
+  EXPECT_GT(light->at_limit, 0.6);  // not all of it: the edges of the tags are between black and white
+  EXPECT_FALSE(of(cv::Mat(600, 960, CV_8U, cv::Scalar(255))));  // no board
+}
+
+TEST(LightToSpare, IsSaidWhenItIsSoInMostPictures) {
+  auto camera = engine::CaptureSession::live(Json::parse(testing::kSeenGrid)).value();
+  const cv::Mat dim = testing::seen_grid(470, 300);
+  cv::Mat bright;
+  dim.convertTo(bright, -1, 1.3);
+  const auto a = preview_of(*camera, dim, 0), b = preview_of(*camera, bright, 0.2), none = preview_of(*camera, cv::Mat(600, 960, CV_8U, cv::Scalar(255)), 0.4);
+  LightWatch w;
+  const auto look = [&](const engine::CollectPreview& p, int n) {
+    for (int i = 0; i < n; ++i) w.look(p);
+    return w.to_spare().has_value();
+  };
+  EXPECT_FALSE(look(b, 9));
+  EXPECT_TRUE(look(b, 1));  // ten pictures say something
+  EXPECT_TRUE(look(none, 100));  // without the board nothing is known, so nothing changes
+  EXPECT_TRUE(look(a, 30));   // 10 of 40: a quarter
+  EXPECT_EQ(w.to_spare()->white, BoardLight::of(a)->white);  // the mark follows the newest picture at once
+  EXPECT_FALSE(look(a, 1));
+  EXPECT_FALSE(look(b, 21));  // 50 are looked at: 31 of the last and these; not over half
+  EXPECT_FALSE(look(b, 4));
+  EXPECT_TRUE(look(b, 1));
+}
+
+// Under the picture, at the left: a scale from black to white with a mark at the board's white, whole or not there, and never under the badge.
+TEST(LightToSpare, IsShownOnAScaleFromBlackToWhite) {
+  ui_test::App app;
+  put_on_look();
+  CollectView view;
+  engine::CollectPreview p;
+  p.width = 960, p.height = 600, p.gray.assign(960 * 600, 60);
+  // The orange of the mark and its arrow on the line under the picture: from where to where.
+  const auto orange = [&] {
+    const QImage now = view.grab().toImage();
+    std::pair<int, int> x{now.width(), -1};
+    for (int row = now.height() - 40; row < now.height(); ++row) {
+      for (int c = 0; c < now.width(); ++c) {
+        const QColor q = now.pixelColor(c, row);
+        if (q.red() > 220 && q.green() > 130 && q.green() < 180 && q.blue() < 40) x = {std::min(x.first, c), std::max(x.second, c)};
+      }
+    }
+    return x;
+  };
+  for (const int width : {739, 475, 360}) {
+    SCOPED_TRACE(width);
+    view.resize(width, width * 600 / 960 + 60);
+    view.show();
+    std::vector<int> marks;
+    for (const char* badge : {"board found", "only part of the board read"}) {
+      view.set_preview(p, badge, QColor("#188038"), CollectView::Sign::Board);
+      view.set_light(std::nullopt);
+      QApplication::processEvents();
+      EXPECT_EQ(orange().second, -1);
+      const QImage without = view.grab().toImage();
+      view.set_light(BoardLight{255, 1});
+      QApplication::processEvents();
+      keep(("light_" + std::to_string(width) + (badge[0] == 'b' ? "" : "_long")).c_str(), view);
+      marks.push_back(orange().second);
+      // The badge is as it was.
+      const QImage with = view.grab().toImage();
+      const int from = static_cast<int>(width - 0.5 * width);
+      if (badge[0] == 'b') EXPECT_EQ(without.copy(from + 100, without.height() - 40, width - from - 100, 40), with.copy(from + 100, with.height() - 40, width - from - 100, 40));
+    }
+    EXPECT_EQ(marks[0], marks[1]);  // it does not come and go with the words of the badge
+    if (width == 739) {
+      EXPECT_GT(marks[0], 0);
+      view.set_light(BoardLight{180, 0});
+      QApplication::processEvents();
+      const auto low = orange();
+      EXPECT_LT(low.first, marks[0] - 20);  // the mark went down with the white, below the frame: the arrow points the other way
+      keep("light_739_low", view);
+    }
+  }
+}
+
 // In the settings of the simple page: what is typed is drawn at once.
 TEST(TargetPicture, FollowsWhatIsTypedInTheSettings) {
   ui_test::App app;

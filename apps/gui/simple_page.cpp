@@ -112,6 +112,10 @@ QString how_to_in_short(CollectKind k, const std::optional<engine::GuidePlace>& 
   return {};
 }
 
+constexpr const char* kLightToSpare =
+    "Light to spare: the board's white is as bright as a picture can hold. A shorter exposure blurs the turns less: good is white at about "
+    "200 to 230 of 255, the mark in the frame. Press Stop before you change it in the camera's driver, and start again after: the time of the pictures depends on it.";
+
 // Beside a sharp and a blurred board.
 QString exposure_in_short(CollectKind k) {
   return k == CollectKind::CameraImu ? "Use a short, fixed exposure: automatic exposure blurs the pictures and shifts their time." : QString();
@@ -885,7 +889,7 @@ void SimplePage::check_unfinished() {
   auto c = engine::Collector::judge(*engine_, req);
   if (!c.ok()) return show_error(this, c.error());
   collector_ = std::move(c).value();
-  shown_ = 0, compute_next_ = false, was_enough_ = false;
+  shown_ = 0, compute_next_ = false, was_enough_ = false, light_watch_ = {};
   set_stage(Stage::Collecting);
   start_->setEnabled(false);  // nothing to stop: it is being checked
   timer_.start();
@@ -921,7 +925,7 @@ void SimplePage::start_or_stop() {
     return say("Cannot start", Tone::Failed, qs(c.error().message));
   }
   collector_ = std::move(c).value();
-  shown_ = 0, compute_next_ = false, was_enough_ = false;
+  shown_ = 0, compute_next_ = false, was_enough_ = false, light_watch_ = {};
   view_->set_text(how_to(kind_, place_));
   // The rig's movement goes on until the first picture is there. For the camera the band has a moving picture by then: one at a time.
   if (engine::uses_imu(kind_)) view_->show_tour(kind_, how_to_in_short(kind_, place_), exposure_in_short(kind_));
@@ -1058,7 +1062,9 @@ void SimplePage::poll() {
     // One find does not settle it: in the rig's pictures of 2026-12-24 a checkerboard counted one row too small was found in up to 17 %, with
     // the right count in 60 and 75 %.
     const auto said = said_of(p, s, kind_, 3 * s.with_target > s.analysed ? QString() : picture_of_hint_->board().count());
+    if (kind_ == CollectKind::CameraImu) light_watch_.look(p);  // there the rig turns, and a shorter exposure blurs less
     view_->set_preview(std::move(p), said.badge, said.color, said.sign, said.edges);
+    view_->set_light(light_watch_.to_spare());
   }
   show_status(s);
   if (s.state == CollectState::Failed) {
@@ -1112,6 +1118,7 @@ void SimplePage::show_status(const engine::CollectStatus& s) {
                  (place_ ? " Stand " + metres(place_->distance_m) + " from the board." : QString());
   }
   for (const auto& t : s.timed) timed << "• " + qs(t);
+  if (s.state == CollectState::Recording && light_watch_.to_spare()) timed << QString("• ") + kLightToSpare;  // what the scale under the picture stands for
   // While it is collected only what moving on does not mend; the rest is asked for by a moving picture, or in words.
   engine::Missing missing = engine::missing_of(s.verdict.ask.ask);
   if (s.state != CollectState::Ready && missing != engine::Missing::ImuWithoutGaps && missing != engine::Missing::CommonTime && missing != engine::Missing::BoardThatFits) missing = engine::Missing::Nothing;
