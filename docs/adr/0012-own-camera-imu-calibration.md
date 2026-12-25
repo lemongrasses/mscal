@@ -77,6 +77,18 @@ The numbers above stay as they were, so that the change can be seen. These repla
 - **Found alone is not safe there.** With tilt and delay, every recording was started from six calibrations (174713 from two). The four stronger ones (174713, 203607, 204223, and 12-22 number 3) end between 2374 and 2400 px. The three weak ones (170834, and 12-22 numbers 1 and 2) end anywhere from 2375 to 2483 px, and state 4 to 8 px.
 - **What follows for trial 1:** the candidate will be a mean of step 1 and the accelerometer, weighted by how far each really scatters. "Held", "found" and "corrected" stay as comparisons.
 
+#### Second correction (2026-12-25, 17:47)
+
+**The last step of this study's copy still left out the worst triples. The program stopped doing that long ago,** because two answers millimetres apart can then both hold. All numbers above were made with it. Without it (*measured*, published lens, off from the published place, mm):
+
+| | Today (gyro attitude) | Delay alone | Scale alone | Held, tilt and delay | Found alone | Found, tilt and delay |
+|---|---|---|---|---|---|---|
+| EuRoC | 5.9 | 5.8 | 6.2 | 6.7 | 12.6 | **4.1** |
+| TUM-VI, 1 and 3 | **3.6 (not 5.0)**, 3.9 | 2.5, 2.6 | 2.8, 2.5 | 2.1, 2.8 | 2.3, 3.7 | **1.5, 2.3** |
+
+- With the lens of its own step 1 the program does better still on TUM-VI 1: 1.4 mm (standard), 1.3 (refined), 2.7 (gyro attitude). **The gain there is small, if there is one.** The simulations of trial 1 were made with the cut-off too, and are not used until repeated.
+- **EuRoC's reference is in doubt.** A second published calibration of the same rig (Basalt) puts camera 0 8.0 mm from the dataset's own place; on TUM-VI the two are 1.8 mm apart. So EuRoC cannot say which method is nearer.
+
 - **Expected gain** *(as written before the correction)*: the three recordings whose halves agree lie within 6 mm with the focal length found, and 42 mm apart with it held at the calibrations used (*measured* on development data, corners by idea 3).
 - **What speaks against it** *(as written before the correction; the first three sentences no longer hold)*: where the calibration is good it makes the place worse, by 1.6 to 2.4 mm. The accelerometer's focal length is 0.3 to 0.4 % beside the published one there, so it pays only where step 1 is off by more than that (*calculated*). Pulling does not cure it: it is a compromise on both sides. And a stated error of 7 px stands beside halves 32 px apart.
 - **Cost:** small. One more unknown in a step that takes seconds.
@@ -115,7 +127,15 @@ Two unknowns more, each with its own switch and judged alone.
 - **Expected gain:** no better numbers, but honest ones: today's stated errors are ten times too small or more on the rig (*documents*).
 - **Cost:** medium, mostly computing. **Judged by:** pieces of public recordings: the reference must lie within the stated range about as often as stated.
 
-**Order of the trials, cheapest first:** 1, 4, 3, 5, and 2 last.
+### 6. The lens and the board's true shape from all pictures of step 1 (added 2026-12-25)
+
+- **Changes:** step 1 uses every picture instead of about 50, square pixels, no sideways distortion terms, and lets the board differ from its file by eleven numbers (longer one way, sides not square, bent).
+- **Why:** on the rig the picture's middle found by today's step 1 moves by 20 to 45 px up and down between recordings. Without the sideways terms and with the board's shape, five recordings of three days and two boards agree within about 4 px (*measured*, development data).
+- **What it does not explain:** the focal length. The checkerboard still gives 2376 px where the AprilGrid gives 2393.
+- **What could prove it wrong:** a ruler. The shape found says how much wider the AprilGrid is at the bottom than at the top.
+- **Judged by:** [its own rule](../evidence/own_lens_rule.md).
+
+**Order of the trials:** 6 first (changed on 2026-12-25), then 1, 4, 3, 5, and 2 last.
 
 ### Left out, and why
 
@@ -139,7 +159,7 @@ Two unknowns more, each with its own switch and judged alone.
 - **These judges are not strangers:** TUM-VI 2 and 4 share camera, IMU and reference with 1 and 3, and EuRoC's camera 1 shares the IMU with camera 0. For the parts of idea 4 a pass there shows that it repeats on that rig, not that it carries over to another one.
 - "Nearer to the references" can only be shown on EuRoC and TUM-VI, also with their calibration spoilt on purpose. On the rig: pictures that took no part, halves, and one recording against another. The CAD drawing and the tape measure are shown and choose nothing.
 - **The corners** are stored ones, from a search before [KI-18](../known-issues.md), so they lie half a pixel beside (*[documents](../evidence/camera_imu_comparison.md)*). It is taken off in every number above, except those of the joint solve and of the roll. Checked on 116 pictures of 203607 and 204223: today's program finds the same number of corners in every one.
-  **Not yet checked: their positions** against the program's own. A try with OpenCV's refinement could not decide it. That is done before the first judged run.
+  **Their positions are checked too** (2026-12-25): 203607 and TUM-VI 1 searched again with today's library give the same corners, each exactly half a pixel beside the stored one.
 - A simulated IMU is checked before it is trusted ([KI-60](../known-issues.md)).
 
 ## 4. What becomes of it
@@ -151,4 +171,4 @@ Two unknowns more, each with its own switch and judged alone.
 
 - Whether the accelerometer's scale is the same along all three axes. On the rig it cannot be measured on six sides.
 - Why the joint solve misses on EuRoC.
-- Whether step 1 itself can be made to repeat better. That would be worth more than idea 1, and belongs to step 1.
+- Whether step 1 itself can be made to repeat better: now idea 6.
