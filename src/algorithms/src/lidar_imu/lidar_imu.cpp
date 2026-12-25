@@ -236,16 +236,19 @@ class LidarImuAlgorithm final : public Algorithm {
       return out;
     }
     if (!load_error.empty()) return fail(out, load_error);
+    // With the surroundings pair_ok says that the POSE is good, the first one's too; otherwise that the step to it is (lidar_odometry.hpp).
+    const bool by_pose = s.odo.map == OdometryMap::Surroundings;
+    const std::size_t judged_from = by_pose ? 0 : 1;
     std::size_t failed = 0;
     std::vector<double> pair_rms;
-    for (std::size_t k = 1; k < poses.size(); ++k) {
+    for (std::size_t k = judged_from; k < poses.size(); ++k) {
       if (!poses[k].pair_ok) ++failed;
       else pair_rms.push_back(poses[k].rms_m);
     }
-    const double failed_fraction = static_cast<double>(failed) / static_cast<double>(poses.size() - 1);
+    const double failed_fraction = static_cast<double>(failed) / static_cast<double>(poses.size() - judged_from);
     std::sort(pair_rms.begin(), pair_rms.end());
     out.diagnostics["scans"] = poses.size();
-    out.diagnostics["odometry"] = {{"failed_pairs", failed}, {"failed_fraction", failed_fraction},
+    out.diagnostics["odometry"] = {{"map", by_pose ? "surroundings" : "last_scans"}, {"on_trial", by_pose}, {"failed_pairs", failed}, {"failed_fraction", failed_fraction},
                                    {"median_pair_rms_m", pair_rms.empty() ? 1e9 : pair_rms[pair_rms.size() / 2]},
                                    {"path_length_m", [&] {
                                       double l = 0;
@@ -257,6 +260,10 @@ class LidarImuAlgorithm final : public Algorithm {
     ctx.progress({"align", "estimating time shift and rotation", -1});
     std::vector<ci::CameraRate> rates;
     for (std::size_t a = 0; a < poses.size();) {  // runs of registered pairs
+      if (by_pose && !poses[a].pair_ok) {
+        ++a;
+        continue;
+      }
       std::size_t b = a + 1;
       while (b < poses.size() && poses[b].pair_ok) ++b;
       if (b - a >= 2) {
@@ -298,7 +305,9 @@ class LidarImuAlgorithm final : public Algorithm {
     // ---- translation (lever arm), gravity and accelerometer bias
     ctx.progress({"translate", "estimating the lever arm from the accelerometer", -1});
     std::vector<ci::PoseSample> ps;
-    for (const auto& p : poses) ps.push_back({p.t, p.R_wl.t(), p.p_wl});
+    for (const auto& p : poses) {
+      if (!by_pose || p.pair_ok) ps.push_back({p.t, p.R_wl.t(), p.p_wl});
+    }
     ci::LeverArmParams lp;
     lp.window_s = s.window_s;
     const auto lever = ci::estimate_lever_arm(ps, imu, rot.R_cam_imu, rot.gyro_bias, shift.shift_s, lp);
@@ -368,9 +377,10 @@ class LidarImuAlgorithm final : public Algorithm {
     out.artifacts.push_back({"artifacts/timeshift_correlation.csv", "", 0, "|w| correlation vs time shift"});
     out.status = model::RunStatus::Succeeded;
     char msg[200];
-    std::snprintf(msg, sizeof(msg), "T_lidar_imu from %zu scans (%zu pairs failed), time shift %.2f ms, lever arm %.1f mm",
-                  poses.size(), failed, shift.shift_s * 1e3, cv::norm(t_li) * 1e3);
+    std::snprintf(msg, sizeof(msg), "T_lidar_imu from %zu scans (%zu %s failed), time shift %.2f ms, lever arm %.1f mm",
+                  poses.size(), failed, by_pose ? "scans" : "pairs", shift.shift_s * 1e3, cv::norm(t_li) * 1e3);
     out.message = msg;
+    if (by_pose) out.message += "; scans matched with their surroundings, a way on trial";
     out.message += ci::loss_suffix(gc);
     return out;
   }

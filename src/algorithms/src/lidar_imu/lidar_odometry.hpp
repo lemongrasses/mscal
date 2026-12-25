@@ -11,7 +11,8 @@
 //   `map_reach_m`. Cells are split until they are flat, so none lies across an edge. Between two poses the
 //   motion follows a curve through the poses around it. Each pose is the one in the MIDDLE of its sweep
 //   (ScanPose::t says when): an error in the assumed motion then moves the two halves of the sweep in
-//   opposite ways and hardly the pose. The thinned scans within the reach are kept in memory.
+//   opposite ways and hardly the pose. The thinned scans within the reach are kept in memory, about 0.2 MB each with 128 lines,
+//   so `map_reach_scans` bounds the memory.
 // LastScans (the usual way). `passes` - 1 passes, each scan against the `map_scans`
 //   scans before it; straight lines between the poses. Each pose is the one at the scan timestamp (start of
 //   the sweep when per-point times count from it). Scans are read one after another, once per pass.
@@ -55,6 +56,7 @@ struct OdometryParams {
   // Surroundings only.
   double map_reach_m = 100;    // a scan is matched with those up to this length of path before and after it: a room as a whole, but
                                // not a place that a vehicle comes back to after a long drive, where the path has drifted
+  std::size_t map_reach_scans = 1500;  // and at most so many scans before and after it: a rig that stays in a room never leaves it behind
   double flat_cell_m = 0.8;    // largest plane cell; one that is not flat is split in two along each side,
   int flat_levels = 3;         // down to this many sizes
   double flat_m = 0.035;       // flat: standard deviation of its points across the plane (range noise and the path's own errors)
@@ -67,7 +69,9 @@ struct ScanPose {
   double t = 0;           // time of the pose [s]: LastScans the scan timestamp, Surroundings the middle of the sweep
   cv::Matx33d R_wl = cv::Matx33d::eye();
   cv::Vec3d p_wl{0, 0, 0};
-  bool pair_ok = true;    // registration (to the previous scan or to the map) succeeded (LastScans: true for the first scan)
+  // LastScans: the scan was registered to the ones before it; false: the step to this pose is bad (true for the first scan).
+  // Surroundings: every pass against a map could place it; false: the pose itself is bad, so are the steps to it and from it.
+  bool pair_ok = true;
   double rms_m = 0;       // inlier point-to-plane RMS of that registration
   double matched = 1.0;   // fraction of source points matched
 };

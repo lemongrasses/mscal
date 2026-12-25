@@ -4,7 +4,10 @@
 
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cstdio>
+#include <fstream>
+#include <functional>
 
 #include "camera_imu/rotation_offset.hpp"
 #include "lidar_imu/lidar_odometry.hpp"
@@ -64,19 +67,21 @@ void odometry_case(const fs::path& dir, double rotation_speed) {
     s.time_s = c.time_s;
     return s;
   };
-  // Both ways, without and with de-skew; and the map of the surroundings with a reach that is much shorter than the path, so that scans leave it.
+  // Both ways, without and with de-skew; and the map of the surroundings with a reach that is much shorter than the path, in metres and in scans, so that scans leave it.
   struct Way {
     const char* name;
     OdometryMap map;
     bool deskew;
     double reach_m;
+    std::size_t reach_scans = 1500;
   };
-  for (const auto& [name, map, deskew, reach] : {Way{"last scans, no de-skew", OdometryMap::LastScans, false, 100}, Way{"last scans", OdometryMap::LastScans, true, 100},
+  for (const auto& [name, map, deskew, reach, reach_scans] : {Way{"last scans, no de-skew", OdometryMap::LastScans, false, 100}, Way{"last scans", OdometryMap::LastScans, true, 100},
                                                  Way{"surroundings, no de-skew", OdometryMap::Surroundings, false, 100},
-                                                 Way{"surroundings", OdometryMap::Surroundings, true, 100}, Way{"surroundings, 1 m", OdometryMap::Surroundings, true, 1}}) {
+                                                 Way{"surroundings", OdometryMap::Surroundings, true, 100}, Way{"surroundings, 1 m", OdometryMap::Surroundings, true, 1},
+                                                 Way{"surroundings, 15 scans", OdometryMap::Surroundings, true, 100, 15}}) {
     SCOPED_TRACE(name);
     OdometryParams p;
-    p.map = map, p.deskew = deskew, p.map_reach_m = reach;
+    p.map = map, p.deskew = deskew, p.map_reach_m = reach, p.map_reach_scans = reach_scans;
     if (const char* v = std::getenv("MSCAL_LI_VOXEL")) p.source_voxel_m = std::atof(v);
     if (const char* v = std::getenv("MSCAL_LI_CELL")) p.cell_m = std::atof(v);
     if (const char* v = std::getenv("MSCAL_LI_PASSES")) p.passes = std::atoi(v);
@@ -272,8 +277,10 @@ TEST_F(LidarImu, OdometryProgressCountsEveryPass) {
 
 class LidarImuE2E : public LidarImu {
  protected:
-  model::Run run(const testing::LidarImuScene& scene, const std::string& name, const model::Json& settings = model::Json::object()) {
+  model::Run run(const testing::LidarImuScene& scene, const std::string& name, const model::Json& settings = model::Json::object(),
+                 const std::function<void(const fs::path&)>& change = {}) {
     scene.write(base_ / name, 7);
+    if (change) change(base_ / name);
     if (!engine_) {
       engine_ = engine::Engine::create_workspace(base_ / "ws", "lidar-imu", model::WorkspaceKind::Project).value();
       EXPECT_TRUE(engine_->add_sensor("ouster", model::SensorRole::Lidar).ok());
@@ -389,7 +396,92 @@ TEST_F(LidarImuE2E, QuickCirclingIsNotDrawnTooWide) {
   model::Outcome now{}, before{};
   EXPECT_LT(off_mm("surroundings", model::Json{{"odometry_map", "surroundings"}}, &now), 10);
   EXPECT_EQ(now, model::Outcome::Passed);
-  EXPECT_GT(off_mm("last_scans", model::Json::object(), &before), 25);  // the scene does show the fault
+  EXPECT_GT(off_mm("last_scans", model::Json::object(), &before), 25);  // the scene does show the fault; whoever cures the old way as well changes this line
+}
+
+// Puts scans that fit nowhere in place of some of a recording's: `points` points on a cube around the LiDAR, 4 to 5 m wide and standing askew,
+// another one for each scan. With few points no plane cell gets enough of them, with many the cube's own sides are planes.
+void put_in_foreign_scans(const fs::path& recording, const std::vector<std::size_t>& which, int points) {
+  std::vector<fs::path> files;
+  for (const auto& e : fs::directory_iterator(recording / "mav0" / "lidar0" / "data")) files.push_back(e.path());
+  std::sort(files.begin(), files.end());
+  for (const std::size_t k : which) {
+    cv::RNG rng(500 + k);
+    const cv::Matx33d R = algorithms::lidar_imu::exp_so3(cv::Vec3d(rng.uniform(0.3, 0.6), rng.uniform(-0.6, -0.3), rng.uniform(0.3, 0.6)));
+    const double half = rng.uniform(2.0, 2.5);
+    std::vector<std::array<float, 5>> rec;
+    for (int i = 0; i < points; ++i) {
+      cv::Vec3d q(rng.uniform(-half, half), rng.uniform(-half, half), rng.uniform(-half, half));
+      q[i % 3] = (i / 3) % 2 ? half : -half;
+      q = R * q;
+      rec.push_back({static_cast<float>(q[0]), static_cast<float>(q[1]), static_cast<float>(q[2]), 0.f, static_cast<float>(0.1 * i / points)});
+    }
+    std::ofstream(files.at(k), std::ios::binary).write(reinterpret_cast<const char*>(rec.data()), static_cast<std::streamsize>(rec.size() * sizeof(rec[0])));
+  }
+}
+
+// Scans that fit nowhere have to be counted as failed, and no turning rate may be taken from a pose that was not measured.
+//
+// Written against the first form of the way `surroundings`, which got four of the five wrong. Counted as failed / steps left out there: 3/3, 1/1, 3/3,
+// 0/0, 0/0. Two reasons: the map held the scan itself, so that a scan with many points found its own sides; and a failed scan's pose was still
+// used for the step after it, and the first scan was not looked at. Now: 3/3, 3/6, 3/6, 2/2, 2/2.
+TEST_F(LidarImuE2E, ScansThatFitNowhereAreCountedAndLeftOut) {
+  testing::LidarImuScene scene;
+  scene.duration_s = 12;
+  struct Case {
+    const char* name;
+    const char* map;
+    std::vector<std::size_t> foreign;
+    int points;
+    std::size_t steps;  // without a rate, at least
+  };
+  for (const auto& c : {Case{"last_scans_many", "last_scans", {30, 55, 80}, 12000, 3}, Case{"surroundings_many", "surroundings", {30, 55, 80}, 12000, 6},
+                        Case{"surroundings_few", "surroundings", {30, 55, 80}, 200, 6}, Case{"surroundings_first_many", "surroundings", {0}, 12000, 1},
+                        Case{"surroundings_first_few", "surroundings", {0}, 200, 1}}) {
+    SCOPED_TRACE(c.name);
+    const auto r = run(scene, c.name, model::Json{{"odometry_map", c.map}}, [&](const fs::path& d) { put_in_foreign_scans(d, c.foreign, c.points); });
+    ASSERT_EQ(r.status, model::RunStatus::Succeeded) << r.message;
+    const auto scans = r.diagnostics["scans"].get<std::size_t>(), failed = r.diagnostics["odometry"]["failed_pairs"].get<std::size_t>();
+    const std::size_t left_out = scans - 1 - r.diagnostics["rate_pairs"].get<std::size_t>();
+    std::printf("%s: %zu of %zu scans fit nowhere; %zu counted as failed, %zu steps without a rate\n", c.name, c.foreign.size(), scans, failed, left_out);
+    // One neighbour of each may fail as well: it has lost what it is matched with.
+    EXPECT_GE(failed, c.foreign.size());
+    EXPECT_LE(failed, 2 * c.foreign.size());
+    EXPECT_GE(left_out, c.steps);
+    EXPECT_LE(left_out, 3 * c.foreign.size());
+  }
+}
+
+// From one scan on the LiDAR sees the room turned and shifted, as if it had slipped in its mount: every later scan fits its neighbours, but none
+// before it. The step across is wrong for good, and only the pass that has not seen the later scans yet can tell.
+// Leaving the scan out of its own map is not enough for this one (0 counted): the growing pass has to have its failure kept.
+TEST_F(LidarImuE2E, ASlipIsCountedAndLeftOut) {
+  testing::LidarImuScene scene;
+  scene.duration_s = 12;
+  const auto slip = [](const fs::path& recording) {
+    std::vector<fs::path> files;
+    for (const auto& e : fs::directory_iterator(recording / "mav0" / "lidar0" / "data")) files.push_back(e.path());
+    std::sort(files.begin(), files.end());
+    const cv::Matx33d R = algorithms::lidar_imu::exp_so3(cv::Vec3d(0.3, -0.3, 0.6));
+    const cv::Vec3d by(0.5, 0.4, -0.3);
+    for (std::size_t k = 60; k < files.size(); ++k) {
+      std::vector<std::array<float, 5>> rec(fs::file_size(files[k]) / sizeof(std::array<float, 5>));
+      const auto bytes = static_cast<std::streamsize>(rec.size() * sizeof(rec[0]));
+      std::ifstream(files[k], std::ios::binary).read(reinterpret_cast<char*>(rec.data()), bytes);
+      for (auto& p : rec) {
+        const cv::Vec3d q = R * cv::Vec3d(p[0], p[1], p[2]) + by;
+        for (int a = 0; a < 3; ++a) p[static_cast<std::size_t>(a)] = static_cast<float>(q[a]);
+      }
+      std::ofstream(files[k], std::ios::binary).write(reinterpret_cast<const char*>(rec.data()), bytes);
+    }
+  };
+  const auto r = run(scene, "slip", model::Json{{"odometry_map", "surroundings"}}, slip);
+  ASSERT_EQ(r.status, model::RunStatus::Succeeded) << r.message;
+  const auto scans = r.diagnostics["scans"].get<std::size_t>(), failed = r.diagnostics["odometry"]["failed_pairs"].get<std::size_t>();
+  const std::size_t left_out = scans - 1 - r.diagnostics["rate_pairs"].get<std::size_t>();
+  std::printf("slip: %zu of %zu scans counted as failed, %zu steps without a rate\n", failed, scans, left_out);
+  EXPECT_GE(failed, 1u);
+  EXPECT_GE(left_out, 2u);
 }
 
 TEST_F(LidarImuE2E, SingleAxisRotationDoesNotPass) {

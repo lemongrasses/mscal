@@ -219,6 +219,12 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   **The last row failed its condition, so the old way stays the usual one until the reason is known.** Looked at afterwards, not judged: the estimator is not the reason (simulated from the real motion), and two recordings of one mounting differ by about 2 cm with either way.
   The new way takes as long as the old one and needs 336 MB instead of 89 MB.
 - **A unit test shows the fault** (*synthetic*, `LidarImuE2E.QuickCirclingIsNotDrawnTooWide`): the usual way is 43.8 mm off and passes; the new one is 6.2 mm off.
+- **The new way could hide its own failures; corrected before it landed** (found by the vehicle session's review, 2026-12-25). A scan was matched with a map that held the scan itself, an earlier pass's failure was forgotten, and a failed scan's pose was still used for the step after it.
+  Now a scan is left out of its own map, a failure stays one, a failed scan is no part of any map, and no result uses its pose. The run says which way it used and that it is on trial. The map holds at most 1500 scans before and after, so memory no longer grows with the recording.
+  *Synthetic, development:* of 40 single scans from other rooms and 60 in a row (LiDAR blocked for 1.5 s) all count as failed. Unit tests: `ScansThatFitNowhereAreCountedAndLeftOut`, `ASlipIsCountedAndLeftOut`.
+- **Known limits of the new way:**
+  - After a block of 1.5 s while turning the path did not find its way back (4 of 4 recordings, *synthetic*). The rest of the scans then count as failed and the result is refused, although a right one may still have come out.
+  - A path that jumps is not noticed when the growing pass accepts the jump. Of 16 put-in slips of the LiDAR in its mount (2 to 30 degrees, *synthetic*) 2 were counted. Mostly that is right, because the path follows the LiDAR, which did move; but one trial with an earlier form of the code ended 16 degrees wrong without a failed scan. The other checks refused all 16. What is missing is the check against the gyro.
 - **Next:** the reason for the real mounting; a check of the LiDAR's turning against the gyro's; a way of turning for step 3 that shows the scale. No limit is widened for any of it.
 
 ## KI-54 Pictures are lost between the camera's driver and mscal, and the middleware does not count them — cause on the rig not found, open; from the next version mscal counts and says it, found 2026-12-24

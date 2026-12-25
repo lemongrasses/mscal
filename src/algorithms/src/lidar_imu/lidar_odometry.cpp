@@ -331,7 +331,7 @@ Motion on_curve(const std::vector<ScanPose>& path, double x) {
 }
 
 // Plane cells of several sizes, each half the one before; scans can be put in and taken out again. A point belongs to the largest cell
-// around it that is flat.
+// around it that is flat. `take_out` forgets a cell that nothing is left in; `hide` keeps it, for a scan that is put back at once.
 class PlaneMap {
  public:
   explicit PlaneMap(const OdometryParams& p) : p_(p) {
@@ -340,7 +340,20 @@ class PlaneMap {
   }
 
   void put(const std::vector<cv::Vec3f>& scan, const ScanPose& at) { change(scan, at, 1); }
-  void take_out(const std::vector<cv::Vec3f>& scan, const ScanPose& at) { change(scan, at, -1); }
+  void clear() {
+    for (auto& level : cells_) level.clear();
+  }
+  void hide(const std::vector<cv::Vec3f>& scan, const ScanPose& at) { change(scan, at, -1); }
+  void take_out(const std::vector<cv::Vec3f>& scan, const ScanPose& at) {
+    change(scan, at, -1);
+    for (const auto& point : scan) {
+      const cv::Vec3d q = at.R_wl * cv::Vec3d(point) + at.p_wl;
+      for (std::size_t l = 0; l < sizes_.size(); ++l) {
+        const auto it = cells_[l].find(key_of(q, sizes_[l]));
+        if (it != cells_[l].end() && it->second.n == 0) cells_[l].erase(it);
+      }
+    }
+  }
 
   // Distance (signed) of q from its plane; false where nothing flat is known.
   bool plane(const cv::Vec3d& q, double* distance, cv::Vec3d* normal) {
@@ -400,7 +413,10 @@ class PlaneMap {
 // One pass over all scans, each de-skewed along the path of the pass before and matched with a map.
 // `growing`: the map holds the scans before this one, where this pass has put them. It never holds a wall twice, whatever the drift of the
 // pass before, so it comes first. Otherwise: the scans before and after, where the pass before has put them; no scan leans on the ones just
-// before it alone, so errors do not add up along the path.
+// before it alone, so errors do not add up along the path. The scan itself is not among them: it would find its own points wherever it was put.
+// A scan that one of these passes could not place counts as failed for good and is no part of any map from then on. (As long as no scan has been
+// placed at all, the map starts again with the newest one: the first scan itself may be the bad one.) Scans that are displaced together, by the same amount, vouch for
+// each other in the passes over the whole map; only the growing one can tell, because its map holds nothing of what comes later.
 std::vector<ScanPose> map_pass(const std::vector<double>& t, const std::function<Scan(std::size_t)>& load, const OdometryParams& p,
                                const std::vector<ScanPose>& prev, bool growing, const std::function<bool()>& cancelled,
                                const std::function<void()>& scan_done) {
@@ -409,10 +425,12 @@ std::vector<ScanPose> map_pass(const std::vector<double>& t, const std::function
   std::vector<ScanPose> poses(prev);
   PlaneMap map(p);
   std::deque<std::vector<cv::Vec3f>> held;  // scans first .. next - 1, thinned, each in its own frame
+  std::vector<char> in_map(t.size(), 0);
+  bool any_placed = false;
   std::size_t first = 0, next = 0;
   for (std::size_t k = 0; k < t.size(); ++k) {
     if (cancelled && cancelled()) return {};
-    for (; next < t.size() && (next <= k || (!growing && way[next] - way[k] <= p.map_reach_m)); ++next) {
+    for (; next < t.size() && (next <= k || (!growing && next - k <= p.map_reach_scans && way[next] - way[k] <= p.map_reach_m)); ++next) {
       const Scan s = range_filtered(load(next), p);
       const Motion at = on_curve(prev, t[next]);
       const auto straight = s.time_s.empty() ? s.points : deskew_with(s, [&](double tau) {
@@ -421,18 +439,19 @@ std::vector<ScanPose> map_pass(const std::vector<double>& t, const std::function
       });
       const auto thin = voxel_centroids(straight, p.flat_voxel_m);
       held.emplace_back(thin.begin(), thin.end());
-      if (!growing) map.put(held.back(), prev[next]);
+      if (!growing && prev[next].pair_ok) map.put(held.back(), prev[next]), in_map[next] = 1;
     }
-    for (; way[k] - way[first] > p.map_reach_m; ++first) {
-      map.take_out(held.front(), growing ? poses[first] : prev[first]);
+    for (; way[k] - way[first] > p.map_reach_m || k - first > p.map_reach_scans; ++first) {
+      if (in_map[first]) map.take_out(held.front(), growing ? poses[first] : prev[first]);
       held.pop_front();
     }
     const auto& scan = held[k - first];
     if (growing && k == 0) {
-      map.put(scan, poses[0]);
+      map.put(scan, poses[0]), in_map[0] = 1;
       if (scan_done) scan_done();
       continue;
     }
+    if (in_map[k]) map.hide(scan, prev[k]);
     cv::Matx33d R = prev[k].R_wl;
     cv::Vec3d c = prev[k].p_wl;
     if (growing) {  // from this pass's pose before it, with the motion of the pass before
@@ -468,17 +487,24 @@ std::vector<ScanPose> map_pass(const std::vector<double>& t, const std::function
     auto& out = poses[k];
     out.rms_m = in > 0 ? std::sqrt(ss / static_cast<double>(in)) : 1e9;
     out.matched = scan.empty() ? 0.0 : static_cast<double>(in) / static_cast<double>(scan.size());
-    out.pair_ok = out.rms_m <= p.max_rms_m && out.matched >= p.min_match;
-    if (!out.pair_ok && growing) {  // carried on with the motion of the pass before
+    const bool placed = out.rms_m <= p.max_rms_m && out.matched >= p.min_match;
+    out.pair_ok = placed && (growing || prev[k].pair_ok);
+    if (!placed && growing) {  // carried on with the motion of the pass before
       const cv::Matx33d turn = poses[k - 1].R_wl * prev[k - 1].R_wl.t();
       R = turn * prev[k].R_wl;
       c = turn * (prev[k].p_wl - prev[k - 1].p_wl) + poses[k - 1].p_wl;
     }
-    if (out.pair_ok || growing) {
+    if (placed || growing) {
       out.R_wl = as_rotation(R);  // KI-55
       out.p_wl = c;
     }
-    if (growing) map.put(scan, out);
+    if (growing) {
+      if (!placed && !any_placed) map.clear(), std::fill(in_map.begin(), in_map.end(), 0);
+      if (placed || !any_placed) map.put(scan, out), in_map[k] = 1;
+      any_placed = any_placed || placed;
+    } else if (in_map[k]) {
+      map.put(scan, prev[k]);
+    }
     if (scan_done) scan_done();
   }
   return poses;
