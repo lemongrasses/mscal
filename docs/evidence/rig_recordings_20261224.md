@@ -376,7 +376,7 @@ Like distance, like turning, like blur (edges 2.75 to 3.5 px). All three point t
 | 12-24 203607 | 85 px | 0.68 / 0.68 px | 0.80 / 0.80 % |
 | 12-24 204223 | 85 px | 0.60 / 0.59 px | 0.69 / 0.70 % |
 
-The rig's numbers are gui-polish's (0.2 % on 153555, 0.6 to 0.9 %). EuRoC's is not: 0.15 to 0.17 % here, 0.6 % there. Also in shares EuRoC has less than any rig recording. Where the difference comes from is not known here.
+gui-polish measured it again, tag by tag against its two neighbours, and took its "EuRoC as much as the rig" back (13:41, its numbers): EuRoC -0.03 %, 153555 0.10, 165134 0.49, 170834 0.66, 174713 0.89, 203607 0.82, 204223 0.75 %. **Three ways now agree:** EuRoC has next to nothing, the rig up to 0.9 %, and white at the limit alone does not make the shift.
 
 **What stays of the advice:** a shorter exposure is worth doing, since it cuts blur and takes the overexposure away. That overexposure is *the* reason for the inward corners is not shown, and it is not why step 2 failed: EuRoC is at the limit throughout and passes.
 
