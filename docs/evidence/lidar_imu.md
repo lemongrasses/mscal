@@ -83,6 +83,16 @@ errors are noise-limited by the odometry (rates ≈ 0.012 rad/s, positions ≈ 3
 de-skew convergence; a sparse 16-beam scan over 16 s leaves the lever arm to ≈ 4 cm and validation
 fails it, as it should.
 
+**Correction 2026-12-25 (KI-60):** the 2.9 ms came from the scene and not from a broad peak. Its gyro read zero whenever
+the rig turned slower than 0.5 rad/s. With the gyro put right the correlation alone is 0.08 ms off on the true poses and
+0.14 ms with odometry poses. All rows of the table were made with the old scene. The test's own case (32 × 1024, 30 s) with
+the program of today:
+
+| Scene's gyro | rotation | translation | time shift (true 15.0 ms) | validation |
+|---|---|---|---|---|
+| as it was | 0.007° | 1.75 mm | 14.65 ms | Passed |
+| put right | 0.006° | 2.73 mm | 14.69 ms | Passed |
+
 Regression guards in `RecoversKnownExtrinsicAndTimeOffset`: rotation < 0.05°, translation < 10 mm,
 |Δshift| < 1.5 ms, outcome Passed, adopted and exported (`lidar_imu.yaml`).
 

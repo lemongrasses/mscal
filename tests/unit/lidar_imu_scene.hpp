@@ -58,7 +58,7 @@ struct LidarImuScene {
     return {-0.6 * 0.49 * std::sin(0.7 * t), -0.5 * 0.81 * std::sin(0.9 * t + 1.0), -0.25 * 1.69 * std::sin(1.3 * t + 2.0)};
   }
   cv::Vec3d gyro_true(double t) const {  // body angular velocity, central difference of R_wi
-    constexpr double h = 1e-5;
+    constexpr double h = 1e-3;  // cv::Rodrigues gives 0 for a turn below 1e-5 rad: with 1e-5 s that was every rate below 0.5 rad/s
     cv::Matx33d R0, R1;
     cv::Vec3d p;
     pose(t - h, &R0, &p);

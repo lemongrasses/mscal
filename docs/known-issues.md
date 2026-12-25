@@ -17,6 +17,14 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-60 Tests only: the gyro of the simulated LiDAR + IMU scene read zero whenever the rig turned slower than 0.5 rad/s — resolved 2026-12-25
+
+- **Where:** `tests/unit/lidar_imu_scene.hpp`. It got the gyro from the change of the attitude over 0.02 ms, and OpenCV's `cv::Rodrigues` gives zero for a turn below 0.00001 rad.
+- **How much:** about 6 % of the gyro's rows in the usual scene (*calculated*). A scene that turns slowly has more: 33 % in a new one with the quick circling of step 2, and there also the true path came out 58 mm off.
+- **The program is not touched in practice:** it takes the turn between two poses, and there the limit is 0.0006°.
+- **What it had made us believe:** that the first estimate of the time offset is 2.9 ms off by itself. With the gyro right it is 0.1 ms off (`docs/evidence/lidar_imu.md`, corrected).
+- **Fixed** in the scene with a step of 1 ms. No limit and no expectation of a test was changed.
+
 ## KI-59 Camera + IMU: a focal length 1 % wrong puts the camera centimetres off, and no check notices it — open, counted 2026-12-25
 
 - **Who is touched:** every camera + IMU result, by either method. Step 2 takes the focal length from step 1 and holds it.
