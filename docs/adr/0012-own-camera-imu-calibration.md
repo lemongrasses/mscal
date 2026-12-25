@@ -76,6 +76,7 @@ The numbers above stay as they were, so that the change can be seen. These repla
 - **On the rig it does less than was said.** Two calibrations of one recording end 8 and 18 mm apart along the view, not 1 and 0.5.
 - **Found alone is not safe there.** With tilt and delay, every recording was started from six calibrations (174713 from two). The four stronger ones (174713, 203607, 204223, and 12-22 number 3) end between 2374 and 2400 px. The three weak ones (170834, and 12-22 numbers 1 and 2) end anywhere from 2375 to 2483 px, and state 4 to 8 px.
 - **What follows for trial 1:** the candidate will be a mean of step 1 and the accelerometer, weighted by how far each really scatters. "Held", "found" and "corrected" stay as comparisons.
+- **Trial 1 ended, 2026-12-25, 20:50: missed, not proposed.** It helps when step 1 is more than about 0.5 % off and harms below that. The weight planned here was replaced before the rule, as it did harm on weak recordings. [Rule](../evidence/pulled_focal_rule.md), [result](../evidence/pulled_focal_result.md).
 
 #### Second correction (2026-12-25, 17:47)
 
