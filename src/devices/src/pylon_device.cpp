@@ -29,9 +29,9 @@ class PylonPort final : public CameraPort {
     result_.Release();
     try {
       if (camera_ && camera_->IsOpen()) camera_->Close();
-      camera_.reset();
-    } catch (const GenICam::GenericException&) {
+    } catch (const GenICam::GenericException&) {  // a camera that is gone may not close
     }
+    camera_.reset();  // before the SDK ends, also then
     if (initialized_) Pylon::PylonTerminate();
   }
 

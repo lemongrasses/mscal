@@ -255,7 +255,8 @@ TEST_F(Ros2, TheManifestIsAsBefore) {
   ASSERT_TRUE(rec.ok()) << rec.error().to_string();
   ASSERT_TRUE(d->start(*rec.value()).ok());
   std::ofstream(dir_ / "go") << "1";
-  std::this_thread::sleep_for(std::chrono::milliseconds(500));
+  const auto pictures = o.out_dir / "mav0" / "cam0" / "data";
+  for (int i = 0; i < 1500 && (!fs::exists(pictures) || fs::is_empty(pictures)); ++i) std::this_thread::sleep_for(std::chrono::milliseconds(10));
   d->stop();
   const auto sum = rec.value()->finish();
   ASSERT_TRUE(sum.ok()) << sum.error().to_string();
