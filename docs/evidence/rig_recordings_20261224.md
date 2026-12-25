@@ -16,8 +16,7 @@ Research. Nothing here adopts a calibration, changes a check or makes a recordin
 
 - **Why step 2 failed twice:** the board was cut off by the picture's edge in about half of the pictures, and a picture that shows only a small part of it gives a wrong attitude. By the rule written beforehand this is **named as the cause of the failed
   scale**. For the correlation it is most likely the cause too: with the pictures of the whole board alone it reads 1.000 and 0.999, but the second half of the rule was not met. The gravity of 204223 is not the board, it is today's method.
-- **What to do differently:** a smaller circle from further away. The view was swung 13 to 18 deg past the board's middle, twice what the guide asks, from about 1.9 m; there is room for 6. Stand 2.5 m away, circle by 6.5 deg (28 cm around the board's middle, just past its edge) once round in 1.2 s, roll and push in between: the guide's own numbers ([how to move](#how-to-move-in-step-2-1333)).
-  A shorter exposure as well, so that the white is not at the maximum: it cuts blur. The board file stays as it is.
+- **What to do differently:** [the recipe for step 2](step2_recipe.md), kept in that one place. In short: the guide's own numbers, which were not followed. The view was swung 13 to 18 deg past the board's middle, twice what the guide asks, from about 1.9 m instead of 2.5; from 1.83 m there is room for 6.
 - **What limits the numbers is the camera's focal length,** 2378 to 2424 px in three calibrations: 0.8 mm forwards for each pixel. The accelerometer (about 2383) and the checkerboard pictures that the program did not use (2380 to 2387) both lean towards
   the upper half, about +90 mm forwards. That is a lean, not a result; the table stays as it was given.
 
@@ -382,6 +381,8 @@ The rig's numbers are gui-polish's (0.2 % on 153555, 0.6 to 0.9 %). EuRoC's is n
 **What stays of the advice:** a shorter exposure is worth doing, since it cuts blur and takes the overexposure away. That overexposure is *the* reason for the inward corners is not shown, and it is not why step 2 failed: EuRoC is at the limit throughout and passes.
 
 ## How to move in step 2 (13:33)
+
+*The recipe as it stands is in [step2_recipe.md](step2_recipe.md). Here is how it was found.*
 
 **I advised to walk around the board instead of turning on the spot. That was reasoned, not tried, and it is taken back.**
 
