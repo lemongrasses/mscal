@@ -73,7 +73,8 @@ automatic, frame rate, trigger and pixel format, so that a camera that is not as
 - **What is written to the camera.** By mscal: no setting. The SDK's default configuration, which writes trigger, compression, component and
   acquisition mode and probes the packet size, is removed before the camera is opened. By the SDK, as its headers say: "start acquisition" and "stop
   acquisition"; and it takes control of the camera while it is open. Whether it writes more is not stated there and not known without a camera. To find the
-  camera it looks for it, on the network with a broadcast. mscal raises the number of picture buffers in the computer's memory to 30.
+  camera mscal gives the SDK the serial number and no kind of connection, so the SDK searches every kind it has: USB, and the network with a broadcast. Only
+  the camera with that serial is opened. mscal raises the number of picture buffers in the computer's memory to 30.
 - **Pictures** are recorded as the sensor delivers them: Mono and Bayer frames 8-bit, or 10 / 12 / 16-bit values in 16-bit pixels; packed formats unpacked, values unchanged;
   nothing is demosaiced. The pattern and depth come from each frame's own pixel type. Only formats that are neither (RGB, YUV) become BGR. Not
   confirmed without the camera: whether the pixel type accounts for a flip (`ReverseX/Y`; Basler's documentation says that it does on many models, and that on others
