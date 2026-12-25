@@ -19,6 +19,7 @@
 
 #include "mscal/core/ids.hpp"
 #include "mscal/devices/ros2_device.hpp"
+#include "tree_path.hpp"
 
 extern char** environ;
 
@@ -271,6 +272,36 @@ TEST_F(Ros2, WhatTheMiddlewareLostIsReported) {
   }
   std::lock_guard<std::mutex> l(sink.mu);
   EXPECT_EQ(sink.losses["cam0"], 5u);
+}
+
+// The real listener with a stand-in for ROS. Ended by SIGTERM between two waits, rclpy fails on a context that is over: that is an ordinary end.
+// The same failure while the context is alive is a fault and must be seen.
+TEST_F(Ros2, TheListenerEndsQuietlyWhenItIsToldTo) {
+  for (const char* dir : {"rclpy", "sensor_msgs"}) fs::create_directories(dir_ / dir);
+  std::ofstream(dir_ / "rclpy" / "__init__.py") << R"(
+import os
+class Node:
+    def __getattr__(self, name):
+        return lambda *a, **k: None
+def init(args=None): pass
+def create_node(name, **k): return Node()
+def ok(): return os.environ['ALIVE'] == '1'
+def spin(node): raise RuntimeError('failed to initialize wait set')
+)";
+  std::ofstream(dir_ / "rclpy" / "executors.py") << "class ExternalShutdownException(Exception): pass\n";
+  std::ofstream(dir_ / "rclpy" / "qos.py") << "QoSHistoryPolicy = QoSProfile = QoSReliabilityPolicy = None\n";
+  std::ofstream(dir_ / "sensor_msgs" / "__init__.py") << "";
+  std::ofstream(dir_ / "sensor_msgs" / "msg.py") << "Image = Imu = None\n";
+  for (const bool alive : {false, true}) {
+    SCOPED_TRACE(alive);
+    const std::string err = (dir_ / "err").string();
+    const std::string run = std::string("ALIVE=") + (alive ? "1" : "0") + " PYTHONDONTWRITEBYTECODE=1 PYTHONPATH='" + dir_.string() + "' /usr/bin/python3 '" +
+                            mscal::testing::tree_path(MSCAL_SOURCE_DIR "/scripts/ros2/mscal_ros2_stream.py") + "' --kind images --topic /cam 2> '" + err + "' > /dev/null";
+    EXPECT_EQ(std::system(run.c_str()) == 0, !alive);
+    std::ifstream in(err);
+    const std::string said((std::istreambuf_iterator<char>(in)), {});
+    EXPECT_EQ(said.find("wait set") != std::string::npos, alive) << said;
+  }
 }
 
 // The real listener and middleware; the driver is a fake one on ROS domain 87, this machine only.

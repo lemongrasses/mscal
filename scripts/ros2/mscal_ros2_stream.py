@@ -105,6 +105,9 @@ def main() -> int:
         rclpy.spin(node)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
+    except Exception:  # SIGTERM between two waits: rclpy (Humble) then fails on the context that its own handler has ended
+        if rclpy.ok():
+            raise
     return 0
 
 
