@@ -452,9 +452,50 @@ TEST_F(LidarImuE2E, ScansThatFitNowhereAreCountedAndLeftOut) {
   }
 }
 
+// A scan that fits nowhere must not bend the path of the good ones beside it, which are de-skewed along it. The same recording with and without three such scans.
+// Seen 2026-12-25 with the failed poses still on the path: 6.2 mm and 0.13 deg; without them: 0.7 mm and 0.02 deg.
+TEST_F(LidarImuE2E, AScanThatFitsNowhereDoesNotBendThePathBesideIt) {
+  testing::LidarImuScene scene;
+  scene.duration_s = 12;
+  const std::vector<std::size_t> foreign{30, 55, 80};
+  std::array<std::vector<algorithms::lidar_imu::ScanPose>, 2> path;
+  for (const bool bad : {false, true}) {
+    const auto dir = base_ / (bad ? "with" : "without");
+    scene.write(dir, 7);
+    if (bad) put_in_foreign_scans(dir, foreign, 12000);
+    auto r = data::open_reader("auto", dir);
+    ASSERT_TRUE(r.ok()) << r.error().to_string();
+    const auto frames = r.value()->cloud_frames("lidar0").value();
+    std::vector<double> t;
+    for (const auto& f : frames) t.push_back(static_cast<double>(f.timestamp_ns - frames.front().timestamp_ns) * 1e-9);
+    algorithms::lidar_imu::OdometryParams p;
+    p.map = algorithms::lidar_imu::OdometryMap::Surroundings;
+    path[bad ? 1 : 0] = algorithms::lidar_imu::run_odometry(t, [&](std::size_t k) {
+      algorithms::lidar_imu::Scan s;
+      auto c = data::read_cloud(frames[k].path).value();
+      for (const auto& q : c.points) s.points.emplace_back(q[0], q[1], q[2]);
+      s.time_s = c.time_s;
+      return s;
+    }, p);
+  }
+  double mm = 0, deg = 0;
+  for (const std::size_t k : foreign) {
+    EXPECT_FALSE(path[1][k].pair_ok);
+    for (const int d : {-2, -1, 1, 2}) {
+      const auto &a = path[0][k + static_cast<std::size_t>(d)], &b = path[1][k + static_cast<std::size_t>(d)];
+      EXPECT_TRUE(b.pair_ok);
+      mm = std::max(mm, 1e3 * cv::norm(a.p_wl - b.p_wl)), deg = std::max(deg, angle_deg(a.R_wl, b.R_wl));
+    }
+  }
+  std::printf("the two scans on each side of a bad one: at most %.2f mm and %.3f deg away from where they are without it\n", mm, deg);
+  EXPECT_LT(mm, 5);
+  EXPECT_LT(deg, 0.1);
+}
+
 // From one scan on the LiDAR sees the room turned and shifted, as if it had slipped in its mount: every later scan fits its neighbours, but none
 // before it. The step across is wrong for good, and only the pass that has not seen the later scans yet can tell.
-// Leaving the scan out of its own map is not enough for this one (0 counted): the growing pass has to have its failure kept.
+// Leaving the scan out of its own map is not enough for this one (0 counted): the growing pass has to have its failure kept. Seen 2026-12-25: 55 of 115
+// scans failed and 55 steps left out, which is every scan from the slip on; a failed scan is in no map, so the path does not take up again.
 TEST_F(LidarImuE2E, ASlipIsCountedAndLeftOut) {
   testing::LidarImuScene scene;
   scene.duration_s = 12;

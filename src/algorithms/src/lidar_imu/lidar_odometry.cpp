@@ -1,6 +1,7 @@
 #include "lidar_odometry.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <deque>
@@ -308,6 +309,8 @@ std::vector<ScanPose> refine_pass(const std::vector<double>& t, const std::funct
 // Pose at time x on a smooth curve: cubic through the two poses before and the two after x, in the tangent space of the pose before x
 // (fewer at the ends and beside a missing scan). A straight line leaves out how the motion bends within a sweep of T seconds; a swing of
 // f Hz then comes out about (2 pi f T)^2 / 12 too large, 2 % at 0.8 Hz and 10 scans a second.
+// A pose that failed is no part of the curve: beside one, it goes through the good poses near x, up to two on each side. Only where fewer than two
+// are near do the failed ones count, because there is nothing better; the scans there have failed themselves or stand alone.
 Motion on_curve(const std::vector<ScanPose>& path, double x) {
   const auto after = std::upper_bound(path.begin(), path.end(), x, [](double v, const ScanPose& p) { return v < p.t; });
   const std::size_t last = path.size() - 1;
@@ -318,11 +321,28 @@ Motion on_curve(const std::vector<ScanPose>& path, double x) {
   if (!(span > 0)) return {a.R_wl, a.p_wl};
   const auto near = [&](std::size_t i, std::size_t k) { return path[k].t > path[i].t && path[k].t - path[i].t < 1.5 * span; };
   const std::size_t lo = j > 0 && near(j - 1, j) ? j - 1 : j, hi = b < last && near(b, b + 1) ? b + 1 : b;
+  std::array<std::size_t, 4> through{};
+  std::size_t n = 0;
+  bool all_good = true;
+  for (std::size_t i = lo; i <= hi; ++i) through[n++] = i, all_good = all_good && path[i].pair_ok;
+  if (!all_good) {
+    std::array<std::size_t, 4> good{};
+    std::size_t m = 0;
+    const auto usable = [&](std::size_t i) { return path[i].pair_ok && std::abs(path[i].t - x) < 3 * span; };
+    for (std::size_t i = j + 1, found = 0; i-- > 0 && found < 2 && x - path[i].t < 3 * span;) {
+      if (usable(i)) good[m++] = i, ++found;
+    }
+    for (std::size_t i = j + 1, found = 0; i <= last && found < 2 && path[i].t - x < 3 * span; ++i) {
+      if (usable(i)) good[m++] = i, ++found;
+    }
+    if (m >= 2) through = good, n = m;
+  }
   cv::Vec3d w(0, 0, 0), p(0, 0, 0);
-  for (std::size_t i = lo; i <= hi; ++i) {
+  for (std::size_t u = 0; u < n; ++u) {
+    const std::size_t i = through[u];
     double l = 1;  // Lagrange's weight of pose i at x
-    for (std::size_t k = lo; k <= hi; ++k) {
-      if (k != i) l *= (x - path[k].t) / (path[i].t - path[k].t);
+    for (std::size_t v = 0; v < n; ++v) {
+      if (const std::size_t k = through[v]; k != i) l *= (x - path[k].t) / (path[i].t - path[k].t);
     }
     w += l * log_so3(a.R_wl.t() * path[i].R_wl);
     p += l * (path[i].p_wl - a.p_wl);
@@ -414,7 +434,8 @@ class PlaneMap {
 // `growing`: the map holds the scans before this one, where this pass has put them. It never holds a wall twice, whatever the drift of the
 // pass before, so it comes first. Otherwise: the scans before and after, where the pass before has put them; no scan leans on the ones just
 // before it alone, so errors do not add up along the path. The scan itself is not among them: it would find its own points wherever it was put.
-// A scan that one of these passes could not place counts as failed for good and is no part of any map from then on. (As long as no scan has been
+// A scan that one of these passes could not place counts as failed for good and is no part of any map from the next pass on (the growing
+// one never takes it in); its pose stays where that pass left it. (As long as no scan has been
 // placed at all, the map starts again with the newest one: the first scan itself may be the bad one.) Scans that are displaced together, by the same amount, vouch for
 // each other in the passes over the whole map; only the growing one can tell, because its map holds nothing of what comes later.
 std::vector<ScanPose> map_pass(const std::vector<double>& t, const std::function<Scan(std::size_t)>& load, const OdometryParams& p,
@@ -494,7 +515,7 @@ std::vector<ScanPose> map_pass(const std::vector<double>& t, const std::function
       R = turn * prev[k].R_wl;
       c = turn * (prev[k].p_wl - prev[k - 1].p_wl) + poses[k - 1].p_wl;
     }
-    if (placed || growing) {
+    if (out.pair_ok || growing) {
       out.R_wl = as_rotation(R);  // KI-55
       out.p_wl = c;
     }
