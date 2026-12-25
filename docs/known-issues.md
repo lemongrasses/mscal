@@ -17,6 +17,19 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-56 On a busy disk a killed recording loses more than one flush interval — open, seen once 2026-12-25
+
+- The recorder says that a crash loses at most one flush interval (`recorder.hpp`: `flush_interval_s`, 1 s unless set). Seen once on this PC, in a trial that ran the time-dependent tests with their files on the PC's data disk,
+  while other programs wrote there (7.9 GB in that pass of 89 s, disk busy about half of the time):
+  - `Devices.AKilledRecordingLosesAtMostOneFlushIntervalAndIsRecovered`: the last IMU row on disk was 1.19 s older than the kill. The test sets a flush interval of 0.25 s and allows 0.75 s.
+  - `e2e_record_recover`: 1 IMU row was left where the test expects over 200, of about 2 s at 200 Hz.
+  - Both folders were recovered, with rows and files consistent. What was lost is the end of the recording.
+- In the other nine passes of that trial, five of them with the files on the system disk, no disk was busy over 21 % and both tests passed. Recordings here have generated pictures; no camera, no Jetson, no rig recording.
+- Likely cause, by reading `recorder.cpp` only: the thread that writes the rows also waits for the disk at each flush (`fdatasync` for two files of every stream, then `capture.json`), and takes no sample meanwhile. The
+  samples wait in memory, and a kill loses them. So the loss is the flush interval plus the time the flush takes. Not measured: how long a flush took there.
+- Not known: how long a flush takes on the disk the Jetson records to, with a camera at full rate.
+- Nothing was changed for it. Open: measure the time of a flush and keep the longest in `capture.json`; then decide whether the waiting belongs in a thread of its own, or whether the promise has to be worded differently.
+
 ## KI-55 LiDAR + IMU: with more than the usual three odometry passes a long recording can end in a wrong path — in 0.2.0~rc1, fixed in the next version, found 2026-12-25
 
 - **Where:** `lidar_odometry.cpp`, the passes after the first. The start for every scan is the product of three earlier scan poses. Rounding made these matrices slightly less than rotations, nothing put that right,
