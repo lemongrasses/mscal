@@ -11,7 +11,9 @@ import copy
 class Twin:
     H = .001
     def __init__(s, name, half=True):
-        r = s.r = prepared(Rec(name, half)); D, f, p, C = held(r); x = lever(D, f, p, C); s.name = name; I = f["I"]
+        r = Rec(name, half); u = np.arange(len(r.imu)); s.evened = bool(np.std(np.diff(r.imu[:, 0])) > .001)
+        if s.evened: r.imu = r.imu.copy(); r.imu[:, 0] = np.polyval(np.polyfit(u, r.imu[:, 0], 1), u)  # stamps taken on arrival (KI-21), steps of 0.3 to 34 ms: no smooth rate goes through them. The movement stays, the fault goes
+        r = s.r = prepared(r); D, f, p, C = held(r); x = lever(D, f, p, C); s.name = name; I = f["I"]
         s.R_ci, s.t_ci, s.shift, s.bg, s.ba, s.cam = f["R_ci"], x["t_ci"], f["shift_s"], np.array(f["bias"]), np.array(x["accel_bias"]), r.cam.copy(); s.g = x["g"] / np.linalg.norm(x["g"]) * gravity_of(name)
         ti, W, a = r.imu[:, 0], r.imu[:, 1:4] - s.bg, r.imu[:, 4:7] - s.ba; tp = D.t[I] + s.shift; s.t0, s.t1 = max(ti[0], tp[0] - .4) + .01, min(ti[-1], tp[-1] + .4) - .01; s.rate = make_interp_spline(ti, gaussian_filter1d(W, 1., axis=0), k=3); s.start = np.eye(3)
         u = np.r_[[s.t0] * 4, np.arange(s.t0 + 10, s.t1 - 5, 10), [s.t1 + .05] * 4]; n = len(u) - 4; c = np.zeros((n, 3)); s.slow = BSpline(u, c, 3)

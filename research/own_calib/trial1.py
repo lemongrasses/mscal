@@ -8,32 +8,41 @@ from chain import *
 PARTS = {"none": {}, "tilt": dict(tilt=.2), "tilt+delay": dict(tilt=.2, delay=1), "tilt+delay+scale": dict(tilt=.2, delay=1, g0=1)}; ALL = "tilt+delay+scale"
 STEP1, OWN = .009, .0035  # how far step 1 scatters on the rig, and what the accelerometer's focal length is trusted to beside its stated error (shares)
 GOOD, BAD, SURE = .0015, .015, .5  # for "either": step 1 was good (this scatter) or it was not (that one), and how likely it was good
-GIVEN = (-.01, 0., .01); WAYS = ("held", "found", "pulled", "corrected", "either")
+GIVEN = (-.01, 0., .01); WAYS = ("held", "found", "pulled", "corrected", "either", "honest")
+LENS_OFF = dict(rig=dict(cx=10., cy=10., k1=.015), public=dict(cx=.5, cy=.5, k1=.0005))  # about how far step 1's middle (px) and first distortion value are off
 
-def ways(e, s):  # e: share by which the given focal length is too long, as found; s: its stated error -> what part of e is believed, by way
+def ways(e, s, lens=0.):  # e: share by which the given focal length is too long, as found; s: its stated error; lens: how far it moves when step 1's middle and distortion are off -> what part of e is believed, by way
     v = s**2 + OWN**2; n = lambda t: np.exp(-e**2 / 2 / (t**2 + v)) / np.sqrt(t**2 + v); a = SURE * n(GOOD); b = (1 - SURE) * n(BAD)
-    return dict(held=0., found=1., pulled=STEP1**2 / (STEP1**2 + v), corrected=float(abs(e) > 2 * np.sqrt(v)), either=float((a * GOOD**2 / (GOOD**2 + v) + b * BAD**2 / (BAD**2 + v)) / (a + b)))
+    h = v + lens**2
+    return dict(honest=STEP1**2 / (STEP1**2 + h), held=0., found=1., pulled=STEP1**2 / (STEP1**2 + v), corrected=float(abs(e) > 2 * np.sqrt(v)), either=float((a * GOOD**2 / (GOOD**2 + v) + b * BAD**2 / (BAD**2 + v)) / (a + b)))
 
 def half(f, k):  # which pictures belong to the first (0) or second (1) half of the stretches
     G = f["g"]; m = (G.max() - 1) // 2; return G <= m if k == 0 else G > m
 
-def solve_all(r, g0, given=GIVEN):
+def lens_share(r, x, H, off):  # how far the found focal length moves (share), with the camera's middle and first distortion value off by `off`: one more round for each, from the solution
+    m = []
+    for n, d in off.items(): y, _, _ = found(changed(r, {"focal": x["base"]["focal"], n: d}), H=None, most=2, **dict(PARTS[ALL], g0=x["g0"])); m.append((1 + x["base"]["focal"]) * (1 + y["total"]["focal"]) / (1 + x["total"]["focal"]) - 1)
+    return m
+
+def solve_all(r, g0, given=GIVEN, off=None):
     """r: corners with the right focal length in the camera (in a real recording: the published one). Found once, from there: what a given focal length off by e would find is the same focal length, off by e more (shown on real recordings: given 0 and -1 % find the same).
     -> for every set of parts: the place with every given focal length held, the place found, the focal length found, its stated error, the other unknowns, both halves"""
     kw = lambda k: dict(PARTS[k], g0=g0) if "g0" in PARTS[k] else PARTS[k]; H0 = held(r); x, H, O = found(r, H=H0, **kw(ALL)); HE = {e: H0 if not e else held(changed(r, dict(focal=1 / (1 + e) - 1)), H0[1]) for e in given}; o = {}
     for k in PARTS:
         y = x if k == ALL else lever(*H, lens=O, **kw(k)); total = lambda q: (1 + x["base"]["focal"]) * (1 + q["focal"]) - 1; ha = [lever(*H, lens=O, sel=half(H[1], j), **kw(k)) for j in (0, 1)]
         o[k] = dict(held=[lever(*HE[e], **kw(k))["place"].tolist() for e in given], found=y["place"].tolist(), focal=total(y), focal_std=y["sd"]["focal"], left=y["left"], halves=[total(q) for q in ha], halves_place=[q["place"].tolist() for q in ha], **{u: y[u] for u in ("scale", "delay") if u in y})
-    return dict(parts=o, view=H0[1]["R_ci"][2].tolist(), distance=float(np.median(np.linalg.norm(H0[2], axis=1))), rounds=x["rounds"], settled=bool(x["settled"]), R_ci=H[1]["R_ci"].tolist())
+    x["g0"] = g0; m = lens_share(r, x, H, off) if off else [0.]
+    return dict(parts=o, lens_moves=[float(v) for v in m], lens=float(np.linalg.norm(m)), view=H0[1]["R_ci"][2].tolist(), distance=float(np.median(np.linalg.norm(H0[2], axis=1))), rounds=x["rounds"], settled=bool(x["settled"]), R_ci=H[1]["R_ci"].tolist())
 
 def places(q, given=GIVEN):  # a result of solve_all -> place (mm) by parts, way and given focal length
     o = {}
     for k, x in q["parts"].items():
         for j, e in enumerate(given):
             t = (1 + e) * (1 + x["focal"]) - 1
-            for w, b in ways(t, x["focal_std"]).items(): o[k, w, e] = np.array(x["held"][j]) + b * (np.array(x["found"]) - np.array(x["held"][j]))
+            for w, b in ways(t, x["focal_std"], q.get("lens", 0.)).items(): o[k, w, e] = np.array(x["held"][j]) + b * (np.array(x["found"]) - np.array(x["held"][j]))
     return o
 
+off_of = lambda n: LENS_OFF["public" if n.startswith(("tum", "euroc")) else "rig"]
 def faults(name, g):  # what is wrong in one session: drawn once, the same for the three focal lengths
     if name.startswith(("tum", "euroc")): return dict(middle=g.normal(0, .5, 2), k1=g.normal(0, .0005), scale=g.normal(0, .003), delay=g.normal(.0008, .0008), bend=g.normal(0, 1), smooth=.25, together=5., corners=.12, inward=(g.normal(0, .05), .05), axes=(.001, .001))
     return dict(middle=g.normal(0, 10, 2), k1=g.normal(0, .015), scale=g.normal(0, .003), delay=g.normal(.0027, .0005), bend=g.normal(0, 2), smooth=.35, together=5., corners=.15, inward=(g.normal(.6, .15), .2), axes=(.002, .002))
@@ -44,13 +53,13 @@ def sim(first, seeds, names):
         tw = Twin(n); c = tw.self_check(); assert c["rate_worst"] < 1e-4 and not c["rate_slow_zero"] and c["accel_worst"] < .01, c; l = tw.like(); assert l[0] < 15 and l[1] < 1, l; true = (-1e3 * tw.R_ci.T @ tw.t_ci).tolist()
         for s in range(first, first + seeds):
             F = faults(n, np.random.default_rng([s, 1])); r = tw.make(s, **F); today = [lever(*held(prepared(changed(r, dict(focal=1 / (1 + e) - 1)) if e else copy.copy(r), number=False)))["place"].tolist() for e in GIVEN]
-            print(json.dumps(dict(twin=n, seed=s, true=true, today=today, faults={k: np.array(v).tolist() for k, v in F.items()}, **solve_all(prepared(r), gravity_of(n)))), flush=True)
+            print(json.dumps(dict(twin=n, seed=s, true=true, today=today, faults={k: np.array(v).tolist() for k, v in F.items()}, **solve_all(prepared(r), gravity_of(n), off=off_of(n)))), flush=True)
 
 REF = dict(tum=[45.4, -72.7, -45.1], euroc=[-21.6, -64.7, 9.8])  # published places of the left cameras, mm
 
 def real(names):  # recordings with a published answer, and the rig's (none: only how well they agree)
     for n in names:
-        today = [lever(*held(prepared(changed(Rec(n), dict(focal=1 / (1 + e) - 1)) if e else Rec(n), number=False)))["place"].tolist() for e in GIVEN]; r = prepared(Rec(n)); q = solve_all(r, gravity_of(n)); true = next((v for k, v in REF.items() if n.startswith(k)), None)
+        today = [lever(*held(prepared(changed(Rec(n), dict(focal=1 / (1 + e) - 1)) if e else Rec(n), number=False)))["place"].tolist() for e in GIVEN]; r = prepared(Rec(n)); q = solve_all(r, gravity_of(n), off=off_of(n)); true = next((v for k, v in REF.items() if n.startswith(k)), None)
         print(json.dumps(dict(name=n, true=true, given_px=float(r.cam[:2].mean()), inward=r.inward, today=today, **q)), flush=True)
 
 def show(files):
