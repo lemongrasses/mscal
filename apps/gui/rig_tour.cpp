@@ -11,6 +11,8 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
+#include <vector>
 
 #include "gui.hpp"
 #include "rig_drawing.hpp"
@@ -25,18 +27,25 @@ const QColor kOrange("#f29900"), kWords("#e8eaed"), kQuiet("#9aa0a6"), kDark("#2
 
 double eased(double u) { return u = std::clamp(u, 0.0, 1.0), u * u * (3 - 2 * u); }
 
+// Before the board, the guide's movement: round and round, tilted with a push, and the same again the other way round.
+constexpr int kRounds = 3, kTilts = 2;
+double each_way() { return rig::GuideMove::seconds(kRounds, kTilts); }
+rig::GuideMove before_board(double phase) {
+  const double t = 2 * each_way() * phase;
+  return rig::GuideMove::at(std::fmod(t, each_way()), kRounds, kTilts, t < each_way() ? 1 : -1);
+}
+
+// Between walls.
 struct Moment {
-  int axis = 0;       // of the camera's axes; for the LiDAR y is its own up and down
+  int axis = 0;       // y is the LiDAR's own up and down
   double angle = 0;   // share of the swing, -1 to 1
   bool turning = false;
 };
 
-// Camera: to and fro without a stop. LiDAR: there, stop, back beyond the middle, stop, back to the middle.
-Moment moment(bool lidar, double phase) {
-  const double at = phase * 3;
-  const int n = std::min(2, static_cast<int>(at));
-  const double t = (at - n) * kEachAxis;
-  if (!lidar) return {n, std::sin(2 * M_PI * std::clamp(t / (kEachAxis - 0.3), 0.0, 1.0)), t < kEachAxis - 0.3};
+// There, stop, back beyond the middle, stop, back to the middle, about one axis after the other.
+Moment between_walls(double phase) {
+  const int n = std::min(2, static_cast<int>(phase * 3));
+  const double t = (phase * 3 - n) * kEachAxis;
   const int axis = n == 0 ? 1 : n == 1 ? 0 : 2;
   if (t < 0.5) return {axis, eased(t / 0.5), true};
   if (t < 1.0) return {axis, 1, false};
@@ -58,34 +67,79 @@ rig::Place fitted(const rig::Eye& eye, const std::vector<V>& points, const QRect
   return [eye, k = scale, c = room.center(), middle](const V& p) { return c + k * (QPointF(rig::dot(p, eye.right), rig::dot(p, eye.down)) - middle); };
 }
 
-// The board stands; the camera turns in front of it, and the board stays in what the camera sees.
-void draw_before_board(QPainter& g, const QRectF& room, const Moment& now, const BoardLook& board) {
-  constexpr double kFar = 4.2, kWide = 1.45, kHigh = 1.05, kSwing = 12 * M_PI / 180, kFloor = 2.5;
+// The board stands, and so does whoever holds the camera: turned on the spot, its view's middle draws a circle, and all of the board stays in what it sees. Then it
+// tilts sideways and is pushed towards the board and back. `place`: where that is, for the camera and the board in use; without one it is the guide's example, and no
+// distance is written.
+void draw_before_board(QPainter& g, const QRectF& room, const rig::GuideMove& now, const BoardLook& board, const std::optional<engine::GuidePlace>& place, const QFont& type) {
+  constexpr double kFar = 6.5, kWide = 1.45, kHigh = 1.05, kFloor = 2.5, kGround = kFloor + 0.1;
   // The board that is set, as large as it fits into one of kWide x kHigh to each side.
   const double unit = std::min(kWide / (board.wide() / 2 + board.margin()), kHigh / (board.high() / 2 + board.margin()));
-  const double sees_x = std::tan(37 * M_PI / 180), sees_y = std::tan(30 * M_PI / 180);
-  const rig::Eye eye = rig::from_behind(48 * M_PI / 180, 16 * M_PI / 180);
-  double scale = 1;
-  const auto on = fitted(eye, {{-1.4, 1, -0.8}, {-1.4, -1, -0.8}, {-4.4, -3.6, kFar}, {4.4, -3.6, kFar}, {4.4, 3.4, kFar}, {-4.4, 3.4, kFar}}, room, scale);
-  // What the camera sees, where the board stands: its ground behind the board, its edge in front.
-  const double angle = kSwing * now.angle;
-  QPolygonF seen;
-  for (const auto& [x, y] : {std::pair(-1, -1), std::pair(1, -1), std::pair(1, 1), std::pair(-1, 1)}) {
-    const V ray = rig::turned({x * sees_x, y * sees_y, 1}, now.axis, angle);
-    seen << on({kFar * ray[0] / ray[2], kFar * ray[1] / ray[2], kFar});
+  const rig::Stand stand(place.value_or(engine::GuidePlace{}), unit * board.wide() / 2, unit * board.high() / 2);
+  const rig::Eye eye = rig::from_behind(35 * M_PI / 180, 13 * M_PI / 180);
+  const auto corners = [&](const rig::GuideMove& m) {  // of what it sees on the board's plane
+    const rig::Turn turned = stand.turned(m);
+    std::vector<V> c;
+    for (const auto& [x, y] : {std::pair(-1, -1), std::pair(1, -1), std::pair(1, 1), std::pair(-1, 1)}) {
+      const V ray = turned({x * stand.sees_x / stand.far, y * stand.sees_y / stand.far, 1});
+      const double t = (stand.far - stand.push * m.push) / ray[2];
+      c.push_back({t * ray[0], t * ray[1], kFar});
+    }
+    return c;
+  };
+  std::vector<V> all{{0, kGround, kFar - 0.9}, {-0.8, kGround, kFar}, {0.8, kGround, kFar}};  // all that is ever drawn, so that nothing jumps
+  const auto keep = [&](const rig::GuideMove& m) {
+    for (const V& p : corners(m)) all.push_back(p);
+  };
+  for (int quarter = 0; quarter < 4; ++quarter) keep({.out = 1, .way = quarter * M_PI / 2});
+  for (const double s : {-1.0, 1.0}) {
+    keep({.circling = false, .tilt = s, .push = -1});
+    for (int corner = 0; corner < 4; ++corner) all.push_back({corner & 1 ? 0.9 : -0.9, corner & 2 ? 0.7 : -0.7, s * (0.4 + stand.push)});
   }
+  // How far away, along the floor. In a low window only the words say it.
+  QFont bold = type;
+  bold.setBold(true);
+  const QFontMetricsF letters(bold);
+  const QString distance = place && room.height() > 8 * letters.height() ? metres(place->distance_m) : QString();
+  double scale = 1;
+  if (!distance.isEmpty()) all.push_back({0, kGround, 0});
+  auto on = fitted(eye, all, room, scale);
+  const auto written = [&] {  // under the middle of the line
+    const QPointF from = on({0, kGround, 0}), to = on({0, kGround, kFar}), way = (to - from) / std::hypot(to.x() - from.x(), to.y() - from.y());
+    const double w = letters.horizontalAdvance(distance) + 4, h = letters.height();
+    const QPointF c = (from + to) / 2 + QPointF(-way.y(), way.x()) * (3 + (h * std::abs(way.x()) + w * std::abs(way.y())) / 2);
+    return QRectF(c.x() - w / 2, c.y() - h / 2, w, h);
+  };
+  if (!distance.isEmpty()) on = fitted(eye, all, room.adjusted(0, 0, 0, -std::max(0.0, written().bottom() - room.bottom())), scale);
+  const rig::Turn turned = stand.turned(now);
+  const auto camera = [&](const V& p) { return on({p[0], p[1], p[2] + stand.push * now.push}); };
+  // What the camera sees, where the board stands: its ground behind the board, its edge in front.
+  QPolygonF seen;
+  for (const V& p : corners(now)) seen << on(p);
   g.setPen(Qt::NoPen), g.setBrush(QColor(242, 153, 0, 26));
   g.drawPolygon(seen);
   g.setPen(QPen(kQuiet, std::max(2.0, 0.09 * scale), Qt::SolidLine, Qt::RoundCap));  // what holds the board
   g.drawLine(on({0, 0, kFar}), on({0, kFloor, kFar}));
-  for (const V& foot : {V{-0.8, kFloor + 0.1, kFar}, V{0.8, kFloor + 0.1, kFar}, V{0, kFloor + 0.1, kFar - 0.9}}) g.drawLine(on({0, kFloor - 0.3, kFar}), on(foot));
+  for (const V& foot : {V{-0.8, kGround, kFar}, V{0.8, kGround, kFar}, V{0, kGround, kFar - 0.9}}) g.drawLine(on({0, kFloor - 0.3, kFar}), on(foot));
   board.draw(g, [&](double x, double y) { return on({unit * x, unit * y, kFar}); }, false);
   g.setPen(QPen(kOrange, 2)), g.setBrush(Qt::NoBrush);
   g.drawPolygon(seen);
-  const QPointF lens = on(rig::turned({0, 0, 1}, now.axis, angle));
+  if (!distance.isEmpty()) {
+    const QPointF from = on({0, kGround, 0}), to = on({0, kGround, kFar}), way = (to - from) / std::hypot(to.x() - from.x(), to.y() - from.y()), across(-6 * way.y(), 6 * way.x());
+    g.setPen(QPen(kWords, 1.6, Qt::SolidLine, Qt::FlatCap));
+    g.drawLine(from, to), g.drawLine(from - across, from + across), g.drawLine(to - across, to + across);
+    g.setFont(bold), g.drawText(written(), Qt::AlignCenter, distance);
+    g.setPen(QPen(kQuiet, 1.2, Qt::DotLine)), g.drawLine(on({0, 0.5, 0}), from);  // down from the camera
+  }
+  const QPointF lens = camera(turned({0, 0, 1})), aim = on({stand.circle * now.x(), stand.circle * now.y(), kFar});
   g.setPen(QPen(QColor(242, 153, 0, 130), 1.2, Qt::DashLine));
   for (const auto& p : seen) g.drawLine(lens, p);
-  rig::draw_camera(g, on, eye, now.axis, angle);
+  const double pen = std::clamp(0.055 * scale, 1.2, 2.5);
+  if (now.circling) rig::draw_circle(g, [&](double x, double y) { return on({stand.circle * x, stand.circle * y, kFar}); }, now, pen);
+  g.setPen(QPen(kOrange, pen, Qt::DashLine));
+  g.drawLine(lens, aim);
+  g.setPen(QPen(kDark, 0.6 * pen)), g.setBrush(kOrange);
+  g.drawEllipse(aim, 2.4 * pen, 2.4 * pen);
+  rig::draw_camera(g, camera, eye, turned);
 }
 
 // Between walls: the LiDAR's rays meet them, elsewhere with every turn.
@@ -193,14 +247,24 @@ void draw_boards(QPainter& g, const QRectF& room) {
 }
 }  // namespace
 
+bool as_big_as_the_board(const engine::GuidePlace& p) {
+  const double by = 2 * p.circle_m / std::sqrt(p.board_m[0] * p.board_m[1]);
+  return by > 0.75 && by < 1.35;
+}
+
 RigTour::RigTour(QWidget* parent) : QWidget(parent) {
   setAttribute(Qt::WA_OpaquePaintEvent);  // what lies under it is not painted again
   timer_.setInterval(kFrameMs);
-  connect(&timer_, &QTimer::timeout, this, [this] { show_at(phase_ + kFrameMs / (1000 * 3 * kEachAxis)); });
+  connect(&timer_, &QTimer::timeout, this, [this] { show_at(phase_ + kFrameMs / (1000 * (lidar_ ? 3 * kEachAxis : 2 * each_way()))); });
 }
 
 void RigTour::set_board(const BoardLook& b) {
   board_ = b;
+  update();
+}
+
+void RigTour::set_place(const std::optional<engine::GuidePlace>& p) {
+  place_ = p;
   update();
 }
 
@@ -217,9 +281,9 @@ void RigTour::show_at(double phase) {
 
 // What is done at this moment.
 QString RigTour::now() const {
-  const Moment m = moment(lidar_, phase_);
-  if (lidar_) return m.turning ? "turn" : "stop";
-  return TurnPicture::name(m.axis == 0 ? engine::RigTurn::Nod : m.axis == 1 ? engine::RigTurn::LeftRight : engine::RigTurn::SidewaysTilt);
+  if (lidar_) return between_walls(phase_).turning ? "turn" : "stop";
+  if (!before_board(phase_).circling) return "tilt sideways, push forward and back";
+  return as_big_as_the_board(place_.value_or(engine::GuidePlace{})) ? "draw a circle as big as the board" : "draw a circle on the board";
 }
 
 // The boards give way before the type gets small, and the movement keeps more than half of the height.
@@ -286,8 +350,7 @@ void RigTour::paintEvent(QPaintEvent*) {
   }
   f.setBold(true);
   const double line = QFontMetricsF(f).height();
-  const Moment m = moment(lidar_, phase_);
-  g.setFont(f), g.setPen(lidar_ && !m.turning ? kWords : kOrange);
+  g.setFont(f), g.setPen(lidar_ && !between_walls(phase_).turning ? kWords : kOrange);
   g.drawText(QRectF(0, words.top() - line - 6, width(), line), Qt::AlignCenter, now());
   QRectF room(16, 10, width() - 32.0, words.top() - line - 6 - 18);
   if (!lidar_ && !board_.count().isEmpty()) {  // which board it is, above all that moves
@@ -295,7 +358,7 @@ void RigTour::paintEvent(QPaintEvent*) {
     room.setTop(room.top() + line + 6);
   }
   if (room.height() < 40) return;  // too low for a drawing: the words are there
-  lidar_ ? draw_between_walls(g, room, m) : draw_before_board(g, room, m, board_);
+  lidar_ ? draw_between_walls(g, room, between_walls(phase_)) : draw_before_board(g, room, before_board(phase_), board_, place_, at.type);
 }
 
 }  // namespace mscal::gui

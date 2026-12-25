@@ -137,6 +137,7 @@ void CollectView::show_tour(engine::CollectKind kind, const QString& words, cons
 
 void CollectView::set_place(const std::optional<engine::GuidePlace>& p) {
   place_ = p;
+  rig_tour_->set_place(p), device_->set_place(p.value_or(engine::GuidePlace{}));
   update();
 }
 

@@ -459,7 +459,7 @@ TEST_F(GuiLook, EnoughPassedInUse) {
   ASSERT_TRUE(collected("13"));
   look("13_after_stop");
   auto* notes = page().findChild<QLabel*>("simple_notes");  // step 2 can say this beside ENOUGH
-  notes->setText("The board's motion and the IMU's agree only partly so far (0.70; the result needs 0.90). Turn more slowly and keep the whole board in the picture. The check after Stop decides.");
+  notes->setText("The board's motion and the IMU's agree only partly so far (0.70; the result needs 0.90). Keep the whole board in the picture all the time: turn less far, or step back. The check after Stop decides.");
   notes->show();
   look("13_enough_with_a_note");
   b("simple_compute")->click();
@@ -533,7 +533,8 @@ TEST_F(GuiLook, NotEnoughAndFailed) {
   char which = 'a';
   for (const char* text : {"Further into the top left corner, by about 4 % of the picture's width, and tilt the board another way: a picture like this one is taken already.",
                            "The camera and the IMU do not show the same motion. Check that both are fixed to this rig, and that the right camera and the right IMU are chosen in Settings.",
-                           "The board's motion and the IMU's agree too little. Collect again: turn more slowly and keep the whole board in the picture.",
+                           "The board's motion and the IMU's agree too little. Collect again. Keep the whole board in the picture all the time: turn less far, or step back.",
+                           "Turn the rig less far about the IMU's z axis, but keep it quick: turn it left and right, there and back in a little over a second, with the whole board in the picture.",
                            // One word that is wider than the panel: the name of a recording, as it is said while computing.
                            "opening dataset 20261223_024414_camera_intrinsics_second_try_with_the_large_board"}) {
     panel->set_hint(text);

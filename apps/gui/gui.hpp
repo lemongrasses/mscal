@@ -674,20 +674,20 @@ class TurnPicture : public QWidget {
  public:
   enum class Does {
     Nothing,        // no picture
-    Turn,           // to and fro about one axis
-    Slower,         // the same at a slower pace
+    Turn,           // to and fro about one axis; the camera's as far and as fast as the guide has it (engine/step2_recipe.hpp)
+    LessFar,        // the same, and beside it the swing that is too wide, crossed out. Never slower: that is too weak (docs/evidence/turning_words.md)
     Faster,
     OneByOne,       // about one axis, a rest, about the next
     EveryAxis,      // about each axis, without a rest
     StopsAndTurns,  // about each axis, now fast, now slow, with stops
-    BoardInMiddle,  // the edge of the camera's picture moves, the board stays inside
+    BoardInMiddle,  // the guide's circle on the board, then a tilt
     Push,           // along each axis of the camera before the board, a turn after each push; which way is missing is not known
   };
   struct What {
     Does does = Does::Nothing;
     bool axes_only = false;                          // the IMU's axes, not the camera
-    engine::RigTurn turn = engine::RigTurn::Unknown;  // of Turn and Slower
-    int axis = 0;                                    // of the IMU, of Turn, Slower and Faster
+    engine::RigTurn turn = engine::RigTurn::Unknown;  // of Turn and LessFar
+    int axis = 0;                                    // of the IMU, of Turn, LessFar and Faster
     std::array<int, 3> letter{-1, -1, -1};           // which of the IMU's axes a nod, a left-right turn and a sideways tilt are; -1: not known
     bool operator==(const What&) const = default;
   };
@@ -696,6 +696,7 @@ class TurnPicture : public QWidget {
   static What what(const engine::CollectTurns& t, engine::Ask ask, engine::CollectKind kind, engine::Missing short_of = engine::Missing::Nothing);
   explicit TurnPicture(QWidget* parent = nullptr);
   void show_what(const What& w);  // the same again: the movement goes on
+  void set_place(const engine::GuidePlace& p);  // the camera's turns are as wide on the board as they are from there
   const What& shown() const { return what_; }
   engine::RigTurn turn() const { return what_.turn; }
   bool moving() const { return timer_.isActive(); }
@@ -713,6 +714,7 @@ class TurnPicture : public QWidget {
 
  private:
   What what_;
+  engine::GuidePlace place_;
   double phase_ = 0;
   QTimer timer_;
 };
@@ -761,6 +763,7 @@ class RigTour : public QWidget {
   explicit RigTour(QWidget* parent = nullptr);
   void set_board(const BoardLook& b);  // the one that is set: it is what stands before the camera
   const BoardLook& board() const { return board_; }
+  void set_place(const std::optional<engine::GuidePlace>& p);  // for the camera and the board in use; none: the guide's example, without its distance
   // `exposure`: what is said of the camera's exposure, under the words, with a sharp and a blurred board beside it where there is room.
   void show_tour(bool lidar, const QString& words, const QString& exposure = {});
   bool lidar() const { return lidar_; }
@@ -783,6 +786,7 @@ class RigTour : public QWidget {
   };
   Places places() const;
   BoardLook board_;
+  std::optional<engine::GuidePlace> place_;
   bool lidar_ = false;
   QString words_, exposure_;
   QPixmap boards_;  // they stand still: drawn once for each size
@@ -866,8 +870,8 @@ class CollectView : public QWidget {
   // How to collect, moving, instead of the text, which becomes its tooltip; until something else is shown.
   void show_tour(engine::CollectKind kind, const QString& words, const QString& exposure = {});
   void set_board(const BoardLook& b) { tour_->set_board(b), rig_tour_->set_board(b); }  // the one that is set, for them
-  // Where to stand in step 2 with the camera and the board in use: the size that the board has from there is marked in the picture beside Sign::TooNear. None: not
-  // known, and not marked.
+  // Where to stand in step 2 with the camera and the board in use: for the moving pictures, and for the size that the board has from there, which is marked in the
+  // picture beside Sign::TooNear. None: not known, and not marked.
   void set_place(const std::optional<engine::GuidePlace>& p);
   bool touring() const { return !tour_->isHidden() || !rig_tour_->isHidden(); }
   const BoardPicture& tour() const { return *tour_; }
@@ -934,8 +938,9 @@ struct PictureSaid {
 };
 PictureSaid said_of(const engine::CollectPreview& p, const engine::CollectStatus& s, engine::CollectKind kind, const QString& wanted = {});
 
-// How far to stand from the board in step 2, as it is said: "2.5 m".
+// How far to stand from the board in step 2, as it is said: "2.5 m". And whether the guide's circle is about as big as the board there.
 QString metres(double m);
+bool as_big_as_the_board(const engine::GuidePlace& p);
 
 // Where one sensor sits relative to the other, in three views along the axes of the latter (docs/direction.md): engine::SensorPose as
 // it is. Distances are to scale, the same in every view; the sensors are symbols of a fixed size, and the picture says so.

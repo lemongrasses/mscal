@@ -33,7 +33,7 @@ enum class Ask {
   PointAtWalls,
   KeepBoardInMiddle,
   TurnMore,    // about `axis`, on the rig `turn`
-  TurnSlower,  // the same, more slowly and for longer
+  TurnLessFar,  // the same, less far and as quick: the board is lost in fast turning (docs/evidence/turning_words.md)
   TurnFaster,  // about `axis`
   OneAxisAtATime,
   ChangeSpeed,    // start and stop the turns

@@ -52,7 +52,8 @@ adapter cannot open the camera while its driver runs.
   is judged too, from 0.5 while collecting (`kBelongTogether`: by arrival times the number is lower than the run's) and with the run's own limit after Stop. Below 0.8
   ENOUGH carries a note while collecting (`kAgreeWell`). The bar is there only when it fails, as for IMU gaps.
 - The turning is a mean, so standing still lowers it: the page then says to keep turning until Stop. When fast turning loses the board, the
-  advice is "more slowly, and for longer", never "faster".
+  advice is "more slowly, and for longer", never "faster". Since 2026-12-25 it is "less far, but keep it quick": slower is too weak, and longer cures nothing
+  ([turning_words.md](../evidence/turning_words.md)).
 - One loss changes ENOUGH: motion across an IMU gap does not count, and at least the share of the motion that the check
   `imu_support` asks for has to be without one. The page counts with the check's own `PairSupport`, but over the frame
   interval around each picture it looked at, so near the limit the run can decide otherwise.

@@ -16,12 +16,14 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
    **Stop**. Then **Compute** as before. Set a short, fixed exposure in the camera's driver first. Under the picture, a ring around each of the IMU's axes fills as you turn about it
    enough; the axis to turn about now is bright orange, with ⟲⟳ beside it. A ring is full when its bar is. After you have turned about two axes, a
    small moving camera at the right shows what that turn is on your rig: **nod up and down** (the lens goes up and down), **turn left and
-   right** (it goes from side to side) or **tilt sideways** (the rig rolls about the way the camera looks). It shows which way, not how fast or
-   how far; only when the page asks for slower turns does it move slower, with the word **slower** beside it. No moving camera while an axis is
+   right** (it goes from side to side) or **tilt sideways** (the rig rolls about the way the camera looks). It stands before a board, and the orange mark on
+   the board shows how far to turn: over the board and just past its edges, there and back in 1.2 s. When the page asks you to turn **less far**, the swing that is
+   too wide stands beside it as a pale dotted line, crossed out at both ends: turn as far as the orange mark, and as quickly as it does. Slower does not help. No
+   moving camera while an axis is
    orange: mscal cannot tell yet which turn that is. The axis is still asked for.
    The same place shows the other things the page asks for while you collect: the turns one after the other with a rest between them (one axis
-   at a time), one after the other without a rest (keep turning until the time is full), or an orange frame that moves around a board (keep the
-   board in the middle of the picture). When it is ENOUGH but the rig was hardly moved, a camera is pushed there in front of a board:
+   at a time), one after the other without a rest (keep turning until the time is full), or a camera whose view draws a circle on a board and then
+   tilts (keep the board in the middle of the picture). When it is ENOUGH but the rig was hardly moved, a camera is pushed there in front of a board:
    push it **forward and back**, **left and right** and **up and down** while you keep turning. It is an example of all three: mscal does not
    know which of them is missing. The note beside it looks mainly at up and down today (KI-40), so it can stay after you pushed the other two
    ways well. Do not push without turning because of it: that lowers what the turning has reached. After **Stop** nothing moves there.
@@ -46,8 +48,9 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
 For a board of about 0.5 m and the 1920x1200 camera. Worked out from three recordings of the rig and a simulation; nobody has tried it yet.
 
 1. **Light and exposure first.** Blur is what loses the board. Use the shortest exposure that still shows the board clearly, and more light.
-2. **Stand 2.5 m from the board**, with the board in the middle of the picture.
-3. **Circle for 10 s.** Let the camera's view draw a small circle around the middle of the board. The whole board stays in the picture.
+2. **Stand 2.5 m from the board**, with the board in the middle of the picture. That is for this rig's lens and board: before you start, the page shows the
+   distance for the camera calibration and the board in use.
+3. **Circle for 10 s.** Let the camera's view draw a small circle around the middle of the board, about as big as the board itself. The whole board stays in the picture.
 4. **Tilt for 7 s.** Roll the rig left and right like a steering wheel, and at the same time push it forward and pull it back.
 5. **Repeat 3 and 4 for two minutes**, circling the other way round each time. Do not stop in between, and do not stand still before **Stop**.
 
@@ -55,10 +58,15 @@ For a board of about 0.5 m and the 1920x1200 camera. Worked out from three recor
 |---|---|---|---|
 | Circle (nodding and left-right together) | 6.5 degrees to each side | once round in 1.2 s | 60 % |
 | Sideways tilt | 15 degrees to each side | left and right again in 2.7 s | 40 % |
-| Push during the tilt | 20 cm forward, 20 cm back | forward and back again in about 2 s, not in step with the tilt | with the tilt |
+| Push during the tilt | 20 cm from end to end, 10 cm to each side of the middle | forward and back again in about 2 s, not in step with the tilt | with the tilt |
 
-If the page says "more slowly, and for longer", the camera loses the board: shorten the exposure, or turn a little slower. Turning about one axis after
-the other also counts, but reaches the limit barely or not at all. Without the push the turning is enough and the distance still does not pass.
+From 2.5 m, 6.5 degrees are 28 cm around the middle of the board, and the board's edge is 25 cm from its middle. The moving picture before step 2 and the small
+one beside the rings show this movement, this wide on the board and at this speed; only the distance is drawn shorter than it is. The program holds the same numbers
+in one place, `engine/step2_recipe.hpp`: a change here is a change there.
+
+If the page says "less far, but keep it quick", the camera loses the board in fast turning: it goes out of the picture, or it is blurred. A smaller turn at the same
+pace helps with both; a slower one is too weak. If the board is lost although all of it is in the picture: press **Stop**, set a shorter exposure in the camera's
+driver, and collect again. Turning about one axis after the other also counts, but reaches the limit barely or not at all. Without the push the turning is enough and the distance still does not pass.
 
 ### What the signs say
 
@@ -147,11 +155,11 @@ sensors, a recording. **Advanced…** has everything else (LiDAR + camera, IMU n
 | The board is not recognised | The board in Settings is not the one in view |
 | only part of the board | Step 2, AprilGrid: less than two thirds of its tags are in the picture. The rest is beyond the orange edge: point the camera there, make the turns smaller, or step back |
 | too near: step back | Step 2: beside the board the picture has no room for the circle. Step back until the board is no larger than the four orange corners. It is a sign, not a check. It does not come where mscal does not know the board's size (several checkerboards) |
-| only part of the board read | Step 2, AprilGrid: enough of it is in the picture, but less than two thirds of its tags could be read. Blur does that: shorten the exposure, turn more slowly |
+| only part of the board read | Step 2, AprilGrid: enough of it is in the picture, but less than two thirds of its tags could be read. Blur does that: shorten the exposure, or turn less far at the same pace |
 | Board search: black squares separated … | How the AprilGrid was searched for this result, and whether you stated it or the program decided. Two results of one board are comparable only if it is the same. To state it: **Settings…**, "Small black squares" |
 | NOT ENOUGH | The bars show what is missing. **Compute anyway** is possible; the result's checks decide. After Stop nothing is calculated by itself from such a recording |
 | The camera and the IMU do not show the same motion | Is each of them fixed to this rig? Are the right camera and the right IMU chosen in **Settings…**? Then collect again |
-| The board's motion and the IMU's agree too little, or only partly so far | Fast turns blur the board, and a board partly out of the picture spoils the result. Turn more slowly and keep the whole board in the picture |
+| The board's motion and the IMU's agree too little, or only partly so far | A board partly out of the picture spoils the result. Keep the whole board in the picture all the time: turn less far, or step back |
 | The camera (or the IMU) was timed by arrival …, and the board's motion and the IMU's agree too little | That sensor's own clock jumped or stood still, so the program had to use the time its data arrived, which is less exact. Collect again; if it comes back, look at the sensor's driver |
 | Tilt the board differently here … | The board reaches the corner, but this picture is too like an earlier one to be taken. Tilt it another way or change the distance, then hold still |
 | Bring the board into the … corner once more, tilted another way | The corners are far enough out, but this one was seen in one visit only. Come back to it later with another tilt: a second visit makes the result safer. With ENOUGH it is a recommendation, not a condition |
@@ -171,7 +179,7 @@ sensors, a recording. **Advanced…** has everything else (LiDAR + camera, IMU n
 | About the distance between camera and IMU … | Gaps in the IMU data left little unbroken motion to find that distance with: trust it less, or collect again |
 | The disk is almost full | The recording ends by itself before the disk is full. Delete old folders in `recordings` that no result needs, or stop earlier |
 | Keep turning until you press Stop … | The rig stands still. The turning is an average, so standing still lowers it |
-| Turn … more slowly, and for longer | Many pictures in fast turning do not show the board, mostly because of blur. A shorter exposure helps most |
+| Turn … less far, but keep it quick | Many pictures in fast turning do not show the board: it went out of the picture, or it was blurred. Turn less far, there and back in a little over a second. If the board is lost although all of it is in the picture: press **Stop**, set a shorter exposure in the camera's driver, and collect again |
 | Stop here and calibrate the camera first | Step 2 needs the camera's calibration to count the turning. Do step 1, then collect again |
 | While collecting it looked like enough … | The recording is checked as a whole after Stop, and that check decides: collect again a little longer, as the page says |
 | Choose a recording | LiDAR + IMU cannot listen to live sensors yet: choose a recording in Settings |

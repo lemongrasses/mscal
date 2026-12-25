@@ -54,7 +54,7 @@ Missing missing_of(Ask ask) {
     case Ask::MorePlaces: return Missing::Area;
     case Ask::CheckBoard: return Missing::BoardThatFits;
     case Ask::TurnMore:
-    case Ask::TurnSlower:
+    case Ask::TurnLessFar:
     case Ask::TurnFaster: return Missing::Turning;
     case Ask::MoveAlongAxes: return Missing::Pushing;
     case Ask::ImuBreaksOff:
@@ -94,7 +94,9 @@ std::string sentence(const Instruction& i) {
     case Ask::PointAtWalls: return "Point the LiDAR at walls and corners and start turning the rig.";
     case Ask::KeepBoardInMiddle: return "Keep the board in the middle of the picture while you turn the rig.";
     case Ask::TurnMore: return "Turn the rig back and forth more about the IMU's " + axis_of(i) + on_the_rig(i.turn) + ".";
-    case Ask::TurnSlower: return "Turn the rig back and forth more slowly, and for longer, about the IMU's " + axis_of(i) + on_the_rig(i.turn) + ".";
+    case Ask::TurnLessFar:
+      return "Turn the rig less far about the IMU's " + axis_of(i) + ", but keep it quick" + (i.turn == RigTurn::Unknown ? ": " : std::string(on_the_rig(i.turn)) + ", ") +
+             "there and back in a little over a second, with the whole board in the picture.";
     case Ask::TurnFaster: return "Turn the rig back and forth faster about the IMU's " + axis_of(i) + ".";
     case Ask::OneAxisAtATime: return "Turn about one axis at a time: first one, then the next.";
     case Ask::ChangeSpeed: return "Change more often how fast and which way you turn: start and stop the turns.";
@@ -108,7 +110,7 @@ std::string sentence(const Instruction& i) {
     case Ask::NotTheSameMotion:
       return "The camera and the IMU do not show the same motion. Check that both are fixed to this rig, and that the right camera and the right IMU are chosen in Settings.";
     case Ask::AgreeTooLittle:
-      return "The board's motion and the IMU's agree too little. Collect again: turn more slowly and keep the whole board in the picture.";
+      return "The board's motion and the IMU's agree too little. Collect again. Keep the whole board in the picture all the time: turn less far, or step back.";
     case Ask::AgreeTooLittleByArrival:
       return by_arrival(i.camera_clock, i.imu_clock, false) + ", which is less exact, and the board's motion and the IMU's agree too little. Collect again.";
     case Ask::TimesApart: return "Camera and IMU times do not overlap.";

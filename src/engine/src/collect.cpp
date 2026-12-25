@@ -271,7 +271,9 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   else if (visible < 0.5 || (s.board.often && !full)) tell(v, {Ask::KeepBoardInMiddle});
   else if (*weakest < s.required_rad_s) {
     turns.next = static_cast<int>(weakest - s.rate_rms.begin());
-    tell(v, {s.fast_turns_lost ? Ask::TurnSlower : Ask::TurnMore, {}, {}, turns.next, s.turn[static_cast<std::size_t>(turns.next)]});
+    // A smaller turn at the same pace keeps the board in the picture and blurs it less; a slower one is too weak. Not a sideways tilt: that hardly moves the picture.
+    const RigTurn turn = s.turn[static_cast<std::size_t>(turns.next)];
+    tell(v, {s.fast_turns_lost && turn != RigTurn::SidewaysTilt ? Ask::TurnLessFar : Ask::TurnMore, {}, {}, turns.next, turn});
   } else if (s.excitation[0] < s.required_rad_s) {
     tell(v, {Ask::OneAxisAtATime});
     turns.one_at_a_time = true;
@@ -295,7 +297,7 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
                       fmt("%.2f; the result needs %.2f", s.correlation, s.required_correlation) + "). The check after Stop decides.");
   } else if (v.enough && s.agree_only_partly()) {
     v.notes.push_back("The board's motion and the IMU's agree only partly so far (" + fmt("%.2f; the result needs %.2f", s.correlation, s.required_correlation) +
-                      "). Turn more slowly and keep the whole board in the picture. The check after Stop decides.");
+                      "). Keep the whole board in the picture all the time: turn less far, or step back. The check after Stop decides.");
   }
   if (v.enough && s.accel_dynamic_rms < 0.2) {
     v.notes.push_back("The rig was turned but hardly moved: the rotation can be solved, the distance between camera and IMU only poorly.");

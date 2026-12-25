@@ -75,14 +75,20 @@ bool unusable(const engine::SlotStatus& s) {
   return std::any_of(s.issues.begin(), s.issues.end(), [](engine::SlotIssue i) { return not_valid(i, {}).unusable; });
 }
 
-QString how_to(CollectKind k) {
+// `place`: where to stand in step 2, for the camera and the board in use; none: not known.
+QString how_to(CollectKind k, const std::optional<engine::GuidePlace>& place) {
+  using namespace engine::recipe;
+  const auto n = [](double x) { return QString::number(x); };
   switch (k) {
     case CollectKind::CameraIntrinsics:
       return "Hold the board in front of the camera and show it in many places: the middle, every corner, near and far, "
              "and tilted. Hold it still for a moment at each place; pictures are taken by themselves.";
     case CollectKind::CameraImu:
-      return "Fix the board in place, point the camera at it and turn the rig back and forth about every axis, "
-             "keeping the whole board in view. Takes about a minute.\n\n"
+      return "Fix the board and stand " + (place ? metres(place->distance_m) + " from it" : QString("in front of it")) + ". Stay there and let the camera's view draw a circle " +
+             (place ? "on the board, " + n(std::round(100 * place->circle_m)) + " cm from the middle" : QString("as big as the board")) + ": once round in " + n(kRoundS) + " seconds, " +
+             n(kSlowestRoundS) + " at most, for " + n(kCircleForS) + " seconds. Then tilt the rig like a steering wheel, " + n(kTiltDeg) + " degrees to each side, there and back in " +
+             n(kTiltS) + " seconds, for " + n(kTiltForS) + " seconds, and push it " + n(100 * kPushM) + " cm forward and back meanwhile. Go on for " + n(kMinutes) +
+             " minutes, the circle the other way round each time. Keep the whole board in view.\n\n"
              "Use a short, fixed exposure: automatic exposure blurs the pictures and shifts their time.";
     case CollectKind::LidarImu:
       return "Stand where walls and corners are around the LiDAR. Turn the rig back and forth about every axis, starting and "
@@ -93,11 +99,12 @@ QString how_to(CollectKind k) {
 }
 
 // What stays in sight under the moving picture of the same: numbers, settings outside mscal and warnings have no picture.
-QString how_to_in_short(CollectKind k) {
+QString how_to_in_short(CollectKind k, const std::optional<engine::GuidePlace>& place) {
   switch (k) {
     case CollectKind::CameraIntrinsics: return "Show the board like this. Hold it still each time: pictures are taken by themselves.";
     case CollectKind::CameraImu:
-      return "Fix the board and turn the rig like this, for about a minute. Keep the whole board in view.";
+      return "Fix the board" + (place ? ", stand " + metres(place->distance_m) + " from it" : QString()) + " and turn the rig like this, for " +
+             QString::number(engine::recipe::kMinutes) + " minutes. Keep the whole board in view.";
     case CollectKind::LidarImu:
       return "Stand between walls and corners and turn the rig like this, for half a minute or more.\n"
              "Its result is a candidate: the checks can pass, its accuracy is not formally accepted.";
@@ -706,7 +713,7 @@ void SimplePage::show_idle() {
     view_->set_text("");
     return;
   }
-  view_->set_text(how_to(kind_));
+  view_->set_text(how_to(kind_, place_));
   for (const auto role : {model::SensorRole::Camera, model::SensorRole::Imu, model::SensorRole::Lidar}) {
     if (role == model::SensorRole::Camera && !engine::uses_camera(kind_)) continue;
     if (role == model::SensorRole::Imu && !engine::uses_imu(kind_)) continue;
@@ -716,7 +723,7 @@ void SimplePage::show_idle() {
       return say("Which sensor?", Tone::Attention, qs(f.error().message));
     }
   }
-  if (stage_ == Stage::Idle && start_->isEnabled()) view_->show_tour(kind_, how_to_in_short(kind_), exposure_in_short(kind_));  // else something comes before it
+  if (stage_ == Stage::Idle && start_->isEnabled()) view_->show_tour(kind_, how_to_in_short(kind_, place_), exposure_in_short(kind_));  // else something comes before it
   if (!s && camera_missing()) {
     const bool none = !slot(CollectKind::CameraIntrinsics);
     say("Camera first", Tone::Attention,
@@ -741,7 +748,7 @@ void SimplePage::show_idle() {
   };
   // The words the moving picture stands for.
   const auto in_words = [&] {
-    if (view_->touring()) set_details({how_to(kind_)});
+    if (view_->touring()) set_details({how_to(kind_, place_)});
   };
   const bool valid = s && s->reasons.empty();  // one that is not is spoken of first, below: whatever else there is to say is a note to it
   const auto cut_off = [](const engine::UnfinishedCollection& u) -> QString { return "The collection of " + qs(u.when) + (u.cut_off ? " was cut off." : " was closed before it was checked."); };
@@ -915,9 +922,9 @@ void SimplePage::start_or_stop() {
   }
   collector_ = std::move(c).value();
   shown_ = 0, compute_next_ = false, was_enough_ = false;
-  view_->set_text(how_to(kind_));
+  view_->set_text(how_to(kind_, place_));
   // The rig's movement goes on until the first picture is there. For the camera the band has a moving picture by then: one at a time.
-  if (engine::uses_imu(kind_)) view_->show_tour(kind_, how_to_in_short(kind_), exposure_in_short(kind_));
+  if (engine::uses_imu(kind_)) view_->show_tour(kind_, how_to_in_short(kind_, place_), exposure_in_short(kind_));
   set_stage(Stage::Collecting);
   timer_.start();
   poll();
@@ -1077,7 +1084,7 @@ void SimplePage::poll() {
 void SimplePage::show_status(const engine::CollectStatus& s) {
   collected_ = s.verdict.bars, too_short_ = s.verdict.too_short;
   show_bars(collected_);
-  if (view_->touring() && s.state != CollectState::Connecting && s.state != CollectState::Recording) view_->set_text(how_to(kind_));  // over, without a picture
+  if (view_->touring() && s.state != CollectState::Connecting && s.state != CollectState::Recording) view_->set_text(how_to(kind_, place_));  // over, without a picture
   view_->set_map(s.verdict.map);
   const bool now = s.state == CollectState::Recording;  // nothing to do any more after Stop
   view_->set_turns(s.verdict.turns, now ? s.verdict.ask.ask : engine::Ask::Other, kind_, now ? s.verdict.short_of : engine::Missing::Nothing);

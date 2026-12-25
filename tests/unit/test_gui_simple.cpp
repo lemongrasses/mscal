@@ -868,7 +868,7 @@ TEST(RigTours, ShowTheTurnsAndTheStops) {
     SCOPED_TRACE(engine::to_string(kind));
     const QString words = engine::uses_lidar(kind) ? "Stand between walls and corners and turn the rig like this, for half a minute or more.\n"
                                                      "Its result is a candidate: the checks can pass, its accuracy is not formally accepted."
-                                                   : "Fix the board and turn the rig like this, for about a minute. Keep the whole board in view.";
+                                                   : "Fix the board, stand 2.5 m from it and turn the rig like this, for 2 minutes. Keep the whole board in view.";
     const QString exposure = engine::uses_lidar(kind) ? "" : "Use a short, fixed exposure: automatic exposure blurs the pictures and shifts their time.";
     view.set_text("All of it in words."), view.show_tour(kind, words, exposure);
     EXPECT_TRUE(view.touring() && tour->isVisible() && tour->moving() && !view.tour().isVisible());
@@ -902,9 +902,39 @@ TEST(RigTours, ShowTheTurnsAndTheStops) {
         EXPECT_TRUE(p.save(QString("%1/tour_%2_%3.png").arg(dir, engine::to_string(kind)).arg(i, 2, 10, QChar('0'))));
       }
     }
-    EXPECT_EQ(said, engine::uses_lidar(kind) ? (std::set<QString>{"turn", "stop"}) : (std::set<QString>{"nod up and down", "turn left and right", "tilt sideways"}));
+    EXPECT_EQ(said, engine::uses_lidar(kind) ? (std::set<QString>{"turn", "stop"}) : (std::set<QString>{"draw a circle as big as the board", "tilt sideways, push forward and back"}));
     ASSERT_EQ(parts.size(), 3u);
-    EXPECT_TRUE(parts[0] != parts[1] && parts[1] != parts[2] && parts[0] != parts[2]);  // about another axis each time
+    EXPECT_TRUE(parts[0] != parts[1] && parts[1] != parts[2] && parts[0] != parts[2]);  // another movement each time
+    if (engine::uses_lidar(kind)) continue;
+    // Where to stand, once the camera and the board are known: the distance is drawn, and the circle as large on the board as it is from there.
+    tour->show_at(0.1);
+    const QImage example = tour->grab().toImage();
+    engine::GuidePlace place;
+    view.set_place(place);
+    const QImage measured = tour->grab().toImage();
+    EXPECT_NE(measured, example);
+    EXPECT_EQ(tour->now(), "draw a circle as big as the board");
+    if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) {
+      for (const QSize size : {QSize(360, 240), QSize(740, 580), QSize(1100, 800)}) {
+        view.resize(size);
+        QApplication::processEvents();
+        EXPECT_TRUE(tour->grab().save(QString("%1/tour_place_wide%2.png").arg(dir).arg(size.width())));
+      }
+      view.resize(740, 580);
+      tour->show_at(0.1);  // it may have moved on meanwhile
+    }
+    place.distance_m = 0.9, place.circle_m = 0.1025, place.shown_m = {1.47, 0.94};  // a wide lens
+    view.set_place(place);
+    EXPECT_NE(tour->grab().toImage(), measured);
+    EXPECT_EQ(tour->now(), "draw a circle on the board");
+    view.set_place({});
+    EXPECT_EQ(tour->grab().toImage(), example);
+    if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) {  // each beside the page's words for it
+      view.set_place(place), view.show_tour(kind, QString(words).replace("2.5 m", "0.9 m"), exposure), tour->show_at(0.1);
+      EXPECT_TRUE(tour->grab().save(QString("%1/tour_place_near.png").arg(dir)));
+      view.set_place({}), view.show_tour(kind, QString(words).remove(", stand 2.5 m from it"), exposure), tour->show_at(0.1);
+      EXPECT_TRUE(tour->grab().save(QString("%1/tour_place_none.png").arg(dir)));
+    }
   }
   view.set_text("Words.");
   EXPECT_FALSE(view.touring() || tour->moving());
@@ -1063,9 +1093,9 @@ TEST(CollectViewTurns, EachThingAskedForHasItsOwnMovement) {
   };
   const std::vector<Case> cases{
       {"more", with_next(known, 1), Ask::TurnMore, CollectKind::CameraImu, Does::Turn},
-      {"slower", with_next(known, 1), Ask::TurnSlower, CollectKind::CameraImu, Does::Slower},
-      {"slower_left_right", with_next(known, 2), Ask::TurnSlower, CollectKind::CameraImu, Does::Slower},
-      {"slower_sideways", with_next(known, 0), Ask::TurnSlower, CollectKind::CameraImu, Does::Slower},
+      {"less_far", with_next(known, 1), Ask::TurnLessFar, CollectKind::CameraImu, Does::LessFar},
+      {"less_far_left_right", with_next(known, 2), Ask::TurnLessFar, CollectKind::CameraImu, Does::LessFar},
+      {"sideways", with_next(known, 0), Ask::TurnMore, CollectKind::CameraImu, Does::Turn},
       {"one_by_one", known, Ask::OneAxisAtATime, CollectKind::CameraImu, Does::OneByOne},
       {"middle", known, Ask::KeepBoardInMiddle, CollectKind::CameraImu, Does::BoardInMiddle},
       {"every_axis", known, Ask::KeepTurning, CollectKind::CameraImu, Does::EveryAxis},
@@ -1108,7 +1138,9 @@ TEST(CollectViewTurns, EachThingAskedForHasItsOwnMovement) {
     EXPECT_GT(moments.size(), 10u);
     const bool all = c.does == Does::OneByOne || c.does == Does::EveryAxis;
     EXPECT_EQ(said.count("keep turning"), c.does == Does::Push ? 1u : 0u);  // or ENOUGH is lost
-    EXPECT_EQ(said.size(), c.does == Does::OneByOne || c.does == Does::Push ? 4u : all ? 3u : c.does == Does::StopsAndTurns ? 2u : 1u);
+    const bool circle = c.does == Does::BoardInMiddle;  // on the board, and then the tilt
+    EXPECT_EQ(said.size(), c.does == Does::OneByOne || c.does == Does::Push ? 4u : all ? 3u : circle || c.does == Does::StopsAndTurns ? 2u : 1u);
+    EXPECT_EQ(said.count("circle on the board"), circle ? 1u : 0u);
     EXPECT_EQ(said.count("then the next"), c.does == Does::OneByOne ? 1u : 0u);
     EXPECT_EQ(said.count("stop"), c.does == Does::StopsAndTurns ? 1u : 0u);
     // The verdict comes several times a second: the movement goes on.
@@ -1119,8 +1151,23 @@ TEST(CollectViewTurns, EachThingAskedForHasItsOwnMovement) {
     if (dir && *dir) EXPECT_TRUE(view.grab().save(QString("%1/view_%2.png").arg(dir, c.name)));
   }
   const auto takes = [&](const Case& c) { return view.set_turns(c.turns, c.ask, c.kind), picture.seconds(); };
-  EXPECT_GT(takes(cases[1]), 2 * takes(cases[0]));  // slower is seen to be slower ...
-  EXPECT_LT(takes(cases[7]), takes(cases[0]));      // ... and faster to be faster
+  // The camera turns as fast as the guide says, also when it is to turn less far: a smaller turn that is slower too does not reach what the check asks for
+  // (docs/evidence/turning_words.md). Until 2026-12-25 "more slowly" was asked for here, and drawn.
+  EXPECT_NEAR(takes(cases[0]), engine::recipe::kRoundS, 1e-9);
+  EXPECT_NEAR(takes(cases[1]), engine::recipe::kRoundS, 1e-9);
+  EXPECT_NEAR(takes(cases[3]), engine::recipe::kTiltS, 1e-9);
+  EXPECT_LT(3 * takes(cases[7]), takes(cases[10]));  // faster than the same turn when nothing is asked of its pace
+  // As far as the guide's circle goes from where one stands.
+  const auto quarter = [&](const Case& c) { return view.set_turns(c.turns, c.ask, c.kind), picture.show_at(0.25), picture.grab().toImage(); };
+  const QImage usual = quarter(cases[0]);
+  EXPECT_NE(quarter(cases[1]), usual);  // less far: the swing that is too wide stands beside it
+  EXPECT_EQ(quarter(cases[0]), usual);
+  engine::GuidePlace close;
+  close.circle_m = 0.1;
+  view.set_place(close), picture.show_at(0.25);
+  EXPECT_NE(picture.grab().toImage(), usual);
+  view.set_place({}), picture.show_at(0.25);
+  EXPECT_EQ(picture.grab().toImage(), usual);
 
   // How the IMU lies is not known: the camera's turns are drawn, without a letter; and a turn about an axis of the IMU is not drawn at all.
   view.set_turns(unknown, Ask::KeepTurning, CollectKind::CameraImu);
@@ -1132,7 +1179,7 @@ TEST(CollectViewTurns, EachThingAskedForHasItsOwnMovement) {
   EXPECT_EQ(picture.shown().letter, (std::array<int, 3>{1, 2, 0}));
   picture.show_at(0.1);
   EXPECT_NE(without, picture.grab().toImage());
-  view.set_turns(with_next(unknown, 0), Ask::TurnSlower, CollectKind::CameraImu);
+  view.set_turns(with_next(unknown, 0), Ask::TurnLessFar, CollectKind::CameraImu);
   EXPECT_FALSE(picture.isVisible());
   // Nothing else has one, and none is guessed from bars that are full.
   for (int a = 0; a <= static_cast<int>(Ask::CameraFirst); ++a) {
@@ -1350,7 +1397,7 @@ TEST(MissingPictures, StandBesideTheSentenceAndNeverInstead) {
                         {"turning", Missing::Turning, "Turn the rig more, about every axis."}, {"turning_y", Missing::Turning, turning, 1},
                         {"pushing", Missing::Pushing, "Move the rig more along every axis as well as turning it."},
                         {"gaps", Missing::ImuWithoutGaps, "The IMU's data keeps breaking off. Stop, check its cable and driver, close other programs and collect again."},
-                        {"whole_board", Missing::WholeBoard, "Camera and IMU do not show the same motion well enough: turn more slowly and keep the whole board in view."},
+                        {"whole_board", Missing::WholeBoard, "Camera and IMU do not show the same motion well enough. Keep the whole board in the picture all the time: turn less far, or step back."},
                         {"times", Missing::CommonTime, "Camera and IMU times do not overlap."}, {"times_lidar", Missing::CommonTime, "LiDAR and IMU times do not overlap.", {}, true}}) {
     SCOPED_TRACE(c.name);
     drawing->show_for(c.missing, c.axis, c.lidar), panel.set_hint(c.words);
@@ -1416,7 +1463,7 @@ class GuiSimpleAsks : public GuiSimple {
       engine::CollectStatus st;
       auto& v = st.verdict;
       v.ask = {ask}, v.turns = engine::CollectTurns();
-      const bool about_one = ask == Ask::TurnMore || ask == Ask::TurnSlower || ask == Ask::TurnFaster;
+      const bool about_one = ask == Ask::TurnMore || ask == Ask::TurnLessFar || ask == Ask::TurnFaster;
       if (about_one) v.ask.axis = v.turns->next = 1;
       if (kind == engine::CollectKind::CameraImu) v.turns->turn = {engine::RigTurn::SidewaysTilt, engine::RigTurn::Nod, engine::RigTurn::LeftRight};
       v.next = engine::sentence(v.ask);
@@ -1456,8 +1503,8 @@ TEST_F(GuiSimpleAsks, OfStep2) {
   using engine::Ask;
   using Does = TurnPicture::Does;
   walk(engine::CollectKind::CameraImu,
-       {{Ask::KeepBoardInMiddle, Does::BoardInMiddle}, {Ask::TurnMore, Does::Turn}, {Ask::TurnSlower, Does::Slower}, {Ask::OneAxisAtATime, Does::OneByOne}, {Ask::KeepTurning, Does::EveryAxis}, {Ask::SeeBoardMore, Does::BoardInMiddle}},
-       {Ask::PointAtBoard, Ask::KeepBoardInMiddle, Ask::TurnMore, Ask::TurnSlower, Ask::OneAxisAtATime, Ask::KeepTurning, Ask::SeeBoardMore, Ask::MoreWithoutGaps, Ask::ImuBreaksOff,
+       {{Ask::KeepBoardInMiddle, Does::BoardInMiddle}, {Ask::TurnMore, Does::Turn}, {Ask::TurnLessFar, Does::LessFar}, {Ask::OneAxisAtATime, Does::OneByOne}, {Ask::KeepTurning, Does::EveryAxis}, {Ask::SeeBoardMore, Does::BoardInMiddle}},
+       {Ask::PointAtBoard, Ask::KeepBoardInMiddle, Ask::TurnMore, Ask::TurnLessFar, Ask::OneAxisAtATime, Ask::KeepTurning, Ask::SeeBoardMore, Ask::MoreWithoutGaps, Ask::ImuBreaksOff,
         Ask::NotTheSameMotion, Ask::AgreeTooLittle, Ask::TimesApart, Ask::CameraFirst});
 }
 
@@ -1652,6 +1699,13 @@ TEST_F(GuiSimple, TooNearIsSaidUntilTheCircleHasRoom) {
   ASSERT_TRUE(open());
   b("simple_camera_imu")->click();
   const auto* view = page().findChild<CollectView*>();
+  ASSERT_TRUE(view->rig_tour().isVisible());
+  EXPECT_TRUE(view->rig_tour().words_fit());
+  b("simple_details")->click();
+  EXPECT_NE(text("simple_details_text").find("stand 2.0 m from it"), std::string::npos) << text("simple_details_text");  // for this lens, not the guide's 2.5
+  EXPECT_NE(text("simple_details_text").find("23 cm from the middle"), std::string::npos) << text("simple_details_text");
+  b("simple_details")->click();
+  shot("93_where_to_stand");
   const cv::Mat near = seen_grid(480, 300, 42), far = seen_grid(480, 300, 36);
   source([&](ScriptedDevice& d) {
     d.images.assign(40, near), d.more = {far};
@@ -1954,7 +2008,7 @@ TEST_F(GuiSimple, AResultThatFailedSaysEachThingToDoOnce) {
     page().show_result(mscal::testing::pose_run("camera_imu"), v);
     for (int i = 0; i < 10; ++i) QApplication::processEvents();
   };
-  const std::string slowly = "Camera and IMU do not show the same motion well enough: turn more slowly and keep the whole board in view.";
+  const std::string whole_board = "Camera and IMU do not show the same motion well enough. Keep the whole board in the picture all the time: turn less far, or step back.";
   const std::string push = "Also: Move the rig more along every axis as well as turning it";
   const auto notes = [&] { return text("simple_also") + "\n" + text("simple_notes"); };
   const auto* second = page().findChild<MissingPicture*>("simple_also_missing");
@@ -1962,7 +2016,7 @@ TEST_F(GuiSimple, AResultThatFailedSaysEachThingToDoOnce) {
     w_->resize(height == 1000 ? 1800 : 1280, height);
     show(306, 0.87);
     shot(("rig_" + std::to_string(height)).c_str());
-    EXPECT_EQ(text("simple_hint"), slowly);
+    EXPECT_EQ(text("simple_hint"), whole_board);
     EXPECT_EQ(notes().substr(0, notes().find("\n")), push + ".");
     EXPECT_TRUE(page().findChild<QLabel*>("simple_also")->isVisible());
     EXPECT_EQ(static_cast<int>(second->shown()), static_cast<int>(engine::Missing::Pushing));  // as the engine names it
@@ -1973,7 +2027,7 @@ TEST_F(GuiSimple, AResultThatFailedSaysEachThingToDoOnce) {
     EXPECT_EQ(notes().find("Move the rig", push.size()), std::string::npos) << notes();
   }
   show(40, 0.3);  // too short, and another motion altogether
-  EXPECT_EQ(text("simple_hint"), slowly + " Far too low: check that both are on the same rig.");
+  EXPECT_EQ(text("simple_hint"), whole_board + " Far too low: check that both are on the same rig.");
   EXPECT_EQ(notes().substr(0, notes().find("\n")), push + ", and record longer.");
   shot("rig_short");
   {  // the next thing said takes it away

@@ -505,8 +505,8 @@ TEST_F(CameraImuAreaTest, EachStreamIsTimedByItsOwnClockWhereThatRuns) {
     }
     return said;
   };
-  const std::string slower = refused(run, own[3]);
-  EXPECT_NE(slower.find("turn more slowly"), std::string::npos) << slower;
+  const std::string little = refused(run, own[3]);
+  EXPECT_NE(little.find("Keep the whole target in the picture all the time: turn less far, or step back."), std::string::npos) << little;
 
   // Validated as it is; an edit of the stamps alone, which the fingerprint does not cover, is noticed.
   auto v = engine_->validate(run.id, model::ValidationMode::Acceptance).value();

@@ -530,7 +530,7 @@ TEST(CollectResultTest, AFailedCheckIsSaidInPlainWords) {
   };
   const std::string little = ", which is less exact, and the board's motion and the IMU's agree too little. Collect again.";
   const std::string today = collect_advice(CollectKind::CameraImu, check("correlation_peak", S::Failed, 0.8, 0.9, ">=", ""));
-  EXPECT_NE(today.find("turn more slowly"), std::string::npos) << today;
+  EXPECT_NE(today.find("Keep the whole board in the picture all the time: turn less far, or step back."), std::string::npos) << today;
   EXPECT_EQ(said("", "its ROS stamp stands still", 0.8), "The IMU was timed by arrival (its ROS stamp stands still)" + little);
   EXPECT_EQ(said("its ROS stamp jumps", "", 0.8), "The camera was timed by arrival (its ROS stamp jumps)" + little);
   EXPECT_EQ(said("", "", 0.8), today);
@@ -641,14 +641,18 @@ TEST(CollectVerdictTest, CameraImuNamesTheWeakAxis) {
   EXPECT_FALSE(judge_camera_imu(s, 70).enough);
   EXPECT_NE(judge_camera_imu(s, 70).next.find("calibrate the camera first"), std::string::npos);
   s.intrinsics_adopted = true;
-  // Standing still lowers the mean, so it is said; fast turns that lose the board are not answered with "more" or "faster".
+  // Standing still lowers the mean, so it is said; fast turns that lose the board are not answered with "more", "faster" or "more slowly".
   EXPECT_TRUE(judge_camera_imu(s, 70).notes.empty());
   s.resting = true, s.pairs_looked_at = 80;
   ASSERT_EQ(judge_camera_imu(s, 70).notes.size(), 1u);
   EXPECT_NE(judge_camera_imu(s, 70).notes[0].find("until you press Stop"), std::string::npos);
   s.rate_rms[1] = 0.05, s.fast_turns_lost = true;
-  EXPECT_NE(judge_camera_imu(s, 70).next.find("more slowly, and for longer, about the IMU's y axis"), std::string::npos);
-  EXPECT_EQ(judge_camera_imu(s, 70).next.find("faster"), std::string::npos);
+  EXPECT_NE(judge_camera_imu(s, 70).next.find("less far about the IMU's y axis, but keep it quick"), std::string::npos);
+  for (const char* never : {"faster", "slow", "longer"}) EXPECT_EQ(judge_camera_imu(s, 70).next.find(never), std::string::npos) << never;
+  // A sideways tilt hardly moves the picture: there it is more that is missing.
+  s.turn[1] = RigTurn::SidewaysTilt;
+  EXPECT_EQ(judge_camera_imu(s, 70).next, "Turn the rig back and forth more about the IMU's y axis: tilt it sideways.");
+  s.turn[1] = RigTurn::Unknown;
   s.rate_rms[1] = 0.5, s.fast_turns_lost = s.resting = false;
   EXPECT_FALSE(judge_camera_imu(s, 30).enough);  // too short
   s.frames_in_area = 30;
@@ -742,7 +746,7 @@ TEST(CollectVerdictTest, ABoardOftenCutChangesTheAdviceAndNothingElse) {
   }
   // Cut now and then is not often: `often` alone counts.
   less.board = {50, 12, false};
-  EXPECT_EQ(static_cast<int>(judge_camera_imu(less, 70).ask.ask), static_cast<int>(Ask::TurnSlower));
+  EXPECT_EQ(static_cast<int>(judge_camera_imu(less, 70).ask.ask), static_cast<int>(Ask::TurnLessFar));
 }
 
 // KI-19: turning alone is not enough when the pictures do not follow the IMU. While collecting only what cannot belong together is refused.
@@ -775,7 +779,7 @@ TEST(CollectVerdictTest, CameraAndImuMustShowTheSameMotion) {
     const auto v = at(c, false);
     EXPECT_FALSE(v.enough);
     EXPECT_TRUE(has_bar(v));
-    EXPECT_NE(v.next.find("turn more slowly and keep the whole board in the picture"), std::string::npos) << v.next;
+    EXPECT_NE(v.next.find("Keep the whole board in the picture all the time: turn less far, or step back."), std::string::npos) << v.next;
     EXPECT_EQ(v.next.find("Settings"), std::string::npos);
   }
   EXPECT_TRUE(at(0.92, false).enough);
@@ -799,7 +803,7 @@ TEST(CollectVerdictTest, CameraAndImuMustShowTheSameMotion) {
   // By arrival because it has no stamps is no failed clock: as without.
   s.camera_clock.failed = false, s.camera_clock.reason = "it has no times of its own";
   EXPECT_TRUE(at(0.85, true).notes.empty());
-  EXPECT_NE(at(0.85, false).next.find("turn more slowly"), std::string::npos);
+  EXPECT_NE(at(0.85, false).next.find("turn less far, or step back"), std::string::npos);
   s.camera_clock = {};
   // With little turning the number says nothing: the turning is asked for.
   s.excitation[0] = 0.05, s.rate_rms[1] = 0.05;

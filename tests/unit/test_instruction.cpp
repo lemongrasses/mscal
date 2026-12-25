@@ -161,7 +161,7 @@ void camera_imu() {
   expect(but(differ(0.3)), Ask::NotTheSameMotion,
          "The camera and the IMU do not show the same motion. Check that both are fixed to this rig, and that the right camera and the right IMU are chosen in Settings.");
   expect(but(differ(0.7)), Ask::AgreeTooLittle,
-         "The board's motion and the IMU's agree too little. Collect again: turn more slowly and keep the whole board in the picture.");
+         "The board's motion and the IMU's agree too little. Collect again. Keep the whole board in the picture all the time: turn less far, or step back.");
   // A clock that failed is named instead. Below 0.5 it is still another motion: a clock alone does not do that.
   const auto fails = [&](const char* camera, const char* imu, double correlation) {
     return but([&](auto& o) {
@@ -184,11 +184,17 @@ void camera_imu() {
                                                     {RigTurn::LeftRight, ": turn it left and right"}, {RigTurn::SidewaysTilt, ": tilt it sideways"}};
   for (std::size_t a = 0; a < 3; ++a) {
     for (const auto& [turn, on_the_rig] : turns) {
-      for (const bool slower : {false, true}) {
+      for (const bool lost : {false, true}) {
         const RigTurn t = turn;
-        const auto v = but([&](auto& o) { o.rate_rms[a] = o.excitation[0] = 0.05, o.turn[a] = t, o.fast_turns_lost = slower; });
-        expect(v, slower ? Ask::TurnSlower : Ask::TurnMore,
-               std::string("Turn the rig back and forth ") + (slower ? "more slowly, and for longer, about the IMU's " : "more about the IMU's ") + axis[a] + " axis" + on_the_rig + ".");
+        const auto v = but([&](auto& o) { o.rate_rms[a] = o.excitation[0] = 0.05, o.turn[a] = t, o.fast_turns_lost = lost; });
+        // The board is lost in fast turning: less far and as quick, never slower or longer. While it is not known which turn an axis is, the same without a
+        // name for it: two of the three are such turns. The third, the sideways tilt, hardly takes the board out of the picture: once it is known, more is asked.
+        if (lost && t != RigTurn::SidewaysTilt) {
+          expect(v, Ask::TurnLessFar, std::string("Turn the rig less far about the IMU's ") + axis[a] + " axis, but keep it quick" + (*on_the_rig ? on_the_rig + std::string(", ") : ": ") +
+                                          "there and back in a little over a second, with the whole board in the picture.");
+        } else {
+          expect(v, Ask::TurnMore, std::string("Turn the rig back and forth more about the IMU's ") + axis[a] + " axis" + on_the_rig + ".");
+        }
         EXPECT_EQ(v.ask.axis, static_cast<int>(a));
         ASSERT_TRUE(v.turns.has_value());
         EXPECT_EQ(v.turns->next, v.ask.axis);
@@ -234,7 +240,7 @@ TEST(Instruction, EverySentenceHasItsName) {
   // What is missing has a name only where moving the board or the rig, or the data itself, is the matter.
   const std::map<Ask, Missing> missing{{Ask::TiltMore, Missing::Tilt}, {Ask::IntoCorner, Missing::Corners}, {Ask::IntoCornerToo, Missing::Corners},
       {Ask::CornerOnceMore, Missing::Corners}, {Ask::FurtherInCorner, Missing::Corners}, {Ask::MorePlaces, Missing::Area}, {Ask::CheckBoard, Missing::BoardThatFits},
-      {Ask::TurnMore, Missing::Turning}, {Ask::TurnSlower, Missing::Turning}, {Ask::TurnFaster, Missing::Turning}, {Ask::MoveAlongAxes, Missing::Pushing},
+      {Ask::TurnMore, Missing::Turning}, {Ask::TurnLessFar, Missing::Turning}, {Ask::TurnFaster, Missing::Turning}, {Ask::MoveAlongAxes, Missing::Pushing},
       {Ask::ImuBreaksOff, Missing::ImuWithoutGaps}, {Ask::MoreWithoutGaps, Missing::ImuWithoutGaps}, {Ask::MoreScansWithoutGaps, Missing::ImuWithoutGaps},
       {Ask::TimesApart, Missing::CommonTime}, {Ask::LidarTimesApart, Missing::CommonTime}, {Ask::AgreeTooLittle, Missing::WholeBoard}};
   for (int a = 0; a <= static_cast<int>(Ask::CameraFirst); ++a) {

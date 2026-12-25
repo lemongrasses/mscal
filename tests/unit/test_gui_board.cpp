@@ -245,7 +245,7 @@ TEST(BoardPictures, ShowTheBoardThatIsSet) {
   // Step 2: it stands before the camera.
   RigTour rig;
   rig.resize(739, 583);
-  rig.show_tour(false, "Fix the board and turn the rig like this, for about a minute. Keep the whole board in view.",
+  rig.show_tour(false, "Fix the board and turn the rig like this, for 2 minutes. Keep the whole board in view.",
                 "Use a short, fixed exposure: automatic exposure blurs the pictures and shifts their time.");
   std::vector<QImage> seen;
   for (const auto& [name, board] : boards) {

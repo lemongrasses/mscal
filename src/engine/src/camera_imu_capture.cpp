@@ -604,7 +604,7 @@ CameraImuCaptureStatus CameraImuCaptureSession::status(bool count_again) const {
                                     ? "Camera and IMU do not show the same motion (correlation %.2f, needs %.2f): are both on the same rig, and are these the right two streams?"
                                 : ask.ask == Ask::AgreeTooLittleByArrival
                                     ? "(Correlation %.2f, needs %.2f.)"
-                                    : "The target's motion and the IMU's agree too little (correlation %.2f, needs %.2f): turn more slowly, with the whole target in view.",
+                                    : "The target's motion and the IMU's agree too little (correlation %.2f, needs %.2f). Keep the whole target in the picture all the time: turn less far, or step back.",
                   st.correlation, st.least_correlation());
     hint(ask.ask == Ask::AgreeTooLittleByArrival ? sentence(ask) + " " + b : std::string(b), ask);
   }
