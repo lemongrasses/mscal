@@ -271,6 +271,16 @@ The program's own result comes out again: 2410.0 from the same 36 views. **Its s
 The thirds of the still ones lie 5 times further apart than their own errors allow (2 asked): **does not hold**. Near and far disagree by 52 px, which a flat board and one lens cannot do.
 With every corner of the board free (OpenCV): fx 2372, fy 2370 instead of 2404 and 2411, and the board 3.0 mm from a plane.
 
+**The 3379 pictures that the program did not use** (B2, `e70_prefer.py`, 13:07; poses free, middle and distortion held; spread from 10 s blocks):
+
+| Started from | Focal length they want | Halves of the recording |
+|---|---|---|
+| 2377.6 | 2380 +- 16 | 2359, 2384 |
+| 2410.0 | 2387 +- 14 | 2374, 2389 |
+| 2423.7 | 2386 +- 11 | 2375, 2388 |
+
+By the rule of B they do not choose between 2378 and 2410, and they speak against 2424. **They do not ask for 2410, the value made from 36 pictures of the same recording:** their middle is 2380 to 2387, where the accelerometer lies as well (2383). Half of them see the board tilted by less than 10 deg, which is why the spread is wide.
+
 ### Is the checkerboard's shape the reason for 2410? The rule, written at 08:00, before the parts are solved with a shape
 
 Known: the one solve above, and that on EuRoC a free bend pulled the focal length 1.2 % the wrong way. So one solve with a shape proves nothing. The shape here is the simple one of `joint_tool`: two heights, one along each side of the board, growing with the square of the distance from the middle. The parts are the four pairs above (halves and thirds of the still ones, near and far) and the program's halves.
