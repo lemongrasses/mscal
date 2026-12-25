@@ -42,3 +42,38 @@ If the focal length is wrong by a share, the distance along the view is wrong by
 **What it cannot say:** whether the accelerometer's own scale is right, which goes into the focal length one to one; what blur and corners found too far inside do at two distances.
 
 One session is timed first and reported before the rest is run. Not before the suite of KI-57.
+
+## What came out (12-25, 14:46)
+
+*Simulation. 60 sessions, 14:38 to 14:46; judged by `e89_two_distances_judge.py`, written while they ran and before any of their numbers was read.*
+
+**Said first, as the rule asks: from one distance the focal length is already found to 2.9 px (RMS), so there is little to gain.**
+
+**By the rule: not shown to be better. The guide and the recipe stay with one distance.**
+
+| | One, 2.3 m | Two, 2.0 and 2.8 m | *Guide, 2.5 m* |
+|---|---|---|---|
+| Error of the focal length found: middle; RMS; largest | -1.6; **2.9**; 4.9 px | +0.1; **2.0**; 4.5 px | *-1.8; 3.2; 5.4 px* |
+| The same with a 1 % too long one given (control) | -1.3; 2.8 | +0.2; 1.9 | *-1.5; 3.0* |
+| Camera's place, RMS, with the focal length found | 3.5 mm | 2.4 mm | *4.0 mm* |
+| Camera's place, RMS, true focal length held | 1.5 mm | 1.5 mm | *1.6 mm* |
+| Camera's place, RMS, 1 % too long one held | 22.1 mm | 22.5 mm | *24.0 mm* |
+| Sessions that meet the checks looked at: true; 1 % too long | 20; **20** | 20; **20** | *20; 20* |
+| Halves apart, middle: true; 1 % too long | 1.9; 2.0 mm | 2.1; **8.7** mm | *2.0; 2.1 mm* |
+
+| Condition | Asked | Found | Met |
+|---|---|---|---|
+| 1. nearer to the truth with Two | at least 15 of 20 | 14 | **no** |
+| 2. RMS against One | at most 0.70 | 0.67 | yes |
+| 3. place against One | at most 1.05 | 0.68 | yes |
+| 4. sessions that meet the checks looked at | not fewer than 20 | 20 | yes |
+| Control | within 0.1 % | 0.007 to 0.013 % | yes |
+
+- It missed by one session, and the typical error is a third smaller, as expected beforehand. That is a lead, not a result; the limits stay.
+- **A focal length 1 % too long puts the camera 22 to 24 mm off, and no check notices it.** That is the more important number ([KI-59](../known-issues.md)). In detail, by the gyro attitude method:
+  - turning, correlation, scale and halves pass in all 60 sessions, with the right focal length and with the wrong one; so does gravity in the 12 sessions in which it was read afterwards (15:06). Two distances show the error a little, the halves lie 9 instead of 2 mm apart, but the check allows 20.
+  - Another required check of the program, `residual_rms`, was **not** among those counted here. In the 12 sessions it is 0.105 to 0.127 rad/s where 0.05 is allowed, with the right focal length as with the wrong one (at most 2 % more). So none of these sessions would pass as a whole; the simulated corners jump more
+    from picture to picture than the rig's (0.02 to 0.03 there). It does not see the focal length either.
+  - Today's method is worse off: 9 to 13 mm with the right one, 47 to 54 mm with the wrong one. Its scale check fails in 58 of 60 sessions already with the right one; the 1 % moves its scale by 0.01.
+- The accelerometer finds that 1 % (24 px) in every session, whichever movement, when the board's size is held. So the way to notice it is the focal length by the accelerometer, not a second distance.
+- **What the simulation leaves out** weighs more than what it shows: here the accelerometer's scale is right and the corners' errors are drawn anew in every picture. On the rig a scale 0.1 % off is 2.4 px, and corners found too far inside the tags pull all pictures the same way. The three real recordings gave 5 to 7 px.

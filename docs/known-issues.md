@@ -17,6 +17,25 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-59 Camera + IMU: a focal length 1 % wrong puts the camera centimetres off, and no check notices it — open, counted 2026-12-25
+
+- **Who is touched:** every camera + IMU result, by either method. Step 2 takes the focal length from step 1 and holds it.
+- **Seen** (*simulated*, 60 sessions of 120 s from 2.0 to 2.8 m, a focal length 1 % too long, [here](evidence/camera_imu_two_distances.md)):
+
+  | | Camera's place, typical error (RMS): right focal length; 1 % too long | What the checks do |
+  |---|---|---|
+  | Turning from the gyro (`camera_imu.gyro_attitude`) | 1.5 to 1.6 mm; **22 to 24 mm** | turning, correlation, scale, halves pass in all 60 either way, gravity in the 12 in which it was read |
+  | The standard method (`camera_imu.accel_lever_arm`) | 9 to 13 mm; **47 to 54 mm** | its scale moves by 0.01 where 0.03 is allowed; it fails in 58 of 60 already with the right one |
+
+  `residual_rms` is over its limit in this simulation, right or wrong alike: the simulated corners jump more than the rig's. So no simulated session would pass as a whole. What the runs show is that no check tells the wrong focal length from the right one, not that such a recording passes.
+- **Why:** seen from one distance, a focal length that is too long and a camera that sits further back give the same pictures. The error is the distance divided by the focal length, about 1 mm per px from 2.5 m with the rig's lens (*calculated, and seen in the rig's recordings*).
+- **On the rig:** the three calibrations of step 1 differ by 46 px, so the place along the view is not known better than some centimetres, whatever step 2 says.
+- **What there is already:** the method "turning from the gyro" says so in its caution, and has a line without a limit, "Focal length in use, compared with the IMU" (`focal_and_board`), which looks for the focal length and the board's size at once. The standard method has neither.
+- **What would show it:** the accelerometer measures the distances too. With the board's size held it finds the 1 % in all 60 sessions, to 2 to 3 px (RMS, *simulated*, research script). On the rig it is weaker, 5 to 7 px, and it takes the accelerometer's own scale and the board's size as right: 0.1 % there is 2.4 px. How well the
+  existing line does was not looked at.
+- **Proposal, not built:** that comparison as an advisory row beside every camera + IMU result, with its uncertainty. Advisory, because it cannot tell a wrong focal length from a wrong scale of the accelerometer.
+- **Until then:** a good step 1 is what protects step 2. Two calibrations of step 1 that differ by more than about 10 px are a reason to record step 1 again (10 px are about 1 cm from 2.5 m, *calculated*).
+
 ## KI-58 Camera + IMU, `refine=ceres`: the refinement estimates the IMU's noise too low and so trusts the IMU too much — open, in 0.1.0 and 0.2.0~rc1, found 2026-12-25
 
 - **Who is touched:** only camera + IMU results calculated with the setting `refine` on `ceres`, as with KI-57, and also after the fix of KI-57.

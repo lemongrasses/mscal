@@ -7,7 +7,7 @@ from scipy.spatial.transform import Slerp
 def look(name, fast=.52):
     d = load(name); c = d["camera"]; k = c["intrinsics"]; K = np.array([[k["fx"], 0, k["cx"]], [0, k["fy"], k["cy"]], [0, 0, 1.]]); D = np.array(c["distortion"]["coefficients"], float); W_, H_ = c["width"], c["height"]; F = np.array(d["frame_t"]); P = [p for p in d["poses"] if len(p["ids"]) >= 48]; T = np.array([p["t"] for p in P]); all_ = np.array([p["t"] for p in d["poses"]])
     m = np.array(d["imu"]); l = solve(name, threads=2)["linear"]; w = np.interp(F + l["shift_s"], m[:, 0], np.linalg.norm(m[:, 1:4] - l["gyro_bias"], axis=1)); has = np.min(abs(all_[np.clip(np.searchsorted(all_, F)[:, None] + [-1, 0], 0, len(all_) - 1)] - F[:, None]), 1) < 1e-4
-    X = np.concatenate([np.array(p["X"]) for p in P[:200]]); a, b = X[:, :2].min(0), X[:, :2].max(0); Q = np.array([[a[0], a[1], 0], [b[0], a[1], 0], [b[0], b[1], 0], [a[0], b[1], 0]]); 
+    X = np.concatenate([np.array(p["X"]) for p in P[:200]]); a, b = X[:, :2].min(0), X[:, :2].max(0); Q = np.array([[a[0], a[1], 0], [b[0], a[1], 0], [b[0], b[1], 0], [a[0], b[1], 0]]);
     dt = np.diff(m[:, 0]); G = np.empty((len(m), 3, 3)); G[0] = np.eye(3); inc = Rot.from_rotvec((.5 * (m[1:, 1:4] + m[:-1, 1:4]) - l["gyro_bias"]) * dt[:, None]).as_matrix()
     for i in range(1, len(m)): G[i] = G[i - 1] @ inc[i - 1]
     G = Slerp(m[:, 0], Rot.from_matrix(G)); at = lambda x: G(np.clip(x + l["shift_s"], m[0, 0], m[-1, 0])).as_matrix(); RI = np.array(l["R_ci"]); pos = np.array([p["p_tc"] for p in P])

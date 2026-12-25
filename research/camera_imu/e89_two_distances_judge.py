@@ -5,7 +5,7 @@ from lab import B
 D = json.load(open(os.path.join(B, "out", "two_distances.json"))); S = range(100, 120); M = {"One": "2.3_2.3", "Two": "2.0_2.8", "Guide": "2.5_2.5"}
 R = {m: [D.get(f"{k}_{s}") for s in S] for m, k in M.items()}
 for m, r in R.items():
-    if None in r: print(f"{m}: {sum(x is None for x in r)} sessions missing"); 
+    if None in r: print(f"{m}: {sum(x is None for x in r)} sessions missing")
 if any(None in R[m] for m in M): sys.exit("not all sessions are there: nothing is decided")
 get = lambda m, w, k: np.array([x[w][k] for x in R[m]], float); rms = lambda v: float(np.sqrt(np.mean(np.square(v))))
 for m in M:
