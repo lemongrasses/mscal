@@ -16,7 +16,8 @@ Research. Nothing here adopts a calibration, changes a check or makes a recordin
 
 - **Why step 2 failed twice:** the board was cut off by the picture's edge in about half of the pictures, and a picture that shows only a small part of it gives a wrong attitude. By the rule written beforehand this is **named as the cause of the failed
   scale**. For the correlation it is most likely the cause too: with the pictures of the whole board alone it reads 1.000 and 0.999, but the second half of the rule was not met. The gravity of 204223 is not the board, it is today's method.
-- **What to do differently:** point at the middle of the board the whole time and walk around it, 2.3 to 2.6 m away, slanted views too; a shorter exposure, so that the board's white is clearly below the maximum (200 to 230 of 255). The board file stays as it is.
+- **What to do differently:** a smaller circle from further away. The view was swung 13 to 18 deg past the board's middle, twice what the guide asks, from about 1.9 m; there is room for 6. Stand 2.3 to 2.5 m away, circle by 5 deg, roll and push in between ([how to move](#how-to-move-in-step-2-1333)).
+  A shorter exposure as well, so that the white is not at the maximum: it cuts blur. The board file stays as it is.
 - **What limits the numbers is the camera's focal length,** 2378 to 2424 px in three calibrations: 0.8 mm forwards for each pixel. The accelerometer (about 2383) and the checkerboard pictures that the program did not use (2380 to 2387) both lean towards
   the upper half, about +90 mm forwards. That is a lean, not a result; the table stays as it was given.
 
@@ -161,7 +162,7 @@ By rule A:
 
 ### What a next recording must do differently (reconstruction from the poses, `e75_distance.py`)
 
-The board stood 1.83 m away and is 700 px high in a picture of 1200. That leaves 250 px above and below, which is 6 deg of tilting; sideways 14 deg. It went over the top in 25 % and over the bottom in 18 % of the pictures. The same movement 40 cm further back would show the whole board in 68 % instead of 50 %, 80 cm further back in 79 %. **Distance alone is not enough: the camera has to stay pointed at the middle of the board while the rig turns**, by moving around the board instead of turning on the spot. That also shows the board at a slant, which the focal length needs.
+The board stood 1.83 m away and is 700 px high in a picture of 1200. That leaves 250 px above and below, which is 6 deg of tilting; sideways 14 deg. It went over the top in 25 % and over the bottom in 18 % of the pictures. The same movement 40 cm further back would show the whole board in 68 % instead of 50 %, 80 cm further back in 79 %. **Distance alone is not enough: the camera has to stay pointed at the middle of the board while the rig turns**, by moving around the board instead of turning on the spot. That also shows the board at a slant, which the focal length needs. *(Taken back at 13:33: a smaller circle on the spot does it, see the end of this file.)*
 
 ## 204223, the second step 2 recording
 
@@ -342,4 +343,71 @@ It finds more of the board in all three, as gui-polish measured. But the corners
 | 12-24 204223 | 255 | 99 % | 0.65 px |
 | EuRoC | 255 | 100 % | 0.08 px, but its edges are sharp (1.0 px wide against 2.3 to 3.0) |
 
-*Calculated:* white that would read 300 to 400 but is cut off at 255 moves the middle of an edge blurred by 1.5 to 2 px by 0.4 to 1.2 px into the black. That is the size seen, and it explains why EuRoC with sharp edges has almost none. **A strong lead, not proof:** light, distance, board shape and day changed together. The proof is a recording of the same scene at two exposures.
+*Calculated:* white that would read 300 to 400 but is cut off at 255 moves the middle of an edge blurred by 1.5 to 2 px by 0.4 to 1.2 px into the black. That is the size seen, and it explains why EuRoC with sharp edges has almost none. **A strong lead, not proof** *(at 13:31: too much said, see below)***:** light, distance, board shape and day changed together. The proof is a recording of the same scene at two exposures.
+
+### Does it hold within one recording? The rule, written at 13:29, before a picture was looked at this way
+
+gui-polish measured overexposure on the preview and finds: EuRoC is at the limit in 98 to 100 % of its pictures and passes, and in shares of a tag's side its corners lie about as far inwards as the rig's. So the table above, which compares days, is weak: light, distance and blur changed together.
+Within one recording the board, the lens, the day and the exposure setting are the same. In 164403 and 165134 some pictures are at the limit and some are not.
+- Whole boards only. White is the middle value beside the tags' edges; "at the limit" 250 and more, "not" under 240. The inward shift is that of the single picture.
+- Every picture at the limit is paired with the one not at the limit whose tag side is within 3 px and whose turning speed is within 5 deg/s; the nearest one. A recording counts with 50 pairs or more.
+- **Supported** if the ones at the limit lie further inwards by 0.08 px or more (half of what lies between 153555 and 165134) in every recording that counts. **Not the main reason** if by under 0.04 px in every one. Else open.
+
+**Result (13:31, `e83_light_within.py`): open by the rule, and small where it shows.**
+
+| Recording | Pictures at the limit / not | Pairs (with so many others) | The ones at the limit lie further inwards by |
+|---|---|---|---|
+| 12-22 164403 | 332 / 694 | 172 (89) | 0.12 +- 0.03 px |
+| 12-22 165134 | 657 / 46 | 273 (28) | **0.05** +- 0.03 px |
+| 12-23 170834 | 1105 / 19 | 699 (17) | 0.12 +- 0.03 px |
+| the other five | all or none at the limit | - | cannot be asked |
+
+Like distance, like turning, like blur (edges 2.75 to 3.5 px). All three point the same way, one is under the 0.08 asked. So overexposure goes with 0.05 to 0.12 px, of the 0.3 to 0.7 px that are there. The pairs compare a little too bright with not quite: the last three recordings, brighter still, may have more of it. **"A strong lead" was too much.**
+
+**In one unit, measured twice** (`e83`, with lens and pose; `e84_side_pitch.py`, only a tag's side against the distance to its neighbour in the picture, no lens, no pose):
+
+| | Tag's side | Inwards at each corner, e83 / e84 | The same in shares of the side |
+|---|---|---|---|
+| EuRoC | 33 px | 0.05 / 0.05 px | 0.17 / 0.15 % |
+| 12-22 153555 | 81 px | 0.23 / 0.19 px | 0.27 / 0.23 % |
+| 12-22 164403 | 75 px | 0.29 / 0.26 px | 0.38 / 0.34 % |
+| 12-22 165134 | 83 px | 0.41 / 0.43 px | 0.56 / 0.52 % |
+| 12-23 170834 | 80 px | 0.49 / 0.50 px | 0.62 / 0.63 % |
+| 12-23 174713 | 80 px | 0.70 / 0.66 px | 0.83 / 0.83 % |
+| 12-24 203607 | 85 px | 0.68 / 0.68 px | 0.80 / 0.80 % |
+| 12-24 204223 | 85 px | 0.60 / 0.59 px | 0.69 / 0.70 % |
+
+The rig's numbers are gui-polish's (0.2 % on 153555, 0.6 to 0.9 %). EuRoC's is not: 0.15 to 0.17 % here, 0.6 % there. Also in shares EuRoC has less than any rig recording. Where the difference comes from is not known here.
+
+**What stays of the advice:** a shorter exposure is worth doing, since it cuts blur and takes the overexposure away. That overexposure is *the* reason for the inward corners is not shown, and it is not why step 2 failed: EuRoC is at the limit throughout and passes.
+
+## How to move in step 2 (13:33)
+
+**I advised to walk around the board instead of turning on the spot. That was reasoned, not tried, and it is taken back.**
+
+**What was done** (dataset replay, `e86_aim.py`; 95 % of the pictures with 48 corners or more, so in truth it was more):
+
+| | 174713 | 203607 | 204223 | The guide |
+|---|---|---|---|---|
+| Up and down past the board's middle | 13 deg | 14 deg | 13 deg | 6.5 deg |
+| Left and right | 15 deg | 18 deg | 13 deg | 6.5 deg |
+| Distance (middle) | 1.95 m | 1.83 m | 2.06 m | 2.5 m |
+| Beside the board's normal, nine tenths within | 6 deg | 8 deg | 9 deg | - |
+
+**The view was swung twice as wide as the guide asks, from nearer.** From 1.83 m there is room for 6 deg up and down before the board is cut.
+
+**What the geometry says** (*calculated*, `e85_movements.py`: hand unsteady by 0.8 deg, no pictures, no noise, nothing solved):
+
+| Movement | Whole board | Weakest turning (0.2 asked) | Camera |
+|---|---|---|---|
+| The guide's circle, 6.5 deg in 1.2 s, and roll with a push, at 1.83 / 2.07 / 2.3 / 2.5 m | 86 / 95 / 99 / 100 % | 0.27 rad/s | hardly moves |
+| Circle of 5 deg in 1.0 s, at 2.07 / 2.3 / 2.5 m | 100 % | 0.27 rad/s | hardly moves |
+| Only around the board, 30 cm to each side and up and down, once round in 2.5 s | 100 % | 0.22 rad/s | 0.76 m/s, 2.1 m/s2 |
+| The same, 50 cm in 4 s | 100 % | 0.22 rad/s | 0.79 m/s, 1.5 m/s2 |
+| The same, 30 cm in 5 s | 100 % | **0.11** | 0.39 m/s |
+| Walking left and right only, 50 cm in 6 s or 1 m in 12 s, with the roll | 100 % | **0.04** | 0.41 m/s |
+| The guide's circle while slowly walking 50 cm to each side in 20 s | 100 % | 0.27 rad/s | 0.14 m/s |
+
+Going around the board turns the camera only as fast as it goes round. For enough turning a person would have to swing the rig half a metre up, down and sideways at 0.8 m/s for two minutes. Walking left and right turns about one axis only.
+
+**Distance and focal length** (*derived*, and it agrees with the recordings): if the focal length is wrong by a share, every distance along the view is wrong by the same share, and all of it goes into the place of the camera. So one px of focal length moves the place by (distance / focal length): 0.81, 0.76 and 0.86 mm by calculation for the three recordings, 0.80, 0.78 and 0.85 mm seen. **From 2.3 m it is 0.97, from 2.5 m 1.05.** Moving sideways or around the board does not help against it. What can tell a wrong focal length from a wrong place is a change of the distance: the push forward and back, or a part from nearer and a part from further away.
