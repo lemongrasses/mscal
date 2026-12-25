@@ -2,6 +2,33 @@
 
 Research. Nothing here adopts a calibration, changes a check or makes a recording count. Evidence is labelled by type.
 
+## In short (2026-12-25, 13:08)
+
+**There is still no camera + IMU calibration to use.** The best set of numbers so far, from three recordings (12-23 174713, 12-24 203607 and 204223), none of which passed its checks:
+
+| | Best estimate | Not known better than |
+|---|---|---|
+| Camera from the IMU, forwards (IMU x) | +82 mm | 16 mm |
+| to the right (y) | +48 mm | 8 mm |
+| down (z) | -28 mm, so 28 mm up | 8 mm |
+| Rotation from exactly parallel axes | 1.0, -0.1, 0.3 deg | 0.2, 0.3, 0.3 deg |
+| Time shift | -21.6 ms | 0.3 ms |
+
+- **Why step 2 failed twice:** the board was cut off by the picture's edge in about half of the pictures. A picture that shows only a small part of it gives a wrong attitude. With the pictures of the whole board alone the correlation reads 1.000 and 0.999.
+- **What to do differently:** point at the middle of the board the whole time and walk around it, 2.3 to 2.6 m away, slanted views too; a shorter exposure, so that the board's white is clearly below the maximum (200 to 230 of 255). The board file stays as it is.
+- **What limits the numbers is the camera's focal length,** 2378 to 2424 px in three calibrations: 0.8 mm forwards for each pixel. The accelerometer speaks for about 2383.
+
+### What stays unknown without a new recording
+
+| Question | Why these recordings cannot answer it | What would |
+|---|---|---|
+| The focal length, to better than about 20 px | Three calibrations differ by 46 px. Parts of last evening's checkerboard recording differ by 88 px, so it does not decide between them | Step 1 again, sharp and not overexposed, many slanted views, near and far; best with both boards on the same day |
+| Is the checkerboard bent? | The test on shape met one of its three conditions | A ruler held along its edges and diagonals, and a photograph of the gap |
+| Is overexposure why the corners lie inside the tags? | Light, distance, blur and board changed together | Two still recordings of the same scene, one overexposed, one not |
+| Does a good step 2 pass every check? | Neither recording is good | The next step 2, made as above |
+| Is the time shift the same every day? | 170834 was timed by arrival, so only two days can be compared (within 0.33 ms) | Comes with every further recording |
+| Why the crossings of the tag lines are found on only 65 % | Not looked into further, since the rule asked for 80 % | Sharper pictures may settle it by themselves |
+
 ## Written before the step 2 recordings were seen
 
 Known so far, from the rig's session (real hardware, program 0.2.0~rc1 on the rig, not run by me): step 1 with the checkerboard passed (fx 2409.97, stated focal error 0.09 %) and is in use. Step 2 with the AprilGrid failed twice: 203607 and 204223, correlation 0.804 and 0.838 (0.9 asked), scale distance 0.085 and 0.074 (0.03), gravity 0.212 and 0.172 m/s2 (0.1), halves 0.39 deg / 1.8 ms / 17 mm and 1.07 deg / 7.1 ms / 127 mm. By the [choice rule](camera_imu_choice_rule.md) neither counts for the choice of the method (correlation under 0.9). Their lever arms (50.8 and 59.5 mm) were told to me before step `count` was run.
