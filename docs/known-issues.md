@@ -17,18 +17,22 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
-## KI-56 On a busy disk a killed recording loses more than one flush interval — open, seen once 2026-12-25
+## KI-58 Camera + IMU, `refine=ceres`: the refinement estimates the IMU's noise too low and so trusts the IMU too much — open, in 0.1.0 and 0.2.0~rc1, found 2026-12-25
 
-- The recorder says that a crash loses at most one flush interval (`recorder.hpp`: `flush_interval_s`, 1 s unless set). Seen once on this PC, in a trial that ran the time-dependent tests with their files on the PC's data disk,
-  while other programs wrote there (7.9 GB in that pass of 89 s, disk busy about half of the time):
-  - `Devices.AKilledRecordingLosesAtMostOneFlushIntervalAndIsRecovered`: the last IMU row on disk was 1.19 s older than the kill. The test sets a flush interval of 0.25 s and allows 0.75 s.
-  - `e2e_record_recover`: 1 IMU row was left where the test expects over 200, of about 2 s at 200 Hz.
-  - Both folders were recovered, with rows and files consistent. What was lost is the end of the recording.
-- In the other nine passes of that trial, five of them with the files on the system disk, no disk was busy over 21 % and both tests passed. Recordings here have generated pictures; no camera, no Jetson, no rig recording.
-- Likely cause, by reading `recorder.cpp` only: the thread that writes the rows also waits for the disk at each flush (`fdatasync` for two files of every stream, then `capture.json`), and takes no sample meanwhile. The
-  samples wait in memory, and a kill loses them. So the loss is the flush interval plus the time the flush takes. Not measured: how long a flush took there.
-- Not known: how long a flush takes on the disk the Jetson records to, with a camera at full rate.
-- Nothing was changed for it. Open: measure the time of a flush and keep the longest in `capture.json`; then decide whether the waiting belongs in a thread of its own, or whether the promise has to be worded differently.
+- **Who is touched:** only camera + IMU results calculated with the setting `refine` on `ceres`, as with KI-57, and also after the fix of KI-57.
+- **Seen** (*synthetic* with noise, 40 s, 200 Hz, 16 runs): how many times too low the estimate is, against the noise put in (1.7e-4 rad/s and 2.0e-3 m/s², per square root of Hz):
+
+  | | Before the fix of KI-57 | After it |
+  |---|---|---|
+  | Gyro | 5 to 180 times | 8 to 180 times |
+  | Accelerometer | 1.1 to 1.7 times | 2 to 12 times |
+
+- **What it costs, as far as seen:** the turning. It gets worse with the fix of KI-57, 0.022° before and 0.031° after (RMS). **That loss belongs here and not to the fix:** with the noise held at the values put in it is 0.022° before and
+  0.023° after, and the time shift 0.91 ms before and 0.06 ms after.
+- **Real recordings:** not known, as their true noise is not. On two of the rig the accelerometer's estimate fell to a third and a quarter with the fix of KI-57; whether the lower value is nearer to the truth cannot be said.
+- **Likely cause, by reading only** (`vi_refine.cpp`, the end of every outer pass): the noise is taken from what is left over after the fit, divided by the number of links between pictures. Every picture's attitude, place and speed is free and
+  takes up part of the noise, and nothing allows for that. A value that is too low makes the next pass follow the IMU more closely, which leaves over even less.
+- **Next:** a trial on a branch of its own, its rule written before the run. Nothing was changed for it.
 
 ## KI-57 Camera + IMU, `refine=ceres`: the refinement turned every acceleration by the attitude half a sample too early — in 0.1.0 and 0.2.0~rc1, fixed in the next version, found 2026-12-25
 
@@ -47,12 +51,27 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   | *Dataset replay*, rig 170834, 100 Hz, no reference | halves 8.9 mm apart | halves 7.3 mm apart; the result moves by 0.04°, 1.9 mm, 0.26 ms |
 
   With noise only the time shift is clearly nearer (in 14 of 16). Place and turning are not: nearer in 9 and in 7 of 16, and the turning's typical error is larger. That loss is not the fix: with the IMU's noise held at its true value the turning is
-  0.022° before and 0.023° after, and the time shift 0.91 ms before and 0.06 ms after. It comes from the refinement's own estimate of the IMU's noise, which is too low, before the fix and after it. **That is open.**
+  0.022° before and 0.023° after, and the time shift 0.91 ms before and 0.06 ms after. It comes from the refinement's own estimate of the IMU's noise, which is too low, before the fix and after it. **That is open: KI-58.**
   On the real recordings the result moves by 2 mm at most: less than what is not known about these results anyway, and on EuRoC not towards the reference. The simulation is what shows the fault.
 - **Fixed** in `camera_imu.accel_lever_arm` 1.7.2: the mean acceleration is turned by the attitude in the middle of its interval. Without `refine` the version changes no number. Test:
   `CameraImuRefine.CleanDataGiveTheTrueLeverArmAndShift`; it fails without the fix.
+- **Not changed:** the derivatives of place and speed by the gyro's and the accelerometer's bias still use the attitude at the start of the interval. They act only within a pass, as the biases are integrated again in every pass. The exact ones for the
+  accelerometer's bias were tried: 0.01 mm at most in simulation. Those for the gyro's were not tried.
 - **A stored refined result says nothing about it by itself.** The run keeps its version, 1.7.1 or older, but the advice "run the task again" comes only with a changed version of the *checks*, and those did not change. Whoever has such a result
   in use: calculate it again.
+
+## KI-56 On a busy disk a killed recording loses more than one flush interval — open, seen once 2026-12-25
+
+- The recorder says that a crash loses at most one flush interval (`recorder.hpp`: `flush_interval_s`, 1 s unless set). Seen once on this PC, in a trial that ran the time-dependent tests with their files on the PC's data disk,
+  while other programs wrote there (7.9 GB in that pass of 89 s, disk busy about half of the time):
+  - `Devices.AKilledRecordingLosesAtMostOneFlushIntervalAndIsRecovered`: the last IMU row on disk was 1.19 s older than the kill. The test sets a flush interval of 0.25 s and allows 0.75 s.
+  - `e2e_record_recover`: 1 IMU row was left where the test expects over 200, of about 2 s at 200 Hz.
+  - Both folders were recovered, with rows and files consistent. What was lost is the end of the recording.
+- In the other nine passes of that trial, five of them with the files on the system disk, no disk was busy over 21 % and both tests passed. Recordings here have generated pictures; no camera, no Jetson, no rig recording.
+- Likely cause, by reading `recorder.cpp` only: the thread that writes the rows also waits for the disk at each flush (`fdatasync` for two files of every stream, then `capture.json`), and takes no sample meanwhile. The
+  samples wait in memory, and a kill loses them. So the loss is the flush interval plus the time the flush takes. Not measured: how long a flush took there.
+- Not known: how long a flush takes on the disk the Jetson records to, with a camera at full rate.
+- Nothing was changed for it. Open: measure the time of a flush and keep the longest in `capture.json`; then decide whether the waiting belongs in a thread of its own, or whether the promise has to be worded differently.
 
 ## KI-55 LiDAR + IMU: with more than the usual three odometry passes a long recording can end in a wrong path — in 0.2.0~rc1, fixed in the next version, found 2026-12-25
 

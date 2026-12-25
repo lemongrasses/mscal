@@ -226,7 +226,7 @@ through a run of the program):
   Before the fix one of the 16 broke the test's own limit for the time shift (1.08 ms, limit 1), from the perturbed start; after it none did.
 - **The loss in turning is not the fix, it is the estimate of the IMU's noise** (the same 16 runs, a private copy with the noise held at what was put in): turning 0.022 before and 0.023 after, lever arm 1.49 and 1.64 mm (after nearer in 7 of 16),
   time shift 0.913 and 0.056 ms (nearer in 16 of 16).
-- **Open, found with it:** the refinement estimates the IMU's noise from its own residuals, and too low, so it trusts the IMU too much. Gyro: 5 to 180 times too low before, 8 to 180 after. Accelerometer: 1.1 to 1.7 times before, **2 to 12 times
+- **Open, found with it (KI-58):** the refinement estimates the IMU's noise from its own residuals, and too low, so it trusts the IMU too much. Gyro: 5 to 180 times too low before, 8 to 180 after. Accelerometer: 1.1 to 1.7 times before, **2 to 12 times
   after**, as the fault no longer adds to the residuals. The estimate was not changed here.
 - On the rig the accelerometer's estimated noise falls to a third and a quarter with the fix. Part of it was the fault; that the lower value is the right one is not shown, see the point above.
 - The comparisons of methods stand as they are: they rest on differences larger than 2 mm, or say that no difference is shown. Differences under 2 mm between "refined" and another method (TUM-VI: 0.9 to 2.0 mm) are not safe
