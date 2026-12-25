@@ -57,9 +57,18 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - **What it costs, as far as seen:** the turning. It gets worse with the fix of KI-57, 0.022° before and 0.031° after (RMS). **That loss belongs here and not to the fix:** with the noise held at the values put in it is 0.022° before and
   0.023° after, and the time shift 0.91 ms before and 0.06 ms after.
 - **Real recordings:** not known, as their true noise is not. On two of the rig the accelerometer's estimate fell to a third and a quarter with the fix of KI-57; whether the lower value is nearer to the truth cannot be said.
-- **Likely cause, by reading only** (`vi_refine.cpp`, the end of every outer pass): the noise is taken from what is left over after the fit, divided by the number of links between pictures. Every picture's attitude, place and speed is free and
-  takes up part of the noise, and nothing allows for that. A value that is too low makes the next pass follow the IMU more closely, which leaves over even less.
-- **Next:** a trial on a branch of its own, its rule written before the run. Nothing was changed for it.
+- **Cause, confirmed in simulation** (`vi_refine.cpp`, the end of every outer pass): the noise is taken from what is left over after the fit, divided by the number of links between pictures. Every picture's attitude, place and speed is free and takes up part of the
+  noise, and nothing allows for that. A value that is too low makes the next pass follow the IMU more closely, which leaves over even less.
+- **A cure was tried on 2026-12-25** (rule written first, [here](evidence/camera_imu_refine_noise.md)): the leftover compared with what it should be after such a fit, corners, gyro and accelerometer together. *Synthetic*, 32 new sessions:
+
+  | | Today | With the cure | With the true noise |
+  |---|---|---|---|
+  | Gyro's and accelerometer's noise too low by (middle) | 18.9 and 4.6 times | 1.02 and 1.00 times | 1 |
+  | Turning, typical error (RMS) | 0.0195° | 0.0145° | 0.0145° |
+
+- **On real recordings the cure missed its rule and is dropped** (*dataset replay*, second trial the same day; the first one's own code had given up silently there). EuRoC: turning off by 0.119° instead of 0.021°. TUM-VI: the time shift gets worse by 0.05 to 0.10 ms, over the limit on three of four. The place gets no worse on any
+  of the five. There the estimate does not settle but jumps from pass to pass; why is not known. The program is unchanged; the change is kept as a patch in `research/camera_imu/`.
+- **Open.**
 
 ## KI-57 Camera + IMU, `refine=ceres`: the refinement turned every acceleration by the attitude half a sample too early — in 0.1.0 and 0.2.0~rc1, fixed in the next version, found 2026-12-25
 

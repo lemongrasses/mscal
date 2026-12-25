@@ -1,0 +1,237 @@
+KI-58, second trial of 2026-12-25 (docs/evidence/camera_imu_refine_noise.md): right in simulation, MISSED on real recordings, dropped. Not built. The first trial's program was this without the free_blocks, the messages and the check for a single answer.
+
+--- a/src/algorithms/src/camera_imu/vi_refine.cpp
++++ b/src/algorithms/src/camera_imu/vi_refine.cpp
+@@ -5,6 +5,8 @@
+ #include <algorithm>
+ #include <chrono>
+ #include <cmath>
++#include <cstdio>
++#include <random>
+ #include <thread>
+ 
+ #include <opencv2/calib3d.hpp>
+@@ -12,6 +14,8 @@
+ #ifdef MSCAL_HAVE_CERES
+ #include <ceres/ceres.h>
+ #include <ceres/rotation.h>
++#include <Eigen/Dense>
++#include <Eigen/SparseCholesky>
+ #endif
+ 
+ namespace mscal::algorithms::camera_imu {
+@@ -237,6 +241,98 @@
+   return true;
+ }
+ 
++// The IMU's noise from what the fit left over (KI-58). Every picture's attitude, place and speed is free and takes up a part of the
++// noise, with an IMU better than the pictures nearly all of it; so the sums of squares are compared with what they would be, not with
++// their number. Whitened residuals at the solution: w = P e, P = I - J N^-1 J^T, N = J^T J. The sum over the corners, over the rotation
++// parts and over the translation parts is w^T B^T B w each, and its mean is the sum over the three noises (corners, gyro, accelerometer)
++// of factor * trace(B P D P B^T), D = that noise's covariance in e. Three equations, three factors (Helmert's variance components).
++// The traces: means over a few random vectors of +1 and -1, the same in every run.
++struct ImuLink {
++  ceres::ResidualBlockId id = nullptr;
++  std::array<double, 81> L{};
++  Mat9 cov_g, cov_a;  // of density 1
++};
++// free_blocks: the parameters that count. The speed of a picture without an IMU link to a neighbour is left out by the caller: nothing
++// fixes it, and with it N has no inverse. Returns an empty text when it was estimated, else why not: never go on without saying so.
++// gyro, accel: the variances found against the assumed ones. The corners' goes along because a small error of it would go into theirs.
++std::string short_text(double v) {
++  char t[32];
++  std::snprintf(t, sizeof t, "%.2e", v);
++  return t;
++}
++
++std::string imu_noise_factors(ceres::Problem& problem, const std::vector<ceres::ResidualBlockId>& corners, const std::vector<ImuLink>& links, const std::vector<double*>& free_blocks,
++                              double fg, double fa, int threads, double* gyro, double* accel, bool* stopped) {
++  using Mat9e = Eigen::Matrix<double, 9, 9, Eigen::RowMajor>;
++  using Vec = Eigen::VectorXd;
++  ceres::Problem::EvaluateOptions eo;
++  eo.residual_blocks = corners;
++  for (const auto& l : links) eo.residual_blocks.push_back(l.id);
++  eo.parameter_blocks = free_blocks;
++  eo.num_threads = threads;
++  ceres::CRSMatrix crs;
++  std::vector<double> residuals;
++  if (links.empty()) return "no links";
++  if (!problem.Evaluate(eo, nullptr, &residuals, nullptr, &crs)) return "the residuals could not be evaluated";
++  const Eigen::SparseMatrix<double> J = Eigen::Map<const Eigen::SparseMatrix<double, Eigen::RowMajor>>(
++      crs.num_rows, crs.num_cols, static_cast<Eigen::Index>(crs.values.size()), crs.rows.data(), crs.cols.data(), crs.values.data());
++  const Eigen::SparseMatrix<double> N = J.transpose() * J;
++  const Eigen::SimplicialLLT<Eigen::SparseMatrix<double>> chol(N);
++  if (chol.info() != Eigen::Success) return "the equations have no single answer";
++  const Eigen::Index first = 2 * static_cast<Eigen::Index>(corners.size());
++  struct Parts {
++    Eigen::Matrix<double, 3, 9> rot;
++    Eigen::Matrix<double, 6, 9> trans;
++    Mat9e gyro, accel;  // the noises' covariance, whitened
++  };
++  std::vector<Parts> parts;
++  const Eigen::Map<const Vec> w(residuals.data(), static_cast<Eigen::Index>(residuals.size()));
++  Eigen::Vector3d sums(w.head(first).squaredNorm(), 0, 0);
++  for (std::size_t i = 0; i < links.size(); ++i) {
++    const Eigen::Map<const Mat9e> L(links[i].L.data()), Cg(links[i].cov_g.val), Ca(links[i].cov_a.val);
++    const Eigen::LLT<Eigen::Matrix3d> r(Cg.topLeftCorner<3, 3>());
++    const Eigen::LLT<Eigen::Matrix<double, 6, 6>> t(Ca.bottomRightCorner<6, 6>());
++    if (r.info() != Eigen::Success || t.info() != Eigen::Success) return "a link's covariance has no root";
++    const Mat9e back = L.triangularView<Eigen::Upper>().solve(Mat9e::Identity());  // whitened -> plain
++    parts.push_back({r.matrixL().solve(back.topRows<3>()), t.matrixL().solve(back.bottomRows<6>()), fg * fg * L * Cg * L.transpose(), fa * fa * L * Ca * L.transpose()});
++    const Eigen::Matrix<double, 9, 1> wi = w.segment<9>(first + 9 * static_cast<Eigen::Index>(i));
++    sums += Eigen::Vector3d(0, (parts.back().rot * wi).squaredNorm(), (parts.back().trans * wi).squaredNorm());
++  }
++  std::mt19937 rng(58);
++  constexpr int kDraws = 24;
++  const auto sign = [&] { return (rng() >> 31) != 0 ? 1.0 : -1.0; };
++  Eigen::Matrix3d mean = Eigen::Matrix3d::Zero();  // rows: corners, rotation, translation; columns: corners, gyro, accelerometer
++  for (int d = 0; d < kDraws; ++d) {
++    for (int row = 0; row < 3; ++row) {
++      Vec y = Vec::Zero(J.rows());
++      if (row == 0) for (Eigen::Index k = 0; k < first; ++k) y[k] = sign();
++      for (std::size_t i = 0; row > 0 && i < links.size(); ++i) {
++        Eigen::Matrix<double, 6, 1> z;
++        for (int k = 0; k < 6; ++k) z[k] = sign();
++        y.segment<9>(first + 9 * static_cast<Eigen::Index>(i)) = row == 1 ? Eigen::Matrix<double, 9, 1>(parts[i].rot.transpose() * z.head<3>()) : Eigen::Matrix<double, 9, 1>(parts[i].trans.transpose() * z);
++      }
++      const Vec b = J.transpose() * y;
++      y -= J * chol.solve(b);
++      mean(row, 0) += y.head(first).squaredNorm() / kDraws;
++      for (std::size_t i = 0; i < links.size(); ++i) {
++        const Eigen::Matrix<double, 9, 1> yi = y.segment<9>(first + 9 * static_cast<Eigen::Index>(i));
++        mean(row, 1) += yi.dot(parts[i].gyro * yi) / kDraws, mean(row, 2) += yi.dot(parts[i].accel * yi) / kDraws;
++      }
++    }
++  }
++  // Scaled first: the three sums are of very different size.
++  const Eigen::Vector3d scale = mean.rowwise().sum().cwiseInverse();
++  const Eigen::FullPivLU<Eigen::Matrix3d> lu(scale.asDiagonal() * mean);
++  if (!lu.isInvertible()) return "the three noises cannot be told apart";
++  const Eigen::Vector3d x = lu.solve(scale.cwiseProduct(sums));
++  // A noise too small to be seen beside the others can come out below zero: then a tenth of the assumed variance, and the next pass looks again.
++  constexpr double kLeast = 0.1;
++  if (!std::isfinite(x[1]) || !std::isfinite(x[2])) return "the three equations have no answer";
++  *stopped = x[1] < kLeast || x[2] < kLeast;
++  *gyro = std::max(x[1], kLeast), *accel = std::max(x[2], kLeast);
++  return {};
++}
++
+ }  // namespace
+ 
+ bool vi_refine_available() { return true; }
+@@ -285,6 +381,8 @@
+   const double f = 0.5 * (in.cam.fx + in.cam.fy);
+   double sigma_px = 1.0, fg = 1e-3, fa = 1e-2;  // starting scales, re-estimated every outer pass
+   out.threads = opt.threads > 0 ? opt.threads : static_cast<int>(std::max(1u, std::thread::hardware_concurrency()));
++  int estimated = 0;
++  bool last_stopped = false;
+   for (int outer = 0; outer < opt.outer_iterations; ++outer) {
+     // Pre-integration at the current shift and biases; gyro rates at the frame times.
+     std::vector<Preint> pre(n);
+@@ -306,17 +404,19 @@
+     ceres::Problem problem;
+     double Rci0[9];
+     flat(R_ci, Rci0);
++    std::vector<ceres::ResidualBlockId> corner_blocks;
+     for (const auto& o : obs) {
+       auto* c = new ReprojCost;
+       for (int k = 0; k < 3; ++k) c->X[k] = o.X[k], c->e1[k] = o.e1[k], c->e2[k] = o.e2[k], c->omega[k] = omega[o.frame][k];
+       c->f = f / sigma_px;  // whitened: residual / sigma
+       flat(R[o.frame], c->Ri0);
+       std::copy(Rci0, Rci0 + 9, c->Rci0);
+-      problem.AddResidualBlock(new ceres::AutoDiffCostFunction<ReprojCost, 2, 3, 3, 3, 3, 3, 1>(c),
++      corner_blocks.push_back(problem.AddResidualBlock(new ceres::AutoDiffCostFunction<ReprojCost, 2, 3, 3, 3, 3, 3, 1>(c),
+                                new ceres::HuberLoss(opt.huber_px / sigma_px), dR[o.frame].data(), P[o.frame].data(),
+-                               V[o.frame].data(), dRci, tci, ds);
++                               V[o.frame].data(), dRci, tci, ds));
+     }
+-    std::size_t links = 0;
++    std::vector<ImuLink> linked;
++    std::vector<char> used(n, 0);
+     for (std::size_t i = 0; i + 1 < n; ++i) {
+       if (!pre[i].ok) continue;
+       auto* c = new ImuCost;
+@@ -334,10 +434,14 @@
+         delete c;
+         continue;
+       }
+-      problem.AddResidualBlock(new ceres::AutoDiffCostFunction<ImuCost, 9, 3, 3, 3, 3, 3, 3, 3, 3, 3>(c), nullptr,
++      ImuLink l;
++      std::copy(c->L, c->L + 81, l.L.begin());
++      l.cov_g = pre[i].cov_g, l.cov_a = pre[i].cov_a;
++      l.id = problem.AddResidualBlock(new ceres::AutoDiffCostFunction<ImuCost, 9, 3, 3, 3, 3, 3, 3, 3, 3, 3>(c), nullptr,
+                                dR[i].data(), P[i].data(), V[i].data(), dR[i + 1].data(), P[i + 1].data(), V[i + 1].data(),
+                                Bg, Ba, G);
+-      ++links;
++      linked.push_back(l);
++      used[i] = 1;
+     }
+     ceres::Solver::Options so;
+     // Sparse backend: Eigen (the fetched build) or SuiteSparse (e.g. Ubuntu's apt build), else dense.
+@@ -392,43 +496,31 @@
+     double sc = 0;
+     for (double r : rp) sc += std::min(r, cap) * std::min(r, cap);
+     sigma_px = std::max(std::sqrt(sc / static_cast<double>(rp.size()) / 2.0), 1e-3);  // per axis
+-    double srot = 0, strans = 0;
+-    std::size_t nl = 0;
+-    for (std::size_t i = 0; i + 1 < n; ++i) {
+-      if (!pre[i].ok) continue;
+-      // Whitened residuals with the factors used in this pass, split into rotation / translation parts.
+-      const Preint Pq = preintegrate(in.imu, in.poses[idx[i]].t + shift, in.poses[idx[i + 1]].t + shift, bg, ba);
+-      if (!Pq.ok) continue;
+-      const cv::Vec3d rr = [&] {
+-        cv::Vec3d w;
+-        cv::Rodrigues(Pq.dR.t() * R[i].t() * R[i + 1], w);
+-        return w;
+-      }();
+-      const cv::Vec3d rv = R[i].t() * (v[i + 1] - v[i] - g * Pq.dt) - Pq.dv;
+-      const cv::Vec3d rpp = R[i].t() * (p[i + 1] - p[i] - v[i] * Pq.dt - 0.5 * g * Pq.dt * Pq.dt) - Pq.dp;
+-      double cr[3][3], ct[6][6];
+-      for (int a = 0; a < 3; ++a) {
+-        for (int b = 0; b < 3; ++b) cr[a][b] = Pq.cov_g(a, b);
+-      }
+-      for (int a = 0; a < 6; ++a) {
+-        for (int b = 0; b < 6; ++b) ct[a][b] = Pq.cov_a(3 + a, 3 + b);
+-      }
+-      cv::Mat Cr(3, 3, CV_64F, cr), Ct(6, 6, CV_64F, ct), Cri, Cti;
+-      if (cv::invert(Cr, Cri, cv::DECOMP_SVD) == 0 || cv::invert(Ct, Cti, cv::DECOMP_SVD) == 0) continue;
+-      cv::Mat r3 = (cv::Mat_<double>(3, 1) << rr[0], rr[1], rr[2]);
+-      cv::Mat r6 = (cv::Mat_<double>(6, 1) << rv[0], rv[1], rv[2], rpp[0], rpp[1], rpp[2]);
+-      srot += cv::Mat(r3.t() * Cri * r3).at<double>(0) / 3.0;    // ~ fg^2 when consistent
+-      strans += cv::Mat(r6.t() * Cti * r6).at<double>(0) / 6.0;  // ~ fa^2 (gyro part neglected)
+-      ++nl;
+-    }
+-    if (nl > 0) {
+-      const double fg_new = std::sqrt(srot / static_cast<double>(nl)), fa_new = std::sqrt(strans / static_cast<double>(nl));
+-      out.imu_whitened_rms = std::sqrt(0.5 * (srot / (fg * fg) + strans / (fa * fa)) / static_cast<double>(nl));
+-      if (std::isfinite(fg_new) && fg_new > 0) fg = fg_new;
+-      if (std::isfinite(fa_new) && fa_new > 0) fa = fa_new;
++    // Only for the estimate, not for the solver above: the speeds that a link fixes, and everything else.
++    std::vector<double*> free_blocks;
++    std::size_t alone = 0;
++    std::vector<char> tied(n, 0);
++    for (std::size_t i = 0; i + 1 < n; ++i) if (used[i]) tied[i] = tied[i + 1] = 1;
++    for (std::size_t i = 0; i < n; ++i) {
++      free_blocks.push_back(dR[i].data()), free_blocks.push_back(P[i].data());
++      if (tied[i]) free_blocks.push_back(V[i].data());
++      else ++alone;
++    }
++    for (double* b : {dRci, tci, ds, Bg, Ba, G}) free_blocks.push_back(b);
++    double qg = 1, qa = 1;
++    bool stopped = false;
++    const std::string why = imu_noise_factors(problem, corner_blocks, linked, free_blocks, fg, fa, out.threads, &qg, &qa, &stopped);
++    if (why.empty()) {
++      out.imu_whitened_rms = std::sqrt(0.5 * (qg + qa));  // 1 when the noise assumed is the noise found
++      fg *= std::sqrt(qg), fa *= std::sqrt(qa);
++      ++estimated;
++      last_stopped = stopped;
+     }
+-    out.imu_links = links;
++    out.message += (outer == 0 ? "" : "; ") + ("pass " + std::to_string(outer + 1)) + (why.empty() ? (stopped ? " estimated, at the lower stop" : " estimated") : " NOT ESTIMATED: " + why) + ", gyro " + short_text(fg) + " accelerometer " + short_text(fa) + ", " + std::to_string(alone) + " without a link";
++    out.imu_links = linked.size();
+   }
++  out.message = "noise estimated in " + std::to_string(estimated) + " of " + std::to_string(opt.outer_iterations) + " passes" + (last_stopped ? ", LAST AT THE LOWER STOP" : "") + " (" + out.message + ")";
++  std::fprintf(stderr, "KI-58: %s\n", out.message.c_str());  // trial only
+   out.ok = true;
+   out.R_ci = R_ci;
+   out.t_ci = t_ci;
