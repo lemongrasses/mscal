@@ -31,10 +31,12 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   - **But the better lens then fails** (`distortion_monotonic`), while the wrong one passes. The same with the AprilGrid, on both cameras. (The left camera's checkerboard run with k3 did not start, a fault of my script.)
   - That k3 matters on this lens was known ([evidence](evidence/camera_intrinsics.md)). New is that the wrong result passes every check.
 - **Cause on the rig: which pictures count, not k3** (k3 moves the focal length by less than 1 px on all three recordings).
-  - The program leaves out pictures that fit more than 3 times worse than the middle one. Here that is 5 %, mostly between 165 and 188 s, where the rig moved twice as fast. **They move the focal length by 10 to 20 px** (research solve; on the program's own pictures it gives the program's result to 0.1 px).
+  - The program leaves out pictures that fit more than 3 times worse than the middle one. Here that is 5 %, mostly between 164 and 189 s. ~~There the rig moved twice as fast.~~ (wrong, see the correction) **They move the focal length by 10 to 20 px** (research solve; on the program's own pictures it gives the program's result to 0.1 px).
   - Which of the two values is right is not known. An honest error is about ±10 px (blocks of 10 s); the rig stated 0.09 %, 2 px, for its 2410 px.
   - On the AprilGrid recordings the same rule moves less than 1 px.
-  - **Not separated yet:** whether those pictures are bad (movement, exposure), or show something true that the still ones cannot. The 162 pictures chosen by hand on 12-11 were not looked at.
+  - **Corrected 2026-12-25, 18:25: they are the steepest views of the board, not fast ones.** Below 20 degrees of tilt at most 1 % is left out, beyond 25 degrees 34 to 45 %. In the picture they move more slowly than the rest (47 against 155 px/s), and the misfit does not grow with speed. In two of the five stretches there are other pictures of nearly the same pose, seconds away: they show the same misfit pattern (0.95 alike), about half as large. For the other three there are none to compare. So at least a good part of it is no chance error: the program's model (flat board, this lens) does not fit steep views, and the rule then leaves them out, though they say much about the focal length.
+  - **The checkerboard is probably not flat** (*calculated from pictures, not measured by ruler*). Solved for on its own, the shape comes out much alike on 12-11 and 12-24. At the edges, out of the plane: 0.8 and 1.2 mm along x, 0.5 and 0.8 mm the other way along y, and a twist of 1.3 and 1.1 mm at the corners; in the plane 0.35 mm shorter in x and longer in y. Both days used the same camera, so an error of the lens model could take part in this. With the shape, the steep views of 12-11 fit much better (0.46 to 0.61 px, then 0.24); on 12-24 about half of their misfit stays, not explained.
+  - **The shape does not settle the focal length.** With it, 12-11 gives 2403 ± 6 px and 12-24 2375 ± 5; without it 2427 and 2388. The two days stay about 28 px apart, not explained. On 12-11 the program left out only 3 of 162 pictures, so the rule is not the reason for its 2424 px.
 - **Why no check sees it:** the held-out pictures come from the same recording and share its fault. The stated error takes corners as independent, and the model as right.
 - **Raising `max_views` is no cure.** Rig: 141 pictures still give 2407 px; 150 take 3 to 7 minutes. EuRoC's checkerboard with 200 and 400 was not solved within 10 minutes (one thread each, low priority).
 - **What the owner can do today for the next step 1 recording:**
@@ -43,7 +45,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   |---|---|
   | Record step 1 **twice**, and compare the focal lengths. More than about 10 px apart: record again | *Calculated* (KI-59): 10 px are about 1 cm. It does not catch a fault that both recordings share |
   | If possible use the AprilGrid once and the checkerboard once | *Measured:* on EuRoC two boards showed the fault. The rig's boards differ by 15 to 25 px today, so a difference there is expected and not explained |
-  | Move slowly **to the very end** of the recording | *Measured* on 12-24: the fast part is what the result hangs on. That slow movement cures it is *reasoned* |
+  | **Keep tilting the board steeply, as the recipe asks** (corrected 2026-12-25, 18:25; before: "move slowly to the very end", which had no ground) | *Measured* on 12-24: the steep views decide the focal length |
   | Do not take "passed" or the stated error as proof | *Measured*, the table above |
   | Leave `estimate_k3` off for the rig's lens | *Measured:* no effect there |
 
