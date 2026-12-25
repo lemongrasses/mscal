@@ -18,6 +18,7 @@ namespace mscal {
 namespace {
 
 namespace fs = std::filesystem;
+using algorithms::lidar_imu::OdometryMap;
 using algorithms::lidar_imu::OdometryParams;
 using algorithms::lidar_imu::refine_odometry;
 using algorithms::lidar_imu::run_odometry;
@@ -63,15 +64,25 @@ void odometry_case(const fs::path& dir, double rotation_speed) {
     s.time_s = c.time_s;
     return s;
   };
-  for (const bool deskew : {false, true}) {
+  // Both ways, without and with de-skew; and the map of the surroundings with a reach that is much shorter than the path, so that scans leave it.
+  struct Way {
+    const char* name;
+    OdometryMap map;
+    bool deskew;
+    double reach_m;
+  };
+  for (const auto& [name, map, deskew, reach] : {Way{"last scans, no de-skew", OdometryMap::LastScans, false, 100}, Way{"last scans", OdometryMap::LastScans, true, 100},
+                                                 Way{"surroundings, no de-skew", OdometryMap::Surroundings, false, 100},
+                                                 Way{"surroundings", OdometryMap::Surroundings, true, 100}, Way{"surroundings, 1 m", OdometryMap::Surroundings, true, 1}}) {
+    SCOPED_TRACE(name);
     OdometryParams p;
-    p.deskew = deskew;
+    p.map = map, p.deskew = deskew, p.map_reach_m = reach;
     if (const char* v = std::getenv("MSCAL_LI_VOXEL")) p.source_voxel_m = std::atof(v);
     if (const char* v = std::getenv("MSCAL_LI_CELL")) p.cell_m = std::atof(v);
     if (const char* v = std::getenv("MSCAL_LI_PASSES")) p.passes = std::atoi(v);
     if (const char* v = std::getenv("MSCAL_LI_MAP")) p.map_scans = std::atoi(v);
     auto poses = run_odometry(t, load, p);
-    if (deskew && std::getenv("MSCAL_LI_ORACLE")) {  // diagnostic: refinement from the true trajectory
+    if (deskew && map == OdometryMap::LastScans && std::getenv("MSCAL_LI_ORACLE")) {  // diagnostic: refinement from the true trajectory
       std::vector<algorithms::lidar_imu::ScanPose> truth(frames.size());
       for (std::size_t k = 0; k < frames.size(); ++k) {
         cv::Matx33d R;
@@ -91,9 +102,10 @@ void odometry_case(const fs::path& dir, double rotation_speed) {
       failed += poses[k].pair_ok ? 0 : 1;
       cv::Matx33d Ra, Rb;
       cv::Vec3d pa, pb;
-      // Scan k is stamped at scene time 0.2 + k / rate on the LiDAR clock; true time adds the shift.
-      scene.pose(0.2 + (k - 1) / scene.lidar_rate + scene.shift_s, &Ra, &pa);
-      scene.pose(0.2 + k / scene.lidar_rate + scene.shift_s, &Rb, &pb);
+      // The first scan is stamped at scene time 0.2 on the LiDAR clock; true time adds the shift. A pose says its own time.
+      scene.pose(0.2 + poses[k - 1].t + scene.shift_s, &Ra, &pa);
+      scene.pose(0.2 + poses[k].t + scene.shift_s, &Rb, &pb);
+      EXPECT_LT(cv::norm(poses[k].R_wl.t() * poses[k].R_wl - cv::Matx33d::eye()), 1e-6);
       const cv::Matx33d Rla = Ra * scene.R_il, Rlb = Rb * scene.R_il;
       const cv::Vec3d la = Ra * scene.t_il + pa, lb = Rb * scene.t_il + pb;
       const cv::Matx33d rel_true = Rla.t() * Rlb;
@@ -110,9 +122,9 @@ void odometry_case(const fs::path& dir, double rotation_speed) {
     }
     std::sort(rot_err.begin(), rot_err.end());
     std::sort(pos_err.begin(), pos_err.end());
-    std::printf("deskew %d: %zu pairs, %zu failed; relative rotation error median %.4f max %.4f deg, translation median %.2f max %.2f mm,"
+    std::printf("%s: %zu pairs, %zu failed; relative rotation error median %.4f max %.4f deg, translation median %.2f max %.2f mm,"
                 " path length ratio %.4f\n",
-                deskew, poses.size() - 1, failed, rot_err[rot_err.size() / 2], rot_err.back(), pos_err[pos_err.size() / 2] * 1e3,
+                name, poses.size() - 1, failed, rot_err[rot_err.size() / 2], rot_err.back(), pos_err[pos_err.size() / 2] * 1e3,
                 pos_err.back() * 1e3, len / len_true);
     EXPECT_EQ(failed, 0u);
     // Regression guards (16 beams x 512 columns, 1 cm range noise).
@@ -170,10 +182,11 @@ TEST_F(LidarImu, TimeShiftFromTrueAndOdometryPoses) {
     return s;
   };
   const auto poses = run_odometry(t, load, OdometryParams{});
+  std::vector<double> t_odo;
   std::vector<cv::Matx33d> R_odo;
-  for (const auto& p : poses) R_odo.push_back(p.R_wl.t());
-  for (const auto& [name, Rs] : {std::make_pair("true poses", R_true), std::make_pair("odometry", R_odo)}) {
-    const auto rates = algorithms::camera_imu::camera_rates(t, Rs, 1e9);
+  for (const auto& p : poses) t_odo.push_back(p.t), R_odo.push_back(p.R_wl.t());
+  for (const auto& [name, ts, Rs] : {std::make_tuple("true poses", t, R_true), std::make_tuple("odometry", t_odo, R_odo)}) {
+    const auto rates = algorithms::camera_imu::camera_rates(ts, Rs, 1e9);
     const auto sh = algorithms::camera_imu::estimate_shift(rates, gyro, 0.1);
     const auto rot = algorithms::camera_imu::estimate_rotation(rates, gyro, sh.shift_s);
     std::printf("%-10s shift %.3f ms (true %.1f), peak %.5f, rotation error %.4f deg, residual %.4f rad/s\n", name, sh.shift_s * 1e3,
@@ -208,16 +221,19 @@ TEST_F(LidarImu, RotationsStayRotationsOverManyPasses) {
     }
     return s;
   };
-  OdometryParams p;
-  p.passes = 5;  // the most that odometry_passes allows
-  p.source_voxel_m = 0.5;
-  const auto poses = run_odometry(t, load, p);
-  ASSERT_EQ(poses.size(), kScans);
-  double off = 0;
-  for (const auto& q : poses) off = std::max(off, cv::norm(q.R_wl.t() * q.R_wl - cv::Matx33d::eye()));
-  std::printf("%zu scans, %d passes: |R'R - 1| at most %.2g; last pose %.3f deg off\n", kScans, p.passes, off,
-              angle_deg(poses.front().R_wl.t() * poses.back().R_wl, turn(0).t() * turn(kScans - 1)));
-  EXPECT_LT(off, 1e-12);
+  for (const auto map : {OdometryMap::LastScans, OdometryMap::Surroundings}) {
+    OdometryParams p;
+    p.map = map;
+    p.passes = 5;  // the most that odometry_passes allows
+    p.source_voxel_m = 0.5;
+    const auto poses = run_odometry(t, load, p);
+    ASSERT_EQ(poses.size(), kScans);
+    double off = 0;
+    for (const auto& q : poses) off = std::max(off, cv::norm(q.R_wl.t() * q.R_wl - cv::Matx33d::eye()));
+    std::printf("%s, %zu scans: |R'R - 1| at most %.2g; last pose %.3f deg off\n", map == OdometryMap::LastScans ? "last scans, 5 passes" : "surroundings", kScans, off,
+                angle_deg(poses.front().R_wl.t() * poses.back().R_wl, turn(0).t() * turn(kScans - 1)));
+    EXPECT_LT(off, 1e-12);
+  }
 }
 
 TEST_F(LidarImu, OdometryProgressCountsEveryPass) {
@@ -234,7 +250,8 @@ TEST_F(LidarImu, OdometryProgressCountsEveryPass) {
   ds.record.streams[1].stream = "imu0", ds.record.streams[1].sensor_id = "imu", ds.record.streams[1].kind = "imu";
   const auto algorithm = algorithms::Registry::builtin().algorithm("lidar_imu.odometry_alignment");
   ASSERT_TRUE(algorithm);
-  for (const auto& settings : {model::Json::object(), model::Json{{"odometry_passes", 1}}, model::Json{{"deskew", false}}}) {
+  for (const auto& settings : {model::Json::object(), model::Json{{"odometry_map", "surroundings"}}, model::Json{{"odometry_map", "last_scans"}, {"odometry_passes", 1}},
+                               model::Json{{"odometry_map", "last_scans"}, {"deskew", false}}}) {
     SCOPED_TRACE(settings.dump());
     run.settings = settings;
     std::vector<double> share;
@@ -349,6 +366,30 @@ TEST_F(LidarImuE2E, RecoversKnownExtrinsicAndTimeOffset) {
   auto ex = engine_->export_slot(slot, opts);
   ASSERT_TRUE(ex.ok()) << ex.error().to_string();
   EXPECT_TRUE(fs::exists(opts.out_dir / "lidar_imu.yaml"));
+}
+
+// KI-52: with the quick circling of step 2 the old way drew the swings too wide, and the distance to the IMU came out centimetres wrong, passed or
+// not. The same recording both ways. Regression guards, not acceptance tolerances.
+TEST_F(LidarImuE2E, QuickCirclingIsNotDrawnTooWide) {
+  testing::LidarImuScene scene;
+  scene.quick_circling = true;
+  scene.beams = 32, scene.columns = 1024, scene.duration_s = 34;
+  const auto off_mm = [&](const std::string& name, const model::Json& settings, model::Outcome* outcome) {
+    const auto r = run(scene, name, settings);
+    EXPECT_EQ(r.status, model::RunStatus::Succeeded) << r.message;
+    const auto& tj = r.result["T_imu_lidar"]["translation"];
+    const double mm = 1e3 * cv::norm(cv::Vec3d(tj[0].get<double>(), tj[1].get<double>(), tj[2].get<double>()) - scene.t_il);
+    *outcome = engine_->validate(r.id, model::ValidationMode::Acceptance).value().outcome;
+    std::printf("%s: place off %.1f mm, rotation %.3f deg, time shift %.2f ms (true %.1f), scale %.4f, gravity %.3f, halves %s: %s\n", name.c_str(), mm,
+                angle_deg(mat(r.result["T_imu_lidar"]["rotation"]), scene.R_il), 1e3 * r.result["timeshift_lidar_imu_s"].get<double>(), 1e3 * scene.shift_s,
+                r.diagnostics["accel"].value("trajectory_scale", 0.0), r.diagnostics["accel"]["gravity_norm_m_s2"].get<double>(), r.diagnostics["segments"].dump().c_str(),
+                model::to_string(*outcome).c_str());
+    return mm;
+  };
+  model::Outcome now{}, before{};
+  EXPECT_LT(off_mm("surroundings", model::Json{{"odometry_map", "surroundings"}}, &now), 10);
+  EXPECT_EQ(now, model::Outcome::Passed);
+  EXPECT_GT(off_mm("last_scans", model::Json::object(), &before), 25);  // the scene does show the fault
 }
 
 TEST_F(LidarImuE2E, SingleAxisRotationDoesNotPass) {

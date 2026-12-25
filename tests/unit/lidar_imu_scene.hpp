@@ -36,6 +36,10 @@ struct LidarImuScene {
   bool single_axis = false;  // rotate about the IMU z axis only (rotation not observable)
   double imu_gap_s = 0, imu_gap_period_s = 2;  // the IMU loses this long at the start of every period
   double imu_gaps_from_s = 0;                  // from here on
+  // The turning of step 2 (docs/guide/collect.md) instead: quick circling of 6.5 deg, once round in 1.2 s, for 10 s, then tilting sideways with
+  // a push of 0.2 m for 7 s, and again, circling the other way round; at a varying speed and with some unrest, as by hand. The rig turns about
+  // a point 0.5 m behind the IMU. This is the turning that KI-52 was found with.
+  bool quick_circling = false;
   double rotation_speed = 1.0;  // scales the rotation's time axis (angular rates x this), not the translation
 
   LidarImuScene() {
@@ -48,6 +52,21 @@ struct LidarImuScene {
 
   // IMU pose in the world (room) frame: p_w = R_wi p_i + p_wi.
   void pose(double t, cv::Matx33d* R, cv::Vec3d* p) const {
+    if (quick_circling) {
+      const auto gate = [](double x) { return 1.0 / (1.0 + std::exp(-x / 0.15)); };
+      const double u = std::fmod(t, 17.0), tilt = gate(u - 10.0) * gate(15.5 - u), circle = 1.0 - tilt;
+      const double a = 6.5 * CV_PI / 180, b = 15 * CV_PI / 180, round = 2 * CV_PI / 1.2 * t + 0.5 * std::sin(1.9 * t) + 0.3 * std::sin(3.1 * t + 1.0);
+      const double way = std::fmod(t + 4.0, 34.0) < 17.0 ? 1.0 : -1.0;  // it changes while the rig tilts
+      cv::Matx33d around, across;
+      cv::Rodrigues(cv::Vec3d(0, way * circle * a * std::sin(round), circle * a * std::cos(round)), around);
+      cv::Rodrigues(cv::Vec3d(tilt * b * std::sin(2.33 * t + 0.6 * std::sin(1.3 * t)), 0, 0), across);
+      const cv::Vec3d unrest(std::sin(4.1 * t), std::sin(5.3 * t + 1), std::sin(4.7 * t + 2));
+      cv::Matx33d hand;
+      cv::Rodrigues(0.02 * unrest, hand);
+      *R = around * across * hand;
+      *p = cv::Vec3d(tilt * 0.2 * std::sin(2 * CV_PI * 0.45 * t), 0, 1.5) + *R * cv::Vec3d(0.5, 0, 0);
+      return;
+    }
     *p = {0.6 * std::sin(0.7 * t), 0.5 * std::sin(0.9 * t + 1.0), 1.5 + 0.25 * std::sin(1.3 * t + 2.0)};
     t *= rotation_speed;
     const cv::Vec3d th = single_axis ? cv::Vec3d(0, 0, 0.9 * std::sin(0.9 * t + 1.0))
@@ -55,6 +74,13 @@ struct LidarImuScene {
     cv::Rodrigues(th, *R);
   }
   cv::Vec3d acceleration_w(double t) const {
+    if (quick_circling) {
+      constexpr double h = 1e-3;
+      cv::Matx33d R;
+      cv::Vec3d a, b, c;
+      pose(t - h, &R, &a), pose(t, &R, &b), pose(t + h, &R, &c);
+      return (a - 2 * b + c) * (1.0 / (h * h));
+    }
     return {-0.6 * 0.49 * std::sin(0.7 * t), -0.5 * 0.81 * std::sin(0.9 * t + 1.0), -0.25 * 1.69 * std::sin(1.3 * t + 2.0)};
   }
   cv::Vec3d gyro_true(double t) const {  // body angular velocity, central difference of R_wi

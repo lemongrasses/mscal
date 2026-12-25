@@ -42,6 +42,10 @@ Result<Settings> parse(const Json& j) {
     s.odo.source_voxel_m = j.value("source_voxel_m", 0.25);
     s.odo.cell_m = j.value("cell_m", 0.6);
     s.odo.deskew = j.value("deskew", true);
+    const std::string map = j.value("odometry_map", std::string("last_scans"));
+    if (map != "surroundings" && map != "last_scans") return make_error("settings.invalid", "odometry_map must be surroundings or last_scans");
+    s.odo.map = map == "surroundings" ? OdometryMap::Surroundings : OdometryMap::LastScans;
+    s.odo.map_reach_m = j.value("map_reach_m", 100.0);
     s.odo.passes = j.value("odometry_passes", 3);
     s.odo.map_scans = j.value("map_scans", 10);
   } catch (const std::exception& e) {
@@ -50,6 +54,7 @@ Result<Settings> parse(const Json& j) {
   if (!(s.max_shift_s > 0 && s.max_shift_s <= 1.0)) return make_error("settings.invalid", "max_shift_s must be in (0, 1]");
   if (!(s.window_s >= 0.1 && s.window_s <= 5.0)) return make_error("settings.invalid", "window_s must be in [0.1, 5]");
   if (!(s.odo.source_voxel_m > 0.02 && s.odo.cell_m > 0.1)) return make_error("settings.invalid", "voxel / cell sizes too small");
+  if (!(s.odo.map_reach_m >= 1)) return make_error("settings.invalid", "map_reach_m must be 1 or more");
   if (s.odo.passes < 1 || s.odo.passes > 5) return make_error("settings.invalid", "odometry_passes must be 1..5");
   if (s.odo.map_scans < 1 || s.odo.map_scans > 50) return make_error("settings.invalid", "map_scans must be 1..50");
   return s;
@@ -98,8 +103,8 @@ AlgorithmInfo make_info() {
   info.title = "LiDAR–IMU extrinsic and time offset (motion-based)";
   info.description =
       "T_lidar_imu (rotation and translation), timeshift_lidar_imu, gyro and accelerometer bias from a recording with "
-      "rotation about all axes. LiDAR odometry (scan-to-scan point-to-plane, de-skewed, independent of the IMU) gives the "
-      "LiDAR trajectory; rotation and time shift from angular velocities, the lever arm, gravity and accelerometer bias "
+      "rotation about all axes. LiDAR odometry (point-to-plane against the scans before, de-skewed, independent of the "
+      "IMU) gives the LiDAR trajectory; rotation and time shift from angular velocities, the lever arm, gravity and accelerometer bias "
       "from IMU pre-integration between LiDAR poses (unweighted linear least squares).";
   info.sensors = {{model::SensorRole::Lidar, "lidar"}, {model::SensorRole::Imu, "imu"}};
   info.caution =
@@ -114,12 +119,17 @@ AlgorithmInfo make_info() {
       {"max_scans", "int", 0, {}, true, "Scans used from the start (0 = all)"},
       {"min_range_m", "number", 1.0, {}, true, "Ignore LiDAR returns closer than this (sensor body, operator)"},
       {"max_range_m", "number", 60.0, {}, true, "Ignore LiDAR returns beyond this"},
-      {"source_voxel_m", "number", 0.25, {}, true, "Voxel size of the registered scan points"},
-      {"cell_m", "number", 0.6, {}, true, "Plane-cell size of the previous scan"},
+      {"source_voxel_m", "number", 0.25, {}, true, "Voxel size of the registered scan points (surroundings: in the first pass only)"},
+      {"cell_m", "number", 0.6, {}, true, "Plane-cell size of the previous scan (surroundings: in the first pass only)"},
       {"deskew", "bool", true, {}, true, "Correct the motion during each sweep with the per-point times"},
-      {"map_scans", "int", 10, {}, true, "Refinement passes register each scan to a local map of this many scans (1 = previous scan only)"},
+      {"odometry_map", "enum", "last_scans", {"last_scans", "surroundings"}, true,
+       "last_scans: each scan matched with a few before it; too wide with quick turning (known issue KI-52). surroundings: on trial, "
+       "with the scans before and after it, in cells split until flat; not confirmed on real recordings"},
+      {"map_reach_m", "number", 100.0, {}, true, "surroundings: length of path before and after a scan from which its map is made [m]"},
+      {"map_scans", "int", 10, {}, true,
+       "last_scans: refinement passes register each scan to a local map of this many scans (1 = previous scan only)"},
       {"odometry_passes", "int", 3, {}, true,
-       "Odometry passes with deskew: the first de-skews each sweep at constant velocity, later ones along the previous pass's trajectory"},
+       "last_scans: odometry passes with deskew: the first de-skews each sweep at constant velocity, later ones along the previous pass's trajectory"},
   };
   info.validator_id = kValidatorId;
   info.checks = {
@@ -318,7 +328,7 @@ class LidarImuAlgorithm final : public Algorithm {
         {"weighting", "unweighted least squares; no IMU noise model used"},
         {"conventions", {{"T_lidar_imu", "p_lidar = T_lidar_imu * p_imu; T_imu_lidar is its inverse (LiDAR pose in the IMU frame)"},
                          {"timeshift_lidar_imu_s", "t_imu = t_lidar + timeshift_lidar_imu_s"},
-                         {"lidar_time", "scan timestamp = time of the de-skewed scan pose (per-point times count from it)"}}}};
+                         {"lidar_time", "the LiDAR's clock: a scan's timestamp plus the time of each point; timeshift_lidar_imu_s does not depend on where in the sweep the odometry puts its poses"}}}};
     out.diagnostics["correlation_peak"] = shift.peak;
     out.diagnostics["timeshift_coarse_s"] = coarse.shift_s;  // |w| correlation, before refine_shift
     out.diagnostics["residual_rms_rad_s"] = rot.residual_rms;
@@ -342,6 +352,7 @@ class LidarImuAlgorithm final : public Algorithm {
 
     const fs::path adir = ctx.run_dir / "artifacts";
     std::ostringstream traj;
+    traj.precision(9);
     traj << "t_s,x,y,z,qx,qy,qz,qw,pair_ok,pair_rms_m,matched\n";
     for (const auto& p : poses) {
       const auto pq = ci::quaternion_xyzw(p.R_wl);

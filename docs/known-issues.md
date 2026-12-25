@@ -206,7 +206,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - **Real recordings** (public, Hilti 2021, carried by hand, step 1.2.0): the LiDAR's path turns 3.2 to 4.4 % more than each of three gyros says in one, 1.4 to 2.0 % in the other. So the fault is probably there on real data; not proven.
 - **Not KI-4:** there the path of a real recording is too short, here it is too long.
 - **How the run went:** 69 of 69 rows, one program. It was stopped once at 07:05 because the disk was filling up; the five rows under way were made again from the same seeds.
-- **A cure on trial, not in the program** (judged 2026-12-25, rule closed before the run; `research/lidar_imu/`: `SURROUNDINGS.md`, `RESULTS_SURROUNDINGS.md`). Each scan is matched with the scans before and after it, in cells split until flat.
+- **A cure on trial, can be chosen with `odometry_map = surroundings`, not the usual way** (judged 2026-12-25, rule closed before the run; `research/lidar_imu/`: `SURROUNDINGS.md`, `RESULTS_SURROUNDINGS.md`). Each scan is matched with the scans before and after it, in cells split until flat.
 
   | | Old way | New way |
   |---|---|---|
@@ -218,6 +218,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 
   **The last row failed its condition, so the old way stays the usual one until the reason is known.** Looked at afterwards, not judged: the estimator is not the reason (simulated from the real motion), and two recordings of one mounting differ by about 2 cm with either way.
   The new way takes as long as the old one and needs 336 MB instead of 89 MB.
+- **A unit test shows the fault** (*synthetic*, `LidarImuE2E.QuickCirclingIsNotDrawnTooWide`): the usual way is 43.8 mm off and passes; the new one is 6.2 mm off.
 - **Next:** the reason for the real mounting; a check of the LiDAR's turning against the gyro's; a way of turning for step 3 that shows the scale. No limit is widened for any of it.
 
 ## KI-54 Pictures are lost between the camera's driver and mscal, and the middleware does not count them — cause on the rig not found, open; from the next version mscal counts and says it, found 2026-12-24

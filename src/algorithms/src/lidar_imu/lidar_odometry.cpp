@@ -303,6 +303,220 @@ std::vector<ScanPose> refine_pass(const std::vector<double>& t, const std::funct
   return poses;
 }
 
+// ---- Surroundings
+
+// Pose at time x on a smooth curve: cubic through the two poses before and the two after x, in the tangent space of the pose before x
+// (fewer at the ends and beside a missing scan). A straight line leaves out how the motion bends within a sweep of T seconds; a swing of
+// f Hz then comes out about (2 pi f T)^2 / 12 too large, 2 % at 0.8 Hz and 10 scans a second.
+Motion on_curve(const std::vector<ScanPose>& path, double x) {
+  const auto after = std::upper_bound(path.begin(), path.end(), x, [](double v, const ScanPose& p) { return v < p.t; });
+  const std::size_t last = path.size() - 1;
+  const std::size_t j = std::min(after == path.begin() ? 0 : static_cast<std::size_t>(after - path.begin()) - 1, last > 0 ? last - 1 : 0);
+  const std::size_t b = std::min(j + 1, last);
+  const auto& a = path[j];
+  const double span = path[b].t - a.t;
+  if (!(span > 0)) return {a.R_wl, a.p_wl};
+  const auto near = [&](std::size_t i, std::size_t k) { return path[k].t > path[i].t && path[k].t - path[i].t < 1.5 * span; };
+  const std::size_t lo = j > 0 && near(j - 1, j) ? j - 1 : j, hi = b < last && near(b, b + 1) ? b + 1 : b;
+  cv::Vec3d w(0, 0, 0), p(0, 0, 0);
+  for (std::size_t i = lo; i <= hi; ++i) {
+    double l = 1;  // Lagrange's weight of pose i at x
+    for (std::size_t k = lo; k <= hi; ++k) {
+      if (k != i) l *= (x - path[k].t) / (path[i].t - path[k].t);
+    }
+    w += l * log_so3(a.R_wl.t() * path[i].R_wl);
+    p += l * (path[i].p_wl - a.p_wl);
+  }
+  return {a.R_wl * exp_so3(w), a.p_wl + p};
+}
+
+// Plane cells of several sizes, each half the one before; scans can be put in and taken out again. A point belongs to the largest cell
+// around it that is flat.
+class PlaneMap {
+ public:
+  explicit PlaneMap(const OdometryParams& p) : p_(p) {
+    for (int i = 0; i < p.flat_levels; ++i) sizes_.push_back(p.flat_cell_m / (1 << i));
+    cells_.resize(sizes_.size());
+  }
+
+  void put(const std::vector<cv::Vec3f>& scan, const ScanPose& at) { change(scan, at, 1); }
+  void take_out(const std::vector<cv::Vec3f>& scan, const ScanPose& at) { change(scan, at, -1); }
+
+  // Distance (signed) of q from its plane; false where nothing flat is known.
+  bool plane(const cv::Vec3d& q, double* distance, cv::Vec3d* normal) {
+    for (std::size_t l = 0; l < sizes_.size(); ++l) {
+      const auto it = cells_[l].find(key_of(q, sizes_[l]));
+      if (it == cells_[l].end() || it->second.n < p_.flat_points) return false;  // a smaller cell holds even fewer
+      Cell& c = it->second;
+      if (!c.known) look_at(c);
+      if (!c.flat) continue;
+      *distance = c.normal.dot(q - c.centre);
+      *normal = c.normal;
+      return true;
+    }
+    return false;
+  }
+
+ private:
+  struct Cell {
+    int n = 0;
+    cv::Vec3d origin, s, centre, normal;  // sums count from the first point, so that they stay small far from the start
+    cv::Matx33d ss;
+    bool known = false, flat = false;
+  };
+
+  void change(const std::vector<cv::Vec3f>& scan, const ScanPose& at, int sign) {
+    for (const auto& point : scan) {
+      const cv::Vec3d q = at.R_wl * cv::Vec3d(point) + at.p_wl;
+      for (std::size_t l = 0; l < sizes_.size(); ++l) {
+        Cell& c = cells_[l][key_of(q, sizes_[l])];
+        if (c.n == 0) c.origin = q, c.s = {0, 0, 0}, c.ss = cv::Matx33d::zeros();
+        const cv::Vec3d d = q - c.origin;
+        c.n += sign;
+        c.s += sign * d;
+        c.ss += static_cast<double>(sign) * (d * d.t());
+        c.known = false;
+      }
+    }
+  }
+
+  void look_at(Cell& c) const {
+    const cv::Vec3d m = c.s * (1.0 / c.n);
+    const cv::Matx33d cov = c.ss * (1.0 / c.n) - m * m.t();
+    cv::Mat w, v;
+    cv::eigen(cv::Mat(cov), w, v);  // descending
+    const double l0 = w.at<double>(2), l1 = w.at<double>(1), l2 = w.at<double>(0);
+    c.known = true;
+    c.flat = l0 < p_.flat_m * p_.flat_m && l1 > p_.min_spread * l2 && l1 > 4 * l0;  // thin, and spread in two directions
+    c.centre = c.origin + m;
+    c.normal = {v.at<double>(2, 0), v.at<double>(2, 1), v.at<double>(2, 2)};
+  }
+
+  const OdometryParams& p_;
+  std::vector<double> sizes_;
+  std::vector<std::unordered_map<Key, Cell>> cells_;
+};
+
+// One pass over all scans, each de-skewed along the path of the pass before and matched with a map.
+// `growing`: the map holds the scans before this one, where this pass has put them. It never holds a wall twice, whatever the drift of the
+// pass before, so it comes first. Otherwise: the scans before and after, where the pass before has put them; no scan leans on the ones just
+// before it alone, so errors do not add up along the path.
+std::vector<ScanPose> map_pass(const std::vector<double>& t, const std::function<Scan(std::size_t)>& load, const OdometryParams& p,
+                               const std::vector<ScanPose>& prev, bool growing, const std::function<bool()>& cancelled,
+                               const std::function<void()>& scan_done) {
+  std::vector<double> way(t.size(), 0);  // length of the path up to each scan
+  for (std::size_t k = 1; k < t.size(); ++k) way[k] = way[k - 1] + cv::norm(prev[k].p_wl - prev[k - 1].p_wl);
+  std::vector<ScanPose> poses(prev);
+  PlaneMap map(p);
+  std::deque<std::vector<cv::Vec3f>> held;  // scans first .. next - 1, thinned, each in its own frame
+  std::size_t first = 0, next = 0;
+  for (std::size_t k = 0; k < t.size(); ++k) {
+    if (cancelled && cancelled()) return {};
+    for (; next < t.size() && (next <= k || (!growing && way[next] - way[k] <= p.map_reach_m)); ++next) {
+      const Scan s = range_filtered(load(next), p);
+      const Motion at = on_curve(prev, t[next]);
+      const auto straight = s.time_s.empty() ? s.points : deskew_with(s, [&](double tau) {
+        const Motion m = on_curve(prev, t[next] + tau);
+        return Motion{at.R.t() * m.R, at.R.t() * (m.t - at.t)};
+      });
+      const auto thin = voxel_centroids(straight, p.flat_voxel_m);
+      held.emplace_back(thin.begin(), thin.end());
+      if (!growing) map.put(held.back(), prev[next]);
+    }
+    for (; way[k] - way[first] > p.map_reach_m; ++first) {
+      map.take_out(held.front(), growing ? poses[first] : prev[first]);
+      held.pop_front();
+    }
+    const auto& scan = held[k - first];
+    if (growing && k == 0) {
+      map.put(scan, poses[0]);
+      if (scan_done) scan_done();
+      continue;
+    }
+    cv::Matx33d R = prev[k].R_wl;
+    cv::Vec3d c = prev[k].p_wl;
+    if (growing) {  // from this pass's pose before it, with the motion of the pass before
+      const cv::Matx33d turn = poses[k - 1].R_wl * prev[k - 1].R_wl.t();
+      R = turn * R;
+      c = turn * (c - prev[k - 1].p_wl) + poses[k - 1].p_wl;
+    }
+    double e = 0;
+    cv::Vec3d n;
+    for (int it = 0; it < 15; ++it) {
+      cv::Matx66d A = cv::Matx66d::zeros();
+      cv::Vec6d b(0, 0, 0, 0, 0, 0);
+      for (const auto& s : scan) {
+        const cv::Vec3d a = R * cv::Vec3d(s);  // turns about the LiDAR, not about the start of the path
+        if (!map.plane(a + c, &e, &n) || std::abs(e) > p.flat_gate_m) continue;
+        const double w = std::abs(e) <= p.huber_m ? 1.0 : p.huber_m / std::abs(e);
+        const cv::Vec3d j = a.cross(n);
+        const cv::Vec6d J(j[0], j[1], j[2], n[0], n[1], n[2]);
+        A += w * J * J.t();
+        b += w * e * J;
+      }
+      cv::Vec6d dx;
+      if (!cv::solve(A, -b, dx, cv::DECOMP_CHOLESKY)) break;
+      R = exp_so3(cv::Vec3d(dx[0], dx[1], dx[2])) * R;
+      c += cv::Vec3d(dx[3], dx[4], dx[5]);
+      if (cv::norm(dx) < 1e-6) break;
+    }
+    double ss = 0;
+    std::size_t in = 0;
+    for (const auto& s : scan) {
+      if (map.plane(R * cv::Vec3d(s) + c, &e, &n) && std::abs(e) <= p.flat_gate_m) ss += e * e, ++in;
+    }
+    auto& out = poses[k];
+    out.rms_m = in > 0 ? std::sqrt(ss / static_cast<double>(in)) : 1e9;
+    out.matched = scan.empty() ? 0.0 : static_cast<double>(in) / static_cast<double>(scan.size());
+    out.pair_ok = out.rms_m <= p.max_rms_m && out.matched >= p.min_match;
+    if (!out.pair_ok && growing) {  // carried on with the motion of the pass before
+      const cv::Matx33d turn = poses[k - 1].R_wl * prev[k - 1].R_wl.t();
+      R = turn * prev[k].R_wl;
+      c = turn * (prev[k].p_wl - prev[k - 1].p_wl) + poses[k - 1].p_wl;
+    }
+    if (out.pair_ok || growing) {
+      out.R_wl = as_rotation(R);  // KI-55
+      out.p_wl = c;
+    }
+    if (growing) map.put(scan, out);
+    if (scan_done) scan_done();
+  }
+  return poses;
+}
+
+constexpr int kSurroundingsPasses = 4;  // the first one, the growing map, twice the whole one
+
+std::vector<ScanPose> surroundings_odometry(const std::vector<double>& t, const std::function<Scan(std::size_t)>& load,
+                                            const OdometryParams& p, const std::function<bool()>& cancelled,
+                                            const std::function<void()>& scan_done) {
+  double middle = 0;
+  if (p.deskew && !t.empty()) {
+    const auto times = load(0).time_s;
+    if (!times.empty()) {
+      const auto [lo, hi] = std::minmax_element(times.begin(), times.end());
+      middle = 0.5 * (static_cast<double>(*lo) + static_cast<double>(*hi));
+    }
+  }
+  std::vector<double> at = t;
+  for (double& x : at) x += middle;
+  const auto centred = [&](std::size_t k) {
+    Scan s = load(k);
+    if (!p.deskew) s.time_s.clear();
+    for (float& x : s.time_s) x -= static_cast<float>(middle);
+    return s;
+  };
+  auto poses = forward_pass(at, centred, p, cancelled, scan_done);
+  for (const bool growing : {true, false, false}) {
+    if (poses.empty()) return poses;
+    poses = map_pass(at, centred, p, poses, growing, cancelled, scan_done);
+  }
+  if (poses.empty()) return poses;
+  const cv::Matx33d R0 = poses[0].R_wl.t();  // the world is the first scan's frame
+  const cv::Vec3d p0 = poses[0].p_wl;
+  for (auto& q : poses) q.R_wl = R0 * q.R_wl, q.p_wl = R0 * (q.p_wl - p0);
+  return poses;
+}
+
 }  // namespace
 
 std::vector<ScanPose> refine_odometry(const std::vector<double>& t, const std::function<Scan(std::size_t)>& load,
@@ -315,13 +529,15 @@ std::vector<ScanPose> refine_odometry(const std::vector<double>& t, const std::f
 std::vector<ScanPose> run_odometry(const std::vector<double>& t, const std::function<Scan(std::size_t)>& load,
                                    const OdometryParams& p, const std::function<bool()>& cancelled,
                                    const std::function<void(std::size_t, std::size_t)>& progress) {
-  const int passes = p.deskew ? std::max(1, p.passes) : 1;
+  const bool surroundings = p.map == OdometryMap::Surroundings;
+  const int passes = surroundings ? kSurroundingsPasses : p.deskew ? std::max(1, p.passes) : 1;
   const std::size_t total = t.size() * static_cast<std::size_t>(passes);
   std::size_t done = 0;
   const auto scan_done = [&] {
     ++done;
     if (progress) progress(done, total);
   };
+  if (surroundings) return surroundings_odometry(t, load, p, cancelled, scan_done);
   auto poses = forward_pass(t, load, p, cancelled, scan_done);
   if (poses.empty()) return poses;
   for (int pass = 1; pass < passes; ++pass) {
