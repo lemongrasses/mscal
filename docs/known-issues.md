@@ -112,8 +112,8 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   `CameraImuRefine.CleanDataGiveTheTrueLeverArmAndShift`; it fails without the fix.
 - **Not changed:** the derivatives of place and speed by the gyro's and the accelerometer's bias still use the attitude at the start of the interval. They act only within a pass, as the biases are integrated again in every pass. The exact ones for the
   accelerometer's bias were tried: 0.01 mm at most in simulation. Those for the gyro's were not tried.
-- **A stored refined result says nothing about it by itself.** The run keeps its version, 1.7.1 or older, but the advice "run the task again" comes only with a changed version of the *checks*, and those did not change. Whoever has such a result
-  in use: calculate it again.
+- **A stored refined result** keeps its version, 1.7.1 or older, its numbers and its verdict. Where it is shown, a note now says that it was refined with this error, how much that was, and to calculate it again (worked out from the version each
+  time, nothing is stored; test `RefinedNote.OnlyResultsRefinedBeforeTheFixSaySo`). In the version that brought the fix alone it said nothing.
 
 ## KI-56 On a busy disk a killed recording loses more than one flush interval — open, seen once 2026-12-25
 

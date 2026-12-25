@@ -1,5 +1,5 @@
 // AprilGrid corners against known ones (KI-18: up to 1.2 of camera_intrinsics they were half a pixel off), and what is said about
-// results calculated with the old corners.
+// results calculated with the old corners; also what is said about results refined with an error (KI-57).
 
 #include <gtest/gtest.h>
 
@@ -487,6 +487,43 @@ TEST_F(OldCorners, ACheckerboardResultOfAnEarlierVersionSaysNothing) {
   }, "1.2.0");
   EXPECT_TRUE(checked.empty());
   EXPECT_TRUE(used.empty());
+}
+
+// KI-57: results refined before 1.7.2 say so where they are shown, and nothing else does.
+class RefinedNote : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    base_ = fs::temp_directory_path() / ("mscal_refined_note_" + new_id("t"));
+    engine_ = engine::Engine::create_workspace(base_ / "ws", "t", model::WorkspaceKind::Project).value();
+  }
+  void TearDown() override {
+    engine_.reset();
+    fs::remove_all(base_);
+  }
+  std::vector<engine::ResultNote> notes(const char* algorithm, const std::string& version, const char* refinement) {
+    model::Run run;
+    run.id = new_id("run"), run.kind = "camera_imu", run.algorithm_id = algorithm, run.algorithm_version = version, run.status = model::RunStatus::Succeeded;
+    if (*refinement) run.result["refinement"] = refinement;
+    return engine::result_notes(engine_->store(), run, nullptr);
+  }
+  fs::path base_;
+  std::unique_ptr<engine::Engine> engine_;
+};
+
+TEST_F(RefinedNote, OnlyResultsRefinedBeforeTheFixSaySo) {
+  const char* today = "camera_imu.accel_lever_arm";
+  for (const char* old : {"1.1.0", "1.6.0", "1.7.0", "1.7.1"}) {
+    const auto n = notes(today, old, "ceres");
+    ASSERT_EQ(n.size(), 1u) << old;
+    EXPECT_NE(n[0].full.find("(KI-57)"), std::string::npos) << n[0].full;
+    EXPECT_NE(n[0].full.find("Calculate it again"), std::string::npos) << n[0].full;
+    EXPECT_NE(n[0].brief.find("Calculate it again"), std::string::npos) << n[0].brief;
+    EXPECT_TRUE(notes(today, old, "none").empty()) << old;
+    EXPECT_TRUE(notes(today, old, "").empty()) << old;  // a failed run has no result
+  }
+  for (const char* fixed : {"1.7.2", "1.7.10", "1.8.0", "2.0.0"}) EXPECT_TRUE(notes(today, fixed, "ceres").empty()) << fixed;
+  EXPECT_TRUE(notes(today, algorithms::Registry::builtin().algorithm(today)->info().version, "ceres").empty());
+  EXPECT_TRUE(notes("camera_imu.gyro_attitude", "1.2.0", "none").empty());
 }
 
 }  // namespace

@@ -120,6 +120,7 @@ Result<ResultEvidence> result_evidence(Engine& engine, const std::string& run_id
 // a camera calibration from the old ones used by a run with the new ones, or checked with a recording searched the new way. Worked
 // out from the versions in the records each time; nothing is stored.
 // Also, of a camera calibration, that the board seems bent when its validation found that (KI-23): that one is in the record.
+// And of a camera + IMU result refined before camera_imu.accel_lever_arm 1.7.2 (refine = ceres), that the refinement had an error (KI-57).
 std::vector<std::string> corner_notes(const store::WorkspaceStore& store, const model::Run& run, const model::Validation* validation);
 
 // The same notes in the same order, each also in one short sentence: for beside a warning sign, where the whole one stands elsewhere.

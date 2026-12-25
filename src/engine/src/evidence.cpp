@@ -1,6 +1,7 @@
 #include "mscal/engine/evidence.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstdio>
 #include <map>
@@ -916,6 +917,14 @@ std::vector<ResultNote> result_notes(const store::WorkspaceStore& store, const m
     if (shape.is_object() && shape.value("state", std::string()) == "bent") {
       const std::string whole = shape.value("sentence", std::string());
       out.push_back({short_bend(shape, whole), whole});
+    }
+  }
+  if (run.algorithm_id == "camera_imu.accel_lever_arm" && run.result.is_object() && run.result.value("refinement", std::string()) == "ceres") {
+    std::array<int, 3> v{};
+    if (std::sscanf(run.algorithm_version.c_str(), "%d.%d.%d", &v[0], &v[1], &v[2]) == 3 && v < std::array<int, 3>{1, 7, 2}) {
+      out.push_back({"Refined by a version with a known error, small in the recordings tried. Calculate it again.",
+                     "This result was refined by a version with a known error (KI-57). In the real recordings tried, removing it moved the result by up to "
+                     "2 mm, 0.04° and 0.3 ms. Calculate it again to be rid of it."});
     }
   }
   return out;
