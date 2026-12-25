@@ -273,3 +273,34 @@ Asked for by the managing session after a measurement of gui-polish (not mine): 
 - **Do the checks pass?** Reported for both methods. A recording that passes this way **still does not count**: the setting was chosen after looking. It would only say what to state in the board's file for the next one.
 - **The place moves** if it moves by more than the recordings differ among themselves (4, 6, 3 mm along x, y, z). **The focal length by the accelerometer moves** if it moves by more than 10 px (what that witness is good for on public data).
 - **The inward shift** is measured on whole boards as before (`e77`).
+
+### Result: not better by the rule, 4 of 9 (dataset replay, 12:57)
+
+| | 174713 | 203607 | 204223 |
+|---|---|---|---|
+| pictures with 96 corners and more | 4616 -> 5084 | 1272 -> 1332 | 1964 -> 2186 |
+| poses off by over 1 deg | 7.1 -> **7.9 %** | 17.3 -> 16.8 % | 8.2 -> **8.7 %** |
+| correlation | 0.871 -> **0.811** | 0.796 -> **0.727** | 0.834 -> **0.754** |
+| inwards | 0.73 -> 0.81 px | 0.74 -> 0.70 px | 0.65 -> 0.70 px |
+| gyro attitude: place (mm) | 97, 48, -33 -> 97, 50, -32 | 70, 41, -22 -> 70, 43, -21 | 66, 47, -25 -> 66, 49, -23 |
+| gyro attitude: shift | -21.57 -> -21.60 ms | -21.41 -> -21.42 ms | -21.74 -> -21.74 ms |
+| focal length by the accelerometer (file) | 2382 -> 2378 | 2378 -> 2378 | 2383 -> 2381 |
+| failed checks, gyro attitude | correlation | correlation | correlation |
+| failed checks, today's method | 3 -> 3 | 4 -> 5 | 6 -> 5 |
+
+It finds more of the board in all three, as gui-polish measured. But the corners scatter more (0.90, 0.98 and 0.93 px against 0.63 to 0.81), and the correlation is lower in all three. **No recording passes this way. Neither the place nor the focal length moves.** "Separated" stays the better statement for this board. (174713's 2382 is the value of 12-23, in the summary of the methods above.) The correlation by M2 reads 0.920, 0.893 and 0.916 with these corners: 203607 would miss 0.90, so M2 depends on the corner search too.
+
+## Overexposed white and corners inside the tags (real pictures, `e81_light.py`, 08:00 and 12:57)
+
+| Recording | White beside the tags | Edges with white at 250 or more | Corners inwards |
+|---|---|---|---|
+| 12-22 153555 | 219 | 0 % | 0.26 px |
+| 12-22 164403 | 239 | 11 % | 0.34 px |
+| 12-22 165134 | 255 | 87 % | 0.42 px |
+| 12-23 170834 | 255 | 100 % | 0.53 px |
+| 12-23 174713 | 255 | 100 % | 0.73 px |
+| 12-24 203607 | 255 | 100 % | 0.74 px |
+| 12-24 204223 | 255 | 99 % | 0.65 px |
+| EuRoC | 255 | 100 % | 0.08 px, but its edges are sharp (1.0 px wide against 2.3 to 3.0) |
+
+*Calculated:* white that would read 300 to 400 but is cut off at 255 moves the middle of an edge blurred by 1.5 to 2 px by 0.4 to 1.2 px into the black. That is the size seen, and it explains why EuRoC with sharp edges has almost none. **A strong lead, not proof:** light, distance, board shape and day changed together. The proof is a recording of the same scene at two exposures.
