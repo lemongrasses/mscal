@@ -2,7 +2,7 @@
 
 Research. Nothing here adopts a calibration, changes a check or makes a recording count. Evidence is labelled by type.
 
-## In short (2026-12-25, 13:08)
+## In short (2026-12-25, 13:15)
 
 **There is still no camera + IMU calibration to use.** The best set of numbers so far, from three recordings (12-23 174713, 12-24 203607 and 204223), none of which passed its checks:
 
@@ -14,9 +14,11 @@ Research. Nothing here adopts a calibration, changes a check or makes a recordin
 | Rotation from exactly parallel axes | 1.0, -0.1, 0.3 deg | 0.2, 0.3, 0.3 deg |
 | Time shift | -21.6 ms | 0.3 ms |
 
-- **Why step 2 failed twice:** the board was cut off by the picture's edge in about half of the pictures. A picture that shows only a small part of it gives a wrong attitude. With the pictures of the whole board alone the correlation reads 1.000 and 0.999.
+- **Why step 2 failed twice:** the board was cut off by the picture's edge in about half of the pictures, and a picture that shows only a small part of it gives a wrong attitude. By the rule written beforehand this is **named as the cause of the failed
+  scale**. For the correlation it is most likely the cause too: with the pictures of the whole board alone it reads 1.000 and 0.999, but the second half of the rule was not met. The gravity of 204223 is not the board, it is today's method.
 - **What to do differently:** point at the middle of the board the whole time and walk around it, 2.3 to 2.6 m away, slanted views too; a shorter exposure, so that the board's white is clearly below the maximum (200 to 230 of 255). The board file stays as it is.
-- **What limits the numbers is the camera's focal length,** 2378 to 2424 px in three calibrations: 0.8 mm forwards for each pixel. The accelerometer speaks for about 2383.
+- **What limits the numbers is the camera's focal length,** 2378 to 2424 px in three calibrations: 0.8 mm forwards for each pixel. The accelerometer (about 2383) and the checkerboard pictures that the program did not use (2380 to 2387) both lean towards
+  the upper half, about +90 mm forwards. That is a lean, not a result; the table stays as it was given.
 
 ### What stays unknown without a new recording
 

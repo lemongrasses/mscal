@@ -4,7 +4,7 @@
 
 ## What it is
 
-The check "same motion seen" compares how fast the camera turns with how fast the IMU turns, and asks for 0.90. Today every pair of neighbouring pictures counts the same. With M2 a pair counts less if its corners fix the board's attitude badly, as when only a corner of the board is in the picture. The weight comes from the corners alone. **What the IMU says plays no part in it**, so it cannot make a wrong result agree. The limit stays 0.90. Definition and numbers: [the tests of 12-23](camera_imu_correlation_measure.md).
+The check "same motion seen" compares how fast the camera turns with how fast the IMU turns, and asks for 0.90. Today every pair of neighbouring pictures counts the same. With M2 a pair counts less if its corners fix the board's attitude badly, as when only a corner of the board is in the picture. The weight comes from the corners alone. What the IMU says plays no part in the weights. The limit stays 0.90. Definition and numbers: [the tests of 12-23](camera_imu_correlation_measure.md).
 
 ## What speaks for it (dataset replay of real recordings, and simulation)
 
@@ -14,9 +14,11 @@ The check "same motion seen" compares how fast the camera turns with how fast th
 
 ## What speaks against it
 
+- **On 12-23 it was not worth proposing by the rule of that day.** It was to help where today's check fails a good recording for a wrong picture or a board cut off, and it did so in 1 of 15 cases. The later rule asked something else, whether it bears
+  small pieces of the board on the rig, and that is what it met.
 - **It hides that the board was cut off.** The recordings it would let pass are the ones whose scale and gravity are wrong with today's method. Those have checks of their own, but the owner would lose the clearest sign of a bad recording.
 - **It depends on the corner search.** With the small squares searched as "not separated", 203607 reads 0.893 and would not pass.
-- **A clock jump of 0.1 s in the middle is not always noticed:** 204223 reads 0.908 with it.
+- **A clock jump of 0.1 s in the middle is not always noticed:** 204223 reads 0.908 with it and would pass, where today's check fails the recording even without the jump (0.834). So it can let something wrong pass that is stopped today.
 - It does not help against one wrong pose of a whole board (KI-42).
 - **It may not be needed.** With the whole board in the picture today's check reads 1.000 and 0.999 on the same two recordings. If the next recording is made as advised, there is nothing left for M2 to do.
 
