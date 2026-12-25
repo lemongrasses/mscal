@@ -19,6 +19,12 @@ If the focal length is wrong by a share, the distance along the view is wrong by
 - The same 20 sessions (seeds) for each, so they are compared in pairs. The board's size is known.
 - Two things each: (a) the true focal length given, (b) one that is 1 % too long given. The gyro attitude method finds the focal length by the accelerometer.
 
+**Settled when the program was written, 14:16, still before its first run:**
+- With One and Guide the pictures of the same 6 s in the middle are left out as well, in which Two walks, so that all have as many.
+- "Checks" are those of the gyro attitude method, which finds the focal length: turning 0.2, correlation 0.9, scale 0.97 to 1.03, halves 1 deg / 5 ms / 20 mm. With Two the halves are also the two distances. Those of today's method are shown beside them, without deciding.
+- "The focal length found" is the given one divided by one plus the share found, which says by how much the given one is too long. *(Written first as "times"; put right after the first session at 14:15, whose control showed it: 5 px with the true one given, 53 with the 1 % too long one. With the right sign -5 and -4.)* Its error is counted against the true one, in px of 2400.
+- Sessions 100 to 119, which no earlier run used. The first one is timed; it stays in the count, as nothing can be changed after it.
+
 ## What decides
 
 **"Two distances are better" only if all hold:**

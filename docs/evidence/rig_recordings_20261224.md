@@ -122,7 +122,7 @@ The verdict is the same, the shift is 3 ms off. Settings, calibration and stamps
 
 ### Why it failed (dataset replay, today's method; `e72_why.py`, `e73_lost_board.py`, `e76_flips.py`)
 
-**The board was too often only partly in the picture.** Of the pictures with a board, 48 % show all of it; 30 % show under two thirds of it. Of the 657 pictures without a usable board, 656 had it cut by the picture's edge just before or after.
+**The board was too often only partly in the picture.** Of the pictures with a board, 48 % show all of it; 30 % show under two thirds of it. In fast turning (over 0.52 rad/s) the board was lost in 480 of 1145 pictures: in 251 it was surely out of the picture at least in part, in 61 surely inside, the rest is undecided ([how that was told](turning_words.md)). *(Taken back on 12-25, 14:28: "of the 657 pictures without a usable board, 656 had it cut by the picture's edge just before or after". It counted a neighbouring picture with any corner missing or near the edge as proof, which nearly every fast picture has. The table below does not depend on it.)*
 
 | Pictures used | Correlation (0.9) | Gravity (9.71 to 9.91) | Scale (0.97 to 1.03) |
 |---|---|---|---|
