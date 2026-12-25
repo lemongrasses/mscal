@@ -21,3 +21,5 @@ print("The same with a smaller circle"); [row(f"  {a} deg, once round in {pr} s,
 print("Only around the board, aimed at its middle, roll with a push in between"); [row(f"  {100 * r:.0f} cm to each side and up and down, once round in {pr} s, at {z} m", z=z, around=(r, r), aroundp=(pr, pr)) for r, pr, z in ((.3, 2.5, 2.5), (.3, 5, 2.5), (.5, 4, 2.5), (.5, 5, 2.), (1., 8, 2.5))]
 print("Walking left and right around it, nothing else but the roll"); [row(f"  {100 * r:.0f} cm to each side, there and back in {pr} s, at 2.5 m", z=2.5, around=(r, 0), aroundp=(pr, 4)) for r, pr in ((1., 12), (.5, 6))]
 print("The guide's circle while slowly walking around"); [row(f"  {100 * r:.0f} cm to each side, there and back in {pr} s, at 2.5 m", z=2.5, circle=6.5, around=(r, 0), aroundp=(pr, 4)) for r, pr in ((.5, 20), (1., 30))]
+print("A slower hand, circle and roll alike (weakest turning from 2.5 m)")
+for hand in (.8, 1.6): [row(f"  {a} deg, once round in {pr} s, hand unsteady by {hand} deg, at {z} m", z=z, circle=a, period=pr, rollp=2.7 * pr / (1. if a == 5 else 1.2), hand=hand) for a in (5, 5.5, 6.5) for pr in (1., 1.2, 1.5, 1.8) for z in (2.3, 2.5)]

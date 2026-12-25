@@ -16,7 +16,7 @@ Research. Nothing here adopts a calibration, changes a check or makes a recordin
 
 - **Why step 2 failed twice:** the board was cut off by the picture's edge in about half of the pictures, and a picture that shows only a small part of it gives a wrong attitude. By the rule written beforehand this is **named as the cause of the failed
   scale**. For the correlation it is most likely the cause too: with the pictures of the whole board alone it reads 1.000 and 0.999, but the second half of the rule was not met. The gravity of 204223 is not the board, it is today's method.
-- **What to do differently:** a smaller circle from further away. The view was swung 13 to 18 deg past the board's middle, twice what the guide asks, from about 1.9 m; there is room for 6. Stand 2.3 to 2.5 m away, circle by 5 deg, roll and push in between ([how to move](#how-to-move-in-step-2-1333)).
+- **What to do differently:** a smaller circle from further away. The view was swung 13 to 18 deg past the board's middle, twice what the guide asks, from about 1.9 m; there is room for 6. Stand 2.5 m away, circle by 6.5 deg (28 cm around the board's middle, just past its edge) once round in 1.2 s, roll and push in between: the guide's own numbers ([how to move](#how-to-move-in-step-2-1333)).
   A shorter exposure as well, so that the white is not at the maximum: it cuts blur. The board file stays as it is.
 - **What limits the numbers is the camera's focal length,** 2378 to 2424 px in three calibrations: 0.8 mm forwards for each pixel. The accelerometer (about 2383) and the checkerboard pictures that the program did not use (2380 to 2387) both lean towards
   the upper half, about +90 mm forwards. That is a lean, not a result; the table stays as it was given.
@@ -411,3 +411,22 @@ The rig's numbers are gui-polish's (0.2 % on 153555, 0.6 to 0.9 %). EuRoC's is n
 Going around the board turns the camera only as fast as it goes round. For enough turning a person would have to swing the rig half a metre up, down and sideways at 0.8 m/s for two minutes. Walking left and right turns about one axis only.
 
 **Distance and focal length** (*derived*, and it agrees with the recordings): if the focal length is wrong by a share, every distance along the view is wrong by the same share, and all of it goes into the place of the camera. So one px of focal length moves the place by (distance / focal length): 0.81, 0.76 and 0.86 mm by calculation for the three recordings, 0.80, 0.78 and 0.85 mm seen. **From 2.3 m it is 0.97, from 2.5 m 1.05.** Moving sideways or around the board does not help against it. What can tell a wrong focal length from a wrong place is a change of the distance: the push forward and back, or a part from nearer and a part from further away.
+
+### Should the guide's numbers change? No (*calculated*, 13:37, the same geometry)
+
+A hand is often slower than asked. Weakest turning when circle and roll are slowed down alike (0.20 is asked), and the share of pictures with the whole board from 2.3 / 2.5 m, with a hand unsteady by 0.8 deg and by 1.6 deg:
+
+| Once round in | 5 deg | 5.5 deg | 6.5 deg (the guide, 1.2 s) |
+|---|---|---|---|
+| 1.0 s | 0.27 | 0.32 | 0.32 |
+| 1.2 s | 0.23 | 0.27 | 0.27 |
+| 1.5 s | **0.19** | 0.22 | 0.22 |
+| 1.8 s | 0.16 | **0.19** | **0.19** |
+| Whole board, steady hand | 100 / 100 % | 100 / 100 % | 98 to 99 / 99 to 100 % |
+| Whole board, unsteady hand | 98 to 99 / 99 % | 98 / 99 % | 94 to 95 / 97 % |
+
+- **The guide's 6.5 deg in 1.2 s from 2.5 m is right as it stands:** it bears a hand that is a third slower; 5 deg in 1.0 s bears the same third, but only if one starts at once round per second. At the guide's own speed 5 deg gives 0.23 and hardly any room.
+- **My 5 deg of 13:33 is therefore not better.** It was meant to keep the board in the picture, and from 2.5 m the guide's circle does that too. What went wrong was not the guide's number but that it was not followed: twice as wide and from 1.9 m.
+- Turning longer does not help a turning that is too slow: the check looks at the strength, not at the time.
+- Less than 2.3 m does not go with 6.5 deg: 95 % whole from 2.07 m, 86 % from 1.83 m, with the steady hand.
+- Not in it: pictures lost by blur (the simulation of 12-22 read 0.255 with them where this reads 0.27), and whether a person can hold 6.5 deg.
