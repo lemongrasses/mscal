@@ -133,7 +133,7 @@ Two unknowns more, each with its own switch and judged alone.
 - **Why:** on the rig the picture's middle found by today's step 1 moves by 20 to 45 px up and down between recordings. Without the sideways terms and with the board's shape, five recordings of three days and two boards agree within about 4 px (*measured*, development data).
 - **What it does not explain:** the focal length. The checkerboard still gives 2376 px where the AprilGrid gives 2393.
 - **What could prove it wrong:** a ruler. The shape found says how much wider the AprilGrid is at the bottom than at the top.
-- **Judged by:** [its own rule](../evidence/own_lens_rule.md).
+- **Judged by:** [its own rule](../evidence/own_lens_rule.md). **Result (2026-12-25): it fails,** [by one part](../evidence/own_lens_result.md). Not proposed as program code.
 
 **Order of the trials:** 6 first (changed on 2026-12-25), then 1, 4, 3, 5, and 2 last.
 
