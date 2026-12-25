@@ -206,27 +206,28 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - **Real recordings** (public, Hilti 2021, carried by hand, step 1.2.0): the LiDAR's path turns 3.2 to 4.4 % more than each of three gyros says in one, 1.4 to 2.0 % in the other. So the fault is probably there on real data; not proven.
 - **Not KI-4:** there the path of a real recording is too short, here it is too long.
 - **How the run went:** 69 of 69 rows, one program. It was stopped once at 07:05 because the disk was filling up; the five rows under way were made again from the same seeds.
-- **A cure on trial, can be chosen with `odometry_map = surroundings`, not the usual way** (judged 2026-12-25, rule closed before the run; `research/lidar_imu/`: `SURROUNDINGS.md`, `RESULTS_SURROUNDINGS.md`). Each scan is matched with the scans before and after it, in cells split until flat.
+- **A cure on trial, can be chosen with `odometry_map = surroundings`, not the usual way** (judged twice on 2026-12-25, each rule closed before its run; `research/lidar_imu/`: `RESULTS_SURROUNDINGS.md`, and after the correction below `RESULTS_LANDING.md`). Each scan is matched with the scans before and after it, in cells split until flat.
 
   | | Old way | New way |
   |---|---|---|
-  | *Synthetic*, step 2: passes and is wrong | 3 of 30 | 0 of 30, and all 30 pass |
-  | *Synthetic*, step 2: place off, middle (largest) | 78 (111) mm | 1.8 (3.0) mm |
-  | *Synthetic*, step 3: passes, none wrong | 0 of 30 | 21 of 30; 27 were needed |
-  | *Real*, Hilti 2021: LiDAR turns more than the gyro, two recordings | 3.8 and 1.7 % | 0.6 and 0.4 % |
+  | *Synthetic*, step 2: passes and is wrong | 8 of 30 | 0 of 30, and all 30 pass |
+  | *Synthetic*, step 2: place off, middle (largest) | 75 (136) mm | 1.5 (5.9) mm |
+  | *Synthetic*, step 3: passes, none wrong | 0 of 30 | 15 of 30 (21 before the correction, on other recordings; 27 were needed) |
+  | *Real*, Hilti 2021: LiDAR turns more than the gyro, two recordings | 3.8 and 1.7 % | 0.6 and 0.3 % |
   | *Real*: place from the provider's, four comparisons | 10 to 24 mm | 19 to 37 mm |
 
-  These numbers, and the time and the memory below, are from the earlier form of the code (before the correction below); it is judged again before it lands.
+  These are the numbers of the corrected code.
 
   **The last row failed its condition, so the old way stays the usual one until the reason is known.** Looked at afterwards, not judged: the estimator is not the reason (simulated from the real motion), and two recordings of one mounting differ by about 2 cm with either way.
-  The new way takes as long as the old one and needs 336 MB instead of 89 MB.
+  Alone, the new way takes 1.04 to 1.08 times as long as the old one. It needs 336 MB instead of 89 MB (128 lines, two minutes; measured during the correction).
 - **A unit test shows the fault** (*synthetic*, `LidarImuE2E.QuickCirclingIsNotDrawnTooWide`): the usual way is 43.8 mm off and passes; the new one is 6.2 mm off.
 - **The new way could hide its own failures; corrected before it landed** (found by the vehicle session's review, 2026-12-25). A scan was matched with a map that held the scan itself, an earlier pass's failure was forgotten, and a failed scan's pose was still used for the step after it.
   Now a scan is left out of its own map, a failure stays one, a failed scan is no part of any later map, the scans beside it are not straightened along its pose (unless fewer than two good ones are near), and no result uses it. The run says which way it used and that it is on trial. The map holds at most 1500 scans before and after: with 10 scans a second memory grows for the first 5 minutes and then no more. *Calculated:* about 0.6 GB for the scans alone with 128 lines, and the map's cells come on top.
-  *Synthetic, development:* of 40 single scans from other rooms and 60 in a row (LiDAR blocked for 1.5 s) all count as failed. Unit tests: `ScansThatFitNowhereAreCountedAndLeftOut`, `ASlipIsCountedAndLeftOut`, `AScanThatFitsNowhereDoesNotBendThePathBesideIt`.
+  *Synthetic, judged:* of 120 single scans from other rooms and 180 in a row (LiDAR blocked for 1.5 s) all count as failed, and none in 60 clean recordings. Unit tests: `ScansThatFitNowhereAreCountedAndLeftOut`, `ASlipIsCountedAndLeftOut`, `AScanThatFitsNowhereDoesNotBendThePathBesideIt`.
 - **Known limits of the new way:**
-  - It can refuse good recordings, because a path that is lost stays lost. After a block of 1.5 s while turning it did not find its way back (4 of 4 recordings, *synthetic*). The same can happen where less than 30 % of a scan fits what was seen before, as after a quick turn through a door, or when something covers the LiDAR at the start. The rest of the scans then count as failed and the result is refused, although a right one may still have come out.
-  - A path that jumps is not noticed when the growing pass accepts the jump. Of 16 put-in slips of the LiDAR in its mount (2 to 30 degrees, *synthetic*) 2 were counted. Mostly that is right, because the path follows the LiDAR, which did move; but one trial with an earlier form of the code ended 16 degrees wrong without a failed scan. The other checks refused all 16. It also happens without a slip: in one of four recordings with ten foreign scans the path took up again in a wrong place, the result was 44 cm wrong, and only the foreign scans and one neighbour counted as failed. Gravity, scale and the halves refused it. What is missing is the check against the gyro.
+  - It can refuse good recordings, because a path that is lost stays lost. After a block of 1.5 s while turning it did not find its way back (*synthetic*, judged): 12 of 12 recordings refused, all 12 with a right result. The same can happen where less than 30 % of a scan fits what was seen before, as after a quick turn through a door, or when something covers the LiDAR at the start. The rest of the scans then count as failed and the result is refused, although a right one may still have come out.
+  - A path that jumps is not noticed when the growing pass accepts the jump, and **if it also turns there, the place comes out far wrong**: gravity then points another way in the two parts. With ten foreign scans put in, 5 of 12 results were 43 to 153 cm wrong while only 11 to 16 of 600 scans counted as failed (*synthetic*, judged). Three or four other checks refused each of them.
+    Of 48 put-in slips of the LiDAR in its mount (2 to 30 degrees) one was counted. Mostly that is right, because the path follows the LiDAR, which did move; the other checks refused all 48. What is missing is the check against the gyro.
 - **Next:** the reason for the real mounting; a check of the LiDAR's turning against the gyro's; a way of turning for step 3 that shows the scale. No limit is widened for any of it.
 
 ## KI-54 Pictures are lost between the camera's driver and mscal, and the middleware does not count them — cause on the rig not found, open; from the next version mscal counts and says it, found 2026-12-24

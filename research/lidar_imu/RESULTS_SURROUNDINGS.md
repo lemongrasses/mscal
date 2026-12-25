@@ -125,4 +125,14 @@ There is no gap between yes and no here, because in the simulation all 135 pairs
 - **Open** otherwise.
 - The old way counts as above: if it passes all four and agrees at least as well, the answer is open.
 
-**About the simulated numbers in this section:** they were calculated with the code of commit d73ad90. A review found that its new way can hide its own failures, and this is being corrected. If the correction changes the paths, the numbers are calculated again and the ones here are marked as old. The limits stay.
+**About the simulated numbers in this section:** those above were calculated with the code of commit d73ad90, which could hide its own failures. They are **old**. The code has been corrected and judged on new recordings ([RESULTS_LANDING.md](RESULTS_LANDING.md)); from those, seeds 311 to 320, *calculated* on 25 December 2026:
+
+| New way | Old numbers | New numbers |
+|---|---|---|
+| Step 3: apart, middle (largest) | 4.8 (11.5) mm | 4.5 (8.8) mm |
+| Step 3: both pass, of these within 5 mm | 64 pairs, 37 | 31 pairs, 14 |
+| Quick turning: apart, middle (largest) | 1.5 (3.5) mm | 2.1 (8.4) mm |
+| Quick turning: both pass, of these within 5 mm | 135 pairs, 135 | 135 pairs, **128** |
+| Middle of the one pair to the middle of the other | 2.7, at most 5.8 mm | 2.7, at most 6.2 mm |
+
+**The limits stay, but one reason for them no longer holds.** The quick pair has no gap between yes and no, because no simulated pair was more than 5 mm apart. Now 7 of 135 are, though every result is right (at most 5.9 mm off). So a way that is right would get a "no" there in about 1 of 20 cases. The new way did not get worse by the correction; these are other recordings.

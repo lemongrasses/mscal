@@ -57,6 +57,12 @@ Required — rate residual ≤ 0.05 rad/s, failed odometry pairs ≤ 5 %, |‖g�
 Optional — accelerometer residual ≤ 0.1 m/s; Advisory — translation std ≤ 1 cm, time-shift margin.
 Parameter uncertainty never decides the outcome (requirements 4.12.13).
 
+## 1.4.0: matching with the surroundings, a choice on trial (KI-52)
+
+`odometry_map = surroundings`; `last_scans` stays the usual way and calculates as before. Judged 2026-12-25 on 60 clean and 72 faulty simulated recordings
+and two public real ones: `research/lidar_imu/RESULTS_LANDING.md`. *Synthetic:* with quick turning 1.5 mm off in the middle (5.9 at most) against 75 (136) mm.
+*Real:* the mounting is not confirmed (19 to 37 mm from the provider's). A run says which way it used and that it is on trial.
+
 ## Synthetic known answer (`test_lidar_imu`)
 
 Room 12 × 8 × 4 m with four boxes; smooth trajectory exciting all rotation axes; IMU 400 Hz with
