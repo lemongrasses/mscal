@@ -44,6 +44,7 @@ struct CameraImuCaptureStatus {
   // While collecting, a sample of the pairs can say more than all of them: the numbers are then given less their uncertainty.
   bool resting = false;          // while collecting: the rig has not turned for 2 s. The turning is a mean, so rest lowers it
   bool fast_turns_lost = false;  // a third or more of the pictures in fast turning do not show the board
+  BoardLately board;             // while collecting: how often the picture's edge cut the board. It changes what is advised, nothing else
   static constexpr std::size_t kMinPairs = 50;  // the run needs as many
   // A sample of the pairs that says so little needs no look at the others; above it, only all of them can say "not enough".
   bool far_too_little() const { return excitation[0] < required_rad_s / 2.5; }

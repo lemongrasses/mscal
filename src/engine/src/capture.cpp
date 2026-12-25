@@ -11,9 +11,11 @@
 #include <atomic>
 #include <cmath>
 #include <cstdlib>
+#include <deque>
 #include <map>
 #include <set>
 
+#include <opencv2/calib3d.hpp>
 #include <opencv2/imgcodecs.hpp>
 
 #include "camera_intrinsics/camera_intrinsics.hpp"
@@ -33,6 +35,8 @@ constexpr int kFastWidth = 1400;  // live images from this width on are searched
 constexpr std::size_t kPrintPictures = 8;  // live: how the board is printed counts as decided from this many pictures of it, ...
 constexpr std::int64_t kPrintApartNs = 500'000'000;  // ... which are this far apart at least
 constexpr std::int64_t kNeighbourNs = 500'000'000;  // choose(): movement is judged between pictures this close
+constexpr std::int64_t kJustLostNs = 1'000'000'000, kLatelyNs = 10'000'000'000;  // BoardInPicture::beyond, BoardLately
+constexpr std::size_t kLatelyLeast = 10;
 constexpr double kRange[4] = {0.7, 0.7, 0.4, 0.5};  // ROS camera_calibration param_ranges
 
 // For trying other numbers on the rig's computer, not for users: how many threads search a recording's pictures after Stop.
@@ -218,6 +222,89 @@ struct CaptureSession::Impl {
     }
     cache.emplace(index, std::move(cf));
   }
+
+  // ---- how much of the board the pushed pictures show
+  std::optional<std::pair<std::int64_t, std::array<bool, 4>>> with_board;  // the newest one with it: when, and beyond which edges it went
+  std::deque<std::pair<std::int64_t, bool>> looked;                        // those BoardLately counts: when, and whether cut
+  BoardLately lately;
+
+  // How large the board is and where the corners that were not read must be, from a flat fit through those that were. On real pictures two
+  // tags place the whole board to 4 % of its width (the rig) or 21 % (EuRoC's wide lens, whose distortion is not known here), 95 times of 100.
+  BoardInPicture in_picture(const CaptureFrame& f) const {
+    BoardInPicture b;
+    const auto* grid = std::get_if<targets::AprilGrid>(&target);
+    if (grid) b.needed = BoardInPicture::kGridNeeds;
+    if (!f.detected) return b;
+    const int all = targets::point_count(target);
+    const auto& read = ids.at(f.index);
+    b.found = b.in_view = std::min(1.0, static_cast<double>(read.size()) / all);
+    const auto print = targets::print_edges(target);
+    if (!print) return b;  // several boards: how large they are is not known
+    std::vector<bool> known(static_cast<std::size_t>(all));
+    std::vector<cv::Point2d> board, image;
+    const auto on_board = [&](int id) {
+      const auto o = targets::object_point(target, id);
+      return cv::Point2d(o[0], o[1]);
+    };
+    for (std::size_t k = 0; k < read.size(); ++k) {
+      known[static_cast<std::size_t>(read[k])] = true;
+      board.push_back(on_board(read[k])), image.emplace_back(f.corners[k][0], f.corners[k][1]);
+    }
+    const cv::Mat fit = cv::findHomography(board, image);
+    if (fit.empty()) return b;
+    const cv::Matx33d H(fit);
+    const double front = (H * cv::Vec3d(board.front().x, board.front().y, 1))[2];
+    const auto put = [&](const cv::Point2d& p) -> std::optional<cv::Point2d> {  // nothing: behind the camera
+      const cv::Vec3d q = H * cv::Vec3d(p.x, p.y, 1);
+      if (q[2] * front <= 0) return {};
+      return cv::Point2d(q[0] / q[2], q[1] / q[2]);
+    };
+    double off = 0;
+    for (std::size_t k = 0; k < board.size(); ++k) {
+      const auto q = put(board[k]);
+      if (!q) return b;
+      off += (*q - image[k]).dot(*q - image[k]);
+    }
+    const int first = grid ? read.front() / 4 * 4 : 0;  // and the next: two corners of one tag, or of one square
+    const auto one = put(on_board(first)), next = put(on_board(first + 1));
+    if (!one || !next) return b;
+    const double side = cv::norm(*next - *one);
+    if (!(std::sqrt(off / static_cast<double>(board.size())) < side / 4)) return b;  // a tag that is not the board's: nothing is said of the rest
+    const auto [x0, y0, x1, y1] = *print;
+    if (const auto p = put({x0, y0}), q = put({x1, y0}), r = put({x1, y1}), s = put({x0, y1}); p && q && r && s) {
+      const cv::Point2d across = *q - *p + (*r - *s), down = *s - *p + (*r - *q);
+      const double along_x = (cv::norm(*q - *p) + cv::norm(*r - *s)) / 2, along_y = (cv::norm(*s - *p) + cv::norm(*r - *q)) / 2;
+      const bool upright = std::abs(across.x) + std::abs(down.y) >= std::abs(across.y) + std::abs(down.x);  // else it lies on its side
+      b.wide = (upright ? along_x : along_y) / width, b.high = (upright ? along_y : along_x) / height;
+    }
+    std::size_t inside = 0;
+    for (int id = 0; id < all; ++id) {
+      if (known[static_cast<std::size_t>(id)]) continue;
+      const auto q = put(on_board(id));
+      if (!q) continue;
+      const double edge = side / 10;  // a tag at the very edge is not read
+      const std::array<bool, 4> out{q->x < edge, q->x > width - 1 - edge, q->y < edge, q->y > height - 1 - edge};
+      for (std::size_t k = 0; k < 4; ++k) b.beyond[k] = b.beyond[k] || out[k];
+      inside += out[0] || out[1] || out[2] || out[3] ? 0 : 1;
+    }
+    b.in_view += static_cast<double>(inside) / all;
+    return b;
+  }
+
+  // Once for each pushed picture, in order.
+  BoardInPicture watch_board(const CaptureFrame& f) {
+    const std::int64_t t = f.timestamp_ns;
+    BoardInPicture b = in_picture(f);
+    const bool seen = b.in_view > 0;  // also a part that is no use
+    if (seen) with_board = {t, b.beyond};
+    else if (with_board && t >= with_board->first && t - with_board->first < kJustLostNs) b.beyond = with_board->second;
+    while (!looked.empty() && (t - looked.front().first >= kLatelyNs || t < looked.front().first)) looked.pop_front();
+    if (seen || b.over_an_edge()) looked.emplace_back(t, b.cut());
+    lately.pictures = looked.size();
+    lately.cut = static_cast<std::size_t>(std::count_if(looked.begin(), looked.end(), [](const auto& x) { return x.second; }));
+    lately.often = lately.pictures >= kLatelyLeast && (lately.often ? 10 * lately.cut >= lately.pictures : 4 * lately.cut > lately.pictures);
+    return b;
+  }
 };
 
 // 8-bit gray of a sample as a device delivers it.
@@ -357,10 +444,15 @@ Result<CaptureFrame> CaptureSession::push(const devices::ImageSample& image, con
   f.timestamp_ns = image.stamp.host_ns;
   impl_->frames.push_back(f);
   impl_->analyse(index, f.timestamp_ns, gray, "", "", *impl_->detector);
+  const BoardInPicture board = impl_->watch_board(impl_->cache.at(index));
   impl_->newest = gray;
   if (auto st = impl_->decide_print(f.timestamp_ns); !st.ok()) return st.error();
-  return frame(index);
+  auto out = frame(index);
+  if (out.ok()) out.value().board = board;
+  return out;
 }
+
+BoardLately CaptureSession::board_lately() const { return impl_->lately; }
 
 bool CaptureSession::board_settled() const { return !impl_->stated || impl_->print_pictures >= kPrintPictures; }
 

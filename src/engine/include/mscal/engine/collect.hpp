@@ -245,6 +245,7 @@ struct CollectStatus {
   std::size_t imu_unusable = 0;                    // IMU samples with a value that is not a number
   std::size_t analysed = 0;     // frames searched for the target
   std::size_t with_target = 0;
+  BoardLately board;            // state Recording: of the pictures looked at lately. With an AprilGrid, step 1 wants parts of the board too
   // Intrinsics: frames for the calibration. While it records, what the live view would take; then, what was chosen
   // from the recording.
   std::size_t taken = 0;
@@ -271,6 +272,7 @@ struct CollectPreview {
   std::vector<std::uint8_t> gray;  // width x height
   std::vector<std::array<float, 2>> corners;  // preview pixels
   bool detected = false, taken = false;
+  BoardInPicture board;
 };
 
 class Collector {

@@ -655,6 +655,63 @@ TEST(CollectVerdictTest, CameraImuNamesTheWeakAxis) {
   EXPECT_FALSE(judge_camera_imu(s, 70).enough);  // board mostly out of view
 }
 
+// While collecting, the board often cut by the picture's edge: that is said before more turning is asked for. It changes no number, no bar and
+// no ENOUGH, and once everything is there it is not said any more.
+TEST(CollectVerdictTest, ABoardOftenCutChangesTheAdviceAndNothingElse) {
+  CameraImuCaptureStatus s;
+  s.frames_seen = 100, s.frames_detected = s.frames_in_area = 90;
+  s.rate_rms = {0.5, 0.5, 0.5}, s.excitation = {0.4, 0.4, 0.5};
+  s.imu_pairs = 90, s.imu_support = 1, s.overlap_s = 70, s.enough = true, s.intrinsics_adopted = true, s.accel_dynamic_rms = 1;
+  s.as_the_run = true, s.pairs_looked_at = 80, s.collecting = true, s.correlation = 0.95;
+  const auto compare = [](const CameraImuCaptureStatus& status, double seconds, Ask without, Ask with) {
+    auto cut = status;
+    cut.board = {50, 20, true};
+    const auto a = judge_camera_imu(status, seconds), b = judge_camera_imu(cut, seconds);
+    EXPECT_EQ(static_cast<int>(a.ask.ask), static_cast<int>(without)) << a.next;
+    EXPECT_EQ(static_cast<int>(b.ask.ask), static_cast<int>(with)) << b.next;
+    EXPECT_EQ(b.next, sentence({with}));
+    EXPECT_EQ(a.enough, b.enough);
+    EXPECT_EQ(a.too_short, b.too_short);
+    EXPECT_EQ(a.notes, b.notes);
+    EXPECT_EQ(static_cast<int>(a.short_of), static_cast<int>(b.short_of));
+    ASSERT_EQ(a.bars.size(), b.bars.size());
+    for (std::size_t i = 0; i < a.bars.size(); ++i) {
+      EXPECT_EQ(a.bars[i].id, b.bars[i].id);
+      EXPECT_EQ(a.bars[i].text, b.bars[i].text);
+      EXPECT_EQ(a.bars[i].progress, b.bars[i].progress);
+      EXPECT_EQ(a.bars[i].ok, b.bars[i].ok);
+    }
+    ASSERT_TRUE(a.turns && b.turns);
+    EXPECT_EQ(a.turns->share, b.turns->share);
+    EXPECT_EQ(a.turns->ok, b.turns->ok);
+    if (with == Ask::KeepBoardInMiddle) {  // no axis beside it: one thing at a time
+      EXPECT_EQ(b.turns->next, -1);
+      EXPECT_FALSE(b.turns->one_at_a_time);
+    }
+  };
+  compare(s, 70, Ask::PressCompute, Ask::PressCompute);
+  compare(s, 30, Ask::KeepTurning, Ask::KeepBoardInMiddle);
+  auto less = s;
+  less.excitation[0] = 0.05, less.enough = false;
+  compare(less, 70, Ask::OneAxisAtATime, Ask::KeepBoardInMiddle);
+  auto broken = s;  // what no way of holding the rig mends comes first
+  broken.imu_support = 0.2;
+  compare(broken, 70, Ask::ImuBreaksOff, Ask::ImuBreaksOff);
+  // Turned too little about one axis, with a name for the turn or lost in fast turns.
+  less = s, less.rate_rms[1] = 0.05, less.excitation[0] = 0.05, less.enough = false;
+  for (const bool lost : {false, true}) {
+    less.fast_turns_lost = lost;
+    auto cut = less;
+    cut.board = {50, 20, true};
+    EXPECT_EQ(judge_camera_imu(less, 70).turns->next, 1);
+    EXPECT_EQ(static_cast<int>(judge_camera_imu(cut, 70).ask.ask), static_cast<int>(Ask::KeepBoardInMiddle));
+    EXPECT_EQ(judge_camera_imu(cut, 70).turns->next, -1);
+  }
+  // Cut now and then is not often: `often` alone counts.
+  less.board = {50, 12, false};
+  EXPECT_EQ(static_cast<int>(judge_camera_imu(less, 70).ask.ask), static_cast<int>(Ask::TurnSlower));
+}
+
 // KI-19: turning alone is not enough when the pictures do not follow the IMU. While collecting only what cannot belong together is refused.
 TEST(CollectVerdictTest, CameraAndImuMustShowTheSameMotion) {
   CameraImuCaptureStatus s;

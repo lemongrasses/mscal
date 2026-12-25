@@ -110,6 +110,7 @@ TEST_F(CaptureTest, AcceptanceCoverageAndTask) {
   std::printf("detected %zu of 60, accepted %zu; coverage x %.2f y %.2f size %.2f skew %.2f\n", detected, c.accepted, c.x, c.y,
               c.size, c.skew);
   EXPECT_GE(detected, 45u);  // observed 50 of 60 (some boards are pushed partly out of view)
+  EXPECT_EQ(session.board_lately().pictures, 0u);  // of a live view only: nobody holds the camera any more
   EXPECT_GE(c.accepted, 10u);
   EXPECT_LT(c.accepted, detected);  // the ROS rule skips frames too similar to accepted ones
   EXPECT_GT(c.x, 0.3);

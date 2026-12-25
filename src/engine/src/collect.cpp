@@ -268,7 +268,7 @@ CollectVerdict judge_camera_imu(const CameraImuCaptureStatus& s, double duration
   turns.apart = v.bars[3].progress, turns.apart_ok = v.bars[3].ok;
   if (s.frames_seen == 0) tell(v, {Ask::PointAtBoard});
   else if (breaking) tell(v, {Ask::ImuBreaksOff});
-  else if (visible < 0.5) tell(v, {Ask::KeepBoardInMiddle});
+  else if (visible < 0.5 || (s.board.often && !full)) tell(v, {Ask::KeepBoardInMiddle});
   else if (*weakest < s.required_rad_s) {
     turns.next = static_cast<int>(weakest - s.rate_rms.begin());
     tell(v, {s.fast_turns_lost ? Ask::TurnSlower : Ask::TurnMore, {}, {}, turns.next, s.turn[static_cast<std::size_t>(turns.next)]});
@@ -793,7 +793,7 @@ struct Collector::Impl final : RecordObserver {
     p.width = small.cols, p.height = small.rows;
     p.gray.assign(small.data, small.data + small.total());
     for (const auto& c : f.corners) p.corners.push_back({static_cast<float>(c[0] * p.scale), static_cast<float>(c[1] * p.scale)});
-    p.detected = f.detected, p.taken = taken;
+    p.detected = f.detected, p.taken = taken, p.board = f.board;
     std::lock_guard<std::mutex> lock(mu);
     p.serial = shown.serial + 1;
     shown = std::move(p);
@@ -900,6 +900,7 @@ struct Collector::Impl final : RecordObserver {
       }
       Result<CaptureFrame> f = make_error("collect", "no frame");
       bool taken = false, too_fast = false, like_another = false, too_similar = false;
+      BoardLately lately;
       CollectVerdict v;
       if (rig) {
         for (const auto& x : samples) rig->push_imu(x);
@@ -916,11 +917,13 @@ struct Collector::Impl final : RecordObserver {
         const bool again = !counted_at || now - *counted_at >= 1'000'000'000;
         if (again) counted_at = now;
         const auto now_measured = rig->status(again);
+        lately = now_measured.board;
         v = judge_camera_imu(now_measured, seconds, said_enough);
         clocks.watch(now_measured, said_enough, v);
         timed = timed_lines(now_measured);
       } else {
         f = camera->push(*s, stated_format);
+        lately = camera->board_lately();
         if (f.ok() && f.value().detected) {
           const bool still = held_still(f.value());
           if (f.value().novelty > CaptureOptions{}.min_novelty) {
@@ -948,6 +951,7 @@ struct Collector::Impl final : RecordObserver {
       ++st.analysed;
       st.with_target += f.value().detected ? 1 : 0;
       if (camera) st.taken = camera->accepted().size(), st.trial = trial.how;
+      st.board = lately;
       st.moving_too_fast = too_fast;
       st.too_similar = too_similar;
       said_enough = v.enough;

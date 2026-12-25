@@ -34,6 +34,33 @@ struct BoardParams {
   double x = 0, y = 0, size = 0, skew = 0;
 };
 
+// How much of the board a picture shows, for whoever points the camera. It decides nothing: no check, limit or verdict reads it.
+struct BoardInPicture {
+  // Of an AprilGrid: a line for a sign, not a limit for a check, which would need its own test. In three recordings of the rig (one board of 144
+  // corners, one lens) its attitude was off by over 1 deg in 26 to 39 % of the pictures with 48 to 95 corners, in 0 to 1 % of those with 96 to 143.
+  static constexpr double kGridNeeds = 2.0 / 3;
+
+  double found = 0;    // share of the board's corners read in this picture, 0 to 1; 0 when what was read is no use (CaptureFrame::detected)
+  double in_view = 0;  // share of them that lies inside the picture, read or not; 0: no board seen
+  double needed = 1;   // share that is enough. 1: a checkerboard, found whole or not at all
+  // The sides of the whole board, with what lies beyond an edge, as shares of the picture's width and height. 0: not known.
+  double wide = 0, high = 0;
+  // The board goes on beyond this edge of the picture: left, right, top, bottom. In a picture without it: the edges it went over less than
+  // a second before.
+  std::array<bool, 4> beyond{};
+
+  bool over_an_edge() const { return beyond[0] || beyond[1] || beyond[2] || beyond[3]; }
+  // Too little of it because of where the camera points; not when the rest is in the picture and was not read.
+  bool cut() const { return found < needed && in_view < needed && over_an_edge(); }
+};
+
+// The same over the last ten seconds of the pictures pushed, by their own times (CaptureFrame::timestamp_ns), not the clock on the wall.
+struct BoardLately {
+  std::size_t pictures = 0;  // that showed the board or a part of it, or had just lost it over an edge
+  std::size_t cut = 0;       // of those: BoardInPicture::cut()
+  bool often = false;        // cut in over a quarter of at least ten; it stays so until that is under a tenth
+};
+
 struct CaptureFrame {
   std::size_t index = 0;
   std::int64_t timestamp_ns = 0;
@@ -51,6 +78,7 @@ struct CaptureFrame {
   // open_task(): what the newest finished run of that task did with it: "solved", "held_out" (kept aside to check the
   // result), "dropped" (an outlier), or "" (not in it, or no run). Being used does not mean that it is in the result.
   std::string in_run;
+  BoardInPicture board;  // as push() returns it; empty in frame()
 };
 
 // How choose() picks the frames of a recording.
@@ -179,6 +207,7 @@ class CaptureSession {
   // Detects the target in `image` (raw pixels, or an encoded file with the pixel format `stated` by its stream)
   // and adds it as the next frame. The pixels are not kept.
   Result<CaptureFrame> push(const devices::ImageSample& image, const std::string& stated = "");
+  BoardLately board_lately() const;  // of what push() returned; empty for a recording
   ~CaptureSession();
 
   // Whether the board moved less than `max_speed` (image widths per second) from `before` to `now`; 0: not asked.

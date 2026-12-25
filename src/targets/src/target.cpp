@@ -88,6 +88,14 @@ int board_of(const TargetConfig& t, int id) {
   return std::holds_alternative<CheckerboardSet>(t) ? id >> 16 : 0;
 }
 
+std::optional<std::array<double, 4>> print_edges(const TargetConfig& t) {
+  if (const auto* c = std::get_if<Checkerboard>(&t)) return {{-c->square_size_m, -c->square_size_m, c->cols * c->square_size_m, c->rows * c->square_size_m}};
+  const auto* a = std::get_if<AprilGrid>(&t);
+  if (!a) return {};
+  const auto along = [&](int tags) { return a->tag_size_m * (tags + (tags - 1) * a->tag_spacing); };
+  return {{0, 0, along(a->tag_cols), along(a->tag_rows)}};
+}
+
 std::array<double, 3> object_point(const TargetConfig& t, int id) {
   return std::visit(
       Overloaded{

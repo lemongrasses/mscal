@@ -77,6 +77,8 @@ Status validate(const TargetConfig& t);
 // Points of one complete target (0 for CheckerboardSet: board sizes are found per image).
 int point_count(const TargetConfig& t);
 std::array<double, 3> object_point(const TargetConfig& t, int point_id);
+// The print of one complete target, from its first black edge to its last along x and y: {x0, y0, x1, y1}. Empty for a CheckerboardSet.
+std::optional<std::array<double, 4>> print_edges(const TargetConfig& t);
 // Board index of a corner id (0 for single-board targets).
 int board_of(const TargetConfig& t, int point_id);
 constexpr int set_point_id(int board, int row, int col) { return (board << 16) | (row << 8) | col; }

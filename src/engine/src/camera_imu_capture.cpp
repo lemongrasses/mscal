@@ -509,6 +509,7 @@ CameraImuCaptureStatus CameraImuCaptureSession::status(bool count_again) const {
   st.collecting = impl_->live, st.required_correlation = impl_->required_correlation;
   st.resting = impl_->live && impl_->resting();
   st.fast_turns_lost = impl_->fast >= 20 && 3 * impl_->fast_lost >= impl_->fast;
+  st.board = impl_->camera->board_lately();
   if (st.as_the_run) {
     const auto& c = count_again ? impl_->count_pairs() : impl_->counted;
     st.pairs_looked_at = c.pairs, st.pairs_kept = c.kept;
