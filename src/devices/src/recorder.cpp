@@ -26,6 +26,7 @@
 #include "mscal/core/time.hpp"
 #include "mscal/core/version.hpp"
 #include "mscal/data/pixel_format.hpp"
+#include "mscal/data/stamp_gaps.hpp"
 
 namespace mscal::devices {
 namespace {
@@ -49,6 +50,7 @@ std::string host_name() {
 struct StreamState {
   StreamDesc desc;
   StreamCounts counts;
+  data::StampGaps gaps;  // images and scans
   std::int64_t last = 0;
   bool any = false;
   std::ofstream csv, stamps;
@@ -97,11 +99,12 @@ struct Recorder::Impl {
   std::thread writer;
   std::chrono::steady_clock::time_point last_flush = std::chrono::steady_clock::now();
 
-  bool admit(const std::string& stream, const char* kind, std::size_t bytes) {
+  bool admit(const std::string& stream, const char* kind, std::size_t bytes, const Stamp& stamp) {
     std::unique_lock<std::mutex> lock(mu);
     auto it = streams.find(stream);
     if (it == streams.end() || it->second.desc.kind != kind || closing) return false;
     ++it->second.counts.received;
+    if (it->second.desc.kind != "imu") it->second.gaps.add(stamp.device_ns);
     if (halted) {
       ++it->second.counts.dropped_stopped;
       return false;
@@ -310,6 +313,11 @@ struct Recorder::Impl {
     rows(s, *t, x.stamp, std::to_string(*t) + ',' + name + '\n');
   }
 
+  static std::optional<std::size_t> missing(const StreamState& s) {
+    const auto m = s.gaps.count();
+    return m ? std::optional(m->missing) : std::nullopt;
+  }
+
   Json stream_json() const {
     Json out = Json::array();
     for (const auto& [name, s] : streams) {
@@ -324,6 +332,7 @@ struct Recorder::Impl {
                      {"dropped_time", s.counts.dropped_time},
                      {"dropped_stopped", s.counts.dropped_stopped},
                      {"lost_transport", s.counts.lost_transport ? Json(*s.counts.lost_transport) : Json()},
+                     {"missing_by_stamps", missing(s) ? Json(*missing(s)) : Json()},
                      {"write_errors", s.counts.write_errors}});
       if (s.desc.kind == "images") {
         out.back()["pixel_format"] = s.desc.pixel_format.empty() ? "unknown" : s.desc.pixel_format;
@@ -350,7 +359,7 @@ struct Recorder::Impl {
     }
     std::size_t dropped = 0;
     for (const auto& [name, s] : streams) dropped += s.counts.dropped_queue + s.counts.dropped_time + s.counts.dropped_stopped;
-    return {{"schema", "mscal.capture/4"},
+    return {{"schema", "mscal.capture/5"},
             {"state", state},
             {"stop_reason", !error.empty() ? error : stop_reason},
             {"software", {{"name", opt.software}, {"version", kVersion}}},
@@ -544,14 +553,14 @@ Result<std::unique_ptr<Recorder>> Recorder::create(const Device& device, RecordO
 }
 
 void Recorder::image(ImageSample s) {
-  if (impl_->admit(s.stream, "images", s.data.size())) impl_->push(std::move(s));
+  if (impl_->admit(s.stream, "images", s.data.size(), s.stamp)) impl_->push(std::move(s));
 }
 void Recorder::imu(ImuSample s) {
-  if (impl_->admit(s.stream, "imu", 64)) impl_->push(std::move(s));
+  if (impl_->admit(s.stream, "imu", 64, s.stamp)) impl_->push(std::move(s));
 }
 void Recorder::cloud(CloudSample s) {
   const std::size_t bytes = s.points.size() * 16 + s.time_s.size() * 4;
-  if (impl_->admit(s.stream, "lidar", bytes)) impl_->push(std::move(s));
+  if (impl_->admit(s.stream, "lidar", bytes, s.stamp)) impl_->push(std::move(s));
 }
 
 void Recorder::lost(const std::string& stream, std::size_t total) {
@@ -585,7 +594,7 @@ Result<RecordSummary> Recorder::finish() {
   }
   RecordSummary sum;
   sum.out_dir = im.opt.out_dir;
-  for (const auto& [name, s] : im.streams) sum.streams[name] = s.counts;
+  for (const auto& [name, s] : im.streams) sum.streams[name] = s.counts, sum.streams[name].missing_by_stamps = Impl::missing(s);
   sum.state = !im.error.empty() ? "failed" : !im.stop_reason.empty() ? "stopped" : "complete";
   sum.stop_reason = !im.error.empty() ? im.error : im.stop_reason;
   const Status written = write_file_atomic(im.opt.out_dir / "capture.json", im.manifest(sum.state, utc_now_iso8601()).dump(2) + "\n");

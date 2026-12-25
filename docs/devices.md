@@ -174,7 +174,7 @@ against the time base from `device_stamps.csv` (drift, device stamp at the first
 camera–IMU estimates what is left between the streams: the difference of their mean receive latencies. Known-answer
 system test: `tests/e2e/test_device_system.py` (evidence: `docs/evidence/device_system.md`).
 
-### `capture.json` (schema `mscal.capture/4`; `/1` to `/3` still read)
+### `capture.json` (schema `mscal.capture/5`; `/1` to `/4` still read)
 
 | Field | Meaning |
 |---|---|
@@ -190,6 +190,7 @@ system test: `tests/e2e/test_device_system.py` (evidence: `docs/evidence/device_
 | `flush_interval_s`, `min_free_bytes` (v2) | the bounds the recording ran with |
 | `streams[].pixel_format`, `source_pixel_format` (v3) | what an image stream's stored pixels are; the device's own name for it |
 | `streams[].lost_transport` (v4) | samples lost before they reached mscal, as the source counts them (ROS 2: the middleware's `message_lost`); `null`: not known. Not in `dropped_total` |
+| `streams[].missing_by_stamps` (v5) | images and scans: how many are missing in the device's own stamps, whoever lost them (`data::StampGaps`, KI-54). `lost_transport` does not know of a picture that the sender's side gave up; it counts among these. `null`: the stamps cannot tell (none, standing still, set back or uneven). Not in `dropped_total` |
 | `recovered` (v2, after `record recover`) | rows dropped (truncated, file missing), files without a row, when |
 
 The ASL reader reports the recording's time base from `capture.json` (dataset record `time_base`), and

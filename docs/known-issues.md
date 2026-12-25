@@ -171,6 +171,31 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - **How the run went:** 69 of 69 rows, one program. It was stopped once at 07:05 because the disk was filling up; the five rows under way were made again from the same seeds.
 - **Next:** a cure of the matching, with a rule and seeds of its own; a check of the LiDAR's turning against the gyro's; a way of turning for step 3 that shows the scale. No limit is widened for any of it.
 
+## KI-54 Pictures are lost between the camera's driver and mscal, and the middleware does not count them — cause on the rig not found, open; from the next version mscal counts and says it, found 2026-12-24
+
+- **Seen on the rig** (*recorded data*, seven recordings of 2026-12-23 and 24, ROS 2 topics, 1920x1200 at 20 Hz, stamps exactly 50 ms apart): in four of them 8 to 10 % of the pictures are missing in the camera's own stamps while it lasts. After every gap
+  the next picture comes about 0.2 s late, others come late with nothing lost, and `lost_transport` stays 0. It begins in the middle of a recording (203607, at 59 s) and goes on in the next one, with a new listener. It was gone after the Jetson was restarted.
+- **Done: it is counted and said.** `capture.json` (schema `mscal.capture/5`) has `missing_by_stamps` beside `lost_transport`, for pictures and scans. For older recordings it is counted from `device_stamps.csv` when they are judged. While collecting: "Pictures
+  are being lost between the camera and mscal: 18 of the last 200.", when at least 3 % of the last 10 s are missing, at three places or more.
+  - That rule was written 2026-12-25 15:14 and then computed on the seven recordings (*recorded data*, with a script of the same rule): said 100 % of the time from 10 s after it begins in the four with the fault, never in 194728 and 200117, 1.7 % of the time in
+    174713, which lost 20 of 6126 at 8 places.
+  - The finished program on a copy of 204223 (*recorded data*, made before the count existed): "249 of 3083 pictures were lost between the camera and mscal (8.1 %)", as the script counts.
+- **Tried on the PC** (*synthetic*: a made-up camera of the rig's size, our listener, Fast DDS 2.6.12; 33 runs of 120 or 150 s, rules written before each round). It is not the rig:
+  - *A busy computer gives the same signature, with a loss that varies much.* One board search on each of the 8 logical CPUs used: 43 of 2400 lost in one run, every one of its 37 gaps followed by a late picture; with a small IMU stream beside it 53 lost (39 of 39)
+    in one run and 9 in another; two runs with the load for the first 60 s lost 0 and 4 and were clean from then on. So it ends with the load, unlike the rig's. Our listener must be the starved side: 20 and 26 % of the pictures late, against 0.2 and 1.8 % with the camera starved.
+  - *The rig's IMU speaks against it.* On the PC the load makes the IMU's delay (99 %) 6 to 9 times as long, 0.9 to 5.6 and 7.6 ms. On the rig it stayed at 16 to 20 ms when the pictures began to be lost. A few ms more could partly hide in that, and one single thread
+    that is too slow is not excluded.
+  - *How other subscribers leave does no lasting harm:* killed, ended by SIGTERM as mscal ends its listener, or signing off, twelve times in each of six runs. More than 30 s after the last one nothing was lost.
+  - *Nothing lost* with nothing else running, and with a second subscriber that is quick, slow or stands still (one run each).
+  - Two corrections of our own evaluation: it first counted only between the first and the last picture received and so called a run clean in which 509 pictures at the end never came; and "the 1.79 % did not repeat", said after round 2, was wrong after round 3.
+- **A second fault, known only on the PC:** another subscriber of the camera is killed (`kill -9`), and our listener gets nothing more, for good, while the camera goes on. 3 of 4 runs, from about 20 s after the kill (twice) or at once. The killed one is counted by the sender for
+  20 s. In the three runs where it was tried, a new listener got pictures about 2.5 s after its start. The page then says "No picture has arrived for N s."
+  - *Proposed, not built:* after 2 s or 10 periods without a picture, whichever is longer, with the driver still there, listen anew beside the old listener; keep the one that delivers; when neither does within 5 s the camera itself stopped, and it is tried again after
+    10, 20 and 40 s, then every 60 s. To be judged by 10 pairs of runs: no silence longer than 8 s, and no new listener in 10 idle minutes.
+- **Our listener ended with a Python error** when SIGTERM came between two waits (22 of 30 on the PC). It signed off all the same, within 0.16 s. The error is caught in the next version.
+- **Only the rig can answer:** when it happens again, does restarting only the camera's driver end it? What was started or stopped there on 2026-12-24 about 20:37:09?
+- **Not tried:** a larger shared memory or a longer history at the driver (settings of the rig, the owner's decision), best effort, a board search that gives way to the listener.
+
 ## KI-51 A checkerboard that is not whole in the picture cost seconds a picture, and a board typed with a wrong count looked like "no board" — in 0.1.0 and 0.2.0~rc1, fixed in the next version, found 2026-12-24
 
 - **Seen on the rig** (*real-hardware test*, by the session that works with the Jetson): the board has 10 x 9 squares, so 9 x 8 inner corners, and 9 x 9 was typed. The program never said more than that there was no board. The

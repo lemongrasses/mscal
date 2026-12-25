@@ -35,7 +35,8 @@ adapter cannot open the camera while its driver runs.
   answer are counted, and at most 128 MiB of accepted pictures are kept to be searched again. What decides is how well the
   corners fit a flat board (2026-12-22, KI-17, `docs/evidence/aprilgrid_print.md`); what the user stated is not decided. The check of the recording is given
   the board as the user stated it and decides from a sample of its own, as every run does.
-- What is missing is said (2026-12-17): pictures and IMU samples the middleware lost (`lost_transport`), a listener that
+- What is missing is said (2026-12-17): pictures and IMU samples the middleware lost (`lost_transport`); pictures and scans missing in the
+  device's own stamps (`missing_by_stamps`, 2026-12-25, KI-54), and while collecting that pictures are being lost now; a listener that
   ended by itself (recording state `stopped`), gaps in the pictures, samples that are not numbers. Missing IMU data is
   the reader's own sentence (`StreamTiming::loss_note`): samples that arrive late are not missing. What was lost is read
   from the device's own stamps (`device_stamps.csv`) when its clock runs, at the host's pace and without a step; otherwise
@@ -86,7 +87,7 @@ adapter cannot open the camera while its driver runs.
 - `lever_arm_support` is Advisory and decides nothing, but below its limit the page and `mscal collect` show its reason with
   a camera-IMU result (owner, 2026-12-17: less than half lost is not enough by itself).
 - The page's choices are in the workspace's settings under `collect`; no workspace record schema changed. The recording's
-  manifest did (`mscal.capture/4`, `docs/devices.md`).
+  manifest did (`mscal.capture/4`, then `/5`, `docs/devices.md`).
 
 ## Steady while collecting
 

@@ -241,7 +241,12 @@ struct CollectStatus {
   CollectState state = CollectState::Connecting;
   double elapsed_s = 0;         // recording time
   std::size_t camera_frames = 0, imu_samples = 0, lidar_scans = 0;  // received
-  std::size_t camera_lost = 0, imu_lost = 0;       // lost before mscal received them, where the source counts them
+  // Lost before mscal received them: as the source counts them; pictures and scans also as the device's own stamps tell (KI-54), whichever is more.
+  std::size_t camera_lost = 0, imu_lost = 0, lidar_lost = 0;
+  // Pictures are being lost now: so many of the last ones, by the camera's own stamps. Told, as a warning too, while it records; 0 of 0: it is not so.
+  struct Losing {
+    std::size_t missing = 0, of = 0;
+  } losing;
   std::size_t imu_unusable = 0;                    // IMU samples with a value that is not a number
   std::size_t analysed = 0;     // frames searched for the target
   std::size_t with_target = 0;

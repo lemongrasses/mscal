@@ -93,7 +93,7 @@ def main():
             cli("record", "check", rec)
             with open(os.path.join(rec, "capture.json")) as f:
                 man = json.load(f)
-            check(man["schema"] == "mscal.capture/4" and man["streams"][0]["pixel_format"] == pixel_format, man["streams"])
+            check(man["schema"] == "mscal.capture/5" and man["streams"][0]["pixel_format"] == pixel_format, man["streams"])
             check(man["streams"][0]["source_pixel_format"] == "simulated", man["streams"])
             files = sorted(os.listdir(os.path.join(src, "mav0", "cam0", "data")))
             check(files == sorted(os.listdir(os.path.join(rec, "mav0", "cam0", "data"))) and len(files) == len(frames), files)

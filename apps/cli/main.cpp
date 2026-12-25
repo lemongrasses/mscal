@@ -1036,6 +1036,9 @@ int main(int argc, char** argv) {
     for (const auto& [name, c] : sum.value().streams) {
       std::printf("  %-8s received %zu, written %zu, dropped %zu (queue) %zu (time not increasing) %zu (after the stop)\n", name.c_str(),
                   c.received, c.written, c.dropped_queue, c.dropped_time, c.dropped_stopped);
+      if (c.missing_by_stamps.value_or(0) > 0) {
+        std::printf("  %-8s %zu more never arrived: they are missing in the device's own stamps\n", "", *c.missing_by_stamps);
+      }
     }
     if (sum.value().state != "complete") rc = 3;
     std::cout << "import: mscal dataset import " << rec_out << " --reader euroc_asl\n";
@@ -1142,13 +1145,17 @@ int main(int argc, char** argv) {
     en::CollectStatus st;
     bool was_enough = false;
     std::vector<std::string> timed;
-    for (double shown = -5;;) {
+    for (double shown = -5, losing = 0;;) {
       st = c.value()->status();
       if (st.state == en::CollectState::Ready || st.state == en::CollectState::Failed) break;
       if (interrupted) c.value()->stop();
       if (st.state == en::CollectState::Recording && st.timed != timed) {  // when it changes, also back to arrival
         timed = st.timed;
         for (const auto& t : timed) std::printf("%5.1f s  %s\n", st.elapsed_s, t.c_str());
+      }
+      if (st.losing.missing > 0 && st.elapsed_s >= losing) {
+        losing = st.elapsed_s + 10;
+        std::printf("%5.1f s  pictures are being lost before they reach mscal: %zu of the last %zu\n", st.elapsed_s, st.losing.missing, st.losing.of);
       }
       if (st.state == en::CollectState::Recording && (st.elapsed_s - shown >= 5 || st.verdict.enough != was_enough)) {
         shown = st.elapsed_s;

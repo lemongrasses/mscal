@@ -1721,6 +1721,76 @@ TEST_F(CollectTest, MissingDataIsSaid) {
   EXPECT_EQ(Json::parse(read_file(s.folder / "capture.json").value())["state"], "complete");
 }
 
+// Pictures that never arrive are told by the camera's own stamps, also where the middleware counts no loss (KI-54): while they are being lost,
+// no longer when it is over, and in the end how many it were. As on the rig: one of twelve.
+TEST_F(CollectTest, PicturesThatNeverArriveAreSaid) {
+  const auto with = [](const CollectStatus& s, const std::string& what) {
+    return std::count_if(s.warnings.begin(), s.warnings.end(), [&](const std::string& w) { return w.find(what) != std::string::npos; });
+  };
+  auto dev = std::make_unique<ScriptedDevice>();
+  dev->images = board_images(8), dev->more = dev->images, dev->pause = std::chrono::milliseconds(4);
+  std::atomic<bool> over{false}, go{true};
+  std::atomic<std::size_t> lost{0}, made{0};
+  dev->loses = [&](std::size_t k) {
+    ++made;
+    const bool gone = k >= 100 && k % 12 == 7 && !over;
+    lost += gone ? 1 : 0;
+    return gone;
+  };
+  dev->go_on = [&] { return go.load(); };
+  auto r = request(CollectKind::CameraIntrinsics);
+  r.max_duration_s = 120;
+  r.max_board_speed = 0;  // the pictures jump from pose to pose
+  auto c = Collector::start(*engine_, std::move(dev), r);
+  ASSERT_TRUE(c.ok()) << c.error().to_string();
+  const auto until = [&](const std::function<bool(const CollectStatus&)>& is) {
+    for (;;) {
+      const auto s = c.value()->status();
+      if (is(s) || s.state == CollectState::Ready || s.state == CollectState::Failed) return s;
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+  };
+  auto s = until([](const CollectStatus& now) { return now.losing.missing > 0; });
+  ASSERT_EQ(s.state, CollectState::Recording) << s.error;
+  EXPECT_GE(s.losing.missing, 3u);
+  EXPECT_GE(static_cast<double>(s.losing.missing), 0.03 * static_cast<double>(s.losing.of));
+  EXPECT_GE(s.losing.of, 100u);
+  EXPECT_EQ(with(s, "Pictures are being lost between the camera and mscal: " + std::to_string(s.losing.missing) + " of the last " + std::to_string(s.losing.of) + "."), 1);
+  EXPECT_EQ(with(s, "were lost"), 0);  // said once
+  over = true;
+  s = until([](const CollectStatus& now) { return now.losing.missing == 0; });
+  ASSERT_EQ(s.state, CollectState::Recording) << s.error;
+  EXPECT_EQ(with(s, "being lost"), 0);
+  EXPECT_EQ(with(s, "were lost between the camera and mscal"), 1);
+  go = false;
+  s = wait(*c.value(), 300);
+  ASSERT_EQ(s.state, CollectState::Ready) << s.error;
+  EXPECT_GT(lost, 0u);
+  EXPECT_EQ(s.camera_lost, lost);
+  EXPECT_EQ(s.camera_frames, made - lost);
+  const std::string said = std::to_string(lost) + " of " + std::to_string(made) + " pictures were lost between the camera and mscal";
+  EXPECT_EQ(with(s, said), 1);
+  auto m = Json::parse(read_file(s.folder / "capture.json").value());
+  EXPECT_EQ(m["streams"][0]["missing_by_stamps"], lost.load());
+  EXPECT_TRUE(m["streams"][0]["lost_transport"].is_null());
+  EXPECT_EQ(m["dropped_total"], 0);
+  // Judged again from its files, and as a recording made before they were counted.
+  for (const bool older : {false, true}) {
+    SCOPED_TRACE(older ? "made before" : "as it is");
+    if (older) {
+      m["schema"] = "mscal.capture/4";
+      for (auto& stream : m["streams"]) stream.erase("missing_by_stamps");
+      std::ofstream(s.folder / "capture.json") << m.dump();
+    }
+    auto again = request(CollectKind::CameraIntrinsics);
+    again.out_dir = s.folder, again.max_board_speed = 0;
+    const auto b = wait(*Collector::judge(*engine_, again).value(), 300);
+    ASSERT_EQ(b.state, CollectState::Ready) << b.error;
+    EXPECT_EQ(b.camera_lost, lost);
+    EXPECT_EQ(with(b, said), 1);
+  }
+}
+
 // Late is not lost: the device's own stamps tell. Without them (they stand still) the receive times are all there is.
 TEST_F(CollectTest, ALateSampleIsNotAMissingOne) {
   struct Case {

@@ -219,8 +219,8 @@ class CaptureSession {
   const std::string& dataset_id() const;
   const std::string& stream() const;
   const model::Json& resolved_target() const;
-  // Ask::OtherBoard with its numbers, when no picture searched so far shows the checkerboard of the target but several show a whole one of
-  // another count (KI-51): instead of asking for a board that is in view already. Nothing for an AprilGrid.
+  // Ask::OtherBoard with its numbers, when several pictures show a whole checkerboard of another count than the target's (KI-51): instead of
+  // asking for a board that is in view already. A few finds of the target's do not hide it (targets::SeenBoards::other). Nothing for an AprilGrid.
   std::optional<Instruction> other_board() const;
   // Which corners of the target frame `index` shows, as its `corners`; empty when the target was not found.
   std::vector<int> corner_ids(std::size_t index) const;

@@ -88,6 +88,9 @@ class ScriptedDevice final : public devices::Device {
   std::string open_error;
   std::string ends_with;          // after the last image the source ends by itself, with this reason
   std::optional<std::size_t> lost_images;  // reported as lost before mscal
+  // The camera stamps its pictures itself, 50 ms apart, and those for which this says so (counted from 0) never arrive.
+  std::function<bool(std::size_t)> loses;
+  std::size_t stamped = 0;
   double imu_gap_s = 0;           // the IMU is silent this long in the middle of the recording
   bool imu_bursts = false;        // complete, but 8 samples arrive at once every 40 ms
   bool imu_late = false;          // complete, but the computer is held up every 1.5 s: up to 80 ms late, caught up within 1 s
@@ -146,7 +149,10 @@ class ScriptedDevice final : public devices::Device {
           if (clock_back_after > 0 && images_sent >= clock_back_after) image_time = t - 3'600'000'000'000;
           ++images_sent;
           if (count) ++*count;
-          sink.image(sample(img, image_time));
+          auto picture = sample(img, image_time);
+          if (loses) picture.stamp.device_ns = 7'000'000'000 + static_cast<std::int64_t>(stamped) * 50'000'000;
+          if (loses && loses(stamped++)) continue;
+          sink.image(std::move(picture));
           if (images_twice > 0) --images_twice, sink.image(sample(img, image_time));
         }
       };

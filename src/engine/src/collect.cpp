@@ -22,6 +22,7 @@
 
 #include "mscal/core/fs.hpp"
 #include "mscal/data/dataset_reader.hpp"
+#include "mscal/data/stamp_gaps.hpp"
 #include "mscal/devices/gates.hpp"
 #include "mscal/devices/recording_check.hpp"
 #include "mscal/devices/ros2_device.hpp"
@@ -43,6 +44,9 @@ constexpr double kMinCameraImuSeconds = 60;   // ADR-0006, the journey: 60 s of 
 constexpr std::size_t kFirstLookFrames = 240;
 constexpr int kPreviewWidth = 960;
 constexpr double kDiskWarningSeconds = 120;
+// "Pictures are being lost": in the last seconds by the camera's own stamps, so much of them, at so many places (KI-54).
+constexpr double kLosingWithinS = 10, kLosingRatio = 0.03;
+constexpr std::size_t kLosingGaps = 3;
 
 std::string fmt(const char* f, double a, double b = 0) {
   char s[160];
@@ -678,6 +682,7 @@ struct Collector::Impl final : RecordObserver {
   std::int64_t image_first = 0, image_last = 0, imu_first = 0, imu_last = 0, lidar_first = 0, lidar_last = 0;
   std::chrono::steady_clock::time_point image_at, imu_at, lidar_at;  // when the newest one arrived
   std::optional<std::int64_t> imu_device_last;
+  data::StampGaps picture_gaps, scan_gaps;  // under mu
   std::size_t imu_device_stamps = 0, imu_device_stuck = 0;
   std::string analysis_error;
   bool looked_enough = false;  // ENOUGH was shown while collecting
@@ -737,6 +742,7 @@ struct Collector::Impl final : RecordObserver {
       if (++st.camera_frames == 1) image_first = s.stamp.host_ns;
       image_last = s.stamp.host_ns;
       image_at = std::chrono::steady_clock::now();
+      picture_gaps.add(s.stamp.device_ns);
       if (rig) picture_stamps.push_back(s.stamp);
       if (std::exchange(wants_follower, false)) follower = s;
       newest = s;  // an older frame nobody looked at yet is skipped
@@ -765,6 +771,7 @@ struct Collector::Impl final : RecordObserver {
       if (++st.lidar_scans == 1) lidar_first = s.stamp.host_ns;
       lidar_last = s.stamp.host_ns;
       lidar_at = std::chrono::steady_clock::now();
+      scan_gaps.add(s.stamp.device_ns);
       scan_queue.push_back(s.stamp.host_ns);
       newest_cloud = s;  // an older scan nobody looked at yet is not drawn
     }
@@ -1061,9 +1068,13 @@ struct Collector::Impl final : RecordObserver {
         c.received = std::max(c.received, count("received"));
         c.dropped_queue = count("dropped_queue"), c.dropped_time = count("dropped_time");
         std::lock_guard<std::mutex> lock(mu);
-        if (name == camera_stream) st.camera_lost = count("lost_transport"), st.camera_frames = c.received;
+        const auto lost = [&] {  // before mscal.capture/5 the stamps were kept but not counted
+          const bool counted = m.contains("missing_by_stamps");
+          return std::max(count("lost_transport"), counted ? count("missing_by_stamps") : missing_in_file(name, c));
+        };
+        if (name == camera_stream) st.camera_lost = lost(), st.camera_frames = c.received;
         if (name == imu_stream) st.imu_lost = count("lost_transport"), st.imu_samples = c.received;
-        if (name == lidar_stream) st.lidar_scans = c.received;
+        if (name == lidar_stream) st.lidar_lost = lost(), st.lidar_scans = c.received;
       }
       sum.streams[name] = c;
     }
@@ -1089,16 +1100,36 @@ struct Collector::Impl final : RecordObserver {
                                   : std::to_string(n) + (n == 1 ? " incomplete entry was removed." : " incomplete entries were removed.")));
   }
 
-  void count_stuck_stamps() {  // as imu() does while it records
-    auto text = read_file(req.out_dir / "mav0" / imu_stream / "device_stamps.csv");
-    if (!text.ok()) return;
+  // The device's own stamps of what was written; nothing for a row without one.
+  std::vector<std::optional<std::int64_t>> device_stamps(const std::string& stream) const {
+    std::vector<std::optional<std::int64_t>> out;
+    auto text = read_file(req.out_dir / "mav0" / stream / "device_stamps.csv");
+    if (!text.ok()) return out;
     std::istringstream in(text.value());
     std::string line;
-    std::lock_guard<std::mutex> lock(mu);
     while (std::getline(in, line)) {
       const auto a = line.find(','), b = a == std::string::npos ? a : line.find(',', a + 1);
-      if (line.empty() || line[0] == '#' || b == std::string::npos || b == a + 1) continue;
-      const std::int64_t t = std::atoll(line.c_str() + a + 1);
+      if (line.empty() || line[0] == '#' || b == std::string::npos) continue;
+      out.push_back(b == a + 1 ? std::optional<std::int64_t>() : std::atoll(line.c_str() + a + 1));
+    }
+    return out;
+  }
+
+  // As the recorder counts them, less what mscal itself did not write.
+  std::size_t missing_in_file(const std::string& stream, const devices::StreamCounts& c) const {
+    data::StampGaps gaps;
+    for (const auto& t : device_stamps(stream)) gaps.add(t);
+    const auto m = gaps.count();
+    const std::size_t ours = c.dropped_queue + c.dropped_time;
+    return m && m->missing > ours ? m->missing - ours : 0;
+  }
+
+  void count_stuck_stamps() {  // as imu() does while it records
+    const auto stamps = device_stamps(imu_stream);
+    std::lock_guard<std::mutex> lock(mu);
+    for (const auto& stamp : stamps) {
+      if (!stamp) continue;
+      const std::int64_t t = *stamp;
       ++imu_device_stamps;
       if (imu_device_last && t <= *imu_device_last) ++imu_device_stuck;
       imu_device_last = t;
@@ -1309,19 +1340,37 @@ struct Collector::Impl final : RecordObserver {
   }
   Json settings = Json::object();  // of the task; set before state Ready
 
+  // Both under mu. The source's count is not known to hold every loss (KI-54).
+  static std::size_t lost_in_all(std::size_t as_counted, const data::StampGaps& gaps) {
+    const auto m = gaps.count();
+    return m ? std::max(as_counted, m->missing) : as_counted;
+  }
+  CollectStatus::Losing losing_pictures() const {
+    const auto all = picture_gaps.count();
+    if (st.state != CollectState::Recording || !all) return {};
+    const auto lately = picture_gaps.count(static_cast<std::size_t>(std::ceil(kLosingWithinS * 1e9 / static_cast<double>(all->period_ns))));
+    if (lately->gaps < kLosingGaps || lately->ratio() < kLosingRatio) return {};
+    return {lately->missing, lately->of};
+  }
+
   std::vector<std::string> data_warnings() const {  // under mu
     std::vector<std::string> w;
     if (imu_device_stamps > 50 && imu_device_stuck * 2 > imu_device_stamps) {
       w.push_back(std::string("The IMU's own timestamps stand still, so the time its data arrived is used. The time offset between ") +
                   (uses_lidar(req.kind) ? "LiDAR" : "camera") + " and IMU will be inexact. A GNSS-timed IMU does this until it has satellite time.");
     }
-    const auto missing = [&](std::size_t lost, std::size_t got, const char* what) {
+    const auto missing = [&](std::size_t lost, std::size_t got, const char* what, const char* from) {
       if (lost == 0) return;
-      w.push_back(std::to_string(lost) + " of " + std::to_string(lost + got) + " " + what + " were lost between the driver and mscal (" +
+      w.push_back(std::to_string(lost) + " of " + std::to_string(lost + got) + " " + what + " were lost between the " + from + " and mscal (" +
                   fmt("%.1f %%", 100.0 * static_cast<double>(lost) / static_cast<double>(lost + got)) + "): that part is missing.");
     };
-    missing(st.camera_lost, st.camera_frames, "pictures");
-    missing(st.imu_lost, st.imu_samples, "IMU samples");
+    if (const auto now = losing_pictures(); now.missing > 0) {
+      w.push_back("Pictures are being lost between the camera and mscal: " + std::to_string(now.missing) + " of the last " + std::to_string(now.of) + ".");
+    } else {
+      missing(lost_in_all(st.camera_lost, picture_gaps), st.camera_frames, "pictures", "camera");
+    }
+    missing(lost_in_all(st.lidar_lost, scan_gaps), st.lidar_scans, "scans", "LiDAR");
+    missing(st.imu_lost, st.imu_samples, "IMU samples", "driver");
     if (st.imu_unusable > 0 && st.state != CollectState::Ready) {  // then the recording's own count says it
       w.push_back(std::to_string(st.imu_unusable) + " IMU samples hold a value that is not a number and are left out: check the IMU's driver.");
     }
@@ -1440,6 +1489,8 @@ CollectStatus Collector::status() const {
   s.camera_hz = hz(s.camera_frames, impl_->image_first, impl_->image_last);
   s.imu_hz = hz(s.imu_samples, impl_->imu_first, impl_->imu_last);
   s.lidar_hz = hz(s.lidar_scans, impl_->lidar_first, impl_->lidar_last);
+  s.camera_lost = Impl::lost_in_all(s.camera_lost, impl_->picture_gaps), s.lidar_lost = Impl::lost_in_all(s.lidar_lost, impl_->scan_gaps);
+  s.losing = impl_->losing_pictures();
   for (auto& w : impl_->data_warnings()) s.warnings.push_back(std::move(w));
   return s;
 }

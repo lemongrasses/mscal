@@ -2,7 +2,7 @@
 
 // Recorder: the StreamSink that turns samples into an ordinary dataset (ADR-0007 §1): the ASL layout
 // mscal already reads (mav0/<stream>/data.csv, images and scans under data/) plus capture.json, the
-// manifest (schema mscal.capture/4): device identity, streams, the settings snapshot, the time base,
+// manifest (schema mscal.capture/5): device identity, streams, the settings snapshot, the time base,
 // sample and drop counts, software version.
 //
 // Time base of data.csv (one for all streams):
@@ -68,6 +68,9 @@ struct StreamCounts {
   std::size_t write_errors = 0;    // file or rows could not be written
   std::size_t dropped_stopped = 0;  // arrived after the recording stopped (guard or error)
   std::optional<std::size_t> lost_transport;  // lost before reaching mscal, as the source counts; nullopt: not known
+  // Images and scans: how many are missing in the device's own stamps, whoever lost them (data::StampGaps, KI-54); nullopt: they cannot tell.
+  // Those of lost_transport are among them.
+  std::optional<std::size_t> missing_by_stamps;
 };
 
 struct RecordSummary {
