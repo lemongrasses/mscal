@@ -205,3 +205,30 @@ intrinsics differences into the rotation; the rate-based linear rotation is near
 Real data as run: mixed — TUM-VI slightly worse against its reference (+0.008°, +0.3 mm), EuRoC
 rotation sensitive to the intrinsics, the halves better on EuRoC and partly on TUM-VI. Revisit when
 intrinsics and camera–IMU are refined jointly or on the owner's rig data.
+
+### Correction 2026-12-25 (KI-57, algorithm 1.7.2)
+
+**The refined numbers above and in the other evidence files were calculated with a fault:** the pre-integration turned the mean acceleration of an interval by the attitude at its start instead of its middle. Today's plain method and gyro
+attitude are not touched. No earlier number is changed here; this table says how far the fault moved the refined result. Same stored corners, same camera values, only `vi_refine.cpp` differs (the calculation called by a research tool, not
+through a run of the program):
+
+| | Before | After | Moved by |
+|---|---|---|---|
+| Synthetic, no noise, 15 s, 100 Hz (new test) | 12.93 mm, -0.54 ms | 0.13 mm, 0.00 ms | |
+| Synthetic with noise, 40 s, 200 Hz, radtan, 8 seeds, RMS | 0.019 deg, 1.56 mm, 0.15 ms | 0.024 deg, 1.69 mm, 0.10 ms | |
+| The same, fisheye | 0.025 deg, 1.64 mm, 0.33 ms | 0.036 deg, 1.75 mm, 0.12 ms | |
+| EuRoC, published intrinsics, from the reference | 0.018 deg, 5.4 mm, -0.02 ms | 0.021 deg, 5.6 mm, -0.04 ms | 0.027 deg, 1.2 mm, 0.02 ms |
+| TUM-VI 1024 `calib-imu1`, published intrinsics, from the reference | 0.081 deg, 2.3 mm, +0.11 ms; halves 2.1 mm | 0.082 deg, 1.8 mm, +0.08 ms; halves 0.8 mm | 0.003 deg, 0.9 mm, 0.03 ms |
+| Rig 170834 (no reference) | -13.87 ms; halves 8.9 mm | -13.61 ms; halves 7.3 mm | 0.043 deg, 1.9 mm, 0.26 ms |
+| Rig 174713 (no reference; did not pass its checks) | -21.74 ms; halves 2.5 mm | -21.72 ms; halves 2.4 mm | 0.027 deg, 1.0 mm, 0.02 ms |
+
+- **With noise the fix as the program runs it helps the time shift only.** Nearer in 14 of the 16 runs (`MSCAL_REFINE_SEEDS=8`); the lever arm in 9, the turning in 7, and the turning's RMS is larger, 0.031 against 0.022 deg.
+  Before the fix one of the 16 broke the test's own limit for the time shift (1.08 ms, limit 1), from the perturbed start; after it none did.
+- **The loss in turning is not the fix, it is the estimate of the IMU's noise** (the same 16 runs, a private copy with the noise held at what was put in): turning 0.022 before and 0.023 after, lever arm 1.49 and 1.64 mm (after nearer in 7 of 16),
+  time shift 0.913 and 0.056 ms (nearer in 16 of 16).
+- **Open, found with it:** the refinement estimates the IMU's noise from its own residuals, and too low, so it trusts the IMU too much. Gyro: 5 to 180 times too low before, 8 to 180 after. Accelerometer: 1.1 to 1.7 times before, **2 to 12 times
+  after**, as the fault no longer adds to the residuals. The estimate was not changed here.
+- On the rig the accelerometer's estimated noise falls to a third and a quarter with the fix. Part of it was the fault; that the lower value is the right one is not shown, see the point above.
+- The comparisons of methods stand as they are: they rest on differences larger than 2 mm, or say that no difference is shown. Differences under 2 mm between "refined" and another method (TUM-VI: 0.9 to 2.0 mm) are not safe
+  any more in either direction and were not calculated again. Nor were the simulated sessions of the guide's recipe, where no difference was shown.
+- *Tried and not taken:* the exact derivatives by the accelerometer bias as well. They change the synthetic results by 0.01 mm at most.

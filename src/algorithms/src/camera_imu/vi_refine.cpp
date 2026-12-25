@@ -76,7 +76,8 @@ Preint preintegrate(const std::vector<ImuSample>& imu, double t0, double t1, con
     const double dt = s[k + 1].t - s[k].t;
     if (dt <= 0) continue;
     const cv::Vec3d w = 0.5 * (s[k].gyro + s[k + 1].gyro) - bg;
-    const cv::Vec3d a = 0.5 * (s[k].accel + s[k + 1].accel) - ba;
+    // The mean acceleration belongs to the middle of the interval, so the attitude there turns it (KI-57).
+    const cv::Vec3d a = expm(w * (0.5 * dt)) * (0.5 * (s[k].accel + s[k + 1].accel) - ba);
     const cv::Matx33d dRk = expm(w * dt);
     const cv::Matx33d Ra = P.dR * skew(a);
     // Covariance (states rotation, velocity, position): x' = A x + B n, n of density 1.

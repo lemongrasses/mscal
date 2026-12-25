@@ -30,6 +30,30 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - Not known: how long a flush takes on the disk the Jetson records to, with a camera at full rate.
 - Nothing was changed for it. Open: measure the time of a flush and keep the longest in `capture.json`; then decide whether the waiting belongs in a thread of its own, or whether the promise has to be worded differently.
 
+## KI-57 Camera + IMU, `refine=ceres`: the refinement turned every acceleration by the attitude half a sample too early — in 0.1.0 and 0.2.0~rc1, fixed in the next version, found 2026-12-25
+
+- **Who is touched:** only camera + IMU results calculated with the setting `refine` on `ceres`. It is off unless chosen on the command line or among a task's advanced settings; the simple page does not offer it. Today's method without it and the method "turning from the gyro" do not have the fault
+  (read in the code: both turn an acceleration by the attitude of its own time).
+- **What was wrong** (`vi_refine.cpp`, the pre-integration): between two IMU samples the mean of the two accelerations was used, which belongs to the middle of the interval, but it was turned by the attitude at the start. With an IMU at 100 Hz
+  that is 5 ms too early. The refinement made up for it with a wrong lever arm, time shift and accelerometer bias.
+- **How much:**
+
+  | Evidence | Before | After |
+  |---|---|---|
+  | *Synthetic*, no noise, 15 s, 100 Hz | 12.9 mm, -0.54 ms, bias 0.043 m/s² off | 0.13 mm, 0.00 ms, 0.0003 m/s² off |
+  | *Synthetic* with noise, 40 s, 200 Hz, 16 runs, typical (RMS) | 0.022°, 1.60 mm, 0.25 ms | 0.031°, 1.72 mm, 0.11 ms |
+  | *Dataset replay against the reference*, EuRoC, 200 Hz | 0.018°, 5.4 mm, -0.02 ms | 0.021°, 5.6 mm, -0.04 ms |
+  | The same, TUM-VI `calib-imu1`, 200 Hz | 0.081°, 2.3 mm, +0.11 ms; halves 2.1 mm apart | 0.082°, 1.8 mm, +0.08 ms; halves 0.8 mm apart |
+  | *Dataset replay*, rig 170834, 100 Hz, no reference | halves 8.9 mm apart | halves 7.3 mm apart; the result moves by 0.04°, 1.9 mm, 0.26 ms |
+
+  With noise only the time shift is clearly nearer (in 14 of 16). Place and turning are not: nearer in 9 and in 7 of 16, and the turning's typical error is larger. That loss is not the fix: with the IMU's noise held at its true value the turning is
+  0.022° before and 0.023° after, and the time shift 0.91 ms before and 0.06 ms after. It comes from the refinement's own estimate of the IMU's noise, which is too low, before the fix and after it. **That is open.**
+  On the real recordings the result moves by 2 mm at most: less than what is not known about these results anyway, and on EuRoC not towards the reference. The simulation is what shows the fault.
+- **Fixed** in `camera_imu.accel_lever_arm` 1.7.2: the mean acceleration is turned by the attitude in the middle of its interval. Without `refine` the version changes no number. Test:
+  `CameraImuRefine.CleanDataGiveTheTrueLeverArmAndShift`; it fails without the fix.
+- **A stored refined result says nothing about it by itself.** The run keeps its version, 1.7.1 or older, but the advice "run the task again" comes only with a changed version of the *checks*, and those did not change. Whoever has such a result
+  in use: calculate it again.
+
 ## KI-55 LiDAR + IMU: with more than the usual three odometry passes a long recording can end in a wrong path — in 0.2.0~rc1, fixed in the next version, found 2026-12-25
 
 - **Where:** `lidar_odometry.cpp`, the passes after the first. The start for every scan is the product of three earlier scan poses. Rounding made these matrices slightly less than rotations, nothing put that right,

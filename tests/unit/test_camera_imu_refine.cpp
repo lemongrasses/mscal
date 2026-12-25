@@ -56,7 +56,8 @@ struct Data {
   std::vector<ImuSample> imu;
 };
 
-Data simulate(const Truth& x, bool fisheye, unsigned seed, double duration = 40.0) {
+// noise scales that of the IMU and of the corners.
+Data simulate(const Truth& x, bool fisheye, unsigned seed, double duration = 40.0, double rate = 200, double noise = 1.0) {
   Data d;
   if (fisheye) {
     d.cam.model = "pinhole-equi", d.cam.width = 512, d.cam.height = 512;
@@ -69,8 +70,8 @@ Data simulate(const Truth& x, bool fisheye, unsigned seed, double duration = 40.
   }
   std::mt19937 rng(seed);
   std::normal_distribution<double> n01(0.0, 1.0);
-  // IMU 200 Hz (true time); EuRoC-class densities: gyro 1.7e-4 rad/s/sqrt(Hz), accel 2e-3 m/s^2/sqrt(Hz).
-  const double rate = 200, sg = 1.7e-4 * std::sqrt(rate), sa = 2.0e-3 * std::sqrt(rate);
+  // IMU (true time); EuRoC-class densities: gyro 1.7e-4 rad/s/sqrt(Hz), accel 2e-3 m/s^2/sqrt(Hz).
+  const double sg = noise * 1.7e-4 * std::sqrt(rate), sa = noise * 2.0e-3 * std::sqrt(rate);
   for (int i = 0; i <= static_cast<int>(duration * rate); ++i) {
     const double t = i / rate, h = 1e-4;
     cv::Matx33d R0, R1, Rm;
@@ -114,8 +115,8 @@ Data simulate(const Truth& x, bool fisheye, unsigned seed, double duration = 40.
     }
     ci::View v;
     for (std::size_t j = 0; j < board.size(); ++j) {
-      const float dy = 0.3f * static_cast<float>(n01(rng));  // y first: draws.hpp
-      const float dx = 0.3f * static_cast<float>(n01(rng));
+      const float dy = static_cast<float>(noise) * 0.3f * static_cast<float>(n01(rng));  // y first: draws.hpp
+      const float dx = static_cast<float>(noise) * 0.3f * static_cast<float>(n01(rng));
       const cv::Point2f q(img[j].x + dx, img[j].y + dy);
       if (q.x < 5 || q.y < 5 || q.x > d.cam.width - 5 || q.y > d.cam.height - 5) continue;
       v.ids.push_back(static_cast<int>(j));
@@ -232,6 +233,21 @@ TEST(CameraImuRefine, SyntheticComparison) {
       EXPECT_NEAR(v.refined.sigma_px, 0.3, 0.05);  // the injected corner noise
     }
   }
+}
+
+// KI-57: the acceleration of an interval was turned by the attitude at its start, half a sample too early. On clean data
+// (no noise, 100 Hz as the rig's IMU) nothing else is left that could be wrong.
+TEST(CameraImuRefine, CleanDataGiveTheTrueLeverArmAndShift) {
+  if (!vi_refine_available()) GTEST_SKIP() << "built without Ceres";
+  const Truth x;
+  const auto v = run_all(x, simulate(x, false, 1, 15.0, 100, 0.0));
+  ASSERT_TRUE(v.refined.ok) << v.refined.message;
+  print("ceres", v.ceres);
+  std::printf("  accelerometer bias off by %.4f m/s^2\n", cv::norm(v.refined.accel_bias - x.ba));
+  // Regression guards. Observed 2026-12-25: 0.13 mm, 0.00 ms, 0.0003 m/s^2; with the fault 12.93 mm, -0.54 ms, 0.0431 m/s^2.
+  EXPECT_LT(v.ceres.trans_mm, 0.5);
+  EXPECT_LT(std::abs(v.ceres.shift_ms), 0.1);
+  EXPECT_LT(cv::norm(v.refined.accel_bias - x.ba), 0.002);
 }
 
 }  // namespace
