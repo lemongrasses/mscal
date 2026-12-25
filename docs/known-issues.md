@@ -17,6 +17,25 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-62 AprilGrid searched as "separated": the corners' error depends on how far the board is rolled in the picture — open, found 2026-12-25
+
+- **Who is touched:** every calibration with an AprilGrid whose corners are searched as separated: the rig's board and TUM-VI's. Not the checkerboard, and not a board searched as not separated (EuRoC).
+- **Seen** (*real recordings, stored corners*): how far the corners of a tag lie inside it, middle of all pictures with 24 tags or more, by the angle between the board's edges and the picture's:
+
+  | | 0 to 2° | 25 to 45° | Change |
+  |---|---|---|---|
+  | TUM-VI `calib-imu1`, `calib-imu3` | -0.07, -0.07 px | 0.26, 0.27 px | **+0.33, +0.34** |
+  | Rig 12-16; 12-23 165905, 170211, 170834 | 0.37; 0.38, 0.45, 0.48 | 0.68; 0.62, 0.70, 0.71 | **+0.31; +0.24, +0.25, +0.23** |
+  | Rig 12-22, numbers 1, 2, 3 | 0.18, 0.25, 0.42 | 0.50, 0.66; 0.71 (15 to 25°) | **+0.32, +0.41, +0.29** |
+  | Rig 12-23 174713; 12-24 203607, 204223 | 0.74; 0.68, 0.60 | 0.82; 0.79, 0.67 | +0.08; +0.11, +0.07 |
+  | EuRoC, not separated (the control) | 0.06 | 0.05 | none |
+
+- **Cause** (*read in the code, and it fits the size*): `AprilGridDetector::detect` thins the black with a square of 3 x 3 px. That moves a straight edge by 1 px, but one at 45° by 1.41. Afterwards every corner is pushed out by the same 1.41 px along the tag's diagonal, which is right for straight edges only. Up to 0.41 px stay at 45°, about 0.33 on average between 25 and 45°.
+- **Not known:** why the last three recordings show so little of it. Their corners lie furthest inside already when the board is straight.
+- **What it costs, as far as seen:** little. With it taken out, the correlation of 203607 goes from 0.797 to 0.801. In step 1 it was not looked at.
+- **Not the cause of the rig's corners lying inside:** those 0.2 to 0.7 px are there with a straight board as well (KI-22).
+- **Next:** no change yet. A push-out by the tag's own angle would be small, but it moves every AprilGrid corner, so it needs a rule and the benchmark first. Idea 3 of [ADR-0012](adr/0012-own-camera-imu-calibration.md) may take care of it on the way.
+
 ## KI-60 Tests only: the gyro of the simulated LiDAR + IMU scene read zero whenever the rig turned slower than 0.5 rad/s — resolved 2026-12-25
 
 - **Where:** `tests/unit/lidar_imu_scene.hpp`. It got the gyro from the change of the attitude over 0.02 ms, and OpenCV's `cv::Rodrigues` gives zero for a turn below 0.00001 rad.

@@ -33,7 +33,7 @@ A fourth, the joint solve that also looks for the camera values, is research and
 | Corners inside the tags | 0.2 to 0.7 px on the rig, under 0.1 on EuRoC and TUM-VI. Spoils the pictures with a piece of the board, and with them the correlation. **Under 1 mm** in the place of the gyro attitude method | *measured* |
 | Accelerometer and gyro not simultaneous | On the rig the gyro lags by 2 to 4 ms: the place moves by **about 1 mm** (0.4 to 1.3). TUM-VI: 1.5 ms, 1.3 and 3.8 mm. EuRoC: nothing to be seen | *measured* |
 
-**Found on the way, a candidate known issue:** the corner search thins the picture with a square, so an edge that lies askew moves by more than one that lies straight, but the push-out is always the same. The corners' error then depends on how far the rig is rolled: 0.3 px between 0° and 45° on TUM-VI, about as much on the rig's older recordings, hardly anything on 174713, 203607 and 204223 (*measured*; why they differ is not known). Correcting it alone helps little.
+**Found on the way, now [KI-62](../known-issues.md):** the corner search thins the picture with a square, so an edge that lies askew moves by more than one that lies straight, but the push-out is always the same. The corners' error then depends on how far the rig is rolled: 0.3 px between 0° and 45° on TUM-VI, about as much on the rig's older recordings, hardly anything on 174713, 203607 and 204223 (*measured*; why they differ is not known). Correcting it alone helps little.
 
 ## 2. The ideas, ranked by what they are worth on the rig
 
