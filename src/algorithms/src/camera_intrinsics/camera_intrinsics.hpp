@@ -23,7 +23,9 @@ constexpr const char* kAlgorithmId = "camera_intrinsics.opencv";
 // 1.4: AprilGrid tags at the edge of the picture can be left out, a setting, off by default (KI-35).
 // 1.3: AprilGrid corners without the half pixel they were off by (KI-18). 1.2: how an AprilGrid is printed is decided by how well its
 // corners fit a flat board (KI-17).
-constexpr const char* kAlgorithmVersion = "1.4.0";
+// 1.4.1 (KI-51): a picture in which a checkerboard cannot be whole is told by a quick look and not searched further. Boards found before are
+// found the same, to the last bit; one exception is known, a find that was no board, at half size only, which no run uses.
+constexpr const char* kAlgorithmVersion = "1.4.1";
 constexpr const char* kValidatorId = "camera_intrinsics.reprojection";
 // 1.1: independent frames, pose diversity, distortion range. 1.2 (KI-7): area of use (valid image radius),
 // radial coverage, distortion monotonic over the area of use. 1.3 (KI-15): the reach counts one hold of the board once.

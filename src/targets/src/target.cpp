@@ -2,6 +2,7 @@
 
 #include <yaml-cpp/yaml.h>
 
+#include <algorithm>
 #include <cmath>
 
 namespace mscal::targets {
@@ -252,6 +253,23 @@ Result<TargetConfig> from_json(const nlohmann::json& j) {
   } catch (const std::exception& e) {
     return make_error("target.invalid", std::string("invalid target settings: ") + e.what());
   }
+}
+
+SeenBoards::SeenBoards(const TargetConfig& looked_for) {
+  if (const auto* c = std::get_if<Checkerboard>(&looked_for)) looked_for_ = {c->rows, c->cols};
+}
+
+void SeenBoards::add(const Detection& d) {
+  found_ += d.found() ? 1 : 0;
+  if (d.seen && d.seen->whole && d.seen->rows * d.seen->cols >= kLeastCorners) ++whole_[{d.seen->rows, d.seen->cols}];
+}
+
+std::optional<SeenBoard> SeenBoards::other() const {
+  if (whole_.empty()) return {};
+  const auto most = std::max_element(whole_.begin(), whole_.end(), [](const auto& a, const auto& b) { return a.second < b.second; });
+  const auto right = whole_.find(looked_for_);
+  if (most->second < kLeast || 4 * most->second <= found_ || most->second <= (right == whole_.end() ? 0 : right->second)) return {};
+  return SeenBoard{most->first[0], most->first[1], true};
 }
 
 nlohmann::json as_stated(nlohmann::json target) {

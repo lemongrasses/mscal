@@ -842,6 +842,9 @@ int main(int argc, char** argv) {
       for (int id : d.ids) boards.insert(mscal::targets::board_of(target.value(), id));
       std::cout << fs::path(path).filename().string() << ": " << d.ids.size() << " points";
       if (boards.size() > 1) std::cout << " on " << boards.size() << " boards";
+      if (d.seen && !d.found()) {
+        std::cout << ", in view: " << d.seen->rows << " x " << d.seen->cols << " inner corners" << (d.seen->whole ? "" : " or more");
+      }
       std::cout << "\n";
       if (!dt_draw.empty()) {
         cv::Mat vis;

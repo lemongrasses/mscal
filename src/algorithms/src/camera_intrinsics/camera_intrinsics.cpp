@@ -277,8 +277,12 @@ class CameraIntrinsicsAlgorithm final : public Algorithm {
     }
     out.diagnostics["image_size"] = {image_size.width, image_size.height};
     if (all.size() < 8) {
+      targets::SeenBoards boards(target);
+      for (const auto& d : det) boards.add(d);
+      const auto other = boards.other();
       return fail(out, "target found in only " + std::to_string(all.size()) + " views in " +
-                           std::to_string(picked.size()) + " searched frames (need >= 8)");
+                           std::to_string(picked.size()) + " searched frames (need >= 8)" +
+                           (other ? "; they show a checkerboard with " + std::to_string(other->rows) + " x " + std::to_string(other->cols) + " inner corners" : ""));
     }
 
     // ---- split: time-interleaved holdout (recorded; not an independent recording)

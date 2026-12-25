@@ -1514,12 +1514,19 @@ TEST_F(GuiSimple, TheBoardLookedForIsNamedUntilItIsFoundRegularly) {
     return view->badge();
   };
   EXPECT_EQ(after(10, false), "no board with 10 × 7 squares");
-  EXPECT_EQ(static_cast<int>(picture->instruction().ask), static_cast<int>(engine::Ask::ShowBoard));
-  if (picture->isVisible()) picture->show_at(0.99);
+  // It is not asked for a board that is in view already: the count that was seen is named (KI-51), in words, as no picture says it.
+  const auto asked = [&] { return static_cast<int>(picture->instruction().ask); };
+  const auto* hint = page().findChild<QLabel*>("simple_hint");
+  EXPECT_EQ(asked(), static_cast<int>(engine::Ask::OtherBoard));
+  EXPECT_TRUE(hint->isVisible() && !picture->isVisible());
+  EXPECT_EQ(QString(hint->text()).remove(QChar(0x200b)), "The board in the pictures has 5 x 9 inner corners (6 x 10 squares), not 6 x 9: correct the board in Settings.");
   shot("71_another_board");
   after(11, true);
   EXPECT_EQ(after(12, false), "no board with 10 × 7 squares");  // one find does not settle it
+  EXPECT_EQ(asked(), static_cast<int>(engine::Ask::OtherBoard));
   after(22, true);
+  // The right one has been seen as often by now. Waited for: the badge said "found" before, so it does not tell that the page shows this picture.
+  EXPECT_TRUE(wait_until([&] { return asked() != static_cast<int>(engine::Ask::OtherBoard); }, kHang));
   EXPECT_EQ(after(23, false), "no board");  // the right one, out of view for a moment
   shot("72_no_board_for_a_moment");
   b("simple_start")->click();

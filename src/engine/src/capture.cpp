@@ -60,6 +60,7 @@ struct CaptureSession::Impl {
   int width = 0, height = 0;
   std::map<std::size_t, CaptureFrame> cache;
   std::map<std::size_t, std::vector<int>> ids;  // corner ids of the detected frames, as `corners`
+  targets::SeenBoards boards{targets::TargetConfig{}};  // in the frames searched
   std::map<std::size_t, algorithms::camera_intrinsics::BoardPose> poses;  // of those frames, as the validator will compute them
   std::vector<std::size_t> accepted;  // in acceptance order
   struct Choice {
@@ -190,6 +191,7 @@ struct CaptureSession::Impl {
     std::unique_lock<std::mutex> lock;
     if (mu) lock = std::unique_lock<std::mutex>(*mu);
     if (stated) newest_found = d;
+    boards.add(d);
     if (!lit.empty() && (lit_max.empty() || lit_max.size() == lit.size())) {
       if (lit_max.empty()) lit_max = lit;
       else cv::max(lit_max, lit, lit_max);
@@ -286,6 +288,7 @@ Result<std::unique_ptr<CaptureSession>> CaptureSession::open(Engine& engine, con
   if (!resolved.ok()) return resolved.error();
   impl->target = resolved.value();
   impl->target_json = targets::to_json(impl->target);
+  impl->boards = targets::SeenBoards(impl->target);
   auto det = targets::make_detector(impl->target);
   if (!det.ok()) return det.error();
   impl->detector = std::move(det).value();
@@ -303,6 +306,7 @@ Result<std::unique_ptr<CaptureSession>> CaptureSession::live(const Json& target,
   if (auto v = targets::validate(t.value()); !v.ok()) return v.error();
   impl->target = t.value();
   impl->target_json = targets::to_json(impl->target);
+  impl->boards = targets::SeenBoards(impl->target);
   const auto* grid = std::get_if<targets::AprilGrid>(&impl->target);
   impl->target_resolved = !grid || (grid->tag_border_bits != 0 && grid->separate_corners >= 0);
   if (!impl->target_resolved) impl->stated = *grid;
@@ -371,6 +375,15 @@ std::vector<int> CaptureSession::corner_ids(std::size_t index) const {
 }
 
 const Json& CaptureSession::resolved_target() const { return impl_->target_json; }
+
+std::optional<Instruction> CaptureSession::other_board() const {
+  const auto seen = impl_->boards.other();
+  if (!seen) return {};
+  const auto& set = std::get<targets::Checkerboard>(impl_->target);
+  Instruction i{Ask::OtherBoard};
+  i.in_view = {seen->rows, seen->cols}, i.set = {set.rows, set.cols};
+  return i;
+}
 
 unsigned search_threads(unsigned cores) { return cores > 2 ? std::min(cores - 2, 8u) : 1; }
 

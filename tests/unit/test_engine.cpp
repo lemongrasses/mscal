@@ -138,6 +138,18 @@ TEST_F(EngineTest, FullWorkflowImportRunValidateAdoptExport) {
   EXPECT_FALSE(doc.contains("caution"));  // camera intrinsics declares none
 }
 
+// With another count than the board has the run does not only say that it found nothing (KI-51).
+TEST_F(EngineTest, ARunNamesTheBoardThatIsInThePictures) {
+  TaskSpec other;
+  other.kind = "camera_intrinsics", other.sensors = {"cam0"}, other.dataset_ids = {dataset_id_}, other.settings = make_task().settings;
+  other.settings["target"]["cols"] = 10;
+  const auto task = engine_->create_task(other);
+  ASSERT_TRUE(task.ok()) << task.error().to_string();
+  const auto run = run_task(task.value().id);
+  EXPECT_EQ(run.status, RunStatus::Failed);
+  EXPECT_NE(run.message.find("they show a checkerboard with 6 x 9 inner corners"), std::string::npos) << run.message;
+}
+
 TEST_F(EngineTest, ExploratoryValidationCannotBeAdopted) {
   const auto run = run_task(make_task().id);
   auto v = engine_->validate(run.id, ValidationMode::Exploratory);

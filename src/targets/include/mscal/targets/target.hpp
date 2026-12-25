@@ -5,7 +5,9 @@
 
 #include <array>
 #include <filesystem>
+#include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <variant>
 #include <vector>
@@ -95,11 +97,39 @@ std::string print_note(const nlohmann::json& diagnostics);
 // The settings of a board without what the program decided: for a new task, which has other pictures to decide it from.
 nlohmann::json as_stated(nlohmann::json target);
 
+// The pattern of squares seen while looking for one checkerboard, whatever its count.
+struct SeenBoard {
+  int rows = 0, cols = 0;  // inner corners; the longer side is called as that of the board looked for
+  bool whole = false;      // it ends inside the picture on all sides: this is the board's count. Otherwise it has at least so many
+};
+
 // Corners found in one image.
 struct Detection {
   std::vector<int> ids;
   std::vector<std::array<double, 2>> image_points;  // pixels
+  // Checkerboard only, also when the board was not found: what was seen of it, and whether OpenCV's search was needed, which is slow
+  // when it finds nothing.
+  std::optional<SeenBoard> seen;
+  bool full_search = false;
   bool found() const { return !ids.empty(); }
+};
+
+// Over many pictures: which checkerboard is in them when the one looked for is not (KI-51). For other targets it never says anything.
+class SeenBoards {
+ public:
+  explicit SeenBoards(const TargetConfig& looked_for);
+  void add(const Detection& d);
+  // Whole boards of one other count were seen: in kLeast pictures or more, in more than whole ones of the count looked for, and in more than
+  // a quarter of those the board was found in. With too small a count set, a piece of the board is found where the rest is out of the
+  // picture, so finds alone do not tell that the count is right.
+  std::optional<SeenBoard> other() const;
+  static constexpr std::size_t kLeast = 3;
+  static constexpr int kLeastCorners = 20;  // of a board that is named: a few tiles or shelves can look like a smaller one
+
+ private:
+  std::array<int, 2> looked_for_{};  // rows, columns; 0: no checkerboard
+  std::size_t found_ = 0;
+  std::map<std::array<int, 2>, std::size_t> whole_;
 };
 
 class Detector {
@@ -109,8 +139,12 @@ class Detector {
   virtual Detection detect(const cv::Mat& gray) = 0;
 };
 
+// How one checkerboard is searched (KI-51). Look: cv::findChessboardCorners, but not in a picture where a quick look for the pattern of
+// squares shows that the board cannot be whole in it. OpenCv: without that look, as until 0.2.0~rc1; for comparing.
+enum class BoardSearch { Look, OpenCv };
+
 // `fast`: for showing large live images on a slow computer. The board is searched at half size and its corners refined
 // at full size; small or distant boards can be missed. Never for data a result is computed from.
-Result<std::unique_ptr<Detector>> make_detector(const TargetConfig& target, bool fast = false);
+Result<std::unique_ptr<Detector>> make_detector(const TargetConfig& target, bool fast = false, BoardSearch search = BoardSearch::Look);
 
 }  // namespace mscal::targets

@@ -1043,6 +1043,79 @@ TEST_F(CollectTest, WithoutOneUsablePictureThereIsNoTask) {
   }
 }
 
+// Another count was typed than the board has (KI-51): that is said, while collecting and after Stop, instead of "show the board".
+TEST_F(CollectTest, ABoardOfAnotherCountIsSaid) {
+  const std::string words = "The board in the pictures has 6 x 9 inner corners (7 x 10 squares), not 7 x 9: correct the board in Settings.";
+  for (const auto kind : {CollectKind::CameraIntrinsics, CollectKind::CameraImu}) {
+    SCOPED_TRACE(to_string(kind));
+    auto dev = std::make_unique<ScriptedDevice>();
+    dev->images = board_images(12), dev->with_imu = kind == CollectKind::CameraImu;
+    std::atomic<bool> said{false};
+    dev->go_on = [&] { return !said; };  // until it is said, however slow the computer is
+    dev->more = dev->images;
+    auto r = request(kind);
+    r.target["rows"] = 7;
+    r.max_duration_s = 60;
+    auto c = Collector::start(*engine_, std::move(dev), r);
+    ASSERT_TRUE(c.ok()) << c.error().to_string();
+    CollectStatus s;
+    do {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      s = c.value()->status();
+      if (s.state == CollectState::Recording && s.verdict.ask.ask == Ask::OtherBoard) {
+        EXPECT_EQ(s.verdict.next, words);
+        EXPECT_FALSE(s.verdict.enough);
+        for (const auto& w : s.warnings) EXPECT_EQ(w.find("not recognised"), std::string::npos) << w;  // said once, and better
+        said = true;
+      }
+    } while (s.state != CollectState::Ready && s.state != CollectState::Failed);
+    EXPECT_TRUE(said);
+    if (kind == CollectKind::CameraIntrinsics) {
+      EXPECT_EQ(s.state, CollectState::Failed);
+      EXPECT_EQ(s.error, words);
+      EXPECT_TRUE(s.kept);
+    } else {
+      ASSERT_EQ(s.state, CollectState::Ready) << s.error;
+      EXPECT_FALSE(s.verdict.enough);
+      EXPECT_EQ(s.verdict.next, words);
+    }
+  }
+}
+
+// With too small a count set, a piece of the board does where the rest is out of the picture. Pictures are taken then, but it is never enough.
+TEST_F(CollectTest, APieceOfTheBoardDoesNotHideAWrongCount) {
+  auto images = board_images(12);
+  auto probe = CaptureSession::live(kBoard).value();
+  std::size_t pieces = 0;
+  for (std::size_t i = 0; i < images.size() && pieces < 8; ++i) {
+    const auto f = probe->push(sample(images[i], static_cast<std::int64_t>(i + 1) * 100'000'000)).value();
+    ASSERT_TRUE(f.detected) << i;
+    // Moved to the right until one of the outermost columns is out of the picture and the next one is not.
+    const auto x = [&](std::size_t r, std::size_t c) { return static_cast<double>(f.corners[r * 9 + c][0]); };
+    const bool last = x(0, 8) > x(0, 0);
+    double out = 1e9, in = 0;
+    for (std::size_t r = 0; r < 6; ++r) out = std::min(out, x(r, last ? 8 : 0)), in = std::max(in, x(r, last ? 7 : 1));
+    const double by = images[i].cols + 2 - out;
+    if (by < 0 || in + by > images[i].cols - 8) continue;
+    cv::Mat moved;
+    cv::warpAffine(images[i], moved, cv::Matx23d(1, 0, by, 0, 1, 0), images[i].size(), cv::INTER_LINEAR, cv::BORDER_REPLICATE);
+    images[i] = moved, ++pieces;
+  }
+  ASSERT_GE(pieces, 3u);
+  ASSERT_GE(images.size() - pieces, targets::SeenBoards::kLeast);
+  auto dev = std::make_unique<ScriptedDevice>();
+  dev->images = images, dev->repeats = 4;
+  auto r = request(CollectKind::CameraIntrinsics);
+  r.target["cols"] = 8;
+  auto c = Collector::start(*engine_, std::move(dev), r);
+  ASSERT_TRUE(c.ok()) << c.error().to_string();
+  const auto s = wait(*c.value(), 300);
+  ASSERT_EQ(s.state, CollectState::Ready) << s.error;
+  EXPECT_GT(s.taken, 0u);
+  EXPECT_FALSE(s.verdict.enough);
+  EXPECT_EQ(s.verdict.next, "The board in the pictures has 6 x 9 inner corners (7 x 10 squares), not 6 x 8: correct the board in Settings.");
+}
+
 // Closing the program while it collects loses nothing: the recording is found, judged as it would have been, and then
 // no longer offered.
 // Recovering changes the user's files: it is said, once, with what was removed.

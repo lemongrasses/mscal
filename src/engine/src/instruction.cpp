@@ -23,6 +23,8 @@ std::string side_of(const Instruction& i) {
   return {};
 }
 
+std::string inner_corners(const InnerCorners& c, int more = 0) { return std::to_string(c.rows + more) + " x " + std::to_string(c.cols + more); }
+
 const char* on_the_rig(RigTurn t) {
   switch (t) {
     case RigTurn::Nod: return ": nod it up and down";
@@ -85,6 +87,9 @@ std::string sentence(const Instruction& i) {
     case Ask::MorePlaces: return "Keep going: show the board in a few more places.";
     case Ask::HoldOn: return "Nearly there: hold on while the newest pictures are checked.";
     case Ask::CheckBoard: return "The pictures do not fit together: check the board in Settings.";
+    case Ask::OtherBoard:
+      return "The board in the pictures has " + inner_corners(i.in_view) + " inner corners (" + inner_corners(i.in_view, 1) + " squares), not " +
+             inner_corners(i.set) + ": correct the board in Settings.";
     case Ask::PointAtBoard: return "Keep the board fixed and point the camera at it.";
     case Ask::PointAtWalls: return "Point the LiDAR at walls and corners and start turning the rig.";
     case Ask::KeepBoardInMiddle: return "Keep the board in the middle of the picture while you turn the rig.";

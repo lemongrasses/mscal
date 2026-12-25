@@ -8,6 +8,7 @@
 #include <opencv2/calib3d.hpp>
 #include <opencv2/imgproc.hpp>
 
+#include "board_look.hpp"
 #include "checkerboard_set.hpp"
 #include "mscal/targets/target.hpp"
 
@@ -25,19 +26,14 @@ namespace {
 
 class CheckerboardDetector final : public Detector {
  public:
-  CheckerboardDetector(Checkerboard board, bool fast) : board_(board), fast_(fast) {}
+  CheckerboardDetector(Checkerboard board, bool fast, BoardSearch search) : board_(board), fast_(fast), search_(search) {}
 
   Detection detect(const cv::Mat& gray) override {
     Detection out;
-    const cv::Size pattern(board_.cols, board_.rows);
     std::vector<cv::Point2f> corners;
-    const int flags = cv::CALIB_CB_ADAPTIVE_THRESH | cv::CALIB_CB_NORMALIZE_IMAGE;
     cv::Mat small;
     if (fast_) cv::resize(gray, small, {}, 0.5, 0.5, cv::INTER_AREA);
-    if (!cv::findChessboardCorners(fast_ ? small : gray, pattern, corners, flags) ||
-        corners.size() != static_cast<std::size_t>(board_.rows * board_.cols)) {
-      return out;
-    }
+    if (!find(fast_ ? small : gray, corners, out)) return out;
     if (fast_) {  // pixel centres at integers: x = 2 (x' + 0.5) - 0.5
       for (auto& p : corners) p = {2 * p.x + 0.5f, 2 * p.y + 0.5f};
     }
@@ -64,8 +60,26 @@ class CheckerboardDetector final : public Detector {
   }
 
  private:
+  // Where the board's corners are, to a few pixels, in the order of their ids. In `out` only what was seen and done.
+  // OpenCV's search takes ten times as long on a picture without the board as on one with it (KI-51). The look only spares it where the
+  // board cannot be whole in the picture; where the corners are is never its word, so a board that is found is found as before.
+  bool find(const cv::Mat& gray, std::vector<cv::Point2f>& corners, Detection& out) const {
+    if (search_ == BoardSearch::Look) {
+      const auto look = detail::look_for_board(gray, board_.rows, board_.cols, fast_ ? kEdge / 2 : kEdge);
+      const bool rows_longer = board_.rows >= board_.cols;
+      if (look.rows > 0) out.seen = SeenBoard{rows_longer ? look.cols : look.rows, rows_longer ? look.rows : look.cols, look.whole};
+      if (!look.possible) return false;
+    }
+    out.full_search = true;
+    const int flags = cv::CALIB_CB_ADAPTIVE_THRESH | cv::CALIB_CB_NORMALIZE_IMAGE;
+    return cv::findChessboardCorners(gray, cv::Size(board_.cols, board_.rows), corners, flags) &&
+           corners.size() == static_cast<std::size_t>(board_.rows * board_.cols);
+  }
+
+  static constexpr float kEdge = 4;  // [pixels] OpenCV's search takes corners as near to the picture's edge as about this (4.4 seen), not nearer
   Checkerboard board_;
   bool fast_;
+  BoardSearch search_;
 };
 
 // One AprilTag decoder for tag36h11 with a given black-border width.
@@ -244,10 +258,10 @@ class CheckerboardSetDetector final : public Detector {
 
 }  // namespace
 
-Result<std::unique_ptr<Detector>> make_detector(const TargetConfig& target, bool fast) {
+Result<std::unique_ptr<Detector>> make_detector(const TargetConfig& target, bool fast, BoardSearch search) {
   MSCAL_TRY(validate(target));
   if (const auto* c = std::get_if<Checkerboard>(&target)) {
-    return std::unique_ptr<Detector>(new CheckerboardDetector(*c, fast));
+    return std::unique_ptr<Detector>(new CheckerboardDetector(*c, fast, search));
   }
   if (const auto* s = std::get_if<CheckerboardSet>(&target)) {
     return std::unique_ptr<Detector>(new CheckerboardSetDetector(*s));

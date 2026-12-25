@@ -27,6 +27,7 @@ enum class Ask {
   MorePlaces,
   HoldOn,  // the newest pictures are being checked
   CheckBoard,
+  OtherBoard,  // a checkerboard of `in_view` inner corners is in the pictures, not one of `set`
   // Camera + IMU, LiDAR + IMU: the rig is moved.
   PointAtBoard,
   PointAtWalls,
@@ -62,6 +63,11 @@ enum class Ask {
 
 enum class Side { Left, Right, Top, Bottom };
 
+// Inner corners of a checkerboard, as they are set: one less than its squares, each way.
+struct InnerCorners {
+  int rows = 0, cols = 0;
+};
+
 struct Instruction {
   Ask ask = Ask::Other;
   std::optional<int> corner{};  // top left, top right, bottom right, bottom left: as RadialReach::quarter_px counts them
@@ -70,6 +76,7 @@ struct Instruction {
   RigTurn turn = RigTurn::Unknown;
   int percent = 0;
   std::string camera_clock{}, imu_clock{};  // why the stream is timed by arrival (data::StreamClock::reason); "": its clock did not fail
+  InnerCorners in_view{}, set{};
 };
 
 // What a recording or a result is short of, by one name for each reason, so that it can be drawn with that part marked. Nothing: there is no

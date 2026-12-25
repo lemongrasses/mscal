@@ -18,7 +18,7 @@ namespace {
 using model::CheckClass;
 
 constexpr const char* kGyroAlgorithmId = "camera_imu.gyro_attitude";
-constexpr const char* kGyroAlgorithmVersion = "1.2.1";  // 1.2.1: a picture whose corners do not fix a pose, all on one line, is left out and named (KI-41); 1.2: AprilGrid tags at the edge of the picture can be left out, a setting, off by default (KI-35); 1.1: the 6 sigma rule is a setting, off
+constexpr const char* kGyroAlgorithmVersion = "1.2.2";  // 1.2.2: a picture in which a checkerboard cannot be whole is told by a quick look and not searched further (KI-51); 1.2.1: a picture whose corners do not fix a pose, all on one line, is left out and named (KI-41); 1.2: AprilGrid tags at the edge of the picture can be left out, a setting, off by default (KI-35); 1.1: the 6 sigma rule is a setting, off
 constexpr const char* kGyroValidatorId = "camera_imu.gyro_attitude.checks";
 constexpr const char* kGyroValidatorVersion = "1.0.0";
 constexpr double kGravity = 9.81;

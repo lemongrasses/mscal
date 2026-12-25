@@ -116,6 +116,51 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - **How the run went:** 69 of 69 rows, one program. It was stopped once at 07:05 because the disk was filling up; the five rows under way were made again from the same seeds.
 - **Next:** a cure of the matching, with a rule and seeds of its own; a check of the LiDAR's turning against the gyro's; a way of turning for step 3 that shows the scale. No limit is widened for any of it.
 
+## KI-51 A checkerboard that is not whole in the picture cost seconds a picture, and a board typed with a wrong count looked like "no board" — in 0.1.0 and 0.2.0~rc1, fixed in the next version, found 2026-12-24
+
+- **Seen on the rig** (*real-hardware test*, by the session that works with the Jetson): the board has 10 x 9 squares, so 9 x 8 inner corners, and 9 x 9 was typed. The program never said more than that there was no board. The
+  Jetson spent 6.4 to 10.3 s of computing on every such picture at full size and 0.67 to 0.84 s at half size, as while collecting. The next recording, with the right count and 4538 pictures, took about 281 s after Stop.
+- **Cause:** the board is searched with OpenCV's `findChessboardCorners`. It leaves early only when it has found a whole board of the count that is set. In any other picture it goes through all its 56 passes.
+- **Fixed:** the program first looks for the pattern of squares itself (`board_look.cpp`), in small copies of the picture before the large ones. When that shows that a board of this count cannot be whole in the picture, OpenCV's
+  search is left out. In every other picture it runs as before, and only its corners are used: no calibration changes. The way without the look stays in the program for comparing (`BoardSearch::OpenCv`); no setting leads to it.
+- **How long now** (*recorded data on the development PC*, computing time for each picture, one thread, old -> new):
+
+  | Pictures | Half size, as while collecting | Full size, as after Stop and in a calibration |
+  |---|---|---|
+  | The rig's of 2026-12-24 with 9 x 9 set for the 9 x 8 board | 249 -> 3.3 ms | 2651 -> 14 ms |
+  | The board cut by the picture's edge (cut out of recorded pictures) | 82 -> 1.7 ms | 380 -> 6.4 ms |
+  | An AprilGrid instead of the checkerboard | 193 -> 10 ms | 1133 -> 20 ms |
+  | No board at all (EuRoC, a hall) | 32 -> 0.5 ms | 120 -> 2.7 ms |
+  | The board found, 2026-12-11 | 19.5 -> 20.0 ms | 86.2 -> 87.3 ms |
+  | Right count set, all pictures where OpenCV finds none, 2026-12-11 | 85 -> 30 ms | 498 -> 165 ms |
+  | The same, the long recording of 2026-12-24 | 199 -> 26 ms | 1954 -> 185 ms |
+
+  The long recording of 2026-12-24 (every tenth of its 4538 pictures) took 232 s of computing at full size and now takes 36 s.
+
+- **What is found:** exactly what was found before, with corners identical to the last bit, at both sizes: the rig's checkerboard of 2026-12-11 (1362 pictures at full size) and of 2026-12-24 (131 and 3428), EuRoC (1729 and 932),
+  the own small set (104). One picture is the exception, EuRoC cam0 at half size: there OpenCV had put the last column on the edge of the paper, and the look rules that board out. Two calibrations of 2026-12-11, with default
+  settings and with 120 stated pictures, came out identical in every value. The steps that search a checkerboard have a new patch version for it (camera_intrinsics 1.4.1); no check has one, so nothing advises to run a result in
+  use again.
+- **A wrong count is named now:** "The board in the pictures has 9 x 8 inner corners (10 x 9 squares), not 9 x 9: correct the board in Settings." while collecting, and after Stop; it is then never enough. It needs three pictures
+  with a whole board of one other count and at least 20 corners. On the recording of 2026-12-24 with 9 x 9 set it names 9 x 8, and so it does on that of 2026-12-11 with 9 x 9, 9 x 10, 8 x 8, 8 x 7 and 9 x 7 set; with the right
+  count, or without a board, it said nothing on nine sets (*recorded data*). With too small a count a piece of the board can be found where the rest is out of the picture, as before. A calibration started from the command line
+  names the other count when it fails for want of pictures, and `mscal detect` says for each picture which board is in view.
+- The warning that the board is not recognised now also comes when it is recognised in fewer than 1 of 20 pictures. Before, one chance find kept it away.
+- **What stays slow:** pictures in which every inner corner is seen and OpenCV finds no board all the same, mostly because the outermost squares are cut by the picture's edge, and pictures that are blurred or partly covered. That
+  is 39 of the 126 pictures without the board of 2026-12-11 and 154 of 1110 of the long recording of 2026-12-24, and nearly all of the time that is left.
+- **Tried and not taken: the look's own corners** (*recorded data*). They need no outermost squares, so more pictures are found (39 more on the recording of 2026-12-11, 78 more on the rig's of 2026-12-24 with 4538 pictures) and
+  fewer go through the slow search. But the calibration moves, by more than the limits that were set before measuring:
+  - With default settings on 2026-12-11 the focal length moved by 5.4 px = 2.6 of its own sigmas; asked for were 2.
+  - Over eleven choices of pictures the focal length was 2410.9 px on average (scatter 2.0) with OpenCV's corners and 2409.3 (1.6) with the look's: 2.06 standard errors apart; asked for was under 2. So the choice of pictures alone
+    does not explain it.
+  - With the same 120 pictures k1 moved by 0.71 sigma, cy by 0.35, k2 by 0.29 and the focal length by 0.14; asked for was 0.1.
+  - With the 39 newly found pictures added, cx moved by -5.4 px (2.6 sigma) and cy by +6.0 px (3.4 sigma); asked for were 2. In them the board lies at the picture's edge.
+  - Whether that is better or worse was judged on pictures that took no part, with OpenCV's corners; the rule asked for at most 1 % more error. With the additional pictures the error (all of these pictures together / the median
+    picture) changed by 0 / -4 % on 2026-12-11 (1221 pictures; where the board reaches far out -5 / -7 %), by +0.9 / +1.4 % on the rig's long recording of 2026-12-24 (3129 pictures), and by +17 / +10 % on EuRoC cam0 (1538
+    pictures). So they are not taken. Many of them are blurred. The look's corners without additional pictures were not worse on any of the three.
+  It is a change of the calibration method, not of its speed, so it is a step of its own.
+- **Not measured:** the time on the Jetson with this version.
+
 ## KI-50 Two pictures with the same stamp: with `--allow-nonmonotonic` the converter keeps the second one under the time of the first — open, found 2026-12-24
 
 - **Where**: `scripts/convert/rosbag2_camera_imu.py`, a camera + IMU conversion (without `--lidar`) with `--allow-nonmonotonic`. Without that option such a bag is refused. In 1.4 as in 1.5.

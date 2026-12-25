@@ -53,6 +53,11 @@ std::string fmt(const char* f, double a, double b = 0) {
 // The name and the sentence together, so that they cannot drift apart.
 void tell(CollectVerdict& v, const Instruction& i) { v.ask = i, v.next = sentence(i); }
 
+// The board set is not the one in the pictures. Never enough then, also where a piece of the board was taken for a board with fewer corners.
+void say_other_board(CollectVerdict& v, const CaptureSession& camera) {
+  if (const auto other = camera.other_board()) v.enough = false, tell(v, *other);
+}
+
 CollectBar bar(std::string id, std::string label, double progress, bool ok, std::string text) {
   CollectBar b;
   b.id = std::move(id), b.label = std::move(label), b.text = std::move(text);
@@ -932,6 +937,7 @@ struct Collector::Impl final : RecordObserver {
         if (awaited) trial_next = std::min(trial_next, std::chrono::steady_clock::now());
         if (like_another) too_similar = ask_for_another_pose(v, f.value());
       }
+      say_other_board(v, rig ? rig->camera() : *camera);
       if (!f.ok()) {
         std::lock_guard<std::mutex> lock(mu);
         analysis_error = f.error().message;
@@ -1262,6 +1268,7 @@ struct Collector::Impl final : RecordObserver {
         st.timed = timed_lines(measured);
       }
       v = judge_camera_imu(measured, static_cast<double>(last.value().timestamp_ns - first.value().timestamp_ns) * 1e-9 * (1 + 1.0 / static_cast<double>(std::max<std::size_t>(1, n))));
+      say_other_board(v, s.value()->camera());
       settings = s.value()->task_settings();
     } else {
       auto s = CaptureSession::open(engine, id, camera_stream, req.target);
@@ -1277,6 +1284,7 @@ struct Collector::Impl final : RecordObserver {
       if (!chosen.ok()) return fail(chosen.error().message);
       settings = s.value()->task_settings();
       if (s.value()->accepted().empty()) {  // a task without pictures would let the run pick any
+        if (const auto other = s.value()->other_board()) return fail(sentence(*other), true);
         bool seen = false;
         for (const auto& f : settings["selection"]["frames"]) seen = seen || f["status"] != "no_board";
         return fail(seen ? "The board was never held still, so there is no sharp picture to use. Hold it still for a moment at each place."
@@ -1284,6 +1292,7 @@ struct Collector::Impl final : RecordObserver {
       }
       const TrialFit fit = s.value()->trial_job()();  // in full: this one decides
       v = judge_intrinsics(s.value()->coverage(), s.value()->radial_reach(&fit), fit, limits);
+      say_other_board(v, *s.value());
       std::lock_guard<std::mutex> lock(mu);
       st.taken = s.value()->accepted().size();
       st.trial = fit.how;
@@ -1325,8 +1334,9 @@ struct Collector::Impl final : RecordObserver {
     if (st.state == CollectState::Recording && st.disk_left_s >= 0 && st.disk_left_s < kDiskWarningSeconds) {
       w.push_back(fmt("The disk is almost full: the recording ends by itself in about %.0f s.", st.disk_left_s));
     }
-    if (st.state == CollectState::Recording && uses_camera(req.kind) && st.with_target == 0 && st.analysed >= 30) {
-      w.push_back("The board is not recognised in any picture. If it is fully in view, check the board in Settings.");
+    if (st.state == CollectState::Recording && uses_camera(req.kind) && 20 * st.with_target < st.analysed && st.analysed >= 30 && st.verdict.ask.ask != Ask::OtherBoard) {
+      w.push_back((st.with_target == 0 ? std::string("The board is not recognised in any picture.") : "The board is recognised in only " + std::to_string(st.with_target) + " of " + std::to_string(st.analysed) + " pictures.") +
+                  " If it is fully in view, check the board in Settings.");
     }
     if (adopted_width && shown.serial && std::abs(shown.width / shown.scale - static_cast<double>(adopted_width)) > 2) {
       w.push_back("The camera now delivers another picture size than it was calibrated with: calibrate the camera again.");
