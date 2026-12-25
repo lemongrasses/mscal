@@ -37,6 +37,12 @@ the owner's rules for the GUI: [`docs/direction.md`](docs/direction.md), read it
 ## Validation and commit integrity
 
 - Build and run tests (`scripts/dev.sh build && scripts/dev.sh test`) before every commit.
+  Exception (owner, 2026-12-25): a commit that changes only documents needs no build and no
+  test run, and its message says that none was run. Documents are Markdown files and the files
+  under `docs/` and `research/` that no build, test or package step reads. Not such a commit:
+  a change to `research/camera_imu/draw_recipe.cpp` or any other file a build compiles,
+  renaming or removing a document that `cmake/Packaging.cmake` installs, and any change to
+  code, tests, CMake files, scripts or test data.
 - Review both unstaged and staged diffs. Stage exact intended paths; never `git add -A`.
 - Commit only when validation passes and the staged diff matches the stage scope.
 - Never claim that tests, builds, dataset runs, hardware checks, or visual checks passed
