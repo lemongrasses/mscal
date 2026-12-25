@@ -46,4 +46,24 @@ The program refuses all 12, old and new, each at least because the rig turns too
 | Path with unrest as large as the real misfit, 20 draws | LAB at most 2.9 mm; UZH middle 3 mm, largest 10.5 mm |
 | Accelerometer 1 % too small, axes 0.5° askew, or a path that tilts slowly by 0.1° | at most 5.7 mm |
 
-- **So the reason is open.** Not tested: larger faults of the IMU, a path that is wrong in another way, and the provider's own values, whose accuracy is not stated.
+## A second look, not planned before
+
+Real data, new way, places along the LiDAR's z axis. The difference has two parts:
+- **Between the recordings** all three IMUs move together, by 16 to 21 mm. So this part comes from the path or the motion and not from one IMU.
+- **Between the cameras' IMU and the LiDAR's** we get 82 to 87 mm, in both recordings and with either way. The provider says 111.5 mm. So at least one of our two places is well off the provider's, whichever way is used. Who is right is not known. It does not explain the first part.
+
+## Where the 16 to 21 mm come from: not found
+
+Expectations and limits were written before each look.
+
+| Tried | What it does along z | |
+|---|---|---|
+| Height of the path stretched by up to 4 % (real) | at most 1.6 mm; gravity unchanged | not it |
+| Accelerometer scaled so that gravity is 9.81 (real) | 2 to 13 mm, the gap grows | not it |
+| Gyro scaled by 1 % (real) | 1 to 4 mm, both recordings alike | not it |
+| Every range 30 mm longer or shorter, path calculated again (real) | at most 3.6 mm | not it |
+| Errors of the path that change slowly, as large as the real misfit (simulated) | spread 5 to 6 mm on UZH, 1 to 2 mm on LAB | perhaps a part, not all |
+
+- **UZH is the weaker recording:** its misfit is larger, the quarters of it scatter by about 10 mm, and a window of 1 s instead of 0.5 s moves its places by 15 to 22 mm (LAB 6 to 8 mm). So something is not modelled there. What it is, is open.
+- **Gravity:** the fits give 9.60 to 9.76. In the calmest second of each recording the accelerometers read 9.71 to 9.79. That decides nothing.
+- **Not tested:** larger or combined faults of the IMUs, and a path that is wrong in another way.
