@@ -10,6 +10,12 @@ Written 2026-12-25, 18:33. Rule: [solve_again_rule.md](solve_again_rule.md), clo
 | Real, TUM, right ones warned | at most 1 of 4 | 0 of 4 | met |
 | Real, EuRoC imu_april | no miss | left camera +1.15 %, wrong: warned (c 0.43 %). Right camera +0.12 %, right: **warned** (c 0.62 %) | **missed** |
 
+## When it was computed
+
+- **All judged solves ran after the rule's commit (18:31:48).** By the files' times: simulation 18:31:58 to 18:32:21, TUM to 18:32:23, EuRoC through the program 18:32:23 to 18:32:48, its free-board solve by 18:33:03. Four processes at once; one simulated case takes a fraction of a second.
+- **Before it:** 880 simulated cases on development seeds (0 to 39; the judged ones are 1000 to 1099), 18:29 to 18:31, and trials on development recordings.
+- **Seen of the judges before it:** TUM's default focal lengths, which gave the labels in the rule. Idea 6 had also solved the same TUM recordings with a free board, but on all pictures and with another lens form; the rule names this only in general. The check's own numbers had not been computed on any judge. imu_april had been used as a step 2 recording, not solved as step 1.
+
 ## Shown, without a vote
 
 - **Each way alone, simulated:**
