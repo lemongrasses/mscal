@@ -42,4 +42,4 @@ So a wrong path inside the odometry is not noticed by the odometry. The other ch
 
 ## The numbers of "The next judge", calculated again
 
-They are in [RESULTS_SURROUNDINGS.md](RESULTS_SURROUNDINGS.md), beside the old ones. One of them matters: with quick turning, 7 of 135 pairs of right results are now more than 5 mm apart.
+They are in [RESULTS_SURROUNDINGS.md](RESULTS_SURROUNDINGS.md), beside the old ones. One of them matters: with quick turning, 7 of 135 pairs of right results are now more than 5 mm apart. The "no" of that pair was therefore changed from 5 to 12 mm, before any recording of the rig exists.

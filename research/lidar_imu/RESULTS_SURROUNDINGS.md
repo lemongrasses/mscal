@@ -114,10 +114,10 @@ Also written on 25 December 2026, before any recording of the rig with its OS1 e
 | | New way, quick turning |
 |---|---|
 | **Yes** | Both pass, and the places agree within 5 mm |
-| **No** | Both pass, and the places are more than 5 mm apart |
-| **Open** | A recording is refused: record it again once. Refused again: it stays open, and the reason is looked for |
+| **No** | Both pass, and the places are more than 12 mm apart. *Until 25 December 2026, 22:18: more than 5 mm* |
+| **Open** | A recording is refused: record it again once. Refused again: it stays open, and the reason is looked for. *New:* both pass and the places are 5 to 12 mm apart: a third recording, counted as for step 3 |
 
-There is no gap between yes and no here, because in the simulation all 135 pairs passed and were at most 3.5 mm apart.
+**Changed on 25 December 2026, before any recording of the rig with its OS1 exists.** At first there was no gap between yes and no, because all 135 simulated pairs passed and were at most 3.5 mm apart. With the corrected code and new recordings 7 of 135 pairs of right results are more than 5 mm apart, at most 8.4 mm. A way that is right would have got a "no" in about 1 of 20 cases. The change makes the "no" looser; the "yes" stays as it was.
 
 **The two pairs together:**
 - **Yes** only if both pairs say yes, and the middle of the one pair is at most 12 mm from the middle of the other. *Calculated* from the simulation: 2.7 mm, at most 5.8 mm; with the old way 71 mm, at most 119 mm. This also shows an error that depends on how the rig is turned, which one pair alone cannot.
@@ -135,4 +135,4 @@ There is no gap between yes and no here, because in the simulation all 135 pairs
 | Quick turning: both pass, of these within 5 mm | 135 pairs, 135 | 135 pairs, **128** |
 | Middle of the one pair to the middle of the other | 2.7, at most 5.8 mm | 2.7, at most 6.2 mm |
 
-**The limits stay, but one reason for them no longer holds.** The quick pair has no gap between yes and no, because no simulated pair was more than 5 mm apart. Now 7 of 135 are, though every result is right (at most 5.9 mm off). So a way that is right would get a "no" there in about 1 of 20 cases. The new way did not get worse by the correction; these are other recordings.
+**One limit was changed for it,** the "no" of the quick pair (above); all others stay. In the 7 of 135 quick pairs that are more than 5 mm apart every result is right (at most 5.9 mm off). The new way did not get worse by the correction; these are other recordings.
