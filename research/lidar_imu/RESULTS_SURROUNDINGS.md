@@ -67,3 +67,40 @@ Expectations and limits were written before each look.
 - **UZH is the weaker recording:** its misfit is larger, the quarters of it scatter by about 10 mm, and a window of 1 s instead of 0.5 s moves its places by 15 to 22 mm (LAB 6 to 8 mm). So something is not modelled there. What it is, is open.
 - **Gravity:** the fits give 9.60 to 9.76. In the calmest second of each recording the accelerometers read 9.71 to 9.79. That decides nothing.
 - **Not tested:** larger or combined faults of the IMUs, and a path that is wrong in another way.
+
+## The next judge
+
+Written on 25 December 2026, before any recording of the rig with its own LiDAR (an Ouster OS1) and IMU exists. The rule and the verdict above stay as they are.
+
+**What the owner does differently: records step 3 twice instead of once, and touches nothing on the mounting in between.**
+- No screw is loosened and no sensor is taken off. If one was, the two recordings are no pair.
+- Each time as the guide asks: walls and corners around, back and forth about every axis, starting and stopping, half a minute or more. Better a full minute, and both about equally long.
+- The second one starts at another spot in the room, facing another way. Then the same walls do not give the same error twice.
+
+**What we do.** One program calculates both recordings with both ways. Only `odometry_map` differs, all else is as delivered. Every recording that was made is reported, also a refused one.
+
+**What decides:** the distance between the two places of the LiDAR that the new way gives, each result having passed all its checks.
+
+| | New way |
+|---|---|
+| **Yes** | Both pass, and the places agree within 5 mm |
+| **No** | Both pass, and the places are more than 12 mm apart |
+| **Open** | A recording is refused, or both pass and the places are 5 to 12 mm apart |
+
+- **Yes** means the new way may be proposed as the usual one. If the old way also passes both and its places agree at least as well, the pair does not tell the ways apart, and the answer is open.
+- **No** means it stays a choice, and the reason is looked for.
+- **Open after a refusal:** record again. No check is loosened.
+- **Open at 5 to 12 mm:** record a third time. Yes if then at least two of the three distances are within 5 mm and none is above 12 mm; no if one is above 12 mm; otherwise it stays open.
+- **The old way** runs beside it and is reported in full. Apart from the case above it decides nothing.
+- Also reported, without deciding: the angle and the time between the two results, the turning against the gyro, and the distance from what a tape measure says.
+
+**Why there is a gap between yes and no.** *Calculated* afterwards from the simulated recordings of Part 1, each with each of the same LiDAR, 135 pairs:
+
+| New way | Apart, middle (largest) | Both pass | Of these within 5 mm |
+|---|---|---|---|
+| Step 3 | 4.8 (11.5) mm | 64 pairs | 37 |
+| Step 2, quick turning | 1.5 (3.5) mm | 135 pairs | 135 |
+
+So with step 3 as it is, results that are all right (at most 6.4 mm off) miss the 5 mm in 27 of 64 pairs. A miss of 5 mm alone is therefore no proof against the new way; more than 12 mm never happened. The old way's pairs were 21 (56) mm apart in step 3, and none was within 5 mm.
+
+**What a yes does not show.** An error that both recordings share stays hidden. In the simulation that part is about 1.5 mm; on the real rig it is not known.
