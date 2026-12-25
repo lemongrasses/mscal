@@ -21,7 +21,37 @@ fs::path default_policy_path() {
   return {};
 }
 
-HardwarePolicy read_hardware_policy(const fs::path& file) {
+namespace {
+
+CameraPolicy read_camera_policy(const fs::path& file) {
+  CameraPolicy c;
+  std::error_code ec;
+  if (!fs::exists(file, ec)) {
+    c.source = "closed: " + file.string() + " does not exist (only the owner creates it)";
+    return c;
+  }
+  auto text = read_file(file);
+  if (!text.ok()) {
+    c.source = "closed: cannot read " + file.string();
+    return c;
+  }
+  try {
+    const Json j = Json::parse(text.value());
+    if (j.value("schema", std::string()) != "mscal.camera_policy/1") {
+      c.source = "closed: " + file.string() + " is not an mscal.camera_policy/1 file";
+      return c;
+    }
+    c.adapter = j.value("adapter", std::string()), c.serial = j.value("serial", std::string());
+    c.allowed = !c.adapter.empty() && !c.serial.empty();
+    c.source = c.allowed ? file.string() : "closed: " + file.string() + " does not name an adapter and a serial";
+  } catch (const std::exception& e) {
+    c = CameraPolicy{};
+    c.source = "closed: " + file.string() + " is not valid (" + e.what() + ")";
+  }
+  return c;
+}
+
+HardwarePolicy read_hardware_file(const fs::path& file) {
   HardwarePolicy p;
   if (file.empty()) {
     p.source = "closed: no policy location (no HOME)";
@@ -51,6 +81,29 @@ HardwarePolicy read_hardware_policy(const fs::path& file) {
     p.source = "closed: " + file.string() + " is not valid JSON (" + e.what() + ")";
   }
   return p;
+}
+
+}  // namespace
+
+HardwarePolicy read_hardware_policy(const fs::path& file) {
+  HardwarePolicy p = read_hardware_file(file);
+  if (p.hardware_enabled) p.camera = read_camera_policy(file.parent_path() / "camera.json");
+  else p.camera.source = "closed: hardware is disabled";
+  return p;
+}
+
+Result<std::string> permitted_camera(const std::string& adapter, const std::string& asked, const HardwarePolicy& policy) {
+  if (!policy.hardware_enabled) {
+    return make_error("device.gate.hardware", "hardware is disabled on this machine (" + policy.source + ")");
+  }
+  if (!policy.camera.allowed || policy.camera.serial.empty()) {
+    return make_error("device.gate.camera", "mscal may not open a camera itself on this machine (" + policy.camera.source + ")");
+  }
+  if (policy.camera.adapter != adapter || (!asked.empty() && asked != policy.camera.serial)) {
+    return make_error("device.gate.camera", "only the camera with serial " + policy.camera.serial + " (" + policy.camera.adapter +
+                                                ") may be opened on this machine (" + policy.camera.source + ")");
+  }
+  return policy.camera.serial;
 }
 
 std::vector<std::string> compiled_adapters() {
