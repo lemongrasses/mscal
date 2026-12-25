@@ -328,7 +328,10 @@ Motion on_curve(const std::vector<ScanPose>& path, double x) {
   if (!all_good) {
     std::array<std::size_t, 4> good{};
     std::size_t m = 0;
-    const auto usable = [&](std::size_t i) { return path[i].pair_ok && std::abs(path[i].t - x) < 3 * span; };
+    const auto usable = [&](std::size_t i) {
+      if (!path[i].pair_ok || std::abs(path[i].t - x) >= 3 * span) return false;
+      return std::none_of(good.begin(), good.begin() + static_cast<std::ptrdiff_t>(m), [&](std::size_t g) { return path[g].t == path[i].t; });  // two scans, one stamp
+    };
     for (std::size_t i = j + 1, found = 0; i-- > 0 && found < 2 && x - path[i].t < 3 * span;) {
       if (usable(i)) good[m++] = i, ++found;
     }
