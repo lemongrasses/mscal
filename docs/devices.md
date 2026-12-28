@@ -97,7 +97,7 @@ automatic, frame rate, trigger and pixel format, so that a camera that is not as
 
 **With the SDK's emulated camera** (`tests/emulation/run.sh`, by hand; allowed by the owner on 2026-12-28; synthetic): a program of its own, in no package and not in the
 suite, with the adapter's code and its own way past the gate. It asks for the emulated kind only and refuses to run where there is a network or USB, so it
-runs in a container without. Shown: open, settings, Mono 8 / 16, Bayer and RGB, a failed picture counted in the SDK's words, a trigger nobody gives, a setting that
+runs in a container without. With SDK 12.2.1 on x86 and with the rig's 7.4.0 on emulated ARM64, shown: open, settings, Mono 8 / 16, Bayer and RGB, a failed picture counted in the SDK's words, a trigger nobody gives, a setting that
 changes, a stall of 1 s without and of 4 s with a loss (30 buffers), the end of the grabbing, opening again. It found that a camera set to `SingleFrame` gave a "complete"
 recording with one picture. **Not shown, because the emulator gives neither: picture numbers and stamps**, nor a cable pulled out.
 

@@ -32,7 +32,7 @@ void check(bool ok, const std::string& what, const T& seen) {
   g_failed += ok ? 0 : 1;
 }
 
-// The emulator (seen with SDK 12.2.1) gives no picture numbers and no stamps. Then nothing about them is shown, and mscal must say
+// The emulator (seen with SDK 12.2.1 and 7.4.0) gives no picture numbers and no stamps. Then nothing about them is shown, and mscal must say
 // "unknown", never 0.
 void not_shown(const std::string& what) { std::cout << "  ----  not shown, the emulator gives none: " << what << std::endl; }
 
