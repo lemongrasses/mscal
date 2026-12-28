@@ -213,6 +213,21 @@ TEST(NativeCamera, ACameraThatStopsEndsTheRecordingAndSaysWhy) {
   EXPECT_NE(why_it_ends(failed).find("packets lost"), std::string::npos);
 }
 
+TEST(NativeCamera, ACameraSetToSendOnePictureIsRefused) {  // found with the SDK's emulated camera, whose default it is
+  for (const std::string mode : {"SingleFrame", "Continuous", ""}) {
+    Script s;
+    if (!mode.empty()) s.settings["AcquisitionMode"] = mode;
+    const auto opened = make_native_camera(std::make_unique<FakePort>(s), quick())->open();
+    if (mode == "SingleFrame") {
+      ASSERT_FALSE(opened.ok());
+      EXPECT_EQ(opened.error().code, "device.settings");
+      EXPECT_NE(opened.error().message.find("AcquisitionMode SingleFrame"), std::string::npos) << opened.error().message;
+    } else {
+      EXPECT_TRUE(opened.ok()) << mode;  // also when the camera does not say
+    }
+  }
+}
+
 TEST(NativeCamera, ItCanBeStoppedAtAnyTime) {
   Script s;
   auto o = quick();

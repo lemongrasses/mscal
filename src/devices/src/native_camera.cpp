@@ -87,6 +87,11 @@ class NativeCamera final : public Device {
   Status open() override {
     MSCAL_TRY(port_->open());
     before_ = read_settings();
+    if (const std::string mode = text(before_, {"AcquisitionMode"}); !mode.empty() && mode != "Continuous") {
+      return make_error("device.settings", "the camera is set to stop by itself after its first pictures (AcquisitionMode " + mode +
+                                               "), so nothing can be recorded. mscal does not change the camera's settings: start the camera's own "
+                                               "driver once, or set the mode to Continuous with Basler's viewer");
+    }
     for (const char* n : {"ResultingFrameRate", "ResultingFrameRateAbs", "BslResultingAcquisitionFrameRate"}) {
       if (const auto v = parse_double(text(before_, {n})); v && *v > 0) {
         rate_hz_ = *v;
