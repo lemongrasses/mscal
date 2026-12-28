@@ -39,6 +39,11 @@ mscal_add_test(test_imu_capture SOURCES test_imu_capture.cpp LIBS mscal::engine)
 mscal_add_test(test_imu_noise_quality SOURCES test_imu_noise_quality.cpp LIBS mscal::engine)
 if(MSCAL_WITH_PYLON)  # the refusal path only: no camera is enumerated or opened
   mscal_add_test(test_devices_pylon SOURCES test_devices_pylon.cpp LIBS mscal::devices)
+  # The adapter with the SDK's emulated camera. Not a test of the suite and never installed: it runs by hand, in a container without
+  # network and USB (tests/emulation/run.sh). It has the adapter's source in it, for its own way past the gate.
+  find_package(pylon CONFIG REQUIRED HINTS /opt/pylon/share/pylon/cmake)
+  add_executable(pylon_emulated ${PROJECT_SOURCE_DIR}/tests/emulation/pylon_emulated.cpp)
+  target_link_libraries(pylon_emulated PRIVATE mscal::engine mscal::devices mscal::data pylon::pylon)
 endif()
 mscal_add_test(test_native_camera SOURCES test_native_camera.cpp LIBS mscal::engine mscal::devices mscal::data)
 mscal_add_test(test_devices_ros2 SOURCES test_devices_ros2.cpp LIBS mscal::devices LABEL timing)

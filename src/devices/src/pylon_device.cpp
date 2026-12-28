@@ -22,9 +22,11 @@ std::string read_node(GenApi::INodeMap& map, const char* name) {
   return v ? std::string(v->ToString().c_str()) : std::string();
 }
 
-class PylonPort final : public CameraPort {
+// `device_class`: the one kind of connection to search; empty: every kind. Only tests/emulation gives one (the SDK's
+// emulated camera), and it alone derives from this.
+class PylonPort : public CameraPort {
  public:
-  explicit PylonPort(std::string serial) : serial_(std::move(serial)) {}
+  explicit PylonPort(std::string serial, std::string device_class = {}) : serial_(std::move(serial)), device_class_(std::move(device_class)) {}
   ~PylonPort() override {
     result_.Release();
     try {
@@ -45,6 +47,7 @@ class PylonPort final : public CameraPort {
       Pylon::CTlFactory& factory = Pylon::CTlFactory::GetInstance();
       Pylon::CDeviceInfo wanted;
       wanted.SetSerialNumber(serial_.c_str());
+      if (!device_class_.empty()) wanted.SetDeviceClass(device_class_.c_str());
       Pylon::DeviceInfoList_t filter, list;
       filter.push_back(wanted);
       factory.EnumerateDevices(list, filter);
@@ -148,12 +151,14 @@ class PylonPort final : public CameraPort {
     }
   }
 
- private:
-  const std::string serial_;
-  DeviceIdentity identity_{"pylon", "Basler", "", "", "", ""};
-  bool initialized_ = false;
+ protected:
   std::unique_ptr<Pylon::CInstantCamera> camera_;  // created in open(), after the gates and PylonInitialize
   Pylon::CGrabResultPtr result_;
+
+ private:
+  const std::string serial_, device_class_;
+  DeviceIdentity identity_{"pylon", "Basler", "", "", "", ""};
+  bool initialized_ = false;
 };
 
 }  // namespace

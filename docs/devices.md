@@ -56,7 +56,7 @@ its own ROS domain of the same machine.
 ## A camera read directly: Basler (pylon)
 
 Built only with `-DMSCAL_WITH_PYLON=ON` (pylon SDK under `/opt/pylon`); not in CI and not in the ARM64 package.
-**Compiled, never run against hardware.** A trial (owner, 2026-12-25): the pictures without the ROS 2 topics, on which 8 to 10 % of them
+**Run with the SDK's emulated camera only, never against hardware.** A trial (owner, 2026-12-25): the pictures without the ROS 2 topics, on which 8 to 10 % of them
 were lost on the rig (KI-54). That it cures the loss is not shown. The ROS 2 source stays as it is.
 
 ```
@@ -86,12 +86,20 @@ automatic, frame rate, trigger and pixel format, so that a camera that is not as
   stamps and not by the numbers. Pictures missing after the last one are in no count: hence `expected_by_rate` and `last_picture_before_stop_s`.
 - **It ends by itself and says why** (state `stopped`): no picture for 5 s after the start (naming the trigger it waits for), none any more for 10 s, the camera gone, or
   20 failed calls in a row.
+- **It does not start** when the camera is set to send one picture and stop (`AcquisitionMode` other than Continuous): the setting that the SDK's default
+  configuration would write, and mscal does not.
 - **Settings** are read at the start (`settings_snapshot`) and at the end (`settings_changed`). The trigger's values are those of the selected trigger only: selecting another would be a
   write. A driver may set the camera on every start and put nothing back; after a power cut the camera starts with its own stored set, so it may then look
   different.
 
 `pylon::sdk_calls()` counts the calls that start something in the SDK. Test (`test_devices_pylon`, only in that build): with the gate closed, `open_hardware` and
 `make_device` refuse and the counter stays 0. Tests never pass an open policy to an adapter build.
+
+**With the SDK's emulated camera** (`tests/emulation/run.sh`, by hand; allowed by the owner on 2026-12-28; synthetic): a program of its own, in no package and not in the
+suite, with the adapter's code and its own way past the gate. It asks for the emulated kind only and refuses to run where there is a network or USB, so it
+runs in a container without. Shown: open, settings, Mono 8 / 16, Bayer and RGB, a failed picture counted in the SDK's words, a trigger nobody gives, a setting that
+changes, a stall of 1 s without and of 4 s with a loss (30 buffers), the end of the grabbing, opening again. It found that a camera set to `SingleFrame` gave a "complete"
+recording with one picture. **Not shown, because the emulator gives neither: picture numbers and stamps**, nor a cable pulled out.
 
 Found while building it (2026-10-28): the default `test_devices` gate test, run once in the pylon
 build, passed a test-only open policy to `open_hardware`, which constructed (not opened) a device
@@ -225,7 +233,7 @@ fingerprints the manifest with the data.
 
 ## Evidence
 
-Synthetic tests only (`tests/unit/test_devices.cpp`; the pylon adapter: compile check and refusal path only; a camera read directly: `tests/unit/test_native_camera.cpp`, with a made-up camera): gates closed and fail-closed; replay → record →
+Synthetic tests only (`tests/unit/test_devices.cpp`; the pylon adapter: refusal path, and the SDK's emulated camera by hand; a camera read directly: `tests/unit/test_native_camera.cpp`, with a made-up camera): gates closed and fail-closed; replay → record →
 import byte-identical with the dataset's time base; mixed device clocks refused on device time; host
 receive time with each device clock beside the data (the simulated 30 ppm drift recovered from
 `device_stamps.csv`); drops counted and consistent with the files; a recording opened by the existing

@@ -1,8 +1,8 @@
 #pragma once
 
 // Basler cameras through the native pylon SDK (ADR-0007, the first hardware adapter): the CameraPort of
-// native_camera.hpp. Built only with MSCAL_WITH_PYLON (default OFF; off in CI and in the ARM64 package). Compiled, never
-// run against a camera: no device has been enumerated, opened or configured by mscal.
+// native_camera.hpp. Built only with MSCAL_WITH_PYLON (default OFF; off in CI and in the ARM64 package). Run with the camera
+// that the SDK itself emulates (tests/emulation), never with a real one: none has been enumerated, opened or configured by mscal.
 //
 // Every entry into the SDK is behind the gates, and only the camera that the owner's file names is opened (gates.hpp).
 // What is ours and what is the SDK's:
