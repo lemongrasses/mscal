@@ -107,8 +107,8 @@ indicators, then imports the recording and creates the task.
 ### 7. A trial of the camera without ROS (added 2026-12-25)
 
 Owner, 2026-12-25: a trial build that takes the Basler's pictures directly; the ROS 2 topics stay the usual source (ADR-0008), and the IMU over UART is
-not built. Command line only (`docs/devices.md`, "A camera read directly"). Gate 2 gets a second file that names the one camera (proposed, not
-decided): permission to listen to topics is not permission to open a camera.
+not built. Command line only (`docs/devices.md`, "A camera read directly"). Gate 2 gets a second file that names the one camera (accepted by the
+owner on 2026-12-28): permission to listen to topics is not permission to open a camera.
 
 ## Consequences
 

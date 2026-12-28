@@ -45,7 +45,7 @@ its own ROS domain of the same machine.
    `{"schema": "mscal.hardware_policy/1", "hardware_enabled": true}`. Missing, unreadable or malformed
    means closed. While closed, no adapter is loaded and nothing is opened or enumerated.
    This file lets mscal listen to ROS 2 topics. **To open a camera itself mscal needs a second file beside it, `camera.json`**, which also only the owner
-   creates and which names that one camera (*proposed 2026-12-25, the owner has not decided yet*):
+   creates and which names that one camera (accepted by the owner on 2026-12-28):
    `{"schema": "mscal.camera_policy/1", "adapter": "pylon", "serial": "<serial number>"}`. Alone it opens nothing. A file of its own, because 0.2.0~rc1 and older read only
    version 1 of the first one and would close the ROS 2 source as well.
 3. **Configuration:** writing device settings. Not implemented: the `Device` interface has no setters;
