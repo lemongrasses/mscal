@@ -20,6 +20,15 @@ Written 2026-12-31, 18:22. Rule: [checkerboard_measured_rule.md](checkerboard_me
 
 Against the AprilGrid's measured board, the checkerboard with its *file* is +36.4 / +10.2 px away. At 477 to 479 mm Qa stays between 31.8 and 34.8 px, so no reading of the ruler changes the answer.
 
+**12-11, shown beside, not judged:** the gap is +47.4 / +45.0 px with both files and **+44.4 / +43.2 px** with both boards as measured.
+
+Qc2 has two parts, and the board touches only the second:
+
+| 12-24 | File | Measured 478 |
+|---|---|---|
+| Leaving out the worst fitting pictures, against all (L24 minus A24) | 15.6 px | 15.9 px |
+| The program's 36 pictures against those that are left (P24 minus L24) | 9.7 px | 4.6 px |
+
 ## The calibration in use (200117), the program's pictures
 
 | Long side | fx | fy | Middle | fx below fy | Misfit |
@@ -42,8 +51,8 @@ The misfit does not know that fx should equal fy, and finds nearly the same leng
 
 ## Not explained
 
-- **The 33 px between the two boards.** With all pictures it is 12 px, about one error (11). So most of it hangs on which pictures count, on the checkerboard only.
-- **Those 20 px (KI-63).** The program leaves out about 200 of 3425 pictures here, the steepest views. The measured sides do not make them fit.
+- **The gap between the two boards.** On 12-24 it is 33 px, and 12 px with all pictures, about one error (11). **On 12-11 it is 44 and 43 px:** there it does not hang on which pictures count.
+- **The 16 px from leaving out the worst fitting pictures (KI-63).** With the program's rule the research solve leaves out about 200 of 3425, the steepest views. The measured sides change nothing in that.
 - **The same board on two days:** 12-11 minus 12-24 is 11 px (the program's pictures) and 31 px (all), 14 and 39 with the file. That the lens stood the same on both days is not known.
 - Not measured: slant and flatness. Pictures hinted at a bend of about 1 mm, and with a free shape the checkerboard came down to 2375 px on 12-24 (all pictures) but only to 2403 on 12-11. **So flatness is the next thing to measure, with the straight edge.** Whether it closes the gap is not shown.
 
@@ -52,14 +61,15 @@ The misfit does not know that fx should equal fy, and finds nearly the same leng
 - Control: file's board, the program's pictures: the program's result within 0.001 px, on both days.
 - 12-11 with the held-out pictures stopped at first: a run stores no pose for them. The script now finds it (commit after the rule, no question or limit changed); all other runs had finished before.
 - With about 200 pictures left out (row L24 of the rule): 2403.5 px with the file, 2405.4 measured, +25.8 and +27.7 to the AprilGrid. Which pictures are left out changes a little with the board (184 to 287), so its misfits are not compared.
+- A11 is 159 of the 162 pictures with the board: the program had rejected 3, which the run does not store. The rule's "none left out" is not quite kept there.
 - 194728 left out, as the rule says.
 
 ## A checkerboard with two square sizes in mscal: proposal, not built
 
-**I would build it, small and without hurry.** It takes away a known error of 5 to 8 px in fy (478.6 to 478 mm) on every recording with this board, but it does **not** mend the focal length, and must not be announced as if it did. With the board and the lens as measured, step 2 would put the board about 0.3 % nearer, 9 mm at 2.5 m (*calculated*; what step 2 makes of it was not tried).
+**I would build it, small and without hurry.** It takes away the 0.27 % between fx and fy that this board puts into every recording, but it does **not** mend the focal length, and must not be announced as if it did. With the board and the lens as measured, step 2 would put the board about 0.3 % nearer, 9 mm at 2.5 m (*calculated*; what step 2 makes of it was not tried).
 
 - **Description:** two sizes, along the columns and along the rows, in `targets::Checkerboard`. The owner types what the ruler says: long and short side between the outermost inner corners; the program divides.
 - **Code:** `target.cpp` (corner places, outline, check, both readers), `board_shape.cpp` (extent), the board's picture and the board fields in the GUI. Kalibr's file already has `rowSpacingMeters` and `colSpacingMeters`; today unequal ones are refused. Corner search, steps 2 and 3 take the places from `object_point` and need no change of their own (*read in the code, not tried*).
-- **Stored forms:** the board's description, inside task settings, runs and the live page's settings. Square boards stay written exactly as now. An unequal one is written **without** `square_size_m`, so that an older program refuses it instead of quietly taking it as square. Whether the task and run versions go up as well is for the managing session: AGENTS.md asks for it on a schema change.
+- **Stored forms:** the board's description, inside task settings, runs and the live page's settings. **Their versions (task, run, workspace) go up**, with the old ones still read. AGENTS.md asks for it, and nothing less is safe: leaving out `square_size_m` stops an older engine, but an older GUI's board fields would put in 30 mm and could store it without a word (`widgets.cpp`, `set_value`), and would do the same with a new type name. Square boards keep their present fields.
 - **Tests:** old form read and written unchanged; unequal sizes through file, store and back; a drawn board 478 x 420 gives the right lens.
 - **Not in it:** trapezoid, bend, sets of boards.
