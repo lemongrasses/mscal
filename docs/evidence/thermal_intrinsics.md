@@ -23,7 +23,7 @@
 - **Error by the plan:** scatter over blocks (A 0.3, B 1.0 and 0.7), half the difference of the recordings, lens share: A 2.6 (camera up to 0.5 m ahead of or behind the IMU);
   B 4.5 (k1 between -0.5 and 0) and up to 2 (middle +-8 px).
 - **What that error leaves out, all in one direction (f too high):**
-  - Both ways came out high on made-up recordings: A by 2 % on average, B by 1.2 % (below).
+  - Both ways came out high on made-up recordings: A by 1.9 % on average (without gyro scale faults of 1 % low or more), B by 1.4 % (below).
   - The gyro may read low: the navigation's heading turned 1.010 times (160548) and 1.025 times (161504, unreliable) as far as the gyro. Both ways share the gyro; each per cent it reads low makes f a per cent too high.
   - Hence +-8 px and "more likely lower". Judged, not calculated.
 - **Trend in A:** f rises with the picture column, 166.2 to 167.9 and 165.9 to 168.2, against a block scatter of 0.3. By the plan a trend is a bias: about 1 %. The other trends are smaller.
