@@ -1,5 +1,6 @@
 """Research only (docs/evidence/bend_place_rule.md): one common lens and TWO bends of the checkerboard, for two halves of the pictures with like tilts. Does what looks like a bend go with the board, or with the place in the picture (or the distance)?
 usage: place.py size <recording>                what each made-up fault must be to look like the bend found
+       place.py least <recording>               added after the rule: the same with the least misfit left over
        place.py made <recording> <place|distance>  ten draws of each fault, the answer is known
        place.py real <recording or run folder> <place|distance>        (OWN_CALIB set)"""
 import os, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -46,6 +47,19 @@ def faults(q):
     m, H = edge(q.X); s, t = ((q.X - m) / H)[:, :2].T; F["f uneven print"] = [project(q.cam, cam_points(q, q.X + 1e-3 * np.stack([v, o, o] if i == 0 else [o, v, o], 1))) - u for i in (0, 1) for v in (s**3, s * s * t, s * t * t, t**3)]
     D = one(q.X); F["g a real bend"] = [project(q.cam, cam_points(q, q.X + D[:, :, c])) - u for c in Z]; return u, F
 def with_px(q, px): o = copy.copy(q); o.px = px + np.random.default_rng(3).normal(0, 1e-6, px.shape); return o  # a millionth of a pixel: a misfit of exactly 0 gives a picture no weight and the solve stops
+def least(q, s):  # added AFTER the rule was closed: of each fault not the smallest mix but the one that leaves the least misfit while its bend is within 0.25 mm of the one found, by the linear answer; then solved with it
+    found = s[6:9]; p = part(q, np.arange(0, len(q.n), 4)); u, F = faults(p); eps = .2
+    def go(px): o, z, _, it = fit(with_px(p, px), Z); return z[6:9], rows(shaped(o, z), o.cam)[0].ravel(), o.cam[:2].mean(), it
+    for name, E in F.items():
+        W = [np.sqrt((e**2).mean()) for e in E]; E = [e / w for e, w in zip(E, W)]; G = [(go(u + eps * e), go(u - eps * e)) for e in E]; R = np.stack([(a[0] - b[0]) / 2 / eps for a, b in G], 1); K = np.stack([(a[1] - b[1]) / 2 / eps for a, b in G], 1); B = np.stack([e.ravel() for e in E], 1)
+        for reg in (1e-4, 1e-6, 1e-8):  # how much a large fault itself counts against the misfit it leaves; large faults leave the range where the linear answer holds
+            N = K.T @ K / len(K) + reg * B.T @ B / len(B) + 1e-12 * np.eye(len(E)); lo, hi = -12., 12.
+            for _ in range(60):  # as little weight on the bend as still brings it within the rule's 0.25 mm
+                w = (lo + hi) / 2; a = np.linalg.solve(N + 10**w * R.T @ M @ R, 10**w * R.T @ M @ found); lo, hi = (lo, w) if size(R @ a - found) <= .249 else (w, hi)
+            a = np.linalg.solve(N + 10**hi * R.T @ M @ R, 10**hi * R.T @ M @ found); o_ = size(R @ a - found); lin = f"  {name:26s} {reg:.0e}: linear {(R @ a).round(2)} off by {o_:.2f} mm leaves {np.sqrt(((K @ a)**2).mean()):.3f} px; the fault is {np.sqrt(((B @ a)**2).mean()):.2f} px"
+            try: got, left, f, it = go(u + (B @ a).reshape(u.shape))
+            except np.linalg.LinAlgError: print(lin + "; SOLVE BROKE DOWN", flush=True); continue
+            print(lin + f"; solved {got.round(2)} off by {size(got - found):.2f} mm leaves {np.sqrt((left**2).mean()):.3f} px, f {f - p.cam[:2].mean():+.1f}, rounds {it}", flush=True)
 def sized(q, s):  # for each fault the smallest one (px, root mean square) that gives the bend found; then solved once at that size: its bend and what it leaves over
     found = s[6:9]; p = part(q, np.arange(0, len(q.n), 4)); u, F = faults(p); L = np.linalg.cholesky(M); out = {}
     for name, E in F.items():
@@ -59,7 +73,8 @@ if __name__ == "__main__":
         r = board(where); k, g, _ = halves(r, "place"); p = part(r, k); w = np.repeat(g, p.n)[:, None]; D = one(p.X); A, B = np.zeros(11), np.zeros(11); A[6:9] = -1, .5, .8; B[6:9] = .4, 1.1, -.3
         px = project(p.cam, cam_points(p, p.X + np.where(w, D @ B, D @ A))); b, C, cam, m, it = two(with_px(p, px), g); print("put in", A[6:9], B[6:9], "found", b.round(4), f"f off by {cam[:2].mean() - p.cam[:2].mean():.4f} px, left {m:.6f} px, rounds {it}"); sys.exit()
     q, s = start(where); found = s[6:9]; print(f"{where}: {len(q.n)} pictures, one bend {found.round(2)}, size {size(found):.2f} mm, f {q.cam[:2].mean():.1f}, left over {np.sqrt((rows(shaped(q, s), q.cam)[0]**2).mean()):.3f} px", flush=True)
-    if what == "size":
+    if what == "least": least(q, s)
+    elif what == "size":
         m = float(np.sqrt((rows(shaped(q, s), q.cam)[0]**2).mean()))
         for n, (a, got, off, px, rest) in sized(q, s).items(): print(f"  {n:26s} bend {got.round(2)} off by {off:.2f} mm, leaves {rest:.3f} px: {'LOOKS LIKE IT' if off <= .25 and rest <= m else 'cannot look like it'}; the fault is {px:.2f} px; numbers {np.array2string(a, precision=3)}", flush=True)
     else:

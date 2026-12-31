@@ -130,6 +130,8 @@ The pictures ask for a hollow board, and a solve begun at the turned shape comes
 
 ## What could it be instead?
 
+**Tried on made-up corners 2027-01-01: [result](bend_place_result.md).** (a), (b), (c), (e) and (f) are each out as the *only* cause, in the forms made up there; (d) was not made up, and a mixture is not excluded. Below stands what was written before.
+
 **Candidates only, none tried.** Each would have to look like a hollow board on both days and leave k3 as it is (Q4a). **And not in steep views only:**
 pictures under 25 degrees of tilt ask for it too (long side, middle: 0.85 mm on 12-24 and 1.24 on 12-11; over 25 degrees 1.33 and 0.71).
 
@@ -141,7 +143,7 @@ pictures under 25 degrees of tilt ask for it too (long side, middle: 0.85 mm on 
 - **The print.** (f) Squares that are unevenly spaced. The ruler gave the four sides, not what lies between. *Partly tried:* on 12-25 eight numbers for a smooth unevenness in the plane were free
   as well, and the hollow stayed. Left is only what those cannot describe.
 
-**One cheap trial that could tell the lens from the rest**, on the stored corners of all pictures, both days. *Named only, not run.*
+**One cheap trial that could tell the lens from the rest**, on the stored corners of all pictures, both days. *Named only, not run.* (Since then: not run on the real corners, because no made-up fault that it should find can look like the bend, [result](bend_place_result.md).)
 
 - **Idea:** such an error of the lens belongs to a place in the picture, an error of the print or of the corner search goes with the board. So: one common lens and **two bends**, one for the
   pictures whose board middle lies nearer to the middle of the picture, one for those farther out (split at the median). Pictures are dropped until both groups hold like tilts, or the tilt would decide.
