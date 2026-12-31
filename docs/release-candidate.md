@@ -124,7 +124,7 @@ changes the rig's system.
 
 `sudo apt remove mscal` removes the package; recordings and workspaces stay. mscal changes no system setting, so nothing
 else has to be undone. Workspaces written by a newer version may not open in an older one: keep a copy of a workspace
-before an upgrade.
+before an upgrade. What going back costs with a checkerboard of two square sizes: [deployment.md](deployment.md).
 
 ## What the offline review of the raw Bayer and 10 / 12-bit path left to the device (2026-12-16)
 

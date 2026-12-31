@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "mscal/model/records.hpp"
+
 namespace mscal::targets {
 namespace {
 
@@ -35,6 +37,15 @@ Status read_scalar(const YAML::Node& n, const char* field, T* out) {
   return ok_status();
 }
 
+// From the two sizes of a file or a record. Equal ones are a board of square squares, and are kept as such.
+Checkerboard checkerboard(int rows, int cols, double col_m, double row_m) {
+  Checkerboard c;
+  c.rows = rows, c.cols = cols;
+  if (std::abs(row_m - col_m) <= 1e-9) c.square_size_m = row_m;
+  else c.col_spacing_m = col_m, c.row_spacing_m = row_m;
+  return c;
+}
+
 }  // namespace
 
 std::string type_name(const TargetConfig& t) {
@@ -51,7 +62,18 @@ Status validate(const TargetConfig& t) {
             if (c.rows < 2 || c.cols < 2) {
               return make_error("target.invalid", "checkerboard needs >= 2 inner corners per side");
             }
-            if (!(c.square_size_m > 0.0)) return make_error("target.invalid", "square size must be > 0");
+            if (!c.two_sizes()) {
+              if (!(c.square_size_m > 0.0)) return make_error("target.invalid", "square size must be > 0");
+              return ok_status();
+            }
+            if (c.square_size_m != 0.0) return make_error("target.invalid", "a checkerboard has one square size or two, not both");
+            if (!(c.col_spacing_m > 0.0) || !(c.row_spacing_m > 0.0) || !std::isfinite(c.col_spacing_m) || !std::isfinite(c.row_spacing_m)) {
+              return make_error("target.invalid", "both square sizes must be > 0");
+            }
+            if (c.rows == c.cols) {
+              return make_error("target.unsupported", "a checkerboard with two square sizes needs more corners one way than the other: with as many "
+                                                      "rows as columns it cannot be told in a picture which way round it is");
+            }
             return ok_status();
           },
           [](const AprilGrid& a) -> Status {
@@ -89,7 +111,7 @@ int board_of(const TargetConfig& t, int id) {
 }
 
 std::optional<std::array<double, 4>> print_edges(const TargetConfig& t) {
-  if (const auto* c = std::get_if<Checkerboard>(&t)) return {{-c->square_size_m, -c->square_size_m, c->cols * c->square_size_m, c->rows * c->square_size_m}};
+  if (const auto* c = std::get_if<Checkerboard>(&t)) return {{-c->col_m(), -c->row_m(), c->cols * c->col_m(), c->rows * c->row_m()}};
   const auto* a = std::get_if<AprilGrid>(&t);
   if (!a) return {};
   const auto along = [&](int tags) { return a->tag_size_m * (tags + (tags - 1) * a->tag_spacing); };
@@ -102,7 +124,7 @@ std::array<double, 3> object_point(const TargetConfig& t, int id) {
           [id](const Checkerboard& c) -> std::array<double, 3> {
             const int r = id / c.cols;
             const int col = id % c.cols;
-            return {col * c.square_size_m, r * c.square_size_m, 0.0};
+            return {col * c.col_m(), r * c.row_m(), 0.0};
           },
           [id](const AprilGrid& a) -> std::array<double, 3> {
             const int tag = id / 4;
@@ -166,6 +188,9 @@ Result<TargetConfig> load_kalibr_yaml(const std::filesystem::path& path) {
     MSCAL_TRY(read_scalar(first_of(root, {"targetCols", "target_cols"}), "targetCols", &c.cols));
     YAML::Node sz = first_of(root, {"squareSizeMeters", "square_size_meters"});
     if (sz.IsDefined() && sz.IsScalar()) {  // a default Node is "defined" (null), so test IsScalar
+      for (const auto& n : {first_of(root, {"rowSpacingMeters", "row_spacing_meters"}), first_of(root, {"colSpacingMeters", "col_spacing_meters"})}) {
+        if (n.IsDefined() && !n.IsNull()) return make_error("target.invalid", "give squareSizeMeters, or rowSpacingMeters and colSpacingMeters, not both");
+      }
       MSCAL_TRY(read_scalar(sz, "squareSizeMeters", &c.square_size_m));
     } else {
       double row = 0.0, col = 0.0;
@@ -173,10 +198,7 @@ Result<TargetConfig> load_kalibr_yaml(const std::filesystem::path& path) {
                             "rowSpacingMeters", &row));
       MSCAL_TRY(read_scalar(first_of(root, {"colSpacingMeters", "col_spacing_meters"}),
                             "colSpacingMeters", &col));
-      if (std::abs(row - col) > 1e-9) {
-        return make_error("target.unsupported", "non-square checkerboard cells are not supported");
-      }
-      c.square_size_m = row;
+      c = checkerboard(c.rows, c.cols, col, row);
     }
     out = c;
   } else {
@@ -189,6 +211,10 @@ Result<TargetConfig> load_kalibr_yaml(const std::filesystem::path& path) {
 nlohmann::json to_json(const TargetConfig& t) {
   return std::visit(
       Overloaded{[](const Checkerboard& c) {
+                   if (c.two_sizes()) {
+                     return nlohmann::json{{"type", "checkerboard"}, {"rows", c.rows}, {"cols", c.cols},
+                                           {"col_spacing_m", c.col_spacing_m}, {"row_spacing_m", c.row_spacing_m}};
+                   }
                    return nlohmann::json{{"type", "checkerboard"}, {"rows", c.rows},
                                          {"cols", c.cols}, {"square_size_m", c.square_size_m}};
                  },
@@ -224,9 +250,19 @@ Result<TargetConfig> from_json(const nlohmann::json& j) {
   try {
     const std::string type = j.at("type").get<std::string>();
     TargetConfig out;
-    if (type == "checkerboard") {
-      out = Checkerboard{j.at("rows").get<int>(), j.at("cols").get<int>(),
-                         j.at("square_size_m").get<double>()};
+    if (type == "checkerboard" && model::board_needs_v3(j)) {
+      if (const auto field = model::unknown_board_field(j); !field.empty()) {
+        return make_error("target.unsupported", "the checkerboard is described with '" + field + "', which this version of mscal does not know");
+      }
+      if (j.contains("square_size_m")) return make_error("target.invalid", "a checkerboard has one square size or two, not both");
+      if (!j.contains("col_spacing_m") || !j.contains("row_spacing_m")) {
+        return make_error("target.invalid", "a checkerboard with two square sizes needs both: col_spacing_m and row_spacing_m");
+      }
+      out = checkerboard(j.at("rows").get<int>(), j.at("cols").get<int>(), j["col_spacing_m"].get<double>(), j["row_spacing_m"].get<double>());
+    } else if (type == "checkerboard") {
+      Checkerboard c;
+      c.rows = j.at("rows").get<int>(), c.cols = j.at("cols").get<int>(), c.square_size_m = j.at("square_size_m").get<double>();
+      out = c;
     } else if (type == "aprilgrid") {
       AprilGrid a;
       a.tag_rows = j.at("tag_rows").get<int>();

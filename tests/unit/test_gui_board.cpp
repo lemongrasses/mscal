@@ -9,6 +9,7 @@
 #include <QDoubleSpinBox>
 #include <QGroupBox>
 #include <QImage>
+#include <QLabel>
 #include <QPainter>
 #include <QSpinBox>
 
@@ -25,6 +26,8 @@ namespace {
 
 const Json kSquares = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
 const Json kGrid = {{"type", "aprilgrid"}, {"tag_rows", 6}, {"tag_cols", 6}, {"tag_size_m", 0.066}, {"tag_spacing", 0.30303}};
+// ADR-0013: a print that is not to the same scale both ways. It is loaded from a file, not typed.
+const Json kTwoSizes = {{"type", "checkerboard"}, {"rows", 8}, {"cols", 9}, {"col_spacing_m", 0.05975}, {"row_spacing_m", 0.06}};
 const Json kSeveral = {{"type", "checkerboard_set"}, {"square_size_m", 0.0995}, {"min_corners", 12}};
 
 void keep(const char* name, QWidget& w) {
@@ -562,6 +565,46 @@ TEST(LightToSpare, IsShownOnAScaleFromBlackToWhite) {
       keep("light_739_low", view);
     }
   }
+}
+
+// The form cannot say two square sizes: it shows them, locks what would make another board of it and hands it back untouched. It is not
+// drawn as a square board either.
+TEST(TargetPicture, ABoardWithTwoSquareSizesIsShownInWordsAndHandedBack) {
+  ui_test::App app;
+  put_on_look();
+  CollectSettings s;
+  s.target = kTwoSizes;
+  CollectSettingsDialog dialog(s);
+  dialog.show();
+  QApplication::processEvents();
+  auto* ed = dialog.findChild<TargetEditor*>();
+  auto* picture = dialog.findChild<TargetPicture*>("target_picture");
+  auto* words = dialog.findChild<QLabel*>("target_two_sizes");
+  auto *rows = ed->findChild<QSpinBox*>("target_rows"), *cols = ed->findChild<QSpinBox*>("target_cols");
+  auto* type = ed->findChild<QComboBox*>();
+  const QString says = "two square sizes: 478.0 x 420.0 mm between the outermost inner corners";
+  EXPECT_EQ(dialog.value().target, kTwoSizes);
+  ASSERT_TRUE(words->isVisible());
+  EXPECT_EQ(words->text(), says + "; load a board file to change it");
+  EXPECT_TRUE(rows->value() == 8 && cols->value() == 9 && !rows->isEnabled() && !cols->isEnabled());
+  EXPECT_FALSE(picture->look().stated);
+  EXPECT_TRUE(texts(*picture).join(" ").contains(says)) << texts(*picture).join(" | ").toStdString();
+  EXPECT_FALSE(BoardLook::of(kTwoSizes).stated);
+  EXPECT_EQ(BoardLook::words(kTwoSizes), "Checkerboard, 8 × 9 inner corners, " + says);
+  EXPECT_EQ(BoardLook::words(kSquares), "Checkerboard, 6 × 9 inner corners, 30 mm squares");
+  EXPECT_EQ(BoardLook::words(kGrid), "AprilGrid, 6 × 6 tags of 66 mm");
+  keep("settings_two_sizes", dialog);
+  for (auto* field : ed->findChildren<QAbstractSpinBox*>()) {
+    if (type->currentIndex() == 0 && field->isVisible()) EXPECT_FALSE(field->isEnabled());
+  }
+  type->setCurrentIndex(1);  // the rig has another board too
+  EXPECT_EQ(ed->value()["type"], "aprilgrid");
+  EXPECT_FALSE(ed->value().contains("col_spacing_m"));
+  type->setCurrentIndex(0);
+  EXPECT_EQ(ed->value(), kTwoSizes);
+  ed->set_value(kSquares);
+  EXPECT_TRUE(rows->isEnabled() && cols->isEnabled() && !words->isVisible());
+  EXPECT_EQ(ed->value(), kSquares);
 }
 
 // In the settings of the simple page: what is typed is drawn at once.

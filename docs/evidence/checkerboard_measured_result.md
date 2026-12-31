@@ -40,6 +40,11 @@ Qc2 has two parts, and the board touches only the second:
 
 Half a millimetre shorter: fx +0.5, fy -2.0, their mean -0.7 to -0.8 px; the middle 0.5 px. Error of the mean from blocks of 10 s: 7 px.
 
+**Added 2026-12-31, 21:10: the program itself gives 2413.8 / 2410.5, middle 917.0, 602.9** (real recording, on the PC, not on the Jetson). The table
+is for the 36 pictures the calibration in use was made from. With the measured board the program leaves out
+one more of them (3464), by its limit of 3 times the median misfit. With a limit of 3.2, tried afterwards, it stays in, and the program gives
+2411.7 / 2408.4, middle 916.1, 599.6, as the table. So one picture moves the focal length by 2 px and the middle by 3 px.
+
 ## What the pictures themselves ask for (looked at afterwards, not in the rule)
 
 | | fx = fy at | Least misfit at |

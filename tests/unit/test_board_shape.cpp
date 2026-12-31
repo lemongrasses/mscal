@@ -132,6 +132,15 @@ TEST(BoardShape, ABentBoardIsFoundInItsDirectionAndSense) {
   }
 }
 
+// The bend is said for the board's own two sides, also when its squares are not square (ADR-0013).
+TEST(BoardShape, ABoardWithTwoSquareSizes) {
+  targets::Checkerboard c;
+  c.rows = 7, c.cols = 10, c.col_spacing_m = 0.05, c.row_spacing_m = 0.06;
+  Made m;
+  m.rows = 6.5, m.columns = -2;
+  expect_as_made(found(targets::TargetConfig{c}, m), m);
+}
+
 // The false alarm on the owner's checkerboard: a lens term the run leaves out looked like a bend. And it must not hide a real one.
 TEST(BoardShape, ALensTermTheRunLeavesOutIsNoBendAndHidesNone) {
   for (const double rows : {0.0, 4.0}) {

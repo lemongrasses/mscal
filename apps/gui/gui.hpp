@@ -30,6 +30,7 @@
 #include "mscal/engine/lidar_imu_capture.hpp"
 #include "mscal/engine/focal_twice.hpp"
 #include "mscal/engine/loop_closure.hpp"
+#include "mscal/engine/page_board.hpp"
 #include "mscal/engine/sensor_pose.hpp"
 #include "mscal/engine/workflow.hpp"
 
@@ -102,6 +103,9 @@ class TargetEditor : public QWidget {
   // save as long as the type is unchanged.
   Json loaded_ = Json::object();
   bool loading_ = false;  // one changed() for all the fields
+  // A checkerboard with two square sizes cannot be typed here: its fields are locked and it is handed back as it was loaded.
+  bool two_sizes() const;
+  QLabel* two_sizes_;
 };
 
 // A calibration board as it is set, for every picture that shows one. For drawing only: the engine checks what is set.
@@ -116,6 +120,10 @@ struct BoardLook {
   bool stated = false;       // false: an example, for no board is set, or what is set cannot be one
   QString why;               // ... why not
   static BoardLook of(const Json& target);
+  // "8 × 9 inner corners, 60 mm squares": one board told from another in a sentence.
+  static QString words(const Json& target);
+  // "two square sizes: 478.0 x 420.0 mm between the outermost inner corners"; empty for every other board.
+  static QString two_sizes(const Json& target);
   // The print from its first black edge to its last, by the side of a square or tag, and the paper left around it.
   double wide() const;
   double high() const;
@@ -645,6 +653,7 @@ class StatusPage : public Page {
 // What the simple page records from and with; kept in the workspace's settings ("collect").
 struct CollectSettings {
   Json target;  // null until the user said which board
+  engine::PageBoard ask;  // what is stored of a board when it does not say which: `both` or `unreadable`
   bool live = true;
   std::string recording;  // dataset folder, when not live
   engine::RosSource ros;
@@ -1151,6 +1160,7 @@ class SimplePage : public Page {
 
  private:
   void edit_settings();
+  bool ask_for_board();
   void save_result();
   void poll();
   void poll_compute();

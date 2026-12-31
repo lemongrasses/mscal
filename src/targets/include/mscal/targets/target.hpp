@@ -21,10 +21,15 @@ namespace mscal::targets {
 
 // Inner-corner counts: `rows` along the image vertical, `cols` along the horizontal
 // (OpenCV patternSize = (cols, rows)). Points are row-major, id = r * cols + c.
+// One size for square squares, or two for a print that is not to the same scale both ways (ADR-0013). Never both: use col_m() and row_m().
 struct Checkerboard {
   int rows = 0;
   int cols = 0;
   double square_size_m = 0.0;
+  double col_spacing_m = 0.0, row_spacing_m = 0.0;  // from one column of corners to the next, and from one row to the next
+  bool two_sizes() const { return col_spacing_m != 0.0 || row_spacing_m != 0.0; }
+  double col_m() const { return two_sizes() ? col_spacing_m : square_size_m; }
+  double row_m() const { return two_sizes() ? row_spacing_m : square_size_m; }
 };
 
 // Kalibr / EuRoC AprilGrid (tag36h11). Object frame: z = 0, +x across tag columns,
@@ -86,8 +91,10 @@ constexpr int set_point_id(int board, int row, int col) { return (board << 16) |
 // Kalibr-style target YAML (target_type/targetType: aprilgrid | checkerboard).
 // Optional besides Kalibr's own fields, how an AprilGrid is printed: tagBorderBits (1 or 2) and separateCorners (0 or 1);
 // and edgeMarginPx, how near to the picture's edge a tag may be (0 = everywhere, also when it is missing).
+// A checkerboard has squareSizeMeters, or colSpacingMeters and rowSpacingMeters.
 Result<TargetConfig> load_kalibr_yaml(const std::filesystem::path& path);
-// JSON form stored in task settings: {"type": "aprilgrid", "tag_rows": 6, ...}.
+// JSON form stored in task settings: {"type": "aprilgrid", "tag_rows": 6, ...}. A checkerboard with two square sizes has "col_spacing_m" and
+// "row_spacing_m" and no "square_size_m"; equal ones are read, and so written, as one. Fields that are not known are refused with two sizes.
 nlohmann::json to_json(const TargetConfig& t);
 Result<TargetConfig> from_json(const nlohmann::json& j);
 

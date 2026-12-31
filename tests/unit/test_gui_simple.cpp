@@ -22,6 +22,7 @@
 #include <QDoubleSpinBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPlainTextEdit>
 #include <QPainter>
 #include <QPushButton>
@@ -779,6 +780,101 @@ TEST_F(GuiSimple, SettingsAreKept) {
   EXPECT_EQ(s.ros.camera_topic, "/my/camera");
   EXPECT_EQ(s.target["type"], "checkerboard");
   EXPECT_TRUE(s.live);
+}
+
+// ADR-0013: page_board.json beside a board in workspace.json, as a stop between the two files or an older program leaves them. The program
+// does not guess: it names both, and nothing is collected or written before the answer.
+TEST_F(GuiSimple, TwoStoredBoardsAreAskedAboutBeforeAnythingIsCollected) {
+  const Json two = {{"type", "checkerboard"}, {"rows", 8}, {"cols", 9}, {"col_spacing_m", 0.05975}, {"row_spacing_m", 0.06}};
+  const fs::path own = root_ / "ws" / "page_board.json", other = root_ / "ws" / "workspace.json";
+  {
+    auto e = Engine::create_workspace(root_ / "ws", "ws", model::WorkspaceKind::Project).value();
+    CollectSettings s;
+    s.target = kBoard;
+    ASSERT_TRUE(s.save(*e).ok());
+    ASSERT_TRUE(e->store().save_page_board(two).ok());
+  }
+  ASSERT_TRUE(open());
+  int opened = 0;
+  page().set_source([&](CollectKind) -> Result<std::unique_ptr<devices::Device>> {
+    ++opened;
+    return make_error("test", "no camera here");
+  });
+  const auto before = std::pair(read_file(own).value(), read_file(other).value());
+  int asked = 0;
+  const auto answer = [&](const QString& with) {
+    on_modal([&, with](QWidget* m) {
+      auto* q = qobject_cast<QMessageBox*>(m);
+      ASSERT_NE(q, nullptr);
+      ++asked;
+      const std::string text = q->text().toStdString();
+      QAbstractButton* press = nullptr;
+      for (auto* x : q->buttons()) {
+        if (x->text().contains(with)) press = x;
+      }
+      EXPECT_TRUE(text.find("First: Checkerboard, 6 × 9 inner corners, 30 mm squares") != std::string::npos) << text;
+      EXPECT_TRUE(text.find("Second: Checkerboard, 8 × 9 inner corners, two square sizes: 478.0 x 420.0 mm") != std::string::npos) << text;
+      if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) q->grab().save(QString("%1/two_boards.png").arg(dir));
+      ASSERT_NE(press, nullptr);
+      press->click();
+    });
+  };
+  for (const char* button : {"simple_start", "simple_settings"}) {
+    answer("Cancel");
+    b(button)->click();
+  }
+  EXPECT_EQ(asked, 2);
+  EXPECT_EQ(opened, 0);
+  EXPECT_TRUE(std::pair(read_file(own).value(), read_file(other).value()) == before);
+
+  answer("second");
+  b("simple_start")->click();
+  EXPECT_EQ(asked, 3);
+  EXPECT_EQ(opened, 1);  // goes on with it
+  b("simple_start")->click();
+  EXPECT_EQ(asked, 3);  // once
+  w_.reset();
+  auto e = Engine::open_workspace(root_ / "ws").value();
+  EXPECT_EQ(CollectSettings::load(*e).target, two);
+  EXPECT_TRUE(e->store().workspace().settings["collect"]["target"].is_null());
+}
+
+TEST_F(GuiSimple, ABoardThatCannotBeReadIsSaidAndNotOverwrittenUnasked) {
+  open_with_board();
+  ASSERT_TRUE(open("other"));  // lets ws go
+  const std::string text = R"({"schema": "mscal.page_board.v2", "target": {}})";
+  const fs::path own = root_ / "ws" / "page_board.json";
+  std::ofstream(own) << text;
+  ASSERT_TRUE(open());
+  std::string said;
+  const auto answer = [&](QMessageBox::StandardButton with) {
+    on_modal([&, with](QWidget* m) {
+      auto* q = qobject_cast<QMessageBox*>(m);
+      ASSERT_NE(q, nullptr);
+      said = q->text().toStdString();
+      q->button(with)->click();
+    });
+  };
+  answer(QMessageBox::Cancel);
+  b("simple_start")->click();
+  EXPECT_NE(said.find("cannot be read"), std::string::npos) << said;
+  EXPECT_NE(said.find("newer"), std::string::npos) << said;
+  EXPECT_EQ(read_file(own).value(), text);
+  EXPECT_NE(page().stage(), Stage::Collecting);
+  bool typed = false;
+  on_modal([&](QWidget* m) {
+    on_modal([&](QWidget* d) {
+      auto* s = qobject_cast<CollectSettingsDialog*>(d);
+      ASSERT_NE(s, nullptr);
+      EXPECT_EQ(read_file(own).value(), text);  // still
+      typed = true;
+      d->findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok)->click();
+    });
+    qobject_cast<QMessageBox*>(m)->button(QMessageBox::Ok)->click();
+  });
+  b("simple_settings")->click();
+  EXPECT_TRUE(typed);
+  EXPECT_FALSE(fs::exists(own));
 }
 
 // Times are stored in UTC and shown as this computer's, as the recording folders are named.

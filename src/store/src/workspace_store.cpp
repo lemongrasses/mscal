@@ -18,6 +18,7 @@ namespace {
 using model::Json;
 
 constexpr const char* kPartialSuffix = ".partial";
+constexpr const char* kPageBoard = "page_board.json";
 
 Result<Json> load_json(const fs::path& p) {
   auto text = read_file(p);
@@ -39,10 +40,12 @@ std::pair<std::string, long> split_schema(const std::string& schema) {
   return {schema.substr(0, dot), *version};
 }
 
-std::string schema_mismatch(const fs::path& p, const std::string& schema, const std::string& expected,
-                            const std::string& previous) {
+// `reads`: the versions this build reads, the newest first.
+std::string schema_mismatch(const fs::path& p, const std::string& schema, const std::vector<std::string>& versions) {
   const std::string what = "'" + p.string() + "' has schema '" + (schema.empty() ? "(none)" : schema) + "'";
-  const std::string reads = previous.empty() ? "'" + expected + "'" : "'" + expected + "' and '" + previous + "'";
+  const std::string& expected = versions.front();
+  std::string reads;
+  for (std::size_t i = 0; i < versions.size(); ++i) reads += (i == 0 ? "'" : i + 1 == versions.size() ? " and '" : ", '") + versions[i] + "'";
   const auto [family, version] = split_schema(schema);
   const auto [want_family, want_version] = split_schema(expected);
   if (family == want_family && version > want_version) {
@@ -55,22 +58,58 @@ std::string schema_mismatch(const fs::path& p, const std::string& schema, const 
   return what + ", expected " + reads;
 }
 
+// The versions of a record that this build reads, the newest first.
+template <class T>
+std::vector<std::string> versions_read() {
+  std::vector<std::string> out;
+  if constexpr (requires { T::kNewestSchema; }) out.push_back(T::kNewestSchema);
+  out.push_back(T::kSchema);
+  if constexpr (requires { T::kPreviousSchema; }) out.push_back(T::kPreviousSchema);
+  return out;
+}
+
+// What a later program added to a board, in a record whose version this build reads. Such a record is refused, not read as another board.
+std::string added_later(const fs::path& p, const std::vector<Json>& boards) {
+  for (const auto& b : boards) {
+    if (const auto field = model::unknown_board_field(b); !field.empty()) {
+      return "'" + p.string() + "' describes its board with '" + field + "', which this build does not know: it was written by a newer mscal. " +
+             "Update mscal, or read this workspace with the version that wrote it";
+    }
+  }
+  return {};
+}
+
+template <class T>
+bool written_by_a_newer(const fs::path& p) {
+  const auto j = load_json(p);
+  if (!j.ok() || !j.value().is_object()) return false;
+  const auto [family, version] = split_schema(j.value().value("schema", ""));
+  const auto [newest_family, newest] = split_schema(versions_read<T>().front());
+  if (family != newest_family) return false;
+  if (version != newest) return version > newest;
+  try {
+    return !added_later(p, boards_of(j.value().template get<T>())).empty();
+  } catch (const std::exception&) {
+    return false;
+  }
+}
+
 template <class T>
 Result<T> load_record(const fs::path& p) {
   auto j = load_json(p);
   if (!j.ok()) return j.error();
+  if (!j.value().is_object()) return make_error("store.corrupt", "'" + p.string() + "' does not hold a record");
   const std::string schema = j.value().value("schema", "");
-  std::string previous_schema;  // a previous schema version this build still reads, if there is one
-  bool has_previous = false;
-  if constexpr (requires { T::kPreviousSchema; }) {
-    previous_schema = T::kPreviousSchema;
-    has_previous = true;
-  }
-  if (schema != T::kSchema && !(has_previous && schema == previous_schema)) {
-    return make_error("store.schema", schema_mismatch(p, schema, T::kSchema, previous_schema));
-  }
+  const auto versions = versions_read<T>();
+  if (std::find(versions.begin(), versions.end(), schema) == versions.end()) return make_error("store.schema", schema_mismatch(p, schema, versions));
   try {
     T record = j.value().template get<T>();
+    if constexpr (requires { T::kNewestSchema; }) {
+      if (schema == T::kNewestSchema) {
+        if (const auto why = added_later(p, boards_of(record)); !why.empty()) return make_error("store.schema", why);
+        return record;
+      }
+    }
     record.schema = T::kSchema;  // upgraded in memory; written in the current version when saved
     return record;
   } catch (const std::exception& e) {
@@ -208,6 +247,7 @@ Status WorkspaceStore::recover() {
         name.compare(name.size() - 8, 8, kPartialSuffix) != 0) {
       continue;
     }
+    if (written_by_a_newer<model::Run>(p / "run.json")) continue;  // left as it is, and named by unreadable_records()
     model::Run r;
     auto loaded = load_record<model::Run>(p / "run.json");
     if (loaded.ok()) {
@@ -299,6 +339,36 @@ Status WorkspaceStore::save_workspace(const model::Workspace& ws) {
   return write_file_atomic(root_ / "workspace.json", pretty(Json(ws)));
 }
 
+Result<std::optional<Json>> WorkspaceStore::page_board_locked() const {
+  const fs::path p = root_ / kPageBoard;
+  std::error_code ec;
+  if (!fs::exists(p, ec) && !ec) return std::optional<Json>();
+  auto r = load_record<model::PageBoard>(p);
+  if (!r.ok()) return r.error();
+  if (const auto why = added_later(p, {r.value().target}); !why.empty()) return make_error("store.schema", why);
+  return std::optional<Json>(std::move(r).value().target);
+}
+
+Result<std::optional<Json>> WorkspaceStore::page_board() const {
+  std::lock_guard<std::mutex> g(mu_);
+  return page_board_locked();
+}
+
+Status WorkspaceStore::save_page_board(const Json& target) {
+  std::lock_guard<std::mutex> g(mu_);
+  model::PageBoard b;
+  b.target = target;
+  return write_file_atomic(root_ / kPageBoard, pretty(Json(b)));
+}
+
+Status WorkspaceStore::remove_page_board() {
+  std::lock_guard<std::mutex> g(mu_);
+  std::error_code ec;
+  fs::remove(root_ / kPageBoard, ec);
+  if (ec) return make_error("io.error", "cannot remove '" + (root_ / kPageBoard).string() + "': " + ec.message());
+  return fsync_dir(root_);
+}
+
 Status WorkspaceStore::add_dataset(const model::Dataset& d) {
   std::lock_guard<std::mutex> g(mu_);
   return write_file_new(root_ / "datasets" / (d.id + ".json"), pretty(Json(d)));
@@ -339,7 +409,9 @@ std::vector<model::ExternalParameterSet> WorkspaceStore::parameter_sets() const 
 
 Status WorkspaceStore::save_task(const model::Task& t) {
   std::lock_guard<std::mutex> g(mu_);
-  return write_file_atomic(root_ / "tasks" / (t.id + ".json"), pretty(Json(t)));
+  model::Task written = t;
+  written.schema = schema_for(t);
+  return write_file_atomic(root_ / "tasks" / (t.id + ".json"), pretty(Json(written)));
 }
 
 Result<model::Task> WorkspaceStore::task(const std::string& id) const {
@@ -367,7 +439,9 @@ Status WorkspaceStore::begin_run(const model::Run& run) {
   std::error_code ec;
   fs::create_directories(partial / "artifacts", ec);
   if (ec) return make_error("io.error", "cannot create '" + partial.string() + "'");
-  return write_file_atomic(partial / "run.json", pretty(Json(run)));
+  model::Run written = run;
+  written.schema = schema_for(run);
+  return write_file_atomic(partial / "run.json", pretty(Json(written)));
 }
 
 Status WorkspaceStore::update_running(const model::Run& run) {
@@ -376,7 +450,9 @@ Status WorkspaceStore::update_running(const model::Run& run) {
   if (!fs::exists(partial)) {
     return make_error("store.immutable", "run is sealed or unknown: " + run.id);
   }
-  return write_file_atomic(partial / "run.json", pretty(Json(run)));
+  model::Run written = run;
+  written.schema = schema_for(run);
+  return write_file_atomic(partial / "run.json", pretty(Json(written)));
 }
 
 Result<model::Run> WorkspaceStore::seal_run(model::Run run) {
@@ -397,6 +473,7 @@ Result<model::Run> WorkspaceStore::seal_run_locked(model::Run run) {
     a.bytes = h.value().second;
   }
   if (run.finished_at.empty()) run.finished_at = utc_now_iso8601();
+  run.schema = schema_for(run);  // before the checksum: it is part of what is sealed
   run.content_sha256 = content_hash(Json(run));
   MSCAL_TRY(write_file_atomic(partial / "run.json", pretty(Json(run))));
   std::error_code ec;
@@ -452,6 +529,7 @@ std::vector<std::string> WorkspaceStore::unreadable_records() const {
   load_all<model::ExternalParameterSet>(root_ / "params", &problems);
   load_all<model::Task>(root_ / "tasks", &problems);
   load_all<model::Validation>(root_ / "validations", &problems);
+  if (const auto board = page_board_locked(); !board.ok()) problems[(root_ / kPageBoard).string()] = board.error().message;
   for (const auto& p : sorted_entries(root_ / "runs")) {
     if (!fs::is_directory(p)) continue;
     const fs::path file = p / "run.json";

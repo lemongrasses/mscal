@@ -1,5 +1,8 @@
 #include "mscal/model/records.hpp"
 
+#include <algorithm>
+#include <map>
+
 namespace mscal::model {
 namespace {
 
@@ -8,7 +11,53 @@ std::string enum_name(E e) {
   return Json(e).template get<std::string>();
 }
 
+// Every field of a board's description by its type, as targets::to_json writes them and from_json reads them.
+const std::map<std::string, std::vector<std::string>>& board_fields() {
+  static const std::map<std::string, std::vector<std::string>> fields{
+      {"checkerboard", {"type", "rows", "cols", "square_size_m", "col_spacing_m", "row_spacing_m"}},
+      {"checkerboard_set", {"type", "square_size_m", "min_corners"}},
+      {"aprilgrid", {"type", "tag_rows", "tag_cols", "tag_size_m", "tag_spacing", "tag_family", "min_detected_tags", "subpix_window", "edge_margin_px",
+                     "tag_border_bits", "upsample", "separate_corners", "decode_sharpening", "quad_sigma", "max_hamming", "print_decided"}}};
+  return fields;
+}
+
+template <class T>
+std::string version_of(const T& record) {
+  const auto boards = boards_of(record);
+  if (std::any_of(boards.begin(), boards.end(), board_needs_v3)) return T::kNewestSchema;
+  return record.schema == T::kNewestSchema ? T::kSchema : record.schema;
+}
+
 }  // namespace
+
+bool board_needs_v3(const Json& target) { return target.is_object() && (target.contains("col_spacing_m") || target.contains("row_spacing_m")); }
+
+std::string unknown_board_field(const Json& target) {
+  if (!target.is_object()) return {};
+  const auto type = target.find("type");
+  if (type == target.end() || !type->is_string()) return "type";
+  const auto known = board_fields().find(type->get<std::string>());
+  if (known == board_fields().end()) return "type " + type->get<std::string>();
+  for (const auto& [key, value] : target.items()) {
+    if (std::find(known->second.begin(), known->second.end(), key) == known->second.end()) return key;
+  }
+  return {};
+}
+
+std::vector<Json> boards_of(const Task& t) {
+  if (t.settings.is_object() && t.settings.contains("target")) return {t.settings["target"]};
+  return {};
+}
+
+std::vector<Json> boards_of(const Run& r) {
+  std::vector<Json> out;
+  if (r.settings.is_object() && r.settings.contains("target")) out.push_back(r.settings["target"]);
+  if (r.selection.is_object() && r.selection.contains("resolved_target")) out.push_back(r.selection["resolved_target"]);
+  return out;
+}
+
+std::string schema_for(const Task& t) { return version_of(t); }
+std::string schema_for(const Run& r) { return version_of(r); }
 
 Outcome compute_outcome(const std::vector<CheckResult>& checks) {
   bool any_decisive = false;

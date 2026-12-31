@@ -89,6 +89,15 @@ apt says "The following packages will be DOWNGRADED: mscal" and asks "Do you wan
 with "Packages were downgraded and -y was used without --allow-downgrades"; then add `--allow-downgrades`.
 (Tried 2026-12-23 with empty test packages in the Jetson-like image, not on the device.) What 0.1.0 does with the records of 0.2.0~rc1: [release-notes.md](release-notes.md).
 
+**With a checkerboard of two square sizes in use** (`colSpacingMeters` and `rowSpacingMeters`, new after 0.2.0~rc1), going back to 0.2.0~rc1 or
+older costs this. Tried 2026-12-31 with the command line of 2b8044b (it stores and reads records as 0.2.0~rc1 does) on a scratch workspace; its GUI was only read:
+
+- Tasks and results with that board are refused with "written by a newer mscal". They stay as they are. Adopt the older step 1 result again; `mscal workflow` offers it.
+- The page asks for the board and does not say why. It starts with 6 x 9 corners and 30 mm, and **OK stores these**, also when only a topic was changed. Type the real board.
+- A calculation with that board that was cut off is closed for good without its settings and without the name of its task. The task itself stays.
+
+Back on the newer version the rest is there again, and the page asks once which of the two boards is on the rig.
+
 `mscal --version`, `mscal-gui --version` and `mscal-bench-recording --version` name the commit they were built from, and say
 "modified" when the source was not that commit exactly; Help > About in the GUI shows the same line. A build from a source
 archive says "unknown commit". Packages up to 4922a9b print the version only.

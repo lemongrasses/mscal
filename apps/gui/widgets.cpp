@@ -103,6 +103,11 @@ TargetEditor::TargetEditor(QWidget* parent) : QWidget(parent) {
   cbf->addRow("Inner corners (rows)", cb_rows_);
   cbf->addRow("Inner corners (cols)", cb_cols_);
   cbf->addRow("Square size [m]", cb_square_);
+  two_sizes_ = new QLabel;
+  two_sizes_->setObjectName("target_two_sizes");
+  two_sizes_->setWordWrap(true);
+  two_sizes_->hide();
+  cbf->addRow(two_sizes_);
   auto* ag = new QWidget;
   auto* agf = new QFormLayout(ag);
   ag_rows_ = ispin(1, 50);
@@ -183,11 +188,20 @@ void TargetEditor::set_value(const Json& j) {
     cb_cols_->setValue(j.value("cols", 9));
     cb_square_->setValue(j.value("square_size_m", 0.03));
   }
+  const bool two = two_sizes();
+  if (two) two_sizes_->setText(BoardLook::two_sizes(j) + "; load a board file to change it");
+  two_sizes_->setVisible(two);
+  cb_rows_->setEnabled(!two), cb_cols_->setEnabled(!two);
+  cb_square_->setVisible(!two);
+  static_cast<QFormLayout*>(stack_->widget(0)->layout())->labelForField(cb_square_)->setVisible(!two);
   loading_ = false;
   emit changed();
 }
 
+bool TargetEditor::two_sizes() const { return !BoardLook::two_sizes(loaded_).isEmpty(); }
+
 Json TargetEditor::value() const {
+  if (type_->currentIndex() == 0 && two_sizes()) return loaded_;
   Json edited;
   if (type_->currentIndex() == 2) {
     edited = {{"type", "checkerboard_set"}, {"square_size_m", set_square_->value()},

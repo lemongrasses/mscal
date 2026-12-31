@@ -1,6 +1,6 @@
 # ADR-0013: A checkerboard with two square sizes, and how it is stored
 
-**Status:** Design accepted by the managing session, 2026-12-31, with four changes, which are in this text. Nothing is built yet.
+**Status:** Design accepted by the managing session, 2026-12-31, with four changes, which are in this text. Part 1 (all but the page's fields and the board's picture) was built the same evening.
 **Why:** prints are often not the same scale both ways. The rig's checkerboard is 478 x 420 mm, not 480 x 420 ([measured](../evidence/checkerboard_measured_result.md)), and the program refuses to be told. This takes the board's fault out of fx against fy. It does **not** mend the focal length ([KI-63](../known-issues.md)).
 
 ## In short
@@ -78,3 +78,26 @@ Not built here. If a later version stores a bend (a few numbers, mm), it goes in
 7. A cut-off run that is too new is left alone.
 
 By hand: 200117 with 478 x 420 against the research solve, limit written first; the way back on a full scratch workspace.
+
+## Part 1 as built (2026-12-31)
+
+Where it differs from the text above, or says more:
+
+- The page's board and the order of the two files: `engine/page_board.hpp`. The question names both boards and has the buttons "The first" and "The second".
+- A `page_board.json` that cannot be read: the page says why. The file is replaced by OK in the settings after that, and by nothing else.
+- `squareSizeMeters` beside a spacing in a Kalibr file was read without a word until now. It is refused, also when the two agree.
+- A record file that holds no JSON object stopped the program with an exception. It is now named as unreadable, for every kind of record.
+
+**By hand, 200117 with 478 x 420: missed** (limit 0.3 px, written 21:07:04 before the run). The program gives 2413.8 / 2410.5, middle 917.0, 602.9, and
+the research solve 2411.7 / 2408.4, middle 916.2, 599.6. Looked into afterwards: the program's own rule leaves out one more picture than in the
+stored run (3464). With an outlier factor of 3.2 for 3 it stays in, and the program gives 2411.74 / 2408.44 and 916.15, 599.56, within 0.06 px of the
+research solve. So the board is used as meant, and the difference is which pictures count.
+
+**The control missed too:** 480 x 420 gives 2410.03 / 2416.53, and the result stored on the Jetson is 0.06 px away, for a limit of 0.01. The program of
+29cfec7 gives the same digits as the new one on this PC, so it is not this change. The computer or the versions in between: not separated.
+
+**By hand, the way back:** scratch workspaces with the real recording, the two-size result in use and `page_board.json`, and the command line of 2b8044b:
+
+- It refused the new records with words, adopted the square result again and validated it. No existing record and no `page_board.json` changed.
+- On a copy with a two-size run that was cut off, it closed that run as "aborted" with empty settings and without the name of its task, as in the trial above.
+- The new program then read everything again and adopted the two-size result. It closes a cut-off two-size run of its own with its settings.

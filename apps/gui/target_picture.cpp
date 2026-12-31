@@ -34,6 +34,7 @@ BoardLook BoardLook::of(const Json& target) {
   if (!target.is_object()) return b;
   const auto t = targets::from_json(target);
   if (!t.ok()) return b.why = qs(t.error().message), b;
+  if (const QString two = two_sizes(target); !two.isEmpty()) return b.why = "Not drawn: " + two + ".", b;  // never as a square board
   b.stated = true;
   if (const auto* c = std::get_if<targets::Checkerboard>(&t.value())) {
     b.across = c->cols + 1, b.down = c->rows + 1, b.unit_mm = 1000 * c->square_size_m;
@@ -44,6 +45,27 @@ BoardLook BoardLook::of(const Json& target) {
     b.kind = Kind::Several, b.unit_mm = 1000 * s->square_size_m, b.least = s->min_corners;
   }
   return b;
+}
+
+QString BoardLook::two_sizes(const Json& target) {
+  const auto t = targets::from_json(target);
+  const auto* c = t.ok() ? std::get_if<targets::Checkerboard>(&t.value()) : nullptr;
+  if (!c || !c->two_sizes()) return {};
+  return QString("two square sizes: %1 x %2 mm between the outermost inner corners")
+      .arg(1000 * (c->cols - 1) * c->col_m(), 0, 'f', 1).arg(1000 * (c->rows - 1) * c->row_m(), 0, 'f', 1);
+}
+
+QString BoardLook::words(const Json& target) {
+  const auto t = targets::from_json(target);
+  if (!t.ok()) return "a board that cannot be read";
+  if (const auto* c = std::get_if<targets::Checkerboard>(&t.value())) {
+    const QString two = two_sizes(target);
+    return QString("Checkerboard, %1 × %2 inner corners, ").arg(c->rows).arg(c->cols) + (two.isEmpty() ? mm(1000 * c->square_size_m) + " mm squares" : two);
+  }
+  if (const auto* a = std::get_if<targets::AprilGrid>(&t.value())) {
+    return QString("AprilGrid, %1 × %2 tags of %3 mm").arg(a->tag_rows).arg(a->tag_cols).arg(mm(1000 * a->tag_size_m));
+  }
+  return "Several checkerboards, " + mm(1000 * std::get<targets::CheckerboardSet>(t.value()).square_size_m) + " mm squares";
 }
 
 double BoardLook::wide() const { return across + (kind == Kind::Tags ? (across - 1) * gap : 0); }

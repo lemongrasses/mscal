@@ -288,7 +288,7 @@ BoardShape board_shape(const CameraModel& cam, const std::vector<View>& views, c
     extent = {side(grid->tag_cols), side(grid->tag_rows)};
   } else {
     const auto& c = std::get<targets::Checkerboard>(*target);
-    extent = {(c.cols - 1) * c.square_size_m, (c.rows - 1) * c.square_size_m};
+    extent = {(c.cols - 1) * c.col_m(), (c.rows - 1) * c.row_m()};
   }
   if (!(extent[0] > 0) || !(extent[1] > 0)) return no_end;
 

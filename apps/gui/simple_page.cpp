@@ -170,7 +170,6 @@ CollectSettings CollectSettings::load(Engine& engine) {
   try {
     if (ws.settings.is_object() && ws.settings.contains("collect")) {
       const Json& j = ws.settings["collect"];
-      s.target = j.value("target", Json());
       s.live = j.value("live", true);
       s.recording = j.value("recording", std::string());
       s.ros.camera_topic = j.value("camera_topic", s.ros.camera_topic);
@@ -181,20 +180,19 @@ CollectSettings CollectSettings::load(Engine& engine) {
   } catch (const std::exception&) {
     s = CollectSettings{};  // not as this version writes it: ask again
   }
+  s.ask = engine::page_board(engine.store());
+  s.target = s.ask.target;
   return s;
 }
 
 Status CollectSettings::save(Engine& engine) const {
-  auto ws = engine.store().workspace();
-  if (!ws.settings.is_object()) ws.settings = Json::object();
-  ws.settings["collect"] = {{"target", target},
+  return engine::save_page_settings(engine.store(), {{"target", target},
                             {"live", live},
                             {"recording", recording},
                             {"camera_topic", ros.camera_topic},
                             {"imu_topic", ros.imu_topic},
                             {"ros_domain_id", ros.domain_id},
-                            {"ros_localhost_only", ros.localhost_only}};
-  return engine.store().save_workspace(ws);
+                            {"ros_localhost_only", ros.localhost_only}});
 }
 
 CollectSettingsDialog::CollectSettingsDialog(const CollectSettings& s, QWidget* parent) : QDialog(parent), start_(s) {
@@ -846,11 +844,38 @@ void SimplePage::show_gate(const engine::LiveGate& g) {
   command_->show();
 }
 
+// Whether it is said now which board is on the rig, where what is stored does not say it. Nothing is written before the answer.
+bool SimplePage::ask_for_board() {
+  if (!settings_.ask.unreadable.empty()) {
+    return QMessageBox::warning(this, "Which board is on the rig?",
+                                "The board that was set cannot be read:\n" + qs(settings_.ask.unreadable) + "\n\nSet the board again? OK in the settings replaces it.",
+                                QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Ok;
+  }
+  if (settings_.ask.both.empty()) return true;
+  QMessageBox q(QMessageBox::Question, "Which board is on the rig?", "Two boards are stored. Which one is on the rig?\n\nFirst: " + BoardLook::words(settings_.ask.both[0]) + "\n\nSecond: " + BoardLook::words(settings_.ask.both[1]),
+                QMessageBox::Cancel, this);
+  std::vector<QAbstractButton*> buttons;
+  for (const char* which : {"The first", "The second"}) buttons.push_back(q.addButton(which, QMessageBox::AcceptRole));
+  q.setDefaultButton(QMessageBox::Cancel);
+  q.exec();
+  const auto chosen = std::find(buttons.begin(), buttons.end(), q.clickedButton());
+  if (chosen == buttons.end()) return false;
+  settings_.target = settings_.ask.both[static_cast<std::size_t>(chosen - buttons.begin())];
+  settings_.ask = {};
+  if (auto s = settings_.save(*engine_); !s.ok()) {
+    show_error(this, s.error());
+    settings_ = CollectSettings::load(*engine_);
+    return false;
+  }
+  return true;
+}
+
 void SimplePage::edit_settings() {
-  if (!engine_) return;
+  if (!engine_ || !ask_for_board()) return;
   CollectSettingsDialog dlg(settings_, this);
   if (dlg.exec() != QDialog::Accepted) return;
   settings_ = dlg.value();
+  settings_.ask = {};
   if (auto s = settings_.save(*engine_); !s.ok()) show_error(this, s.error());
   refresh();
 }
@@ -862,6 +887,7 @@ const engine::UnfinishedCollection* SimplePage::unfinished() const {
 
 // What a collection needs to know, asked for the first time; ends what was shown before.
 bool SimplePage::make_request(engine::CollectRequest& req) {
+  if (engine::uses_camera(kind_) && !settings_.ask.both.empty() && !ask_for_board()) return false;
   if (engine::uses_camera(kind_) && settings_.target.is_null()) {  // the first time: which board
     edit_settings();
     if (settings_.target.is_null()) return false;

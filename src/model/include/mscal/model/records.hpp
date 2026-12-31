@@ -107,6 +107,7 @@ struct AcceptanceSettings {
 struct Task {
   static constexpr const char* kSchema = "mscal.task.v2";
   static constexpr const char* kPreviousSchema = "mscal.task.v1";  // read as v2 (no input_sources)
+  static constexpr const char* kNewestSchema = "mscal.task.v3";    // only with a board that v2 cannot describe, see schema_for()
   std::string schema = kSchema;
   std::string id;
   std::string name;
@@ -156,6 +157,32 @@ struct ExternalParameterSet {
   std::string content_sha256;
 };
 
+// ---------------------------------------------------------------- the board
+
+// The simple page's board when workspace.json cannot say it: one with two square sizes (ADR-0013). A record of its own, page_board.json, so
+// that no form an older program reads is changed.
+struct PageBoard {
+  static constexpr const char* kSchema = "mscal.page_board.v1";
+  std::string schema = kSchema;
+  Json target;
+};
+
+// Whether a board's description (targets::to_json) is one that an older program would take for another board. Such a one is kept only in
+// records that it refuses to read: task v3, run v3, PageBoard.
+bool board_needs_v3(const Json& target);
+// The first field of a board's description that this program does not know; empty: it knows them all. A reader of the records above refuses
+// a board that has one, so that a later program can add to a board without a new version.
+std::string unknown_board_field(const Json& target);
+
+struct Task;
+struct Run;
+// The version a record is written in: the newest only if it holds a board that needs it, else the one it has had without such boards.
+std::string schema_for(const Task& t);
+std::string schema_for(const Run& r);
+// The boards a record holds.
+std::vector<Json> boards_of(const Task& t);
+std::vector<Json> boards_of(const Run& r);
+
 // ---------------------------------------------------------------- run
 
 enum class RunStatus { Pending, Running, Succeeded, Failed, NotConverged, Cancelled, Aborted };
@@ -192,6 +219,7 @@ struct ArtifactRef {
 struct Run {
   static constexpr const char* kSchema = "mscal.run.v2";
   static constexpr const char* kPreviousSchema = "mscal.run.v1";  // read as v2 (inputs without area_of_use)
+  static constexpr const char* kNewestSchema = "mscal.run.v3";    // only with a board that v2 cannot describe, see schema_for()
   std::string schema = kSchema;
   std::string id;
   std::string task_id;
@@ -377,6 +405,7 @@ NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(Validation, schema, id, run_id, 
                                                 acceptance_revision, thresholds, data, checks,
                                                 outcome, compatibility, metrics, created_at,
                                                 provenance, content_sha256)
+NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(PageBoard, schema, target)
 NLOHMANN_DEFINE_TYPE_NON_INTRUSIVE_WITH_DEFAULT(AdoptionEvent, seq, type, slot_key, run_id,
                                                 validation_id, actor, at, note)
 

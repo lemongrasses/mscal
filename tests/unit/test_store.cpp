@@ -240,6 +240,87 @@ TEST_F(StoreTest, PreviousTaskSchemaIsReadAndUpgraded) {
   EXPECT_EQ(s->task("tsk_v9").error().code, "store.schema");
 }
 
+const model::Json kSquare = {{"type", "checkerboard"}, {"rows", 8}, {"cols", 9}, {"square_size_m", 0.06}};
+const model::Json kTwoSizes = {{"type", "checkerboard"}, {"rows", 8}, {"cols", 9}, {"col_spacing_m", 0.05975}, {"row_spacing_m", 0.06}};
+
+// v3 is written for a board that an older program would take for another one, and for nothing else (ADR-0013).
+TEST_F(StoreTest, OnlyABoardWithTwoSquareSizesNeedsTheNewestVersion) {
+  auto s = make();
+  const auto schema = [](const fs::path& p) { return model::Json::parse(slurp(p))["schema"].get<std::string>(); };
+  model::Task t;
+  t.id = "tsk_a", t.settings["target"] = kTwoSizes;
+  ASSERT_TRUE(s->save_task(t).ok());
+  EXPECT_EQ(schema(root_ / "tasks" / "tsk_a.json"), "mscal.task.v3");
+  auto back = s->task("tsk_a").value();
+  EXPECT_EQ(back.schema, "mscal.task.v3");
+  EXPECT_EQ(back.settings["target"], kTwoSizes);
+  back.settings["target"] = kSquare;  // square again
+  ASSERT_TRUE(s->save_task(back).ok());
+  EXPECT_EQ(schema(root_ / "tasks" / "tsk_a.json"), "mscal.task.v2");
+
+  for (const char* where : {"settings", "selection"}) {
+    model::Run r;
+    r.id = new_id("run");
+    (std::string(where) == "settings" ? r.settings["target"] : r.selection["resolved_target"]) = kTwoSizes;
+    ASSERT_TRUE(s->begin_run(r).ok());
+    EXPECT_EQ(schema(s->run_dir(r.id) / "run.json"), "mscal.run.v3") << where;
+    ASSERT_TRUE(s->update_running(r).ok());
+    EXPECT_EQ(schema(s->run_dir(r.id) / "run.json"), "mscal.run.v3") << where;
+    ASSERT_TRUE(s->seal_run(r).ok());
+    EXPECT_EQ(schema(s->run_dir(r.id) / "run.json"), "mscal.run.v3") << where;
+    EXPECT_EQ(s->verify_run(r.id).state, WorkspaceStore::Seal::Verified);
+    EXPECT_EQ(s->run(r.id).value().schema, "mscal.run.v3");
+  }
+}
+
+// A later program may add to a board's description without a new version, because this one does not read past what it does not know.
+TEST_F(StoreTest, ABoardDescribedWithSomethingNewIsRefused) {
+  auto s = make();
+  model::Json bent = kTwoSizes;
+  bent["bend_mm"] = 1.5;
+  const auto refused = [](const auto& r) {
+    ASSERT_FALSE(r.ok());
+    EXPECT_EQ(r.error().code, "store.schema");
+    EXPECT_NE(r.error().message.find("'bend_mm'"), std::string::npos) << r.error().message;
+    EXPECT_NE(r.error().message.find("written by a newer mscal"), std::string::npos) << r.error().message;
+  };
+  write_text(root_ / "tasks" / "tsk_b.json", model::Json{{"schema", "mscal.task.v3"}, {"id", "tsk_b"}, {"settings", {{"target", bent}}}}.dump());
+  refused(s->task("tsk_b"));
+  fs::create_directories(root_ / "runs" / "run_b");
+  write_text(root_ / "runs" / "run_b" / "run.json", model::Json{{"schema", "mscal.run.v3"}, {"id", "run_b"}, {"selection", {{"resolved_target", bent}}}}.dump());
+  refused(s->run("run_b"));
+  write_text(root_ / "page_board.json", model::Json{{"schema", "mscal.page_board.v1"}, {"target", bent}}.dump());
+  refused(s->page_board());
+  EXPECT_EQ(s->unreadable_records().size(), 3u);
+  // Older versions are read as tolerantly as before.
+  write_text(root_ / "tasks" / "tsk_c.json", model::Json{{"schema", "mscal.task.v2"}, {"id", "tsk_c"}, {"settings", {{"target", bent}}}}.dump());
+  EXPECT_TRUE(s->task("tsk_c").ok());
+  write_text(root_ / "page_board.json", model::Json{{"schema", "mscal.page_board.v2"}, {"target", kTwoSizes}}.dump());
+  EXPECT_EQ(s->page_board().error().code, "store.schema");
+}
+
+TEST_F(StoreTest, ACutOffRunOfANewerProgramIsLeftAlone) {
+  make().reset();
+  model::Json bent = kTwoSizes;
+  bent["bend_mm"] = 1.5;
+  const std::map<std::string, model::Json> runs{
+      {"run_later", {{"schema", "mscal.run.v4"}, {"id", "run_later"}, {"status", "running"}}},
+      {"run_field", {{"schema", "mscal.run.v3"}, {"id", "run_field"}, {"status", "running"}, {"settings", {{"target", bent}}}}},
+      {"run_two", {{"schema", "mscal.run.v3"}, {"id", "run_two"}, {"status", "running"}, {"settings", {{"target", kTwoSizes}}}}}};
+  for (const auto& [id, j] : runs) {
+    fs::create_directories(root_ / "runs" / (id + ".partial"));
+    write_text(root_ / "runs" / (id + ".partial") / "run.json", j.dump());
+  }
+  auto s = WorkspaceStore::open(root_);
+  ASSERT_TRUE(s.ok()) << s.error().to_string();
+  EXPECT_EQ(s.value()->open_report().aborted_runs, std::vector<std::string>{"run_two"});
+  for (const char* id : {"run_later", "run_field"}) EXPECT_EQ(slurp(root_ / "runs" / (std::string(id) + ".partial") / "run.json"), runs.at(id).dump()) << id;
+  EXPECT_EQ(s.value()->unreadable_records().size(), 2u);
+  const auto two = s.value()->run("run_two").value();  // of this program: closed, with its board
+  EXPECT_EQ(two.status, model::RunStatus::Aborted);
+  EXPECT_EQ(two.settings["target"], kTwoSizes);
+}
+
 TEST_F(StoreTest, ParameterSetsAreImmutableWithContentHash) {
   auto s = make();
   model::ExternalParameterSet p;

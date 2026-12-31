@@ -29,6 +29,7 @@ set(timing CollectTest.APictureTheRunDropsSupportsNothing LidarImuLive.TheRecord
 list(JOIN timing ":" timing)
 mscal_add_test(test_collect SOURCES test_collect.cpp LIBS mscal::engine mscal::devices mscal::targets opencv_calib3d opencv_imgcodecs
                TIMING ${timing})
+mscal_add_test(test_two_square_sizes SOURCES test_two_square_sizes.cpp LIBS mscal::engine mscal::targets opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_sensor_pose SOURCES test_sensor_pose.cpp LIBS mscal::engine)
 mscal_add_test(test_loop_closure SOURCES test_loop_closure.cpp LIBS mscal::engine)
 mscal_add_test(test_workflow SOURCES test_workflow.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)

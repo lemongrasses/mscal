@@ -133,6 +133,54 @@ TEST(Targets, JsonRoundTrip) {
   EXPECT_FALSE(from_json({{"type", "checkerboard"}, {"rows", 1}, {"cols", 9}, {"square_size_m", 0.02}}).ok());
 }
 
+// A checkerboard whose squares are not square (ADR-0013): columns are apart along x, rows along y.
+TEST(Targets, ACheckerboardWithTwoSquareSizes) {
+  const auto file = std::filesystem::temp_directory_path() / ("mscal_two_sizes_" + std::to_string(::getpid()) + ".yaml");
+  const auto load = [&](const std::string& sizes, const std::string& counts = "targetCols: 9\ntargetRows: 8\n") {
+    std::ofstream(file) << "target_type: 'checkerboard'\n" << counts << sizes;
+    return load_kalibr_yaml(file);
+  };
+  const auto two = load("colSpacingMeters: 0.05975\nrowSpacingMeters: 0.06\n");
+  ASSERT_TRUE(two.ok()) << two.error().to_string();
+  const auto last = object_point(two.value(), 8 * 9 - 1);
+  EXPECT_NEAR(last[0], 0.478, 1e-12);
+  EXPECT_NEAR(last[1], 0.420, 1e-12);
+  const auto print = *print_edges(two.value());
+  EXPECT_NEAR(print[2] - print[0], 10 * 0.05975, 1e-12);
+  EXPECT_NEAR(print[3] - print[1], 9 * 0.06, 1e-12);
+  const auto j = to_json(two.value());
+  EXPECT_EQ(j, (nlohmann::json{{"type", "checkerboard"}, {"rows", 8}, {"cols", 9}, {"col_spacing_m", 0.05975}, {"row_spacing_m", 0.06}}));
+  EXPECT_EQ(to_json(from_json(j).value()), j);
+
+  // Equal ones are one, in the file and in what is stored.
+  const nlohmann::json square = {{"type", "checkerboard"}, {"rows", 8}, {"cols", 9}, {"square_size_m", 0.06}};
+  EXPECT_EQ(to_json(load("colSpacingMeters: 0.06\nrowSpacingMeters: 0.06\n").value()), square);
+  EXPECT_EQ(to_json(from_json({{"type", "checkerboard"}, {"rows", 8}, {"cols", 9}, {"col_spacing_m", 0.0600000005}, {"row_spacing_m", 0.06}}).value()), square);
+
+  // Refused.
+  const auto says = [](const Result<TargetConfig>& r) { return r.ok() ? std::string("accepted") : r.error().message; };
+  EXPECT_NE(says(load("squareSizeMeters: 0.06\nrowSpacingMeters: 0.06\n")).find("not both"), std::string::npos);
+  EXPECT_FALSE(load("rowSpacingMeters: 0.06\n").ok());
+  EXPECT_FALSE(load("colSpacingMeters: -0.06\nrowSpacingMeters: 0.06\n").ok());
+  EXPECT_FALSE(load("colSpacingMeters: .inf\nrowSpacingMeters: 0.06\n").ok());
+  EXPECT_FALSE(load("colSpacingMeters: 0.0\nrowSpacingMeters: 0.06\n").ok());
+  EXPECT_NE(says(load("colSpacingMeters: 0.05975\nrowSpacingMeters: 0.06\n", "targetCols: 8\ntargetRows: 8\n")).find("which way round"), std::string::npos);
+  EXPECT_TRUE(load("squareSizeMeters: 0.06\n", "targetCols: 8\ntargetRows: 8\n").ok());
+  std::filesystem::remove(file);
+  auto with = j;
+  with["square_size_m"] = 0.06;
+  EXPECT_NE(says(from_json(with)).find("not both"), std::string::npos);
+  for (const char* side : {"col_spacing_m", "row_spacing_m"}) {
+    auto one = j;
+    one.erase(side);
+    EXPECT_NE(says(from_json(one)).find("needs both"), std::string::npos) << side;
+  }
+  with = j, with["bend_mm"] = 1.5;  // of a later program: not taken for a flat board
+  EXPECT_NE(says(from_json(with)).find("bend_mm"), std::string::npos);
+  with = square, with["bend_mm"] = 1.5;  // a square board is read as tolerantly as before
+  EXPECT_TRUE(from_json(with).ok());
+}
+
 TEST(Targets, AprilGridDetectionIsRotationConsistent) {
   // The legacy fixture images were drawn with 120 px tag images that include apriltag's
   // white quiet zone: the black squares are 96 px and the gaps between them 60 px, i.e. a

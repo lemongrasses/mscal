@@ -80,9 +80,10 @@ inline std::filesystem::path write_damaged_png(const std::filesystem::path& file
   return file;
 }
 
-// Renders a pinhole (distortion-free) image of a checkerboard with `rows` x `cols` inner corners.
+// Renders a pinhole (distortion-free) image of a checkerboard with `rows` x `cols` inner corners. `square`: from one row to the next, and from one
+// column to the next too unless `column` says another size.
 inline cv::Mat render_checkerboard(const cv::Matx33d& K, const Pose& pose, int rows, int cols, double square,
-                                   cv::Size size) {
+                                   cv::Size size, double column = 0) {
   constexpr int px = 40;      // texture pixels per square
   constexpr int margin = 1;   // white border, in squares
   const int tw = (cols + 1 + 2 * margin) * px, th = (rows + 1 + 2 * margin) * px;
@@ -99,7 +100,8 @@ inline cv::Mat render_checkerboard(const cv::Matx33d& K, const Pose& pose, int r
   // at texture coordinate (1+margin)*px - 0.5.
   const double s = square / px;
   const double off = s * 0.5 - (1 + margin) * square;
-  const cv::Matx33d A(s, 0, off, 0, s, off, 0, 0, 1);
+  const double k = column > 0 ? column / square : 1;
+  const cv::Matx33d A(s * k, 0, off * k, 0, s, off, 0, 0, 1);
   cv::Matx33d R;
   cv::Rodrigues(pose.rvec, R);
   const cv::Matx33d P(R(0, 0), R(0, 1), pose.tvec[0], R(1, 0), R(1, 1), pose.tvec[1], R(2, 0), R(2, 1), pose.tvec[2]);

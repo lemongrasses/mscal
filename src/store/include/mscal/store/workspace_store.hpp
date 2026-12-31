@@ -53,6 +53,11 @@ class WorkspaceStore {
   // Workspace document
   model::Workspace workspace() const;
   Status save_workspace(const model::Workspace& ws);
+  // The simple page's board when workspace.json cannot say it (model::PageBoard), in a file of its own. Nothing: there is none. An error: there
+  // is one that this build cannot read. Which of the two files counts, and in which order they are written: engine/page_board.hpp.
+  Result<std::optional<model::Json>> page_board() const;
+  Status save_page_board(const model::Json& target);
+  Status remove_page_board();
 
   // Datasets (immutable)
   Status add_dataset(const model::Dataset& d);
@@ -126,6 +131,7 @@ class WorkspaceStore {
   Status recover();
   Status load_events_locked();
   Result<model::Run> seal_run_locked(model::Run run);
+  Result<std::optional<model::Json>> page_board_locked() const;
 
   fs::path root_;
   FileLock lock_;
