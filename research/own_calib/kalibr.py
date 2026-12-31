@@ -5,6 +5,7 @@ usage: kalibr.py test <dump>                                        the measures
 import os, re, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from again import *
 from measured_board import with_held_out
+BLOCK = float(os.environ.get("BLOCK", 10))  # seconds; 2 for a recording of 19 s
 SAY = lambda c: f"fx {c[0]:.2f} fy {c[1]:.2f} mean {c[:2].mean():.2f}  1-fx/fy {100 * (1 - c[0] / c[1]):+.3f} %  middle {c[2]:.2f} {c[3]:.2f}  k1 {c[4]:+.4f} k2 {c[5]:+.4f} p1 {c[6]:+.5f} p2 {c[7]:+.5f} k3 {c[8]:+.4f}"
 
 def errors(C): return np.array([np.sqrt(C[0, 0] + C[1, 1] + 2 * C[0, 1]) / 2, *np.sqrt(np.diag(C)[2:4])])  # block error of the mean focal length and of the middle
@@ -22,19 +23,20 @@ def on(r, cam):  # what a lens leaves over on these corners when only the poses 
     q = copy.copy(r); q.R, q.p, q.cam = r.R.copy(), r.p.copy(), np.array(cam, float); m = misfit(poses(q, 8)); return f"{np.median(m):.4f} / {np.sqrt((m**2 * q.n).sum() / q.n.sum()):.4f}"
 def enough(r): r = part(r, np.where(r.n >= 12)[0]); r.cam = r.cam.copy(); r.cam[8] = 0; return poses(r, 6)
 def lens_of_all(r, free=F4, leave=True):
-    q, _, C, _, _ = solve(r, free, size=1e9, most=80); m = misfit(q); k = np.where(m <= max(3 * np.median(m), .5))[0]
-    if leave and len(k) < len(m): q, _, C, _, _ = solve(part(q, k), free, size=1e9, most=80)
+    q, _, C, _, _ = solve(r, free, size=1e9, most=80, block=BLOCK); m = misfit(q); k = np.where(m <= max(3 * np.median(m), .5))[0]
+    if leave and len(k) < len(m): q, _, C, _, _ = solve(part(q, k), free, size=1e9, most=80, block=BLOCK)
     return q, errors(C), len(m) - len(k)
 def spaced(r, old, new, size=.066): q = copy.copy(r); q.X = r.X.copy(); t = r.ids // 4; q.X[:, 0] += (t % 6) * size * (new - old); q.X[:, 1] += (t // 6) * size * (new - old); return q
-def kalibr_file(f): s = open(f).read(); g = lambda k: [float(x) for x in re.search(k + r": \[(.*?)\]", s).group(1).split(",")]; assert "distortion_model: radtan" in s and "camera_model: pinhole" in s; return np.array(g("intrinsics") + g("distortion_coeffs") + [0.])
+def kalibr_file(f): s = open(f).read(); g = lambda k: [float(x) for x in re.search(k + r": \[(.*?)\]", s, re.S).group(1).split(",")]; assert "distortion_model: radtan" in s and "camera_model: pinhole" in s; return np.array(g("intrinsics") + g("distortion_coeffs") + [0.])
 
 NUM = lambda c: np.array([c[:2].mean(), c[0] / c[1], c[2], c[3]])
 def choices(r, many=20, n=50):  # how much a lens from 50 evenly spread pictures hangs on which 50: mean focal length, fx/fy, cx, cy
     N = len(r.n); L = np.array([NUM(lens_of_all(part(r, ((np.arange(n) + i / many) * N / n).astype(int)))[0].cam) for i in range(many)]); return L.std(0, ddof=1), L.min(0), L.max(0)
-def judge(a, b, px, e, what):  # the rule; e: error of the difference (mean focal length, fx/fy, cx, cy)
+WIDE = ((.2, .4), (.1, .2), (3, 6), (3, 6), (.5, 1))  # agrees within, differs from: focal length %, fx/fy %, middle x and y px, distortion px; for 1280 x 1024
+def judge(a, b, px, e, what, L=WIDE):  # the rule; e: error of the difference (mean focal length, fx/fy, cx, cy)
     d = NUM(b) - NUM(a); k = np.array([100 / a[:2].mean(), 100, 1, 1]); d, e = d * k, np.asarray(e) * k; m, top = apart(a, b, px); w = lambda d, s, yes, no: "DIFFERS" if abs(d) >= no and abs(d) > 2 * s else "agrees" if abs(d) <= yes and s <= yes else "OPEN"  # corrected after the first run: "open" was asked before "differs", against the rule
    
-    V = [w(d[i], e[i], *l) for i, l in enumerate(((.2, .4), (.1, .2), (3, 6), (3, 6)))] + [w(m, 0, .5, 1)]
+    V = [w(d[i], e[i], *l) for i, l in enumerate(L[:4])] + [w(m, 0, *L[4])]
     print(f"{what}: focal length {d[0]:+.3f} +- {e[0]:.3f} % {V[0]}; fx/fy {d[1]:+.3f} +- {e[1]:.3f} % {V[1]}; middle x {d[2]:+.2f} +- {e[2]:.2f} {V[2]}, y {d[3]:+.2f} +- {e[3]:.2f} px {V[3]}; distortion {m:.3f} px (largest {top:.2f}) {V[4]}; [whole lens, focal length in it: {apart(a, b, px, False)[0]:.3f} px] => {'DIFFERS' if 'DIFFERS' in V else 'OPEN' if 'OPEN' in V else 'AGREES'}", flush=True)
 
 if __name__ == "__main__" and sys.argv[1] == "after":  # not in the rule
@@ -42,7 +44,7 @@ if __name__ == "__main__" and sys.argv[1] == "after":  # not in the rule
     for n in sys.argv[3:]:
         d = enough(Rec(n)); q0, e0, _ = lens_of_all(d); print(f"\n{n}: {len(d.n)} pictures, {d.n.sum()} corners\n  board flat            {SAY(q0.cam)} +- {e0.round(2)}, left over {np.sqrt((misfit(q0)**2).mean()):.4f} px")
         for cols, w in (([6, 7, 8], "bend free"), (SHAPE, "eleven numbers free")):
-            q, s, C, px, it = solve(q0, F4, cols, size=1e9, most=80); o = copy.copy(q); o.X = q.X + moves(q.X) @ s; se = np.sqrt(np.diag(C))[8:]; print(f"  {w:20s}  {SAY(q.cam)} +- {errors(C).round(2)}, left over {np.sqrt((misfit(o)**2).mean()):.4f} px, rounds {it}; shape {s[cols].round(2)} +- {se.round(2)} mm, camera on the board's {'+' if q.p[0, 2] > 0 else '-'}z side", flush=True)
+            q, s, C, px, it = solve(q0, F4, cols, size=1e9, most=80, block=BLOCK); o = copy.copy(q); o.X = q.X + moves(q.X) @ s; se = np.sqrt(np.diag(C))[8:]; print(f"  {w:20s}  {SAY(q.cam)} +- {errors(C).round(2)}, left over {np.sqrt((misfit(o)**2).mean()):.4f} px, rounds {it}; shape {s[cols].round(2)} +- {se.round(2)} mm" + (f", narrower at tags 30 to 35 than at 0 to 5 by {-4 * s[1]:.2f} +- {4 * se[1]:.2f} mm" if len(cols) > 3 else "") + f", camera on the board's {'+' if q.p[0, 2] > 0 else '-'}z side", flush=True)
             if w == "bend free": m = copy.copy(o); print("  Kalibr's lens on the bent board, median / all:", on(m, K), "| this lens:", on(m, q.cam))
 elif __name__ == "__main__" and sys.argv[1] == "test":
     r = enough(Rec(sys.argv[2])); r = part(r, np.arange(0, len(r.n), 5)); true = r.cam.copy(); g = np.random.default_rng(1); k = np.repeat(np.arange(len(r.n)), r.n); r.px = project(true, np.einsum("nij,nj->ni", r.R[k], r.X - r.p[k])) + g.normal(0, .15, r.px.shape)
@@ -51,7 +53,7 @@ elif __name__ == "__main__" and sys.argv[1] == "test":
 elif __name__ == "__main__":
     K = kalibr_file(sys.argv[1]); P, E, A, EA, D, W = [], [], [], [], [], []; print("Kalibr            ", SAY(K))
     for i in (0, 1):
-        run, dump = sys.argv[2 + 2 * i:4 + 2 * i]; p = of_run(run); q = solve(p, F4, size=1e9, most=80); P.append(p.cam.copy()); E.append(errors(q[2])); d = enough(Rec(dump)); D.append(d); b = f"recording {i + 1}: "
+        run, dump = sys.argv[2 + 2 * i:4 + 2 * i]; p = of_run(run); q = solve(p, F4, size=1e9, most=80, block=BLOCK); P.append(p.cam.copy()); E.append(errors(q[2])); d = enough(Rec(dump)); D.append(d); b = f"recording {i + 1}: "
         print(f"\n{b}the program, {len(p.n)} pictures   {SAY(p.cam)}  +- {E[i].round(2)}\n{b}the same pictures, solved anew {SAY(q[0].cam)}"); assert np.abs(q[0].cam[:4] - p.cam[:4]).max() < .1, 'the run is not read right'; assert not Rec(dump).half
         for free, leave, n in ((F4, True, "worst left out"), (F4, False, "all"), (F5, True, "worst left out, k3 free")):
             a, e, out = lens_of_all(d, free, leave); print(f"{b}research, {len(d.n)} pictures, {n} ({out if leave else 0} out)  {SAY(a.cam)}  +- {e.round(2)}", flush=True)
