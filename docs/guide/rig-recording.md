@@ -51,6 +51,9 @@ python3 -I scripts/convert/rosbag2_camera_imu.py --pkgs <rosbags dir> --bag <bag
   16x too dark. The converter measures the largest value of each 16-bit stream and refuses one whose values fit in
   10 or 12 bits until `--bits /topic=10|12|16` says what it is; the depth and the measured maximum go into
   `sequence.json`. Check the camera's own setting rather than guessing.
+- A **thermal camera** (`mono16`, often hundredths of a kelvin) has a few hundred steps between a board's squares; the step to
+  8 bit takes them away and no board is found. `--stretch /topic` writes each picture in 8 bit by a straight line of its own
+  (`stretch.csv` has both ends). Which board such a camera needs: `docs/evidence/thermal_intrinsics.md`.
 - The converter refuses stamps that go backwards (a stepped clock) unless `--allow-nonmonotonic`, and writes a
   stamp report into `sequence.json`.
 

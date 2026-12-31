@@ -309,6 +309,77 @@ def sixteen_bit_container(cli):
     print("16-bit containers: 10/12-bit streams refused without --bits, depth recorded with it: OK")
 
 
+def thermal_stretch(cli, frames):
+    """A thermal camera's mono16 pictures (made up): the checkerboard with 300 steps between black and white on top of 29500, and stripes.
+    As stored, mscal divides by 256 and sees no board. With --stretch it finds it, and the stored values come back from stretch.csv."""
+    ts = get_typestore(Stores.ROS2_HUMBLE)
+    Image = ts.types["sensor_msgs/msg/Image"]
+    Header, Time = ts.types["std_msgs/msg/Header"], ts.types["builtin_interfaces/msg/Time"]
+    bag, stored = os.path.join(cli.root, "bag_thermal"), []
+    g = np.random.default_rng(1)
+    with Writer(bag, version=8) as w:
+        c = w.add_connection("/thermal", Image.__msgtype__, typestore=ts)
+        flat = w.add_connection("/flat", Image.__msgtype__, typestore=ts)
+        gray = w.add_connection("/gray", Image.__msgtype__, typestore=ts)
+
+        def put(conn, t, a, enc):
+            m = Image(header=Header(stamp=Time(sec=t // 10**9, nanosec=t % 10**9), frame_id="ir"), height=a.shape[0], width=a.shape[1],
+                      encoding=enc, is_bigendian=0, step=a.shape[1] * a.itemsize, data=np.frombuffer(a.tobytes(), np.uint8))
+            w.write(conn, t, ts.serialize_cdr(m, Image.__msgtype__))
+
+        for i, f in enumerate(frames):
+            a = cv2.imread(f, cv2.IMREAD_GRAYSCALE)
+            a = np.rint(29500 + 40 * i + a * (300 / 255) + 5 * g.standard_normal((1, a.shape[1])) + 8 * g.standard_normal(a.shape))
+            a[3, 5] = 65535  # a hot pixel
+            stored.append(a.astype(np.uint16))
+            put(c, T0 + i * 10**8, stored[-1], "mono16")
+        put(flat, T0, np.full((16, 16), 29500, np.uint16), "mono16")
+        put(gray, T0, np.full((16, 16), 100, np.uint8), "mono8")
+    base = [sys.executable, "-I", CONVERT, "--bag", bag] + (["--pkgs", pkgs] if pkgs else [])
+
+    def run(topic, name, *extra):
+        out = os.path.join(cli.root, name)
+        return out, subprocess.run(base + ["--out", out, "--image", f"/{topic}=cam0", *extra], capture_output=True, text=True)
+
+    plain, r = run("thermal", "thermal_plain")
+    check(r.returncode == 0, r.stderr)
+    out, r = run("thermal", "thermal_stretched", "--stretch", "/thermal")
+    check(r.returncode == 0, r.stderr)
+    cam = os.path.join(out, "mav0", "cam0")
+    check("pixel_format: mono8" in open(os.path.join(cam, "sensor.yaml")).read(), "stretched: not stated as mono8")
+    lines = [x.split(",") for x in open(os.path.join(cam, "stretch.csv")).read().splitlines()[1:]]
+    check(len(lines) == len(frames), lines)
+    for a, (t, low, high) in zip(stored, lines):
+        b = cv2.imread(os.path.join(cam, "data", t + ".png"), cv2.IMREAD_UNCHANGED)
+        low, step = float(low), (float(high) - float(low)) / 255
+        check(b.dtype == np.uint8 and step < 4, (b.dtype, step))  # the hot pixel does not set the range
+        inside = (b > 0) & (b < 255)
+        check(inside.mean() > 0.99 and np.abs(low + step * b.astype(float) - a)[inside].max() <= step / 2 + 0.02, "the stored values do not come back")
+    target = os.path.join(cli.root, "thermal_target.yaml")
+    with open(target, "w") as f:
+        f.write(f"target_type: checkerboard\ntargetCols: {COLS}\ntargetRows: {ROWS}\nrowSpacingMeters: {SQ}\ncolSpacingMeters: {SQ}\n")
+    found = {}
+    for name, d in (("plain", plain), ("stretched", out)):
+        cli("sensor", "add", "ir_" + name, "--role", "camera")
+        cli("dataset", "import", d, "--bind", f"cam0=ir_{name}")
+        cli("task", "create", "--kind", "camera_intrinsics", "--name", "ir_" + name, "--sensor", "ir_" + name, "--dataset", "latest",
+            "--target", target, "--validation", "none")
+        r = cli.raw("run", "latest", expect=None)
+        found[name] = (r.returncode, r.stdout + r.stderr)
+    check(found["plain"][0] != 0 and "target found in only 0 views" in found["plain"][1], found["plain"])
+    check(found["stretched"][0] == 0, found["stretched"])
+    fx = float(found["stretched"][1].split("fx, fy")[1].split(",")[0])
+    check(abs(fx / FX - 1) < 0.01, (fx, FX))
+    # A picture without any contrast does not stop it; what cannot be stretched is refused.
+    out, r = run("flat", "thermal_flat", "--stretch", "/flat")
+    check(r.returncode == 0 and "pixel_format: mono8" in open(os.path.join(out, "mav0", "cam0", "sensor.yaml")).read(), r.stderr)
+    for topic, extra, said in (("gray", ("--stretch", "/gray"), "only mono16"), ("thermal", ("--stretch", "/nope"), "not --image topics"),
+                               ("thermal", ("--stretch", "/thermal", "--bits", "/thermal=16"), "for the same topic")):
+        _, r = run(topic, "thermal_no", *extra)
+        check(r.returncode != 0 and said in r.stdout + r.stderr, r.stdout + r.stderr)
+    print("thermal pictures: no board as stored, found with --stretch, stored values come back: OK")
+
+
 def main():
     cli = Cli(sys.argv[1], "rosbag2")
     try:
@@ -338,7 +409,7 @@ def main():
             check(seq["streams"][c]["pixel_format"] == fmt, seq["streams"][c])
         check(seq["streams"]["cam1"]["encodings"] == ["bayer_rggb8"], seq["streams"]["cam1"])
         # Stamp report: header 3 ms / 1 ms before the receive time, one clock, no warnings.
-        check(seq["converter"] == "rosbag2_camera_imu 1.6" and seq["warnings"] == [], seq["warnings"])
+        check(seq["converter"] == "rosbag2_camera_imu 1.7" and seq["warnings"] == [], seq["warnings"])
         check(cam["stamps"]["stamp_minus_receive_ms"]["median"] == -3.0 and cam["stamps"]["backwards"] == 0, cam["stamps"])
         check(imu["stamps"]["stamp_minus_receive_ms"]["median"] == -1.0 and abs(imu["stamps"]["drift_ppm"]) < 0.5, imu["stamps"])
         check(imu["stamps"]["gaps_over_3_periods"] == 0, imu["stamps"])
@@ -385,7 +456,7 @@ def main():
         # how wide the camera-IMU time-shift search must be (nothing assumed synchronised).
         cli("dataset", "import", out_c, "--reader", "euroc_asl", "--bind", "cam0=basler", "--bind", "imu0=openrtk330")
         out = cli("dataset", "timing", "latest")
-        check("converted by rosbag2_camera_imu 1.6" in out and "finding: converter: cam0 vs imu0" in out, out)
+        check("converted by rosbag2_camera_imu 1.7" in out and "finding: converter: cam0 vs imu0" in out, out)
         check("set the camera-IMU task's max_shift_s to at least 0.13 s" in out, out)
         rep = json.loads(cli("dataset", "timing", "latest", "--json"))
         check(rep["converter"]["streams"]["imu0"]["drift_ppm"] > 19, rep["converter"])
@@ -408,6 +479,7 @@ def main():
         p = subprocess.run([sys.executable, "-I", CONVERT, "--bag", bag, "--out", out_g, "--imu", "/nope=imu0"]
                            + (["--pkgs", pkgs] if pkgs else []), capture_output=True, text=True)
         check(p.returncode != 0 and "/nope" in p.stderr, p.stderr)
+        thermal_stretch(cli, frames)
         rig_flow(cli, frames)
         print("e2e_convert_rosbag2: OK")
         return 0

@@ -43,6 +43,10 @@ shorter than it says is refused with a sentence.
 
 1.6: the LiDAR from an .osf file. Without --lidar-osf the output is that of 1.5.
 
+1.7: --stretch TOPIC for a thermal camera. Its mono16 values are often hundredths of a kelvin: a few hundred steps between a board's
+squares, which the usual step to 8 bit (a division by 256) takes away. Each picture is written as mono8 by a straight line of its own, so
+that no edge moves; <out>/mav0/<cam>/stretch.csv says which stored values became 0 and 255. Without --stretch the output is that of 1.6.
+
 LiDAR (sensor_msgs/PointCloud2 as the Ouster ROS 2 driver sends it). Read in the driver's source on 2026-12-24,
 github.com/ouster-lidar/ouster-ros, branch ros2 at bbe9a89 and humble-devel at 73cf036:
   - Fields (os_point.h, sensor_point_types.h, common_point_types.h, config/driver_params.yaml point_type): original, the default: x y z
@@ -96,7 +100,7 @@ import os
 import sys
 import time
 
-CONVERTER = "rosbag2_camera_imu 1.6"
+CONVERTER = "rosbag2_camera_imu 1.7"
 SCHEMA = "mscal.sequence/2"  # sequence.json without "schema": the form before it (converter 1.0 to 1.4)
 SCHEMA_OSF = "mscal.sequence/3"  # with an .osf
 LOOK_AT = 20  # messages of each stream that are looked at before anything is written
@@ -115,6 +119,8 @@ ap.add_argument("--every", type=int, default=1, help="keep every n-th image")
 ap.add_argument("--debayer", action="store_true", help="write Bayer images demosaiced to BGR instead of the raw mosaic")
 ap.add_argument("--bits", action="append", default=[],
                 help="topic=10|12|16: significant bits of a 16-bit image stream (ROS states only the container)")
+ap.add_argument("--stretch", action="append", default=[], metavar="TOPIC",
+                help="a mono16 stream with little contrast (thermal camera): write 8 bit, each picture stretched by a straight line of its own")
 ap.add_argument("--accel-scale", type=float, default=0.0, help="multiply accelerations (e.g. 9.80665 for g units)")
 ap.add_argument("--receive-time", action="store_true", help="use the bag receive time when header stamps are zero")
 ap.add_argument("--damaged", action="store_true", help="a bag that was cut off: read what is readable, and say so in the dataset")
@@ -178,6 +184,15 @@ BAYER = {"bayer_rggb8": cv2.COLOR_BayerBG2BGR, "bayer_bggr8": cv2.COLOR_BayerRG2
 BAYER.update({k[:-1] + "16": v for k, v in list(BAYER.items())})
 
 
+def stretch(img):
+    """16-bit gray -> 8-bit by one straight line, and the stored values that became 0 and 255. The ends lie a tenth of the range outside
+    the 0.5 and 99.5 % values: single hot or dead pixels do not set them, and the board is not cut off, which would move its edges."""
+    low, high = np.percentile(img, [0.5, 99.5])
+    margin = max((high - low) / 10, 1.0)
+    low, high = float(low - margin), float(high + margin)
+    return np.clip(np.rint((img.astype(np.float64) - low) * 255 / (high - low)), 0, 255).astype(np.uint8), low, high
+
+
 def decode_image(msg, typename):
     """BGR or gray image (numpy) of a sensor_msgs Image / CompressedImage, and the encoding."""
     if typename.endswith("CompressedImage"):
@@ -235,6 +250,11 @@ for t, b in mapping(args.bits, "bits").items():
     bits_of[t] = int(b)
 if set(bits_of) - set(images):
     die(f"--bits names topics that are not --image topics: {sorted(set(bits_of) - set(images))}")
+stretched = set(args.stretch)
+if stretched - set(images):
+    die(f"--stretch names topics that are not --image topics: {sorted(stretched - set(images))}")
+if stretched & set(bits_of):
+    die(f"--stretch and --bits for the same topic: {sorted(stretched & set(bits_of))}; a stretched stream is written in 8 bit")
 if not images and not imus and not lidars:
     die("nothing to convert: give --image, --imu and/or --lidar, or --lidar-osf")
 if not lidars and (args.common_clock or args.keep_clocks or args.use_receive_time or args.point_time_zero or args.no_ring):
@@ -443,7 +463,7 @@ try:
         streams[topic] = {"stream": stream, "kind": kind, "rows": [], "frame_id": "", "zero_stamps": 0, "pairs": [], "prev": None,
                           "back": 0, "repeat": 0, "max_back": 0, "last_ns": [], "raw": []}
         if kind == "camera":
-            streams[topic].update({"seen": 0, "encodings": set(), "size": None, "max_value": 0, "written": set()})
+            streams[topic].update({"seen": 0, "encodings": set(), "size": None, "max_value": 0, "written": set(), "stretch": {}})
         elif kind == "lidar":
             streams[topic]["writer"] = LidarWriter(os.path.join(mav0, stream), sweeps[topic], args.intensity_field, args.point_time_zero)
     keep_driver_metadata(bag)
@@ -512,6 +532,11 @@ try:
             s["size"] = (img.shape[1], img.shape[0])
             if img.dtype == np.uint16:  # how many bits the sensor actually filled (ROS states only the container)
                 s["max_value"] = max(s["max_value"], int(img.max()))
+            if topic in stretched:
+                if enc != "mono16":
+                    die(f"--stretch {topic}: the stream is {enc}; only mono16 is stretched")
+                img, low, high = stretch(img)
+                s["stretch"].setdefault(t, (low, high))
             name = f"{t}.png"
             if not lidars or t not in s["written"]:  # a repeated stamp does not take the place of the picture before it
                 cv2.imwrite(os.path.join(mav0, s["stream"], "data", name), img)
@@ -671,7 +696,14 @@ for topic, s in streams.items():
         # ROS names the container of a 16-bit stream, not the bits the sensor filled, and mscal scales a stored
         # value to 8 bit by the stated depth: a 12-bit stream called mono16 would be read 16x too dark. Say what
         # was measured, and refuse to guess when the values fit in fewer bits.
-        if fmt.endswith("16"):
+        if topic in stretched:
+            fmt = "mono8"
+            info["max_stored_value"] = s["max_value"]
+            info["stretch"] = "each picture by its own straight line, see stretch.csv; the PNGs are not the stored values"
+            with open(os.path.join(d, "stretch.csv"), "w") as f:
+                f.write("#timestamp [ns],stored value at 0,stored value at 255\n")
+                f.writelines(f"{t},{s['stretch'][t][0]:.2f},{s['stretch'][t][1]:.2f}\n" for t, _ in s["rows"])
+        elif fmt.endswith("16"):
             top = s["max_value"]
             info["max_stored_value"] = top
             declared = bits_of.get(topic)
