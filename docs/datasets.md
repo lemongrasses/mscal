@@ -78,6 +78,31 @@ others twice 30 s: 194 486 613 points identical in place, time, ring and values.
 it were the same as in its repaired copy. None of the scans compared was faulty, so faults are tested on synthetic files only.
 **No `.osf` recorded together with a camera and IMU bag exists yet**, so bringing the two onto one clock is synthetic too. Which OS1 goes on the rig is not known.
 
+### From an Ouster's raw packets
+
+`--lidar-packets /ouster/lidar_packets=lidar0` (1.8) takes the scans from a bag that has the packets (`ouster_sensor_msgs/PacketMsg`) instead of the
+driver's clouds. The driver's `metadata` topic must be in the same bag: without the sensor's description packets cannot be read, and the converter
+says so. It needs `ouster-sdk`, and frame, fields and number types are as from an `.osf` (above; `--ouster-frame` is `--osf-frame`). Different is:
+
+- **An incomplete scan stays, with the columns that came.** It is in `data.csv` like any other; nothing is filled in. When more than a tenth of its
+  columns are missing it is named in `incomplete_scans` with the missing share. A recording begins and ends inside a scan, so its first and last scan are
+  nearly always among them. A scan of which nothing came is not there at all: a pause of the LiDAR is a gap in `data.csv`, counted at `stamps`.
+- **Times.** Each point has the time of the column it was measured in, as the sensor wrote it. A scan's stamp is the time of its first column *that
+  came*, so an incomplete scan can have a later stamp than its sweep began, and a shorter step to the next one.
+- **Clock.** Always the sensor's own. Which one that is stands in `sequence.json` as `timestamp_mode`: `TIME_FROM_INTERNAL_OSC` counts from
+  power-on, `TIME_FROM_PTP_1588` follows a PTP master, `TIME_FROM_SYNC_PULSE_IN` a pulse. What the driver is set to put in its clouds instead
+  (`TIME_FROM_ROS_TIME`, `ptp_utc_tai_offset`) is not in the packets and is not applied. The mode says what was set, not that the sensor was in step.
+- **The Ouster's own IMU** is a stream like any other: `--imu /ouster/imu_packets=imu1`, in rad/s and m/s², in its axes `os_imu`. `sequence.json` has its place
+  in the sensor by the maker's drawing (`imu_to_sensor_by_design_mm`). LiDAR and IMU of one Ouster share a clock, so `--common-clock` moves both
+  by the same constant.
+- `sequence.json` has `"schema": "mscal.sequence/4"`: as before, with `ouster_packets` at the streams: packets, packets of a wrong size (left out),
+  restarts of the sensor, profile, mode. `driver_metadata.json` is the sensor's description; it has the serial number.
+
+**Evidence.** *Synthetic:* `tests/e2e/test_convert_packets.py`, made-up packets: the same points as the clouds of the same scene, scans with packets left out, both forms
+of the IMU's packets, the refusals, and the LiDAR + IMU step on the result. *Real recording, not in the repository, 2026-12-31:* a robot of the owner's with an
+OS1-32 (PTP): 954 scans of one bag byte for byte as from a separate script, which uses the same library, so that compares our part and not the
+library's; a bag with 17 s of LiDAR in 45 s gave 174 scans, one named as incomplete. Not tried: 64 or 128 rows, two returns, other firmware.
+
 ## Licenses
 
 KITTI and Hilti 2021 are CC BY-NC-SA: internal evaluation only, never in the repo or in CI

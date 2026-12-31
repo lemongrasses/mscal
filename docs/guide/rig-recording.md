@@ -107,6 +107,25 @@ If it is not true, the LiDAR's times are wrong and nothing can notice it, except
 | no 'intensity' | `--intensity-field reflectivity` |
 | is damaged | Copy it again. `--damaged` reads what is readable |
 
+### A bag with an Ouster's raw packets
+
+When the bag has `/ouster/lidar_packets` and no `/ouster/points`:
+
+```
+python3 -I scripts/convert/rosbag2_camera_imu.py --pkgs <rosbags dir> --ouster-pkgs <ouster dir> --bag <bag dir> --out <new dir> \
+    --lidar-packets /ouster/lidar_packets=lidar0 --imu /openrtk330/imu/data_raw=imu0
+```
+
+`ouster-sdk` is installed as for an `.osf`. **Record the topic `/ouster/metadata` too:** without it the packets cannot be read. The LiDAR's own IMU can come
+along with `--imu /ouster/imu_packets=imu1`.
+
+| It says | What to do |
+|---|---|
+| the bag has no /ouster/metadata, or it has no message | Record again with that topic, from before the driver starts |
+| scans lack more than a tenth of their columns | One at the start and one at the end are normal. Many in between: packets were lost while recording |
+| the sensor was set differently within the recording | Record again; do not change the sensor's settings while recording |
+| the streams' clocks differ | As for clouds: `--common-clock` |
+
 ## 3. Import and check the time quality
 
 ```

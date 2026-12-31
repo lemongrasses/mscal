@@ -96,6 +96,9 @@ Consequences:
   header stamps, e.g. of an earlier camera + IMU result. An Ouster on its internal oscillator counts from power-on, so it always needs this.
 - **With the LiDAR in an `.osf`** (converter 1.6) the same holds, with the times its packets reached the computer that wrote the file. The file does not say which
   computer that was, so `--common-clock` needs the user's statement `--osf-same-computer`; the dataset keeps it.
+- **With an Ouster's raw packets** (converter 1.8, `--lidar-packets`) the stamps are always the sensor's own clock, whatever the driver was set to put in its clouds; which clock
+  that is stands in `sequence.json` (`timestamp_mode`). `--common-clock` works as above, with one constant for the LiDAR and the IMU of one Ouster: they share a clock,
+  and a constant each would part them by the time their packets took.
 
 ## What the device software snapshot says (2026-10-29)
 
