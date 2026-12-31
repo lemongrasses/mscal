@@ -232,3 +232,8 @@ through a run of the program):
 - The comparisons of methods stand as they are: they rest on differences larger than 2 mm, or say that no difference is shown. Differences under 2 mm between "refined" and another method (TUM-VI: 0.9 to 2.0 mm) are not safe
   any more in either direction and were not calculated again. Nor were the simulated sessions of the guide's recipe, where no difference was shown.
 - *Tried and not taken:* the exact derivatives by the accelerometer bias as well. They change the synthetic results by 0.01 mm at most.
+
+## Against Kalibr on the owner's recording of 2021 (reference-tool comparison, 2027-01-01)
+
+19 s, 640 x 480, 100 Hz IMU. Both methods refuse it, mainly for too little turning (0.08 rad/s about the weakest axis, 0.2 asked). Rotation and arm against Kalibr's: open. Time offset: 9 to 11 ms apart, and the gyro fits the program's value better. Neither a
+confirmation nor a refutation: [result](kalibr_camera_imu_result.md).
