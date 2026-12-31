@@ -1,5 +1,6 @@
 """Research only (docs/evidence/kalibr_comparison_rule.md): one recording's lens three ways, by Kalibr (its camchain file), by the program (run folders) and by the research solve on all stored corners.
 usage: kalibr.py test <dump>                                        the measures on made-up corners of another recording, the answer is known
+       kalibr.py after <camchain.yaml> <dump> ...                    looked at afterwards: the board's shape free
        kalibr.py <camchain.yaml> <run 1> <dump 1> <run 2> <dump 2>   the comparison (OWN_CALIB set). Run 1 is of the recording Kalibr used"""
 import os, re, sys; sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from again import *
@@ -31,11 +32,19 @@ NUM = lambda c: np.array([c[:2].mean(), c[0] / c[1], c[2], c[3]])
 def choices(r, many=20, n=50):  # how much a lens from 50 evenly spread pictures hangs on which 50: mean focal length, fx/fy, cx, cy
     N = len(r.n); L = np.array([NUM(lens_of_all(part(r, ((np.arange(n) + i / many) * N / n).astype(int)))[0].cam) for i in range(many)]); return L.std(0, ddof=1), L.min(0), L.max(0)
 def judge(a, b, px, e, what):  # the rule; e: error of the difference (mean focal length, fx/fy, cx, cy)
-    d = NUM(b) - NUM(a); k = np.array([100 / a[:2].mean(), 100, 1, 1]); d, e = d * k, np.asarray(e) * k; m, top = apart(a, b, px); w = lambda d, s, yes, no: "OPEN" if s > yes else "agrees" if abs(d) <= yes else "DIFFERS" if abs(d) >= no and abs(d) > 2 * s else "OPEN"
+    d = NUM(b) - NUM(a); k = np.array([100 / a[:2].mean(), 100, 1, 1]); d, e = d * k, np.asarray(e) * k; m, top = apart(a, b, px); w = lambda d, s, yes, no: "DIFFERS" if abs(d) >= no and abs(d) > 2 * s else "agrees" if abs(d) <= yes and s <= yes else "OPEN"  # corrected after the first run: "open" was asked before "differs", against the rule
+   
     V = [w(d[i], e[i], *l) for i, l in enumerate(((.2, .4), (.1, .2), (3, 6), (3, 6)))] + [w(m, 0, .5, 1)]
     print(f"{what}: focal length {d[0]:+.3f} +- {e[0]:.3f} % {V[0]}; fx/fy {d[1]:+.3f} +- {e[1]:.3f} % {V[1]}; middle x {d[2]:+.2f} +- {e[2]:.2f} {V[2]}, y {d[3]:+.2f} +- {e[3]:.2f} px {V[3]}; distortion {m:.3f} px (largest {top:.2f}) {V[4]}; [whole lens, focal length in it: {apart(a, b, px, False)[0]:.3f} px] => {'DIFFERS' if 'DIFFERS' in V else 'OPEN' if 'OPEN' in V else 'AGREES'}", flush=True)
 
-if __name__ == "__main__" and sys.argv[1] == "test":
+if __name__ == "__main__" and sys.argv[1] == "after":  # not in the rule
+    K = kalibr_file(sys.argv[2])
+    for n in sys.argv[3:]:
+        d = enough(Rec(n)); q0, e0, _ = lens_of_all(d); print(f"\n{n}: {len(d.n)} pictures, {d.n.sum()} corners\n  board flat            {SAY(q0.cam)} +- {e0.round(2)}, left over {np.sqrt((misfit(q0)**2).mean()):.4f} px")
+        for cols, w in (([6, 7, 8], "bend free"), (SHAPE, "eleven numbers free")):
+            q, s, C, px, it = solve(q0, F4, cols, size=1e9, most=80); o = copy.copy(q); o.X = q.X + moves(q.X) @ s; se = np.sqrt(np.diag(C))[8:]; print(f"  {w:20s}  {SAY(q.cam)} +- {errors(C).round(2)}, left over {np.sqrt((misfit(o)**2).mean()):.4f} px, rounds {it}; shape {s[cols].round(2)} +- {se.round(2)} mm, camera on the board's {'+' if q.p[0, 2] > 0 else '-'}z side", flush=True)
+            if w == "bend free": m = copy.copy(o); print("  Kalibr's lens on the bent board, median / all:", on(m, K), "| this lens:", on(m, q.cam))
+elif __name__ == "__main__" and sys.argv[1] == "test":
     r = enough(Rec(sys.argv[2])); r = part(r, np.arange(0, len(r.n), 5)); true = r.cam.copy(); g = np.random.default_rng(1); k = np.repeat(np.arange(len(r.n)), r.n); r.px = project(true, np.einsum("nij,nj->ni", r.R[k], r.X - r.p[k])) + g.normal(0, .15, r.px.shape)
     q, e, out = lens_of_all(r); c = choices(r); print("50 pictures, 20 choices: spread", c[0].round(5), "mean focal length", c[1][0].round(1), "to", c[2][0].round(1)); print("true   ", SAY(true)); print("solved ", SAY(q.cam), "+-", e.round(2), "left out", out); print("apart from the true lens", apart(true, q.cam, r.px[::50]), "| from itself", apart(true, true, r.px[::50]))
     for n, i, d in (("focal length 1 % longer", [0, 1], true[:2] * .01), ("middle 10 px to the right", [2], 10), ("k1 0.02 more", [4], .02), ("k1 0.05 more", [4], .05)): o = true.copy(); o[i] += d; judge(true, o, r.px[::50], np.zeros(4), n)
