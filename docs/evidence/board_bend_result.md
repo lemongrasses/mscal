@@ -2,12 +2,30 @@
 
 Written 2026-12-31, 18:37. Rule: [board_bend_rule.md](board_bend_rule.md), committed 18:36:02 before the first run. Rig recordings, a **research solve, not the program**.
 
+## The owner's straight edge: the checkerboard's bend is refuted
+
+Added 2027-01-01, 04:22. The owner, about the checkerboard:
+
+- 2026-12-31: "如果有印棋盤式前面的話，那是兩側往後彎" (with the printed side as the front, the two sides bend backwards)
+- 2027-01-01, asked which two edges and how much: "短邊，一點點而已，看不太出來但不平。" (the short edges; only a little, it is hard to see, but it is not flat)
+
+**By the rule: refuted.** The solve wants 1.1 mm in the *middle* of the long side; less than a quarter of that is a refutation. Short edges that lie back leave no gap in the middle at all.
+It rests on the owner's words for the direction. No size was given, nor how the board was held; held otherwise than in the recordings it may bend otherwise.
+
+- **What is left of "from 33 to 3 px": nothing that speaks of the boards.** The solve fitted something that is not the checkerboard's bend, and the gap closed for a wrong reason. **The gaps
+  stand as with flat boards, not explained:** 33 px (12-24) and 44 px (12-11) with the program's pictures, 12 and 43 px with all.
+- **The real bend goes the other way.** Taken as flat, as now, such a board makes the focal length too **short**, *calculated* 27 px (12-24) or 19 px (12-11) for each millimetre: 0.3 mm would be
+  8 or 6 px. Its size is not known. Allowing for it would make the gap to the AprilGrid wider, not smaller.
+- **This page said until now** that the focal length in use would be too long if the bend were real. That is taken back: the owner's straight edge says the opposite direction.
+- The AprilGrid's bend was not asked about. It is as little proven as before.
+
+From here to "Faults" stands what the pictures gave, as written before the owner's answer, but for that one point taken out and the words "before the straight edge" put in.
+
 ## In short
 
-- **By the rule: open. "The bend explains the gap" is not shown.** Two of four gaps miss the limit of 10 px, by 1 and 2 px.
+- **By the rule, before the straight edge: open. "The bend explains the gap" is not shown.** Two of four gaps miss the limit of 10 px, by 1 and 2 px.
 - **With the program's pictures most of the gap goes away:** from 33 to 3 px (12-24) and from 44 to 11 px (12-11). My expectation, a plain "no", was wrong. **With all pictures of 12-24 it does not shrink, it changes sign:** +12 to -12 px.
 - **About 12 px of every step come from the AprilGrid's bend, which rests on little.** The checkerboard's bend alone closes 12-24 but only half of 12-11.
-- **If the checkerboard's bend is real, the focal length in use (2410) is too long:** by 25 px with the program's pictures, by 11 to 33 px depending on which pictures count.
 - With all pictures this largely repeats 12-25 (2399 and 2377 px, then 2403 and 2375). New are the effect on the program's own pictures, and that three bend numbers do what eleven did.
 
 ## The questions
@@ -83,5 +101,53 @@ Seen from the printed side, both ends balanced, mm:
 
 ## What follows
 
-- **Do not change the calibration in use now.** The result is open and there is no proof from outside.
-- If the straight edge confirms the checkerboard's bend: record step 1 with a flat board, or have the bend solved or typed in. That is a later decision.
+- **Do not change the calibration in use for this.** Nothing here says that its focal length is too long, and nothing here says that it is right.
+- Not to be built on this: a bend that the program solves for by itself. On this board it would have taken in something that is not a bend, with a smaller misfit to show for it.
+- For the boards' gap: record step 1 with a board that is known to be flat.
+
+## The direction, checked
+
+*Made up and calculated, 2026-12-31, after the owner's first words. Not in the rule.* `research/own_calib/bend_sign.py`: the board is built in the camera's space with
+OpenCV, away from the code that finds the bend, on the real poses of both days (0.15 px of noise, ten draws).
+
+| Made up: 1 mm | What the solve calls it | Taken as flat, the focal length comes out |
+|---|---|---|
+| **Short edges back** (the middle nearer to the camera) | long side: 1.0 at the *ends* | **too short**, by 27 px (12-24) and 19 px (12-11) |
+| Short edges forward (hollow) | long side: 1.0 in the *middle* | too long, by 29 and 19 px |
+| Long edges back | short side: 1.0 at the ends | too short, by 9 and 8 px |
+| Long edges forward | short side: 1.0 in the middle | too long, by 10 and 8 px |
+
+So "middle" and "ends" in the tables above mean what they say, on both days. What the **real** pictures accept, misfit in px:
+
+| Shape of the checkerboard | 12-24 | 12-11 |
+|---|---|---|
+| As solved (hollow along the long side) | 0.138 | 0.289 |
+| Flat | 0.215 | 0.398 |
+| Short edges 1 mm back | 0.263 | 0.485 |
+| The solved shape turned round | 0.356 | 0.618 |
+
+The pictures ask for a hollow board, and a solve begun at the turned shape comes back to it. That is not a slip of a sign.
+
+## What could it be instead?
+
+**Candidates only, none tried.** Each would have to look like a hollow board on both days and leave k3 as it is (Q4a). **And not in steep views only:**
+pictures under 25 degrees of tilt ask for it too (long side, middle: 0.85 mm on 12-24 and 1.24 on 12-11; over 25 degrees 1.33 and 0.71).
+
+- **The lens model.** (a) A lens or sensor that stands slightly askew, more than p1 and p2 can take up. (b) Rays that do not all go through one point: then the error
+  grows for near parts of the board, and a steep board has near and far parts. (c) Distortion that changes with the distance, for the same reason.
+- **The corner search.** (d) Blur: on a steep board its near and far edges are less sharp than its middle. (e) The refining window is one size for the whole board, 0.4 of the
+  *smallest* spacing and at most 11 px, so it covers a larger share of a far square than of a near one. Whether either moves a corner here is not known. In the rule's made-up check
+  steep pictures 0.3 px too large did not look bent, so a plain change of size is not it.
+- **The print.** (f) Squares that are unevenly spaced. The ruler gave the four sides, not what lies between. *Partly tried:* on 12-25 eight numbers for a smooth unevenness in the plane were free
+  as well, and the hollow stayed. Left is only what those cannot describe.
+
+**One cheap trial that could tell the lens from the rest**, on the stored corners of all pictures, both days. *Named only, not run.*
+
+- **Idea:** such an error of the lens belongs to a place in the picture, an error of the print or of the corner search goes with the board. So: one common lens and **two bends**, one for the
+  pictures whose board middle lies nearer to the middle of the picture, one for those farther out (split at the median). Pictures are dropped until both groups hold like tilts, or the tilt would decide.
+- **First on made-up corners,** on the same poses, with (a), (b), (c), (e) and (f) put in one at a time, each as large as gives the bend found. If the trial does not tell (a) from
+  (e) and (f) there, it is not run on the real ones.
+- **Rule** (the limits of Q3, over the board, tilt taken off): 12-24 decides, with its worst fitting pictures left out. **Lens**, if the two bends are 0.25 mm or more apart. **No lens
+  error that depends on the place in the picture**, if they are at most 0.15 mm apart. Between, or a block error of either bend over 0.15 mm: open. 12-11 is shown beside: with 159 pictures
+  its block error is 0.35 mm before any split.
+- **It cannot see** a lens error that is the same near the middle and far out; (b) and (c) hang on the distance and may be of that kind. It does not tell (d), (e) and (f) apart.

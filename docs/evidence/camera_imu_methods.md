@@ -181,6 +181,8 @@ further from the camera than its edges. A middle that is nearer gives the same w
 | | 1.8 and 3 m, tilt 35 deg | 0.12 % | | +1.54 % |
 
 - **A checkerboard whose middle is hollow by less than 2 mm would explain the whole lead.** The rig's intrinsics come from that board.
+  *Added 2027-01-01:* the owner's straight edge says that its short edges lie a little back, so its middle is not hollow and this explanation falls away ([result](board_bend_result.md)). The lead itself
+  rests on other things and stays open.
 - More tilt lowers the noise, not the effect of a bow. Only a flat board, or a second one that is bent differently, shows it.
 - A board printed a little too large or small everywhere does **not** change fx, so comparing two boards does not show it. It changes all distances in camera + IMU: cause 3 above.
 
