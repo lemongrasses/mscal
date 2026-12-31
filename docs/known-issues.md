@@ -17,6 +17,14 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-64 A thermal camera's 16-bit pictures show no board in the live path and the capture window — open, found 2026-12-31
+
+- **Cause:** 16-bit values are made 8-bit by a division by 256 (`src/data/src/pixel_format.cpp`, `to_8bit`). A thermal camera often gives hundredths of a kelvin: 3 K between a board's squares are 300 steps, and one grey level after it.
+- **Evidence (synthetic):** made-up 160 x 120 pictures of a checkerboard with 3 K, divided by 256 beforehand: step 1 found no board in 8 of 8 recordings; with a stretch it found it. A recording with the 16-bit pictures
+  themselves, read by the program: no board either (`tests/e2e/test_convert_rosbag2.py`). The live path and the capture window were not run with such pictures; that they do the same is read from the code.
+- **Way out today, for bags only:** `rosbag2_camera_imu.py --stretch TOPIC` (1.7) writes each picture in 8 bit by a straight line of its own.
+- **Open:** the same stretch, stated with the recording, for the live view, the capture window and recordings made by mscal itself. Which board such a camera needs: `docs/evidence/thermal_intrinsics.md`.
+
 ## KI-63 Step 1 passes a focal length that is wrong, by about 6 % on a public recording, and states a far too small error — open, found 2026-12-25
 
 - **Who is touched:** every camera calibration, and through it step 2, which takes the focal length as exact and does not notice either ([KI-59](#ki-59-camera--imu-a-focal-length-1--wrong-puts-the-camera-centimetres-off-and-no-check-notices-it--open-counted-2026-12-25)).

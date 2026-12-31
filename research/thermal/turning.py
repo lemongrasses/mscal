@@ -103,5 +103,4 @@ if __name__ == "__main__":
     if sys.argv[1] == "real": print(sys.argv[2].split("/")[-1]); o = whole(z["im"], t, path)
     else:
         kw = {a.split("=")[0]: float(a.split("=")[1]) for a in sys.argv[4:]}; im, F = made(z, path, int(sys.argv[3]), **kw); path = faulty(z, **kw); f, k1 = kw.get("f", 150.), kw.get("k1", -.2); print("made", sys.argv[3], kw, f"true f {f} k1 {k1} view {view(f, k1, C0 + (5, -4)):.1f}"); o = whole(im, t, path, shares=False); o2 = whole(im, t, path, take=False, shares=False); print(f"  OFF: f {100 * (o['f'] / f - 1):+.1f} %, view {o['view'] - view(f, k1, C0 + (5, -4)):+.1f} deg; without taking the pattern off: {100 * (o2['f'] / f - 1):+.1f} %")
-        if len(sys.argv) > 9 or "save" in sys.argv: np.save("/dev/shm/made.npy", im)
     print(json.dumps(o, default=float))

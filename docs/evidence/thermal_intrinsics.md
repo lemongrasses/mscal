@@ -102,6 +102,6 @@ Earlier runs in front of milder surroundings, 4 x 3 corners, 22 px, 3 or 4 repea
 
 ## Taking such pictures in
 
-mscal divides 16-bit pictures by 256, so 3 K become one grey level: **no board is found, in 8 of 8 made-up recordings.** Trial: `rosbag2_camera_imu.py` 1.7, `--stretch TOPIC`. Each picture is
+mscal divides 16-bit pictures by 256, so 3 K become one grey level: **no board is found, in 8 of 8 made-up recordings** (divided beforehand by the script; in the converter's test the program reads the 16-bit pictures itself, with the same end). Trial: `rosbag2_camera_imu.py` 1.7, `--stretch TOPIC`. Each picture is
 turned into 8 bit by a straight line of its own, so no edge moves; `stretch.csv` keeps both ends. Test on a made-up bag: no board as stored, found with the option, focal length within 1 %, stored values
-come back. Tried on the real 160548: 2705 pictures in 4 s, 8.8 stored steps per grey level. The live path and the capture window do not have it.
+come back. Tried on the real 160548: 2705 pictures in 4 s, 8.8 stored steps per grey level. The live path and the capture window do not have it. That is KI-64.
