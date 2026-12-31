@@ -1,0 +1,32 @@
+{
+  "acceptance_revision": 1,
+  "checks": [
+    {
+      "check_class": "required",
+      "comparator": "<=",
+      "enabled": true,
+      "id": "rms_px",
+      "reason": "",
+      "status": "passed",
+      "threshold": 0.5,
+      "title": "RMS",
+      "unit": "px",
+      "value": 0.2
+    }
+  ],
+  "compatibility": "",
+  "content_sha256": "3c2a46e57f6a72dd6742d94f82fe5cfb1d00a9cdee39de84f16fe891a8630a8e",
+  "created_at": "2026-10-01T00:00:00.000Z",
+  "data": {},
+  "id": "val_a",
+  "metrics": {},
+  "mode": "acceptance",
+  "outcome": "passed",
+  "provenance": {},
+  "run_id": "run_v2",
+  "schema": "mscal.validation.v1",
+  "task_id": "tsk_v2",
+  "thresholds": {},
+  "validator_id": "camera_intrinsics",
+  "validator_version": ""
+}

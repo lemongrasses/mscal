@@ -1,0 +1,53 @@
+{
+  "algorithm_id": "camera_imu.accel_lever_arm",
+  "algorithm_version": "",
+  "artifacts": [],
+  "constraints": [],
+  "content_sha256": "360624f7ea0bf4670b86a6d7dc69057ed08f3f1b501a76aafb917f469652d4a4",
+  "datasets": [],
+  "diagnostics": {},
+  "finished_at": "2026-10-01T00:01:00.000Z",
+  "id": "run_v1",
+  "inputs": [
+    {
+      "area_of_use": null,
+      "external_id": "",
+      "external_revision": 0,
+      "name": "intrinsics",
+      "run_id": "run_a",
+      "slot_key": "",
+      "source": "active",
+      "validation_id": "val_a",
+      "values": null,
+      "values_sha256": ""
+    }
+  ],
+  "kind": "camera_imu",
+  "message": "",
+  "provenance": {},
+  "result": {},
+  "schema": "mscal.run.v2",
+  "selection": {},
+  "sensors": [
+    "snr_a",
+    "snr_b"
+  ],
+  "settings": {
+    "target": {
+      "cols": 9,
+      "rows": 8,
+      "square_size_m": 0.06,
+      "type": "checkerboard"
+    }
+  },
+  "software_version": "",
+  "started_at": "2026-10-01T00:00:00.000Z",
+  "status": "succeeded",
+  "task_id": "tsk_v1",
+  "task_revision": 3,
+  "validation_data": {
+    "dataset_id": "",
+    "holdout_fraction": 0.2,
+    "mode": "holdout"
+  }
+}

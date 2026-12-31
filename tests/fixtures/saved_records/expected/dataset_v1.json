@@ -1,0 +1,25 @@
+{
+  "created_at": "2026-10-01T00:00:00.000Z",
+  "fingerprint": {
+    "computed_at": "",
+    "file_count": 0,
+    "manifest_sha256": "",
+    "method": "",
+    "total_bytes": 0
+  },
+  "id": "dat_a",
+  "metadata": {},
+  "name": "rec",
+  "path": "recordings/rec",
+  "reader": "euroc_asl",
+  "schema": "mscal.dataset.v1",
+  "streams": [
+    {
+      "kind": "images",
+      "sensor_id": "snr_a",
+      "stream": "cam0"
+    }
+  ],
+  "supersedes": "",
+  "time_base": {}
+}

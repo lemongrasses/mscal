@@ -1,0 +1,47 @@
+{
+  "acceptance": {
+    "applied_at": "",
+    "enabled_optional_checks": [],
+    "revision": 2,
+    "thresholds": {
+      "rms_px": 0.5
+    }
+  },
+  "algorithm_id": "camera_imu.accel_lever_arm",
+  "constraints": [],
+  "created_at": "",
+  "dataset_ids": [
+    "dat_a"
+  ],
+  "id": "tsk_v2",
+  "input_sources": {
+    "intrinsics": "par_a"
+  },
+  "kind": "camera_imu",
+  "name": "new",
+  "revision": 1,
+  "schema": "mscal.task.v2",
+  "sensors": [
+    "snr_a",
+    "snr_b"
+  ],
+  "settings": {
+    "target": {
+      "print_decided": [
+        "tag_border_bits"
+      ],
+      "tag_border_bits": 2,
+      "tag_cols": 6,
+      "tag_rows": 6,
+      "tag_size_m": 0.066,
+      "tag_spacing": 0.30303,
+      "type": "aprilgrid"
+    }
+  },
+  "updated_at": "",
+  "validation_data": {
+    "dataset_id": "",
+    "holdout_fraction": 0.2,
+    "mode": "holdout"
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "acceptance": {
+    "applied_at": "",
+    "enabled_optional_checks": [],
+    "revision": 1,
+    "thresholds": {}
+  },
+  "algorithm_id": "camera_intrinsics.opencv",
+  "constraints": [
+    {
+      "kind": "prior",
+      "note": "",
+      "parameter": "fx",
+      "sigma": 10,
+      "source": "manual",
+      "unit": "px",
+      "value": 2400
+    }
+  ],
+  "created_at": "2026-10-01T00:00:00.000Z",
+  "dataset_ids": [
+    "dat_a"
+  ],
+  "id": "tsk_v1",
+  "input_sources": {},
+  "kind": "camera_intrinsics",
+  "name": "old",
+  "revision": 3,
+  "schema": "mscal.task.v2",
+  "sensors": [
+    "snr_a"
+  ],
+  "settings": {
+    "max_views": 50,
+    "target": {
+      "cols": 9,
+      "rows": 8,
+      "square_size_m": 0.06,
+      "type": "checkerboard"
+    }
+  },
+  "updated_at": "",
+  "validation_data": {
+    "dataset_id": "",
+    "holdout_fraction": 0.2,
+    "mode": "holdout"
+  }
+}

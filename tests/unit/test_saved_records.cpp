@@ -50,7 +50,7 @@ class SavedRecords : public ::testing::Test {
       fs::copy_file(root_ / written, fs::path(to) / name, fs::copy_options::overwrite_existing);
       return;
     }
-    const std::string before = text_of(kSaved / "out" / name);
+    const std::string before = text_of(kSaved / "expected" / name);
     ASSERT_FALSE(before.empty()) << name;
     EXPECT_EQ(text_of(root_ / written), before) << name;
   }

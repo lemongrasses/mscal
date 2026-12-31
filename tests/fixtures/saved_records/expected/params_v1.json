@@ -1,0 +1,27 @@
+{
+  "content_sha256": "68a27ddd8d916caea65634440d4e0b504b54a9b8488b0d5bebdf9ebfbff03f9b",
+  "created_at": "2026-10-01T00:00:00.000Z",
+  "frames": {},
+  "id": "par_a",
+  "kind": "camera_intrinsics",
+  "name": "sheet",
+  "notes": "",
+  "revision": 1,
+  "schema": "mscal.params.v1",
+  "sensors": [
+    "snr_a"
+  ],
+  "source": {
+    "description": "",
+    "file": "",
+    "file_sha256": "",
+    "format": "",
+    "selector": "",
+    "type": "datasheet"
+  },
+  "values": {
+    "intrinsics": {
+      "fx": 2400
+    }
+  }
+}
