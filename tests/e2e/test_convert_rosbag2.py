@@ -320,6 +320,7 @@ def thermal_stretch(cli, frames):
     with Writer(bag, version=8) as w:
         c = w.add_connection("/thermal", Image.__msgtype__, typestore=ts)
         flat = w.add_connection("/flat", Image.__msgtype__, typestore=ts)
+        twice = w.add_connection("/twice", Image.__msgtype__, typestore=ts)
         gray = w.add_connection("/gray", Image.__msgtype__, typestore=ts)
 
         def put(conn, t, a, enc):
@@ -334,6 +335,8 @@ def thermal_stretch(cli, frames):
             stored.append(a.astype(np.uint16))
             put(c, T0 + i * 10**8, stored[-1], "mono16")
         put(flat, T0, np.full((16, 16), 29500, np.uint16), "mono16")
+        for v in (20000, 30000):  # one stamp, two pictures: the later one stays
+            put(twice, T0, np.full((16, 16), v, np.uint16), "mono16")
         put(gray, T0, np.full((16, 16), 100, np.uint8), "mono8")
     base = [sys.executable, "-I", CONVERT, "--bag", bag] + (["--pkgs", pkgs] if pkgs else [])
 
@@ -373,6 +376,10 @@ def thermal_stretch(cli, frames):
     # A picture without any contrast does not stop it; what cannot be stretched is refused.
     out, r = run("flat", "thermal_flat", "--stretch", "/flat")
     check(r.returncode == 0 and "pixel_format: mono8" in open(os.path.join(out, "mav0", "cam0", "sensor.yaml")).read(), r.stderr)
+    out, r = run("twice", "thermal_twice", "--stretch", "/twice", "--allow-nonmonotonic")
+    check(r.returncode == 0, r.stderr)
+    low, high = (float(x) for x in open(os.path.join(out, "mav0", "cam0", "stretch.csv")).read().splitlines()[1].split(",")[1:])
+    check(low < 30000 < high, (low, high))
     for topic, extra, said in (("gray", ("--stretch", "/gray"), "only mono16"), ("thermal", ("--stretch", "/nope"), "not --image topics"),
                                ("thermal", ("--stretch", "/thermal", "--bits", "/thermal=16"), "for the same topic")):
         _, r = run(topic, "thermal_no", *extra)

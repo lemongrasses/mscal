@@ -535,12 +535,13 @@ try:
             if topic in stretched:
                 if enc != "mono16":
                     die(f"--stretch {topic}: the stream is {enc}; only mono16 is stretched")
-                img, low, high = stretch(img)
-                s["stretch"].setdefault(t, (low, high))
+                img, *ends = stretch(img)
             name = f"{t}.png"
             if not lidars or t not in s["written"]:  # a repeated stamp does not take the place of the picture before it
                 cv2.imwrite(os.path.join(mav0, s["stream"], "data", name), img)
                 s["written"].add(t)
+                if topic in stretched:  # those of the picture that is on the disk
+                    s["stretch"][t] = ends
             s["rows"].append((t, name))
         else:
             w, a = msg.angular_velocity, msg.linear_acceleration
