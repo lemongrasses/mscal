@@ -25,6 +25,7 @@
 #include "mscal/engine/engine.hpp"
 #include "mscal/engine/evidence.hpp"
 #include "mscal/engine/collect.hpp"
+#include "mscal/engine/focal_twice.hpp"
 #include "mscal/engine/loop_closure.hpp"
 #include "mscal/engine/sensor_pose.hpp"
 #include "mscal/engine/recording.hpp"
@@ -118,6 +119,14 @@ void print_pose(const std::optional<mscal::engine::SensorPose>& pose, bool with_
   std::cout << "  " << pose->sentence << "\n";
   for (const auto& n : pose->numbers) std::cout << "    " << n << "\n";
   if (with_note && !pose->note.empty()) std::cout << "  note: " << pose->note << "\n";
+}
+
+// A camera calibration beside the one of another recording, as the GUI's page says it. Not a check: no exit code depends on it.
+void print_focal(Engine& eng, const model::Run& run, const model::Validation& validation) {
+  const auto f = mscal::engine::focal_twice(eng, run, validation);
+  if (!f) return;
+  std::cout << "  " << f->title << " (compared with another recording: advice, not a check)\n    " << f->advice << "\n";
+  for (const auto& d : f->details) std::cout << "    " << d << "\n";
 }
 
 // Whether the results in use that hold a mounting agree round the loop; nothing when there are fewer than two of the three kinds.
@@ -620,7 +629,10 @@ int main(int argc, char** argv) {
     auto v = eng->validate(id.value(), v_explore ? model::ValidationMode::Exploratory : model::ValidationMode::Acceptance);
     if (!v.ok()) { rc = fail(v.error()); return; }
     print_validation(*eng, v.value());
-    if (const auto r = eng->store().run(id.value()); r.ok()) print_pose(mscal::engine::sensor_pose(*eng, r.value(), &v.value()), true);
+    if (const auto r = eng->store().run(id.value()); r.ok()) {
+      print_pose(mscal::engine::sensor_pose(*eng, r.value(), &v.value()), true);
+      print_focal(*eng, r.value(), v.value());
+    }
     if (v.value().outcome != model::Outcome::Passed) rc = 3;
   });
 
@@ -682,6 +694,7 @@ int main(int argc, char** argv) {
                 << ", adopted " << s.active.at << ")\n  state " << label.label << "\n";
       for (const auto& r : s.reasons) std::cout << "    - " << r << "\n";
       print_pose(mscal::engine::sensor_pose(*eng, s.run, &s.validation), true);
+      if (s.reasons.empty()) print_focal(*eng, s.run, s.validation);
       for (const auto& n : s.notices) std::cout << "  note: " << n << "\n";
       if (!label.caution.empty()) std::cout << "  caution: " << label.caution << "\n";
     }
@@ -1252,6 +1265,7 @@ int main(int argc, char** argv) {
     for (const auto& a : result.advice) std::cout << "  to do: " << a << "\n";
     const auto pose = en::sensor_pose(*eng, done.value(), &val.value());
     print_pose(pose);
+    print_focal(*eng, done.value(), val.value());
     for (const auto& n : result.notes) std::cout << "  note: " << n << "\n";
     for (const auto& n : en::corner_notes(eng->store(), done.value(), &val.value())) std::cout << "  note: " << n << "\n";
     if (pose && !pose->note.empty() && std::find(result.notes.begin(), result.notes.end(), pose->note) == result.notes.end()) {

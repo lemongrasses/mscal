@@ -434,13 +434,14 @@ SimplePage::SimplePage(QWidget* parent) : Page(parent) {
   also_line->addWidget(also_missing_, 0, Qt::AlignTop), also_line->addWidget(also_, 1);
   also_row_->hide();
   cautions_ = new Cautions;
+  focal_ = new FocalRow;
   command_ = new QPlainTextEdit;
   command_->setObjectName("simple_command");
   command_->setReadOnly(true);
   command_->setMaximumHeight(110);
   command_->hide();
-  panel_->also_large(cautions_), panel_->also_large(result_bars_), panel_->also_large(bars_), panel_->also_large(also_row_), panel_->also_large(notes_), panel_->also_large(details_btn_);
-  sl->addWidget(cautions_), sl->addWidget(command_), sl->addWidget(result_bars_), sl->addWidget(bars_), sl->addWidget(also_row_), sl->addWidget(notes_);
+  panel_->also_large(cautions_), panel_->also_large(focal_), panel_->also_large(result_bars_), panel_->also_large(bars_), panel_->also_large(also_row_), panel_->also_large(notes_), panel_->also_large(details_btn_);
+  sl->addWidget(cautions_), sl->addWidget(focal_), sl->addWidget(command_), sl->addWidget(result_bars_), sl->addWidget(bars_), sl->addWidget(also_row_), sl->addWidget(notes_);
   sl->addWidget(details_btn_), sl->addWidget(details_);
   set_details({});
   // Everything stays readable on a small screen: the side scrolls, it is never squeezed.
@@ -651,7 +652,7 @@ void SimplePage::say(const QString& headline, Tone tone, const QString& hint, co
   notes_->setText(notes.join("\n\n"));
   notes_->setVisible(!notes.isEmpty());
   also_row_->hide(), also_missing_->show_for(engine::Missing::Nothing);
-  cautions_->show_lines({});
+  cautions_->show_lines({}), focal_->show_for({});
   command_->hide();
   asked_ = ask.ask;
   // The full sentence a picture stands for: also under Details. One that is open stays open while the sentence changes.
@@ -670,6 +671,13 @@ void SimplePage::warn(const model::Run& run, const model::Validation& validation
     if (!details.join("\n").contains(qs(n.full))) details << "• " + qs(n.full);
   }
   cautions_->show_lines(brief);
+}
+
+// Beside a camera calibration that passed: advice, whatever it says the buttons stay as they are.
+void SimplePage::compare_focal(const model::Run& run, const model::Validation& validation, QStringList& details) {
+  const auto f = engine::focal_twice(*engine_, run, validation);
+  focal_->show_for(f);
+  if (f) for (const auto& d : f->details) details << "• " + qs(d);
 }
 
 // One button at most is the next step, and only when it can be pressed. What the page does not advise is never marked.
@@ -740,6 +748,7 @@ void SimplePage::show_idle() {
     QStringList numbers;
     if (const std::string shape = engine::board_shape_text(&s->validation); !shape.empty()) numbers << "• Board shape: " + qs(shape);
     warn(s->run, s->validation, numbers);
+    compare_focal(s->run, s->validation, numbers);
     const auto pose = engine::sensor_pose(*engine_, s->run, &s->validation);
     if (pose) {
       show_pose(pose);
@@ -1259,6 +1268,7 @@ void SimplePage::show_result(const model::Run& run, const model::Validation& val
   }
   show_pose(pose);
   warn(run, val, details);
+  compare_focal(run, val, details);
   set_details(details);
   emit changed();
 }

@@ -93,6 +93,8 @@ QString sheet() {
     QFrame#state_panel { background: @panel; border: 1px solid @line; border-radius: 10px; }
     QFrame#state_band { border-radius: 4px; }
     QFrame#simple_caution_row { background: @soft; border-left: 6px solid @careful; border-radius: 4px; }
+    QFrame#simple_focal { background: @off; border-left: 6px solid @line; border-radius: 4px; }
+    QFrame#simple_focal[said="far"] { background: @soft; border-left: 6px solid @careful; }
     QPlainTextEdit#simple_command { background: @off; border: 1px solid @line; border-radius: 6px; padding: 6px; }
   )";
   for (const auto& s : {kGreen, kAmber, kRed, kGray}) {

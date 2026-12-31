@@ -34,6 +34,7 @@
 #include "gui.hpp"
 #include "rig_drawing.hpp"
 #include "look.hpp"
+#include "focal_scene.hpp"
 #include "gui_test_util.hpp"
 #include "lidar_imu_scene.hpp"
 #include "pose_scene.hpp"
@@ -143,6 +144,44 @@ class GuiSimple : public ::testing::Test {
   std::atomic<std::size_t> looked_at_{0};
   std::unique_ptr<MainWindow> w_;
 };
+
+// Right after the calculation, with an earlier step 1 result whose focal length is far off (KI-63): the page says so, and the result passed and can
+// be used as before. Calculated again from the same recording it is still compared with the other one.
+TEST_F(GuiSimple, AnEarlierFocalLengthFarOffIsSaidAndHindersNothing) {
+  {
+    auto e = Engine::create_workspace(root_ / "ws", "ws", model::WorkspaceKind::Project).value();
+    CollectSettings settings;
+    settings.target = kBoard;
+    ASSERT_TRUE(settings.save(*e).ok());
+    mscal::testing::MadeUpLens l;
+    l.fx = l.fy = 520, l.width = 640, l.height = 480;  // the drawn camera has 500
+    mscal::testing::store_lens(*e, engine::collect_sensor(*e, model::SensorRole::Camera).value(), l);
+  }
+  ASSERT_TRUE(open());
+  source([this](ScriptedDevice& d) {
+    d.images = board_images_with_margin();
+    d.repeats = 4, d.finite = false, d.go_on = [] { return true; }, d.looked_at = &looked_at_;
+  });
+  b("simple_start")->click();
+  ASSERT_TRUE(wait_in_step([&] { return headline() == "ENOUGH"; })) << text("simple_hint");
+  auto* row = page().findChild<FocalRow*>("simple_focal");
+  EXPECT_FALSE(row->isVisible());
+  b("simple_compute")->click();
+  ASSERT_TRUE(wait_until([&] { return page().stage() == Stage::Passed || page().stage() == Stage::Failed; }, kHang));
+  ASSERT_EQ(page().stage(), Stage::Passed) << text("simple_notes");
+  EXPECT_EQ(headline(), "Passed");
+  ASSERT_TRUE(row->isVisible());
+  EXPECT_EQ(row->shown()->state, engine::FocalTwice::State::Far);
+  EXPECT_NEAR(row->shown()->other_px, 520, 1e-9);
+  EXPECT_NEAR(row->shown()->apart_px, 20, 3);
+  EXPECT_TRUE(b("simple_use")->isEnabled());
+  EXPECT_EQ(b("simple_use")->text(), "Use this result");
+  shot("98_far_from_the_earlier");
+  b("simple_use")->click();  // no second question: nothing was in use
+  EXPECT_EQ(page().stage(), Stage::InUse);
+  EXPECT_EQ(headline(), "Calibrated");
+  EXPECT_TRUE(row->isVisible());
+}
 
 TEST_F(GuiSimple, FromAnEmptyFolderToAResultInUse) {
   ASSERT_TRUE(open());

@@ -11,6 +11,7 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
    On the picture, the hatched places have not seen the board yet, the orange arrow goes to the place that is missing, and
    the green circle has to grow to the dashed one.
 2. When it says **ENOUGH** (it beeps once), press **Compute**. If the result **Passed**, press **Use this result**.
+   Then record step 1 a second time: the page compares [the two focal lengths](#step-1-recorded-twice).
 3. **2 Camera + IMU.** Fix the board, point the camera at it, press **Start collecting**, and turn the rig back and forth
    about every axis for two minutes with the board in view ([how to turn it](#how-to-turn-the-rig-in-step-2)). Keep turning until you press
    **Stop**. Then **Compute** as before. Set a short, fixed exposure in the camera's driver first. Under the picture, a ring around each of the IMU's axes fills as you turn about it
@@ -94,6 +95,24 @@ measure and a question mark: is its size the one in Settings? A bent board with 
 missing; for the rest, and in a window so low that even a smaller drawing would push something out of sight, read the sentence. It does not say how much is missing: that is in the bars. After a result
 that did not pass, the second thing to do ("Also: …") has a smaller drawing of its own when there is a name and room for it.
 Beside **Camera first** stand the two steps: 1 dashed, it is still open, and 2 with a lock, it waits for step 1.
+
+### Step 1 recorded twice
+
+A camera calibration can pass with a focal length that is wrong ([KI-63](../known-issues.md)). So record step 1 twice. Beside the result the page then shows
+this focal length (● on the scale) and the other one (○), with the time it was calculated, and how far apart they are. The grey band is the limit.
+
+- **Orange, with a triangle:** further apart than the limit. At least one of the two is off, and it is not known which. Record step 1 again.
+- **Grey:** not further apart. That is **no proof** that they are right: two recordings can share a fault, the same bent board for example.
+- **≠:** the pictures have another size, or the lens model is another one. Nothing is subtracted.
+- **Nothing there:** no other recording of this camera has passed yet.
+
+The limit is 0.4 % of the focal length, about 10 px for the rig's lens. It is **calculated, not measured**: a focal length that is 0.4 % off puts the camera
+0.4 % of its distance to the board off in step 2, about 1 cm from 2.5 m (KI-59). That share is the same for every lens; the pixels are not.
+
+Compared is with the **newest** other result of the same camera that passed and comes from another recording. That need not be the one in use, which can be
+old. The same recording calculated again, with other pictures left out, is not counted: it would share every fault. With two different boards the page says so; the
+rig's two boards differed by 15 to 25 px, which is not explained. It is advice: it changes neither "Passed" nor what you can press. **Details**, `mscal status`,
+`mscal validate` and `mscal collect … --compute` have fx and fy of both.
 
 The blue button is the next step forward that the page advises. While you collect there is none until ENOUGH; then it is **Compute**. **Stop** ends
 the collecting and is never blue. "Compute anyway" is never blue, and "Use as a candidate"

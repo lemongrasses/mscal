@@ -33,6 +33,7 @@ mscal_add_test(test_loop_closure SOURCES test_loop_closure.cpp LIBS mscal::engin
 mscal_add_test(test_workflow SOURCES test_workflow.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_evidence SOURCES test_evidence.cpp LIBS mscal::engine opencv_calib3d opencv_imgcodecs)
 mscal_add_test(test_board_in_picture SOURCES test_board_in_picture.cpp LIBS mscal::engine mscal::devices apriltag::apriltag opencv_calib3d opencv_imgproc)
+mscal_add_test(test_focal_twice SOURCES test_focal_twice.cpp LIBS mscal::engine)
 mscal_add_test(test_guide_circle SOURCES test_guide_circle.cpp LIBS mscal::engine)
 mscal_add_test(test_instruction SOURCES test_instruction.cpp LIBS mscal::engine)
 mscal_add_test(test_imu_capture SOURCES test_imu_capture.cpp LIBS mscal::engine)
@@ -93,6 +94,11 @@ if(MSCAL_BUILD_GUI)
   mscal_add_test(test_gui_board SOURCES test_gui_board.cpp LIBS mscal_gui_lib mscal::targets apriltag::apriltag opencv_imgproc
                  ENVIRONMENT QT_QPA_PLATFORM=offscreen
                  ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
+  mscal_add_test(test_gui_focal SOURCES test_gui_focal.cpp LIBS mscal_gui_lib
+                 ENVIRONMENT QT_QPA_PLATFORM=offscreen
+                 ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")
+  target_compile_definitions(test_gui_focal PRIVATE MSCAL_CLI="$<TARGET_FILE:mscal_cli>")
+  add_dependencies(test_gui_focal mscal_cli)
   mscal_add_test(test_gui_loop SOURCES test_gui_loop.cpp LIBS mscal_gui_lib
                  ENVIRONMENT QT_QPA_PLATFORM=offscreen
                  ENVIRONMENT_MODIFICATION "ASAN_OPTIONS=string_append::fast_unwind_on_malloc=0")

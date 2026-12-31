@@ -28,6 +28,7 @@
 #include "mscal/engine/imu_capture.hpp"
 #include "mscal/engine/lidar_camera_capture.hpp"
 #include "mscal/engine/lidar_imu_capture.hpp"
+#include "mscal/engine/focal_twice.hpp"
 #include "mscal/engine/loop_closure.hpp"
 #include "mscal/engine/sensor_pose.hpp"
 #include "mscal/engine/workflow.hpp"
@@ -841,6 +842,41 @@ class LightWatch {
   bool said_ = false;
 };
 
+// How far this focal length is from the other one, on a scale with the limit as a band; or that the two do not go together.
+class FocalScale : public QWidget {
+  Q_OBJECT
+ public:
+  using QWidget::QWidget;
+  void show_for(const engine::FocalTwice& f);
+  void fit();  // as large as the words beside it
+
+ protected:
+  void paintEvent(QPaintEvent* e) override;
+  void changeEvent(QEvent* e) override;
+
+ private:
+  engine::FocalTwice f_;
+};
+
+// Step 1 recorded twice (KI-63): that scale with both numbers and the one sentence that belongs to it. Advice beside a result, no check.
+class FocalRow : public QFrame {
+  Q_OBJECT
+ public:
+  explicit FocalRow(QWidget* parent = nullptr);
+  void show_for(const std::optional<engine::FocalTwice>& f);  // nothing to compare with: hidden
+  const std::optional<engine::FocalTwice>& shown() const { return shown_; }
+
+ protected:
+  void changeEvent(QEvent* e) override;
+
+ private:
+  void fit();
+  std::optional<engine::FocalTwice> shown_;
+  StateSign* sign_;
+  FocalScale* scale_;
+  QLabel *title_, *values_, *advice_;
+};
+
 // Step 1, still open, before step 2, which waits: beside the line of "Camera first".
 class StepsSign : public QWidget {
   Q_OBJECT
@@ -1144,6 +1180,7 @@ class SimplePage : public Page {
   void free_side();
   void mark_next();  // the one step to take next, of the buttons as they are now
   engine::Ask asked_ = engine::Ask::Other;  // what the page asks for now
+  void compare_focal(const model::Run& run, const model::Validation& validation, QStringList& details);
   void show_idle();
   void show_all_three();
   void show_gate(const engine::LiveGate& g);
@@ -1189,6 +1226,7 @@ class SimplePage : public Page {
   MissingPicture* also_missing_;
   QLabel* also_;
   Cautions* cautions_;
+  FocalRow* focal_;               // step 1: this focal length beside the one of another recording
   QScrollArea* side_;             // around it
   QSize side_was_;                // when fit_side() looked last
   std::optional<std::pair<QSize, Stage>> picture_fits_;  // when fit_picture() looked last

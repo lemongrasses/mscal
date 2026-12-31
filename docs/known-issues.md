@@ -70,7 +70,7 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 
   | Do | It rests on |
   |---|---|
-  | Record step 1 **twice**, and compare the focal lengths. More than about 10 px apart: record again | *Calculated* (KI-59): 10 px are about 1 cm. It does not catch a fault that both recordings share |
+  | Record step 1 **twice**, and compare the focal lengths. More than about 10 px apart: record again | *Calculated* (KI-59): 10 px are about 1 cm. It does not catch a fault that both recordings share. Since 2026-12-31 the page and `mscal status` do the comparing, with 0.4 % of the focal length as the limit ([guide](guide/collect.md#step-1-recorded-twice)); it is advice and no check, so this issue stays open |
   | If possible use the AprilGrid once and the checkerboard once | *Measured:* on EuRoC two boards showed the fault. The rig's boards differ by 15 to 25 px today, so a difference there is expected and not explained |
   | **Keep tilting the board steeply, as the recipe asks** (corrected 2026-12-25, 18:25; before: "move slowly to the very end", which had no ground) | *Measured* on 12-24: the steep views decide the focal length |
   | Do not take "passed" or the stated error as proof | *Measured*, the table above |
