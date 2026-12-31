@@ -16,7 +16,8 @@ What they share: A and B the gyro and the lens assumptions; B and C the line fin
 ## Against the known faults
 
 - **Fixed pattern:** estimated from the turning pictures of each stretch between two gaps of the camera, and taken off. Nothing is followed across a gap.
-- **Driving:** only turns with a speed under 0.15 m/s by `/nav/odometry`.
+- **Driving:** ~~only turns with a speed under 0.15 m/s by `/nav/odometry`~~. **Changed 15:27, before any run:** no turn is that slow (15 pictures), all were driven at about 1 m/s. Instead speed and direction come from `/nav/odometry`, and each point's distance is unknown:
+  only the part of its motion that no distance explains counts fully (one over the distance: 0.03 ± 0.03 per m). The camera's place ahead of the IMU is not known: ±0.5 m goes into the lens share.
 - **Gyro bias:** from the still stretch next to each turn.
 - f is shown against contrast, turn rate, picture row and speed. **A trend is a bias, not scatter.**
 - A long still stretch counts as one observation, however many pictures it has.
