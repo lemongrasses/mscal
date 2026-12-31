@@ -13,6 +13,7 @@
 #include "../camera_imu/imu_support.hpp"
 #include "../camera_imu/lever_arm.hpp"
 #include "../camera_imu/rotation_offset.hpp"
+#include "gyro_check.hpp"
 #include "lidar_odometry.hpp"
 #include "mscal/core/fs.hpp"
 #include "mscal/data/dataset_reader.hpp"
@@ -138,6 +139,11 @@ AlgorithmInfo make_info() {
       {"correlation_peak", "|w| correlation at the estimated time shift", CheckClass::Mandatory, 0.9, ">=", "", true, true},
       {"residual_rms", "Angular-velocity residual after alignment", CheckClass::Required, 0.05, "<=", "rad/s", true, true},
       {"odometry_failed_pairs", "Fraction of scan pairs the odometry could not register", CheckClass::Required, 0.05, "<=", "fraction", true, true},
+      // The gyro is not used by the odometry, so it can tell where a path that fits everywhere is wrong (KI-38, KI-52, KI-65). They say it and decide nothing: with quick
+      // turning the usual way is over the limits in right results too. Limits: research/lidar_imu/GYRO_CHECK.md.
+      {"gyro_turning_share", "|1 - share| of the gyro's turning that the LiDAR's path shows", CheckClass::Advisory, 0.02, "<=", "", true, true},
+      {"gyro_largest_step", "Largest difference between the LiDAR's and the gyro's turn from one scan to the next", CheckClass::Advisory, 1.0, "<=", "deg", true, true},
+      {"gyro_drift", "Largest difference between the LiDAR's and the gyro's turn over 10 s, less 1 % of the turning", CheckClass::Advisory, 0.5, "<=", "deg", true, true},
       {"gravity_magnitude", "| |g| - 9.81 | of the estimated gravity", CheckClass::Required, 0.1, "<=", "m/s^2", true, true},
       {"trajectory_scale", "|1 - s| for the LiDAR trajectory vs the accelerometer (odometry or accelerometer scale error)", CheckClass::Required, 0.03, "<=", "", true, true},
       {"segment_rotation_diff", "Rotation difference between halves", CheckClass::Required, 1.0, "<=", "deg", true, true},
@@ -341,6 +347,16 @@ class LidarImuAlgorithm final : public Algorithm {
     out.diagnostics["correlation_peak"] = shift.peak;
     out.diagnostics["timeshift_coarse_s"] = coarse.shift_s;  // |w| correlation, before refine_shift
     out.diagnostics["residual_rms_rad_s"] = rot.residual_rms;
+    {
+      std::vector<ScanPose> used;  // those the lever arm is calculated from
+      for (const auto& p : poses) {
+        if (!by_pose || p.pair_ok) used.push_back(p);
+      }
+      const auto c = against_gyro(used, gyro, rot.R_cam_imu.t(), rot.gyro_bias, shift.shift_s);
+      out.diagnostics["against_gyro"] = {{"steps", c.steps}, {"steps_without_gyro", c.without_gyro}, {"turning_deg", c.turning_deg}, {"share", c.share},
+                                         {"largest_step_deg", c.largest_step_deg}, {"largest_step_t_s", c.largest_step_t}, {"drift_deg", c.drift_deg},
+                                         {"drift_window_s", kDriftWindow_s}};
+    }
     out.diagnostics["pairs"] = rot.pairs;
     out.diagnostics["inliers"] = rot.inliers;
     out.diagnostics["excitation_rad_s"] = {rot.excitation[0], rot.excitation[1], rot.excitation[2]};
@@ -435,6 +451,7 @@ class LidarImuValidator final : public Validator {
     push("correlation_peak", d.value("correlation_peak", 0.0));
     push("residual_rms", d.value("residual_rms_rad_s", 1e9));
     push("odometry_failed_pairs", d["odometry"].value("failed_fraction", 1.0));
+    push_against_gyro(ctx.run, thr, enabled, out.checks);
     push("gravity_magnitude", std::abs(a.value("gravity_norm_m_s2", 0.0) - kGravity));
     if (a.contains("trajectory_scale") && a["trajectory_scale"].is_number()) {
       push("trajectory_scale", std::abs(a["trajectory_scale"].get<double>() - 1.0));
@@ -456,6 +473,40 @@ class LidarImuValidator final : public Validator {
   }
 
  private:
+  static std::string text(const char* format, double a, double b) {
+    char s[200];
+    std::snprintf(s, sizeof(s), format, a, b);
+    return s;
+  }
+  void push_against_gyro(const model::Run& run, const Json& thr, const std::function<bool(const CheckSpec&)>& enabled, std::vector<model::CheckResult>& out) const {
+    const Json c = run.diagnostics.value("against_gyro", Json::object());  // since 1.4.1
+    // `says`: what disagrees, for a check that failed.
+    const auto one = [&](const char* id, const char* key, const auto& value, const std::string& not_known, const auto& says) {
+      const CheckSpec spec = *find_check(info_, id);
+      if (!c.contains(key)) {
+        out.push_back(skipped_check(spec, "the run predates this check (" + run.algorithm_id + " " + run.algorithm_version +
+                                              "): whether the LiDAR's path turned as the gyro did is not known; run the task again", enabled(spec)));
+      } else if (!not_known.empty()) {
+        out.push_back(skipped_check(spec, not_known, enabled(spec)));
+      } else {
+        const double v = c[key].template get<double>();
+        auto r = numeric_check(spec, thr, value(v), enabled(spec));
+        if (r.status == model::CheckStatus::Failed) r.reason = says(v) + ": one of the two is wrong";
+        out.push_back(r);
+      }
+    };
+    const auto as_is = [](double v) { return v; };
+    const std::string none = c.value("steps", std::size_t{0}) > 0 ? "" : "the gyro covers no step of the LiDAR's path";
+    one("gyro_turning_share", "share", [](double v) { return std::abs(v - 1.0); },
+        !none.empty() ? none : c.value("turning_deg", 0.0) < kShareNeeds_deg ? "the rig hardly turned, so a share of the turning says nothing" : "",
+        [](double v) { return text("the LiDAR's turning and the gyro's differ by %.1f %% (the LiDAR's path shows %.3f of it)", std::abs(v - 1) * 100, v); });
+    one("gyro_largest_step", "largest_step_deg", as_is, none, [&](double v) {
+      return text("at %.1f s the LiDAR's turn from one scan to the next and the gyro's differ by %.1f deg", c.value("largest_step_t_s", 0.0), v);
+    });
+    one("gyro_drift", "drift_deg", as_is, none, [&](double v) {
+      return text("over %.0f s the LiDAR's turn and the gyro's come apart by %.1f deg more than a gyro's scale explains", c.value("drift_window_s", kDriftWindow_s), v);
+    });
+  }
   AlgorithmInfo info_;
 };
 

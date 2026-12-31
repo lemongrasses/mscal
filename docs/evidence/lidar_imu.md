@@ -63,6 +63,22 @@ Parameter uncertainty never decides the outcome (requirements 4.12.13).
 and two public real ones: `research/lidar_imu/RESULTS_LANDING.md`. *Synthetic:* with quick turning 1.5 mm off in the middle (5.9 at most) against 75 (136) mm.
 *Real:* the mounting is not confirmed (19 to 37 mm from the provider's). A run says which way it used and that it is on trial.
 
+## 1.4.1, checks 1.3.0: the LiDAR's turning against the gyro's, advisory (KI-38, KI-52)
+
+The odometry does not use the gyro, so the gyro can tell where a path that fits everywhere is wrong. Three rows, for both ways of the odometry, that decide nothing: the share of the gyro's turning that the
+path shows (0.98 to 1.02), the largest step off (1°), the drift over 10 s (0.5° beyond 1 % of the turning). Limits and reasons: `research/lidar_imu/GYRO_CHECK.md`. The result is calculated as before.
+How often a row speaks, on the program of 1.4.1 (*synthetic*, 60 recordings, seeds 341 to 350; right = within 1°, 3 cm and 5 ms):
+
+| | Right results: a row speaks | Wrong results: a row speaks | Passed, wrong and silent |
+|---|---|---|---|
+| Usual way, quick turning (step 2) | 3 of 3 | 27 of 27, among them all 7 that pass | 0 |
+| Usual way, step 3's turning | 0 of 21 | 0 of 9 (none passes: the scale check) | 0 |
+| `surroundings`, step 2 | 0 of 30 | none wrong | 0 |
+| `surroundings`, step 3 | 0 of 30 | none wrong | 0 |
+
+*Real*, Hilti with `surroundings`: a row speaks in 1 of 6 runs (UZH run 2, third IMU: drift 0.54°). Whether those results are right is not known.
+A row that is silent proves nothing: a path of the wrong length and a steady drift are not seen. A run made before 1.4.1 says "skipped". The number is stored in the run's diagnostics (`against_gyro`).
+
 ## Synthetic known answer (`test_lidar_imu`)
 
 Room 12 × 8 × 4 m with four boxes; smooth trajectory exciting all rotation axes; IMU 400 Hz with

@@ -18,6 +18,7 @@ add_library(mscal_algorithms
   src/camera_imu/gyro_attitude_algorithm.cpp
   src/lidar_camera/planes.cpp
   src/lidar_camera/lidar_camera.cpp
+  src/lidar_imu/gyro_check.cpp
   src/lidar_imu/lidar_odometry.cpp
   src/lidar_imu/lidar_imu.cpp
 )

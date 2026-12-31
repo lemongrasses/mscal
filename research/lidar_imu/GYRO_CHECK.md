@@ -1,6 +1,6 @@
 # Step 4: a check of the LiDAR's turning against the gyro's (KI-52, KI-65)
 
-> **As judged, not on `next`.** The three required checks of this rule are on the branch `work/lidar-imu-open-place` (479391b), which is kept. Results: [RESULTS_JUDGE_OPEN_PLACE.md](RESULTS_JUDGE_OPEN_PLACE.md).
+> **On `next` the three rows are advisory (step 1.4.1): they inform and refuse nothing.** As required checks, the way this rule was written and judged, they are on the branch `work/lidar-imu-open-place` (479391b), which is kept. Results: [RESULTS_JUDGE_OPEN_PLACE.md](RESULTS_JUDGE_OPEN_PLACE.md).
 
 Written 2026-12-31 18:27, before it is built or tried. For both ways of the odometry. A miss stays a miss.
 

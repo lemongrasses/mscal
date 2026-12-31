@@ -8,8 +8,11 @@
 #include <cstdio>
 #include <fstream>
 #include <functional>
+#include <map>
 
 #include "camera_imu/rotation_offset.hpp"
+#include "lidar_imu/gyro_check.hpp"
+#include "lidar_imu/lidar_imu.hpp"
 #include "lidar_imu/lidar_odometry.hpp"
 #include "lidar_imu_scene.hpp"
 #include "mscal/core/ids.hpp"
@@ -350,6 +353,14 @@ TEST_F(LidarImuE2E, RecoversKnownExtrinsicAndTimeOffset) {
   EXPECT_LT(cv::norm(t - t_true), 0.01);
   EXPECT_NEAR(shift, scene.shift_s, 0.0015);
   EXPECT_EQ(v.value().outcome, model::Outcome::Passed);
+  int against_gyro = 0;
+  for (const auto& c : v.value().checks) {
+    if (c.id.rfind("gyro_", 0) != 0) continue;
+    ++against_gyro;
+    EXPECT_EQ(c.status, model::CheckStatus::Passed) << c.id << " " << c.reason;
+    EXPECT_EQ(c.check_class, model::CheckClass::Advisory) << c.id;
+  }
+  EXPECT_EQ(against_gyro, 3);
   // The recording review measures what the excitation checks measure: the angular acceleration from the
   // same samples as the run; the rotation before odometry (all scan pairs, gyro bias not removed).
   // Regression guards, not acceptance tolerances.
@@ -523,6 +534,105 @@ TEST_F(LidarImuE2E, ASlipIsCountedAndLeftOut) {
   std::printf("slip: %zu of %zu scans counted as failed, %zu steps without a rate\n", failed, scans, left_out);
   EXPECT_GE(failed, 1u);
   EXPECT_GE(left_out, 2u);
+}
+
+// The LiDAR's turning against the gyro's on paths made by hand: a right one, one that turns 5 % too much, one that jumps, one that drifts while it turns the
+// other way too, and one that stands still.
+TEST(AgainstGyro, SaysWhatIsWrongWithAPath) {
+  using algorithms::lidar_imu::exp_so3;
+  using algorithms::lidar_imu::ScanPose;
+  const cv::Matx33d R_il = exp_so3(cv::Vec3d(3.0, 0.1, -0.2));
+  const cv::Vec3d bias(0.004, -0.003, 0.002);
+  const double shift = 0.02;
+  const auto yaw = [](double t) { return 1.2 * std::sin(0.5 * t) + 0.3 * std::sin(1.7 * t); };
+  const auto roll = [](double t) { return 0.2 * std::sin(0.9 * t); };
+  const auto R_wi = [&](double t) { return exp_so3(cv::Vec3d(0, 0, yaw(t))) * exp_so3(cv::Vec3d(roll(t), 0, 0)); };
+  std::vector<double> t;
+  std::vector<cv::Vec3d> w;
+  for (int i = 0; i <= 200 * 42; ++i) {
+    const double x = i / 200.0, h = 1e-3;
+    t.push_back(x);
+    w.push_back(algorithms::lidar_imu::log_so3(R_wi(x - h).t() * R_wi(x + h)) * (1 / (2 * h)) + bias);
+  }
+  const algorithms::camera_imu::GyroSeries gyro(t, w);
+  const auto check = [&](const std::function<cv::Matx33d(double)>& path, int without = -1) {
+    std::vector<ScanPose> poses;
+    for (int k = 0; k < 400; ++k) {
+      if (k >= without && k < without + 5 && without >= 0) continue;
+      ScanPose p;
+      p.t = 0.5 + 0.1 * k;
+      p.R_wl = path(p.t + shift) * R_il;
+      poses.push_back(p);
+    }
+    return algorithms::lidar_imu::against_gyro(poses, gyro, R_il, bias, shift);
+  };
+  const auto right = check(R_wi);
+  EXPECT_EQ(right.steps, 399u);
+  EXPECT_EQ(right.without_gyro, 0u);
+  EXPECT_NEAR(right.share, 1, 1e-3);
+  EXPECT_LT(right.largest_step_deg, 0.02);
+  EXPECT_LT(right.drift_deg, 0.02);
+  EXPECT_GT(right.turning_deg, 500);
+  const auto wide = check([&](double x) { return exp_so3(cv::Vec3d(0, 0, 1.05 * yaw(x))) * exp_so3(cv::Vec3d(roll(x), 0, 0)); });
+  EXPECT_NEAR(wide.share, 1.05, 0.005);
+  EXPECT_GT(wide.drift_deg, 1);
+  // The jump lies where scans are missing: the step across them is looked at all the same.
+  const auto jump = check([&](double x) { return exp_so3(cv::Vec3d(0, 0, x > 20.7 ? 0.1 : 0)) * R_wi(x); }, 200);
+  EXPECT_EQ(jump.steps, 394u);
+  EXPECT_NEAR(jump.largest_step_deg, 5.73, 0.05);
+  EXPECT_NEAR(jump.largest_step_t, 21.0, 0.01);
+  const auto drift = check([&](double x) { return exp_so3(cv::Vec3d(0, 0, 0.01 * std::max(0.0, x - 20))) * R_wi(x); });
+  EXPECT_LT(drift.largest_step_deg, 0.1);
+  EXPECT_NEAR(drift.share, 1, 0.01);
+  EXPECT_GT(drift.drift_deg, 1);  // 5.7 deg in 10 s, less 1 % of the turning in them
+  const auto still = check([&](double) { return cv::Matx33d::eye(); });
+  EXPECT_NEAR(still.share, 0, 1e-9);
+}
+
+// The rows of it decide nothing, say in words what disagrees and by how much, and a run made before them says that it is not known.
+TEST(AgainstGyro, TheRowsSayItAndDecideNothing) {
+  algorithms::Registry reg;
+  algorithms::lidar_imu::register_builtin(reg);
+  const auto validator = reg.validator(algorithms::lidar_imu::kValidatorId);
+  ASSERT_TRUE(validator);
+  model::Run run;
+  run.algorithm_id = algorithms::lidar_imu::kAlgorithmId;
+  run.algorithm_version = "1.4.0";
+  run.status = model::RunStatus::Succeeded;
+  run.result = {{"timeshift_lidar_imu_s", 0.0}};
+  run.diagnostics = {{"excitation_rad_s", {0.5, 0.6, 0.7}}, {"angular_acceleration_excitation_rad_s2", {0.5, 0.6, 0.7}}, {"correlation_peak", 0.99}, {"residual_rms_rad_s", 0.01},
+                     {"max_shift_s", 0.1}, {"odometry", {{"failed_fraction", 0.0}}},
+                     {"segments", {{"rotation_diff_deg", 0.1}, {"timeshift_diff_ms", 0.1}, {"translation_diff_m", 0.001}}},
+                     {"accel", {{"residual_rms_m_s", 0.01}, {"gravity_norm_m_s2", 9.81}, {"translation_std_m", 0.001}, {"trajectory_scale", 1.0}}}};
+  const model::Task task;
+  const algorithms::CancelToken never;
+  const auto rows = [&](model::Outcome* outcome) {
+    const auto out = validator->validate(algorithms::ValidationContext{run, fs::path(), task, model::ValidationMode::Acceptance, {}, {}, never});
+    *outcome = model::compute_outcome(out.checks);
+    std::map<std::string, model::CheckResult> r;
+    for (const auto& c : out.checks) if (c.id.rfind("gyro_", 0) == 0) r[c.id] = c;
+    EXPECT_EQ(r.size(), 3u);
+    return r;
+  };
+  model::Outcome without{}, with{};
+  for (const auto& [id, c] : rows(&without)) {
+    EXPECT_EQ(c.status, model::CheckStatus::Skipped) << id;
+    EXPECT_NE(c.reason.find("predates"), std::string::npos) << c.reason;
+  }
+  run.algorithm_version = algorithms::lidar_imu::kAlgorithmVersion;
+  run.diagnostics["against_gyro"] = {{"steps", 900}, {"turning_deg", 1200.0}, {"share", 1.041}, {"largest_step_deg", 8.9}, {"largest_step_t_s", 25.2}, {"drift_deg", 1.6}, {"drift_window_s", 10.0}};
+  auto r = rows(&with);
+  EXPECT_EQ(with, without);
+  for (const auto& [id, c] : r) {
+    EXPECT_EQ(c.status, model::CheckStatus::Failed) << id;
+    EXPECT_EQ(c.check_class, model::CheckClass::Advisory) << id;
+    EXPECT_NE(c.reason.find("one of the two is wrong"), std::string::npos) << c.reason;
+  }
+  EXPECT_NE(r["gyro_turning_share"].reason.find("differ by 4.1 %"), std::string::npos) << r["gyro_turning_share"].reason;
+  EXPECT_NE(r["gyro_largest_step"].reason.find("at 25.2 s"), std::string::npos) << r["gyro_largest_step"].reason;
+  run.diagnostics["against_gyro"]["turning_deg"] = 5.0;  // stood still: no share
+  r = rows(&with);
+  EXPECT_EQ(r["gyro_turning_share"].status, model::CheckStatus::Skipped);
 }
 
 TEST_F(LidarImuE2E, SingleAxisRotationDoesNotPass) {

@@ -177,7 +177,8 @@ struct CollectResult {
 CollectResult collect_result(CollectKind kind, const model::Run& run, const model::Validation& validation, bool too_short = false);
 
 // What else to know about a result, none of it deciding: pictures chosen by hand, and for camera-IMU how little unbroken
-// motion the lever arm had (lever_arm_support, when it is below its limit).
+// motion the lever arm had (lever_arm_support, when it is below its limit); for LiDAR-IMU also that the LiDAR's turning and
+// the gyro's disagree, and by how much (gyro_*).
 std::vector<std::string> collect_result_notes(CollectKind kind, const model::Run& run, const model::Validation& validation);
 
 // The workspace's sensor of this role; "" when there is none. An error when there are several: a page for one camera

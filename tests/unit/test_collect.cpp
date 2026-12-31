@@ -1321,6 +1321,25 @@ TEST(CollectVerdictTest, NotesOfAResultDecideNothing) {
   }
 }
 
+TEST(CollectVerdictTest, ThePageSaysThatLidarAndGyroDisagree) {
+  model::Run run;
+  model::Validation v;
+  v.outcome = model::Outcome::Passed;
+  model::CheckResult c;
+  c.id = "gyro_turning_share", c.check_class = model::CheckClass::Advisory, c.status = model::CheckStatus::Failed, c.enabled = true;
+  c.reason = "the LiDAR's turning and the gyro's differ by 4.1 % (the LiDAR's path shows 1.041 of it): one of the two is wrong";
+  auto second = c;
+  second.id = "gyro_drift", second.reason = "another";
+  v.checks = {c, second};
+  const auto r = collect_result(CollectKind::LidarImu, run, v);
+  EXPECT_TRUE(r.passed);
+  EXPECT_TRUE(r.advice.empty());
+  EXPECT_EQ(r.notes, std::vector<std::string>{"About the LiDAR's path: " + c.reason + "."});
+  EXPECT_TRUE(collect_result_notes(CollectKind::CameraImu, run, v).empty());
+  v.checks[0].status = v.checks[1].status = model::CheckStatus::Skipped;  // an older run: nothing is known
+  EXPECT_TRUE(collect_result_notes(CollectKind::LidarImu, run, v).empty());
+}
+
 // Far enough out, but a corner was visited once, or never: the page asks for it again, tilted another way. Advice only (KI-15).
 TEST(CollectVerdictTest, ACornerIsAskedForASecondTime) {
   CaptureCoverage c;

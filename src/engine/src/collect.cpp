@@ -389,6 +389,12 @@ std::vector<std::string> collect_result_notes(CollectKind kind, const model::Run
   if (const std::string p = targets::print_note(run.diagnostics); !p.empty()) notes.push_back(p + ".");
   if (const std::string t = data::stream_times_note(run.diagnostics); !t.empty()) notes.push_back(t + ".");
   if (const std::string n = position_note(to_string(kind), validation, true); !n.empty()) notes.push_back(n);
+  if (kind == CollectKind::LidarImu) {  // the first of them that is over its limit: they mostly come together
+    const auto off = std::find_if(validation.checks.begin(), validation.checks.end(), [](const auto& c) {
+      return c.check_class == model::CheckClass::Advisory && c.id.rfind("gyro_", 0) == 0 && c.enabled && c.status == model::CheckStatus::Failed && !c.reason.empty();
+    });
+    if (off != validation.checks.end()) notes.push_back("About the LiDAR's path: " + off->reason + ".");
+  }
   return notes;
 }
 
