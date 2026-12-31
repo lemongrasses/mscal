@@ -1,0 +1,3 @@
+{"schema": "mscal.task.v2", "id": "tsk_v2", "name": "new", "kind": "camera_imu", "sensors": ["snr_a", "snr_b"], "algorithm_id": "camera_imu.accel_lever_arm",
+ "settings": {"target": {"type": "aprilgrid", "tag_rows": 6, "tag_cols": 6, "tag_size_m": 0.066, "tag_spacing": 0.30303, "tag_border_bits": 2, "print_decided": ["tag_border_bits"]}},
+ "dataset_ids": ["dat_a"], "input_sources": {"intrinsics": "par_a"}, "acceptance": {"revision": 2, "thresholds": {"rms_px": 0.5}}, "revision": 1}

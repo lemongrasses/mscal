@@ -1,0 +1,1 @@
+{"schema": "mscal.dataset.v1", "id": "dat_a", "name": "rec", "reader": "euroc_asl", "path": "recordings/rec", "streams": [{"stream": "cam0", "sensor_id": "snr_a", "kind": "images"}], "created_at": "2026-10-01T00:00:00.000Z"}

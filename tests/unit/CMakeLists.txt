@@ -1,5 +1,6 @@
 mscal_add_test(test_core SOURCES test_core.cpp LIBS mscal::core)
 mscal_add_test(test_store SOURCES test_store.cpp LIBS mscal::store)
+mscal_add_test(test_saved_records SOURCES test_saved_records.cpp LIBS mscal::store)
 mscal_add_test(test_data SOURCES test_data.cpp LIBS mscal::data opencv_core opencv_imgcodecs)
 mscal_add_test(test_stamp_gaps SOURCES test_stamp_gaps.cpp LIBS mscal::data)
 mscal_add_test(test_pixel_format SOURCES test_pixel_format.cpp LIBS mscal::data opencv_core opencv_imgcodecs opencv_imgproc)

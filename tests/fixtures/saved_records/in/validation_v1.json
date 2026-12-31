@@ -1,0 +1,2 @@
+{"schema": "mscal.validation.v1", "id": "val_a", "run_id": "run_v2", "task_id": "tsk_v2", "validator_id": "camera_intrinsics", "mode": "acceptance", "acceptance_revision": 1,
+ "checks": [{"id": "rms_px", "title": "RMS", "status": "passed", "value": 0.2, "threshold": 0.5, "comparator": "<=", "unit": "px"}], "outcome": "passed", "created_at": "2026-10-01T00:00:00.000Z"}

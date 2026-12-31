@@ -1,0 +1,3 @@
+{"schema": "mscal.run.v2", "id": "run_v2", "task_id": "tsk_v2", "task_revision": 1, "kind": "camera_intrinsics", "sensors": ["snr_a"], "algorithm_id": "camera_intrinsics.opencv",
+ "settings": {"target": {"type": "checkerboard_set", "square_size_m": 0.1, "min_corners": 12}}, "selection": {"resolved_target": {"type": "checkerboard", "rows": 8, "cols": 9, "square_size_m": 0.06}},
+ "result": {"intrinsics": {"fx": 2410.0, "fy": 2416.5}}, "status": "succeeded", "started_at": "2026-12-01T00:00:00.000Z", "finished_at": "2026-12-01T00:01:00.000Z"}

@@ -1,0 +1,2 @@
+{"schema": "mscal.workspace.v1", "id": "wsp_a", "name": "rig", "kind": "project", "created_at": "2026-10-01T00:00:00.000Z", "sensors": [{"id": "snr_a", "name": "cam", "role": "camera"}],
+ "settings": {"collect": {"target": {"type": "checkerboard", "rows": 8, "cols": 9, "square_size_m": 0.06}, "live": true}, "kept": 1}}

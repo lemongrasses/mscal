@@ -1,0 +1,1 @@
+{"schema": "mscal.params.v1", "id": "par_a", "name": "sheet", "kind": "camera_intrinsics", "sensors": ["snr_a"], "values": {"intrinsics": {"fx": 2400}}, "source": {"type": "datasheet"}, "created_at": "2026-10-01T00:00:00.000Z"}
