@@ -17,6 +17,23 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-65 LiDAR + IMU with `odometry_map = surroundings`: outdoors with 32 lines not one scan is placed, even when nothing moves — open, found 2026-12-31
+
+- **Meanwhile:** the run says "only 0 registered scan pairs (need >= 50)" and gives no result, so nothing wrong comes out. The usual way (`last_scans`) does place the scans of such a recording.
+- **Seen** (*real recordings*, a four-wheeled robot of the owner's in an open place outdoors, OS1-32 at 10 Hz, program of 958e645; not in the repository): five of five recordings of 21 to 225 s, 0 pairs each. In four the robot drives and stands,
+  **in the fifth it stands still from beginning to end:** 0 of 215 scans, where `last_scans` places 212. So it is not quick turning, and not [KI-52](#ki-52-lidar--imu-with-quick-turning-a-result-can-pass-every-check-and-be-centimetres-off--open-found-2026-12-24-counted-2026-12-25).
+- **Cause, from the code and a count** (the prediction was written before the count; *real recordings*, the map's cells rebuilt in a script): a scan counts as placed when 30 % of its points lie on a flat cell. As long as none has been placed the map starts again
+  with the newest scan, so that a bad first scan does no harm. It then never holds more than one scan. One scan of 32 lines fills too few cells with the 10 points they need, so the next one is not placed either, and so on to the end:
+
+  | Scans in the map | 1 | 3 | 5 | 10 | 100 |
+  |---|---|---|---|---|---|
+  | Points on a flat cell, standing recording, middle | 17 % | 30 % | 39 % | 45 % | 51 % |
+
+  In the first seconds of the other four it is 18 to 22 % with one scan and 45 to 54 % with ten. The map would do; it is never let grow. The passes after it keep the failures, as they should.
+- **Not shown:** that a mended start gives a right result on these recordings; they have quick turns too (KI-52). The mechanism was counted in the script, not traced inside the program. The simulated room of KI-52's trials, with 32 lines too, did not have the
+  fault: walls are near there.
+- **Next:** a start that lets the map grow over a few scans and is still safe against a bad first one, with a synthetic test of an open place and 32 lines first. No limit is lowered for it.
+
 ## KI-64 A thermal camera's 16-bit pictures show no board in the live path and the capture window — open, found 2026-12-31
 
 - **Cause:** 16-bit values are made 8-bit by a division by 256 (`src/data/src/pixel_format.cpp`, `to_8bit`). A thermal camera often gives hundredths of a kelvin: 3 K between a board's squares are 300 steps, and one grey level after it.
@@ -212,6 +229,10 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 - **Step 3 as the guide asks for it is refused, right or wrong.** The scale check refused all 30 (0.68 to 0.93, limit 0.97), although 29 were right. Whoever turns a rig about a point that hardly moves learns nothing about the scale.
   How much a person strays is a guess, so the rig may do better. No check is loosened for it.
 - **Real recordings** (public, Hilti 2021, carried by hand, step 1.2.0): the LiDAR's path turns 3.2 to 4.4 % more than each of three gyros says in one, 1.4 to 2.0 % in the other. So the fault is probably there on real data; not proven.
+- **Real recordings, quick turns on the spot** (*real recordings*, the owner's four-wheeled robot outdoors, OS1-32 at 10 Hz, usual way, program of 958e645, 2026-12-31): **none of four gave a usable result, and mscal refused every one.** In three the path is lost in the turns: at
+  about 60° a second, 6° from one scan to the next, the scans no longer fit, the path takes the turn as 0° and goes on in a wrong direction. 7 to 13 % of the scans count as failed there, and over the whole recording the path shows 9 to 28 % of the turning that the gyro says. In the
+  fourth, with up to about 5° a scan, it follows the turning (1.0006 of the gyro's); that one is refused because a robot on flat ground turns about one axis only, and for scale and gravity.
+  This is another face than the one above: too little turning, not too much, and the checks do see it. With `surroundings` the same four fail for another reason, [KI-65](#ki-65-lidar--imu-with-odometry_map--surroundings-outdoors-with-32-lines-not-one-scan-is-placed-even-when-nothing-moves--open-found-2026-12-31).
 - **Not KI-4:** there the path of a real recording is too short, here it is too long.
 - **How the run went:** 69 of 69 rows, one program. It was stopped once at 07:05 because the disk was filling up; the five rows under way were made again from the same seeds.
 - **A cure on trial, can be chosen with `odometry_map = surroundings`, not the usual way** (judged twice on 2026-12-25, each rule closed before its run; `research/lidar_imu/`: `RESULTS_SURROUNDINGS.md`, and after the correction below `RESULTS_LANDING.md`). Each scan is matched with the scans before and after it, in cells split until flat.
