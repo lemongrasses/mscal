@@ -5,7 +5,7 @@ With the file's board it gives the program's own numbers within 0.001 px on all 
 
 ## In short
 
-- **The board is a trapezoid, and step 1 feels it.** The middle of the picture moves by about 40 px. The shape accounts for the 0.2 % between fx and fy *if the camera's pixels are square*; the checkerboard, not measured yet, has to confirm that.
+- **The board is a trapezoid, and step 1 feels it.** The middle of the picture moves by about 40 px. The shape accounts for the 0.2 % between fx and fy *if the camera's pixels are square*; the checkerboard speaks for that since ([measured the same evening](checkerboard_measured_result.md)).
 - **It does not explain the focal length.** That scatters as before, and stays as far from the checkerboard's as before.
 - By the rule, "the measured board explains step 1's scatter" is **not shown**: one of the three questions it needs is open.
 
@@ -54,7 +54,7 @@ owner's top is that row, and the condition in the rule is met. The prediction of
 
 ## What this means
 
-- **The calibration in use since 12-24 is not from this board** but from the checkerboard (200117: 2410.0, 2416.5; middle 914, 599), which nobody has measured. So the checkerboard is the board to measure now.
+- **The calibration in use since 12-24 is not from this board** but from the checkerboard (200117: 2410.0, 2416.5; middle 914, 599), which nobody has measured. So the checkerboard is the board to measure now. (Done the same evening: [result](checkerboard_measured_result.md).)
 - **The calibration before it (170211, in use from 12-23 to 12-24)** has its middle at 937, 581 px; with the measured board 938, 617. 36 px are about 0.9 degrees up or down (*calculated*). The sideways term p1 goes from -26 to +2 (times 10⁻⁴), so it was probably false.
   That 612 to 617 is right is not shown. The checkerboard gives 616 with all pictures, 599 with the program's own.
 - **The focal length:** 2379.6 px, the mean of the program's two runs, becomes 2376.8 with the measured board. The mean hardly moves; the two move apart (above).

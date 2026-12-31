@@ -17,13 +17,13 @@ def as_measured(X, sides, lo=None, hi=None):  # corners in between: straight lin
 def whole_board(X): assert np.allclose(np.ptp(X[:, :2], axis=0), .496, atol=2e-4), np.ptp(X, axis=0)
 
 def with_held_out(d):  # a real run's pictures and those it held out
-    r = of_run(d); V = json.load(open(f"{d}/artifacts/holdout_views.json")); V = V if isinstance(V, list) else V["views"]
+    import cv2; r = of_run(d); K = np.array([[r.cam[0], 0, r.cam[2]], [0, r.cam[1], r.cam[3]], [0, 0, 1]]); V = json.load(open(f"{d}/artifacts/holdout_views.json")); V = V if isinstance(V, list) else V["views"]
     for v in V:
-        n = len(v["ids"]); R = Rot.from_rotvec(np.ravel(v["rvec"])).as_matrix(); r.t = np.r_[r.t, v["timestamp_ns"] * 1e-9]; r.n = np.r_[r.n, n]; r.ids = np.r_[r.ids, v["ids"]]; r.px = np.r_[r.px, np.array(v["image_points"], float)]; r.X = np.r_[r.X, np.array(v["object_points"], float)]; r.R = np.r_[r.R, R[None]]; r.p = np.r_[r.p, (-R.T @ np.ravel(v["tvec"]))[None]]
-    r.off = np.r_[0, np.cumsum(r.n)]; return part(r, np.argsort(r.t))
+        n = len(v["ids"]); ok, w, T = cv2.solvePnP(np.array(v["object_points"], float), np.array(v["image_points"], float), K, r.cam[4:9]); assert ok; R = Rot.from_rotvec(np.ravel(w)).as_matrix(); r.t = np.r_[r.t, v["timestamp_ns"] * 1e-9]; r.n = np.r_[r.n, n]; r.ids = np.r_[r.ids, v["ids"]]; r.px = np.r_[r.px, np.array(v["image_points"], float)]; r.X = np.r_[r.X, np.array(v["object_points"], float)]; r.R = np.r_[r.R, R[None]]; r.p = np.r_[r.p, (-R.T @ np.ravel(T))[None]]
+    r.off = np.r_[0, np.cumsum(r.n)]; r = poses(part(r, np.argsort(r.t)), 4); assert r.rms.max() < 5, r.rms.max(); return r  # the run stores no pose for a held-out picture: found here, then solved with the rest
 def lens_of(r, X, leave=False):
     q = copy.copy(r); d = X.mean(0) - r.X.mean(0); q.X = X; q.p = r.p + d; q.cam = r.cam.copy(); q = poses(q, 6); q, _, C, _, it = solve(q, F4, size=1e9, most=60)
-    if leave: m = misfit(q); q, _, C, _, it = solve(part(q, np.where(m <= max(3 * np.median(m), .5))[0]), F4, size=1e9, most=60)
+    if leave: m = misfit(q); print(f"left out {(m > max(3 * np.median(m), .5)).sum()} of {len(m)}", file=sys.stderr); q, _, C, _, it = solve(part(q, np.where(m <= max(3 * np.median(m), .5))[0]), F4, size=1e9, most=60)
     e = rows(q, q.cam)[0]; return q.cam, np.sqrt(np.diag(C)), float(np.sqrt((e**2).mean())), it
 if __name__ == "__main__" and sys.argv[1] == "table":
     R = [json.loads(l) for f in sys.argv[2:] for l in open(f)]
