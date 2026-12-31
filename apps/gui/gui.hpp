@@ -52,6 +52,7 @@ class QSlider;
 class QSpinBox;
 class QStackedWidget;
 class QTableWidget;
+class QToolButton;
 class QTabWidget;
 class QTextBrowser;
 class QTreeWidget;
@@ -89,9 +90,13 @@ class TargetEditor : public QWidget {
   explicit TargetEditor(QWidget* parent = nullptr);
   void set_value(const Json& j);
   Json value() const;
+  // Whether the board is typed by its two distances between the outermost inner corners, not by the size of a square.
+  bool by_distances() const;
+  // Why what is typed cannot be used: value() is that board all the same, not another one. Empty: it can.
+  QString refused() const;
 
  signals:
-  void changed();  // value() is another one now: typed, chosen or loaded
+  void changed();  // value() is another one now, or typed another way: typed, chosen or loaded
 
  private:
   QComboBox* type_;
@@ -103,9 +108,21 @@ class TargetEditor : public QWidget {
   // save as long as the type is unchanged.
   Json loaded_ = Json::object();
   bool loading_ = false;  // one changed() for all the fields
-  // A checkerboard with two square sizes cannot be typed here: its fields are locked and it is handed back as it was loaded.
-  bool two_sizes() const;
-  QLabel* two_sizes_;
+  // A checkerboard with two square sizes (ADR-0013). One way over the board: until its distance is typed it follows the square size.
+  // Once typed it stays when the count is corrected, for it is what the ruler said.
+  struct Side {
+    bool typed = false;
+    double along_m = 0;    // between the outermost inner corners
+    int corners = 0;       // ... `corners` of them, which is
+    double spacing_m = 0;  // from one to the next, with the digits it was loaded with
+  };
+  double spacing(const Side& s, int corners) const;
+  void type_distance(Side& s, int corners, double mm);
+  void show_sizes();
+  Side across_, down_;
+  QToolButton* two_;  // opens the second size
+  QDoubleSpinBox *along_cols_, *along_rows_;
+  QLabel *size_label_, *rows_label_, *refused_;
 };
 
 // A calibration board as it is set, for every picture that shows one. For drawing only: the engine checks what is set.
@@ -113,23 +130,24 @@ struct BoardLook {
   enum class Kind { Squares, Tags, Several };
   Kind kind = Kind::Squares;
   int across = 6, down = 4;  // squares or tags, along the picture's width and height
-  double unit_mm = 0;        // the side of one
+  double unit_mm = 0;        // the side of one, along the width
+  double tall = 1;           // the height of a square by its width; not 1: a checkerboard with two square sizes
   double gap = 0;            // between two tags, by the side of one
   int border = 0;            // of a tag [bits]; 0: not stated
   int least = 0;             // of Several: the fewest inner corners of a board
   bool stated = false;       // false: an example, for no board is set, or what is set cannot be one
   QString why;               // ... why not
   static BoardLook of(const Json& target);
-  // "8 × 9 inner corners, 60 mm squares": one board told from another in a sentence.
+  // "8 × 9 inner corners, 60 mm squares" or "..., 478 mm along the 9 and 420 mm along the 8": one board told from another in a sentence.
   static QString words(const Json& target);
-  // "two square sizes: 478.0 x 420.0 mm between the outermost inner corners"; empty for every other board.
-  static QString two_sizes(const Json& target);
   // The print from its first black edge to its last, by the side of a square or tag, and the paper left around it.
   double wide() const;
   double high() const;
   double margin() const;
   QString count() const;  // "6 × 9 inner corners", "6 × 6 tags": as the form asks for them, rows first; empty where no count is set
-  QString size() const;   // "210 × 300 mm", of the print, in the same order: what a ruler finds
+  QString size() const;   // "210 × 300 mm", of the print, in the same order: what a ruler finds. Empty with two sizes: measured is between the corners
+  QString along_cols() const;  // "478 mm": from the first inner corner to the last, along the width of a checkerboard
+  QString along_rows() const;  // ... and along its height
   // The board with its paper. `on`: where a point of it is drawn, from the middle of the print, by the side of a square or tag.
   using Paper = std::function<QPointF(double, double)>;
   void draw(QPainter& g, const Paper& on, bool pattern = true) const;  // `pattern`: something in the tags; not in what moves
@@ -142,7 +160,8 @@ class TargetPicture : public QWidget {
   Q_OBJECT
  public:
   explicit TargetPicture(QWidget* parent = nullptr);
-  void set_target(const Json& target);
+  // `by_distances`: a square board is measured between its corners too, as one with two sizes always is.
+  void set_target(const Json& target, bool by_distances = false);
   const BoardLook& look() const { return look_; }
   QString question() const;  // what to do with it, as the title above it
   struct Written {
@@ -173,7 +192,9 @@ class TargetPicture : public QWidget {
     bool strong = false;  // one of the most telling
   };
   std::vector<Line> lines() const;  // below the drawing
+  bool between_corners() const { return look_.kind == BoardLook::Kind::Squares && (by_distances_ || look_.tall != 1); }
   BoardLook look_;
+  bool by_distances_ = false;
 };
 
 // Form generated from an algorithm's declared settings.

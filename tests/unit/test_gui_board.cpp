@@ -6,12 +6,15 @@
 #include <cstdlib>
 
 #include <QComboBox>
+#include <QDialogButtonBox>
 #include <QDoubleSpinBox>
 #include <QGroupBox>
 #include <QImage>
 #include <QLabel>
 #include <QPainter>
+#include <QPushButton>
 #include <QSpinBox>
+#include <QToolButton>
 
 #include <opencv2/imgproc.hpp>
 
@@ -26,8 +29,10 @@ namespace {
 
 const Json kSquares = {{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}};
 const Json kGrid = {{"type", "aprilgrid"}, {"tag_rows", 6}, {"tag_cols", 6}, {"tag_size_m", 0.066}, {"tag_spacing", 0.30303}};
-// ADR-0013: a print that is not to the same scale both ways. It is loaded from a file, not typed.
+// ADR-0013: a print that is not to the same scale both ways.
 const Json kTwoSizes = {{"type", "checkerboard"}, {"rows", 8}, {"cols", 9}, {"col_spacing_m", 0.05975}, {"row_spacing_m", 0.06}};
+// Its squares twice as high as wide: what is drawn as if they were square is seen here, 0.4 % is not.
+const Json kOblong = {{"type", "checkerboard"}, {"rows", 5}, {"cols", 8}, {"col_spacing_m", 0.03}, {"row_spacing_m", 0.06}};
 const Json kSeveral = {{"type", "checkerboard_set"}, {"square_size_m", 0.0995}, {"min_corners", 12}};
 
 void keep(const char* name, QWidget& w) {
@@ -69,6 +74,18 @@ TEST(BoardLook, SaysWhatCanBeCountedAndMeasured) {
   EXPECT_TRUE(several.count().isEmpty() && several.size().isEmpty());  // no count is set, so none is claimed
   // Not a whole number of millimetres: as it is, not rounded to one that is not there.
   EXPECT_EQ(BoardLook::of({{"type", "checkerboard"}, {"rows", 6}, {"cols", 8}, {"square_size_m", 0.02987}}).size(), "209.09 × 268.83 mm");
+  // Two sizes: in its real proportions. What was measured is between the corners, so no size of the whole print is claimed.
+  const BoardLook oblong = BoardLook::of(kOblong);
+  EXPECT_TRUE(oblong.stated);
+  EXPECT_DOUBLE_EQ(oblong.wide(), 9);
+  EXPECT_DOUBLE_EQ(oblong.high(), 12);
+  EXPECT_EQ(oblong.along_cols(), "210 mm");
+  EXPECT_EQ(oblong.along_rows(), "240 mm");
+  EXPECT_EQ(oblong.count(), "5 × 8 inner corners");
+  EXPECT_TRUE(oblong.size().isEmpty());
+  EXPECT_EQ(BoardLook::words(kTwoSizes), "Checkerboard, 8 × 9 inner corners, 478 mm along the 9 and 420 mm along the 8");
+  EXPECT_EQ(BoardLook::words(kSquares), "Checkerboard, 6 × 9 inner corners, 30 mm squares");
+  EXPECT_EQ(BoardLook::words(kGrid), "AprilGrid, 6 × 6 tags of 66 mm");
   // Nothing set, or something that cannot be a board: an example, with no count.
   for (const Json& none : {Json(), Json{{"type", "checkerboard"}, {"rows", 0}, {"cols", 9}, {"square_size_m", 0.03}}, Json{{"type", "circles"}}}) {
     const BoardLook b = BoardLook::of(none);
@@ -115,6 +132,32 @@ TEST(TargetPicture, DrawsEverySquareAndTagThatIsSet) {
       for (int r = 0; r <= down; ++r) EXPECT_FALSE(dark(drawn, at.center() + k * QPointF(x, r + 0.5 - b.high() / 2)));
     }
   }
+  {  // two sizes: each square in its place, and the lines of the measure over the outermost inner corners
+    p.set_target(kOblong);
+    const QImage drawn = p.grab().toImage();
+    const BoardLook& b = p.look();
+    const QRectF at = p.board_at();
+    const double k = at.width() / (b.wide() + 2 * b.margin());
+    int wrong = 0;
+    for (int r = 0; r < b.down; ++r) {
+      for (int c = 0; c < b.across; ++c) wrong += dark(drawn, at.center() + k * QPointF(c + 0.5 - b.wide() / 2, 2 * (r + 0.5) - b.high() / 2)) != ((r + c) % 2 == 0);
+    }
+    EXPECT_EQ(wrong, 0);
+    const auto orange = [&](const QPointF& x) {
+      for (int i = -1; i <= 1; ++i) {
+        for (int j = -1; j <= 1; ++j) {
+          const QColor c = drawn.pixelColor(x.toPoint() + QPoint(i, j));
+          if (c.red() > 200 && c.green() > 110 && c.green() < 190 && c.blue() < 90) return true;
+        }
+      }
+      return false;
+    };
+    const double left = at.center().x() - k * (b.wide() / 2 - 1), right = at.center().x() + k * (b.wide() / 2 - 1), up = at.top() - 8;
+    const double top = at.center().y() - k * (b.high() / 2 - 2), foot = at.center().y() + k * (b.high() / 2 - 2), side = at.left() - 8;
+    EXPECT_TRUE(orange({left + 2, up}) && orange({right - 2, up}) && !orange({left - 6, up}) && !orange({right + 6, up}));
+    EXPECT_TRUE(orange({side, top + 2}) && orange({side, foot - 2}) && !orange({side, top - 6}) && !orange({side, foot + 6}));
+    EXPECT_TRUE(texts(p).contains("210 mm") && texts(p).contains("240 mm")) << texts(p).join(" | ").toStdString();
+  }
   p.set_target(kGrid);
   const QImage drawn = p.grab().toImage();
   const BoardLook& b = p.look();
@@ -144,6 +187,10 @@ TEST(TargetPicture, IsWholeForEveryBoardThatCanBeTyped) {
                                {"squares_2x100", squares(2, 100, 0.03)}, {"squares_100x2", squares(100, 2, 0.02987)}, {"squares_2x2", squares(2, 2, 0.001)},
                                {"grid_1x1", tags(1, 1, 0.1, 0.3, 1)}, {"grid_no_gap", tags(6, 6, 0.088, 0, 2)}, {"grid_wide_gap", tags(4, 5, 0.05, 2, 0)},
                                {"grid_1x50", tags(1, 50, 0.01234, 0.30303, 2)}, {"grid_50x50", tags(50, 50, 1.0, 0.3, 1)}, {"nothing", Json()}});
+  // Two sizes, also as they are while a number is half typed.
+  const auto two = [](int rows, int cols, double col, double row) { return Json{{"type", "checkerboard"}, {"rows", rows}, {"cols", cols}, {"col_spacing_m", col}, {"row_spacing_m", row}}; };
+  boards.insert(boards.end(), {{"two", kTwoSizes}, {"two_oblong", kOblong}, {"two_half_typed", two(8, 9, 0.0005, 0.06)}, {"two_half_typed_other", two(8, 9, 0.05975, 0.000142857)},
+                               {"two_2x100", two(2, 100, 1.0, 0.03)}, {"two_100x2", two(100, 2, 0.02987, 1.01)}, {"two_same_count", two(9, 9, 0.05, 0.06)}});
   for (const QSize& size : {p.sizeHint(), QSize(p.sizeHint().width(), 2 * p.sizeHint().height()), QSize(2 * p.sizeHint().width(), p.sizeHint().height())}) {
     p.resize(size);
     for (const auto& [name, board] : boards) {
@@ -200,7 +247,7 @@ TEST(BoardPictures, ShowTheBoardThatIsSet) {
   const std::vector<std::pair<std::string, Json>> boards{{"example", Json()}, {"squares", kSquares}, {"squares_9x9", {{"type", "checkerboard"}, {"rows", 9}, {"cols", 9}, {"square_size_m", 0.03}}},
                                                          {"squares_8x9", {{"type", "checkerboard"}, {"rows", 8}, {"cols", 9}, {"square_size_m", 0.03}}}, {"grid", kGrid}, {"several", kSeveral},
                                                          {"flat", {{"type", "checkerboard"}, {"rows", 2}, {"cols", 11}, {"square_size_m", 0.03}}},
-                                                         {"high", {{"type", "checkerboard"}, {"rows", 11}, {"cols", 4}, {"square_size_m", 0.03}}}};
+                                                         {"high", {{"type", "checkerboard"}, {"rows", 11}, {"cols", 4}, {"square_size_m", 0.03}}}, {"oblong", kOblong}};
   const char* dir = std::getenv("MSCAL_GUI_SHOTS");
   BoardPicture picture;
   QFont type = QApplication::font();
@@ -227,7 +274,7 @@ TEST(BoardPictures, ShowTheBoardThatIsSet) {
         int wrong = 0;
         for (int r = 0; r < look.down; ++r) {
           for (int c = 0; c < look.across; ++c) {
-            const QPointF at = frame.center() + unit * QPointF(c + 0.5 - look.wide() / 2, r + 0.5 - look.high() / 2);
+            const QPointF at = frame.center() + unit * QPointF(c + 0.5 - look.wide() / 2, (r + 0.5) * look.tall - look.high() / 2);
             wrong += (qGray(now.pixel(at.toPoint())) < 128) != ((r + c) % 2 == 0);
           }
         }
@@ -567,44 +614,133 @@ TEST(LightToSpare, IsShownOnAScaleFromBlackToWhite) {
   }
 }
 
-// The form cannot say two square sizes: it shows them, locks what would make another board of it and hands it back untouched. It is not
-// drawn as a square board either.
-TEST(TargetPicture, ABoardWithTwoSquareSizesIsShownInWordsAndHandedBack) {
+// ADR-0013. A square board has one size and nothing more to see; a second one is opened, typed as the ruler says it and drawn with where the
+// ruler goes. What was loaded and not touched is handed back to the last digit.
+TEST(TargetPicture, TwoSquareSizesAreTypedAsTheRulerSaysThem) {
+  ui_test::App app;
+  put_on_look();
+  CollectSettings s;
+  s.target = {{"type", "checkerboard"}, {"rows", 8}, {"cols", 9}, {"square_size_m", 0.06}};
+  CollectSettingsDialog dialog(s);
+  dialog.show();
+  QApplication::processEvents();
+  auto* ed = dialog.findChild<TargetEditor*>();
+  auto* picture = dialog.findChild<TargetPicture*>("target_picture");
+  auto* two = ed->findChild<QToolButton*>("target_two");
+  auto *cols = ed->findChild<QSpinBox*>("target_cols"), *rows = ed->findChild<QSpinBox*>("target_rows");
+  auto *along_cols = ed->findChild<QDoubleSpinBox*>("target_along_cols"), *along_rows = ed->findChild<QDoubleSpinBox*>("target_along_rows");
+  const auto labelled = [&](const QString& words) {
+    for (auto* l : ed->findChildren<QLabel*>()) if (l->isVisible() && l->text() == words) return true;
+    return false;
+  };
+  EXPECT_FALSE(two->isChecked() || along_cols->isVisible() || along_rows->isVisible());
+  EXPECT_TRUE(labelled("Square size [m]"));
+  EXPECT_TRUE(texts(*picture).contains("540 × 600 mm")) << texts(*picture).join(" | ").toStdString();
+  keep("settings_two_closed", dialog);
+
+  two->click();
+  EXPECT_TRUE(along_cols->isVisible() && along_rows->isVisible() && !labelled("Square size [m]"));
+  EXPECT_TRUE(labelled("Along the 9 corners [mm]") && labelled("Along the 8 corners [mm]"));
+  EXPECT_EQ(along_cols->text(), "480");
+  EXPECT_EQ(along_rows->text(), "420");
+  EXPECT_EQ(ed->value(), s.target);  // two equal sizes are one
+  EXPECT_TRUE(texts(*picture).contains("480 mm") && texts(*picture).contains("420 mm") && !texts(*picture).contains("540 × 600 mm"));  // where the ruler goes is shown before it is typed
+  QApplication::processEvents();
+  keep("settings_two_opened", dialog);
+
+  along_cols->setValue(478);
+  EXPECT_EQ(ed->value(), kTwoSizes);
+  EXPECT_EQ(dialog.value().target, kTwoSizes);
+  EXPECT_TRUE(texts(*picture).contains("478 mm") && texts(*picture).contains("squares 59.75 mm wide, 60 high")) << texts(*picture).join(" | ").toStdString();
+  QApplication::processEvents();
+  keep("settings_two_typed", dialog);
+  EXPECT_LE(dialog.width(), 1016);
+
+  // A corrected count leaves what the ruler said, and what was not typed goes on following the square size.
+  cols->setValue(11);
+  EXPECT_EQ(along_cols->value(), 478);
+  EXPECT_EQ(ed->value()["col_spacing_m"], 0.0478);
+  EXPECT_TRUE(labelled("Along the 11 corners [mm]"));
+  rows->setValue(7);
+  EXPECT_EQ(along_rows->value(), 360);
+  EXPECT_EQ(ed->value()["row_spacing_m"], 0.06);
+  cols->setValue(9), rows->setValue(8);
+  EXPECT_EQ(ed->value(), kTwoSizes);
+
+  // As they are read by the ruler to be the same: one size again, stored as ever. The two distances stay open.
+  along_cols->setValue(480);
+  EXPECT_EQ(ed->value(), s.target);
+  EXPECT_TRUE(along_cols->isVisible());
+  along_cols->setValue(478);
+  two->click();
+  EXPECT_EQ(ed->value(), s.target);
+  EXPECT_FALSE(along_cols->isVisible());
+  two->click();  // closed by mistake
+  EXPECT_EQ(ed->value(), kTwoSizes);
+}
+
+TEST(TargetPicture, TwoSquareSizesThatWereLoadedAreHandedBack) {
+  ui_test::App app;
+  put_on_look();
+  TargetEditor ed;
+  auto* type = ed.findChild<QComboBox*>();
+  auto* two = ed.findChild<QToolButton*>("target_two");
+  auto *cols = ed.findChild<QSpinBox*>("target_cols");
+  // More digits than the fields show.
+  const Json fine = {{"type", "checkerboard"}, {"rows", 8}, {"cols", 9}, {"col_spacing_m", 0.0597512345}, {"row_spacing_m", 0.0600123456}};
+  for (const Json& board : {kTwoSizes, fine}) {
+    ed.set_value(board);
+    EXPECT_TRUE(ed.by_distances());
+    EXPECT_EQ(ed.value(), board);
+    cols->setValue(10), cols->setValue(9);
+    EXPECT_EQ(ed.value(), board);
+    type->setCurrentIndex(1);  // the rig has another board too
+    EXPECT_EQ(ed.value()["type"], "aprilgrid");
+    EXPECT_FALSE(ed.value().contains("col_spacing_m") || ed.by_distances());
+    type->setCurrentIndex(0);
+    EXPECT_EQ(ed.value(), board);
+  }
+  two->click();  // one size: that of this board, not one that nobody typed
+  EXPECT_EQ(ed.value(), (Json{{"type", "checkerboard"}, {"rows", 8}, {"cols", 9}, {"square_size_m", 0.06001}}));
+  // One size with more digits than the fields show stays one when the second is only opened.
+  ed.set_value({{"type", "checkerboard"}, {"rows", 8}, {"cols", 9}, {"square_size_m", 0.02987}});
+  EXPECT_FALSE(two->isChecked());
+  two->click();
+  EXPECT_EQ(ed.value()["square_size_m"], 0.02987);
+  EXPECT_FALSE(ed.value().contains("col_spacing_m"));
+  ed.set_value(kSquares);
+  EXPECT_FALSE(two->isChecked());
+  EXPECT_EQ(ed.value(), kSquares);
+}
+
+// With as many rows as columns two sizes cannot be told apart in a picture. It is said where it is typed, and it is not taken for a square board.
+TEST(TargetPicture, TwoSquareSizesWithAsManyRowsAsColumnsAreRefused) {
   ui_test::App app;
   put_on_look();
   CollectSettings s;
   s.target = kTwoSizes;
   CollectSettingsDialog dialog(s);
   dialog.show();
-  QApplication::processEvents();
   auto* ed = dialog.findChild<TargetEditor*>();
-  auto* picture = dialog.findChild<TargetPicture*>("target_picture");
-  auto* words = dialog.findChild<QLabel*>("target_two_sizes");
-  auto *rows = ed->findChild<QSpinBox*>("target_rows"), *cols = ed->findChild<QSpinBox*>("target_cols");
-  auto* type = ed->findChild<QComboBox*>();
-  const QString says = "two square sizes: 478.0 x 420.0 mm between the outermost inner corners";
-  EXPECT_EQ(dialog.value().target, kTwoSizes);
-  ASSERT_TRUE(words->isVisible());
-  EXPECT_EQ(words->text(), says + "; load a board file to change it");
-  EXPECT_TRUE(rows->value() == 8 && cols->value() == 9 && !rows->isEnabled() && !cols->isEnabled());
-  EXPECT_FALSE(picture->look().stated);
-  EXPECT_TRUE(texts(*picture).join(" ").contains(says)) << texts(*picture).join(" | ").toStdString();
-  EXPECT_FALSE(BoardLook::of(kTwoSizes).stated);
-  EXPECT_EQ(BoardLook::words(kTwoSizes), "Checkerboard, 8 × 9 inner corners, " + says);
-  EXPECT_EQ(BoardLook::words(kSquares), "Checkerboard, 6 × 9 inner corners, 30 mm squares");
-  EXPECT_EQ(BoardLook::words(kGrid), "AprilGrid, 6 × 6 tags of 66 mm");
-  keep("settings_two_sizes", dialog);
-  for (auto* field : ed->findChildren<QAbstractSpinBox*>()) {
-    if (type->currentIndex() == 0 && field->isVisible()) EXPECT_FALSE(field->isEnabled());
-  }
-  type->setCurrentIndex(1);  // the rig has another board too
-  EXPECT_EQ(ed->value()["type"], "aprilgrid");
-  EXPECT_FALSE(ed->value().contains("col_spacing_m"));
-  type->setCurrentIndex(0);
+  auto* why = ed->findChild<QLabel*>("target_refused");
+  auto* rows = ed->findChild<QSpinBox*>("target_rows");
+  auto* ok = dialog.findChild<QDialogButtonBox*>()->button(QDialogButtonBox::Ok);
+  EXPECT_TRUE(ok->isEnabled() && !why->isVisible());
+  rows->setValue(9);
+  EXPECT_FALSE(ok->isEnabled());
+  ASSERT_TRUE(why->isVisible());
+  EXPECT_TRUE(why->text().contains("more corners one way") && why->toolTip().contains("as many rows as columns")) << why->text().toStdString();
+  EXPECT_FALSE(targets::from_json(ed->value()).ok());  // whoever is handed it refuses it too
+  EXPECT_TRUE(ed->value().contains("col_spacing_m"));
+  QApplication::processEvents();
+  keep("settings_two_refused", dialog);
+  ed->findChild<QToolButton*>("target_two")->click();
+  EXPECT_TRUE(ok->isEnabled() && !why->isVisible());  // a square board may have them
+  ed->findChild<QToolButton*>("target_two")->click();
+  EXPECT_FALSE(ok->isEnabled());
+  rows->setValue(8);
+  EXPECT_TRUE(ok->isEnabled() && !why->isVisible());
   EXPECT_EQ(ed->value(), kTwoSizes);
-  ed->set_value(kSquares);
-  EXPECT_TRUE(rows->isEnabled() && cols->isEnabled() && !words->isVisible());
-  EXPECT_EQ(ed->value(), kSquares);
 }
 
 // In the settings of the simple page: what is typed is drawn at once.

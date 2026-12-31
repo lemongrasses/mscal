@@ -804,17 +804,27 @@ TEST_F(GuiSimple, TwoStoredBoardsAreAskedAboutBeforeAnythingIsCollected) {
   int asked = 0;
   const auto answer = [&](const QString& with) {
     on_modal([&, with](QWidget* m) {
-      auto* q = qobject_cast<QMessageBox*>(m);
-      ASSERT_NE(q, nullptr);
+      ASSERT_EQ(m->objectName(), "which_board");
       ++asked;
-      const std::string text = q->text().toStdString();
+      QStringList says;
+      for (auto* p : m->findChildren<TargetPicture*>()) says << p->toolTip();
+      EXPECT_TRUE(says.contains("Checkerboard, 6 × 9 inner corners, 30 mm squares")) << says.join(" | ").toStdString();
+      EXPECT_TRUE(says.contains("Checkerboard, 8 × 9 inner corners, 478 mm along the 9 and 420 mm along the 8")) << says.join(" | ").toStdString();
+      // Both drawn, and measured the same way.
+      const auto pictures = m->findChildren<TargetPicture*>();
+      ASSERT_EQ(pictures.size(), 2);
+      const auto drawn = [&](int i) {
+        QStringList all;
+        for (const auto& w : pictures[i]->written()) all << w.text;
+        return all;
+      };
+      EXPECT_TRUE(drawn(0).contains("240 mm") && drawn(0).contains("150 mm")) << drawn(0).join(" | ").toStdString();
+      EXPECT_TRUE(drawn(1).contains("478 mm") && drawn(1).contains("420 mm")) << drawn(1).join(" | ").toStdString();
+      if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) m->grab().save(QString("%1/two_boards.png").arg(dir));
       QAbstractButton* press = nullptr;
-      for (auto* x : q->buttons()) {
+      for (auto* x : m->findChildren<QAbstractButton*>()) {
         if (x->text().contains(with)) press = x;
       }
-      EXPECT_TRUE(text.find("First: Checkerboard, 6 × 9 inner corners, 30 mm squares") != std::string::npos) << text;
-      EXPECT_TRUE(text.find("Second: Checkerboard, 8 × 9 inner corners, two square sizes: 478.0 x 420.0 mm") != std::string::npos) << text;
-      if (const char* dir = std::getenv("MSCAL_GUI_SHOTS"); dir && *dir) q->grab().save(QString("%1/two_boards.png").arg(dir));
       ASSERT_NE(press, nullptr);
       press->click();
     });

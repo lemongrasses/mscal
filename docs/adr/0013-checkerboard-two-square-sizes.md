@@ -1,6 +1,6 @@
 # ADR-0013: A checkerboard with two square sizes, and how it is stored
 
-**Status:** Design accepted by the managing session, 2026-12-31, with four changes, which are in this text. Part 1 (all but the page's fields and the board's picture) was built the same evening.
+**Status:** Design accepted by the managing session, 2026-12-31, with four changes, which are in this text. Part 1 (all but the page's fields and the board's picture) was built the same evening, part 2 (those) after it.
 **Why:** prints are often not the same scale both ways. The rig's checkerboard is 478 x 420 mm, not 480 x 420 ([measured](../evidence/checkerboard_measured_result.md)), and the program refuses to be told. This takes the board's fault out of fx against fy. It does **not** mend the focal length ([KI-63](../known-issues.md)).
 
 ## In short
@@ -61,7 +61,7 @@ Not built here. If a later version stores a bend (a few numbers, mm), it goes in
 - Back on the new version the records are all there, `page_board.json` too, and the page asks once which board counts.
 - A two-size run that was cut off loses its settings in rc1 (above). This belongs in the installation guide's way back as well.
 
-## Until the page can edit it (part 2)
+## Until the page can edit it (part 1 only; replaced by part 2 below)
 
 - The page may hold such a board and collect with it. Counts and sizes are locked and say "two square sizes: 478.0 x 420.0 mm between the outermost inner corners; load a board file to change it". The kind of board stays free, because the rig uses the AprilGrid too.
 - The fields hand the board back untouched. Without that they would add `square_size_m`.
@@ -101,3 +101,15 @@ research solve. So the board is used as meant, and the difference is which pictu
 - It refused the new records with words, adopted the square result again and validated it. No existing record and no `page_board.json` changed.
 - On a copy with a two-size run that was cut off, it closed that run as "aborted" with empty settings and without the name of its task, as in the trial above.
 - The new program then read everything again and adopted the two-size result. It closes a cut-off two-size run of its own with its settings.
+
+## Part 2 as built (2026-12-31)
+
+No stored form changed.
+
+- **Typing:** a square board looks as before, with one small button beside its size. It opens the two distances, "Along the 9 corners [mm]" and "Along the 8 corners [mm]".
+- A distance that was typed or loaded stays when a count is corrected: it is what the ruler said. One that was not follows the square size.
+- What was loaded and not touched is handed back to the last digit. Two equal sizes become one again by themselves; closing the second size does it too.
+- **As many rows as columns:** said beside the fields. OK in the settings cannot be pressed, and the task page makes no task of it.
+- **Drawn** in its real proportions, with the two distances as lines from the first inner corner to the last. The size of the whole print is not given, because nobody measured it.
+- **Two boards stored:** both are shown as pictures, both measured between the corners, with a button under each. Neither is suggested.
+- A test keeps `board_fields()` in `model` in step with what `targets::to_json` writes.

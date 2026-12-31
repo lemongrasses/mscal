@@ -5,6 +5,8 @@ Start **mscal** from the menu, or `mscal-gui` in a terminal. Results and recordi
 1. **1 Camera.** Press **Start collecting**. The first time, say which board you have (inner corners, not squares, for a
    checkerboard). It is drawn beside the form as you type it: count its squares or tags on the real board, and hold a ruler to the size
    that is written under it. With a wrong count a checkerboard is rarely found or not at all, and an AprilGrid is found but does not fit: the count matters.
+   If the ruler finds another scale one way than the other, press the small button with the measured board beside the square size and type the two
+   distances the picture then shows, from the first inner corner to the last ([more](getting-started.md)).
    Show the board in the middle, in every corner, near, far and tilted, and hold it still for a moment each time. Pictures are taken
    by themselves; the page says what to do next. Every picture is recorded (about 2 GB a
    minute from a large camera) and the best ones are chosen when you stop, so stop when it is enough.

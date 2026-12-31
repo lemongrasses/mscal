@@ -214,7 +214,7 @@ CollectSettingsDialog::CollectSettingsDialog(const CollectSettings& s, QWidget* 
   picture_->setObjectName("target_picture");
   pl->addWidget(picture_);
   beside->addWidget(look);
-  const auto draw = [this, look] { picture_->set_target(target_->value()), look->setTitle(picture_->question()); };
+  const auto draw = [this, look] { picture_->set_target(target_->value(), target_->by_distances()), look->setTitle(picture_->question()); };
   connect(target_, &TargetEditor::changed, this, draw);
   draw();
 
@@ -279,6 +279,9 @@ CollectSettingsDialog::CollectSettingsDialog(const CollectSettings& s, QWidget* 
   connect(buttons, &QDialogButtonBox::accepted, this, &QDialog::accept);
   connect(buttons, &QDialogButtonBox::rejected, this, &QDialog::reject);
   all->addWidget(buttons);
+  const auto can_be_used = [this, ok = buttons->button(QDialogButtonBox::Ok)] { ok->setEnabled(target_->refused().isEmpty()); };
+  connect(target_, &TargetEditor::changed, this, can_be_used);
+  can_be_used();
 }
 
 CollectSettings CollectSettingsDialog::value() const {
@@ -852,15 +855,34 @@ bool SimplePage::ask_for_board() {
                                 QMessageBox::Ok | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Ok;
   }
   if (settings_.ask.both.empty()) return true;
-  QMessageBox q(QMessageBox::Question, "Which board is on the rig?", "Two boards are stored. Which one is on the rig?\n\nFirst: " + BoardLook::words(settings_.ask.both[0]) + "\n\nSecond: " + BoardLook::words(settings_.ask.both[1]),
-                QMessageBox::Cancel, this);
-  std::vector<QAbstractButton*> buttons;
-  for (const char* which : {"The first", "The second"}) buttons.push_back(q.addButton(which, QMessageBox::AcceptRole));
-  q.setDefaultButton(QMessageBox::Cancel);
-  q.exec();
-  const auto chosen = std::find(buttons.begin(), buttons.end(), q.clickedButton());
-  if (chosen == buttons.end()) return false;
-  settings_.target = settings_.ask.both[static_cast<std::size_t>(chosen - buttons.begin())];
+  // Both are drawn and measured the same way, between the corners: often they differ in nothing else.
+  QDialog q(this);
+  q.setObjectName("which_board");
+  q.setWindowTitle("Which board is on the rig?");
+  auto* all = new QVBoxLayout(&q);
+  all->addWidget(new QLabel("Two boards are stored. Which one is on the rig?"));
+  auto* both = new QHBoxLayout;
+  all->addLayout(both, 1);
+  int chosen = -1;
+  for (int i = 0; i < 2; ++i) {
+    const Json& board = settings_.ask.both[static_cast<std::size_t>(i)];
+    auto* one = new QVBoxLayout;
+    auto* picture = new TargetPicture;
+    picture->set_target(board, true);
+    picture->setToolTip(BoardLook::words(board));
+    auto* press = new QPushButton(i == 0 ? "The first" : "The second");
+    press->setAutoDefault(false);
+    connect(press, &QPushButton::clicked, &q, [&q, &chosen, i] { chosen = i, q.accept(); });
+    one->addWidget(picture, 1), one->addWidget(press);
+    both->addLayout(one, 1);
+  }
+  auto* none = new QDialogButtonBox(QDialogButtonBox::Cancel);
+  none->button(QDialogButtonBox::Cancel)->setDefault(true);
+  connect(none, &QDialogButtonBox::rejected, &q, &QDialog::reject);
+  all->addWidget(none);
+  none->button(QDialogButtonBox::Cancel)->setFocus();  // neither board is suggested
+  if (q.exec() != QDialog::Accepted || chosen < 0) return false;
+  settings_.target = settings_.ask.both[static_cast<std::size_t>(chosen)];
   settings_.ask = {};
   if (auto s = settings_.save(*engine_); !s.ok()) {
     show_error(this, s.error());

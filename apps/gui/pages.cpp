@@ -799,6 +799,7 @@ void TaskPage::open_capture() {
 
 void TaskPage::save_task() {
   if (!engine_) return;
+  if (const QString why = target_->refused(); target_->isVisibleTo(this) && !why.isEmpty()) return show_error(this, make_error("gui.input", ss(why)));
   // Start from the task's settings so ones without a form field (e.g. frames from the capture window)
   // are kept; the forms overwrite what they show.
   Json settings = Json::object();

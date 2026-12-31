@@ -101,9 +101,12 @@ Check the parts only you know:
   An AprilGrid tag that is partly outside the picture can be read with false corners. `edgeMarginPx: 4` in the board file leaves out
   every tag with a corner nearer than 4 px to the edge of the picture; whole tags there are lost too. Without the line every tag is used.
   Give the line the same indentation as the others; otherwise it is ignored without a word.
-  A checkerboard whose squares are **not square** is loaded from a file too: `colSpacingMeters` (from one column of corners to the next) and
+  A checkerboard whose squares are **not square** (many prints are not to the same scale both ways): press the small button with the measured board
+  beside the square size and type the two distances between the outermost inner corners, by ruler. The picture in the simple page's settings shows where it goes.
+  This keeps the board's own fault out of fx against fy; it does not make the focal length right (KI-63).
+  From a file it is `colSpacingMeters` (from one column of corners to the next) and
   `rowSpacingMeters` (from one row to the next) instead of `squareSizeMeters`. Measure between the outermost inner corners and divide: 478 mm
-  along 9 corners is 0.05975. It needs more corners one way than the other. The form shows such a board and does not change it.
+  along 9 corners is 0.05975. It needs more corners one way than the other.
   If another task already uses the same recording or camera, its target is copied.
 - **Settings**: e.g. `pinhole-equi` for a wide-angle lens.
   The mouse wheel scrolls the page; it changes a number or a choice only after you click into it.

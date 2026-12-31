@@ -34,10 +34,9 @@ BoardLook BoardLook::of(const Json& target) {
   if (!target.is_object()) return b;
   const auto t = targets::from_json(target);
   if (!t.ok()) return b.why = qs(t.error().message), b;
-  if (const QString two = two_sizes(target); !two.isEmpty()) return b.why = "Not drawn: " + two + ".", b;  // never as a square board
   b.stated = true;
   if (const auto* c = std::get_if<targets::Checkerboard>(&t.value())) {
-    b.across = c->cols + 1, b.down = c->rows + 1, b.unit_mm = 1000 * c->square_size_m;
+    b.across = c->cols + 1, b.down = c->rows + 1, b.unit_mm = 1000 * c->col_m(), b.tall = c->row_m() / c->col_m();
   } else if (const auto* a = std::get_if<targets::AprilGrid>(&t.value())) {
     b.kind = Kind::Tags, b.across = a->tag_cols, b.down = a->tag_rows, b.unit_mm = 1000 * a->tag_size_m;
     b.gap = a->tag_spacing, b.border = a->tag_border_bits;
@@ -47,20 +46,13 @@ BoardLook BoardLook::of(const Json& target) {
   return b;
 }
 
-QString BoardLook::two_sizes(const Json& target) {
-  const auto t = targets::from_json(target);
-  const auto* c = t.ok() ? std::get_if<targets::Checkerboard>(&t.value()) : nullptr;
-  if (!c || !c->two_sizes()) return {};
-  return QString("two square sizes: %1 x %2 mm between the outermost inner corners")
-      .arg(1000 * (c->cols - 1) * c->col_m(), 0, 'f', 1).arg(1000 * (c->rows - 1) * c->row_m(), 0, 'f', 1);
-}
-
 QString BoardLook::words(const Json& target) {
   const auto t = targets::from_json(target);
   if (!t.ok()) return "a board that cannot be read";
   if (const auto* c = std::get_if<targets::Checkerboard>(&t.value())) {
-    const QString two = two_sizes(target);
-    return QString("Checkerboard, %1 × %2 inner corners, ").arg(c->rows).arg(c->cols) + (two.isEmpty() ? mm(1000 * c->square_size_m) + " mm squares" : two);
+    const BoardLook b = of(target);
+    return "Checkerboard, " + b.count() + ", " +
+           (c->two_sizes() ? QString("%1 along the %2 and %3 along the %4").arg(b.along_cols()).arg(c->cols).arg(b.along_rows()).arg(c->rows) : mm(b.unit_mm) + " mm squares");
   }
   if (const auto* a = std::get_if<targets::AprilGrid>(&t.value())) {
     return QString("AprilGrid, %1 × %2 tags of %3 mm").arg(a->tag_rows).arg(a->tag_cols).arg(mm(1000 * a->tag_size_m));
@@ -69,7 +61,7 @@ QString BoardLook::words(const Json& target) {
 }
 
 double BoardLook::wide() const { return across + (kind == Kind::Tags ? (across - 1) * gap : 0); }
-double BoardLook::high() const { return down + (kind == Kind::Tags ? (down - 1) * gap : 0); }
+double BoardLook::high() const { return kind == Kind::Tags ? down + (down - 1) * gap : down * tall; }
 // The paper around the print; the small squares of a grid lie outside its tags.
 double BoardLook::margin() const { return 0.095 * std::max(wide(), high()) + (kind == Kind::Tags ? gap : 0); }
 
@@ -80,8 +72,11 @@ QString BoardLook::count() const {
 }
 
 QString BoardLook::size() const {
-  return !stated || kind == Kind::Several ? QString() : QString("%1 × %2 mm").arg(mm(high() * unit_mm), mm(wide() * unit_mm));
+  return !stated || kind == Kind::Several || tall != 1 ? QString() : QString("%1 × %2 mm").arg(mm(high() * unit_mm), mm(wide() * unit_mm));
 }
+
+QString BoardLook::along_cols() const { return stated && kind == Kind::Squares ? mm((across - 2) * unit_mm) + " mm" : QString(); }
+QString BoardLook::along_rows() const { return stated && kind == Kind::Squares ? mm((down - 2) * tall * unit_mm) + " mm" : QString(); }
 
 void BoardLook::draw(QPainter& g, const Paper& on, bool pattern) const {
   const double x0 = -wide() / 2, y0 = -high() / 2;
@@ -104,7 +99,7 @@ void BoardLook::draw(QPainter& g, const Paper& on, bool pattern) const {
   g.setBrush(kDark);
   if (kind != Kind::Tags) {
     for (int r = 0; r < down; ++r) {
-      for (int c = r % 2; c < across; c += 2) g.drawPolygon(quad(x0 + c, y0 + r, x0 + c + 1, y0 + r + 1));
+      for (int c = r % 2; c < across; c += 2) g.drawPolygon(quad(x0 + c, y0 + r * tall, x0 + c + 1, y0 + (r + 1) * tall));
     }
     return g.restore();
   }
@@ -140,7 +135,7 @@ void BoardLook::draw(QPainter& g, const Paper& on, bool pattern) const {
 void BoardLook::draw_caption(QPainter& g, const QPointF& foot, double room, const QFont& type) const {
   if (count().isEmpty()) return;
   const auto wide = [](const QString& text, const QFont& f) { return QFontMetricsF(f).horizontalAdvance(text) + 0.8 * QFontMetricsF(f).height(); };
-  const QString both = count() + ", " + size(), text = wide(both, type) <= 0.75 * room ? both : count();
+  const QString both = size().isEmpty() ? count() : count() + ", " + size(), text = wide(both, type) <= 0.75 * room ? both : count();
   QFont f = type;  // smaller where it has to be, but not so small that nobody can read it
   if (const double all = wide(text, f); 0.65 * all > room) return;
   else if (all > room) f.setPointSizeF(f.pointSizeF() * room / all);
@@ -159,13 +154,14 @@ TargetPicture::TargetPicture(QWidget* parent) : QWidget(parent) {
   setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
 }
 
-void TargetPicture::set_target(const Json& target) {
-  look_ = BoardLook::of(target);
+void TargetPicture::set_target(const Json& target, bool by_distances) {
+  look_ = BoardLook::of(target), by_distances_ = by_distances;
   update();
 }
 
 QString TargetPicture::question() const {
   if (!look_.stated) return "Your board";
+  if (between_corners()) return "Is this your board? Count and measure it.";
   return look_.kind == BoardLook::Kind::Squares ? "Is this your board? Count its squares." : look_.kind == BoardLook::Kind::Tags ? "Is this your board? Count its tags." : "Are these your boards?";
 }
 
@@ -175,7 +171,13 @@ std::vector<TargetPicture::Line> TargetPicture::lines() const {
   if (!b.stated) return {{b.why, kQuiet}};
   const QString unit = mm(b.unit_mm) + " mm";
   switch (b.kind) {
-    case BoardLook::Kind::Squares:  // the corners in the colour they are drawn in
+    case BoardLook::Kind::Squares:
+      if (between_corners()) {
+        return {{b.count(), kOrange, true}, {QString("%1 × %2").arg(b.down).arg(counted(b.across, "square", "squares")), kWords, true},
+                {"between the outermost corners", kQuiet},
+                {b.tall == 1 ? "each square " + unit : "squares " + unit + " wide, " + mm(b.tall * b.unit_mm) + " high", kQuiet}};
+      }
+      // the corners in the colour they are drawn in
       return {{b.count(), kOrange, true}, {QString("%1 × %2").arg(b.down).arg(counted(b.across, "square", "squares")), kWords, true}, {b.size(), kWords, true}, {"each square " + unit, kQuiet}};
     case BoardLook::Kind::Tags:
       return {{b.count(), kWords, true}, {b.size(), kWords, true}, {"from the first tag to the last", kQuiet}, {"tag " + unit + ", gap " + mm(b.gap * b.unit_mm) + " mm", kQuiet}};
@@ -207,9 +209,12 @@ TargetPicture::Places TargetPicture::places() const {
   std::reverse(p.written.begin(), p.written.end());
   const QRectF room(pad, pad, w - 2 * pad, bottom - 2 * pad);
   if (look_.kind == BoardLook::Kind::Several || !look_.stated) return p.board = room, p;
-  // The counts along the two sides, as the form has them: columns above, rows at the left.
+  // The counts along the two sides, as the form has them: columns above, rows at the left. Or the two distances, in the corners' colour.
+  const bool measured = between_corners();
+  if (measured) large.setPointSizeF(1.2 * font().pointSizeF());
   const QFontMetricsF m(large);
-  const QString above = QString::number(look_.across), beside = QString::number(look_.down);
+  const QString above = measured ? look_.along_cols() : QString::number(look_.across), beside = measured ? look_.along_rows() : QString::number(look_.down);
+  const QColor ink = measured ? kOrange : kWords;
   const double left = m.horizontalAdvance(beside) + 6 + kMeasure, top = m.height() + kMeasure;
   const QRectF inner = room.adjusted(left, top, 0, 0);
   const double wide = look_.wide() + 2 * look_.margin(), high = look_.high() + 2 * look_.margin();
@@ -218,8 +223,8 @@ TargetPicture::Places TargetPicture::places() const {
   const QSizeF size(k * wide, k * high);
   p.board = QRectF(QPointF(room.left() + (room.width() - left - size.width()) / 2 + left, room.top() + (room.height() - top - size.height()) / 2 + top), size);
   p.unit = k;
-  p.written.push_back({QRectF(p.board.center().x() - m.horizontalAdvance(above) / 2 - 1, p.board.top() - kMeasure - m.height(), m.horizontalAdvance(above) + 2, m.height()), above, large, kWords});
-  p.written.push_back({QRectF(p.board.left() - left, p.board.center().y() - m.height() / 2, m.horizontalAdvance(beside) + 2, m.height()), beside, large, kWords});
+  p.written.push_back({QRectF(p.board.center().x() - m.horizontalAdvance(above) / 2 - 1, p.board.top() - kMeasure - m.height(), m.horizontalAdvance(above) + 2, m.height()), above, large, ink});
+  p.written.push_back({QRectF(p.board.left() - left, p.board.center().y() - m.height() / 2, m.horizontalAdvance(beside) + 2, m.height()), beside, large, ink});
   return p;
 }
 
@@ -253,19 +258,26 @@ void TargetPicture::paintEvent(QPaintEvent*) {
   const QPointF middle = p.board.center();
   const BoardLook::Paper on = [&](double x, double y) { return middle + p.unit * QPointF(x, y); };
   look_.draw(g, on);
-  // What is counted, from its first edge to its last.
-  const QPointF a = on(-look_.wide() / 2, -look_.high() / 2), b = on(look_.wide() / 2, look_.high() / 2);
+  // What is counted, from its first edge to its last; or where the ruler goes, from the first inner corner to the last.
+  const bool measured = between_corners();
+  const double in = measured ? 1 : 0;  // squares
+  const QPointF a = on(in - look_.wide() / 2, in * look_.tall - look_.high() / 2), b = on(look_.wide() / 2 - in, look_.high() / 2 - in * look_.tall);
   const double up = p.board.top() - kMeasure / 2, side = p.board.left() - kMeasure / 2, tick = 4;
-  g.setPen(QPen(kWords, 1.5)), g.setBrush(Qt::NoBrush);
+  if (measured) {  // from the corners out to the lines
+    g.setPen(QPen(kOrange, 1.5));
+    for (const double x : {a.x(), b.x()}) g.drawLine(QPointF(x, a.y()), QPointF(x, up));
+    for (const double y : {a.y(), b.y()}) g.drawLine(QPointF(a.x(), y), QPointF(side, y));
+  }
+  g.setPen(QPen(measured ? kOrange : kWords, measured ? 2 : 1.5)), g.setBrush(Qt::NoBrush);
   g.drawLine(QPointF(a.x(), up), QPointF(b.x(), up)), g.drawLine(QPointF(side, a.y()), QPointF(side, b.y()));
   for (const double x : {a.x(), b.x()}) g.drawLine(QPointF(x, up - tick), QPointF(x, up + tick));
   for (const double y : {a.y(), b.y()}) g.drawLine(QPointF(side - tick, y), QPointF(side + tick, y));
   // The inner corners are what the form asks for. Not green: that says found.
-  if (look_.kind == BoardLook::Kind::Squares && p.unit >= 6) {
+  if (const double cell = p.unit * std::min(1.0, look_.tall); look_.kind == BoardLook::Kind::Squares && cell >= 6) {
     g.setPen(QPen(Qt::white, 1)), g.setBrush(kOrange);
-    const double dot = std::clamp(0.16 * p.unit, 2.0, 4.5);
+    const double dot = std::clamp(0.16 * cell, 2.0, 4.5);
     for (int r = 1; r < look_.down; ++r) {
-      for (int c = 1; c < look_.across; ++c) g.drawEllipse(on(c - look_.across / 2.0, r - look_.down / 2.0), dot, dot);
+      for (int c = 1; c < look_.across; ++c) g.drawEllipse(on(c - look_.across / 2.0, (r - look_.down / 2.0) * look_.tall), dot, dot);
     }
   }
 }

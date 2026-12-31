@@ -11,19 +11,24 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMessageBox>
+#include <QPainter>
 #include <QPushButton>
+#include <QSignalBlocker>
 #include <QSpinBox>
 #include <QSplitter>
 #include <QStackedWidget>
 #include <QTableWidget>
+#include <QToolButton>
 #include <QVBoxLayout>
 
+#include <cmath>
 #include <functional>
 #include <set>
 
 #include "gui.hpp"
 #include "look.hpp"
 #include "mscal/data/pixel_format.hpp"
+#include "mscal/targets/target.hpp"
 
 namespace mscal::gui {
 
@@ -57,6 +62,7 @@ class ShortSpinBox : public QDoubleSpinBox {
   QString textFromValue(double value) const override {
     QString s = QDoubleSpinBox::textFromValue(value);
     for (int more = decimals() - least_; more > 0 && s.endsWith(locale().zeroDigit()); --more) s.chop(1);
+    if (s.endsWith(locale().decimalPoint())) s.chop(1);
     return s;
   }
 
@@ -77,6 +83,28 @@ QSpinBox* ispin(int lo, int hi) {
   s->setRange(lo, hi);
   return s;
 }
+
+// A board with a measure along two of its sides.
+QIcon two_sizes_sign(const QColor& ink) {
+  constexpr double kDpr = 2;
+  QPixmap p(static_cast<int>(20 * kDpr), static_cast<int>(20 * kDpr));
+  p.setDevicePixelRatio(kDpr);
+  p.fill(Qt::transparent);
+  QPainter g(&p);
+  g.setRenderHint(QPainter::Antialiasing);
+  g.setPen(QPen(ink, 1.5));
+  g.drawLine(QPointF(7, 2.5), QPointF(19, 2.5)), g.drawLine(QPointF(2.5, 7), QPointF(2.5, 19));
+  for (const double at : {7.0, 19.0}) g.drawLine(QPointF(at, 0.5), QPointF(at, 4.5)), g.drawLine(QPointF(0.5, at), QPointF(4.5, at));
+  for (int r = 0; r < 3; ++r) {
+    for (int c = r % 2; c < 3; c += 2) g.fillRect(QRectF(7 + 4 * c, 7 + 4 * r, 4, 4), ink);
+  }
+  return QIcon(p);
+}
+
+// A length worked out from a typed one, without the digits that only the division made: 0.06, not 0.060000000000000005.
+double neat(double metres) { return std::round(metres * 1e12) / 1e12; }
+
+constexpr double kSameSize = 1e-9;  // [m] as targets::from_json takes two sizes for one
 
 }  // namespace
 
@@ -102,12 +130,30 @@ TargetEditor::TargetEditor(QWidget* parent) : QWidget(parent) {
   cb_square_ = dspin(0.001, 1.0, 5, 0.005, 4);
   cbf->addRow("Inner corners (rows)", cb_rows_);
   cbf->addRow("Inner corners (cols)", cb_cols_);
-  cbf->addRow("Square size [m]", cb_square_);
-  two_sizes_ = new QLabel;
-  two_sizes_->setObjectName("target_two_sizes");
-  two_sizes_->setWordWrap(true);
-  two_sizes_->hide();
-  cbf->addRow(two_sizes_);
+  two_ = new QToolButton;
+  two_->setObjectName("target_two");
+  two_->setCheckable(true);
+  two_->setIcon(two_sizes_sign(palette().color(QPalette::ButtonText)));
+  two_->setIconSize({20, 20});
+  two_->setAccessibleName("Two square sizes");
+  two_->setToolTip("For a print that is not to the same scale both ways: type its two distances, with a ruler from the first inner corner to the last.\n"
+                   "Press again for one square size.");
+  along_cols_ = dspin(1, 100000, 2, 0.5, 0);
+  along_rows_ = dspin(1, 100000, 2, 0.5, 0);
+  along_cols_->setObjectName("target_along_cols"), along_rows_->setObjectName("target_along_rows");
+  size_label_ = new QLabel, rows_label_ = new QLabel;
+  auto* sizes = new QWidget;
+  auto* sl = new QHBoxLayout(sizes);
+  sl->setContentsMargins(0, 0, 0, 0);
+  sl->addWidget(cb_square_, 1), sl->addWidget(along_cols_, 1), sl->addWidget(two_);
+  size_label_->setBuddy(sizes);
+  cbf->addRow(size_label_, sizes);
+  cbf->addRow(rows_label_, along_rows_);
+  refused_ = new QLabel;
+  refused_->setObjectName("target_refused");
+  refused_->setWordWrap(true);
+  refused_->setStyleSheet("color: #b06000; font-weight: bold;");
+  cbf->addRow(refused_);
   auto* ag = new QWidget;
   auto* agf = new QFormLayout(ag);
   ag_rows_ = ispin(1, 50);
@@ -160,9 +206,19 @@ TargetEditor::TargetEditor(QWidget* parent) : QWidget(parent) {
   const auto tell = [this] {
     if (!loading_) emit changed();
   };
+  // Before it is told: the two distances and what they are called follow the counts and the square size.
+  for (auto* x : {cb_rows_, cb_cols_}) connect(x, qOverload<int>(&QSpinBox::valueChanged), this, [this] { show_sizes(); });
+  connect(cb_square_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this] {
+    if (!loading_) across_ = down_ = {};  // the size of a square is said now
+    show_sizes();
+  });
+  connect(along_cols_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double mm) { type_distance(across_, cb_cols_->value(), mm); });
+  connect(along_rows_, qOverload<double>(&QDoubleSpinBox::valueChanged), this, [this](double mm) { type_distance(down_, cb_rows_->value(), mm); });
+  connect(two_, &QToolButton::toggled, this, [this] { show_sizes(); });
+  connect(two_, &QToolButton::toggled, this, tell);
   for (auto* x : {type_, ag_corners_}) connect(x, qOverload<int>(&QComboBox::currentIndexChanged), this, tell);
   for (auto* x : {cb_rows_, cb_cols_, ag_rows_, ag_cols_, ag_border_, set_min_corners_}) connect(x, qOverload<int>(&QSpinBox::valueChanged), this, tell);
-  for (auto* x : {cb_square_, ag_size_, ag_spacing_, set_square_}) connect(x, qOverload<double>(&QDoubleSpinBox::valueChanged), this, tell);
+  for (auto* x : {cb_square_, along_cols_, along_rows_, ag_size_, ag_spacing_, set_square_}) connect(x, qOverload<double>(&QDoubleSpinBox::valueChanged), this, tell);
   set_value(Json{{"type", "checkerboard"}, {"rows", 6}, {"cols", 9}, {"square_size_m", 0.03}});
 }
 
@@ -186,22 +242,56 @@ void TargetEditor::set_value(const Json& j) {
     type_->setCurrentIndex(0);
     cb_rows_->setValue(j.value("rows", 6));
     cb_cols_->setValue(j.value("cols", 9));
-    cb_square_->setValue(j.value("square_size_m", 0.03));
+    const double col = j.value("col_spacing_m", 0.0), row = j.value("row_spacing_m", 0.0);
+    const bool two = col > 0 && row > 0 && std::abs(col - row) > kSameSize;
+    const auto side = [&](double spacing, int corners) { return two ? Side{true, spacing * (corners - 1), corners, spacing} : Side{}; };
+    across_ = side(col, cb_cols_->value()), down_ = side(row, cb_rows_->value());
+    cb_square_->setValue(j.value("square_size_m", row > 0 ? row : 0.03));
+    two_->setChecked(two);
+    show_sizes();
   }
-  const bool two = two_sizes();
-  if (two) two_sizes_->setText(BoardLook::two_sizes(j) + "; load a board file to change it");
-  two_sizes_->setVisible(two);
-  cb_rows_->setEnabled(!two), cb_cols_->setEnabled(!two);
-  cb_square_->setVisible(!two);
-  static_cast<QFormLayout*>(stack_->widget(0)->layout())->labelForField(cb_square_)->setVisible(!two);
   loading_ = false;
   emit changed();
 }
 
-bool TargetEditor::two_sizes() const { return !BoardLook::two_sizes(loaded_).isEmpty(); }
+double TargetEditor::spacing(const Side& s, int corners) const {
+  return !s.typed ? cb_square_->value() : corners == s.corners ? s.spacing_m : neat(s.along_m / (corners - 1));
+}
+
+void TargetEditor::type_distance(Side& s, int corners, double mm) {
+  s = {true, mm / 1000, corners, neat(mm / 1000 / (corners - 1))};
+  show_sizes();
+}
+
+bool TargetEditor::by_distances() const { return type_->currentIndex() == 0 && two_->isChecked(); }
+
+QString TargetEditor::refused() const {
+  if (type_->currentIndex() != 0) return {};
+  const auto t = targets::from_json(value());
+  return t.ok() ? QString() : qs(t.error().message);
+}
+
+void TargetEditor::show_sizes() {
+  const bool two = two_->isChecked();
+  const int cols = cb_cols_->value(), rows = cb_rows_->value();
+  cb_square_->setVisible(!two), along_cols_->setVisible(two), along_rows_->setVisible(two), rows_label_->setVisible(two);
+  const auto along = [](int corners) { return QString("Along the %1 corners [mm]").arg(corners); };  // not "long" and "short"
+  size_label_->setText(two ? along(cols) : QString("Square size [m]"));
+  rows_label_->setText(along(rows));
+  const auto show = [&](QDoubleSpinBox* field, const Side& s, int corners) {
+    const double mm = 1000 * (s.typed ? s.along_m : cb_square_->value() * (corners - 1));
+    if (std::abs(field->value() - mm) < 0.005) return;  // it shows that; a number that is being typed is left alone
+    const QSignalBlocker quiet(field);
+    field->setValue(mm);
+  };
+  show(along_cols_, across_, cols), show(along_rows_, down_, rows);
+  const QString why = refused();
+  refused_->setText(why.isEmpty() ? QString() : rows == cols ? QString("⚠ Two sizes need more corners one way") : "⚠ " + why);
+  refused_->setToolTip(why);
+  refused_->setVisible(!why.isEmpty());
+}
 
 Json TargetEditor::value() const {
-  if (type_->currentIndex() == 0 && two_sizes()) return loaded_;
   Json edited;
   if (type_->currentIndex() == 2) {
     edited = {{"type", "checkerboard_set"}, {"square_size_m", set_square_->value()},
@@ -211,11 +301,18 @@ Json TargetEditor::value() const {
               {"tag_size_m", ag_size_->value()}, {"tag_spacing", ag_spacing_->value()},
               {"tag_border_bits", ag_border_->value()}, {"separate_corners", ag_corners_->currentData().toInt()}};
   } else {
-    edited = {{"type", "checkerboard"}, {"rows", cb_rows_->value()}, {"cols", cb_cols_->value()},
-              {"square_size_m", cb_square_->value()}};
+    const int rows = cb_rows_->value(), cols = cb_cols_->value();
+    edited = {{"type", "checkerboard"}, {"rows", rows}, {"cols", cols}};
+    const double col = two_->isChecked() ? spacing(across_, cols) : cb_square_->value(), row = two_->isChecked() ? spacing(down_, rows) : col;
+    if (std::abs(col - row) > kSameSize) {  // with nothing else beside them: what is not known there is refused
+      edited["col_spacing_m"] = col, edited["row_spacing_m"] = row;
+      return edited;
+    }
+    edited["square_size_m"] = row;
   }
   if (loaded_.value("type", "") != edited["type"]) return edited;
   Json out = loaded_;  // keep fields this editor does not show
+  out.erase("col_spacing_m"), out.erase("row_spacing_m");
   if (out.contains("print_decided")) {  // by the program; not any more what is changed here
     Json still = Json::array();
     for (const auto& field : out["print_decided"]) {

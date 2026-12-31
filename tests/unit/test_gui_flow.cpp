@@ -249,6 +249,13 @@ TEST(GuiFlow, WrongTargetAndFailedValidationAreExplainedAndNotAdoptable) {
   next->click();  // Create task…
   QWidget* tasks = w.tabs()->currentWidget();
   auto* target = tasks->findChild<TargetEditor*>();
+  // Two square sizes with as many rows as columns: refused before a task is made of it.
+  target->set_value({{"type", "checkerboard"}, {"rows", 6}, {"cols", 6}, {"col_spacing_m", 0.03}, {"row_spacing_m", 0.031}});
+  QString refused;
+  on_modal([&](QWidget* m) { refused = qobject_cast<QMessageBox*>(m)->text(), m->close(); });
+  button(tasks, "Create task")->click();
+  EXPECT_TRUE(refused.contains("as many rows as columns")) << refused.toStdString();
+  EXPECT_TRUE(fs::is_empty(root / "ws" / "tasks"));
   // Wrong board (5 x 7 inner corners on a 6 x 9 board): no view is detected, the run fails.
   target->set_value({{"type", "checkerboard"}, {"rows", 5}, {"cols", 7}, {"square_size_m", 0.03}});
   button(tasks, "Create task")->click();

@@ -10,6 +10,7 @@
 #include <opencv2/calib3d.hpp>
 #include <opencv2/imgcodecs.hpp>
 
+#include "mscal/model/records.hpp"
 #include "mscal/targets/target.hpp"
 #include "synthetic.hpp"
 #include "tree_path.hpp"
@@ -179,6 +180,24 @@ TEST(Targets, ACheckerboardWithTwoSquareSizes) {
   EXPECT_NE(says(from_json(with)).find("bend_mm"), std::string::npos);
   with = square, with["bend_mm"] = 1.5;  // a square board is read as tolerantly as before
   EXPECT_TRUE(from_json(with).ok());
+}
+
+// The model knows which fields a board's description has (it may not ask this library): with a version 3 one it does not know is refused. One
+// that is written here and is not in its list would make this program refuse its own boards.
+TEST(Targets, EveryFieldThatIsWrittenIsKnownToTheModel) {
+  static_assert(std::variant_size_v<TargetConfig> == 3, "a new kind of board: add it here and to board_fields() in records.cpp");
+  AprilGrid grid;
+  grid.tag_rows = 6, grid.tag_cols = 6, grid.tag_size_m = 0.055, grid.tag_spacing = 0.3, grid.tag_border_bits = 1, grid.separate_corners = 1;
+  grid.border_decided = grid.corners_decided = true;  // says how it was decided too
+  Checkerboard two;
+  two.rows = 8, two.cols = 9, two.col_spacing_m = 0.05975, two.row_spacing_m = 0.06;
+  ASSERT_TRUE(to_json(TargetConfig{grid}).contains("print_decided"));
+  for (const TargetConfig& board : {TargetConfig{Checkerboard{8, 9, 0.06}}, TargetConfig{two}, TargetConfig{grid}, TargetConfig{CheckerboardSet{0.0995, 12}}}) {
+    auto j = to_json(board);
+    EXPECT_EQ(model::unknown_board_field(j), "") << j;
+    j["one_more"] = 1;
+    EXPECT_EQ(model::unknown_board_field(j), "one_more");
+  }
 }
 
 TEST(Targets, AprilGridDetectionIsRotationConsistent) {
