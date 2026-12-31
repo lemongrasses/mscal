@@ -70,4 +70,4 @@ def floor(z, path, seed, f=150., k1=-.2, height=.6, tile=.12, pattern=12., noise
 if __name__ == "__main__":
     z = dict(np.load(sys.argv[2])); path = Path(z); t = z["t"]
     if sys.argv[1] == "real": print(sys.argv[2].split("/")[-1]); print(json.dumps(way_b(z["im"], t, path, float(sys.argv[3])), default=float))
-    else: kw = {a.split("=")[0]: float(a.split("=")[1]) for a in sys.argv[4:]}; f, k1 = kw.get("f", 150.), kw.get("k1", -.2); im = floor(z, path, int(sys.argv[3]), **kw); print("made", sys.argv[3], kw, "true f", f); o = way_b(im, t, path, k1); print(f"  OFF: {100 * (o['f'] / f - 1):+.1f} %")
+    else: kw = {a.split("=")[0]: float(a.split("=")[1]) for a in sys.argv[4:]}; f, k1 = kw.get("f", 150.), kw.get("k1", -.2); im = floor(z, path, int(sys.argv[3]), **{k: v for k, v in kw.items() if k not in ("gyro", "bias")}); path = faulty(z, **kw); print("made", sys.argv[3], kw, "true f", f); o = way_b(im, t, path, k1); print(f"  OFF: {100 * (o['f'] / f - 1):+.1f} %")

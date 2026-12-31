@@ -80,6 +80,8 @@ def whole(im, t, path, say=print, take=True, shares=True):
         m = np.percentile(v, [0, 33, 67, 100]) if name != "left/right" else [-9, 0, 9]; T = [(fit(G[k], t, path, start=b2, k1=b2[1])[0], np.median(v[k])) for k in ((v >= m[j]) & (v <= m[j + 1]) for j in range(len(m) - 1)) if k.sum() > 200]; o["by " + name] = T; say(f"  by {name}: " + ", ".join(f"{q[1]:.2f}: {q[0]:.1f}" for q in T))
     return o
 
+def faulty(z, bias=0., gyro=1., **_):  # the recording with a worse gyro about z: scale, and a bias that comes and goes (the still stretches would take off a constant one), deg/s
+    y = dict(z); I = z["imu"].copy(); I[:, 4] = I[:, 4] * gyro + np.radians(bias) * np.sin(2 * np.pi * (I[:, 0] - I[0, 0]) / 40); y["imu"] = I; return Path(y)
 def made(z, path, seed, f=150., k1=-.2, lever=.4, pattern=12., noise=8., tau=.03, slow=.02, middle=(5., -4.), blur=.7, smear=.02, bias=.0, gyro=1.):
     """An invented scene: a wall all around at distances from 6 to 80 m that change with direction, with texture of every size and vertical edges. The faults: see the arguments (px, m, s, hundredths of a kelvin)."""
     g = np.random.default_rng(seed); W, H = 3600, 1000; T = sum(gaussian_filter(g.standard_normal((H, W)), (s, s), mode="wrap") * s * a for s, a in ((3, 60), (8, 90), (25, 120))); B = np.zeros((H, W))
@@ -94,12 +96,12 @@ def made(z, path, seed, f=150., k1=-.2, lever=.4, pattern=12., noise=8., tau=.03
             for _ in range(4): dist = np.interp(az % (2 * np.pi), np.linspace(0, 2 * np.pi, W, endpoint=False), D, period=2 * np.pi); hx = np.hypot(d[:, 0], d[:, 1]); s = dist / hx; q = p + d * s[:, None]; al = np.arctan2(q[:, 1], q[:, 0]); s = s * dist / np.maximum(np.hypot(q[:, 0], q[:, 1]), 1); q = p + d * s[:, None]; al = np.arctan2(q[:, 1], q[:, 0]); az = al
             el = q[:, 2] / np.interp(al % (2 * np.pi), np.linspace(0, 2 * np.pi, W, endpoint=False), D, period=2 * np.pi); acc = acc + map_coordinates(T, [H / 2 + el * W / 2 / np.pi, (al % (2 * np.pi)) * W / 2 / np.pi], order=1, mode="wrap").reshape(h, w) / 3
         im[i] = gaussian_filter(acc, blur) + F + g.normal(0, noise, (h, w))
-    path.w[:, 2] = path.w[:, 2] * gyro + np.radians(bias); I = z["imu"].copy(); return np.clip(29000 + im, 0, 65535).astype(np.uint16), F
+    return np.clip(29000 + im, 0, 65535).astype(np.uint16), F
 
 if __name__ == "__main__":
     z = dict(np.load(sys.argv[2])); path = Path(z); t = z["t"]
     if sys.argv[1] == "real": print(sys.argv[2].split("/")[-1]); o = whole(z["im"], t, path)
     else:
-        kw = {a.split("=")[0]: float(a.split("=")[1]) for a in sys.argv[4:]}; im, F = made(z, path, int(sys.argv[3]), **kw); f, k1 = kw.get("f", 150.), kw.get("k1", -.2); print("made", sys.argv[3], kw, f"true f {f} k1 {k1} view {view(f, k1, C0 + (5, -4)):.1f}"); o = whole(im, t, path, shares=False); o2 = whole(im, t, path, take=False, shares=False); print(f"  OFF: f {100 * (o['f'] / f - 1):+.1f} %, view {o['view'] - view(f, k1, C0 + (5, -4)):+.1f} deg; without taking the pattern off: {100 * (o2['f'] / f - 1):+.1f} %")
+        kw = {a.split("=")[0]: float(a.split("=")[1]) for a in sys.argv[4:]}; im, F = made(z, path, int(sys.argv[3]), **kw); path = faulty(z, **kw); f, k1 = kw.get("f", 150.), kw.get("k1", -.2); print("made", sys.argv[3], kw, f"true f {f} k1 {k1} view {view(f, k1, C0 + (5, -4)):.1f}"); o = whole(im, t, path, shares=False); o2 = whole(im, t, path, take=False, shares=False); print(f"  OFF: f {100 * (o['f'] / f - 1):+.1f} %, view {o['view'] - view(f, k1, C0 + (5, -4)):+.1f} deg; without taking the pattern off: {100 * (o2['f'] / f - 1):+.1f} %")
         if len(sys.argv) > 9 or "save" in sys.argv: np.save("/dev/shm/made.npy", im)
     print(json.dumps(o, default=float))

@@ -5,80 +5,87 @@
 
 ## Bottom line
 
-- **Focal length 165 +- 5 pixels** (3 %), horizontal field of view about 55 degrees. Two ways agree within 1 %. The rule is met.
-- **Barrel distortion, k1 about -0.26: from one way only, not confirmed.** Not from this data: the middle of the picture, tangential terms.
-- Good for a first projection or as a start value. **Not a calibration:** nothing here passed mscal's acceptance, nothing is to be adopted.
-- A real one needs a recording with a checkerboard of a few large squares and sharp heat edges (below).
+- **Without a board only a rough value: focal length about 165 pixels, +-8 (5 %), more likely lower than higher.** Horizontal field of view about 55 degrees.
+- **By the rule written before, this counts as "not known":** the two ways agree, but one of them missed its made-up test in one of seven cases (3.7 % off, limit 3 %).
+- **Barrel distortion: probably there, k1 about -0.26, from one way only, not confirmed.** Not from this data: the middle of the picture, tangential terms.
+- Nothing here is to be adopted. It can serve as a start value.
+- **With the right recording mscal's step 1 can calibrate this camera** (simulated): focal length within 0.6 %, acceptance passed in 9 of 9. The recipe is below.
 
 ## Without a board (measured on the real recordings)
 
-| Way | 160548 | 161504 | Mean and its error |
+| Way | 160548 | 161504 | Mean and its error by the plan |
 |---|---|---|---|
 | A. Turning: points above the horizon against the gyro | 165.0 | 165.5 | 165.3 +- 2.7 |
 | B. Paving: where the lines meet, against the heading | 165.5 | 163.7 | 164.6 +- 5.1 |
 | C. Two line families at a right angle | not run | not run | open |
 
-- **Error, by the plan:** scatter over blocks (A 0.3, B 1.0 and 0.7), half the difference of the recordings, lens share. The lens share decides:
-  A 2.6 (camera up to 0.5 m ahead of or behind the IMU); B 4.5 (k1 between -0.5 and 0, which B does not solve) and up to 2 (middle +-8 px).
-- **Rule:** A and B differ by 0.7 px (0.4 %; limits 5 % and two joint errors, 11.5 px), each error is under 5 %. The largest of the three, 5.1, is the error given.
-- **No trend that matters** in A: 164.3 to 168.2 over contrast, turn rate, picture row and column, speed, left and right.
-- **Time offset,** found by each way alone: -166 and -192 ms (A), -163 to -166 and -193 ms (B).
-- **What the ways share:** the gyro's scale, the form of the lens. An error there would not show as a disagreement.
+- **B is not independent of A in the distortion:** these values use A's k1. With k1 = 0, B gives 161.0 and 160.3; with -0.5, 165.4 and 164.4.
+- **Error by the plan:** scatter over blocks (A 0.3, B 1.0 and 0.7), half the difference of the recordings, lens share: A 2.6 (camera up to 0.5 m ahead of or behind the IMU);
+  B 4.5 (k1 between -0.5 and 0) and up to 2 (middle +-8 px).
+- **What that error leaves out, all in one direction (f too high):**
+  - Both ways came out high on made-up recordings: A by 2 % on average, B by 1.2 % (below).
+  - The gyro may read low: the navigation's heading turned 1.010 times (160548) and 1.025 times (161504, unreliable) as far as the gyro. Both ways share the gyro; each per cent it reads low makes f a per cent too high.
+  - Hence +-8 px and "more likely lower". Judged, not calculated.
+- **Trend in A:** f rises with the picture column, 166.2 to 167.9 and 165.9 to 168.2, against a block scatter of 0.3. By the plan a trend is a bias: about 1 %. The other trends are smaller.
+- **Time offset,** found by each way: -166 and -192 ms (A), -163 to -172 and -180 to -193 ms (B).
 
 Made-up recordings with the same movement and a known answer (simulated), limit 3 %:
 
-| | A | B, final form |
-|---|---|---|
-| 160548, f 150, k1 -0.2 | +2.3 % | +0.8 % |
-| 161504, f 150, k1 -0.2 | not run | +0.7 % |
-| f 110, k1 -0.35 | +0.8 % | +1.2 % |
-| f 220, k1 0 | +2.9 % | +2.1 % |
-| no lever arm, gyro bias and scale off | +1.2 % | not run |
-
-All are high, so the true value may lie 1 to 2 % lower. That is inside the error given; it was not subtracted.
-
-**What was changed after real pictures had been seen.** B's line finder failed on the real recordings twice. First its cut, set on invented lines that were too clear, left 1 to 21 of
-about 740 pictures. Then it followed the light strips that cross the paving. It was repaired from what it did on the pictures, cross strips were added to the invented floor, and
-the made-up cases were run again before the real ones. A's result was known by then, and so were some values of the broken B (130 to 264 px from 1 to 21 pictures). One more change, after
-the last of these cases had jumped between two answers: pixels past the lens's fold are left out. Only that case was repeated.
-
-**The separate check of k1 failed.** The k1 that lets the paving lines meet most sharply comes within 0.06 of the truth on made-up pictures. On the real ones the sharpness hardly
-depends on k1 (2.22 to 2.27; made-up 2.79 to 3.26) and leans to -0.5 and -0.6. So k1 rests on way A alone, which found it within 0.04 in its made-up cases.
-The handrail was not evaluated.
-
-## What a proper recording needs (simulated, mscal's own step 1, lens f 165 and k1 -0.26)
-
-40 pictures unless stated, contrast 3 K, optical blur 0.7 px, noise 0.08 K, stripes 0.05 K. "Off" is the largest error of the focal length over 3 or 4 repeats.
-
-| Board (inner corners) | Square in the picture | Found | Off |
+| Way A | Off | Way B, final form | Off |
 |---|---|---|---|
-| **4 x 3** | 22 px | 40 of 40 | **0.3 %** |
-| 5 x 4 | 16 px | 38 of 40 | 0.8 % |
-| 5 x 4 | 12 px | about 33 of 40 used | 1.5 % |
-| 5 x 4 | 8 px | about 20 of 40 used | 3.1 % |
-| 7 x 5 | 10 to 12 px | about 27 of 40 used | 0.8 % |
-| 7 x 5 | 6 px and less | hardly ever | no result |
-| AprilGrid 4 x 3 tags | tag 24 px | never enough tags | no result |
+| f 150, k1 -0.2 | +2.3 % | f 150, k1 -0.2 | +0.8 % |
+| f 110, k1 -0.35 | +0.8 % | f 110, k1 -0.35 | +1.2 % |
+| f 220, k1 0 | +2.9 % | f 220, k1 0 | +2.1 % |
+| f 150, no lever arm, gyro 1 % high and wandering 0.2 deg/s | +0.1 % | f 150, gyro 1 % high and wandering 0.2 deg/s | +2.3 % |
+| **f 150, another scene** | **+3.7 %** | f 150, the other recording | +0.7 % |
+| f 165, k1 -0.26, 160548 | +1.1 % | | |
+| f 165, k1 -0.26, 161504 | +2.4 % | | |
+| the last again, gyro 1 % low and wandering 0.1 deg/s | +3.7 % | | |
+| "another scene" again, gyro 2.5 % low | +6.4 % | | |
 
-| 4 x 3 board, 22 px | Off |
-|---|---|
-| 15 or 25 pictures | 0.5 % |
-| Tilt up to 15 degrees only | 1.4 % |
-| Blur 2 px | 1.3 % |
-| Contrast 1 K / 0.5 K | 1.2 % / 2.3 % |
-| Heat edge washed out, sigma 0.1 of a square | 0.9 % |
-| ... 0.15 of a square | 2.2 % |
-| **... 0.25 of a square** | **16.7 %** |
-| Contrast 1 K, stripes 0.2 K | 11.5 % |
-| Several faults together (1 K, blur 1.3, stripes 0.12 K, edge 0.15) | 16.2 %, half the pictures lost |
-| The same with 2 K, stripes 0.08 K, edge 0.1 / with 4 K | 2.5 % / 1.3 % |
+The last three cases without a gyro scale fault (another scene, 160548 and 161504 at f 165) and all gyro faults were run after the real result was known. In the first version of the gyro test the fault never
+reached the calculation; its +1.2 % is void. B's floor has no smear.
 
-- **AprilGrid is not an option at 160 x 120.** The drawing is right (10 of 12 tags are read when large and clean); at 24 to 36 px a tag mostly is not read even without noise, and enlarging the picture made it worse.
-- **mscal's limit for the residual (1.0 px) is loose here.** Runs with 0.4 to 1.0 px were up to 11.5 % off. Under 0.25 px the largest was 3.1 %, the middle one about 0.5 %.
-- **The picture's corners.** The outermost corners lie one square inside the board, so big squares do not reach the picture's corners: with the board anywhere in the picture, `radial_coverage`
-  fails (85 to 90 of 103 px) although the focal length is right. With every second picture from further away and pushed into a corner of the picture: 92 to 101 px, focal length within 1.1 %, still a miss.
-  With the area of use declared as 90 px (all but the outermost corners) all 15 of these would meet the check (calculated from the reach, not run).
-- **Not simulated:** a board that is not flat, a square size that is wrong, focus at a short distance, smear of a board in motion, a changing temperature.
+**What was changed after real pictures had been seen.** B's line finder failed on the real recordings twice: its cut, set on invented lines that were too clear, left 1 to 21 of about 740
+pictures; then it followed the light strips that cross the paving. It was repaired from what it did on the pictures, cross strips were added to the invented floor, and the made-up cases were run
+again before the real ones. A's result was known by then, and so were some values of the broken B (130 to 264 px). Later pixels past the lens's fold were left out; only the case with k1 -0.35 was repeated then.
+
+**The separate check of k1 failed.** The k1 that lets the paving lines meet most sharply comes within 0.06 of the truth on made-up pictures. On the real ones the sharpness hardly depends on k1
+and leans to -0.5 and -0.6. The handrail was not evaluated.
+
+## Recipe for a proper recording
+
+1. **Board:** checkerboard of 5 x 4 squares (4 x 3 inner corners), squares of 10 cm, stiff and flat, square size measured.
+2. **Heat edges:** at least 3 K between the two kinds of squares, and the edge between them no wider than about 1 cm (a tenth of a square). This decides more than anything else.
+   *Reasoned, not tested:* print and paper look nearly alike to a thermal camera, so an ordinary print is not enough. Two materials do it, for instance bare aluminium tape on a matt black plate,
+   with something clearly colder or warmer (open sky) mirrored in the metal. Look at the live picture first: the squares must be plain to see.
+3. **Distance:** about 0.75 m (a square is then about 22 pixels) for one half of the pictures. For the other half 1.2 to 1.5 m, the board pushed into the four corners of the picture. Whole board always visible.
+   *Not known:* whether this camera is sharp at 0.75 m. If not, a bigger board from further away: the distance is about 7.5 times the square.
+4. **About 40 pictures,** each with the board held still, tilted in different directions, up to 40 degrees.
+5. **Convert:** `rosbag2_camera_imu.py --bag <bag> --out <folder> --image /thermal/image_raw=cam0 --stretch /thermal/image_raw`
+6. **Step 1 with an area of use of 90 pixels:** `mscal task acceptance <task> --threshold radial_coverage=90` before the run. The outermost corners of the picture are then not vouched for.
+7. **Judge:** the residual should be under 0.2 px. mscal's own limit of 1.0 px is loose here: runs with 0.4 to 1.0 px were up to 11.5 % off.
+
+## What the recipe rests on (simulated, mscal's own step 1, lens f 165 and k1 -0.26)
+
+40 pictures, blur 0.7 px, noise 0.08 K, stripes 0.05 K, surroundings 22 K from coldest to hottest, 8-bit step exactly as in the converter, 3 repeats each.
+
+| Board | Contrast | Focal length off | mscal's acceptance |
+|---|---|---|---|
+| **4 x 3 corners, 22 px, every second view at 0.65 or 0.5 of the size in a corner, area of use 90 px** | 3 K | 0.6 % | **6 of 6 passed** |
+| 5 x 4 corners, 16 px, every second view at 0.75, area of use 90 px | 3 K | 0.3 % | 3 of 3 passed |
+| 4 x 3 corners, anywhere in the picture | 5 K / 3 K / 1 K | 0.2 / 0.3 / 3.7 % (at 1 K half the pictures lost) | not asked |
+| AprilGrid 4 x 3 tags of 32 or 40 px, no black corner squares, `upsample=2` | 3 K | 1.5 % | 6 of 6 passed, whole picture |
+| The same | 1 K | 2.5 % | 5 of 6 passed |
+| The same, heat edge washed out by 0.08 of a tag | 3 K | no result | - |
+
+Earlier runs in front of milder surroundings, 4 x 3 corners, 22 px, 3 or 4 repeats: 15 or 25 pictures 0.5 %; tilt up to 15 degrees only 1.4 %; blur 2 px 1.3 %; edge washed out by 0.1 / 0.15 / **0.25** of a square
+0.9 / 2.2 / **16.7 %**; 1 K with stripes of 0.2 K 11.5 %; 1 K, blur 1.3 px, stripes 0.12 K and edge 0.15 together 16.2 %. Boards with 7 x 5 corners are hardly found at 6 px a square and less.
+
+- **Without the area of use the checkerboard misses `radial_coverage`** (92 to 101 of 103 px): its outermost corners lie one square inside the board.
+- **AprilGrid works too, and covers the whole picture,** but its cells are only 4 to 5 pixels wide: it needs far sharper heat edges and is harder to make from two materials. In the usual print, with the black corner squares, it was
+  not found at 24 px, in 2 of 3 runs at 32 px, in all at 40 px. *An earlier version of this page called AprilGrid unusable. That was wrong: the tag order in the drawing was not mscal's, and only one poor setting had been tried.*
+- **Not simulated:** a board that is not flat, a wrong square size, focus at a short distance, smear, a changing temperature.
 
 ## Taking such pictures in
 
