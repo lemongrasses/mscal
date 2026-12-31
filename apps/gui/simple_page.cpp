@@ -678,7 +678,11 @@ void SimplePage::warn(const model::Run& run, const model::Validation& validation
 void SimplePage::compare_focal(const model::Run& run, const model::Validation& validation, QStringList& details) {
   const auto f = engine::focal_twice(*engine_, run, validation);
   focal_->show_for(f);
-  if (f) for (const auto& d : f->details) details << "• " + qs(d);
+  if (!f) return;
+  const QString stored = qs(f->other_finished_at);
+  for (const auto& d : f->details) {  // the time as it stands in the row, not as it is stored
+    details << "• " + (stored.isEmpty() ? qs(d) : qs(d).replace(stored, local_time(f->other_finished_at)));
+  }
 }
 
 // One button at most is the next step, and only when it can be pressed. What the page does not advise is never marked.

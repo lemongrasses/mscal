@@ -130,8 +130,10 @@ TEST_F(GuiFocal, EachCaseIsShownAndTheResultStaysAsItIs) {
     }
     for (const auto& d : f->details) {
       EXPECT_NE(said_.find(d), std::string::npos) << d;
-      EXPECT_TRUE(part("simple_details_text")->text().contains(qs(d))) << d;
+      const QString here = qs(d).replace(qs(f->other_finished_at), local_time(f->other_finished_at));  // this computer's time, as in the row
+      EXPECT_TRUE(part("simple_details_text")->text().contains(here)) << here.toStdString();
     }
+    EXPECT_FALSE(part("simple_details_text")->text().contains(qs(f->other_finished_at)));
   }
 }
 
