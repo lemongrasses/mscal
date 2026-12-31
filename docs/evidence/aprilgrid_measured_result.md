@@ -5,7 +5,7 @@ With the file's board it gives the program's own numbers within 0.001 px on all 
 
 ## In short
 
-- **The board is a trapezoid, and step 1 feels it.** It explains why fx and fy differ on this board, and it moves the middle of the picture by about 40 px.
+- **The board is a trapezoid, and step 1 feels it.** The middle of the picture moves by about 40 px. The shape accounts for the 0.2 % between fx and fy *if the camera's pixels are square*; the checkerboard, not measured yet, has to confirm that.
 - **It does not explain the focal length.** That scatters as before, and stays as far from the checkerboard's as before.
 - By the rule, "the measured board explains step 1's scatter" is **not shown**: one of the three questions it needs is open.
 
@@ -24,6 +24,16 @@ owner's top is that row, and the condition in the rule is met. The prediction of
 | Q4. AprilGrid minus checkerboard: the program's pictures / all pictures | -33.6 / -6.2 px | -36.5 / -10.2 px | -36.8 / -11.1 px | **No** |
 | Q5. Misfit, all five | 0.7610 px | 0.7560 px, lower in all five | 0.7583 px, lower in all five | **Yes**; upside down 0.7709, higher in all five |
 
+- **Q3 beside its noise:** the single focal lengths have errors of 2 to 21 px (blocks of 10 s), so part of that scatter is noise.
+- **The two real step 1 recordings move apart,** not together. That is about 1.4 of their joint errors: no proof of harm, certainly no gain.
+
+  | (fx + fy) / 2 | 165905 | 170211 | Apart |
+  |---|---|---|---|
+  | The program's pictures: file / measured | 2379.1 / 2372.5 | 2380.1 / 2381.0 | 1.0 / 8.5 px |
+  | All pictures: file / measured | 2382.0 / 2374.3 | 2381.4 / 2381.1 | 0.6 / 6.8 px |
+
+- **Q5 is mostly the width.** A board only narrower, without the slope, gives 0.7569: about four fifths of the gain. The ruler proves the trapezoid; the pictures support its direction (upside down is clearly worse) and only weakly its size.
+
 "Print" (495 square) gives the file's lens exactly: pictures do not show a board's size.
 
 ## What the ruler's error does
@@ -38,14 +48,20 @@ owner's top is that row, and the condition in the rule is met. The prediction of
 | 3 mm | -0.10 % | 631 | 0.7616 |
 
 - **One millimetre moves the middle by 20 px.** With 0.5 mm of doubt it is known to about 10 px, no better.
+- **Sideways:** half a millimetre on the right side moves the middle by 3 to 10 px across, and takes Q2 from 0.58 to 0.80, the edge of a no.
 - The pictures fit best at 1 to 1.5 mm, a little under the ruler; the differences are small.
 - **Q1 alone says nothing about the trapezoid:** a board 495 wide and 496 high closes fx and fy as well (0.010, 0.018 %). The middle does not move with it (573 px). It takes the slope of the sides.
 
 ## What this means
 
-- **The calibration in use (170211) has its middle at 937, 581 px; with the measured board it is 938, 617.** 36 px are about 0.9 degrees up or down (*calculated*). The false sideways term p1 goes from -26 to +2 (times 10⁻⁴). The checkerboard, all pictures, has 616 px; with the program's own pictures 599.
-  This can go into step 2's tilt; not calculated here.
-- **The focal length:** 2379.6 px, the mean of the program's two runs, becomes 2376.8 with the measured board: no real change.
+- **The calibration in use since 12-24 is not from this board** but from the checkerboard (200117: 2410.0, 2416.5; middle 914, 599), which nobody has measured. So the checkerboard is the board to measure now.
+- **The calibration before it (170211, in use from 12-23 to 12-24)** has its middle at 937, 581 px; with the measured board 938, 617. 36 px are about 0.9 degrees up or down (*calculated*). The sideways term p1 goes from -26 to +2 (times 10⁻⁴), so it was probably false.
+  That 612 to 617 is right is not shown. The checkerboard gives 616 with all pictures, 599 with the program's own.
+- **The focal length:** 2379.6 px, the mean of the program's two runs, becomes 2376.8 with the measured board. The mean hardly moves; the two move apart (above).
+
+## A claim of mine to limit
+
+On 12-25 I told the managing session that "most of step 1's scatter on the rig comes from the boards, not from the lens". After this trial: **not shown for the focal length, open for the middle.**
 
 ## What stays unexplained
 

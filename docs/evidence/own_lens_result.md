@@ -24,7 +24,7 @@ The own lens is not proposed as program code.
 
 ## What it means for the rig
 
-- The rule leaves the rig to the ruler (D) and to the next recording (E). Both predictions stand as written. **Even two yeses there do not lift the verdict on public data.**
+- The rule leaves the rig to the ruler (D) and to the next recording (E). Both predictions stand as written. *(2026-12-31: D is a **yes**, +2 mm by ruler. What it does to step 1: [result](aprilgrid_measured_result.md); the focal length is not explained.)* **Even two yeses there do not lift the verdict on public data.**
 - B2 speaks against reading the shape in detail: about half of what is found there is not the board. The rig's trapezoid (0.4 mm) is larger than that difference, and not proven by it.
 
 ## Found on the way: a lens 6 % wrong passes step 1
