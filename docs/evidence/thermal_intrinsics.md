@@ -27,7 +27,10 @@
   - The gyro may read low: the navigation's heading turned 1.010 times (160548) and 1.025 times (161504, unreliable) as far as the gyro. Both ways share the gyro; each per cent it reads low makes f a per cent too high.
   - Hence +-8 px and "more likely lower". Judged, not calculated.
 - **Trend in A:** f rises with the picture column, 166.2 to 167.9 and 165.9 to 168.2, against a block scatter of 0.3. By the plan a trend is a bias: about 1 %. The other trends are smaller.
-- **Time offset,** found by each way: -166 and -192 ms (A), -163 to -172 and -180 to -193 ms (B).
+- **Time offset: a picture's stamp is later than the gyro's stamp for the same motion,** by 166 ms (160548) and 192 ms (161504) by way A, 163 to 172 and 180 to 193 ms by way B.
+  - Why the two differ by 26 ms: the IMU's stamps fall behind the time they are received, by about 27 ms in 1000 s, steadily through both recordings (-41 to -46 ms, then -57 to -73 ms; measured), while
+    the pictures' stamps stay at -63.8 ms. Between the two recordings that makes 22 ms. *Guess: it is the cause of most of the 26 ms, the IMU's clock running a little slow.* The other 4 ms are not explained.
+  - So one fixed offset is not right for a long recording; here one was used for each.
 
 Made-up recordings with the same movement and a known answer (simulated), limit 3 %:
 
@@ -55,12 +58,22 @@ and leans to -0.5 and -0.6. The handrail was not evaluated.
 
 ## Recipe for a proper recording
 
-1. **Board:** checkerboard of 5 x 4 squares (4 x 3 inner corners), squares of 10 cm, stiff and flat, square size measured.
+1. **Board:** checkerboard of 5 x 4 squares (4 x 3 inner corners), squares of 10 cm or more (table below), stiff and flat, square size measured.
 2. **Heat edges:** at least 3 K between the two kinds of squares, and the edge between them no wider than about 1 cm (a tenth of a square). This decides more than anything else.
    *Reasoned, not tested:* print and paper look nearly alike to a thermal camera, so an ordinary print is not enough. Two materials do it, for instance bare aluminium tape on a matt black plate,
    with something clearly colder or warmer (open sky) mirrored in the metal. Look at the live picture first: the squares must be plain to see.
 3. **Distance:** about 0.75 m (a square is then about 22 pixels) for one half of the pictures. For the other half 1.2 to 1.5 m, the board pushed into the four corners of the picture. Whole board always visible.
    *Not known:* whether this camera is sharp at 0.75 m. If not, a bigger board from further away: the distance is about 7.5 times the square.
+
+   | Square | Board without border | Near: square 22 px | Far: square 14 to 11 px |
+   |---|---|---|---|
+   | 10 cm | 50 x 40 cm | 0.75 m | 1.2 to 1.5 m |
+   | 15 cm | 75 x 60 cm | 1.1 m | 1.8 to 2.2 m |
+   | 20 cm | 100 x 80 cm | 1.5 m | 2.4 to 3.0 m |
+
+   Near, the board fills about two thirds of the picture's width and three quarters of its height; far, about 35 to 45 % of the width. Calculated with 165 px.
+   **Is the contrast enough, on the spot:** where the viewer shows temperatures, two neighbouring squares must differ by 3 K or more *as the camera shows them* (300 stored steps, if a step is a hundredth of a kelvin).
+   Surest: record ten seconds with the board held still, convert, and run `mscal detect --target <board.yaml> <folder>/mav0/cam0/data/*.png`. The board should be found in nearly every picture. If not, more contrast or sharper edges first.
 4. **About 40 pictures,** each with the board held still, tilted in different directions, up to 40 degrees.
 5. **Convert:** `rosbag2_camera_imu.py --bag <bag> --out <folder> --image /thermal/image_raw=cam0 --stretch /thermal/image_raw`
 6. **Step 1 with an area of use of 90 pixels:** `mscal task acceptance <task> --threshold radial_coverage=90` before the run. The outermost corners of the picture are then not vouched for.
