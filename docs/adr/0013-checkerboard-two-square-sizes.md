@@ -30,7 +30,7 @@
 Datasets, validations, parameters and recordings hold no board description.
 
 - **Read** in the store's `load_record`: task and run v1, v2, v3.
-- **Version when saving:** a record keeps the version it was read with and goes higher only when its content needs it: `input_sources` needs task v2, a two-size board v3. A new record without such a board starts at v2. A task whose board becomes square again goes back to v2. Today loading lifts every record to the newest version; that goes, or square ones would come out as v3.
+- **Version when saving: v3 only if the content holds a two-size board; otherwise exactly what today's program (29cfec7) writes for the same input.** So a v1 task that is saved again becomes v2, as today, and nothing else becomes v3. A task whose board becomes square again goes back to v2.
 - A small function in `model` decides that (`store` may not know `targets`), for runs before the seal's checksum. Sealed runs are never written again.
 - **The page's board is in two files, and both cannot be saved in one step.** To two sizes: first write `page_board.json`, then empty `collect.target`. Back to square: first fill `collect.target`, then remove the file. A crash in between leaves both, and the program asks (below), never neither.
 - If `page_board.json` cannot be read, the page says so and asks for the board. It does not overwrite the file before that is answered.
@@ -69,7 +69,7 @@ Not built here. If a later version stores a bend (a few numbers, mm), it goes in
 
 ## Tests of part 1
 
-1. **Load and save again, no two-size board:** every kind of record comes out byte for byte as it went in: task v1 and v2, unsealed run v1 and v2, workspace, dataset, parameters, validation (those with a way to save them again).
+1. **Without a two-size board, byte for byte what today's program writes:** compared with files a build of 29cfec7 wrote from the same inputs, for every kind of record that can be saved again, v1 and v2 inputs.
 2. **No sealed run is ever written again:** checksum and time of the file stay the same through opening, status, validating, adopting and exporting, v1, v2 and v3.
 3. Two sizes: Kalibr file, JSON, store and back; v3; back to square gives v2.
 4. Each refusal above; an unknown field in a v3 board description and in `page_board.json`.
