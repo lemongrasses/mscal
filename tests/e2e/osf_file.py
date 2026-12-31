@@ -54,6 +54,20 @@ def scene(info, count, seed=1, first_s=0.0, every=1):
     return out
 
 
+def library_frame(core, info, s, k, start):
+    """Scan s as the library holds it; start: the time of its first column on the sensor's clock [ns]. When the packets came is not in it."""
+    f = core.LidarFrame(info)
+    f.frame_id = k
+    f.status[:] = s["valid"]
+    f.measurement_id[:] = np.arange(COLUMNS)
+    f.timestamp[:] = np.where(s["valid"], start + COLUMN_NS, 0)
+    f.receive_timestamp[:] = 0
+    for name in s:
+        if name.upper() in f.fields:
+            f.field(name.upper())[:] = np.where(s["valid"], s[name], 0)
+    return f
+
+
 def write_osf(core, osf, path, info, scans, zero=0, came_zero=0, change=None, block=0, first_s=0.0):
     """zero: host time [ns] at which the LiDAR's clock was 0; came_zero: the same of the computer that writes the file (None: it does not say when the
     packets came). change(k, frame) may alter what is written. block: bytes after which the library begins a new block (0: its own choice).
@@ -62,15 +76,9 @@ def write_osf(core, osf, path, info, scans, zero=0, came_zero=0, change=None, bl
     with osf.Writer(path, info, [], block) as w:
         for k, s in enumerate(scans):
             start = T0 + round(first_s * 1e9) + k * SWEEP_NS
-            f = core.LidarFrame(info)
-            f.frame_id = k
-            f.status[:] = s["valid"]
-            f.measurement_id[:] = np.arange(COLUMNS)
-            f.timestamp[:] = np.where(s["valid"], start - zero + COLUMN_NS, 0)
+            f = library_frame(core, info, s, k, start - zero)
             packets = (np.arange(COLUMNS // PER_PACKET) + 1) * PER_PACKET * SWEEP_NS // COLUMNS
             f.receive_timestamp[:] = 0 if came_zero is None else np.where(s["valid"].reshape(-1, PER_PACKET).any(1), start - came_zero + packets + WAY_NS, 0)
-            for name in f.fields:
-                f.field(name)[:] = np.where(s["valid"], s[name.lower()], 0)
             truth.append((int(f.timestamp[s["valid"]][0]), int(f.receive_timestamp[np.flatnonzero(s["valid"])[-1] // PER_PACKET])))
             if change:
                 change(k, f)

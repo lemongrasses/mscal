@@ -47,6 +47,8 @@ shorter than it says is refused with a sentence.
 squares, which the usual step to 8 bit (a division by 256) takes away. Each picture is written as mono8 by a straight line of its own, so
 that no edge moves; <out>/mav0/<cam>/stretch.csv says which stored values became 0 and 255. Without --stretch the output is that of 1.6.
 
+1.8: the LiDAR and its own IMU from an Ouster's raw packets. Without them the output is that of 1.7.
+
 LiDAR (sensor_msgs/PointCloud2 as the Ouster ROS 2 driver sends it). Read in the driver's source on 2026-12-24,
 github.com/ouster-lidar/ouster-ros, branch ros2 at bbe9a89 and humble-devel at 73cf036:
   - Fields (os_point.h, sensor_point_types.h, common_point_types.h, config/driver_params.yaml point_type): original, the default: x y z
@@ -85,11 +87,20 @@ are looked at; when two streams' stamps are further apart than --clock-limit-ms,
     <out>/mav0/<lidar>/osf_metadata.json   the sensor's description as in the file
     <out>/sequence.json                    "schema": "mscal.sequence/3": as /2, and "osf" at the stream; "bag" is null when there is none
 
+--lidar-packets TOPIC=stream: a bag with the raw packets that Ouster's driver passes on (ouster_sensor_msgs/PacketMsg, e.g. /ouster/lidar_packets) instead of
+its clouds; needs ouster-sdk (--ouster-pkgs) and the driver's metadata topic beside them. The scans come out as from an .osf: same fields, --ouster-frame
+for the frame. The sensor's own IMU: --imu /ouster/imu_packets=imu1.
+  - Stamps are the sensor's own clock (its timestamp_mode is in sequence.json), without what the driver would add or put in their place.
+  - A scan with missing packets stays, with the columns that came, and is named when more than a tenth is missing. Mostly the first and the last one.
+  - --common-clock moves the LiDAR and the IMU of one Ouster by the same constant.
+    <out>/sequence.json                    "schema": "mscal.sequence/4": as /2 or /3, and "ouster_packets" at the streams that come from packets
+
 usage: python3 -I scripts/convert/rosbag2_camera_imu.py --pkgs <dir with rosbags> --bag <bag dir> --out <dir>
          --image /basler/image_raw=cam0 --imu /openrtk330/imu/data_raw=imu0
          [--start 10] [--duration 60] [--every 1] [--accel-scale 1] [--receive-time] [--allow-nonmonotonic]
          [--lidar /ouster/points=lidar0 [--common-clock | --keep-clocks] [--use-receive-time TOPIC] [--intensity-field signal]
           [--point-time-zero] [--no-ring]] [--damaged]
+         [--lidar-packets /ouster/lidar_packets=lidar0 --ouster-pkgs <dir with ouster-sdk> [--ouster-frame os_sensor]]
          [--lidar-osf scans.osf=lidar0 --ouster-pkgs <dir with ouster-sdk> [--osf-same-computer] [--osf-frame os_sensor]]
 """
 import argparse
@@ -100,9 +111,10 @@ import os
 import sys
 import time
 
-CONVERTER = "rosbag2_camera_imu 1.7"
+CONVERTER = "rosbag2_camera_imu 1.8"
 SCHEMA = "mscal.sequence/2"  # sequence.json without "schema": the form before it (converter 1.0 to 1.4)
 SCHEMA_OSF = "mscal.sequence/3"  # with an .osf
+SCHEMA_PACKETS = "mscal.sequence/4"  # with an Ouster's packets
 LOOK_AT = 20  # messages of each stream that are looked at before anything is written
 
 ap = argparse.ArgumentParser()
@@ -137,12 +149,14 @@ li.add_argument("--intensity-field", default="intensity", metavar="FIELD",
                 help="the field written as intensity (e.g. signal, reflectivity), or none for 0")
 li.add_argument("--point-time-zero", action="store_true", help="a cloud without a time for each point: write 0 for every point")
 li.add_argument("--no-ring", action="store_true", help="a cloud without rings: go on without")
+li.add_argument("--lidar-packets", action="append", default=[], metavar="TOPIC=STREAM",
+                help="an Ouster's raw packets (ouster_sensor_msgs/PacketMsg); its imu_packets go with --imu")
 li.add_argument("--lidar-osf", metavar="FILE=STREAM", help="the scans of an Ouster .osf file")
 li.add_argument("--ouster-pkgs", metavar="DIR", help="directory with the ouster-sdk package (appended to sys.path)")
 li.add_argument("--osf-same-computer", action="store_true",
                 help="you state that the .osf was written on the same computer and at the same time as the bag")
-li.add_argument("--osf-frame", choices=["os_lidar", "os_sensor"], default="os_lidar", help="the frame of an .osf's points (default os_lidar, as "
-                "the ROS 2 driver's clouds)")
+li.add_argument("--osf-frame", "--ouster-frame", dest="osf_frame", choices=["os_lidar", "os_sensor"], default="os_lidar",
+                help="the frame of the points of an .osf or of packets (default os_lidar, as the ROS 2 driver's clouds)")
 args = ap.parse_args()
 if args.pkgs:
     sys.path.append(args.pkgs)  # after the system packages (their numpy matches python3-opencv)
@@ -152,7 +166,9 @@ import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 from bag2_reader import Bag, BagError  # noqa: E402
 from lidar_writer import LidarWriter, ScanError, cloud_array, field_problem, last_time_ns  # noqa: E402
-from osf_reader import Osf, OsfError  # noqa: E402
+from osf_reader import Osf  # noqa: E402
+from ouster_scan import OusterError  # noqa: E402
+from packet_reader import PACKET_TYPE, PacketBag, beside  # noqa: E402
 
 if args.bag:
     from rosbags.typesys import Stores, get_typestore
@@ -228,6 +244,10 @@ def rate(ts):
 
 
 images, imus, lidars = mapping(args.image, "image"), mapping(args.imu, "imu"), mapping(args.lidar, "lidar")
+lidar_packets = mapping(args.lidar_packets, "lidar-packets")
+if set(lidar_packets) & set(lidars):
+    die("a topic is either clouds (--lidar) or packets (--lidar-packets)")
+lidars.update(lidar_packets)
 topics = {**images, **imus, **lidars}  # of the bag
 osf_file = None  # stands in lidars and in streams like a topic
 if args.lidar_osf:
@@ -235,12 +255,12 @@ if args.lidar_osf:
     if not osf_file:
         die(f"--lidar-osf needs file=stream, got '{args.lidar_osf}'")
     if args.bag and not topics:
-        die("--bag without a topic: give --image, --imu and/or --lidar")
+        die("--bag without a topic: give --image, --imu, --lidar and/or --lidar-packets")
     if args.point_time_zero or args.no_ring:
         die("--point-time-zero and --no-ring are for clouds without times or rings; an .osf has both")
     lidars[osf_file] = stream
 if topics and not args.bag:
-    die("--image, --imu and --lidar name topics of a bag: --bag is missing")
+    die("--image, --imu, --lidar and --lidar-packets name topics of a bag: --bag is missing")
 if args.osf_same_computer and not (osf_file and args.bag):
     die("--osf-same-computer says something of an .osf and a bag; both are needed for it")
 bits_of = {}
@@ -256,9 +276,9 @@ if stretched - set(images):
 if stretched & set(bits_of):
     die(f"--stretch and --bits for the same topic: {sorted(stretched & set(bits_of))}; a stretched stream is written in 8 bit")
 if not images and not imus and not lidars:
-    die("nothing to convert: give --image, --imu and/or --lidar, or --lidar-osf")
+    die("nothing to convert: give --image, --imu, --lidar and/or --lidar-packets, or --lidar-osf")
 if not lidars and (args.common_clock or args.keep_clocks or args.use_receive_time or args.point_time_zero or args.no_ring):
-    die("--common-clock, --keep-clocks, --use-receive-time, --point-time-zero and --no-ring go with --lidar")
+    die("--common-clock, --keep-clocks, --use-receive-time, --point-time-zero and --no-ring go with --lidar or --lidar-packets")
 if set(args.use_receive_time) - set(topics):
     die(f"--use-receive-time names topics that are not converted: {sorted(set(args.use_receive_time) - set(topics))}")
 new_form = bool(lidars) or args.damaged
@@ -285,12 +305,23 @@ def stamp_of(topic, msg, t_recv, last_ns=0):
 
 def decoded(topic, raw, msgtype):
     """The message, or None for one of a damaged bag that cannot be decoded."""
+    if not isinstance(raw, (bytes, bytearray, memoryview)):
+        return raw  # from packets: a scan or a sample (packet_reader.py)
     try:
         return typestore.deserialize_cdr(raw, msgtype)
     except Exception as e:  # noqa: BLE001  (whatever a damaged message makes of the decoder)
         if not args.damaged:
             die(f"{topic}: a message cannot be decoded: {e}")
         return None
+
+
+def cloud_of(msg):
+    """The cloud of a sensor_msgs/PointCloud2 or of a scan that was put together from packets."""
+    if not hasattr(msg, "cloud"):
+        return cloud_array(msg)
+    if msg.cloud is None:
+        raise ScanError(msg.why)
+    return msg.cloud
 
 
 def of_span(span):
@@ -326,8 +357,8 @@ def look_at_osf(begins):
     first = list(itertools.islice((s for s in osf.scans(part) if s.cloud is not None), LOOK_AT))
     if not first:
         die(f"{osf_file} has no scan that can be read in the selected range")
-    if args.intensity_field != "none" and args.intensity_field not in osf.dtype.names:
-        has = ", ".join(n for n in osf.dtype.names if n not in ("x", "y", "z", "t", "ring"))
+    if args.intensity_field != "none" and args.intensity_field not in osf.of.dtype.names:
+        has = ", ".join(n for n in osf.of.dtype.names if n not in ("x", "y", "z", "t", "ring"))
         die(f"{osf_file}: no '{args.intensity_field}' for the intensity (intensity is the sensor's signal, and its profile {osf.info.format.udp_profile_lidar} "
             f"decides what is there); there is: {has}. Pass --intensity-field reflectivity to take that, or none to write 0 for every point")
     if len(first) >= 5 and len({s.stamp for s in first}) == 1:
@@ -365,7 +396,7 @@ def first_look(bag, start):
                 continue
             if topic in lidars:
                 try:
-                    cloud = cloud_array(msg)
+                    cloud = cloud_of(msg)
                 except ScanError as e:
                     die(f"{topic}: a cloud that cannot be read: {e}")
                 if not got and (why := field_problem(cloud.dtype, args.intensity_field, args.point_time_zero, args.no_ring)):
@@ -393,12 +424,14 @@ def first_look(bag, start):
         if topic in lidars:
             steps = [b - a for a, b in zip(stamps, stamps[1:]) if b > a] if own else [b[0] - a[0] for a, b in zip(got, got[1:])]
             sweeps[topic] = float(np.median(steps)) if steps else 1e8  # 10 Hz, when one scan cannot tell
+            if topic in lidar_packets:
+                sweeps[topic] = packets.of[topic].clouds.sweep_ns  # the sensor's own; a scan that the recording cut has a later stamp
             last = [last_time_ns(t, sweeps[topic]) for t in times]
         apart[topic] = float(np.median([t - s - e for (t, _), s, e in zip(got, stamps, last)])) if own else 0.0
         begins[topic] = stamps[0] if own else got[0][0]
     if osf:
         first, part = look_at_osf(begins)
-        sweeps[osf_file], begins[osf_file] = osf.sweep_ns, first[0].stamp
+        sweeps[osf_file], begins[osf_file] = osf.of.sweep_ns, first[0].stamp
         if args.osf_same_computer:
             apart[osf_file] = float(np.median([s.arrival - s.stamp - s.last_ns for s in first]))
     span_ms = (max(apart.values()) - min(apart.values())) * 1e-6 if apart else 0.0
@@ -429,17 +462,26 @@ def keep_driver_metadata(bag):
                 break
 
 
+packets = None  # the bag as packet_reader.py sees it, when topics with an Ouster's packets are asked for
 try:
     bag = Bag(args.bag, args.damaged) if args.bag else None
     osf = Osf(osf_file, args.damaged, args.ouster_pkgs, args.osf_frame) if osf_file else None
-except (BagError, OsfError) as e:
+    imu_packets = [t for t in imus if bag.topics.get(t, ("",))[0].endswith(PACKET_TYPE)]
+    for t in lidar_packets:
+        if t in bag.topics and not bag.topics[t][0].endswith(PACKET_TYPE):
+            die(f"{t} is {bag.topics[t][0]}, not an Ouster's packets (PacketMsg); clouds go with --lidar")
+    if imu_packets or any(t in bag.topics for t in lidar_packets):
+        bag = packets = PacketBag(bag, [t for t in lidar_packets if t in bag.topics], imu_packets, args.ouster_pkgs, args.osf_frame)
+        new_form = True
+except (BagError, OusterError) as e:
     die(str(e))
 read = {}
 undecodable = 0
 try:
     kinds = {**dict.fromkeys(images, ("camera", ("sensor_msgs/msg/Image", "sensor_msgs/msg/CompressedImage"), "an image")),
              **dict.fromkeys(imus, ("imu", ("sensor_msgs/msg/Imu",), "sensor_msgs/msg/Imu")),
-             **dict.fromkeys(lidars, ("lidar", ("sensor_msgs/msg/PointCloud2",), "sensor_msgs/msg/PointCloud2"))}
+             **dict.fromkeys(lidars, ("lidar", ("sensor_msgs/msg/PointCloud2",), "sensor_msgs/msg/PointCloud2")),
+             **{t: ("lidar" if t in lidar_packets else "imu", (PACKET_TYPE,), "an Ouster's packets") for t in (*lidar_packets, *imu_packets)}}
     names = {**images, **imus, **lidars}
     if len(set(names.values())) != len(images) + len(imus) + len(lidars):
         die(f"two topics have the same stream name: {sorted(names.values())}")
@@ -447,14 +489,15 @@ try:
         if topic not in bag.topics:
             die(f"topic '{topic}' is not in the bag (has: {', '.join(sorted(bag.topics))})")
         if not bag.topics[topic][0].endswith(kinds[topic][1]):
-            die(f"{topic} is {bag.topics[topic][0]}, not {kinds[topic][2]}")
+            die(f"{topic} is {bag.topics[topic][0]}, not {kinds[topic][2]}"
+                + ("; an Ouster's packets go with --lidar-packets" if bag.topics[topic][0].endswith(PACKET_TYPE) else ""))
         if lidars and bag.topics[topic][1] == 0:
             die(f"{topic} is in the bag but has no messages")
     t0, sweeps, part = None, {}, None
     if lidars:
         if os.path.exists(mav0):
             die(f"{mav0} exists; choose a new --out")
-        t0 = next((t for _, _, t, _ in bag.messages(topics)), 0) if bag else None
+        t0 = next((t for _, _, t, _ in (packets.bag if packets else bag).messages(topics)), 0) if bag else None  # of a scan: its first packet
         sweeps, part = first_look(bag, (t0 or 0) + int(args.start * 1e9))
         begun = True
     for topic, stream in names.items():
@@ -481,7 +524,7 @@ try:
         cloud, last_ns = None, 0
         if s["kind"] == "lidar":
             try:
-                cloud = cloud_array(msg)
+                cloud = cloud_of(msg)
                 if cloud.dtype != s.setdefault("dtype", cloud.dtype):
                     raise ScanError("its fields are not those of the first scan")
                 last_ns = last_time_ns(times_of(cloud), s["writer"].sweep_ns)
@@ -554,7 +597,7 @@ try:
         for scan in osf.scans(part):
             t0 = t0 or scan.arrival or scan.stamp
             s["raw"].append((scan.stamp, scan.arrival, None))
-            if scan.cloud is None or not scan.stamp or scan.cloud.dtype != osf.dtype:
+            if scan.cloud is None or not scan.stamp or scan.cloud.dtype != osf.of.dtype:
                 w.unreadable(scan.stamp, scan.why or ("its fields are not those of the first scan" if scan.stamp else "its stamp is zero"))
                 continue
             try:
@@ -565,7 +608,7 @@ try:
                 s["pairs"].append((scan.arrival, scan.stamp))
                 s["last_ns"].append(scan.last_ns)
                 s["raw"][-1] = (scan.stamp, scan.arrival, scan.stamp)
-except (BagError, OsfError) as e:
+except (BagError, OusterError) as e:
     die(str(e))
 finally:
     if bag:
@@ -603,8 +646,19 @@ def stamp_report(topic, s):
     return rep
 
 
+def ways(topic, s):
+    """How long each message was on its way [ns], with the time it came; whole ns: a double cannot hold the time of day in ns."""
+    return [(r, r - t - last) for (r, t), last in zip(s["pairs"], s["last_ns"] or itertools.repeat(0)) if r or topic != osf_file]
+
+
+def middle_of(came):
+    return int(np.sort(np.array([w for _, w in came], np.int64))[len(came) // 2]) if came else 0
+
+
 summary = {}
 clocks = {}
+# The LiDAR and the IMU of one Ouster have one clock: a constant of its own for each would part them by how long their packets took.
+same_clock = {t: next((n for n in lidar_packets if beside(n) == beside(t)), None) for t in imu_packets}
 for topic, s in streams.items():
     if not lidars:
         break
@@ -612,14 +666,16 @@ for topic, s in streams.items():
     if not s["pairs"]:
         die(f"{topic}: none of its {len(s['raw'])} messages can be used" + (
             f"; the first: {s['writer'].faulty[0]['why']}" if s["kind"] == "lidar" and s["writer"].faulty else ""))
-    # Whole ns: a double cannot hold the time of day in ns.
-    came = [(r, r - t - last) for (r, t), last in zip(s["pairs"], s["last_ns"] or itertools.repeat(0)) if r or topic != osf_file]
+    came = ways(topic, s)
     way = np.array([w for _, w in came], np.int64)
     if args.common_clock and not came:
         die(f"{topic}: none of its scans says when it reached the computer: --common-clock is not possible")
-    middle = int(np.sort(way)[len(way) // 2]) if came else 0
+    middle = middle_of(came)
     shift = middle if args.common_clock and not received else 0
-    clocks[s["stream"]] = {"stamps": "receive time" if received else "sensor time of the first column" if topic == osf_file else "header.stamp",
+    if shift and same_clock.get(topic) and streams[same_clock[topic]]["pairs"] and same_clock[topic] not in args.use_receive_time:
+        shift = middle_of(ways(same_clock[topic], streams[same_clock[topic]]))
+    clocks[s["stream"]] = {"stamps": "receive time" if received else "sensor time of the first column" if topic == osf_file or topic in lidar_packets else
+                           "sensor time" if topic in imu_packets else "header.stamp",
                            "first_header_stamp_ns": s["raw"][0][0], "constant_ns": shift,
                            "receive_minus_stamp_ms": {k: round(float(np.percentile(way, q)) * 1e-6, 3) for k, q in (("p5", 5), ("median", 50), ("p95", 95))}
                            if came else None}
@@ -637,7 +693,7 @@ for topic, s in streams.items():
         s["rows"] = [(r[0] + shift, *r[1:]) for r in s["rows"]]
     s["pairs"] = [(r, t + shift) for r, t in s["pairs"]]
     with open(os.path.join(mav0, s["stream"], "stamps.csv"), "w") as f:
-        f.write(("#header stamp" if topic != osf_file else "#sensor time of the first column (0: not known)")
+        f.write(("#header stamp" if topic != osf_file and topic not in lidar_packets else "#sensor time of the first column (0: not known)")
                 + " [ns],receive time [ns],timestamp in data.csv [ns] (empty: not there)\n")
         there = set()
         for header, t_recv, t in s["raw"]:
@@ -666,6 +722,8 @@ for topic, s in streams.items():
             "rate_hz": round(rate(ts), 3), "frame_id": s["frame_id"],
             "time": "bag receive time (header stamps zero)" if s["zero_stamps"] and args.receive_time else "header.stamp",
             "stamps": stamps, "kind": s["kind"]}
+    if packets and topic in packets.of:
+        info["ouster_packets"], info["time"] = packets.about(topic), "sensor time"
     if lidars:
         c = clocks[s["stream"]]
         info["time"] = c["stamps"] + (f" + {c['constant_ns']} ns (--common-clock)" if c["constant_ns"] else "")
@@ -674,12 +732,15 @@ for topic, s in streams.items():
         info.update(s["writer"].info())
         if s.get("driver_metadata"):
             info["driver_metadata"] = s["driver_metadata"]
-        if topic == osf_file:
-            info.update({"topic": None, "point_time": "of the column it was measured in (uint32 ns from the stamp)", "osf": osf.about()})
+        if topic == osf_file or topic in lidar_packets:
+            info["point_time"] = "of the column it was measured in (uint32 ns from the stamp)"
             if args.intensity_field == "intensity":
                 info["intensity"] = "the sensor's signal"
+        if topic == osf_file:
+            info.update({"topic": None, "osf": osf.about()})
         with open(os.path.join(d, "sensor.yaml"), "w") as f:
-            f.write(f"sensor_type: lidar\nrate_hz: {info['rate_hz']}\ncomment: \"{topic if topic != osf_file else os.path.basename(topic)} frame_id {s['frame_id']}, {info['rows']} rows x "
+            source = topic if topic != osf_file else os.path.basename(topic)
+            f.write(f"sensor_type: lidar\nrate_hz: {info['rate_hz']}\ncomment: \"{source} frame_id {s['frame_id']}, {info['rows']} rows x "
                     f"{info['columns']} columns; point time: {info['point_time']}; ring: {info['ring']}; intensity: {info['intensity']}\"\n")
     elif s["kind"] == "camera":
         with open(os.path.join(d, "data.csv"), "w") as f:
@@ -781,14 +842,26 @@ for topic, s in streams.items():
         warnings.append(f"{name}: the intensity is {summary[name]['intensity']} (--intensity-field)")
     if topic == osf_file:
         for told, text in ((osf.reasons, f"read from a damaged .osf (--damaged): {'; '.join(osf.reasons)}"),
-                           (osf.outside, f"{osf.outside} returns are in columns that are not marked valid; they have no time and are left out"),
+                           (osf.of.outside, f"{osf.of.outside} returns are in columns that are not marked valid; they have no time and are left out"),
                            (osf.poses, "the file has poses: a SLAM program wrote it, not the sensor's recording. They are not used, and such a program may "
                             "have taken points out"),
-                           (osf.mounted, "the file has a mounting (sensor_to_body). It is not applied; it is in sequence.json"),
-                           ("range2" in osf.dtype.names, "a second return per place is only in points/ (range2 and what belongs to it)"),
+                           (osf.of.mounted, "the file has a mounting (sensor_to_body). It is not applied; it is in sequence.json"),
+                           ("range2" in osf.of.dtype.names, "a second return per place is only in points/ (range2 and what belongs to it)"),
                            (osf.notes, "; ".join(osf.notes))):
             if told:
                 warnings.append(f"{name}: {text}")
+for topic, o in (packets.of if packets else {}).items():
+    if topic not in streams:
+        continue
+    name = streams[topic]["stream"]
+    for told, text in ((o.wrong, f"{o.wrong} packets do not have the size that the sensor's description gives; they are left out"),
+                       (o.restarts, "the sensor was started again within the recording"),
+                       (o.clouds and o.clouds.outside, "returns in columns that are not marked valid have no time and are left out"),
+                       (o.clouds and o.clouds.mounted, "the sensor's description has a mounting (sensor_to_body). It is not applied; it is in sequence.json"),
+                       (o.clouds and o.clouds.dtype and "range2" in o.clouds.dtype.names,
+                        "a second return per place is only in points/ (range2 and what belongs to it)")):
+        if told:
+            warnings.append(f"{name}: {text}")
 if lidars:
     for name, c in clocks.items():
         off = c["off_by_more_than_limit"]
@@ -852,7 +925,7 @@ sequence = {"converter": CONVERTER, "bag": os.path.abspath(args.bag) if bag else
             "window": {"start_s": args.start, "duration_s": args.duration}, "image_every": args.every,
             "streams": summary, "warnings": warnings, "seconds": round(time.time() - t_wall, 1)}
 if new_form:
-    sequence = {"schema": SCHEMA_OSF if osf else SCHEMA, **sequence, "damaged": damage}
+    sequence = {"schema": SCHEMA_PACKETS if packets else SCHEMA_OSF if osf else SCHEMA, **sequence, "damaged": damage}
 if lidars:
     sequence["clock"] = {"mode": "common clock" if args.common_clock else "header stamps, kept apart" if args.keep_clocks else "header stamps",
                          "limit_ms": args.clock_limit_ms, "streams": clocks,
@@ -861,7 +934,9 @@ if lidars:
     sequence["choices"] = {"point_time_zero": args.point_time_zero, "no_ring": args.no_ring, "intensity_field": args.intensity_field,
                            "use_receive_time": args.use_receive_time, "damaged": args.damaged}
     if osf:
-        sequence["choices"].update({"osf_same_computer": args.osf_same_computer, "osf_frame": args.osf_frame})
+        sequence["choices"]["osf_same_computer"] = args.osf_same_computer
+    if osf or packets:
+        sequence["choices"]["osf_frame"] = args.osf_frame
 os.makedirs(args.out, exist_ok=True)
 with open(os.path.join(args.out, "sequence.json"), "w") as f:
     json.dump(sequence, f, indent=1)
@@ -869,6 +944,6 @@ for name, info in summary.items():
     print(f"{name}: {info['messages']} messages, {info['rate_hz']} Hz, {info['time']}"
           + (f", {info.get('accel_note')}" if info.get("accel_note") else "")
           + (f", stamp-receive {info['stamps']['stamp_minus_receive_ms']['median']} ms" if "stamps" in info else "")
-          + (f", points in {args.osf_frame}" if "osf" in info else ""))
+          + (f", points in {args.osf_frame}" if "osf" in info or info.get("ouster_packets", {}).get("points_in_frame") else ""))
 for w in warnings:
     print("warning: " + w)

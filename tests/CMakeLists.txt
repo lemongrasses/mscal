@@ -39,7 +39,7 @@ add_subdirectory(unit)
 # CLI end-to-end tests drive the real `mscal` binary (Python 3 + OpenCV for the synthetic set).
 find_package(Python3 COMPONENTS Interpreter)
 if(Python3_Interpreter_FOUND)
-  foreach(t cli_synthetic cli_imu convert_rosbag1 convert_rosbag2 convert_rosbag2_lidar convert_osf rig_system record_recover device_system raw_bayer rosbag_params tampered_records
+  foreach(t cli_synthetic cli_imu convert_rosbag1 convert_rosbag2 convert_rosbag2_lidar convert_osf convert_packets rig_system record_recover device_system raw_bayer rosbag_params tampered_records
             native_camera)
     add_test(NAME e2e_${t}
              COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/e2e/test_${t}.py $<TARGET_FILE:mscal_cli>)

@@ -106,10 +106,12 @@ def cloud_bytes(s, layout, no_return):
 
 
 def write_bag(path, pkgs_store, seconds=1.0, rows=32, columns=512, layout="original", no_return="nan", storage="sqlite3", lidar_zero=0,
-              imu_zero=0, seed=1, first_s=0.0, change=None, imu_change=None, image_change=None, imu_messages=True, g_units=False, lidar_topic="/ouster/points", metadata=None):
+              imu_zero=0, seed=1, first_s=0.0, change=None, imu_change=None, image_change=None, imu_messages=True, g_units=False, lidar_topic="/ouster/points", metadata=None,
+              clouds=True, extra=()):
     """Writes a bag of `seconds`: clouds at 10 Hz, an IMU at 200 Hz, 64 x 48 mono8 pictures at 10 Hz. *_zero: host time [ns] at which the
     sensor's clock was 0. change(k, scan, stamp) may alter scan k before it is written and returns its stamp; imu_change(i, stamp) and
     image_change(i, stamp) return the stamp of IMU message i and of picture i.
+    clouds: False leaves them out. extra: more messages, (receive time, topic, type, bytes).
     Returns {"scans": [(stamp, receive time, arrays)], "imu": [(stamp, receive time, six values)], "images": [(stamp, receive time, picture)]}."""
     from rosbags.rosbag2 import StoragePlugin, Writer
 
@@ -134,7 +136,8 @@ def write_bag(path, pkgs_store, seconds=1.0, rows=32, columns=512, layout="origi
             header=head(stamp, "os_lidar"), height=rows, width=columns, fields=fields, is_bigendian=False, point_step=48,
             row_step=48 * columns, data=np.frombuffer(cloud_bytes(s, layout, no_return), np.uint8), is_dense=False)
         truth["scans"].append((stamp, receive, s))
-        queue.append((receive, "lidar", ts.serialize_cdr(m, "sensor_msgs/msg/PointCloud2")))
+        if clouds:
+            queue.append((receive, "lidar", ts.serialize_cdr(m, "sensor_msgs/msg/PointCloud2")))
         picture = rng.integers(0, 256, (48, 64), dtype=np.uint8)
         shown = image_change(k, start) if image_change else start
         m = t["sensor_msgs/msg/Image"](header=head(shown, "basler"), height=48, width=64, encoding="mono8", is_bigendian=0, step=64,
@@ -166,6 +169,9 @@ def write_bag(path, pkgs_store, seconds=1.0, rows=32, columns=512, layout="origi
                   "image": ("/basler/image_raw", "sensor_msgs/msg/Image")}
         if metadata is not None:
             topics["metadata"] = ("/ouster/metadata", "std_msgs/msg/String")
+        for receive, topic, kind, raw in extra:
+            topics[topic] = (topic, kind)
+            queue.append((receive, topic, raw))
         conn = {k: out.add_connection(name, kind, typestore=ts) for k, (name, kind) in topics.items()}
         for receive, k, raw in sorted(queue, key=lambda q: q[0]):
             out.write(conn[k], receive, raw)
