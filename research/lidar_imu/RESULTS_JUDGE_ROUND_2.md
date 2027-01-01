@@ -60,6 +60,8 @@ Two drives of a robot with an OS1-32 and an ig2, recorded on two other days than
 
 The usual way's paths are off by 48.8 and 22.3 deg in 10 s, and refused.
 
+*Corrected afterwards by those who made the reference:* its yaw is good to 0.9 deg, not 0.5, so *wrong* in yaw would begin at 1.9 deg instead of the 1.5 used here. No line changes: ours are 0.65 and 0.83 deg off, those of `lodo2.py` 0.09 and 0.24, the usual way's 115 and 148.
+
 ### Why, looked for after the miss
 In both recordings the first scan is incomplete: it lasts 59 ms and 20 ms instead of 100.
 
