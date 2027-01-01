@@ -17,6 +17,13 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | KI-7 downstream, LiDAR–camera | Yes | Apply the area of use as for camera–IMU | Done 2026-12-11 (addendum 5) |
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
+## KI-67 LiDAR + IMU with `odometry_map = surroundings`: an incomplete first scan shifts the time of every pose — open, found 2027-01-01
+`surroundings_odometry()` takes the middle of the sweep from the points of the first scan and uses it for all scans. A recording that starts in the middle of a sweep has a short first scan, and then every pose is put away from the middle, where the assumed motion is least harmful. The usual way, `last_scans`, does not use this.
+
+*Real, two drives with an OS1-32* whose first scans last 59 and 20 ms instead of 100: time offsets of 14.6 and 28.4 ms where the two IMUs' clocks agree within 1 ms, and a largest step against the gyro of 1.4 deg. Both were refused, not passed. The second one without its first scan, same program: 3.7 ms and 0.66 deg.
+*Cause:* confirmed on that one recording. *Not mended.* Until then: leave an incomplete first scan out. No test has a recording that begins in the middle of a sweep.
+Numbers: [RESULTS_JUDGE_ROUND_2.md](../research/lidar_imu/RESULTS_JUDGE_ROUND_2.md).
+
 ## KI-66 Two imports of the same folder at once: one fails with "is being recorded now", which is not true — open, found 2026-12-31
 
 - **Seen** (command line, program of the branch for KI-65): two `mscal dataset import` of one folder, each into its own workspace, started at the same moment. One went through, the other ended with "... is being recorded now: import it when the recording has finished
@@ -47,7 +54,15 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
   - *A placed scan need not be right.* On flat ground a scan fits whichever way it is turned. *Synthetic:* with only the start mended a turn on the spot came out 104° wrong with every scan placed; *real:* a slow drive 3.7° off the gyro and 13 % too short, every scan placed. So a check against the gyro was built (`GYRO_CHECK.md`, KI-38).
 - **Judged 2026-12-31: it does not land** (`JUDGE_OPEN_PLACE.md`, `RESULTS_JUDGE_OPEN_PLACE.md`). No wrong result passed. *Synthetic:* one of 300 false scans was placed; falling back on the last ten scans is the cause. *Real:* of two recordings never used before one is right throughout (1202 of 1202 scans, 0.7 cm
   off in the 5.58 m between its two standing places); in the other the path is lost at 141 s, where a fast turn reverses (+62 to -63°/s). In one of the two it was made on, the path tilts by 1.5° as the robot drives off: the "0.53°" above is the heading only and did not show it, the check against the gyro did.
-- **Next:** the false scan, the reversal and the tilt, each with its rule first; then a judge with new seeds and a real recording not seen before.
+- **Round 2, first piece, 2027-01-01: the tilt at the drive-off** (`DRIVE_OFF_TILT.md`, `RESULTS_DRIVE_OFF_TILT.md`; only on `work/lidar-imu-open-place-2`, which is kept). A cell with one ring in it has a plane that leans towards the LiDAR; such cells now pull less. *Real*, 085837: 1.4 to 1.5° that stayed before, 0.15° on average after,
+  two of 300 scans over the rule's 0.3° (0.35° at most), so its line is missed by that much. The other drives and a simulated room are as good as before.
+- **Second piece, 2027-01-01: false scans** (`FALSE_SCAN.md`, `RESULTS_FALSE_SCAN.md`; only on `work/lidar-imu-open-place-2`, which is kept). A scan that fits only far from where the motion puts it (10°, 0.5 m) is refused. *Synthetic:* the judge's missed scan is found; with every tenth scan false none of 672 is placed and no true one is lost.
+  In covered stretches two of 180 still got in; after one more step none of 360 on new seeds. Real drives are the same to the last digit written. Still so: after a covered stretch of 1.5 s most scans are lost, and the run is refused.
+- **Third piece, 2027-01-01: the fast reversal** (`FAST_REVERSAL.md`, `RESULTS_FAST_REVERSAL.md`; only on `work/lidar-imu-open-place-2`, which is kept). *Real*, 083557: 1726 of 1726 scans placed, 1416 before, the gyro check inside its limits. The change was made on this recording and the loss hung by a hair, so only unseen recordings can confirm it. A fault of the second piece was mended on the way:
+  a false first scan could shut out all others.
+- **Not mended there:** a recording that begins while the robot drives and turns can lose scans or give no result at all (*real*, 2 of 6 cuts of 083557). Meanwhile: begin standing. Nothing wrong comes out of the cases without a result.
+- **Judged 2027-01-01: it does not land** (`JUDGE_ROUND_2.md`, `RESULTS_JUDGE_ROUND_2.md`). No wrong result passed. *Synthetic*, new seeds: everything holds. *Real*, two drives never used before: every scan but one of 7779 is placed, but the heading is 0.9 and 1.0° over its line in 10 s. Both begin with an incomplete scan, and that brought out [KI-67](#ki-67-lidar--imu-with-odometry_map--surroundings-an-incomplete-first-scan-shifts-the-time-of-every-pose--open-found-2027-01-01); part of the miss was the judging tool's.
+- **Next:** KI-67, then another judge with real recordings not seen before.
 
 ## KI-64 A thermal camera's 16-bit pictures show no board in the live path and the capture window — open, found 2026-12-31
 
