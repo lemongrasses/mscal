@@ -536,17 +536,28 @@ std::vector<ScanPose> map_pass(const std::vector<double>& t, const std::function
 
 constexpr int kSurroundingsPasses = 4;  // the first one, the growing map, twice the whole one
 
+// The middle of a sweep, counted from the scan's timestamp: the median of up to nine scans spread over the recording. A recording can begin or end
+// within a sweep, so no single scan can say it (KI-67).
+double middle_of_the_sweep(std::size_t scans, const std::function<Scan(std::size_t)>& load) {
+  constexpr std::size_t kAsked = 9;
+  const std::size_t n = std::min(scans, kAsked);
+  std::vector<double> middles;
+  for (std::size_t i = 0; i < n; ++i) {
+    const auto times = load(n == 1 ? 0 : i * (scans - 1) / (n - 1)).time_s;
+    if (times.empty()) continue;
+    const auto [lo, hi] = std::minmax_element(times.begin(), times.end());
+    middles.push_back(0.5 * (static_cast<double>(*lo) + static_cast<double>(*hi)));
+  }
+  if (middles.empty()) return 0;
+  const auto mid = middles.begin() + static_cast<std::ptrdiff_t>(middles.size() / 2);
+  std::nth_element(middles.begin(), mid, middles.end());
+  return *mid;
+}
+
 std::vector<ScanPose> surroundings_odometry(const std::vector<double>& t, const std::function<Scan(std::size_t)>& load,
                                             const OdometryParams& p, const std::function<bool()>& cancelled,
                                             const std::function<void()>& scan_done) {
-  double middle = 0;
-  if (p.deskew && !t.empty()) {
-    const auto times = load(0).time_s;
-    if (!times.empty()) {
-      const auto [lo, hi] = std::minmax_element(times.begin(), times.end());
-      middle = 0.5 * (static_cast<double>(*lo) + static_cast<double>(*hi));
-    }
-  }
+  const double middle = p.deskew ? middle_of_the_sweep(t.size(), load) : 0;
   std::vector<double> at = t;
   for (double& x : at) x += middle;
   const auto centred = [&](std::size_t k) {

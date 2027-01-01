@@ -18,11 +18,14 @@ IMU ground truth). Not available: real rig recordings, near-and-far board scenes
 | TUM-VI 512 camera–IMU (benchmark limitation, not a KI) | **Yes** | The detector finds too few consecutive frames at 512 px; the frames are there to improve detection on | Candidate after the above |
 
 ## KI-67 LiDAR + IMU with `odometry_map = surroundings`: an incomplete first scan shifts the time of every pose — open, found 2027-01-01
-`surroundings_odometry()` takes the middle of the sweep from the points of the first scan and uses it for all scans. A recording that starts in the middle of a sweep has a short first scan, and then every pose is put away from the middle, where the assumed motion is least harmful. The usual way, `last_scans`, does not use this.
+`surroundings_odometry()` took the middle of the sweep from the points of the first scan and used it for all scans (up to step 1.4.1). A recording that starts in the middle of a sweep has a short first scan, and then every pose was put away from the middle, where the assumed motion is least harmful. The usual way, `last_scans`, does not use this.
 
 *Real, two drives with an OS1-32* whose first scans last 59 and 20 ms instead of 100: time offsets of 14.6 and 28.4 ms where the two IMUs' clocks agree within 1 ms, and a largest step against the gyro of 1.4 deg. Both were refused, not passed. The second one without its first scan, same program: 3.7 ms and 0.66 deg.
-*Cause:* confirmed on that one recording. *Not mended.* Until then: leave an incomplete first scan out. No test has a recording that begins in the middle of a sweep.
-Numbers: [RESULTS_JUDGE_ROUND_2.md](../research/lidar_imu/RESULTS_JUDGE_ROUND_2.md).
+*Mended in step 1.4.2* (2027-01-01): the middle is the median of up to nine scans spread over the recording. *Synthetic:* with the first scan cut to 20 or 59 ms the result stays within 0.4 mm of the whole recording's, up to 9.4 mm before; whole recordings and the usual way come out as before.
+*Real,* the two drives with the program of round 2 and this change: 4.7 and 3.6 ms.
+**Still open by its own rule:** on one of the two the gyro check still refuses a good path, for a step of 1.25° at a bump. That is most likely another matter, the motion within a sweep, and was not followed further.
+Also: after a first scan of 20 ms the largest step against the gyro was 2° in two right results of eight; the row only speaks here.
+Numbers: [RESULTS_SWEEP_MIDDLE.md](../research/lidar_imu/RESULTS_SWEEP_MIDDLE.md), [RESULTS_JUDGE_ROUND_2.md](../research/lidar_imu/RESULTS_JUDGE_ROUND_2.md).
 
 ## KI-66 Two imports of the same folder at once: one fails with "is being recorded now", which is not true — open, found 2026-12-31
 
@@ -62,7 +65,7 @@ Numbers: [RESULTS_JUDGE_ROUND_2.md](../research/lidar_imu/RESULTS_JUDGE_ROUND_2.
   a false first scan could shut out all others.
 - **Not mended there:** a recording that begins while the robot drives and turns can lose scans or give no result at all (*real*, 2 of 6 cuts of 083557). Meanwhile: begin standing. Nothing wrong comes out of the cases without a result.
 - **Judged 2027-01-01: it does not land** (`JUDGE_ROUND_2.md`, `RESULTS_JUDGE_ROUND_2.md`). No wrong result passed. *Synthetic*, new seeds: everything holds. *Real*, two drives never used before: every scan but one of 7779 is placed, but the heading is 0.9 and 1.0° over its line in 10 s. Both begin with an incomplete scan, and that brought out [KI-67](#ki-67-lidar--imu-with-odometry_map--surroundings-an-incomplete-first-scan-shifts-the-time-of-every-pose--open-found-2027-01-01); part of the miss was the judging tool's.
-- **Next:** KI-67, then another judge with real recordings not seen before.
+- **Next:** another judge with real recordings not seen before, with KI-67 mended.
 
 ## KI-64 A thermal camera's 16-bit pictures show no board in the live path and the capture window — open, found 2026-12-31
 

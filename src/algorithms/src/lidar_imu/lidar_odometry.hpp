@@ -11,7 +11,8 @@
 //   `map_reach_m`. Cells are split until they are flat, so none lies across an edge. Between two poses the
 //   motion follows a curve through the poses around it. Each pose is the one in the MIDDLE of its sweep
 //   (ScanPose::t says when): an error in the assumed motion then moves the two halves of the sweep in
-//   opposite ways and hardly the pose. The thinned scans within the reach are kept in memory, about 0.2 MB each with 128 lines,
+//   opposite ways and hardly the pose. Up to nine scans say where the middle is, before the first pass.
+//   The thinned scans within the reach are kept in memory, about 0.2 MB each with 128 lines,
 //   so `map_reach_scans` bounds the memory.
 // LastScans (the usual way). `passes` - 1 passes, each scan against the `map_scans`
 //   scans before it; straight lines between the poses. Each pose is the one at the scan timestamp (start of

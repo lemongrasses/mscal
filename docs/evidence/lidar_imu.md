@@ -79,6 +79,11 @@ How often a row speaks, on the program of 1.4.1 (*synthetic*, 60 recordings, see
 *Real*, Hilti with `surroundings`: a row speaks in 1 of 6 runs (UZH run 2, third IMU: drift 0.54°). Whether those results are right is not known.
 A row that is silent proves nothing: a path of the wrong length and a steady drift are not seen. A run made before 1.4.1 says "skipped". The number is stored in the run's diagnostics (`against_gyro`).
 
+## 1.4.2: a recording that begins within a sweep (KI-67)
+
+`surroundings` only. The middle of the sweep comes from up to nine scans and no longer from the first alone. *Synthetic*, first scan cut short, 8 recordings: within 0.4 mm of the whole recording's result, up to 9.4 mm before.
+Whole recordings and the usual way are calculated as before. Rule and results: `research/lidar_imu/SWEEP_MIDDLE.md`, `RESULTS_SWEEP_MIDDLE.md`.
+
 ## Synthetic known answer (`test_lidar_imu`)
 
 Room 12 × 8 × 4 m with four boxes; smooth trajectory exciting all rotation axes; IMU 400 Hz with

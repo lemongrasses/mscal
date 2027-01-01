@@ -410,6 +410,70 @@ TEST_F(LidarImuE2E, QuickCirclingIsNotDrawnTooWide) {
   EXPECT_GT(off_mm("last_scans", model::Json::object(), &before), 25);  // the scene does show the fault; whoever cures the old way as well changes this line
 }
 
+// The recording begins in the middle of a sweep: of its first scan only the last `keep_s` are there, with the stamp of their own first point.
+void begin_within_a_sweep(const fs::path& recording, double sweep_s, double keep_s) {
+  const fs::path lidar = recording / "mav0" / "lidar0";
+  std::ifstream in(lidar / "data.csv");
+  std::string head, row, rest;
+  std::getline(in, head), std::getline(in, row);
+  for (std::string line; std::getline(in, line);) rest += line + "\n";
+  in.close();
+  const auto comma = row.find(',');
+  std::vector<std::array<float, 5>> all, kept;
+  std::ifstream old(lidar / "data" / row.substr(comma + 1), std::ios::binary);
+  for (std::array<float, 5> q; old.read(reinterpret_cast<char*>(q.data()), sizeof(q));) all.push_back(q);
+  const double from = sweep_s - keep_s;
+  for (auto q : all) {
+    if (q[4] < from) continue;
+    q[4] -= static_cast<float>(from);
+    kept.push_back(q);
+  }
+  ASSERT_FALSE(kept.empty());
+  const auto stamp = std::to_string(std::stoll(row.substr(0, comma)) + std::llround(from * 1e9));
+  std::ofstream(lidar / "data" / (stamp + ".xyzit"), std::ios::binary).write(reinterpret_cast<const char*>(kept.data()), static_cast<std::streamsize>(kept.size() * sizeof(kept[0])));
+  std::ofstream(lidar / "data.csv") << head << "\n" << stamp << "," << stamp << ".xyzit\n" << rest;
+}
+
+// KI-67: the middle of the sweep was taken from the first scan alone, so a short first scan put every pose away from the middle of its sweep.
+// The limits are those of RecoversKnownExtrinsicAndTimeOffset. Regression guards, not acceptance tolerances.
+TEST_F(LidarImuE2E, ARecordingThatBeginsWithinASweepKeepsItsTime) {
+  testing::LidarImuScene scene;
+  scene.beams = 32, scene.columns = 1024, scene.duration_s = 30;
+  const double sweep = 1.0 / scene.lidar_rate;
+  const auto r = run(scene, "within", model::Json{{"odometry_map", "surroundings"}}, [&](const fs::path& p) { begin_within_a_sweep(p, sweep, 0.02); });
+  ASSERT_EQ(r.status, model::RunStatus::Succeeded) << r.message;
+  // The time of every pose, from the stamp of its scan: half a sweep.
+  const auto column = [](const fs::path& f) {
+    std::ifstream in(f);
+    std::vector<std::string> first;
+    for (std::string line; std::getline(in, line);) {
+      if (!line.empty() && (std::isdigit(static_cast<unsigned char>(line[0])) != 0 || line[0] == '-')) first.push_back(line.substr(0, line.find(',')));
+    }
+    return first;
+  };
+  fs::path path;
+  for (const auto& e : fs::recursive_directory_iterator(base_ / "ws")) {
+    if (e.path().filename() == "lidar_trajectory.csv") path = e.path();
+  }
+  ASSERT_FALSE(path.empty());
+  const auto stamps = column(base_ / "within" / "mav0" / "lidar0" / "data.csv"), imu = column(base_ / "within" / "mav0" / "imu0" / "data.csv"), poses = column(path);
+  ASSERT_EQ(stamps.size(), poses.size());
+  ASSERT_FALSE(imu.empty());
+  double worst = 0;
+  for (std::size_t k = 0; k < poses.size(); ++k) {
+    worst = std::max(worst, std::abs(std::stod(poses[k]) - 1e-9 * static_cast<double>(std::stoll(stamps[k]) - std::stoll(imu[0])) - 0.5 * sweep));
+  }
+  const auto& tj = r.result["T_imu_lidar"]["translation"];
+  const double mm = 1e3 * cv::norm(cv::Vec3d(tj[0].get<double>(), tj[1].get<double>(), tj[2].get<double>()) - scene.t_il);
+  const double deg = angle_deg(mat(r.result["T_imu_lidar"]["rotation"]), scene.R_il), shift = r.result["timeshift_lidar_imu_s"].get<double>();
+  std::printf("poses at most %.2f ms from the middle of their sweeps; place off %.1f mm, rotation %.3f deg, time shift %.2f ms (true %.1f)\n", 1e3 * worst, mm, deg, 1e3 * shift,
+              1e3 * scene.shift_s);
+  EXPECT_LT(worst, 0.0005);
+  EXPECT_LT(mm, 10);
+  EXPECT_LT(deg, 0.05);
+  EXPECT_NEAR(shift, scene.shift_s, 0.0015);
+}
+
 // Puts scans that fit nowhere in place of some of a recording's: `points` points on a cube around the LiDAR, 4 to 5 m wide and standing askew,
 // another one for each scan. With few points no plane cell gets enough of them, with many the cube's own sides are planes.
 void put_in_foreign_scans(const fs::path& recording, const std::vector<std::size_t>& which, int points) {
