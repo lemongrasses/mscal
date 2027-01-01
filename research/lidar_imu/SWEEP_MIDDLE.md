@@ -18,3 +18,5 @@ The middle is the median of the middles of up to nine scans, spread evenly from 
 
 - K1 to K4 decide whether it lands. K5 decides whether KI-67 is closed: `next`'s own program cannot follow such drives (KI-65), so it is asked of the other one. It says nothing about round 2, which stays missed, or about a later judge: both recordings are known.
 - Looked at before this was written: 162539 without its first scan, with the program of round 2, 3.7 ms instead of 28.4. So K5 is expected to hold there; 175947 was not tried.
+
+**Addition, before the change and before any run:** in K1 the time of a pose is counted from the stamp of its own scan, half a sweep. The short first scan has a later stamp, so its own pose lies 40 ms after the middle of its points. That holds for this one scan only and is accepted.
